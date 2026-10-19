@@ -379,8 +379,8 @@ test_poses(void)
 	g_assert_false(lf_living_find_seat(collision, table, 0.0f, NULL));
 	g_assert_false(lf_living_find_seat(collision, floor_spot, 0.0f, NULL));
 	g_assert_false(lf_living_find_seat(NULL, bench, 0.0f, NULL));
-	/* a seated billboard of 1.8 sinks below the seat's top */
-	g_assert_cmpfloat(lf_living_sit_height(0.45f, 1.8f), <, 0.0f);
+	/* a seated billboard of 1.8 sinks a fifth of its height into the seat */
+	g_assert_cmpfloat(fabsf(lf_living_sit_height(0.45f, 1.8f) - 0.09f), <, 0.001f);
 	/* the bed's top, half a metre without one */
 	g_assert_cmpfloat(fabsf(lf_living_bed_top(collision, bed, 0.0f) - 0.55f), <, 0.02f);
 	g_assert_cmpfloat(lf_living_bed_top(collision, floor_spot, 0.0f), ==, 0.5f);
