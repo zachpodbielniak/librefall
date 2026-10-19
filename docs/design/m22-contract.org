@@ -1,0 +1,52 @@
+#+title: M22 contract: headless play, agents and multibox layouts
+#+description: Units, ordering and shared rules of milestone 22: headless play and the command layer with its control socket and librefallctl, MCP and the /librefall skill, multibox layouts on gowl for up to ten boxes; what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m22
+#+created: 2026-10-19T17:00:00-04:00
+#+updated: 2026-10-19T18:00:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M22 lets the game be played without a window and from outside: headless play, a command layer with a control socket and =librefallctl=, MCP for AI agents and the =/librefall= skill, and ISBoxer style multibox layouts on gowl for up to ten boxes.  The user's words for the last: "For multiboxing, gowl (my GObject Wayland compositor) has a wire protocol over IPC ... make it great and easy to switch to another character and line them up, like ISBoxer.  Allow customization per monitor resolution: I play on a 2560x2880 16:18 monitor; the bottom half is my main character and the top half evenly split across 1-3 rows; up to 10 accounts (1 main + a 3x3 grid on top).  Multibox supports 8 now: bump to 10."
+
+Every unit creates its own copy of this file on its branch; the integration merges them into one with every unit's Landed section.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U22.1 | =m22-control= | headless play, the command layer and registry, the control socket, =librefallctl=, autoplay |
+| U22.2 | =m22-mcp= | MCP on the command registry; the =/librefall= skill |
+| U22.3 | =m22-multibox= | multibox layouts on gowl (ISBoxer style), per-monitor layouts in YAML, ten boxes, the box controller, =/box=, =--box-command=, the box key bindings |
+
+* Landed
+
+** U22.3: multibox layouts on gowl, ten boxes
+
+Branch =feat/m22-multibox= (worktree =trees/m22-multibox=).  libregnum: no change (built against a libregnum worktree at master =5924220=, =trees/m22-multibox-lrg=, branch =feat/m22-multibox= without commits, because librefall master needs libregnum newer than =trees/lrg-v0.14=).  Pages: [[file:../control/multibox-layouts.org][control/multibox-layouts.org]] (new), [[file:../online/multiboxing.org][online/multiboxing.org]] (updated).
+
+- *Ten boxes*: =LF_MULTIBOX_MAX_CLIENTS= 8 -> 10 (=--multibox=, the profiles, the docs, the tests).
+- *Types* (=src/multibox/=, all public, in =librefall.h= and =docs/api/headers.org=):
+  - =LfBoxRect=, =LfBoxOutput=, =LfBoxSlot= (boxed), =LfBoxLayout=, =LfBoxLayoutSet= (=lf-box-layout.h=): YAML layouts, the solver, the choice per output; built-ins =tall-16x18= (the user's 2560x2880: main bottom half, 1 .. 3 rows of up to 3 on top), =wide-16x9=, =ultrawide-21x9=, =superwide-32x9=, =dual-monitor= (by name), =fallback=; user layouts in =<config>/multibox-layouts/*.yaml=;
+  - =LfGowlClient=, =LfGowlError= / =LF_GOWL_ERROR= (=lf-gowl-client.h=): gowl's wire protocol over its socket (calls with a timeout, events on a second connection).  Kept in librefall: self-contained (GIO, json-glib), not game-engine material for libregnum, one user so far;
+  - =LfBoxPlacer= (GInterface: =changed=, =focused= signals) with =LfBoxPlacerGowl=, =LfBoxPlacerSway= (=swaymsg=), =LfBoxPlacerNone= (clients size themselves), =LfBoxPlacement= (boxed), =lf_box_placer_detect()=, =lf_box_parse_screen()=, =lf_box_title_box()= (=lf-box-placer.h=);
+  - =LfBoxController= (=lf-box-controller.h=): seating, line-up, swap / set main, focus (+ next / previous), focus-follows-main, main-follows-focus, broadcast switches (on / off, key groups, round robin), labels, save / restore of the seating (=<config>/multibox/<group>-slots.yaml=, version 1), the box channel (=<group>.boxes.sock= in the private multibox directory, JSON lines, peer uid check), =lf_box_controller_run_command()=, =lf_box_controller_describe()= (YAML status), =lf_box_send_command()=;
+  - =LfBoxClient= (=lf-box-client.h=): the game client's end of the channel, =lf_box_client_apply_to_multibox()=;
+  - =lf_box_launch()=, =lf_box_plan_launch()=, =lf_box_controller_new_from_config()= (=lf-box-launch.h=): the launcher.
+- *Broadcast* (=src/online/=): =LfMultiboxSource= (=leader=, =this=, =other=) and =lf_multibox_set_source()=; key groups (=lf_multibox_set_key_groups()=, =lf_multibox_set_group_enabled()=, =lf_multibox_set_disabled_groups()=, =lf_multibox_has_key_group()=, =lf_multibox_get_group_enabled()=); round robin (=lf_multibox_set_round_robin()=, =lf_multibox_link_set_round_robin()=); =lf_multibox_link_send_hold()=; link protocol lines =up hold/let=, =up rr-hold/rr-let= (member -> leader).  =lf_multibox_get_broadcasting()= now means "this client is the source and on".
+- *Game* (=src/game/lf-game-boxes.c=, private; hooks in =lf-game.c= post-startup, pre-update, draw-ui, shutdown, dispose; =lf-game-look.c= render scale): with =multibox.box= > 0 the window titles itself =librefall-box-N - Name=, follows its slot (sizes / moves itself without a compositor), draws at the slot's render scale and frame rate cap, shows its label, reports its focus and character name, raises itself on request, hands the broadcast switches to its =LfMultibox=; =/box ...= in every client (owner =boxes=).
+- *Options* (=LfConfig=, appended; =make regen=): =multibox.box=, =multibox.layout=, =multibox.placement=, =multibox.output=, =multibox.screen=, =multibox.tag=, =multibox.keep-placed=, =multibox.focus-follows-main=, =multibox.main-follows-focus=, =multibox.round-robin=, =multibox.key-groups=, =multibox.labels=, =multibox.restore-slots=.  They only act in a =--multibox= launch or a client it started, so a plain run stays the base game.
+- *Input actions* (unbound, key binding catalogue, group Interface): =box-main-1= .. =box-main-10=, =box-main-here=, =box-focus-1= .. =box-focus-10=, =box-focus-next=, =box-focus-previous=, =box-lineup=.
+- *CLI*: =--multibox N= now 2 .. 10 with layouts and a controller that keeps running; =--box-command LINE=.
+- *Slash commands*: =/box= (main, swap, focus, next, previous, lineup, layout, layouts, broadcast, round-robin, focus-follows-main, main-follows-focus, label, save, restore, status).
+- *Build*: =rules.mk= GIR scan includes =Json-1.0= (=LfGowlClient= returns json-glib nodes).
+- *Hooks, saved sections, script functions*: none.
+- *Tests*: =tests/test-box-layout.c= (10), =tests/test-box-controller.c= (8, with the mock gowl socket =tests/fixtures/lf-test-gowl.[ch]=), =tests/test-box-ten.c= (2: ten sessions on the synthetic world); =test-multibox= ("2 .. 10").
+
+*** Seams and what is left
+
+- U22.1's command registry and =librefallctl=: not on master when this unit was written.  The controller's whole surface is one text command (=lf_box_controller_run_command()=), reachable from a client (=LfBoxClient=, =/box=) and from any process (=lf_box_send_command()=, =librefall --box-command=); registering =box.*= commands in the registry is a thin wrapper over =/box=: a =box= group whose handler calls =lf_box_send_command(multibox.group, NULL, line)= (or the box client's =lf_box_client_send_command()= with the reply as the call's completion), and U22.1's =LfControl::window-request= (=window.focus=, =window.geometry=) can be answered by sending =focus N= / =lineup= to the controller.  Left for the integration (or a follow-up) if U22.1's registry lands after this branch.
+- A private headless gowl instance was not used in the tests: the installed =gowl= cannot start on this host outside its session (=libwlroots-0.19.so= is not on the library path), and a box window would need a Wayland client to open in it; the mock socket answers every method the placer uses as gowl's =docs/ipc.org= specifies.  A live check under the user's gowl was not run (never touch the user's session).
+- The Wayland app id cannot carry =librefall-box-N= (raylib's GLFW resets window hints; raylib is third-party); titles and pids identify the windows.
+- GNOME/Mutter: no placement protocol; clients size themselves, positions are ignored, focus requests may only mark windows urgent.  KDE: the same (no KWin scripting backend).

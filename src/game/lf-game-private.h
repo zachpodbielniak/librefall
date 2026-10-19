@@ -32,6 +32,9 @@ G_DECLARE_FINAL_TYPE(LfWorldState, lf_world_state, LF, WORLD_STATE, LrgGameState
 #define LF_TYPE_TRANSITION_STATE (lf_transition_state_get_type())
 G_DECLARE_FINAL_TYPE(LfTransitionState, lf_transition_state, LF, TRANSITION_STATE, LrgGameState)
 
+/* M22 (U22.3): lf-game-boxes.c's state */
+typedef struct _LfGameBoxes LfGameBoxes;
+
 struct _LfGame {
 	GObject       parent_instance;
 
@@ -136,6 +139,9 @@ struct _LfGame {
 	LfVrFrame         vr_frame;        /* this frame's headset input */
 	GrlRenderTexture *vr_ui_target;    /* the panel's texture, nullable */
 	gboolean          vr_eye_pass;     /* drawing an eye, not the desktop */
+
+	/* M22 (U22.3), lf-game-boxes.c: a box of a --multibox launch */
+	LfGameBoxes      *boxes;           /* owned, nullable */
 };
 
 struct _LfGameWindow {
@@ -1040,6 +1046,31 @@ lf_game_draw_world_targeting(
 	LfGame       *game,
 	const gfloat *eye
 );
+
+/*
+ * M22 (U22.3), lf-game-boxes.c: a box client of a --multibox launch
+ * (multibox.box): the box channel, its slot, label, render scale and
+ * frame rate cap, /box and the box-* key bindings.
+ */
+void
+lf_game_setup_boxes(LfGame *game);
+
+void
+lf_game_boxes_frame(LfGame *game);
+
+/* the slot's render scale, 1 when not a box */
+gdouble
+lf_game_boxes_render_scale(LfGame *game);
+
+void
+lf_game_draw_ui_boxes(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+void
+lf_game_shutdown_boxes(LfGame *game);
 
 G_END_DECLS
 

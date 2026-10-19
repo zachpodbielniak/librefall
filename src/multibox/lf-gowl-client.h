@@ -50,7 +50,7 @@ GQuark
 lf_gowl_error_quark(void);
 
 /**
- * LfGowlErrorCode:
+ * LfGowlError:
  * @LF_GOWL_ERROR_PARSE: the request was not JSON (-32700)
  * @LF_GOWL_ERROR_INVALID_REQUEST: not a request (-32600)
  * @LF_GOWL_ERROR_NO_METHOD: no such method (-32601)
@@ -73,7 +73,10 @@ typedef enum {
 	LF_GOWL_ERROR_NOT_FOUND = -32001,
 	LF_GOWL_ERROR_REFUSED = -32002,
 	LF_GOWL_ERROR_UNSUPPORTED = -32003
-} LfGowlErrorCode;
+} LfGowlError;
+
+GType lf_gowl_error_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_GOWL_ERROR (lf_gowl_error_get_type())
 
 /**
  * LF_GOWL_CALL_TIMEOUT:

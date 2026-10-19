@@ -50,7 +50,8 @@
 | =--upgrade-saves= | convert every slot of the save directory written by an older librefall to the current format, keeping each original once as =<slot>.vN.yaml=; prints one line per slot and exits (8 when a slot cannot be converted: it is left untouched; needs no game data) |
 | =--saves-dir DIR= | use this save directory (=saves.dir=) |
 | =--profile NAME= | use the profile NAME: its own configuration and key bindings, saves, macros, HUD layout, achievements, console history, tutorials and screenshots under =.../librefall/profiles/NAME/= (created when missing); without it the default profile's usual paths (M8; [[file:../frontend/profiles.org][frontend/profiles.org]]) |
-| =--multibox N= | start N (2 .. 8) clients of your own side by side and wait for them: profiles =BASE-1= .. =BASE-N= (=BASE= is =--profile= when given, else =box=; made when missing), windows of 960 x 540 tiled from the top left (=multibox.window-x= / =-y=, =video.width= / =-height=), one local broadcast group =BASE= led by the first (=multibox.broadcast=, =multibox.group=, =multibox.leader=); every other option given goes to each client after these, so a later =--set= wins (M16; [[file:online.org][online.org]], [[file:../online/multiboxing.org][online/multiboxing.org]]) |
+| =--multibox N= | start N (2 .. 10) clients of your own and keep them arranged: profiles =BASE-1= .. =BASE-N= (=BASE= is =--profile= when given, else =box=; made when missing), each window opened at its slot of a layout for your monitor (=multibox.layout=: on 2560x2880 the main character on the bottom half and the others in up to 3 rows of 3 on top) and placed through gowl or sway (=multibox.placement=), one local broadcast group =BASE= whose presses come from the main box; the launcher keeps running until every client has ended, takes =/box= commands and =--box-command=, and passes Ctrl+C on to the clients; every other option given goes to each client after the launcher's own, so a later =--set= wins (M16, M22; [[file:online.org][online.org]], [[file:../control/multibox-layouts.org][control/multibox-layouts.org]]) |
+| =--box-command LINE= | send a command to a running =--multibox= launch of group =BASE= and print its answer: =main N=, =swap A B=, =focus N=, =next=, =previous=, =lineup=, =layout [NAME]=, =layouts=, =broadcast on/off [GROUP]=, =round-robin on/off=, =label N TEXT=, =save=, =restore=, =status=; exit 4 when there is no launch or it refuses (M22; [[file:../control/multibox-layouts.org][control/multibox-layouts.org]]) |
 | =--tab-targeting= | play this run with tab targeting (=combat.tab-targeting=): click or Tab to target, right-click to auto-attack, a focus, =/assist= and =/startattack= macros ([[file:playing.org][playing.org]], [[file:../combat/targeting.org][combat/targeting.org]]); the option is not written to the configuration |
 | =--import-classic N= | start a new game, then import the classic save =SAVEN= (0 .. 5) beside ARENA2 |
 | =--list-classic-saves= | list the classic saves beside ARENA2 and exit |
@@ -160,6 +161,8 @@ librefall --upgrade-saves --saves-dir ~/games/librefall-saves
 librefall --profile alt
 librefall --tab-targeting --new-game -s combat.tab-targeting-auto-face=true   # WoW style targeting
 librefall --multibox 3 --set features.online=true      # box-1 leads box-2 and box-3
+librefall --multibox 10 -s multibox.layout=tall-16x18  # ten boxes: the main one and a 3x3 grid on top
+librefall --box-command "main 4"                       # box 4 becomes the main character
 librefall --new-game --perf-log - -s video.target-fps=0
 LIBREFALL_ARENA2=~/games/DAGGER/ARENA2 librefall
 librefall --arena2 ~/GOG\ Games/Daggerfall --camera third

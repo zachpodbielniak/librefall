@@ -1280,6 +1280,9 @@ lf_game_window_post_startup(LrgGameTemplate *template)
 			                        window_x, window_y);
 	}
 
+	/* M22 (U22.3): a box of a --multibox launch connects to its launcher */
+	lf_game_setup_boxes(self->game);
+
 	/* features add flats and hooks before the loading state uploads */
 	self->game->features = lf_feature_activate_all(self->game, self->game->config);
 
@@ -1317,6 +1320,8 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 		lf_feature_deactivate_all(self->game, self->game->features);
 		g_clear_pointer(&self->game->features, g_ptr_array_unref);
 	}
+	/* M22 (U22.3): the box channel closes with the window */
+	lf_game_shutdown_boxes(self->game);
 	/* GPU data goes while the window (and its context) still exists */
 	lf_game_shutdown_vr(self->game);
 	g_clear_object(&self->game->retro_target);
@@ -1860,6 +1865,8 @@ lf_game_window_pre_update(
 	lf_perf_frame_mark();
 	lf_perf_begin(LF_PERF_UPDATE);
 	lf_game_window_pre_update_body(template, delta);
+	/* M22 (U22.3): the box channel, after this frame's input poll */
+	lf_game_boxes_frame(LF_GAME_WINDOW(template)->game);
 	lf_perf_end(LF_PERF_UPDATE);
 }
 
@@ -2187,6 +2194,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		}
 		emit_draw_hud(self->game, width, height, TRUE);
 		lf_game_draw_ui_pad(self->game, width, height);
+		/* M22 (U22.3): the box's label */
+		lf_game_draw_ui_boxes(self->game, width, height);
 		draw_access_pointer(self->game, height);
 		if (self->game->screenshot_path != NULL)
 			take_screenshot(self->game);
@@ -2295,6 +2304,8 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	emit_draw_hud(self->game, width, height, FALSE);
 	/* M21 (U21.1): the focus ring, the pad's prompts, the keyboard hint */
 	lf_game_draw_ui_pad(self->game, width, height);
+	/* M22 (U22.3): the box's label */
+	lf_game_draw_ui_boxes(self->game, width, height);
 	if (lf_a11y_get_high_contrast(self->game->config))
 		draw_access_pointer(self->game, height);
 	else
@@ -2371,6 +2382,8 @@ lf_game_dispose(GObject *object)
 	LfGame *self;
 
 	self = LF_GAME(object);
+	/* M22 (U22.3): a window that never shut down leaves its box channel */
+	lf_game_shutdown_boxes(self);
 	if (self->session != NULL) {
 		LfWorld *world;
 

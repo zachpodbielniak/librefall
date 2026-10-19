@@ -1196,6 +1196,32 @@ multibox:
   window-x: -1
   # The game window's top edge on the desktop when it opens (-1: where the system puts it) [-1 .. 16384]
   window-y: -1
+  # The box number librefall --multibox gave this client (it connects to the launcher's box controller: its slot, render scale, frame rate cap, label and /box commands); 0: not a box [0 .. 10]
+  box: 0
+  # The multibox layout of a --multibox launch: auto (chosen by the main output's resolution and aspect ratio) or a layout's name (tall-16x18, wide-16x9, ultrawide-21x9, superwide-32x9, dual-monitor, fallback, or one of multibox-layouts/*.yaml in the configuration directory)
+  layout: "auto"
+  # How a --multibox launch places its windows: auto (gowl when its IPC socket answers, else sway through swaymsg, else none), gowl, sway, or none (each client sizes, and where the system allows moves, its own window)
+  placement: "auto"
+  # The output (monitor) the main box's window goes on, by name (DP-1); empty: the focused one
+  output: ""
+  # The screen size a --multibox launch lays out on when no compositor tells it (placement none): WIDTHxHEIGHT, or several joined by commas for monitors side by side; empty: 1920x1080
+  screen: ""
+  # The gowl tag (workspace) the box windows are put on; 0: the tags their output shows [0 .. 31]
+  tag: 0
+  # Under gowl, a box window moved or resized out of its slot is put back (once per new place: a window that cannot take its size is left alone)
+  keep-placed: true
+  # Making a box the main one (/box main N) gives its window the keyboard focus
+  focus-follows-main: true
+  # A box whose window gets the keyboard focus (a click, the compositor's keys, /box focus N) swaps into the main slot
+  main-follows-focus: false
+  # Each broadcast key press goes to the next box in turn instead of every box (held keys such as movement still go to all); /box round-robin on or off switches it while playing
+  round-robin: false
+  # Named groups of broadcast actions that /box broadcast on or off GROUP switches one at a time: NAME=pattern,pattern;NAME=... ('*' patterns allowed)
+  key-groups: "movement=move-*,strafe-*,turn-*,jump,run;bars=action-bar-*;combat=ready-weapon,recast-spell"
+  # A box client of a --multibox launch shows its box number and character name in a corner of its window (the main box's highlighted)
+  labels: true
+  # A --multibox launch seats its boxes as /box save last left them (which character in which slot, the layout, the labels)
+  restore-slots: true
 
 sandbox:
   # Run sandboxed (--sandbox): once the mods are loaded the game can no longer start programs, escalate privileges or write anywhere but the save directory and the saved variables (Landlock + seccomp; online play keeps only its server's port) (tooling lane)

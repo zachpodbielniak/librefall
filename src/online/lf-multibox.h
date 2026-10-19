@@ -107,6 +107,27 @@ typedef enum {
 GType lf_multibox_target_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_MULTIBOX_TARGET_KIND (lf_multibox_target_kind_get_type())
 
+/**
+ * LfMultiboxSource:
+ * @LF_MULTIBOX_SOURCE_LEADER: the broadcast group's leader sends its
+ *   presses (M16; nick "leader")
+ * @LF_MULTIBOX_SOURCE_THIS: this client sends (the main box of a
+ *   `--multibox` launch, whichever that is; nick "this")
+ * @LF_MULTIBOX_SOURCE_OTHER: another client sends (nick "other")
+ *
+ * M22 (U22.3): whose presses the key broadcast sends.  A member that is
+ * the source sends its keys up the link; the leader replays and relays
+ * them (lf_multibox_link_send_hold()).
+ */
+typedef enum {
+	LF_MULTIBOX_SOURCE_LEADER,
+	LF_MULTIBOX_SOURCE_THIS,
+	LF_MULTIBOX_SOURCE_OTHER
+} LfMultiboxSource;
+
+GType lf_multibox_source_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_MULTIBOX_SOURCE (lf_multibox_source_get_type())
+
 /* ------------------------------------------------------------------ */
 /* The wire and the launcher                                          */
 
@@ -480,8 +501,10 @@ lf_multibox_action_is_broadcast(
 /**
  * lf_multibox_set_broadcasting:
  * @self: an #LfMultibox
- * @on: whether the leader sends its presses (on with a leader's link;
- *   `/multibox off` and the "multibox-broadcast" action pause it)
+ * @on: whether the broadcast source (the leader, or the main box of a
+ *   `--multibox` launch: lf_multibox_set_source()) sends its presses (on
+ *   with a link; `/multibox off`, `/box broadcast off` and the
+ *   "multibox-broadcast" action pause it)
  */
 void
 lf_multibox_set_broadcasting(
@@ -493,7 +516,7 @@ lf_multibox_set_broadcasting(
  * lf_multibox_get_broadcasting:
  * @self: an #LfMultibox
  *
- * Returns: whether a leader's presses go out now
+ * Returns: whether this client's presses go out now (it is the source)
  */
 gboolean
 lf_multibox_get_broadcasting(LfMultibox *self);
@@ -516,6 +539,122 @@ lf_multibox_get_replayed_count(LfMultibox *self);
  */
 guint
 lf_multibox_get_sent_count(LfMultibox *self);
+
+/**
+ * lf_multibox_set_source:
+ * @self: an #LfMultibox
+ * @source: whose presses are broadcast
+ *
+ * M22 (U22.3): a box client of a `--multibox` launch sets this from the
+ * box controller (the main box is the source); otherwise it stays
+ * %LF_MULTIBOX_SOURCE_LEADER.
+ */
+void
+lf_multibox_set_source(
+	LfMultibox       *self,
+	LfMultiboxSource  source
+);
+
+/**
+ * lf_multibox_get_source:
+ * @self: an #LfMultibox
+ *
+ * Returns: whose presses are broadcast
+ */
+LfMultiboxSource
+lf_multibox_get_source(LfMultibox *self);
+
+/**
+ * lf_multibox_set_key_groups:
+ * @self: an #LfMultibox
+ * @spec: (nullable): `NAME=pattern,pattern;NAME=...` (multibox.key-groups)
+ * @error: return location for a #GError
+ *
+ * M22 (U22.3): named groups of broadcast actions that
+ * lf_multibox_set_group_enabled() switches one at a time.  With round
+ * robin the `movement` group still goes to every box.
+ *
+ * Returns: %TRUE when taken; %FALSE with %LF_ERROR_INVALID_DATA (the old
+ *   groups stay)
+ */
+gboolean
+lf_multibox_set_key_groups(
+	LfMultibox   *self,
+	const gchar  *spec,
+	GError      **error
+);
+
+/**
+ * lf_multibox_has_key_group:
+ * @self: an #LfMultibox
+ * @group: a key group's name
+ *
+ * Returns: whether multibox.key-groups names it
+ */
+gboolean
+lf_multibox_has_key_group(
+	LfMultibox  *self,
+	const gchar *group
+);
+
+/**
+ * lf_multibox_set_group_enabled:
+ * @self: an #LfMultibox
+ * @group: a key group's name (one not defined holds nothing back)
+ * @on: whether its actions are broadcast
+ */
+void
+lf_multibox_set_group_enabled(
+	LfMultibox  *self,
+	const gchar *group,
+	gboolean     on
+);
+
+/**
+ * lf_multibox_set_disabled_groups:
+ * @self: an #LfMultibox
+ * @groups: (array zero-terminated=1) (nullable): the key groups switched
+ *   off, the others on
+ */
+void
+lf_multibox_set_disabled_groups(
+	LfMultibox          *self,
+	const gchar * const *groups
+);
+
+/**
+ * lf_multibox_get_group_enabled:
+ * @self: an #LfMultibox
+ * @group: a key group's name
+ *
+ * Returns: whether the group's actions are broadcast
+ */
+gboolean
+lf_multibox_get_group_enabled(
+	LfMultibox  *self,
+	const gchar *group
+);
+
+/**
+ * lf_multibox_set_round_robin:
+ * @self: an #LfMultibox
+ * @on: each broadcast key press goes to the next box in turn (the
+ *   `movement` key group still to all; the leader's link decides)
+ */
+void
+lf_multibox_set_round_robin(
+	LfMultibox *self,
+	gboolean    on
+);
+
+/**
+ * lf_multibox_get_round_robin:
+ * @self: an #LfMultibox
+ *
+ * Returns: whether round robin is on
+ */
+gboolean
+lf_multibox_get_round_robin(LfMultibox *self);
 
 /**
  * lf_multibox_invite_peers:

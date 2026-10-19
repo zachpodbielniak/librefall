@@ -793,6 +793,7 @@
 #include "multibox/lf-box-placer.h"
 #include "multibox/lf-box-controller.h"
 #include "multibox/lf-box-client.h"
+#include "multibox/lf-box-launch.h"
 
 #undef LIBREFALL_INSIDE
 

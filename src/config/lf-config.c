@@ -693,6 +693,20 @@ enum {
 	PROP_COMBAT_TAB_TARGETING_CLICK_SWINGS,
 	/* wallet: the gaps unit (G4) */
 	PROP_WALLET_BANK_VAULT,
+	/* multibox: (M22 U22.3, layouts and the box controller) */
+	PROP_MULTIBOX_BOX,
+	PROP_MULTIBOX_LAYOUT,
+	PROP_MULTIBOX_PLACEMENT,
+	PROP_MULTIBOX_OUTPUT,
+	PROP_MULTIBOX_SCREEN,
+	PROP_MULTIBOX_TAG,
+	PROP_MULTIBOX_KEEP_PLACED,
+	PROP_MULTIBOX_FOCUS_FOLLOWS_MAIN,
+	PROP_MULTIBOX_MAIN_FOLLOWS_FOCUS,
+	PROP_MULTIBOX_ROUND_ROBIN,
+	PROP_MULTIBOX_KEY_GROUPS,
+	PROP_MULTIBOX_LABELS,
+	PROP_MULTIBOX_RESTORE_SLOTS,
 
 	N_PROPS
 };
@@ -6590,6 +6604,136 @@ lf_config_class_init(LfConfigClass *klass)
 		"the bank's window (Daggerfall's banks keep gold and letters of credit only; what is in a vault "
 		"can always be taken out, also with this off) (the gaps unit)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-box:
+	 *
+	 * M22 (U22.3): the box number a `--multibox` launch gave this client.
+	 */
+	properties[PROP_MULTIBOX_BOX] = g_param_spec_int("multibox-box", NULL,
+		"The box number librefall --multibox gave this client (it connects to the launcher's box "
+		"controller: its slot, render scale, frame rate cap, label and /box commands); 0: not a box",
+		0, 10, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-layout:
+	 *
+	 * M22 (U22.3): the multibox layout.
+	 */
+	properties[PROP_MULTIBOX_LAYOUT] = g_param_spec_string("multibox-layout", NULL,
+		"The multibox layout of a --multibox launch: auto (chosen by the main output's resolution and "
+		"aspect ratio) or a layout's name (tall-16x18, wide-16x9, ultrawide-21x9, superwide-32x9, "
+		"dual-monitor, fallback, or one of multibox-layouts/*.yaml in the configuration directory)",
+		"auto", RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-placement:
+	 *
+	 * M22 (U22.3): how box windows are placed.
+	 */
+	properties[PROP_MULTIBOX_PLACEMENT] = g_param_spec_string("multibox-placement", NULL,
+		"How a --multibox launch places its windows: auto (gowl when its IPC socket answers, else sway "
+		"through swaymsg, else none), gowl, sway, or none (each client sizes, and where the system "
+		"allows moves, its own window)",
+		"auto", RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-output:
+	 *
+	 * M22 (U22.3): the output the main box goes on.
+	 */
+	properties[PROP_MULTIBOX_OUTPUT] = g_param_spec_string("multibox-output", NULL,
+		"The output (monitor) the main box's window goes on, by name (DP-1); empty: the focused one",
+		"", RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-screen:
+	 *
+	 * M22 (U22.3): the screen without a compositor protocol.
+	 */
+	properties[PROP_MULTIBOX_SCREEN] = g_param_spec_string("multibox-screen", NULL,
+		"The screen size a --multibox launch lays out on when no compositor tells it (placement none): "
+		"WIDTHxHEIGHT, or several joined by commas for monitors side by side; empty: 1920x1080",
+		"", RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-tag:
+	 *
+	 * M22 (U22.3): the gowl tag of the box windows.
+	 */
+	properties[PROP_MULTIBOX_TAG] = g_param_spec_int("multibox-tag", NULL,
+		"The gowl tag (workspace) the box windows are put on; 0: the tags their output shows",
+		0, 31, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-keep-placed:
+	 *
+	 * M22 (U22.3): put moved box windows back.
+	 */
+	properties[PROP_MULTIBOX_KEEP_PLACED] = g_param_spec_boolean("multibox-keep-placed", NULL,
+		"Under gowl, a box window moved or resized out of its slot is put back (once per new place: a "
+		"window that cannot take its size is left alone)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-focus-follows-main:
+	 *
+	 * M22 (U22.3): the focus goes to the new main box.
+	 */
+	properties[PROP_MULTIBOX_FOCUS_FOLLOWS_MAIN] = g_param_spec_boolean("multibox-focus-follows-main", NULL,
+		"Making a box the main one (/box main N) gives its window the keyboard focus",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-main-follows-focus:
+	 *
+	 * M22 (U22.3): the focused box becomes main.
+	 */
+	properties[PROP_MULTIBOX_MAIN_FOLLOWS_FOCUS] = g_param_spec_boolean("multibox-main-follows-focus", NULL,
+		"A box whose window gets the keyboard focus (a click, the compositor's keys, /box focus N) "
+		"swaps into the main slot",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-round-robin:
+	 *
+	 * M22 (U22.3): broadcast presses go to one box at a time.
+	 */
+	properties[PROP_MULTIBOX_ROUND_ROBIN] = g_param_spec_boolean("multibox-round-robin", NULL,
+		"Each broadcast key press goes to the next box in turn instead of every box (held keys such as "
+		"movement still go to all); /box round-robin on or off switches it while playing",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-key-groups:
+	 *
+	 * M22 (U22.3): named groups of broadcast actions.
+	 */
+	properties[PROP_MULTIBOX_KEY_GROUPS] = g_param_spec_string("multibox-key-groups", NULL,
+		"Named groups of broadcast actions that /box broadcast on or off GROUP switches one at a time: "
+		"NAME=pattern,pattern;NAME=... ('*' patterns allowed)",
+		"movement=move-*,strafe-*,turn-*,jump,run;bars=action-bar-*;combat=ready-weapon,recast-spell",
+		RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-labels:
+	 *
+	 * M22 (U22.3): the box overlay.
+	 */
+	properties[PROP_MULTIBOX_LABELS] = g_param_spec_boolean("multibox-labels", NULL,
+		"A box client of a --multibox launch shows its box number and character name in a corner of "
+		"its window (the main box's highlighted)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:multibox-restore-slots:
+	 *
+	 * M22 (U22.3): seat the boxes as last saved.
+	 */
+	properties[PROP_MULTIBOX_RESTORE_SLOTS] = g_param_spec_boolean("multibox-restore-slots", NULL,
+		"A --multibox launch seats its boxes as /box save last left them (which character in which "
+		"slot, the layout, the labels)",
+		TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

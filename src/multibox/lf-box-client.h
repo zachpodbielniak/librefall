@@ -27,6 +27,7 @@
 
 #include "lf-types.h"
 #include "multibox/lf-box-layout.h"
+#include "online/lf-multibox.h"
 
 G_BEGIN_DECLS
 
@@ -217,6 +218,23 @@ lf_box_client_get_broadcast(
 	gboolean    *on,
 	gboolean    *source,
 	gboolean    *round_robin
+);
+
+/**
+ * lf_box_client_apply_to_multibox:
+ * @self: an #LfBoxClient
+ * @multibox: the session's multiboxing (the online feature's)
+ *
+ * Hands the key broadcast's switches the controller sent to @multibox:
+ * whether this box is the source (the main box), on / off, the key
+ * groups switched off, round robin.  Nothing before a slot arrived.
+ *
+ * Returns: %TRUE when applied
+ */
+gboolean
+lf_box_client_apply_to_multibox(
+	LfBoxClient *self,
+	LfMultibox  *multibox
 );
 
 /**

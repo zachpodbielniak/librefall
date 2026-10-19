@@ -58,6 +58,7 @@
 - [[file:combat/00_index.org][combat/]]: melee, the first-person weapon view, camera recoil and death
 - [[file:magic/00_index.org][magic/]]: the effect framework (effects, bundles, the effect manager and registry, costs and saving throws, spellbooks, the magic round clock, starting spells)
 - [[file:save/00_index.org][save/]]: save games, quick and auto saves, persistence of every subsystem
+- [[file:control/00_index.org][control/]]: driving the game from outside and arranging it (M22): multibox layouts on gowl, the box controller, =/box= and =--box-command=
 - [[file:audio/00_index.org][audio/]]: the DAGGER.SND sound library, sound events, positional sound effects, music and ambience
 - [[file:media/00_index.org][media/]]: VID and FLC cinematics, the intro sequence, the in-game cinematics queue (M7)
 - [[file:testing/00_index.org][testing/]]: test layers (=make tests=, =test-arena2=, =test-play=, =test-window=, =test-certify=, the perf scenes), the certification scripts (M7) and the manual play-through checklist (M2 to M7)

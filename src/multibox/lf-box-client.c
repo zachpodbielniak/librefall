@@ -548,3 +548,20 @@ lf_box_client_get_broadcast(
 		*round_robin = self->round_robin;
 	return (const gchar * const *)self->off;
 }
+
+gboolean
+lf_box_client_apply_to_multibox(
+	LfBoxClient *self,
+	LfMultibox  *multibox
+){
+	g_return_val_if_fail(LF_IS_BOX_CLIENT(self), FALSE);
+	g_return_val_if_fail(LF_IS_MULTIBOX(multibox), FALSE);
+
+	if (!self->has_slot)
+		return FALSE;
+	lf_multibox_set_source(multibox, self->source ? LF_MULTIBOX_SOURCE_THIS : LF_MULTIBOX_SOURCE_OTHER);
+	lf_multibox_set_disabled_groups(multibox, (const gchar * const *)self->off);
+	lf_multibox_set_round_robin(multibox, self->round_robin);
+	lf_multibox_set_broadcasting(multibox, self->broadcast_on);
+	return TRUE;
+}

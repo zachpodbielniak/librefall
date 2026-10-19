@@ -162,7 +162,7 @@ $(GIROUTDIR)/$(GIR_FILE): $(LIB_SHARED) $(GIR_HDRS) $(LIB_SRCS) | $(GIROUTDIR)
 		--namespace=$(GIR_NAMESPACE) --nsversion=$(API_VERSION) \
 		--identifier-prefix=Lf --symbol-prefix=lf \
 		--c-include="librefall.h" \
-		--include=GObject-2.0 --include=Gio-2.0 --include=Graylib-1 \
+		--include=GObject-2.0 --include=Gio-2.0 --include=Graylib-1 --include=Json-1.0 \
 		--add-include-path=$(GRAYLIB_DIR)/build/gir \
 		--library=librefall \
 		--library-path=$(PROJECT_ROOT)/$(OUTDIR) \

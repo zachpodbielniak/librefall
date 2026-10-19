@@ -1,0 +1,9 @@
+#+title: Control
+#+description: Driving a running game from outside and arranging its windows (M22)
+#+authors: Zach Podbielniak
+#+categories: librefall control
+#+created: 2026-10-19T18:00:00-04:00
+#+updated: 2026-10-19T18:00:00-04:00
+#+version: 0.1.0
+
+- [[file:multibox-layouts.org][multibox-layouts.org]]: multibox layouts (M22 U22.3): ISBoxer style arrangements of up to ten clients per monitor resolution in YAML, the gowl wire-protocol client, sway and no-compositor placement, the box controller and its channel, swapping the main box, the focus, the broadcast's switches, =/box=, =--box-command=, the box key bindings, a section for the =/librefall= skill

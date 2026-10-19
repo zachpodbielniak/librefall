@@ -209,6 +209,9 @@ lf_game_look_view_frame(
 	aspect = FALSE;
 	g_object_get(game->config, "video-retro-mode", &mode, "video-render-scale", &scale,
 	             "video-aspect-correct", &aspect, NULL);
+	/* M22 (U22.3): a small box of a --multibox launch draws at its slot's
+	 * lower scale (never above the configured one) */
+	scale = MIN(scale, lf_game_boxes_render_scale(game));
 	target = lf_a11y_get_view_frame(aspect, (LfRetroMode)mode, scale, width, height, out);
 	/* M21 (U21.5): photo mode's view is the whole window, in a target of its own */
 	if (lf_game_photo_view_frame(game, width, height, out))
