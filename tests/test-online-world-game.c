@@ -1143,6 +1143,104 @@ test_party_cast(
 	g_assert_cmpuint(stats.player_casts, ==, 1);
 }
 
+/*
+ * The gaps unit (M18 left the estate authority's move to another town
+ * covered by real data only): the session source, standing in the
+ * dungeon, verifies a claim on a building of the town elsewhere: it moves
+ * its session to the town's pixel, finds the building by its key and
+ * overwrites the client's facts with the world's; a key the town lacks
+ * and a pixel without a town are not found.
+ */
+static void
+test_estate_authority_moves(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfServerSessionSource) source = NULL;
+	g_autoptr(GPtrArray) buildings = NULL;
+	g_autoptr(GError) error = NULL;
+	const LfBuildingInfo *wanted;
+	LfServerBuilding building;
+	LfWorld *world;
+	gint x;
+	gint y;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	world = lf_session_get_world(f->session);
+	/* --- the town's buildings, read once from there --- */
+	g_assert_true(lf_world_teleport_map_pixel(world, LF_TS_TOWN_X, LF_TS_TOWN_Y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	buildings = lf_online_estate_town_buildings(f->session);
+	wanted = NULL;
+	for (i = 0; buildings != NULL && i < buildings->len && wanted == NULL; i++) {
+		const LfBuildingInfo *info = (const LfBuildingInfo *)g_ptr_array_index(buildings, i);
+
+		if (info != NULL)
+			wanted = info;
+	}
+	if (wanted == NULL) {
+		g_test_skip("the synthetic town has no buildings");
+		return;
+	}
+	/* --- back to an empty pixel: the authority must move to verify --- */
+	g_assert_true(lf_world_teleport_map_pixel(world, LF_TS_EMPTY_X, LF_TS_EMPTY_Y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	source = lf_server_session_source_new(f->session);
+	memset(&building, 0, sizeof(building));
+	building.map_x = LF_TS_TOWN_X;
+	building.map_y = LF_TS_TOWN_Y;
+	building.building_key = wanted->key;
+	/* the client's lies: another type, a palace's quality, a made-up name */
+	building.building_type = (gint)wanted->building_type == 0 ? 1 : 0;
+	building.quality = 99;
+	building.region = 7;
+	building.name = g_strdup("Not Really");
+	(void)lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren", &building,
+	                                                 &error);
+	/* whatever the rules say of its type, the world's facts were taken */
+	g_clear_error(&error);
+	lf_world_get_map_pixel(world, &x, &y);
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
+	g_assert_cmpint(building.building_type, ==, (gint)wanted->building_type);
+	g_assert_cmpint(building.quality, ==, wanted->quality);
+	g_assert_cmpint(building.region, ==, (gint)lf_location_get_region_index(lf_world_get_location(world)));
+	if (wanted->name != NULL && wanted->name[0] != '\0')
+		g_assert_cmpstr(building.name, ==, wanted->name);
+	g_free(building.name);
+
+	/* --- a key the town lacks: not found --- */
+	memset(&building, 0, sizeof(building));
+	building.map_x = LF_TS_TOWN_X;
+	building.map_y = LF_TS_TOWN_Y;
+	building.building_key = 999999;
+	g_assert_false(lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren",
+	                                                          &building, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_free(building.name);
+	/* --- a pixel without a town, and one off the map --- */
+	memset(&building, 0, sizeof(building));
+	building.map_x = LF_TS_EMPTY_X;
+	building.map_y = LF_TS_EMPTY_Y;
+	building.building_key = wanted->key;
+	g_assert_false(lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren",
+	                                                          &building, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	building.map_x = 5000;
+	g_assert_false(lf_server_estate_authority_verify_building(LF_SERVER_ESTATE_AUTHORITY(source), "wren",
+	                                                          &building, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_free(building.name);
+}
+
 gint
 main(
 	gint   argc,
@@ -1165,5 +1263,7 @@ main(
 	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
 	g_test_add("/online/world-game/ranged", Fx, NULL, fx_setup, test_ranged, fx_teardown);
 	g_test_add("/online/world-game/party-cast", Fx, NULL, fx_setup, test_party_cast, fx_teardown);
+	g_test_add("/online/world-game/estate-authority-moves", Fx, NULL, fx_setup, test_estate_authority_moves,
+	           fx_teardown);
 	return g_test_run();
 }
