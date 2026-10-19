@@ -111,7 +111,7 @@ The restore checks everything first (an id of 0 or twice, a missing kind or stat
 
 * Presentation
 
-=lf_steeds_draw()= (the game window, after the world): horses outside that are not ridden as Daggerfall's horse billboard in their coat (its four frames walk while it moves), wagons as placeholder boxes (a bed, four wheels, the caravan's canvas roof; a broken wagon greyed) until a model of our own exists.  Ridden steeds are not drawn: Daggerfall's riding view shows them.  =lf_steeds_release_gpu()= drops the uploaded coats when the window closes.
+=lf_steeds_draw()= (the game window, after the world): horses outside that are not ridden as Daggerfall's horse billboard in their coat (its four frames walk while it moves), wagons as our own procedural model since the gaps pass (=lf_wagon_model_draw()=, =src/steeds/lf-wagon-model.c=; no art is read or shipped): a bed with side and end boards, axles, spoked wheels that turn with the distance travelled (two on the light cart, four on the wagon and the caravan), a tongue with its singletree that rises to the horse's collar or rests on a prop, a driver's bench, goods on the wagon's bed, the caravan's arched canvas roof on five hoops; a broken wagon darker.  A horse standing within 7 m of the singletree (not ridden) is the puller: two traces, libregnum's =LrgRope= (verlet, ten segments, a little longer than the way across, resting on the ground), run from the singletree's ends to its collar and settle when it stops; a horse or wagon that jumps starts a fresh rope.  =tests/test-wagon-model.c= checks the dimensions, the hitch points for headings north, east and others, and the state; the look is reviewed in =tests/window/m10-steeds.lua= (screenshot 01).  Ridden steeds are not drawn: Daggerfall's riding view shows them.  =lf_steeds_release_gpu()= drops the uploaded coats when the window closes.
 
 * Scripts
 
@@ -130,6 +130,6 @@ gfloat speed = lf_transport_get_ride_speed(lf_transport_get_for_session(session)
 
 * Not yet
 
-- Wagons are placeholder boxes; a wagon model of our own (and a cart drawn behind a ridden horse in third person) is left for the bodies of M14.
+- A cart drawn behind a ridden horse in third person is still left (the horse is not drawn while ridden); the wagon model's harness reaches only a horse standing in front.
 - Following steeds take the straight line (sliding along steep ground); they do not path round buildings, and they pass through walls and town props (they have no collision).
 - Horses do not fight, flee or get hurt; there is no horse armour or saddlebags beyond the wagons.

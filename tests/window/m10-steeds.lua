@@ -7,7 +7,7 @@
 --
 -- Run by `make test-window` (tests/window/README.org).  The quick start,
 -- then Daggerfall at noon, god mode, the clock still.  One PNG per step:
---   01-following         a black horse and the caravan (placeholder boxes)
+--   01-following         a black horse and the caravan (our own model, a rope harness)
 --                        that followed the player, seen from ahead
 --   02-coats             two more horses in their coats (palomino, grey)
 --                        beside the black one: palette recolours
