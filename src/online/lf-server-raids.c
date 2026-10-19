@@ -23,6 +23,7 @@
 
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-raids-private.h"
+#include "living/lf-town-damage-private.h"
 
 /* the raids think twice a second */
 #define TICK_PERIOD (0.5)
@@ -79,12 +80,6 @@ typedef struct {
 	gboolean        grounded;   /* its height was read from the realm's terrain */
 } Site;
 
-/* the lasting damage a lost raid leaves in a town (the seam of M13's town damage book) */
-typedef struct {
-	GArray   *wrecked;      /* gint building keys, oldest first */
-	guint     casualties;   /* the dead not yet replaced (guards and townspeople) */
-	guint64   next_repair;  /* realm clock seconds of the next rebuilt building or replaced dead */
-} Town;
 
 /* what a player who was away is owed: the renown, the mounts won */
 typedef struct {
@@ -174,7 +169,7 @@ struct _LfServerRaids {
 	gpointer              loot_data;
 	GDestroyNotify        loot_destroy;
 	LfItemTemplateTable  *templates;    /* borrowed */
-	GHashTable           *towns;        /* town name -> Town* */
+	LfTownDamageBook     *towns;        /* M19 integration: M13's town damage book (owned) */
 	GHashTable           *owed;         /* account -> Owed* */
 	LfServerSessionSource *source;      /* the realm's game data, NULL */
 	gulong                joined_id;
@@ -992,7 +987,6 @@ raid_new(
 static void site_ground(LfServerRaids *self, Site *site);
 static void site_pixel(Site *site);
 static gint compare_keys(gconstpointer a, gconstpointer b);
-static Town *town_get(LfServerRaids *self, const gchar *town, gboolean create);
 
 /*
  * The site of a raid for the players' games (a world event of kind
@@ -1049,7 +1043,6 @@ call_watch(
 ){
 	g_autofree gchar *text = NULL;
 	GVariantBuilder builder;
-	Town *town;
 	guint guards;
 	guint lost;
 	guint i;
@@ -1060,8 +1053,7 @@ call_watch(
 	guards = lf_server_config_get_raids_town_watch(config(self));
 	if (guards == 0)
 		return;
-	town = town_get(self, raid->site->town, FALSE);
-	lost = town != NULL ? MIN(town->casualties, guards) : 0;
+	lost = MIN(lf_town_damage_book_get_casualties(self->towns, raid->site->town), guards);
 	guards -= lost;
 	if (guards == 0) {
 		text = g_strdup_printf("The town watch of %s lies dead or wounded from the last raid: nobody "
@@ -1460,33 +1452,6 @@ raid_pay(
 /* ------------------------------------------------------------------ */
 /* Towns: the damage of lost raids                                    */
 
-static void
-town_free(gpointer data)
-{
-	Town *town;
-
-	town = (Town *)data;
-	g_array_unref(town->wrecked);
-	g_free(town);
-}
-
-static Town *
-town_get(
-	LfServerRaids *self,
-	const gchar   *name,
-	gboolean       create
-){
-	Town *town;
-
-	town = (Town *)g_hash_table_lookup(self->towns, name);
-	if (town == NULL && create) {
-		town = g_new0(Town, 1);
-		town->wrecked = g_array_new(FALSE, FALSE, sizeof(gint));
-		g_hash_table_replace(self->towns, g_strdup(name), town);
-	}
-	return town;
-}
-
 /*
  * Whether raiders wreck a building of this type: shops, taverns and
  * houses (M13's town damage, feat/m13-gaps lf-living.c wreckable(): the
@@ -1581,24 +1546,24 @@ announce_town(
 	const gchar   *account
 ){
 	g_autoptr(GString) text = NULL;
+	g_autoptr(GArray) wrecked = NULL;
 	g_autofree gchar *room = NULL;
-	Town *town;
+	guint count;
 	guint i;
 
 	room = site->town_x >= 0 && g_str_has_prefix(site->room, "exterior:")
 	       ? g_strdup_printf("exterior:%d,%d", site->town_x, site->town_y) : g_strdup(site->room);
-	town = town_get(self, site->town, FALSE);
+	wrecked = lf_town_damage_book_get_wrecked(self->towns, site->town);
+	count = wrecked != NULL ? wrecked->len : 0;
 	text = g_string_new(site->town);
 	g_string_append_c(text, '|');
-	for (i = 0; town != NULL && i < town->wrecked->len; i++)
-		g_string_append_printf(text, "%s%d", i > 0 ? "," : "", g_array_index(town->wrecked, gint, i));
-	g_string_append_printf(text, "|%u", town != NULL ? town->casualties : 0u);
+	for (i = 0; i < count; i++)
+		g_string_append_printf(text, "%s%d", i > 0 ? "," : "", g_array_index(wrecked, gint, i));
+	g_string_append_printf(text, "|%u", lf_town_damage_book_get_casualties(self->towns, site->town));
 	if (account != NULL)
-		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_TOWN, 0, room, text->str,
-		                       town != NULL ? (gint)town->wrecked->len : 0);
+		lf_server_world_notify(self->world, account, LF_WORLD_EVENT_TOWN, 0, room, text->str, (gint)count);
 	else
-		lf_server_world_broadcast(self->world, LF_WORLD_EVENT_TOWN, 0, room, text->str,
-		                          town != NULL ? (gint)town->wrecked->len : 0);
+		lf_server_world_broadcast(self->world, LF_WORLD_EVENT_TOWN, 0, room, text->str, (gint)count);
 }
 
 /*
@@ -1618,7 +1583,7 @@ damage_town(
 	gboolean       lost
 ){
 	g_autoptr(GArray) keys = NULL;
-	Town *town;
+	g_autoptr(GArray) picked = NULL;
 	guint wanted;
 	guint wrecked;
 	guint dead;
@@ -1628,7 +1593,7 @@ damage_town(
 	wrecked = 0;
 	if (!lost && dead == 0)
 		return 0;
-	town = town_get(self, raid->site->town, TRUE);
+	picked = g_array_new(FALSE, FALSE, sizeof(gint));
 	if (lost) {
 		guint standing;
 
@@ -1642,70 +1607,90 @@ damage_town(
 			gboolean taken;
 
 			key = g_array_index(keys, gint, (guint)((mix(seed_of(self), raid->id, i, 21) + i) % keys->len));
-			taken = FALSE;
-			for (j = 0; j < town->wrecked->len && !taken; j++)
-				taken = g_array_index(town->wrecked, gint, j) == key;
+			taken = lf_town_damage_book_is_wrecked(self->towns, raid->site->town, key);
+			for (j = 0; j < picked->len && !taken; j++)
+				taken = g_array_index(picked, gint, j) == key;
 			if (taken)
 				continue;
-			g_array_append_val(town->wrecked, key);
+			g_array_append_val(picked, key);
 			wrecked++;
 		}
 		/* the townspeople: one for each building burnt, at least one */
 		dead += MAX(wrecked, 1u);
 	}
-	town->casualties += dead;
-	if (town->next_repair == 0)
-		town->next_repair = world_seconds(self) +
-		                    (guint64)lf_server_config_get_raids_repair_hours(config(self)) * 3600u;
+	/* M19 integration: M13's book keeps it (its rule: a new raid on a
+	 * mending town starts the repair clock again) */
+	lf_town_damage_book_add(self->towns, raid->site->town, (const gint *)(gpointer)picked->data, picked->len,
+	                        dead, world_seconds(self) +
+	                        (guint64)lf_server_config_get_raids_repair_hours(config(self)) * 3600u);
 	self->dirty = TRUE;
 	announce_town(self, raid->site, NULL);
 	return wrecked;
 }
 
-/* the towns mend on the realm clock: one building, or one of the dead, a period */
+/* whether the book's record of @town differs in two saves of it */
+static gboolean
+town_changed(
+	GVariant    *before,
+	GVariant    *after,
+	const gchar *town
+){
+	g_autofree gchar *folded = NULL;
+	GVariant *saves[2];
+	GVariant *found[2];
+	gboolean changed;
+	guint k;
+
+	folded = g_utf8_strdown(town != NULL ? town : "", -1);
+	saves[0] = before;
+	saves[1] = after;
+	for (k = 0; k < 2; k++) {
+		GVariantIter iter;
+		GVariant *row;
+
+		found[k] = NULL;
+		g_variant_iter_init(&iter, saves[k]);
+		while ((row = g_variant_iter_next_value(&iter)) != NULL) {
+			const gchar *name;
+
+			g_variant_get_child(row, 0, "&s", &name);
+			if (found[k] == NULL && g_strcmp0(name, folded) == 0)
+				found[k] = g_variant_ref(row);
+			g_variant_unref(row);
+		}
+	}
+	changed = (found[0] == NULL) != (found[1] == NULL) ||
+	          (found[0] != NULL && !g_variant_equal(found[0], found[1]));
+	for (k = 0; k < 2; k++)
+		if (found[k] != NULL)
+			g_variant_unref(found[k]);
+	return changed;
+}
+
+/* the towns mend on the realm clock: one building, or one of the dead, a
+ * period (M13's town damage book's own rule); the towns that changed are
+ * told to the players again */
 static void
 repair_towns(LfServerRaids *self)
 {
-	g_autoptr(GPtrArray) names = NULL;
-	GHashTableIter iter;
-	gpointer key;
-	gpointer value;
-	guint64 now;
+	g_autoptr(GVariant) before = NULL;
+	g_autoptr(GVariant) after = NULL;
 	guint64 period;
-	guint i;
+	guint j;
 
-	now = world_seconds(self);
 	period = (guint64)lf_server_config_get_raids_repair_hours(config(self)) * 3600u;
-	names = g_ptr_array_new();
-	g_hash_table_iter_init(&iter, self->towns);
-	while (g_hash_table_iter_next(&iter, &key, &value))
-		if (((Town *)value)->next_repair != 0 && ((Town *)value)->next_repair <= now)
-			g_ptr_array_add(names, key);
-	for (i = 0; i < names->len; i++) {
-		const gchar *name;
-		Town *town;
-		guint j;
+	before = g_variant_ref_sink(lf_town_damage_book_save(self->towns));
+	lf_town_damage_book_advance(self->towns, world_seconds(self), period);
+	after = g_variant_ref_sink(lf_town_damage_book_save(self->towns));
+	if (g_variant_equal(before, after))
+		return;
+	self->dirty = TRUE;
+	for (j = 0; j < self->sites->len; j++) {
+		Site *site;
 
-		name = (const gchar *)g_ptr_array_index(names, i);
-		town = town_get(self, name, FALSE);
-		/* every period that passed (a realm that slept catches up) */
-		while (town->next_repair != 0 && town->next_repair <= now) {
-			if (town->wrecked->len > 0)
-				g_array_remove_index(town->wrecked, 0);
-			if (town->casualties > 0)
-				town->casualties--;
-			town->next_repair = town->wrecked->len > 0 || town->casualties > 0 ? town->next_repair + period : 0;
-		}
-		self->dirty = TRUE;
-		for (j = 0; j < self->sites->len; j++) {
-			Site *site;
-
-			site = (Site *)g_ptr_array_index(self->sites, j);
-			if (site->kind == LF_RAID_SITE_TOWN && g_strcmp0(site->town, name) == 0)
-				announce_town(self, site, NULL);
-		}
-		if (town->next_repair == 0)
-			g_hash_table_remove(self->towns, name);
+		site = (Site *)g_ptr_array_index(self->sites, j);
+		if (site->kind == LF_RAID_SITE_TOWN && town_changed(before, after, site->town))
+			announce_town(self, site, NULL);
 	}
 }
 
@@ -1762,11 +1747,9 @@ raid_finish(
 	notice_all(self, raid, won ? LF_RAID_NOTICE_WON : LF_RAID_NOTICE_FAILED, text);
 	if (!won && raid->kind != LF_RAID_KIND_WORLD_BOSS) {
 		g_autofree gchar *line = NULL;
-		Town *town;
 
-		town = town_get(self, raid->site->town, FALSE);
 		line = g_strdup_printf("%s lies wrecked: %u buildings burnt, %u dead to mourn.", raid->site->town,
-		                       wrecked, town != NULL ? town->casualties : 0u);
+		                       wrecked, lf_town_damage_book_get_casualties(self->towns, raid->site->town));
 		notice_all(self, raid, LF_RAID_NOTICE_DAMAGE, line);
 	}
 	raid_end(self, raid);
@@ -1928,15 +1911,13 @@ watch_holds(
 	LfServerRaids *self,
 	Raid          *raid
 ){
-	Town *town;
 	guint guards;
 	guint lost;
 	guint strength;
 	guint raiders;
 
 	guards = lf_server_config_get_raids_town_watch(config(self));
-	town = town_get(self, raid->site->town, FALSE);
-	lost = town != NULL ? MIN(town->casualties, guards) : 0;
+	lost = MIN(lf_town_damage_book_get_casualties(self->towns, raid->site->town), guards);
 	guards -= lost;
 	guards = guards > raid->guards_fallen ? guards - raid->guards_fallen : 0;
 	strength = guards * LF_TOWN_WATCH_RAID_STRENGTH;
@@ -3009,7 +2990,7 @@ lf_server_raids_tick(
 	}
 
 	/* the towns mend */
-	if (g_hash_table_size(self->towns) > 0)
+	if (lf_town_damage_book_get_town_count(self->towns) > 0)
 		repair_towns(self);
 
 	/* bosses whose timers are up, and bosses a restarted realm still owes */
@@ -3105,7 +3086,9 @@ on_player_joined(
 		Site *site;
 
 		site = (Site *)g_ptr_array_index(self->sites, i);
-		if (site->kind == LF_RAID_SITE_TOWN && town_get(self, site->town, FALSE) != NULL)
+		if (site->kind == LF_RAID_SITE_TOWN &&
+		    (lf_town_damage_book_get_wrecked_count(self->towns, site->town) > 0 ||
+		     lf_town_damage_book_get_casualties(self->towns, site->town) > 0))
 			announce_town(self, site, account);
 	}
 }
@@ -3117,17 +3100,19 @@ lf_server_raids_get_town_damage(
 	guint         *out_wrecked,
 	guint         *out_casualties
 ){
-	Town *record;
+	guint wrecked;
+	guint casualties;
 
 	g_return_val_if_fail(LF_IS_SERVER_RAIDS(self), FALSE);
 	g_return_val_if_fail(town != NULL, FALSE);
 
-	record = town_get(self, town, FALSE);
+	wrecked = lf_town_damage_book_get_wrecked_count(self->towns, town);
+	casualties = lf_town_damage_book_get_casualties(self->towns, town);
 	if (out_wrecked != NULL)
-		*out_wrecked = record != NULL ? record->wrecked->len : 0;
+		*out_wrecked = wrecked;
 	if (out_casualties != NULL)
-		*out_casualties = record != NULL ? record->casualties : 0;
-	return record != NULL;
+		*out_casualties = casualties;
+	return wrecked > 0 || casualties > 0;
 }
 
 gint
@@ -3534,33 +3519,38 @@ answer_sigil(
 	raid_finish(self, raid, TRUE);
 }
 
-/* /raids towns: the damage the realm's towns carry */
+/* /raids towns: the damage the realm's towns carry (by the sites' names) */
 static void
 answer_towns(
 	LfServerRaids *self,
 	const gchar   *account
 ){
-	g_autoptr(GPtrArray) names = NULL;
-	GHashTableIter iter;
-	gpointer key;
+	g_autoptr(GHashTable) told = NULL;
+	guint said;
 	guint i;
 
-	names = g_ptr_array_new();
-	g_hash_table_iter_init(&iter, self->towns);
-	while (g_hash_table_iter_next(&iter, &key, NULL))
-		g_ptr_array_add(names, key);
-	g_ptr_array_sort(names, compare_keys);
-	if (names->len == 0)
-		notice_account(self, account, NULL, LF_RAID_NOTICE_LIST, "No town carries the marks of a raid.");
-	for (i = 0; i < names->len; i++) {
+	told = g_hash_table_new(g_str_hash, g_str_equal);
+	said = 0;
+	for (i = 0; i < self->sites->len; i++) {
 		g_autofree gchar *line = NULL;
-		Town *town;
+		Site *site;
+		guint wrecked;
+		guint dead;
 
-		town = town_get(self, (const gchar *)g_ptr_array_index(names, i), FALSE);
-		line = g_strdup_printf("%s: %u buildings wrecked, %u dead to replace.",
-		                       (const gchar *)g_ptr_array_index(names, i), town->wrecked->len, town->casualties);
+		site = (Site *)g_ptr_array_index(self->sites, i);
+		if (site->town == NULL || g_hash_table_contains(told, site->town))
+			continue;
+		g_hash_table_add(told, site->town);
+		wrecked = lf_town_damage_book_get_wrecked_count(self->towns, site->town);
+		dead = lf_town_damage_book_get_casualties(self->towns, site->town);
+		if (wrecked == 0 && dead == 0)
+			continue;
+		line = g_strdup_printf("%s: %u buildings wrecked, %u dead to replace.", site->town, wrecked, dead);
 		notice_account(self, account, NULL, LF_RAID_NOTICE_LIST, line);
+		said++;
 	}
+	if (said == 0)
+		notice_account(self, account, NULL, LF_RAID_NOTICE_LIST, "No town carries the marks of a raid.");
 }
 
 gboolean
@@ -3620,7 +3610,6 @@ lf_server_raids_save_state(LfServerRaids *self)
 	GVariantBuilder mounts;
 	GVariantBuilder won;
 	GVariantBuilder failed;
-	GVariantBuilder towns;
 	GVariantBuilder owed;
 	GVariantDict dict;
 	g_autoptr(GPtrArray) sorted = NULL;
@@ -3688,22 +3677,8 @@ lf_server_raids_save_state(LfServerRaids *self)
 		g_variant_builder_add(&won, "u", self->won[i]);
 		g_variant_builder_add(&failed, "u", self->failed[i]);
 	}
-	/* v2: the towns' damage, sorted by name (M13's town damage book's shape) */
-	g_ptr_array_set_size(keys, 0);
-	g_hash_table_iter_init(&iter, self->towns);
-	while (g_hash_table_iter_next(&iter, &key, NULL))
-		g_ptr_array_add(keys, key);
-	g_ptr_array_sort(keys, compare_keys);
-	g_variant_builder_init(&towns, G_VARIANT_TYPE("a" TOWN_TYPE));
-	for (i = 0; i < keys->len; i++) {
-		Town *town;
-
-		town = town_get(self, (const gchar *)g_ptr_array_index(keys, i), FALSE);
-		g_variant_builder_add(&towns, "(s@aiut)", (const gchar *)g_ptr_array_index(keys, i),
-		                      g_variant_new_fixed_array(G_VARIANT_TYPE_INT32, town->wrecked->data,
-		                                                town->wrecked->len, sizeof(gint32)),
-		                      town->casualties, town->next_repair);
-	}
+	/* v2: the towns' damage: M13's town damage book saves itself (its
+	 * shape is the section's, sorted by name) */
 	/* v2: what players away are owed, sorted by account */
 	g_ptr_array_set_size(keys, 0);
 	g_hash_table_iter_init(&iter, self->owed);
@@ -3739,7 +3714,7 @@ lf_server_raids_save_state(LfServerRaids *self)
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "next-id", "u", self->next_id);
 	g_variant_dict_insert_value(&dict, "regions", g_variant_builder_end(&regions));
-	g_variant_dict_insert_value(&dict, "towns", g_variant_builder_end(&towns));
+	g_variant_dict_insert_value(&dict, "towns", lf_town_damage_book_save(self->towns));
 	g_variant_dict_insert_value(&dict, "owed", g_variant_builder_end(&owed));
 	g_variant_dict_insert_value(&dict, "lockouts", lrg_mmo_lockout_to_variant(self->lockout));
 	g_variant_dict_insert_value(&dict, "mounts", g_variant_builder_end(&mounts));
@@ -3773,7 +3748,7 @@ lf_server_raids_restore_state(
 	g_autoptr(LrgMmoLockout) probe = NULL;
 	g_autoptr(GHashTable) staged_regions = NULL;
 	g_autoptr(GHashTable) staged_mounts = NULL;
-	g_autoptr(GHashTable) staged_towns = NULL;
+	g_autoptr(LfTownDamageBook) staged_towns = NULL;
 	g_autoptr(GHashTable) staged_owed = NULL;
 	GVariantIter iter;
 	guint32 next_id;
@@ -3788,7 +3763,7 @@ lf_server_raids_restore_state(
 		lrg_mmo_lockout_clear(self->lockout);
 		g_hash_table_remove_all(self->mounts);
 		g_hash_table_remove_all(self->saved);
-		g_hash_table_remove_all(self->towns);
+		lf_town_damage_book_clear(self->towns);
 		g_hash_table_remove_all(self->owed);
 		memset(self->won, 0, sizeof(self->won));
 		memset(self->failed, 0, sizeof(self->failed));
@@ -3865,36 +3840,17 @@ lf_server_raids_restore_state(
 		}
 	}
 
-	/* v2: the towns' damage (a v1 section, converted by its step, has none) */
-	staged_towns = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, town_free);
+	/* v2: the towns' damage (a v1 section, converted by its step, has none):
+	 * M13's book checks it and changes nothing when it is refused */
+	staged_towns = lf_town_damage_book_new();
 	towns = g_variant_lookup_value(state, "towns", NULL);
 	if (towns != NULL) {
-		GVariant *keys;
-		const gchar *name;
-		guint32 dead;
-		guint64 repair;
+		g_autoptr(GError) local = NULL;
 
 		if (!g_variant_is_of_type(towns, G_VARIANT_TYPE("a" TOWN_TYPE)))
 			return bad_state(error, "towns are not a" TOWN_TYPE);
-		g_variant_iter_init(&iter, towns);
-		while (g_variant_iter_next(&iter, "(&s@aiut)", &name, &keys, &dead, &repair)) {
-			g_autoptr(GVariant) owned = keys;
-			const gint32 *list;
-			gsize n;
-			Town *town;
-
-			list = (const gint32 *)g_variant_get_fixed_array(owned, &n, sizeof(gint32));
-			if (!name_ok(name) || g_hash_table_contains(staged_towns, name) || n > 4096 ||
-			    (repair == 0 && (n > 0 || dead > 0)))
-				return bad_state(error, "a town is malformed or repeated");
-			town = g_new0(Town, 1);
-			town->wrecked = g_array_sized_new(FALSE, FALSE, sizeof(gint), (guint)n);
-			if (n > 0)
-				g_array_append_vals(town->wrecked, list, (guint)n);
-			town->casualties = dead;
-			town->next_repair = repair;
-			g_hash_table_replace(staged_towns, g_strdup(name), town);
-		}
+		if (!lf_town_damage_book_restore(staged_towns, towns, &local))
+			return bad_state(error, local->message);
 	}
 
 	/* v2: what players away are owed */
@@ -3960,7 +3916,7 @@ lf_server_raids_restore_state(
 
 	/* --- apply --- */
 	self->next_id = next_id;
-	g_hash_table_unref(self->towns);
+	lf_town_damage_book_free(self->towns);
 	self->towns = g_steal_pointer(&staged_towns);
 	g_hash_table_unref(self->owed);
 	self->owed = g_steal_pointer(&staged_owed);
@@ -4045,7 +4001,7 @@ lf_server_raids_finalize(GObject *object)
 	g_clear_pointer(&self->regions, g_hash_table_unref);
 	g_clear_pointer(&self->saved, g_hash_table_unref);
 	g_clear_pointer(&self->mounts, g_hash_table_unref);
-	g_clear_pointer(&self->towns, g_hash_table_unref);
+	g_clear_pointer(&self->towns, lf_town_damage_book_free);
 	g_clear_pointer(&self->owed, g_hash_table_unref);
 	g_clear_pointer(&self->refused, g_variant_unref);
 	g_clear_object(&self->source);
@@ -4099,7 +4055,7 @@ lf_server_raids_init(LfServerRaids *self)
 	self->raids = g_ptr_array_new_with_free_func(raid_free);
 	self->board = lrg_mmo_tag_board_new();
 	self->mounts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-	self->towns = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, town_free);
+	self->towns = lf_town_damage_book_new();
 	self->owed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, owed_free);
 	self->rand = g_rand_new();
 }
