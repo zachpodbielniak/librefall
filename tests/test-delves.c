@@ -1415,6 +1415,108 @@ test_session_chest(
 
 /* G9: the dungeon's hand-made keeper: its name and powers (in the
  * delve's body when the game lacks its kind), its call at half health */
+/* a slab of floor (its top at @y) for a walk grid of the test's own */
+static void
+floor_slab(
+	LfCollisionGeometry *g,
+	gfloat               x0,
+	gfloat               z0,
+	gfloat               x1,
+	gfloat               z1,
+	gfloat               y
+){
+	gfloat a[3];
+	gfloat b[3];
+	gfloat c[3];
+	gfloat d[3];
+
+	a[0] = x0; a[1] = y; a[2] = z0;
+	b[0] = x1; b[1] = y; b[2] = z0;
+	c[0] = x1; c[1] = y; c[2] = z1;
+	d[0] = x0; d[1] = y; d[2] = z1;
+	/* the top, facing up */
+	lf_collision_geometry_append_triangle(g, a, c, b, LF_COLLISION_TAG_STATIC);
+	lf_collision_geometry_append_triangle(g, a, d, c, LF_COLLISION_TAG_STATIC);
+}
+
+/*
+ * The gaps batch 2 integration: the keeper comes on floor the player
+ * reaches, and a keeper that stands where the player's walk cannot reach
+ * (as one that dropped off a ledge) is placed again, after a few
+ * seconds, on floor the player reaches.  The walk grid is the test's own
+ * (the synthetic dungeon is a few samples): a wide floor round the
+ * player and a ledge 60 m off it, joined to nothing.
+ */
+static void
+test_session_keeper_reach(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfNavGrid) grid = NULL;
+	g_autoptr(LfCollisionGeometry) geometry = NULL;
+	LfWorld *world;
+	LfEntity *keeper;
+	gfloat feet[3];
+	gfloat at[3];
+	gfloat ledge[3];
+	gfloat home[3];
+	gboolean back;
+	guint i;
+
+	(void)data;
+	g_assert_true(lf_delves_start(f->delves, TS_REGION, TS_DUNGEON, 1, 1, &error));
+	g_assert_no_error(error);
+	world = lf_session_get_world(f->session);
+	lf_entity_get_position(player(f), feet);
+	geometry = lf_collision_geometry_new();
+	floor_slab(geometry, feet[0] - 30.0f, feet[2] - 30.0f, feet[0] + 30.0f, feet[2] + 30.0f, feet[1]);
+	floor_slab(geometry, feet[0] + 90.0f, feet[2] - 5.0f, feet[0] + 100.0f, feet[2] + 5.0f, feet[1] + 6.0f);
+	grid = lf_nav_grid_new();
+	g_assert_true(lf_nav_grid_bake(grid, geometry, lf_world_get_collision(world), NULL, &error));
+	g_assert_no_error(error);
+	lf_nav_grid_attach(grid, lf_world_get_collision(world), lf_world_get_scene(world));
+	g_assert_true(lf_nav_grid_ensure_for_world(world, NULL) == grid);
+	g_assert_cmpuint(lf_nav_grid_get_region(grid, feet), !=, 0);
+
+	for (i = 0; lf_delves_get_keeper(f->delves) == 0 && i < 200; i++) {
+		g_autoptr(GPtrArray) foes = living_foes(f);
+
+		lf_entity_die((LfEntity *)g_ptr_array_index(foes, 0), player(f));
+	}
+	keeper = lf_entity_manager_find(lf_session_get_entities(f->session), lf_delves_get_keeper(f->delves));
+	g_assert_nonnull(keeper);
+	/* it came on floor the player reaches */
+	lf_entity_get_position(keeper, at);
+	g_assert_true(lf_nav_grid_is_connected(grid, feet, at));
+
+	/* --- on the ledge nobody walks to --- */
+	ledge[0] = feet[0] + 95.0f;
+	ledge[1] = feet[1] + 6.0f;
+	ledge[2] = feet[2];
+	g_assert_cmpuint(lf_nav_grid_get_region(grid, ledge), !=, 0);
+	g_assert_false(lf_nav_grid_is_connected(grid, feet, ledge));
+	lf_entity_set_position(keeper, ledge);
+	step(f, 1);
+	lf_entity_get_position(keeper, at);
+	g_assert_false(lf_nav_grid_is_connected(grid, feet, at));
+	/* a few seconds out of reach: placed again where the player walks */
+	/* (the player held where it stands and the keeper on the ledge: the
+	 * synthetic dungeon has no floor of its own under either) */
+	memcpy(home, feet, sizeof(home));
+	back = FALSE;
+	for (i = 0; i < 6 * 60 && !back; i++) {
+		lf_session_teleport_player(f->session, home);
+		lf_entity_set_position(keeper, at[0] > home[0] + 60.0f ? ledge : at);
+		step(f, 1);
+		lf_entity_get_position(keeper, at);
+		back = lf_nav_grid_is_connected(grid, home, at);
+	}
+	g_assert_true(back);
+	g_assert_cmpfloat(i, >=, 2 * 60);
+	g_assert_false(lf_entity_is_dead(keeper));
+}
+
 static void
 test_session_hand_made_keeper(
 	Fx            *f,
@@ -1621,6 +1723,7 @@ main(
 	ADD("/delves/session/save", test_session_save);
 	ADD("/delves/session/chest", test_session_chest);
 	ADD("/delves/session/hand-made-keeper", test_session_hand_made_keeper);
+	ADD("/delves/session/keeper-reach", test_session_keeper_reach);
 	ADD("/delves/session/best-tier-guard", test_session_best_tier_guard);
 	ADD("/delves/session/board-object", test_session_board_object);
 #undef ADD

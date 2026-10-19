@@ -35,6 +35,15 @@
 #define FIRE_AURA_CHANCE  (100)    /* per mille of plain foes made burning champions */
 #define DARKNESS_SCALE    (0.5f)
 
+/* a keeper out of the player's reach for this long is placed again on
+ * floor the player reaches (a fall from a ledge settles first), at most
+ * KEEPER_MOVES times a run; the floor is looked for at these radii round
+ * the point it would stand at */
+#define KEEPER_LOST_SECONDS (3.0)
+#define KEEPER_CHECK_SECONDS (0.5)
+#define KEEPER_MOVES (3u)
+static const gfloat keeper_radii[] = { 6.0f, 16.0f, 40.0f };
+
 /* the keeper: a champion with two powers and twice a champion's health
  * (lf_delve_foe_health_scale()); a delve without foes calls a rat */
 #define KEEPER_POWERS     (2u)
@@ -107,6 +116,11 @@ typedef struct {
 	gboolean     keeper_called;   /* its minions came at half health */
 	gboolean     keeper_fell;     /* keeper_feet holds where it fell */
 	gfloat       keeper_feet[3];
+	/* the gaps batch 2 integration: a keeper the walk cannot reach (off a
+	 * ledge) stands again on floor the player reaches */
+	gdouble      keeper_lost;     /* seconds it has stood out of reach */
+	gdouble      keeper_check;    /* seconds until the next look */
+	guint        keeper_moves;    /* re-placements this run */
 	guint64      chest;           /* the reward chest's load id, 0 none */
 	/* G9: a save inside the run resumes it where the player stood */
 	gboolean     resume;
@@ -903,6 +917,53 @@ beside_player(
 	out[2] -= cosf(yaw) * 1.0f;
 }
 
+/*
+ * keeper_floor:
+ * The gaps batch 2 integration: where a keeper stands that the player
+ * can walk to.  On the walk grid, the floor nearest @near that the
+ * player's feet reach (lf_nav_grid_project_near() with the player as its
+ * region), looked for at widening radii; failing that, floor a few
+ * metres from the player towards @near, then under the player.  @out is
+ * @near when there is no grid or no player (nothing to check against).
+ * Returns FALSE then, or when no reachable floor was found at all.
+ */
+static gboolean
+keeper_floor(
+	LfDelves     *self,
+	const gfloat *near,
+	gfloat       *out
+){
+	LfNavGrid *grid;
+	LfEntity *player;
+	gfloat feet[3];
+	gfloat toward[3];
+	gfloat dx;
+	gfloat dz;
+	gfloat length;
+	guint i;
+
+	memcpy(out, near, 3 * sizeof(gfloat));
+	player = player_of(self);
+	grid = world_of(self) != NULL ? lf_nav_grid_ensure_for_world(world_of(self), NULL) : NULL;
+	if (grid == NULL || player == NULL)
+		return FALSE;
+	lf_entity_get_position(player, feet);
+	for (i = 0; i < G_N_ELEMENTS(keeper_radii); i++)
+		if (lf_nav_grid_project_near(grid, near, feet, keeper_radii[i], out))
+			return TRUE;
+	/* --- none near it: a few metres from the player, its way --- */
+	dx = near[0] - feet[0];
+	dz = near[2] - feet[2];
+	length = sqrtf(dx * dx + dz * dz);
+	toward[0] = feet[0] + (length > 1e-3f ? dx / length * 4.0f : 0.0f);
+	toward[1] = feet[1];
+	toward[2] = feet[2] + (length > 1e-3f ? dz / length * 4.0f : 0.0f);
+	if (lf_nav_grid_project_near(grid, toward, feet, 8.0f, out))
+		return TRUE;
+	memcpy(out, near, 3 * sizeof(gfloat));
+	return FALSE;
+}
+
 /* G2: the session's bots, NULL without a session */
 static LfBots *
 bots_of(LfDelves *self)
@@ -1572,6 +1633,9 @@ enter_run(
 	self->run.keeper_called = FALSE;
 	self->run.keeper_fell = FALSE;
 	self->run.chest = 0;
+	self->run.keeper_lost = 0.0;
+	self->run.keeper_check = 0.0;
+	self->run.keeper_moves = 0;
 	self->companion = 0;
 	/* G9: the dungeon's hand-made keeper (delves.hand-made-keepers) */
 	self->run.keeper_entry = option_bool(self, "delves-hand-made-keepers", TRUE)
@@ -2212,20 +2276,14 @@ on_died(
 		self->run.kill_xp += LF_DELVES_KILL_XP;
 	if (self->run.keeper == 0 && self->run.kills >= self->run.objective) {
 		gfloat feet[3];
-		LfNavGrid *grid;
 		gfloat floor[3];
 
 		lf_entity_get_position(entity, feet);
-		/* on the floor near where it fell, towards the player (a flyer
-		 * falls in mid-air) */
-		grid = lf_nav_grid_ensure_for_world(world_of(self), NULL);
-		if (grid != NULL && player_of(self) != NULL) {
-			gfloat towards[3];
-
-			lf_entity_get_position(player_of(self), towards);
-			if (lf_nav_grid_project_near(grid, feet, towards, 6.0f, floor))
-				memcpy(feet, floor, sizeof(floor));
-		}
+		/* on floor the player reaches, nearest where it fell (a flyer
+		 * falls in mid-air, a foe on a ledge would stand where nobody
+		 * walks: keeper_floor()) */
+		if (keeper_floor(self, feet, floor))
+			memcpy(feet, floor, sizeof(floor));
 		summon_keeper(self, self->run.keeper_kind >= 0 ? self->run.keeper_kind
 		                                               : lf_enemy_get_mobile_id(LF_ENEMY(entity)), feet);
 		if (self->run.keeper == G_MAXUINT64)
@@ -2515,6 +2573,56 @@ keeper_tick(LfDelves *self)
 	}
 }
 
+/*
+ * keeper_reach_tick:
+ * The gaps batch 2 integration: a keeper that stands where the player's
+ * walk cannot reach (it dropped off a ledge, a flyer settled in a pit)
+ * for KEEPER_LOST_SECONDS is placed again on floor the player reaches
+ * (keeper_floor(), nearest where it stands), at most KEEPER_MOVES times a
+ * run.  Looks every KEEPER_CHECK_SECONDS; nothing without a walk grid.
+ */
+static void
+keeper_reach_tick(
+	LfDelves *self,
+	gdouble   delta
+){
+	LfEntity *keeper;
+	LfEntity *player;
+	LfNavGrid *grid;
+	gfloat at[3];
+	gfloat feet[3];
+	gfloat floor[3];
+
+	if (self->run.keeper == 0 || self->run.keeper == G_MAXUINT64 || self->run.completed ||
+	    self->run.keeper_moves >= KEEPER_MOVES || entities_of(self) == NULL)
+		return;
+	self->run.keeper_check -= delta;
+	if (self->run.keeper_check > 0.0)
+		return;
+	self->run.keeper_check = KEEPER_CHECK_SECONDS;
+	keeper = lf_entity_manager_find(entities_of(self), self->run.keeper);
+	player = player_of(self);
+	grid = world_of(self) != NULL ? lf_nav_grid_ensure_for_world(world_of(self), NULL) : NULL;
+	if (keeper == NULL || lf_entity_is_dead(keeper) || player == NULL || grid == NULL)
+		return;
+	lf_entity_get_position(keeper, at);
+	lf_entity_get_position(player, feet);
+	/* the player off the floor (a jump, a swim) says nothing of the keeper */
+	if (lf_nav_grid_get_region(grid, feet) == 0 || lf_nav_grid_is_connected(grid, feet, at)) {
+		self->run.keeper_lost = 0.0;
+		return;
+	}
+	self->run.keeper_lost += KEEPER_CHECK_SECONDS;
+	if (self->run.keeper_lost < KEEPER_LOST_SECONDS)
+		return;
+	self->run.keeper_lost = 0.0;
+	self->run.keeper_moves++;
+	if (!keeper_floor(self, at, floor))
+		return;
+	lf_entity_set_position(keeper, floor);
+	g_debug("delves: the keeper stood out of reach; placed again at %.1f %.1f %.1f", floor[0], floor[1], floor[2]);
+}
+
 void
 lf_delves_update(
 	LfDelves *self,
@@ -2565,6 +2673,7 @@ lf_delves_update(
 		return;
 	self->run.seconds += delta;
 	keeper_tick(self);
+	keeper_reach_tick(self, delta);
 	companion_tick(self, delta);
 }
 
