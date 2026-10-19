@@ -19,6 +19,8 @@ G_BEGIN_DECLS
 
 #define LF_SV_CLIMATE_FIRST (223)
 #define LF_SV_CLIMATES      (10)
+/* gaps (G10): the regions of MAPNAMES */
+#define LF_SV_REGIONS       (62)
 #define LF_SV_MONTHS        (12)
 #define LF_SV_HOURS         (24)
 #define LF_SV_WEATHERS      (7)
@@ -70,6 +72,8 @@ typedef struct {
 	gchar     *name;
 	GArray    *regions;   /* gint */
 	GArray    *climates;  /* gint */
+	GArray    *region_climates; /* gint: gaps, a region whose dominant climate is one of these (empty: none) */
+	gint       map_rows[2];     /* gaps: and whose centre lies in these map rows (0 .. 499) */
 	GPtrArray *rows;      /* LfSvRow* */
 } LfSvMenu;
 
@@ -97,6 +101,7 @@ typedef struct {
 	gdouble     fire_radius;
 	gdouble     fire_hours;
 	GArray     *fire_flats;     /* LfSvFlat */
+	GArray     *fire_models;    /* guint32 ARCH3D ids (gaps: fireplaces), never NULL after a parse */
 	LfSvFlat    campfire_flat;
 	GArray     *water_flats;    /* LfSvFlat */
 	gdouble     water_radius;

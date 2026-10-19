@@ -108,7 +108,10 @@ test_tables(void)
 		{ "tavern-menus.yaml", "- [fish-pie, 5]", "- [dragon-pie, 5]", "dragon-pie" },
 		{ "tavern-menus.yaml", "- [roast-fowl, 7]", "- [roast-fowl, -7]", "price" },
 		{ "tavern-menus.yaml", "    - id: default", "    - id: plain", "default" },
-		{ "tavern-menus.yaml", "regions: [1, 4,", "regions: [99, 4,", "regions" },
+		{ "tavern-menus.yaml", "region-climates: [226, 230, 231, 232]\n      map-rows: [0, 99]",
+		  "region-climates: [99, 230, 231, 232]\n      map-rows: [0, 99]", "region-climates" },
+		{ "tavern-menus.yaml", "map-rows: [0, 99]", "map-rows: [99, 0]", "map-rows" },
+		{ "survival.yaml", "fire-models: [41116, 41117]", "fire-models: [41116, -3]", "fire-models" },
 		{ "tavern-menus.yaml", "kind: drink, thirst: 35", "kind: drink, thirst: 0", "thirst" }
 	};
 	guint i;
@@ -734,11 +737,31 @@ test_taverns(void)
 
 	s = new_survival();
 
-	/* by region, then climate, then the default */
+	/* without the world maps a region is unknown: the pixel's climate, then the default */
+	g_assert_false(lf_survival_get_region_profile(s, 17, NULL, NULL));
+	g_assert_cmpstr(lf_survival_get_menu_id(s, 17, 231), ==, "default");
+	/* gaps (G10): by the region's geography (the real world's numbers, from CLIMATE.PAK and POLITIC.PAK) */
+	lf_survival_set_region_profile(s, 17, 231, 180);    /* Daggerfall: woodland, the bay */
+	lf_survival_set_region_profile(s, 5, 231, 69);      /* the north coast */
+	lf_survival_set_region_profile(s, 20, 229, 387);    /* Sentinel: subtropical, south */
+	lf_survival_set_region_profile(s, 0, 224, 447);     /* the Alik'r: desert */
+	lf_survival_set_region_profile(s, 1, 226, 412);     /* the Dragontail Mountains, south */
 	g_assert_cmpstr(lf_survival_get_menu_id(s, 17, 231), ==, "high-rock-heartland");
-	g_assert_cmpstr(lf_survival_get_menu_id(s, 23, 231), ==, "high-rock-north");
+	g_assert_cmpstr(lf_survival_get_menu_id(s, 5, 231), ==, "high-rock-north");
 	g_assert_cmpstr(lf_survival_get_menu_id(s, 20, 224), ==, "hammerfell-coast");
 	g_assert_cmpstr(lf_survival_get_menu_id(s, 0, 224), ==, "hammerfell-sands");
+	g_assert_cmpstr(lf_survival_get_menu_id(s, 1, 226), ==, "hammerfell-sands");
+	{
+		gint climate;
+		gint row;
+
+		g_assert_true(lf_survival_get_region_profile(s, 20, &climate, &row));
+		g_assert_cmpint(climate, ==, 229);
+		g_assert_cmpint(row, ==, 387);
+		g_assert_false(lf_survival_get_region_profile(s, 30, NULL, NULL));
+	}
+	/* a region not set falls to the pixel's climate */
+	g_assert_cmpstr(lf_survival_get_menu_id(s, 30, 224), ==, "hammerfell-sands");
 	g_assert_cmpstr(lf_survival_get_menu_id(s, -1, 225), ==, "hammerfell-sands");
 	g_assert_cmpstr(lf_survival_get_menu_id(s, -1, 231), ==, "default");
 	g_assert_cmpstr(lf_survival_get_local_menu_id(s), ==, "default");
@@ -1117,7 +1140,8 @@ test_session(void)
 	g_assert_cmpfloat(lf_survival_get_value(s, LF_SURVIVAL_NEED_HUNGER), ==, 0.0);
 	g_assert_cmpint(lf_survival_get_count(s, "rations"), ==, 0);
 
-	/* lf.survival from Lua */
+	/* lf.survival from Lua (region 17's geography as the real maps give it: Daggerfall, woodland, the bay) */
+	lf_survival_set_region_profile(s, 17, 231, 180);
 	if (lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(), LRG_SCRIPT_LANGUAGE_LUA)) {
 		g_autoptr(LfModHost) host = NULL;
 		g_autofree gchar *dir = NULL;
@@ -1223,11 +1247,52 @@ test_session_town(void)
 	g_assert_cmpstr(error->message, ==, "You can only make camp in the wilderness.");
 	g_clear_error(&error);
 	g_assert_false(lf_rest_is_resting(lf_session_get_rest(session)));
-	/* the town's region picks its tavern menu (the fixture's region 0) */
-	g_assert_cmpstr(lf_survival_get_local_menu_id(s), ==, "hammerfell-sands");
+	/* the town's region picks its tavern menu: gaps (G10) by the region's
+	 * geography, counted from the fixture's CLIMATE.PAK and POLITIC.PAK
+	 * (region 0: a High Rock climate, its centre above row 250) */
+	{
+		gint climate;
+		gint row;
+
+		g_assert_true(lf_survival_get_region_profile(s, 0, &climate, &row));
+		g_test_message("fixture region 0: climate %d, centre row %d", climate, row);
+		g_assert_cmpint(row, <, 250);
+	}
+	g_assert_cmpstr(lf_survival_get_local_menu_id(s), ==, "high-rock-heartland");
 	lf_survival_reset(s);
 	g_assert_false(lf_survival_use(s, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* gaps (G10): a fireplace model (ARCH3D 41116) placed beside the player warms; a cabinet does not */
+	{
+		LfWorld *w = lf_session_get_world(session);
+		LfOverworld *overworld = lf_world_get_overworld(w);
+		LfScene *pixel_scene;
+		gfloat feet[3];
+		gfloat origin[3];
+		gfloat at[3];
+		gint mx;
+		gint my;
+
+		g_assert_nonnull(overworld);
+		g_assert_true(lf_world_get_map_pixel(w, &mx, &my));
+		pixel_scene = lf_overworld_get_pixel_scene(overworld, mx, my);
+		g_assert_nonnull(pixel_scene);
+		g_assert_true(lf_overworld_get_pixel_scene_origin(overworld, mx, my, origin));
+		lf_session_get_player_position(session, feet);
+		lf_survival_clear_fires(s);
+		g_assert_cmpfloat(lf_survival_get_heat_at(s, feet), ==, 0.0);
+		at[0] = feet[0] - origin[0] + 3.0f;
+		at[1] = feet[1] - origin[1] + 1.0f;
+		at[2] = feet[2] - origin[2];
+		lf_scene_add_placement(pixel_scene, 41124, at, 0.5f);
+		g_assert_cmpfloat(lf_survival_get_heat_at(s, feet), ==, 0.0);
+		lf_scene_add_placement(pixel_scene, 41116, at, 0.5f);
+		g_assert_cmpfloat(lf_survival_get_heat_at(s, feet), >, 0.0);
+		feet[0] += 20.0f;
+		g_assert_cmpfloat(lf_survival_get_heat_at(s, feet), ==, 0.0);
+	}
 
 	g_clear_object(&session);
 	lf_ts_world_teardown(&world);

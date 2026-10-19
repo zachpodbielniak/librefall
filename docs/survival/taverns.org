@@ -23,7 +23,7 @@ The table is checked whole before use (=lf_survival_new_from_tables()=): an unkn
 
 * Which menu
 
-=lf_survival_get_menu_id(region, climate)=: the first menu listing the region, else the first listing the climate, else =default=.  The tavern window asks =lf_survival_get_local_menu_id()=: the player's map pixel's region and climate.
+=lf_survival_get_menu_id(region, climate)=: the first menu listing the region (=regions=, for a mod's own exceptions), else (gaps, G10) the first menu whose =region-climates= hold the region's dominant land climate and whose =map-rows= hold the map row of its centre, else the first listing the pixel's =climates=, else =default=.  The region's geography is counted once from the world maps (=lf_survival_get_region_profile()=: every land pixel of POLITIC.PAK, its region + 128, against CLIMATE.PAK; =lf_survival_set_region_profile()= sets it without them), so the groups follow Daggerfall's own map instead of hand-made region lists: High Rock's north coast (woodland, mountain and haunted climates above row 100: Wrothgarian and the north), its heartland round the bay (the same climates, rows 100 .. 249: Daggerfall, Wayrest, Glenpoint, ...), Hammerfell's coasts (rainforest, swamp, subtropical and ocean below row 250: Sentinel, Abibon-Gora, ...) and its sands (desert and mountain below row 250: the Alik'r, the Dragontail Mountains).  The old region lists had put southern regions (the Dragontail Mountains, 1) in the north; they are gone.  The tavern window asks =lf_survival_get_local_menu_id()=: the player's map pixel's region and climate.
 
 | Menu | Regions (our grouping) | Character |
 |------+------------------------+-----------|
