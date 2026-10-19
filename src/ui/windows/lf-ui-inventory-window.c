@@ -39,6 +39,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/windows/lootfilter/lf-ui-loot-filter-private.h"
 #include "ui/windows/gear/lf-ui-gear-private.h"
 
 #include <math.h>
@@ -91,7 +92,9 @@ enum {
 	ACT_EXIT,
 	ACT_INFO_CLOSE,
 	ACT_GEAR,          /* M11: an item service of the info box */
-	ACT_WAGON
+	ACT_WAGON,
+	ACT_HIDDEN,        /* M21 (U21.4): the loot window's show / hide hidden items toggle */
+	ACT_FILTER         /* M21 (U21.4): the loot window's filter editor button */
 };
 #define ACT(kind, index) ((kind) * 100 + (index))
 
@@ -129,6 +132,9 @@ static const InvRect mode_rects[4] = {
 
 static const InvRect wagon_rect = { "WagonButton", 226.0f, 14.0f, 31.0f, 14.0f };
 static const InvRect gold_rect = { "GoldButton", 226.0f, 126.0f, 31.0f, 14.0f };
+/* M21 (U21.4): the loot window's filter buttons, in the free strip over Exit */
+static const InvRect hidden_rect = { "HiddenButton", 226.0f, 144.0f, 31.0f, 12.0f };
+static const InvRect filter_rect = { "FilterButton", 226.0f, 158.0f, 31.0f, 12.0f };
 static const InvRect exit_rect = { "ExitButton", 222.0f, 178.0f, 39.0f, 22.0f };
 static const InvRect local_icon_rect = { "LocalIcon", 165.0f, 12.0f, 55.0f, 34.0f };
 static const InvRect remote_icon_rect = { "RemoteIcon", 263.0f, 12.0f, 55.0f, 34.0f };
@@ -372,7 +378,13 @@ list_rebuild(
 		}
 	}
 
-	/* every remote item, unfiltered (FilterRemoteItems) */
+	/* every remote item (FilterRemoteItems); M21 (U21.4): minus what the loot
+	 * filter hides, unless "show hidden" is on */
+	if (ctx->remote != NULL && ctx->loot_system != NULL) {
+		g_clear_pointer(&view->remote, g_ptr_array_unref);
+		view->remote = lf_loot_system_get_visible_items(ctx->loot_system, ctx->remote);
+		return;
+	}
 	remote = ctx->remote != NULL ? lf_container_get_items(ctx->remote) : NULL;
 	if (remote != NULL) {
 		count = lf_item_collection_get_count(remote);
@@ -423,7 +435,8 @@ list_show(
 	gboolean     loot,
 	gboolean     remote,
 	GPtrArray   *items,
-	guint       *scroll
+	guint       *scroll,
+	InvContext  *ctx
 ){
 	const gchar *side;
 	guint count;
@@ -495,6 +508,9 @@ list_show(
 			g_autofree gchar *full = part(loot, row);
 
 			lf_ui_gear_border_show(w, full, item);
+			/* M21 (U21.4): the loot filter's highlight over the tier colour */
+			if (remote && item != NULL && ctx != NULL)
+				lf_ui_loot_filter_highlight(w, full, ctx->loot_system, ctx->remote, item);
 		}
 		if (item == NULL) {
 			if (button != NULL) {
@@ -1049,6 +1065,34 @@ max_encumbrance(LfPlayer *player)
 	return (gint)floor((gdouble)lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_STRENGTH) * 1.5);
 }
 
+/*
+ * loot_filter_buttons_refresh:
+ * M21 (U21.4): the loot window's "Show N" / "Hide" toggle (only while the
+ * filter hides something here) and the "Filter" editor button.
+ */
+static void
+loot_filter_buttons_refresh(
+	LfUiWindows *w,
+	InvContext  *ctx
+){
+	g_autofree gchar *text = NULL;
+	LfUiFrame *button;
+	LfLootFilter *filter;
+	guint hidden;
+	gboolean show_hidden;
+
+	filter = ctx->loot_system != NULL ? lf_loot_system_get_filter(ctx->loot_system) : NULL;
+	hidden = (filter != NULL && ctx->remote != NULL) ? lf_loot_system_count_hidden(ctx->loot_system, ctx->remote) : 0;
+	show_hidden = filter != NULL && lf_loot_filter_get_show_hidden(filter);
+	set_part_shown(w, TRUE, "HiddenButton", filter != NULL && (hidden > 0 || show_hidden));
+	set_part_shown(w, TRUE, "FilterButton", filter != NULL);
+	button = get_part(w, TRUE, "HiddenButton", LF_TYPE_UI_BUTTON);
+	if (button != NULL) {
+		text = show_hidden ? g_strdup("Hide") : g_strdup_printf("Show %u", hidden);
+		lf_ui_button_set_text(LF_UI_BUTTON(button), text);
+	}
+}
+
 void
 lf_ui_inventory_window_refresh(
 	LfUiWindows *w,
@@ -1088,8 +1132,10 @@ lf_ui_inventory_window_refresh(
 	}
 
 	list_rebuild(w, loot, &ctx);
-	list_show(w, loot, FALSE, view->local, &view->local_scroll);
-	list_show(w, loot, TRUE, view->remote, &view->remote_scroll);
+	list_show(w, loot, FALSE, view->local, &view->local_scroll, &ctx);
+	list_show(w, loot, TRUE, view->remote, &view->remote_scroll, &ctx);
+	if (loot)
+		loot_filter_buttons_refresh(w, &ctx);
 	doll_refresh(w, loot, &ctx);
 	accessories_refresh(w, loot, &ctx);
 
@@ -1521,6 +1567,20 @@ inventory_action(
 			context_clear(&ctx);
 			return;
 		}
+	case ACT_HIDDEN:
+		/* M21 (U21.4): list the items the filter hides, or hide them again */
+		if (ctx.loot_system != NULL) {
+			LfLootFilter *filter = lf_loot_system_get_filter(ctx.loot_system);
+
+			lf_loot_filter_set_show_hidden(filter, !lf_loot_filter_get_show_hidden(filter));
+			view->remote_scroll = 0;
+		}
+		break;
+	case ACT_FILTER:
+		/* M21 (U21.4): the editor opens over this window */
+		context_clear(&ctx);
+		lf_ui_loot_filter_window_open(w->ui);
+		return;
 	case ACT_EXIT:
 		context_clear(&ctx);
 		lf_ui_windows_close(w->ui, loot ? LF_UI_WINDOW_KIND_LOOT : LF_UI_WINDOW_KIND_INVENTORY);
@@ -1886,6 +1946,24 @@ lf_ui_inventory_window_build(
 	art_button(w, loot, panel, &wagon_rect, ACT(ACT_WAGON, 0), &local);
 	art_button(w, loot, panel, &gold_rect, ACT(ACT_GOLD, 0), &local);
 	art_button(w, loot, panel, &exit_rect, ACT(ACT_EXIT, 0), &local);
+	if (loot) {
+		LfUiFrame *extra;
+
+		/* M21 (U21.4): text buttons for the loot filter */
+		extra = lf_ui_win_make(w, "Button", LF_UI_LOOT_WINDOW_NAME "HiddenButton", panel, &local);
+		if (extra != NULL) {
+			lf_ui_win_place(extra, hidden_rect.x, hidden_rect.y, hidden_rect.w, hidden_rect.h);
+			lf_ui_button_set_text(LF_UI_BUTTON(extra), "Show");
+			lf_ui_win_on_click(extra, w, inventory_action, 10000 + ACT(ACT_HIDDEN, 0));
+			lf_ui_frame_hide(extra);
+		}
+		extra = lf_ui_win_make(w, "Button", LF_UI_LOOT_WINDOW_NAME "FilterButton", panel, &local);
+		if (extra != NULL) {
+			lf_ui_win_place(extra, filter_rect.x, filter_rect.y, filter_rect.w, filter_rect.h);
+			lf_ui_button_set_text(LF_UI_BUTTON(extra), "Filter");
+			lf_ui_win_on_click(extra, w, inventory_action, 10000 + ACT(ACT_FILTER, 0));
+		}
+	}
 	build_target_icon(w, loot, panel, &local_icon_rect, FALSE, &local);
 	build_target_icon(w, loot, panel, &remote_icon_rect, TRUE, &local);
 	build_list(w, loot, panel, &local_list_rect, FALSE, &local);

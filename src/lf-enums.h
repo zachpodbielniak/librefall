@@ -349,6 +349,11 @@ G_BEGIN_DECLS
  *   replace or remove lines through lf.tooltip or
  *   lf_item_tooltips_get_building() (broadcast; M21 U21.3,
  *   docs/mods/tooltips.org)
+ * @LF_HOOK_LOOT_FILTER_PREDICATE: a loot filter rule with a custom
+ *   predicate asks whether an item matches it; an allow vote means it
+ *   does (decision; M21 U21.4, docs/items/loot-filter.org)
+ * @LF_HOOK_LOOT_FILTER_DECIDE: the loot filter chose an action for an
+ *   item; handlers may change "action" (transform; M21 U21.4)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -611,6 +616,9 @@ typedef enum {
 
 	/* M21 (U21.3): item tooltips */
 	LF_HOOK_ITEM_TOOLTIP,
+	/* M21 (U21.4): the loot filter's predicate and decision hooks */
+	LF_HOOK_LOOT_FILTER_PREDICATE,
+	LF_HOOK_LOOT_FILTER_DECIDE,
 
 	LF_HOOK_LAST
 } LfHookPoint;
@@ -2135,6 +2143,8 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   a paper doll preview (M21, U21.2)
  * @LF_UI_WINDOW_KIND_TRANSMOG: the transmogrifier's window: change an
  *   equipped item's look, outfits (M21, U21.2)
+ * @LF_UI_WINDOW_KIND_LOOT_FILTER: the loot filter editor: profiles, presets,
+ *   the ordered rules (M21, U21.4)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2224,7 +2234,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_PVP_RATINGS,
 	/* M21 (U21.2) */
 	LF_UI_WINDOW_KIND_COLLECTIONS,
-	LF_UI_WINDOW_KIND_TRANSMOG
+	LF_UI_WINDOW_KIND_TRANSMOG,
+	/* M21 (U21.4) */
+	LF_UI_WINDOW_KIND_LOOT_FILTER
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

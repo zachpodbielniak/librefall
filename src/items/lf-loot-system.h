@@ -22,6 +22,7 @@
 #include "assets/lf-assets.h"
 #include "items/lf-container.h"
 #include "items/lf-loot-generator.h"
+#include "loot/lf-loot-filter.h"
 
 G_BEGIN_DECLS
 
@@ -244,6 +245,10 @@ lf_loot_system_take(
  * @self: an #LfLootSystem
  * @container: a container
  *
+ * Takes the container's items.  With the loot filter on (M21, U21.4),
+ * items the filter hides or leaves stay in the container (quest items
+ * and gold are never among them); without it, everything is taken.
+ *
  * Returns: stacks taken
  */
 guint
@@ -386,6 +391,132 @@ gboolean
 lf_loot_system_forget_space(
 	LfLootSystem *self,
 	const gchar *space_key
+);
+
+/* --- M21 (U21.4): the loot filter --- */
+
+/**
+ * lf_loot_system_get_filter:
+ * @self: an #LfLootSystem
+ *
+ * The loot filter every container of corpses and treasure piles is
+ * looted through; created disabled (the classic game), on the loot
+ * system's hook bus, with the player's career deciding "usable".
+ *
+ * Returns: (transfer none): the filter
+ */
+LfLootFilter *
+lf_loot_system_get_filter(LfLootSystem *self);
+
+/**
+ * lf_loot_system_filter_active:
+ * @self: an #LfLootSystem
+ * @container: a container
+ *
+ * Returns: whether the filter is on and acts on @container's kind
+ *   (lf_loot_filter_applies_to())
+ */
+gboolean
+lf_loot_system_filter_active(
+	LfLootSystem *self,
+	LfContainer  *container
+);
+
+/**
+ * lf_loot_system_get_decision:
+ * @self: an #LfLootSystem
+ * @container: a container
+ * @item: an item of @container
+ *
+ * Returns: (transfer full): what the filter does with @item in
+ *   @container; always "show" when the filter is off or does not act on
+ *   the container's kind
+ */
+LfLootDecision *
+lf_loot_system_get_decision(
+	LfLootSystem *self,
+	LfContainer  *container,
+	LfItem       *item
+);
+
+/**
+ * lf_loot_system_get_visible_items:
+ * @self: an #LfLootSystem
+ * @container: a container
+ *
+ * The items the loot window and the quick-loot plaque list: all of them
+ * unless the filter hides some and "show hidden" is off.  Hidden items
+ * stay in the container and can still be taken.
+ *
+ * Returns: (transfer container) (element-type LfItem): the items in the
+ *   container's order
+ */
+GPtrArray *
+lf_loot_system_get_visible_items(
+	LfLootSystem *self,
+	LfContainer  *container
+);
+
+/**
+ * lf_loot_system_count_hidden:
+ * @self: an #LfLootSystem
+ * @container: a container
+ *
+ * Returns: how many of @container's items the filter hides (whatever
+ *   "show hidden" says)
+ */
+guint
+lf_loot_system_count_hidden(
+	LfLootSystem *self,
+	LfContainer  *container
+);
+
+/**
+ * lf_loot_system_take_everything:
+ * @self: an #LfLootSystem
+ * @container: a container
+ *
+ * Takes every item whatever the filter says (hidden ones on demand).
+ *
+ * Returns: stacks taken
+ */
+guint
+lf_loot_system_take_everything(
+	LfLootSystem *self,
+	LfContainer  *container
+);
+
+/**
+ * lf_loot_system_set_auto_take:
+ * @self: an #LfLootSystem
+ * @auto_take: whether %LF_LOOT_ACTION_TAKE items are taken when a
+ *   container opens (loot.filter-auto-take; the default); without it they
+ *   are only taken by "take all"
+ */
+void
+lf_loot_system_set_auto_take(
+	LfLootSystem *self,
+	gboolean      auto_take
+);
+
+/**
+ * lf_loot_system_apply_open:
+ * @self: an #LfLootSystem
+ * @container: a container that was just opened
+ * @out_sound: (out) (optional): the DAGGER.SND clip of the first rule with
+ *   a sound that matched an item (before the taking), -1 for none
+ *
+ * Takes what the filter says to take on opening (%LF_LOOT_ACTION_TAKE).
+ * Does nothing when the filter is off or does not act on the container.
+ * #LfSession calls it when a container opens.
+ *
+ * Returns: stacks taken
+ */
+guint
+lf_loot_system_apply_open(
+	LfLootSystem *self,
+	LfContainer  *container,
+	gint         *out_sound
 );
 
 G_END_DECLS

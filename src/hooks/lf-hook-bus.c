@@ -112,6 +112,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SHIP_CAPTURED:
 	/* M16 (U16.5): chat filters on the realm server */
 	case LF_HOOK_SERVER_CHAT:
+	/* M21 (U21.4): the loot filter's decision */
+	case LF_HOOK_LOOT_FILTER_DECIDE:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:
@@ -119,6 +121,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_REST_START:
 	case LF_HOOK_SPELL_CAST:
 	case LF_HOOK_BUILDING_LOCKED:
+	/* M21 (U21.4): a custom loot filter predicate */
+	case LF_HOOK_LOOT_FILTER_PREDICATE:
 	case LF_HOOK_QUEST_ABANDONED:
 	case LF_HOOK_ACTION_USED:
 	/* M13 (U13.8): a guild's expulsion may become probation */

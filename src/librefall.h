@@ -770,6 +770,10 @@
 #include "tooltip/lf-item-tooltips.h"
 #include "ui/windows/tooltip/lf-ui-item-tooltip.h"
 
+/* M21 (U21.4): the loot filter and its editor */
+#include "loot/lf-loot-filter.h"
+#include "ui/windows/lootfilter/lf-ui-loot-filter-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

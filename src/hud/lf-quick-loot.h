@@ -97,7 +97,8 @@ lf_quick_loot_get_count(LfQuickLoot *self);
  * @self: an #LfQuickLoot
  * @index: 0 .. count - 1
  *
- * Returns: (transfer none) (nullable): the item
+ * Returns: (transfer none) (nullable): the item (the plaque lists only
+ *   what the loot filter does not hide; M21 U21.4)
  */
 LfItem *
 lf_quick_loot_get_item(
@@ -118,6 +119,23 @@ gchar *
 lf_quick_loot_describe_item(
 	LfQuickLoot *self,
 	guint        index
+);
+
+/**
+ * lf_quick_loot_get_highlight:
+ * @self: an #LfQuickLoot
+ * @index: 0 .. count - 1
+ * @out_rgb: (out) (array fixed-size=3): the row's highlight colour
+ *
+ * M21 (U21.4): the loot filter's highlight for an item.
+ *
+ * Returns: %TRUE when the item's rule has a colour (and @out_rgb is set)
+ */
+gboolean
+lf_quick_loot_get_highlight(
+	LfQuickLoot *self,
+	guint        index,
+	gfloat      *out_rgb
 );
 
 /**

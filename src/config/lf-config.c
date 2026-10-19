@@ -642,6 +642,10 @@ enum {
 	PROP_TRANSMOG_ENABLED,
 	PROP_TRANSMOG_COST_PERCENT,
 	PROP_TRANSMOG_ANYWHERE,
+	/* loot: (M21, U21.4) */
+	PROP_LOOT_FILTER_ENABLED,
+	PROP_LOOT_FILTER_PROFILE,
+	PROP_LOOT_FILTER_AUTO_TAKE,
 
 	N_PROPS
 };
@@ -6102,6 +6106,36 @@ lf_config_class_init(LfConfigClass *klass)
 		"or the item-tooltip-compare action) the equipped item beside it with green and red "
 		"deltas; mods add lines (lf.tooltip); off keeps the classic info box (M21)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-filter-enabled:
+	 *
+	 * The loot filter.
+	 */
+	properties[PROP_LOOT_FILTER_ENABLED] = g_param_spec_boolean("loot-filter-enabled", NULL,
+		"The loot filter acts on corpses and treasure piles: rules by rarity, value, weight, kind, "
+		"material and more take, highlight, hide or leave items (M21; false: Daggerfall's looting)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-filter-profile:
+	 *
+	 * The loot filter profile.
+	 */
+	properties[PROP_LOOT_FILTER_PROFILE] = g_param_spec_string("loot-filter-profile", NULL,
+		"The loot filter's profile: a file in the loot-filters directory beside config.yaml, or a "
+		"preset (classic, hoarder, valuables, rare-and-better) (M21)",
+		"classic", RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-filter-auto-take:
+	 *
+	 * Whether "take" rules act on opening.
+	 */
+	properties[PROP_LOOT_FILTER_AUTO_TAKE] = g_param_spec_boolean("loot-filter-auto-take", NULL,
+		"With loot.filter-enabled, items a rule says to take are taken as the container opens "
+		"(false: only by take all) (M21)",
+		TRUE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

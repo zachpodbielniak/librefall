@@ -2206,6 +2206,35 @@ connect_hook(
 	g_array_append_val(self->hook_ids, id);
 }
 
+/*
+ * M21 integration (U21.2 -> U21.4): the loot filter's "new appearance"
+ * condition asks the session's collection.  The filter belongs to the
+ * loot system, which may outlive this object, so it holds a weak
+ * pointer box: once the transmog state is gone no appearance is new.
+ */
+static gboolean
+loot_appearance_is_new(
+	LfItem   *item,
+	gpointer  user_data
+){
+	LfTransmog *self;
+
+	self = *(LfTransmog **)user_data;
+	return self != NULL &&
+	       lf_transmog_get_item_state(self, item) == LF_APPEARANCE_STATE_NOT_COLLECTED;
+}
+
+static void
+loot_appearance_box_free(gpointer data)
+{
+	LfTransmog **box;
+
+	box = (LfTransmog **)data;
+	if (*box != NULL)
+		g_object_remove_weak_pointer(G_OBJECT(*box), (gpointer *)box);
+	g_free(box);
+}
+
 LfTransmog *
 lf_transmog_attach(LfSession *session)
 {
@@ -2250,6 +2279,16 @@ lf_transmog_attach(LfSession *session)
 		g_warning("transmog: %s (kept as %s)", error->message, aside);
 		if (g_rename(path, aside) != 0)
 			lf_transmog_set_account_file(self, NULL);
+	}
+	/* the loot filter's new-appearance condition (U21.4) */
+	if (lf_session_get_loot(session) != NULL) {
+		LfTransmog **box;
+
+		box = g_new0(LfTransmog *, 1);
+		*box = self;
+		g_object_add_weak_pointer(G_OBJECT(self), (gpointer *)box);
+		lf_loot_filter_set_appearance_func(lf_loot_system_get_filter(lf_session_get_loot(session)),
+		                                   loot_appearance_is_new, box, loot_appearance_box_free);
 	}
 	self->announce = TRUE;
 	return self;

@@ -901,6 +901,9 @@ lf_ui_win_root_name(LfUiWindowKind kind)
 		return LF_UI_COLLECTIONS_WINDOW_NAME;
 	case LF_UI_WINDOW_KIND_TRANSMOG:
 		return LF_UI_TRANSMOG_WINDOW_NAME;
+	/* M21 (U21.4) */
+	case LF_UI_WINDOW_KIND_LOOT_FILTER:
+		return LF_UI_LOOT_FILTER_WINDOW_NAME;
 	default:
 		return NULL;
 	}

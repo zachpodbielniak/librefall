@@ -1983,6 +1983,33 @@ test_tooltip_section(
 	g_assert_false(tooltip_has(service, t->session, helm, FALSE, "Appearance not collected"));
 }
 
+/*
+ * test_loot_filter_seam:
+ * M21 integration (U21.2 -> U21.4): the session's loot filter asks the
+ * collection whether an item's appearance is new: a rule with
+ * new-appearance yes matches a helm whose look is not collected and
+ * stops matching once the helm is in the pack.
+ */
+static void
+test_loot_filter_seam(
+	Tm            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfItem) helm = NULL;
+	g_autoptr(LfLootRule) rule = NULL;
+	LfLootFilter *filter;
+
+	(void)data;
+	g_assert_nonnull(lf_session_get_loot(t->session));
+	filter = lf_loot_system_get_filter(lf_session_get_loot(t->session));
+	rule = lf_loot_rule_new("new looks", LF_LOOT_ACTION_TAKE);
+	lf_loot_rule_set_new_appearance(rule, LF_LOOT_TRI_YES);
+	helm = make_armor(t, ARMOR_HELM, PLATE_STEEL);
+	g_assert_true(lf_loot_filter_rule_matches(filter, rule, helm));
+	lf_item_collection_add(pack_of(t), helm);
+	g_assert_false(lf_loot_filter_rule_matches(filter, rule, helm));
+}
+
 int
 main(
 	int    argc,
@@ -2013,6 +2040,7 @@ main(
 	ADD_SHOP("/transmog/windows/shopkeeper-button", test_shopkeeper_button);
 	ADD_TM("/transmog/script", test_script);
 	ADD_TM("/transmog/tooltip-section", test_tooltip_section);
+	ADD_TM("/transmog/loot-filter-seam", test_loot_filter_seam);
 
 #undef ADD_TM
 #undef ADD_SHOP

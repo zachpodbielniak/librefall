@@ -450,7 +450,13 @@ update_quick_loot(
 				set_shown(select, TRUE);
 			}
 		} else {
-			lf_ui_font_string_set_color(LF_UI_FONT_STRING(row), 0.88f, 0.88f, 0.84f, 1.0f);
+			gfloat tint[3];
+
+			/* M21 (U21.4): the loot filter's highlight colour */
+			if (lf_quick_loot_get_highlight(loot, index, tint))
+				lf_ui_font_string_set_color(LF_UI_FONT_STRING(row), tint[0], tint[1], tint[2], 1.0f);
+			else
+				lf_ui_font_string_set_color(LF_UI_FONT_STRING(row), 0.88f, 0.88f, 0.84f, 1.0f);
 		}
 		y += LINE_H * scale;
 	}

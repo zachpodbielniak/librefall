@@ -1,0 +1,130 @@
+#+title: The loot filter
+#+description: Ordered rules that take, show, hide or leave the items of corpses and treasure piles: the rule record, the predicates, the actions and their safety, presets, YAML profiles, the loot window and the editor, the script and hook API (M21, U21.4)
+#+authors: Zach Podbielniak
+#+categories: librefall items m21
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+The loot filter is "loot filter for looting" of the M21 roadmap: allow setting based on rarity (the tier's colour), value, and anything else.  It lives in =src/loot/= (=LfLootFilter=, =LfLootRule=, =LfLootDecision=), is held by the session's =LfLootSystem= (=lf_loot_system_get_filter()=), and has an editor window (=src/ui/windows/lootfilter/=).  Everything but the window is headless and covered by =tests/test-loot-filter.c=.  The player's side is [[file:../manual/loot-filter.org][manual/loot-filter.org]].
+
+* The model
+
+A filter is a *profile*: a name, an ordered list of rules and a default action; plus two switches that are not part of the profile, =enabled= and =show-hidden=.  An item is evaluated like this (=lf_loot_filter_evaluate()=):
+
+1. A filter that is not enabled decides =show= for everything: Daggerfall's looting.  This is the default (=loot.filter-enabled= is =false=).
+2. The rules run in order; the first *enabled* rule whose conditions *all* hold decides.  A rule without conditions matches everything.  No match: the default action.
+3. When the =loot-filter-decide= hook has handlers, they may change the action (see below).
+4. The safety lift: a =hide= or =leave= decision for a *quest item* or *gold* becomes =show= and the decision is flagged =kept=.  Nothing ever hides or strands them, whatever a rule, the default or a mod says.
+
+The result is an =LfLootDecision=: the action, the deciding rule's place and name (=-1= and =NULL= for the default), the highlight colour and sound of the rule, and =kept=.
+
+* Actions
+
+| Action | Listed | "Take all" | On opening |
+|--------+--------+------------+------------|
+| =take= | yes | takes it | taken at once (loot.filter-auto-take) |
+| =show= | yes, in the rule's colour if it has one | takes it | nothing |
+| =hide= | no (until "show hidden") | leaves it | nothing |
+| =leave= | yes | leaves it | nothing |
+
+=show= is the classic behaviour (list it, "take all" takes it), so the default action of a fresh filter changes nothing.  A hidden item is still in the container: taking it one by one (the list with "show hidden" on, a script's =lf.items.take=) and =lf_loot_system_take_everything()= ignore the filter.  When a container opens and the filter took everything it holds, the loot window does not open (a corpse stays as a body, an emptied pile goes as ever).
+
+The filter acts on corpses and treasure piles only (=lf_loot_filter_applies_to()=): what the player dropped, shop shelves and house containers are never filtered.  Every route into a container goes through the filter: the loot window, the quick-loot plaque, "take all", the built-in =auto-loot= mod (it calls =lf.player.loot()=, which takes all) and the agent's loot step.
+
+* The rule record
+
+=LfLootRule= is a reference-counted boxed type with public fields; the =lf_loot_rule_set_*()= setters keep the =conditions= bit set (=LfLootCondition=) in step with the values.  A rule has a name, an =enabled= switch, an =action=, an optional highlight colour and an optional sound (a DAGGER.SND clip played once when a container holding a matching item opens), and these conditions, all of which must hold:
+
+| Condition (YAML key under =when=) | Holds when |
+|-----------------------------------+------------|
+| =tier-min=, =tier-max= | the item's tier (M11's rarity colour, =poor= .. =artifact=) is at least / at most; classic loot (=LF_ITEM_TIER_NONE=) counts as =common= |
+| =value-min=, =value-max= | the value in gold of the whole stack is within the bounds; gold counts as its amount |
+| =weight-min=, =weight-max= | the weight in kilograms of the whole stack |
+| =value-per-weight-min=, =value-per-weight-max= | gold per kilogram; a weightless item with a value is infinitely good, a weightless worthless one is 0 |
+| =kinds= | the item's =LfLootKind= is in the list: =weapon=, =armor=, =clothing=, =jewellery=, =magic-item=, =artifact=, =book=, =potion=, =ingredient= (the plants, creature parts, metals and miscellaneous reagents M13's professions and alchemy use), =gem=, =quest=, =gold=, =currency=, =map=, =deed=, =decor=, =misc= |
+| =slots= | the item's equipment slot class (=lf_loot_item_slot()=): =head=, =chest=, =arm=, =gloves=, =legs=, =feet=, =cloak=, =hand=, =amulet=, =ring=, =bracelet=, =bracer=, =mark=, =crystal= (paired slots are one) |
+| =materials= | the material nick (=lf_loot_item_material()=): =leather=, =chain= or one of the ten metals =iron= .. =daedric= of armour and weapons (arrows have none) |
+| =armor-weights= | armour of the weight class =leather=, =chain= or =plate= (=lf_armor_weight_for_item()=) |
+| =enchanted= | =true= / =false=: the item carries an enchantment (=lf_item_is_enchanted()=) |
+| =text= | the item's name contains the text, ignoring case |
+| =new-appearance= | =true= / =false=: the appearance is not yet collected: see "Seams" |
+| =usable= | =true= / =false=: the character can use it: see "Seams" |
+| =predicates= | every named custom predicate holds: see "Mods" |
+
+M13's profession materials (ore, hide, herbs gathered by the professions) never lie in containers: they go straight into the materials bag.  What does lie in a container, the ingredients and metals, is =kind: ingredient=.  A mod that wants to treat a particular item as "a material" uses a predicate.
+
+* Seams
+
+- *Usable by the character* (=lf_loot_filter_set_usable_func()=): the loot system installs =lf_loot_item_default_usable()= with the player: items that cannot be equipped are usable by everyone; a weapon is not usable when the career forbids its proficiency group or its material, armour when it forbids its weight class or metal (Daggerfall's =forbidden_*= fields of the class).  Nothing else in the engine enforces those flags, so this is a filter-only judgement.
+- *Appearance not yet collected* (=lf_loot_filter_set_appearance_func()=): U21.2 (transmog and appearance collection) installs its function here: since the M21 integration =lf_transmog_attach()= sets it on the session's filter (an item whose look the collection lacks while =transmog.enabled= is on is new; test =/transmog/loot-filter-seam=).  A filter without it (no session, or the collection gone) has no new appearance, so =new-appearance: true= matches nothing and =new-appearance: false= everything.  The hook is a plain =LfLootItemFunc=: =gboolean func(LfItem *item, gpointer user_data)=.
+
+* Presets
+
+=lf_loot_filter_apply_preset()= replaces the profile with a built-in one, written as YAML in =src/loot/lf-loot-filter-profiles.c= and read by the same reader as a hand-written file (they are the format's examples):
+
+| Nick | Label | What it does |
+|------+-------+--------------|
+| =classic= | Off (show everything) | no rules, default =show=; switches the filter off.  The default of the game |
+| =hoarder= | Hoarder | default =take=: everything is taken as the container opens; artifacts and epic-and-better are taken in their colour |
+| =valuables= | Only valuables | default =hide=; takes quest items, gold and currency, artifacts and rare-and-better; shows what is worth 100 gold and gems, jewellery, potions and magic items |
+| =rare-and-better= | Rare and better | default =hide=; quest items and gold are taken; artifacts, legendaries, epics and rares are shown, each in its tier's colour |
+
+The last two hide classic Daggerfall loot (tier =common=, no affixes) apart from valuables: pair them with =loot.tiers= (M11), which gives loot a rarity to filter on.
+
+* Profiles, files, import and export
+
+A saved profile is a YAML file in the =loot-filters= directory beside =config.yaml= (=lf_loot_filter_profile_dir()=: =$XDG_CONFIG_HOME/librefall/loot-filters/= for the default profile), never in the save game: it belongs to the player, not to the character.  The file name is the profile's name lowercased with anything but letters, digits, =_= and =-= turned into =-= (=lf_loot_filter_profile_path()=), so a name can never climb out of the directory.  =lf_loot_filter_load_profile()= loads the saved file of that name, else the preset of that nick; a saved profile named like a preset (the editor saved a customised "hoarder") wins.  =lf_loot_filter_delete_profile()= moves the file to the desktop trash, or renames it to =.bak=.
+
+Import and export are copying a file: =lf_loot_filter_load_file()= and =lf_loot_filter_save_file()= read and write any path (the =lf.lootfilter.load_yaml()= / =to_yaml()= pair does the same from a script).  The options =loot.filter-enabled= and =loot.filter-profile= say which profile the game starts with (=lf_loot_filter_save_options()= writes them into the configuration file without touching anything else in it).
+
+The file:
+
+#+begin_example
+version: 1
+name: "Gem hunter"
+default: hide
+rules:
+  - name: "Quest items"
+    enabled: true
+    action: take
+    when:
+      kinds: [quest]
+  - name: "Gems"
+    action: take
+    color: "#e6cc80"
+    sound: 361
+    when:
+      kinds: [gem]
+      value-min: 50
+  - name: "Heavy and cheap"
+    action: hide
+    when:
+      weight-min: 10
+      value-max: 50
+#+end_example
+
+=version= is the layout version (=LF_LOOT_FILTER_VERSION=, 1; a newer one is refused, a missing one read as 1).  Reading is strict and atomic: the whole file is parsed before anything changes, an unknown key, condition, tier, kind, slot, action, a negative bound or a wrongly typed value fails with =LF_ERROR_FAILED= and a message naming the rule's place and the key ("rule 2: unknown condition \"weight\""), and the filter is left as it was.
+
+* The loot window and the quick-loot plaque
+
+- The loot window lists only what the filter does not hide (=lf_loot_system_get_visible_items()=); items of a =show= or =take= rule with a colour get their border edges in that colour over the tier colour.  Two buttons in the free strip over Exit: *Show N* / *Hide* (N items are hidden here; a click lists them or hides them again, =lf_loot_filter_set_show_hidden()=) and *Filter* (opens the editor over the window).
+- The quick-loot plaque lists the same visible items (=LfQuickLoot= rebuilds when the filter or the container changes), takes through "take all" with the same rules and tints highlighted rows (=lf_quick_loot_get_highlight()=).
+- =lf_session_open_container()= calls =lf_loot_system_apply_open()=: the =take= items are taken (unless =loot.filter-auto-take= is off), the first sound of a matching, listed item is played, and a container the filter emptied is not shown.
+
+* The editor window
+
+=LF_UI_WINDOW_KIND_LOOT_FILTER= (=src/ui/windows/lootfilter/lf-ui-loot-filter-window.c=, built the first time it opens like the Overhauls picker).  Eight rules a page; per rule: On / Off, the action (a click cycles =take=, =show=, =hide=, =leave=), =-= and =+= (move the rule's main threshold: the tier minimum, else the value minimum along 1, 5, 10, 25, 50, 100, 250, 500, 1000 ..., the gold-per-kilogram minimum by 5, the weight minimum by 1, the tier or value maximum), =^= and =v= (reorder) and =x= (delete).  Below: *Preset* (cycles and applies the presets), *Filter: on/off*, *Else: <action>* (the default action), *Add* with *New: <quick rule>* (a cycling list of fifteen: quest items, gold, tier thresholds, value, gold per kilogram, junk, weapons, armour, ingredients, enchanted, new looks, usable, heavy and cheap), *Save* (writes the profile file and the two options), *Profile* (loads the next saved profile) and Previous / Next / Close.  Every part is a button (no text entry, no drag), so it is playable with a pad and with the mouse; the edits act at once and the loot window behind refreshes.
+
+* Script API and hooks
+
+=lf.lootfilter.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): switch, profiles, presets, rules as YAML (=add_rule(yaml)=: a rule of the same name is replaced, so a mod's setup can run twice), =evaluate=, =kind=, =apply=.
+
+Two hook points, appended ([[file:../hooks/reference.org][hooks/reference.org]]):
+
+- =loot-filter-predicate= (decision): a rule whose =predicates= list names =my-check= emits it with the item's facts (=predicate=, =uid=, =name=, =kind=, =tier=, =count=, =value=, =weight=, =material=) and the item as subject; a handler answers with =lf.event_vote("allow")= to say it matches.  Without handlers, or without an allow vote, the predicate fails.
+- =loot-filter-decide= (transform): emitted for every evaluation of an enabled filter that has handlers, with the same facts plus =action=, =rule= and =rule-index=; a handler changes the action with =lf.event_set("action", "hide")=.  An unknown action is reported and ignored.  The safety lift runs after it.
+
+* Tests
+
+=tests/test-loot-filter.c=: item classification, slot and material; every predicate (rarity, value, weight, value per weight, kind, slot, material, armour weight, enchanted, text, new appearance, usable, custom predicates) and their conjunction; the built-in usable test against a career's forbidden flags; first-match order, moving, disabling, removing and the default action; quest-item and gold safety under hide and leave, rules, defaults and a mod's hook; the two hooks; the YAML round trip of a rule with every condition and of a profile; two dozen bad profiles (each failing with a message naming the key and leaving the filter unchanged); =add_rule_from_yaml= replacing by name; the four presets' behaviour; profile files (safe names, save, list, load, a saved profile beating a preset, a broken file, delete, the options written into a config file); and the loot system (classic: all listed and taken; filtered: visible lists, "show hidden", take all leaving hidden items but never gold or quest items, take on opening with the sound, auto-take off, hidden items taken on demand, dropped and shop containers never filtered).  =tests/test-loot-filter-window.c= drives the editor and the loot window on the synthetic session.

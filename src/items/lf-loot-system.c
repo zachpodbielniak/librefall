@@ -52,6 +52,8 @@ struct _LfLootSystem {
 	guint64              next_drop;   /* counter below DROP_LOAD_ID_BASE */
 	gulong               space_handler;
 	gint                 gold_limit;  /* M11 (U11.5): -1 none */
+	LfLootFilter        *filter;      /* M21 (U21.4): owned, never NULL after new */
+	gboolean             auto_take;   /* M21 (U21.4): take on opening */
 
 	/* presentation */
 	LrgBillboardBatch   *batch;       /* owned, nullable */
@@ -90,6 +92,7 @@ lf_loot_system_dispose(GObject *object)
 	g_clear_object(&self->player);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->batch);
+	g_clear_object(&self->filter);
 	G_OBJECT_CLASS(lf_loot_system_parent_class)->dispose(object);
 }
 
@@ -150,6 +153,8 @@ lf_loot_system_init(LfLootSystem *self)
 {
 	self->containers = g_ptr_array_new_with_free_func(g_object_unref);
 	self->gold_limit = -1;
+	self->filter = lf_loot_filter_new("classic");
+	self->auto_take = TRUE;
 	self->spaces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                     (GDestroyNotify)g_ptr_array_unref);
 	self->removed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
@@ -224,6 +229,7 @@ lf_loot_system_new(
 	self = (LfLootSystem *)g_object_new(LF_TYPE_LOOT_SYSTEM, NULL);
 	self->hooks = (LfHookBus *)g_object_ref(hooks);
 	self->random = (LfRandom *)g_object_ref(random);
+	lf_loot_filter_set_hooks(self->filter, hooks);
 	if (templates != NULL)
 		self->templates = (LfItemTemplateTable *)g_object_ref(templates);
 	if (generator != NULL)
@@ -245,6 +251,11 @@ lf_loot_system_set_player(
 	g_return_if_fail(player == NULL || LF_IS_PLAYER(player));
 
 	g_set_object(&self->player, player);
+
+	/* M21 (U21.4): the career of the player decides what is usable */
+	lf_loot_filter_set_usable_func(self->filter, player != NULL ? lf_loot_item_default_usable : NULL,
+	                               player != NULL ? g_object_ref(player) : NULL,
+	                               player != NULL ? g_object_unref : NULL);
 }
 
 guint
@@ -903,19 +914,23 @@ lf_loot_system_take(
 	return TRUE;
 }
 
-guint
-lf_loot_system_take_all(
+/*
+ * take_items:
+ * Takes the items of @container the filter allows (@all: every one).  Works
+ * on a snapshot, since taking can remove the container.
+ */
+static guint
+take_items(
 	LfLootSystem *self,
-	LfContainer  *container
+	LfContainer  *container,
+	gboolean      all
 ){
 	g_autoptr(LfContainer) held = NULL;
 	g_autoptr(GPtrArray) items = NULL;
 	LfItemCollection *source;
+	gboolean filtered;
 	guint taken;
 	guint i;
-
-	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), 0);
-	g_return_val_if_fail(LF_IS_CONTAINER(container), 0);
 
 	if (self->player == NULL)
 		return 0;
@@ -927,9 +942,201 @@ lf_loot_system_take_all(
 	for (i = 0; i < lf_item_collection_get_count(source); i++)
 		g_ptr_array_add(items, g_object_ref(lf_item_collection_get_item(source, i)));
 
+	filtered = !all && lf_loot_system_filter_active(self, container);
 	taken = 0;
-	for (i = 0; i < items->len; i++)
-		if (lf_loot_system_take(self, container, (LfItem *)g_ptr_array_index(items, i)))
+	for (i = 0; i < items->len; i++) {
+		g_autoptr(LfLootDecision) decision = NULL;
+		LfItem *item;
+
+		item = (LfItem *)g_ptr_array_index(items, i);
+		if (filtered) {
+			/* M21 (U21.4): hidden and left items stay (never quest items or gold) */
+			decision = lf_loot_filter_evaluate(self->filter, item);
+			if (decision->action == LF_LOOT_ACTION_HIDE || decision->action == LF_LOOT_ACTION_LEAVE)
+				continue;
+		}
+		if (lf_loot_system_take(self, container, item))
+			taken++;
+	}
+	return taken;
+}
+
+guint
+lf_loot_system_take_all(
+	LfLootSystem *self,
+	LfContainer  *container
+){
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), 0);
+	g_return_val_if_fail(LF_IS_CONTAINER(container), 0);
+
+	return take_items(self, container, FALSE);
+}
+
+guint
+lf_loot_system_take_everything(
+	LfLootSystem *self,
+	LfContainer  *container
+){
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), 0);
+	g_return_val_if_fail(LF_IS_CONTAINER(container), 0);
+
+	return take_items(self, container, TRUE);
+}
+
+LfLootFilter *
+lf_loot_system_get_filter(LfLootSystem *self)
+{
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
+
+	return self->filter;
+}
+
+gboolean
+lf_loot_system_filter_active(
+	LfLootSystem *self,
+	LfContainer  *container
+){
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), FALSE);
+	g_return_val_if_fail(LF_IS_CONTAINER(container), FALSE);
+
+	return lf_loot_filter_get_enabled(self->filter) &&
+	       lf_loot_filter_applies_to(lf_container_get_kind(container));
+}
+
+LfLootDecision *
+lf_loot_system_get_decision(
+	LfLootSystem *self,
+	LfContainer  *container,
+	LfItem       *item
+){
+	LfLootDecision *decision;
+
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
+	g_return_val_if_fail(LF_IS_CONTAINER(container), NULL);
+	g_return_val_if_fail(LF_IS_ITEM(item), NULL);
+
+	if (lf_loot_system_filter_active(self, container))
+		return lf_loot_filter_evaluate(self->filter, item);
+
+	/* the classic game: everything shown, nothing highlighted */
+	decision = g_new0(LfLootDecision, 1);
+	decision->action = LF_LOOT_ACTION_SHOW;
+	decision->rule_index = -1;
+	decision->sound = -1;
+	return decision;
+}
+
+GPtrArray *
+lf_loot_system_get_visible_items(
+	LfLootSystem *self,
+	LfContainer  *container
+){
+	GPtrArray *visible;
+	LfItemCollection *source;
+	gboolean filtered;
+	guint count;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), NULL);
+	g_return_val_if_fail(LF_IS_CONTAINER(container), NULL);
+
+	visible = g_ptr_array_new_with_free_func(g_object_unref);
+	source = lf_container_get_items(container);
+	count = lf_item_collection_get_count(source);
+	filtered = lf_loot_system_filter_active(self, container) &&
+	           !lf_loot_filter_get_show_hidden(self->filter);
+	for (i = 0; i < count; i++) {
+		g_autoptr(LfLootDecision) decision = NULL;
+		LfItem *item;
+
+		item = lf_item_collection_get_item(source, i);
+		if (item == NULL)
+			continue;
+		if (filtered) {
+			decision = lf_loot_filter_evaluate(self->filter, item);
+			if (decision->action == LF_LOOT_ACTION_HIDE)
+				continue;
+		}
+		g_ptr_array_add(visible, g_object_ref(item));
+	}
+	return visible;
+}
+
+guint
+lf_loot_system_count_hidden(
+	LfLootSystem *self,
+	LfContainer  *container
+){
+	LfItemCollection *source;
+	guint hidden;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), 0);
+	g_return_val_if_fail(LF_IS_CONTAINER(container), 0);
+
+	if (!lf_loot_system_filter_active(self, container))
+		return 0;
+	source = lf_container_get_items(container);
+	hidden = 0;
+	for (i = 0; i < lf_item_collection_get_count(source); i++) {
+		g_autoptr(LfLootDecision) decision = NULL;
+
+		decision = lf_loot_filter_evaluate(self->filter, lf_item_collection_get_item(source, i));
+		if (decision->action == LF_LOOT_ACTION_HIDE)
+			hidden++;
+	}
+	return hidden;
+}
+
+void
+lf_loot_system_set_auto_take(
+	LfLootSystem *self,
+	gboolean      auto_take
+){
+	g_return_if_fail(LF_IS_LOOT_SYSTEM(self));
+
+	self->auto_take = auto_take != FALSE;
+}
+
+guint
+lf_loot_system_apply_open(
+	LfLootSystem *self,
+	LfContainer  *container,
+	gint         *out_sound
+){
+	g_autoptr(LfContainer) held = NULL;
+	g_autoptr(GPtrArray) to_take = NULL;
+	LfItemCollection *source;
+	guint taken;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_LOOT_SYSTEM(self), 0);
+	g_return_val_if_fail(LF_IS_CONTAINER(container), 0);
+
+	if (out_sound != NULL)
+		*out_sound = -1;
+	if (!lf_loot_system_filter_active(self, container))
+		return 0;
+
+	/* decide first (the first sound wins), take after: taking edits the list */
+	held = (LfContainer *)g_object_ref(container);
+	source = lf_container_get_items(container);
+	to_take = g_ptr_array_new_with_free_func(g_object_unref);
+	for (i = 0; i < lf_item_collection_get_count(source); i++) {
+		g_autoptr(LfLootDecision) decision = NULL;
+		LfItem *item;
+
+		item = lf_item_collection_get_item(source, i);
+		decision = lf_loot_filter_evaluate(self->filter, item);
+		if (out_sound != NULL && *out_sound < 0 && decision->sound >= 0 &&
+		    decision->action != LF_LOOT_ACTION_HIDE)
+			*out_sound = decision->sound;
+		if (decision->action == LF_LOOT_ACTION_TAKE && self->auto_take)
+			g_ptr_array_add(to_take, g_object_ref(item));
+	}
+	taken = 0;
+	for (i = 0; i < to_take->len; i++)
+		if (lf_loot_system_take(self, container, (LfItem *)g_ptr_array_index(to_take, i)))
 			taken++;
 	return taken;
 }

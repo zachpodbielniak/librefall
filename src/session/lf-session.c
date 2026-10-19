@@ -1199,6 +1199,54 @@ on_loaded(
 	return FALSE;
 }
 
+/*
+ * apply_loot_filter_config:
+ * M21 (U21.4): loot.filter-enabled, loot.filter-profile and
+ * loot.filter-auto-take.  A profile is (re)loaded only when the option's
+ * name changed, so the editor's live edits survive unrelated config
+ * changes; a profile that does not load is reported and the classic
+ * filter stays.
+ */
+static void
+apply_loot_filter_config(LfSession *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *profile = NULL;
+	LfLootFilter *filter;
+	gboolean enabled;
+	gboolean auto_take;
+
+	if (self->loot == NULL)
+		return;
+	g_object_get(self->config, "loot-filter-enabled", &enabled, "loot-filter-profile", &profile,
+	             "loot-filter-auto-take", &auto_take, NULL);
+	filter = lf_loot_system_get_filter(self->loot);
+	if (profile != NULL && g_strcmp0(profile, (const gchar *)g_object_get_data(G_OBJECT(filter), "lf-loaded-profile")) != 0) {
+		g_object_set_data_full(G_OBJECT(filter), "lf-loaded-profile", g_strdup(profile), g_free);
+
+		/* the editor saves a profile and names it here: it is what the filter holds already */
+		if (g_strcmp0(profile, lf_loot_filter_get_name(filter)) != 0 &&
+		    !lf_loot_filter_load_profile(filter, NULL, profile, &error)) {
+			g_warning("loot filter: %s; the classic filter stays", error->message);
+			lf_loot_filter_apply_preset(filter, "classic");
+		}
+	}
+	lf_loot_filter_set_enabled(filter, enabled);
+	lf_loot_system_set_auto_take(self->loot, auto_take);
+}
+
+/* the loot.filter-* options changed */
+static void
+on_loot_filter_option_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	(void)config;
+	(void)pspec;
+	apply_loot_filter_config(LF_SESSION(user_data));
+}
+
 /* map.*, debug.reveal-automap, travel.*, world.random-encounters */
 static void
 apply_lane_config(LfSession *self)
@@ -1218,6 +1266,7 @@ apply_lane_config(LfSession *self)
 	lf_travel_set_ship_passage(self->travel, ship_passage);
 	lf_encounters_set_enabled(self->encounters, world_encounters);
 	lf_automap_set_memory_limit(self->automap, (guint)memory);
+	apply_loot_filter_config(self);
 }
 
 static gboolean
@@ -1856,6 +1905,13 @@ create_gameplay(LfSession *self)
 	                        self, (GConnectFlags)0);
 	self->loot = lf_loot_system_new(self->hooks, self->world, self->templates,
 	                                self->loot_gen, self->random);
+	apply_loot_filter_config(self);
+	g_signal_connect_object(self->config, "notify::loot-filter-enabled",
+	                        G_CALLBACK(on_loot_filter_option_changed), self, (GConnectFlags)0);
+	g_signal_connect_object(self->config, "notify::loot-filter-profile",
+	                        G_CALLBACK(on_loot_filter_option_changed), self, (GConnectFlags)0);
+	g_signal_connect_object(self->config, "notify::loot-filter-auto-take",
+	                        G_CALLBACK(on_loot_filter_option_changed), self, (GConnectFlags)0);
 	self->melee = lf_melee_new(self);
 	self->save = lf_save_game_new(self);
 	if (self->loot_gen != NULL)
@@ -3039,6 +3095,23 @@ lf_session_open_container(
 	g_return_if_fail(LF_IS_SESSION(self));
 	g_return_if_fail(LF_IS_CONTAINER(container));
 
+	/* M21 (U21.4): the loot filter takes what it is told to take on opening;
+	 * when that was everything, there is nothing left to show */
+	if (self->loot != NULL) {
+		gint clip;
+		guint taken;
+
+		clip = -1;
+		g_object_ref(container);
+		taken = lf_loot_system_apply_open(self->loot, container, &clip);
+		if (clip >= 0)
+			lf_session_play_sound(self, clip, NULL, 1.0f);
+		if (taken > 0 && lf_item_collection_get_count(lf_container_get_items(container)) == 0) {
+			g_object_unref(container);
+			return;
+		}
+		g_object_unref(container);
+	}
 	g_signal_emit(self, signals[SIGNAL_CONTAINER_OPENED], 0, container);
 }
 

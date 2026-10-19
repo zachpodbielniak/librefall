@@ -914,3 +914,10 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =bigcontent/lf-server-content.h= | [[file:../bigcontent/server.org][bigcontent/server.org]] |
 | =controller/lf-controller.h= | [[file:../game/controller.org][game/controller.org]] |
 | =ui/lf-ui-nav.h= | [[file:../ui/gamepad-navigation.org][ui/gamepad-navigation.org]] |
+
+* =src/loot/= (M21, U21.4)
+
+| Header | Documented in |
+|--------+---------------|
+| =loot/lf-loot-filter.h= | [[file:../items/loot-filter.org][items/loot-filter.org]] |
+| =ui/windows/lootfilter/lf-ui-loot-filter-window.h= | [[file:../items/loot-filter.org][items/loot-filter.org]] |
