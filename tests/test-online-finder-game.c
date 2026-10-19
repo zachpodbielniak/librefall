@@ -120,6 +120,7 @@ fx_setup(
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *saves = NULL;
 	g_autofree gchar *store = NULL;
+	g_autoptr(GVariant) foes = NULL;
 	GVariantDict plan;
 
 	memset(f, 0, sizeof(*f));
@@ -150,11 +151,12 @@ fx_setup(
 
 	/* --- the realm: bots, groups that start at once, a dungeon of one frail rat --- */
 	g_variant_dict_init(&plan, NULL);
-	g_variant_dict_insert_value(&plan, "foes", g_variant_parse(G_VARIANT_TYPE("aa{sv}"),
+	foes = g_variant_parse(G_VARIANT_TYPE("aa{sv}"),
 		"[{'id': <uint32 10>, 'name': <'Rat'>, 'mobile': <0>, 'level': <uint32 1>, 'health': <uint32 1>, "
 		"'damage-min': <uint32 1>, 'damage-max': <uint32 1>, 'speed': <0.0>, 'x': <40.0>, 'y': <0.0>, "
-		"'z': <40.0>}]", NULL, NULL, &error));
+		"'z': <40.0>}]", NULL, NULL, &error);
 	g_assert_no_error(error);
+	g_variant_dict_insert_value(&plan, "foes", foes);
 	f->plans = lf_server_plan_source_new();
 	g_assert_true(lf_server_plan_source_set_plan(f->plans, DUNGEON, g_variant_dict_end(&plan), &error));
 	g_assert_no_error(error);

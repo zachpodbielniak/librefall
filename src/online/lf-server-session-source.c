@@ -51,8 +51,8 @@ plan_items(LfItemCollection *items)
 	for (i = 0; i < count; i++) {
 		g_autoptr(GVariant) state = NULL;
 		g_autoptr(GVariant) normal = NULL;
+		g_autofree gchar *name = NULL;
 		LfItem *item;
-		const gchar *name;
 
 		item = lf_item_collection_get_item(items, i);
 		state = lf_item_save_state(item);
@@ -420,8 +420,12 @@ enter_room(
 		g_variant_dict_insert(&state, "block-y", "i", (gint32)by);
 		g_variant_dict_insert(&state, "record", "i", (gint32)record);
 	}
-	if (custom != NULL)
-		g_variant_dict_insert_value(&state, "custom-dungeon", lf_custom_dungeon_to_variant(custom));
+	if (custom != NULL) {
+		/* a full reference: the dictionary takes its own */
+		g_autoptr(GVariant) plan = lf_custom_dungeon_to_variant(custom);
+
+		g_variant_dict_insert_value(&state, "custom-dungeon", plan);
+	}
 	g_variant_dict_insert(&state, "has-return", "b", FALSE);
 	restored = g_variant_ref_sink(g_variant_dict_end(&state));
 	if (!lf_world_restore_state(lf_session_get_world(self->session), restored, error))

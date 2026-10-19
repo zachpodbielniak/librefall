@@ -1566,11 +1566,16 @@ test_world_records(void)
 
 		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
 		g_assert_nonnull(content);
+		g_clear_object(&ledger);
 		ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
 		g_assert_true(lf_content_ledger_restore_state(ledger, content, &error));
 		g_assert_no_error(error);
 		g_assert_cmpuint(lf_content_ledger_get_points_earned(ledger), ==, 0);
-		g_assert_cmpuint(lf_content_ledger_list_sigils(ledger)->len, ==, 0);
+		{
+			g_autoptr(GPtrArray) sigils = lf_content_ledger_list_sigils(ledger);
+
+			g_assert_cmpuint(sigils->len, ==, 0);
+		}
 	}
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
@@ -1626,8 +1631,8 @@ test_world_records(void)
 		g_autoptr(GVariant) newer = NULL;
 		g_autoptr(GVariant) refused = NULL;
 
-		newer = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-			"(uint32 3, {'character': <@a{sv} {}>}, {'character': uint32 7})", NULL, NULL, &error));
+		newer = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+			"(uint32 3, {'character': <@a{sv} {}>}, {'character': uint32 7})", NULL, NULL, &error);
 		g_assert_no_error(error);
 		refused = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, newer, &steps, &error);
 		g_assert_null(refused);
@@ -1644,6 +1649,7 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(steps, ==, 8 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	g_clear_pointer(&character, g_variant_unref);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 6);
 	{
@@ -1685,6 +1691,7 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 3 + 3);
+	g_clear_pointer(&character, g_variant_unref);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -1730,6 +1737,7 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 9 + 1);
+	g_clear_pointer(&character, g_variant_unref);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -1750,6 +1758,7 @@ test_world_records(void)
 		g_assert_cmpuint(g_variant_n_children(titles), ==, 1);
 		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
 		g_assert_nonnull(content);
+		g_clear_object(&ledger);
 		ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
 		g_assert_true(lf_content_ledger_restore_state(ledger, content, &error));
 		g_assert_no_error(error);
@@ -1764,6 +1773,7 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 8 + 2);
+	g_clear_pointer(&character, g_variant_unref);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -1794,8 +1804,8 @@ test_world_records(void)
 	g_clear_pointer(&converted, g_variant_unref);
 
 	/* a v3 character that is no dictionary is refused */
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-		"(uint32 3, {'character': <'broken'>}, {'character': uint32 3})", NULL, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'character': <'broken'>}, {'character': uint32 3})", NULL, NULL, &error);
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_null(converted);
@@ -1844,6 +1854,7 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	g_assert_cmpuint(steps, ==, 3 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	g_clear_pointer(&character, g_variant_unref);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -2065,8 +2076,8 @@ test_world_records(void)
 		g_clear_pointer(&converted, g_variant_unref);
 
 		/* a finder record older than its kind (format 8) is refused */
-		stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-			"(uint32 7, {'queue': <@a{sv} {}>}, {'queue': uint32 1})", NULL, NULL, &error));
+		stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+			"(uint32 7, {'queue': <@a{sv} {}>}, {'queue': uint32 1})", NULL, NULL, &error);
 		g_assert_no_error(error);
 		converted = lf_server_store_convert(LF_SERVER_RECORD_FINDER, stored, &steps, &error);
 		g_assert_null(converted);
@@ -2075,8 +2086,8 @@ test_world_records(void)
 		g_clear_pointer(&stored, g_variant_unref);
 
 		/* a finder record of a newer server is refused */
-		stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-			"(uint32 8, {'queue': <@a{sv} {}>}, {'queue': uint32 2})", NULL, NULL, &error));
+		stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+			"(uint32 8, {'queue': <@a{sv} {}>}, {'queue': uint32 2})", NULL, NULL, &error);
 		g_assert_no_error(error);
 		converted = lf_server_store_convert(LF_SERVER_RECORD_FINDER, stored, &steps, &error);
 		g_assert_null(converted);

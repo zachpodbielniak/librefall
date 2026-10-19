@@ -1400,7 +1400,7 @@ raid_pay(
 		playing = g_strcmp0(lf_server_find_player(self->server, account), account) == 0;
 		if (playing) {
 			if (!lf_server_world_grant_reward(self->world, account, gold,
-			                                  loot != NULL ? g_variant_ref(loot) : NULL, raid->name))
+			                                  loot, raid->name))
 				continue;
 			lf_server_world_add_renown(self->world, account, renown, raid->name);
 		} else {
@@ -1410,7 +1410,7 @@ raid_pay(
 			                       "The renown is yours when you come back.", raid->name, gold,
 			                       loot != NULL ? " and the spoils" : "");
 			if (!lf_server_world_mail_reward(self->world, account, "The realm", raid->name, text, gold,
-			                                 loot != NULL ? g_variant_ref(loot) : NULL, &error)) {
+			                                 loot, &error)) {
 				g_message("online server: %s's share of %s is not sent: %s", account, raid->name,
 				          error->message);
 				continue;
@@ -3167,6 +3167,7 @@ site_ground(
 	LfOverworld *overworld;
 	LfSession *session;
 	LfWorld *world;
+	g_autoptr(GVariant) ground = NULL;
 	gfloat origin[3];
 	gfloat height;
 	GVariantDict state;
@@ -3180,7 +3181,9 @@ site_ground(
 	g_variant_dict_insert(&state, "space", "s", "exterior");
 	g_variant_dict_insert(&state, "map-x", "i", (gint32)site->map_x);
 	g_variant_dict_insert(&state, "map-y", "i", (gint32)site->map_y);
-	if (!lf_world_restore_state(world, g_variant_dict_end(&state), &error)) {
+	/* the world borrows the state: hold the only reference here */
+	ground = g_variant_ref_sink(g_variant_dict_end(&state));
+	if (!lf_world_restore_state(world, ground, &error)) {
 		g_message("online server: the ground of %s: %s", site->town, error->message);
 		return;
 	}
@@ -3716,7 +3719,12 @@ lf_server_raids_save_state(LfServerRaids *self)
 	g_variant_dict_insert_value(&dict, "regions", g_variant_builder_end(&regions));
 	g_variant_dict_insert_value(&dict, "towns", lf_town_damage_book_save(self->towns));
 	g_variant_dict_insert_value(&dict, "owed", g_variant_builder_end(&owed));
-	g_variant_dict_insert_value(&dict, "lockouts", lrg_mmo_lockout_to_variant(self->lockout));
+	{
+		/* a full reference: the dictionary takes its own */
+		g_autoptr(GVariant) lockouts = lrg_mmo_lockout_to_variant(self->lockout);
+
+		g_variant_dict_insert_value(&dict, "lockouts", lockouts);
+	}
 	g_variant_dict_insert_value(&dict, "mounts", g_variant_builder_end(&mounts));
 	g_variant_dict_insert_value(&dict, "won", g_variant_builder_end(&won));
 	g_variant_dict_insert_value(&dict, "failed", g_variant_builder_end(&failed));

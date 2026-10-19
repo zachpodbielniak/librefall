@@ -1456,8 +1456,8 @@ test_fixture(void)
 	                        "finder-realm.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
 	g_assert_no_error(error);
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL,
-	                                            NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL,
+	                                            NULL, &error);
 	g_assert_no_error(error);
 
 	realm_setup(&realm);
@@ -1466,9 +1466,14 @@ test_fixture(void)
 	normal = g_variant_get_normal_form(stored);
 	g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
 	g_variant_builder_add(&changes, "(st@ay)", "librefall/finder", (guint64)0,
-	                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, g_variant_get_data_as_bytes(normal),
-	                                               TRUE));
-	g_assert_true(lrg_mmo_store_commit(store, g_variant_builder_end(&changes), &error));
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
+	                                                g_variant_get_size(normal), 1));
+	{
+		/* the store borrows the batch: hold the only reference here */
+		g_autoptr(GVariant) commit_batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+
+		g_assert_true(lrg_mmo_store_commit(store, commit_batch, &error));
+	}
 	g_assert_no_error(error);
 	g_clear_object(&store);
 
@@ -1497,17 +1502,22 @@ test_fixture(void)
 	store = lrg_mmo_store_new(realm.store, &error);
 	g_assert_no_error(error);
 	g_clear_pointer(&stored, g_variant_unref);
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
 		"(uint32 8, {'queue': <{'tickets': <[('dungeon-1-1', int64 5, [('rowan', uint32 1, uint32 1)])]>, "
-		"'activities': <@a(syiius) []>}>}, {'queue': uint32 1})", NULL, NULL, &error));
+		"'activities': <@a(syiius) []>}>}, {'queue': uint32 1})", NULL, NULL, &error);
 	g_assert_no_error(error);
 	g_clear_pointer(&normal, g_variant_unref);
 	normal = g_variant_get_normal_form(stored);
 	g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
 	g_variant_builder_add(&changes, "(st@ay)", "librefall/finder", (guint64)0,
-	                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, g_variant_get_data_as_bytes(normal),
-	                                               TRUE));
-	g_assert_true(lrg_mmo_store_commit(store, g_variant_builder_end(&changes), &error));
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
+	                                                g_variant_get_size(normal), 1));
+	{
+		/* the store borrows the batch: hold the only reference here */
+		g_autoptr(GVariant) commit_batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+
+		g_assert_true(lrg_mmo_store_commit(store, commit_batch, &error));
+	}
 	g_clear_object(&store);
 	realm.server = lf_server_new(realm.config, &error);
 	g_assert_null(realm.server);

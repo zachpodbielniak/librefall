@@ -635,7 +635,7 @@ lf_online_finder_request(
 	/* a request the server would refuse as malformed never leaves */
 	if (!lf_finder_validate_payload(LF_ONLINE_OPCODE_FINDER, payload))
 		return FALSE;
-	return lf_online_client_send(self->client, LF_ONLINE_OPCODE_FINDER, g_variant_ref(payload));
+	return lf_online_client_send(self->client, LF_ONLINE_OPCODE_FINDER, payload);
 }
 
 LfFinderStatus

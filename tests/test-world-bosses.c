@@ -778,6 +778,7 @@ test_session_lockout_refusals(
 	gconstpointer  data
 ){
 	g_autoptr(GVariant) before = NULL;
+	g_autoptr(GVariant) good = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *printed = NULL;
 	static const gchar * const broken[] = {
@@ -792,11 +793,11 @@ test_session_lockout_refusals(
 
 	(void)data;
 	g_object_set(f->world.config, "world-bosses-enabled", TRUE, NULL);
-	g_assert_true(lf_world_bosses_restore_state(f->bosses,
-	    g_variant_ref_sink(g_variant_parse(NULL, "{'bosses': <@aa{sv} []>, "
-	                                       "'lockouts': <[('solo', 'boss:2', int64 5)]>, "
-	                                       "'mounts': <[int32 2]>}", NULL, NULL, &error)), NULL));
+	good = g_variant_parse(NULL, "{'bosses': <@aa{sv} []>, "
+	                             "'lockouts': <[('solo', 'boss:2', int64 5)]>, "
+	                             "'mounts': <[int32 2]>}", NULL, NULL, &error);
 	g_assert_no_error(error);
+	g_assert_true(lf_world_bosses_restore_state(f->bosses, good, NULL));
 	before = lf_world_bosses_save_state(f->bosses);
 	printed = g_variant_print(before, FALSE);
 	g_assert_true(lf_world_bosses_has_mount(f->bosses, 2));
@@ -805,7 +806,7 @@ test_session_lockout_refusals(
 		g_autoptr(GVariant) after = NULL;
 		g_autofree gchar *text = NULL;
 
-		bad = g_variant_ref_sink(g_variant_parse(NULL, broken[i], NULL, NULL, &error));
+		bad = g_variant_parse(NULL, broken[i], NULL, NULL, &error);
 		g_assert_no_error(error);
 		g_assert_false(lf_world_bosses_restore_state(f->bosses, bad, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -815,8 +816,10 @@ test_session_lockout_refusals(
 		g_assert_cmpstr(text, ==, printed);
 	}
 	/* a state without the two lists (a section converted by hand) is a book with none */
-	g_assert_true(lf_world_bosses_restore_state(f->bosses,
-	    g_variant_ref_sink(g_variant_parse(NULL, "{'bosses': <@aa{sv} []>}", NULL, NULL, &error)), NULL));
+	g_clear_pointer(&good, g_variant_unref);
+	good = g_variant_parse(NULL, "{'bosses': <@aa{sv} []>}", NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_world_bosses_restore_state(f->bosses, good, NULL));
 	g_assert_false(lf_world_bosses_has_mount(f->bosses, 2));
 }
 

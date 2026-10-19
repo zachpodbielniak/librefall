@@ -482,6 +482,7 @@ enqueue(
 ){
 	GVariantBuilder members;
 	g_autoptr(GError) local = NULL;
+	g_autoptr(GVariant) party = NULL;
 	gint64 now;
 	guint i;
 
@@ -491,7 +492,9 @@ enqueue(
 		g_variant_builder_add(&members, "(suu)", (const gchar *)g_ptr_array_index(ticket->accounts, i),
 		                      g_array_index(ticket->ratings, guint, i),
 		                      g_array_index(ticket->roles, guint, i));
-	if (!lrg_mmo_matchmaker_enqueue_roles(self->queue, g_variant_builder_end(&members),
+	/* the matchmaker borrows the members: hold the only reference here */
+	party = g_variant_ref_sink(g_variant_builder_end(&members));
+	if (!lrg_mmo_matchmaker_enqueue_roles(self->queue, party,
 	                                      ticket->activity->mode, MIN(ticket->since, now), now,
 	                                      &local)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s",

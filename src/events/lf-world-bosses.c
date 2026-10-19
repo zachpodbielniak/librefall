@@ -1344,7 +1344,12 @@ lf_world_bosses_save_state(LfWorldBosses *self)
 	}
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert_value(&dict, "bosses", g_variant_builder_end(&bosses));
-	g_variant_dict_insert_value(&dict, "lockouts", lrg_mmo_lockout_to_variant(self->lockout));
+	{
+		/* a full reference: the dictionary takes its own */
+		g_autoptr(GVariant) lockouts = lrg_mmo_lockout_to_variant(self->lockout);
+
+		g_variant_dict_insert_value(&dict, "lockouts", lockouts);
+	}
 	g_variant_dict_insert_value(&dict, "mounts", g_variant_builder_end(&mounts));
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }

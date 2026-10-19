@@ -773,7 +773,12 @@ character_section_5_to_6(
 		return NULL;
 	}
 	ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
-	return dict_set(state, "content", lf_content_ledger_save_state(ledger));
+	{
+		/* a full reference: dict_set() takes its own */
+		g_autoptr(GVariant) content = lf_content_ledger_save_state(ledger);
+
+		return dict_set(state, "content", content);
+	}
 }
 
 /* ------------------------------------------------------------------ */

@@ -604,6 +604,17 @@ fight_until_down(
 /* ------------------------------------------------------------------ */
 /* Messages                                                           */
 
+/* validates: checks a floating payload and drops it (the validator borrows) */
+static gboolean
+validates(
+	guint     opcode,
+	GVariant *payload
+){
+	g_autoptr(GVariant) owned = g_variant_ref_sink(payload);
+
+	return lf_pvp_validate_payload(opcode, owned);
+}
+
 static void
 test_messages(void)
 {
@@ -639,51 +650,51 @@ test_messages(void)
 	/* requests: a queue names a mode; numbers are 0 or 1 */
 	good = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)LF_PVP_COMMAND_QUEUE, "", "arena-2v2", 1u));
 	g_assert_true(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP, good));
-	frame = lf_online_encode(LF_ONLINE_OPCODE_PVP, 1, g_variant_ref(good), &error);
+	frame = lf_online_encode(LF_ONLINE_OPCODE_PVP, 1, good, &error);
 	g_assert_no_error(error);
 	g_assert_nonnull(frame);
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP,
 		g_variant_new("(yssu)", (guint8)LF_PVP_COMMAND_QUEUE, "", "chess", 0u)));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP,
 		g_variant_new("(yssu)", (guint8)LF_PVP_COMMAND_QUEUE, "", "", 0u)));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP,
 		g_variant_new("(yssu)", (guint8)99, "", "", 0u)));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP,
 		g_variant_new("(yssu)", (guint8)LF_PVP_COMMAND_DUEL_BLOCK, "", "", 7u)));
 	g_assert_null(lf_online_encode(LF_ONLINE_OPCODE_PVP,
 		2, g_variant_new("(yssu)", (guint8)LF_PVP_COMMAND_RATINGS, "", "arena-9v9", 0u), &error));
 	g_clear_error(&error);
 
 	/* the state: a match's room or none, its id with it, objectives bounded */
-	g_assert_true(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_STATE,
+	g_assert_true(validates(LF_ONLINE_OPCODE_PVP_STATE,
 		g_variant_new_parsed("('', uint32 0, uint64 0, '', '', byte 0, byte 0, uint32 0, uint32 0, uint32 0, '', byte 0, @a(yyyddd) [])")));
-	g_assert_true(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_STATE,
+	g_assert_true(validates(LF_ONLINE_OPCODE_PVP_STATE,
 		g_variant_new_parsed("('arena-2v2', uint32 4, uint64 3, 'siege', 'interior:custom:pvp:iliac-siege:3', byte 1, byte 3, uint32 9, uint32 1, uint32 2, 'Bo', byte 4, [(byte 3, byte 1, byte 100, 1.0, 0.0, 2.0)])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_STATE,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_STATE,
 		g_variant_new_parsed("('', uint32 0, uint64 3, '', 'dungeon:5,5', byte 0, byte 0, uint32 0, uint32 0, uint32 0, '', byte 0, @a(yyyddd) [])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_STATE,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_STATE,
 		g_variant_new_parsed("('', uint32 0, uint64 3, '', '', byte 0, byte 0, uint32 0, uint32 0, uint32 0, '', byte 0, @a(yyyddd) [])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_STATE,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_STATE,
 		g_variant_new_parsed("('', uint32 0, uint64 0, '', '', byte 2, byte 0, uint32 0, uint32 0, uint32 0, '', byte 0, @a(yyyddd) [])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_STATE,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_STATE,
 		g_variant_new_parsed("('', uint32 0, uint64 0, '', '', byte 0, byte 0, uint32 0, uint32 0, uint32 0, '', byte 0, [(byte 9, byte 0, byte 0, 0.0, 0.0, 0.0)])")));
 
 	/* events, scoreboards, ratings */
-	g_assert_true(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_EVENT,
+	g_assert_true(validates(LF_ONLINE_OPCODE_PVP_EVENT,
 		g_variant_new("(yssi)", (guint8)LF_PVP_EVENT_WILD, "", "", 1)));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_EVENT,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_EVENT,
 		g_variant_new("(yssi)", (guint8)200, "", "", 1)));
-	g_assert_true(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_SCOREBOARD,
+	g_assert_true(validates(LF_ONLINE_OPCODE_PVP_SCOREBOARD,
 		g_variant_new_parsed("(uint64 1, 'arena-2v2', byte 4, byte 1, uint32 0, uint32 0, [('ann', 'Ann', byte 0, uint32 1, uint32 0, uint32 10, uint32 0, uint32 0, uint32 30, 16)])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_SCOREBOARD,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_SCOREBOARD,
 		g_variant_new_parsed("(uint64 0, 'arena-2v2', byte 4, byte 1, uint32 0, uint32 0, @a(ssyuuuuuui) [])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_SCOREBOARD,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_SCOREBOARD,
 		g_variant_new_parsed("(uint64 1, 'arena-2v2', byte 4, byte 9, uint32 0, uint32 0, @a(ssyuuuuuui) [])")));
-	g_assert_true(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_RATINGS,
+	g_assert_true(validates(LF_ONLINE_OPCODE_PVP_RATINGS,
 		g_variant_new_parsed("(uint32 1, 'Season 1', int64 9, [('arena-2v2', uint32 1500, uint32 0)], @a(ssuuuu) [], (uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0), @as [])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_RATINGS,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_RATINGS,
 		g_variant_new_parsed("(uint32 1, 'Season 1', int64 9, [('chess', uint32 1500, uint32 0)], @a(ssuuuu) [], (uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0), @as [])")));
-	g_assert_false(lf_pvp_validate_payload(LF_ONLINE_OPCODE_PVP_RATINGS,
+	g_assert_false(validates(LF_ONLINE_OPCODE_PVP_RATINGS,
 		g_variant_new_parsed("(uint32 1, 'Season 1', int64 9, @a(suu) [], @a(ssuuuu) [], (uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0, uint32 0), [''])")));
 }
 
@@ -1776,8 +1787,8 @@ test_character_fixture(void)
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
 	                        "character-v3-brannoc.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
-	                                            &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
+	                                            &error);
 	g_assert_no_error(error);
 	normal = g_variant_get_normal_form(stored);
 	raw = lrg_mmo_store_new(realm.store, &error);
@@ -1793,7 +1804,12 @@ test_character_fixture(void)
 		g_variant_builder_add(&changes, "(st@ay)", "librefall/character/brannoc", revision,
 		                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
 		                                                g_variant_get_size(normal), 1));
-		g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+		{
+			/* the store borrows the batch: hold the only reference here */
+			g_autoptr(GVariant) commit_batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+
+			g_assert_true(lrg_mmo_store_commit(raw, commit_batch, &error));
+		}
 		g_assert_no_error(error);
 	}
 	g_clear_object(&raw);

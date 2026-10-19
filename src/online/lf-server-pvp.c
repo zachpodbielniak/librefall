@@ -792,7 +792,7 @@ load_record(
 	history = g_variant_lookup_value(section, "history", G_VARIANT_TYPE("aa{sv}"));
 	if (history != NULL) {
 		g_clear_pointer(&self->history, g_variant_unref);
-		self->history = g_variant_ref_sink(g_variant_ref(history));
+		self->history = g_steal_pointer(&history);
 	}
 	return season_open(self, error);
 }
@@ -1521,6 +1521,7 @@ cmd_queue(
 ){
 	g_autoptr(GError) error = NULL;
 	g_auto(GStrv) members = NULL;
+	g_autoptr(GVariant) entry = NULL;
 	GVariantBuilder ticket;
 	gint64 *until;
 	Player *p;
@@ -1591,8 +1592,9 @@ cmd_queue(
 		}
 		g_variant_builder_add(&ticket, "(su)", member, (guint32)queue_rating(self, member, (LfPvpMode)mode));
 	}
-	if (!lrg_mmo_matchmaker_enqueue_party(self->queue, g_variant_builder_end(&ticket), mode_nick, now,
-	                                      &error)) {
+	/* the matchmaker borrows the ticket: hold the only reference here */
+	entry = g_variant_ref_sink(g_variant_builder_end(&ticket));
+	if (!lrg_mmo_matchmaker_enqueue_party(self->queue, entry, mode_nick, now, &error)) {
 		refuse(self, account, error->message);
 		return;
 	}
@@ -2170,7 +2172,7 @@ match_finish(
 		f = (Fighter *)g_ptr_array_index(m->fighters, i);
 		if (!f->left && !f->bot)
 			lf_server_send_to(self->server, f->account, LF_ONLINE_OPCODE_PVP_SCOREBOARD,
-			               g_variant_ref(scoreboard));
+			               scoreboard);
 	}
 	match_send_states(self, m);
 	g_message("online server: pvp match %" G_GUINT64_FORMAT " over: %s (%s)", m->id,

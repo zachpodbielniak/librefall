@@ -1454,7 +1454,11 @@ test_persist(void)
 	g_assert_no_error(error);
 	section = g_variant_lookup_value(record, LF_SERVER_RAIDS_SECTION, G_VARIANT_TYPE_VARDICT);
 	g_assert_nonnull(section);
-	g_assert_nonnull(g_variant_lookup_value(record, "clock", G_VARIANT_TYPE_VARDICT));
+	{
+		g_autoptr(GVariant) clock_section = g_variant_lookup_value(record, "clock", G_VARIANT_TYPE_VARDICT);
+
+		g_assert_nonnull(clock_section);
+	}
 
 	/* the same player after the restart is still locked out */
 	g_clear_pointer(&raid, lf_raid_unref);
@@ -1463,7 +1467,11 @@ test_persist(void)
 	raid = lf_server_raids_stir_boss(raids, 3, &error);
 	g_assert_no_error(error);
 	wait_standing(&realm, raid->id);
-	g_assert_true(fight_boss(&realm, raid->id, fighters_of(a, NULL, NULL)));
+	{
+		g_autoptr(GPtrArray) wren = fighters_of(a, NULL, NULL);
+
+		g_assert_true(fight_boss(&realm, raid->id, wren));
+	}
 	g_assert_true(wait_heard(&realm, heard_of(a)->events, "locked out of", 1));
 	run_for(&realm, 0.2);
 	g_assert_cmpuint(gold_grants(heard_of(a)), ==, 0);
@@ -1577,7 +1585,7 @@ test_state(void)
 		for (i = 0; i < G_N_ELEMENTS(broken); i++) {
 			g_autoptr(GVariant) value = NULL;
 
-			value = g_variant_ref_sink(g_variant_parse(NULL, broken[i], NULL, NULL, &error));
+			value = g_variant_parse(NULL, broken[i], NULL, NULL, &error);
 			g_assert_no_error(error);
 			g_assert_false(lf_server_raids_restore_state(raids, value, &error));
 			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -1616,8 +1624,8 @@ test_old_world_record(void)
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
 	                        "world-v1-realm.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text,
-	                                            NULL, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text,
+	                                            NULL, NULL, &error);
 	g_assert_no_error(error);
 	/* the clock's weather step of U17.1 and the document steps from format 3: the new raids section needs none */
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
@@ -1648,7 +1656,12 @@ test_old_world_record(void)
 		g_variant_builder_add(&changes, "(st@ay)", "librefall/world", revision,
 		                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
 		                                                g_variant_get_size(normal), 1));
-		g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+		{
+			/* the store borrows the batch: hold the only reference here */
+			g_autoptr(GVariant) commit_batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+
+			g_assert_true(lrg_mmo_store_commit(raw, commit_batch, &error));
+		}
 		g_assert_no_error(error);
 		g_clear_object(&raw);
 		server_start(&realm);
@@ -1958,7 +1971,11 @@ test_town_limit(void)
 	g_assert_no_error(error);
 	run_for(&realm, 1.0);
 	g_assert_cmpuint(lf_server_raids_get_foe_count(raids, raid->id), >, 0);
-	g_assert_nonnull(lf_server_raids_get(raids, raid->id));
+	{
+		g_autoptr(LfRaid) live = lf_server_raids_get(raids, raid->id);
+
+		g_assert_nonnull(live);
+	}
 
 	/* the limit passes: the town has fallen, the raiders are gone, nothing is paid */
 	lf_server_world_skip_wall_clock(server_world(&realm), 40);
@@ -2078,7 +2095,11 @@ test_boss_timer(void)
 	g_assert_cmpuint(waiting->next_spawn, >=, clock + 60u);
 	g_assert_cmpuint(waiting->next_spawn, <=, clock + 30u * 3600u + 61u);
 	run_for(&realm, 1.2);
-	g_assert_cmpint(lf_server_raids_get_boss(raids, 3)->state, ==, LF_RAID_STATE_WAITING);
+	{
+		g_autoptr(LfRaid) still = lf_server_raids_get_boss(raids, 3);
+
+		g_assert_cmpint(still->state, ==, LF_RAID_STATE_WAITING);
+	}
 	/* the clock reaches it: the boss stirs on its own and is announced to everyone */
 	lf_server_world_set_world_seconds(server_world(&realm), waiting->next_spawn + 5u);
 	g_assert_true(wait_heard(&realm, ha->events, " has risen near Wayrest in Wayrest Region!", 1));
@@ -2625,8 +2646,8 @@ test_raids_v1_record(void)
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3", "world-raids-v1.gvariant",
 	                        NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
-	                                            &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL,
+	                                            &error);
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
 	g_assert_no_error(error);
@@ -2669,8 +2690,8 @@ test_raids_v1_record(void)
 		at = strstr(text, "'next-id'");
 		g_assert_nonnull(at);
 		broken = g_strdup_printf("%.*s'towns': <@a(saiut) []>, %s", (gint)(at - text), text, at);
-		bad = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), broken, NULL,
-		                                         NULL, &error));
+		bad = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), broken, NULL,
+		                                         NULL, &error);
 		g_assert_no_error(error);
 		none = lf_server_store_convert(LF_SERVER_RECORD_WORLD, bad, NULL, &error);
 		g_assert_null(none);
@@ -2699,7 +2720,12 @@ test_raids_v1_record(void)
 		g_variant_builder_add(&changes, "(st@ay)", "librefall/world", revision,
 		                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
 		                                                g_variant_get_size(normal), 1));
-		g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+		{
+			/* the store borrows the batch: hold the only reference here */
+			g_autoptr(GVariant) commit_batch = g_variant_ref_sink(g_variant_builder_end(&changes));
+
+			g_assert_true(lrg_mmo_store_commit(raw, commit_batch, &error));
+		}
 		g_assert_no_error(error);
 		g_clear_object(&raw);
 		server_start(&realm);
@@ -2745,7 +2771,7 @@ test_state_v2(void)
 	for (i = 0; broken[i] != NULL; i++) {
 		g_autoptr(GVariant) state = NULL;
 
-		state = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE_VARDICT, broken[i], NULL, NULL, &error));
+		state = g_variant_parse(G_VARIANT_TYPE_VARDICT, broken[i], NULL, NULL, &error);
 		g_assert_no_error(error);
 		g_assert_false(lf_server_raids_restore_state(raids, state, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
@@ -2756,10 +2782,10 @@ test_state_v2(void)
 		guint wrecked;
 		guint dead;
 
-		state = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE_VARDICT,
+		state = g_variant_parse(G_VARIANT_TYPE_VARDICT,
 			"{'towns': <@a(saiut) [('Wayrest', [65537, 131074], uint32 3, uint64 99999999)]>, "
 			"'owed': <@a(sia(ss)as) [('wren', 7, [('Vorgath Charger', 'white')], ['Vorgath'])]>}",
-			NULL, NULL, &error));
+			NULL, NULL, &error);
 		g_assert_no_error(error);
 		g_assert_true(lf_server_raids_restore_state(raids, state, &error));
 		g_assert_no_error(error);

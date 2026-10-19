@@ -356,7 +356,10 @@ bc_serpent_save(LfBigContent *self)
 	g_variant_dict_insert_value(&dict, "windows", bc_windows_save(self->serpent_windows));
 	g_variant_dict_insert(&dict, "up", "b", self->serpent != NULL);
 	if (self->serpent != NULL) {
-		g_variant_dict_insert_value(&dict, "fight", lf_serpent_fight_save_state(self->serpent));
+		/* a full reference: the dictionary takes its own */
+		g_autoptr(GVariant) fight = lf_serpent_fight_save_state(self->serpent);
+
+		g_variant_dict_insert_value(&dict, "fight", fight);
 	}
 	return g_variant_dict_end(&dict);
 }

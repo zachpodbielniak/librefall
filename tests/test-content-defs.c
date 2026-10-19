@@ -798,7 +798,7 @@ state_with(
 
 	text = g_strdup_printf("{'sigils': <%s>, 'attuned': <%s>, 'earned': <uint32 %u>, 'nodes': <%s>, "
 	                       "'lockouts': <@a{st} {}>, 'clears': <@a{su} {}>}", sigils, attuned, earned, nodes);
-	return g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE_VARDICT, text, NULL, NULL, NULL));
+	return g_variant_parse(G_VARIANT_TYPE_VARDICT, text, NULL, NULL, NULL);
 }
 
 static void
@@ -831,8 +831,8 @@ test_state_refusals(void)
 	/* not a dictionary */
 	assert_state_refused(g_variant_ref_sink(g_variant_new_string("nope")));
 	/* sections missing */
-	assert_state_refused(g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE_VARDICT, "{'earned': <uint32 1>}",
-	                                                        NULL, NULL, NULL)));
+	assert_state_refused(g_variant_parse(G_VARIANT_TYPE_VARDICT, "{'earned': <uint32 1>}",
+	                                                        NULL, NULL, NULL));
 	/* a sigil with a zero count, past the limit, an attuned one not owned, two in a slot, too many */
 	assert_state_refused(state_with("@a{su} {'ember-crown': uint32 0}", "@as []", 0, "@as []"));
 	assert_state_refused(state_with("@a{su} {'ember-crown': uint32 5000}", "@as []", 0, "@as []"));

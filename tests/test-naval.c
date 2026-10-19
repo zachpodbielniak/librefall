@@ -1862,7 +1862,12 @@ test_session_lost_merchant(
 	lost = g_variant_lookup_value(state, "lost", G_VARIANT_TYPE("as"));
 	g_assert_nonnull(lost);
 	g_assert_cmpuint(g_variant_n_children(lost), ==, 1);
-	g_assert_true(g_str_has_prefix(g_variant_get_string(g_variant_get_child_value(lost, 0), NULL), lane->id));
+	{
+		const gchar *first;
+
+		g_variant_get_child(lost, 0, "&s", &first);
+		g_assert_true(g_str_has_prefix(first, lane->id));
+	}
 	/* --- and after a load --- */
 	lf_naval_reset(t->naval);
 	g_assert_true(lf_naval_restore_state(t->naval, state, NULL));

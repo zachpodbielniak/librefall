@@ -1104,7 +1104,12 @@ character_section(Character *c)
 	g_variant_dict_insert_value(&dict, "titles",
 	                            g_variant_new_strv((const gchar * const *)c->titles->pdata,
 	                                               (gssize)c->titles->len));
-	g_variant_dict_insert_value(&dict, "content", lf_content_ledger_save_state(c->ledger));
+	{
+		/* a full reference: the dictionary takes its own */
+		g_autoptr(GVariant) ledger = lf_content_ledger_save_state(c->ledger);
+
+		g_variant_dict_insert_value(&dict, "content", ledger);
+	}
 	return g_variant_dict_end(&dict);
 }
 

@@ -581,7 +581,7 @@ carries_send(LfOnlineEstate *self)
 
 		carry = (Carry *)g_ptr_array_index(self->carries, i);
 		if (carry->request == 0)
-			carry->request = lf_online_estate_request(self, carry->action, g_variant_ref(carry->args));
+			carry->request = lf_online_estate_request(self, carry->action, carry->args);
 	}
 }
 
@@ -617,7 +617,7 @@ carry_start(
 	/* written before it goes: a stop after sending finds it */
 	journal_write(self);
 	if (self->client != NULL && lf_online_client_get_room(self->client) != NULL)
-		carry->request = lf_online_estate_request(self, action, g_variant_ref(carry->args));
+		carry->request = lf_online_estate_request(self, action, carry->args);
 	return carry->request;
 }
 

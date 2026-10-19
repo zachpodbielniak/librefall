@@ -1183,7 +1183,12 @@ lf_big_content_save_state(LfBigContent *self)
 	g_return_val_if_fail(LF_IS_BIG_CONTENT(self), NULL);
 
 	g_variant_dict_init(&dict, NULL);
-	g_variant_dict_insert_value(&dict, "ledger", lf_content_ledger_save_state(self->ledger));
+	{
+		/* a full reference: the dictionary takes its own */
+		g_autoptr(GVariant) ledger = lf_content_ledger_save_state(self->ledger);
+
+		g_variant_dict_insert_value(&dict, "ledger", ledger);
+	}
 	g_variant_dict_insert(&dict, "next-run", "u", (guint32)self->next_run_serial);
 	g_variant_dict_insert_value(&dict, "super", bc_super_save(self));
 	g_variant_dict_insert_value(&dict, "elite", bc_elite_save(self));
