@@ -212,7 +212,6 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U8.6 / U8.9: Python, PyGObject, Gjs and C console lines run at once; Lua locals do not carry; the drop-down shows ten lines — scope
 - U8.6 / U8.9: tutorials have no highlight of the window part they describe — libregnum's highlight steps unused
 - U8.6: loading screenshots random per screen; thumbnails of the frame after the save — minor
-- U8.6 / U8.9: (closed, see (e)) render scale smooths with bilinear only
 - U8.7 / U8.9: the mod settings window does not edit text settings — needs text entry in the window
 - U8.7 / U8.9: the formula bus is process-wide (last session wins) — as DFU's =FormulaHelper=; matters for multibox in one process
 - U8.7: =bright-dungeons= off keeps the light options until the next start; non-Lua backends poll =busy()=; the synthetic GTest dungeon has no floor — minor
