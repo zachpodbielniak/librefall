@@ -16,6 +16,10 @@ An ocean hole is a sea feature ([[file:captain.org][captain.org]], "Sea charts")
 
 A diver near the seabed (within 4 m of it, 1.5 m or more under the surface, not at a helm) within =LF_CAPTAIN_DIVE_REACH= (14 m) of a hole goes down it (=lf_captain_dive_hole()=): the player enters the dungeon at its start (=lf_world_enter_dungeon()=) and the dungeon is flooded with Daggerfall's own dungeon water mechanism: one more region of the player's =LfWater= over the whole of the dungeon's bounds, its surface half a metre under the highest vault (=LF_CAPTAIN_FLOOD_LEVEL= marks it, as =LF_SEA_SURFACE_LEVEL= marks the sea's), so the swim motor, breath, the underwater tint and drowning all work as in any flooded block.  The water is laid again whenever the movement refreshes its regions, and after a load inside (the section keeps the dungeon's space key).  Leaving the dungeon ends it.  The hole is known from then on (on the map).
 
+** Water monsters
+
+The gaps unit.  With =sea.water-monsters= every dry enemy marker (fixed or random) of a dungeon being dived into builds a water monster instead, by the marker's load id (so a load builds the same ones): half slaughterfish (mobile 11), three in ten dreugh (41), two in ten lamia (42).  Markers that are aquatic already keep their kind, and quest foes (placed at run time, with dynamic load ids) are not markers and are left alone.  It is a spawn filter on the entity manager (=lf_entity_manager_set_spawn_filter()=, =LfEntitySpawnFilter=: a marker's mobile id in, the id to build out; the enemy keeps the marker's load id), installed by =LfCaptain= while the dive builds the dungeon and for a dungeon already drowned.  The flood is not static water to the AI (the water the enemy AI knows is the collision world's), so the captain gives each living aquatic enemy the flood's surface as its water level (=lf_enemy_ai_set_water_level()=) each tick: they swim in the drowned halls and keep out of the dry air under the vaults.  Leaving the dungeon and entering it again without the option builds the dungeon's own foes again.
+
 * The Eltheric Ocean
 
 Daggerfall's world map ends in the sea to the west; the original never lets anyone sail past it.  With =sea.open-ocean= the band of =LF_ELTHERIC_REACH= (24) map pixels round every edge of the map is open ocean (=lf_eltheric_contains()=).
@@ -34,4 +38,4 @@ The islands within 900 m of the player get ground: a grid of 20 x 20 cells of st
 * Left
 
 - The open water has a floor (the gaps unit). While the player is past the map's edge, a 480 m square of static collision ground lies under them at the ocean's depth (~lf_eltheric_get_depth()~: 160 m in the deep, rising up the islands' shelves to their shores), in 20 m cells. It is laid again when the player is 120 m from its middle or the world origin moves, and it leaves the collision when the player returns to the map or the option goes off. ~lf_captain_get_ocean_floor()~ reports it. It is collision only: no terrain mesh is drawn, and at that depth the underwater tint hides the ground.
-- The drowned dungeon keeps its own enemies; nothing in it is turned into sea creatures.
+- Closed by the gaps unit: with =sea.water-monsters= (and =sea.ocean-holes=) the drowned dungeon's enemy markers build Daggerfall's water monsters (see "Water monsters"); without it the dungeon keeps its own dry foes.

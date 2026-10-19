@@ -2374,6 +2374,89 @@ test_manager_dungeon_spawns(void)
 /* ------------------------------------------------------------------ */
 /* Script API                                                           */
 
+/* the gaps unit: a spawn filter that turns every marker's enemy into the fish */
+static gint
+fish_filter(
+	LfEntityManager    *manager,
+	const LfSceneSpawn *spawn,
+	gint                mobile_id,
+	gpointer            user_data
+){
+	guint *calls;
+
+	(void)manager;
+	(void)spawn;
+	calls = (guint *)user_data;
+	(*calls)++;
+	/* the fixed imp (a dry flyer) becomes a fish; a fish stays what it is */
+	return mobile_id == ID_FISH ? mobile_id : ID_FISH;
+}
+
+/*
+ * The gaps unit (G6): lf_entity_manager_set_spawn_filter() changes what a
+ * marker builds, keeping its load id; an aquatic replacement is built
+ * where the feature owns the water (the drowned dungeons), the next visit
+ * without the filter builds the marker's own enemy again.
+ */
+static void
+test_manager_spawn_filter(void)
+{
+	Dungeon d;
+	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfEntityManager) manager = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfPlayer) player = NULL;
+	LfEnemy *fish;
+	guint64 imp_id;
+	guint calls;
+	guint i;
+
+	dungeon_init(&d);
+	catalog = make_catalog();
+	random = lf_random_new(5);
+	manager = lf_entity_manager_new(d.config, d.hooks, d.world, catalog, random);
+	player = lf_player_new("Delver", NULL);
+	lf_entity_manager_set_player(manager, player);
+
+	/* --- unfiltered: the marker's imp, no fish (no water here) --- */
+	g_assert_true(lf_world_enter_dungeon(d.world, d.castle, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_nonnull(enemy_by_mobile(manager, ID_IMP));
+	g_assert_null(enemy_by_mobile(manager, ID_FISH));
+	imp_id = lf_entity_get_load_id(LF_ENTITY(enemy_by_mobile(manager, ID_IMP)));
+	lf_entity_manager_clear(manager);
+
+	/* --- filtered: every marker builds the fish, with the marker's load id --- */
+	calls = 0;
+	lf_entity_manager_set_spawn_filter(manager, fish_filter, &calls);
+	g_assert_true(lf_world_enter_dungeon(d.world, d.castle, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(calls, >=, 2);
+	g_assert_null(enemy_by_mobile(manager, ID_IMP));
+	fish = enemy_by_mobile(manager, ID_FISH);
+	g_assert_nonnull(fish);
+	g_assert_true(lf_entity_manager_find(manager, imp_id) != NULL);
+	for (i = 0; i < lf_entity_manager_get_count(manager); i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(manager, i);
+		if (LF_IS_ENEMY(entity))
+			g_assert_cmpint(lf_enemy_get_mobile_id(LF_ENEMY(entity)), ==, ID_FISH);
+	}
+
+	/* --- cleared: the next fresh visit builds the marker's own enemy --- */
+	lf_entity_manager_set_spawn_filter(manager, NULL, NULL);
+	lf_entity_manager_clear(manager);
+	calls = 0;
+	g_assert_true(lf_world_enter_dungeon(d.world, d.castle, FALSE, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(calls, ==, 0);
+	g_assert_nonnull(enemy_by_mobile(manager, ID_IMP));
+	g_assert_null(enemy_by_mobile(manager, ID_FISH));
+	dungeon_clear(&d);
+}
+
 static void
 test_script_api(void)
 {
@@ -2531,6 +2614,7 @@ main(
 	g_test_add_func("/entities/manager/registry", test_manager_registry);
 	g_test_add_func("/entities/manager/fall-and-traps", test_manager_fall_and_traps);
 	g_test_add_func("/entities/manager/dungeon-spawns", test_manager_dungeon_spawns);
+	g_test_add_func("/entities/manager/spawn-filter", test_manager_spawn_filter);
 	g_test_add_func("/entities/script/api", test_script_api);
 	return g_test_run();
 }

@@ -338,6 +338,29 @@ draw_detail(
 		tri(0.0f, top + 0.5f, z, 0.0f, top + 0.15f, z, 0.15f * (gfloat)sin(time * 3.0 + m),
 		    top + 0.3f, z - 1.4f, &pennant);
 	}
+	/* the gaps unit: an ensign on a staff at the stern, an anchor at the bow's cathead */
+	{
+		GrlColor ensign;
+		GrlColor cloth_white;
+
+		ensign = shade(view, 150, 36, 36);
+		cloth_white = shade(view, 226, 216, 188);
+		cylinder(0.0f, freeboard + 0.1f, stern + 0.2f, 0.03f, 0.05f, ship->klass >= LF_SHIP_CLASS_COG ? 3.4f : 1.8f, &wood);
+		{
+			gfloat top;
+			gfloat flap;
+
+			top = freeboard + (ship->klass >= LF_SHIP_CLASS_COG ? 3.4f : 1.8f);
+			flap = 0.2f * (gfloat)sin(time * 4.0);
+			tri(0.0f, top, stern + 0.2f, 0.0f, top - 0.55f, stern + 0.2f, flap, top - 0.28f, stern - 1.1f, &ensign);
+			tri(0.0f, top - 0.55f, stern + 0.2f, 0.0f, top - 1.1f, stern + 0.2f, flap, top - 0.82f, stern - 1.1f,
+			    &cloth_white);
+		}
+		/* the anchor hung off the bow: shank, stock, arms and ring */
+		box(half * 0.8f, freeboard * 0.5f, bow - 1.0f, 0.1f, 0.9f, 0.1f, &iron);
+		box(half * 0.8f, freeboard * 0.5f + 0.35f, bow - 1.0f, 0.5f, 0.07f, 0.07f, &iron);
+		box(half * 0.8f, freeboard * 0.5f - 0.4f, bow - 1.0f, 0.55f, 0.08f, 0.08f, &iron);
+	}
 	if (ship->klass >= LF_SHIP_CLASS_COG) {
 		guint ports;
 		guint p;

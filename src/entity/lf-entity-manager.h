@@ -23,6 +23,7 @@
 #include "assets/lf-assets.h"
 #include "entity/lf-entity.h"
 #include "entity/lf-enemy-catalog.h"
+#include "world/lf-scene.h"
 
 G_BEGIN_DECLS
 
@@ -399,6 +400,46 @@ lf_entity_manager_draw(
  */
 void
 lf_entity_manager_release_gpu(LfEntityManager *self);
+
+/**
+ * LfEntitySpawnFilter:
+ * @manager: the manager
+ * @spawn: the scene's marker the enemy is built for
+ * @mobile_id: the mobile id the marker gave (fixed, or the random pick)
+ * @user_data: the data given to lf_entity_manager_set_spawn_filter()
+ *
+ * Called for every enemy marker of the active space before its enemy
+ * is built, deterministically (the same marker must give the same
+ * answer on a load, the enemy keeps the marker's load id).
+ *
+ * Returns: the mobile id to build instead (@mobile_id to keep it); an
+ *   aquatic id may replace a dry one wherever the filter's owner has
+ *   water of its own (the sea's drowned dungeons)
+ */
+typedef gint (*LfEntitySpawnFilter)(
+	LfEntityManager    *manager,
+	const LfSceneSpawn *spawn,
+	gint                mobile_id,
+	gpointer            user_data
+);
+
+/**
+ * lf_entity_manager_set_spawn_filter:
+ * @self: an #LfEntityManager
+ * @filter: (nullable) (scope notified): the filter, %NULL for none
+ * @user_data: data for @filter (the caller keeps it alive until it
+ *   clears the filter)
+ *
+ * The gaps unit (G6): lets a feature change which enemy a marker
+ * builds, e.g. the drowned dungeons' water monsters.  One filter at a
+ * time; setting one replaces the last.
+ */
+void
+lf_entity_manager_set_spawn_filter(
+	LfEntityManager     *self,
+	LfEntitySpawnFilter  filter,
+	gpointer             user_data
+);
 
 /**
  * lf_entity_manager_forget_space:

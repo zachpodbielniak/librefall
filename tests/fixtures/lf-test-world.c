@@ -221,6 +221,75 @@ lf_tl_build_woods(
 	return g_byte_array_free_to_bytes(b);
 }
 
+void
+lf_tl_add_sea(
+	const gchar *arena2,
+	gint         sea_row
+){
+	g_autoptr(GArray) points = NULL;
+	g_autoptr(GBytes) climate = NULL;
+	GByteArray *b;
+	GBytes *woods;
+	gsize records;
+	gsize height_map;
+	guint width;
+	guint height;
+	guint i;
+	gint x;
+	gint y;
+
+	width = LF_TL_WOODS_WIDTH;
+	height = LF_TL_WOODS_HEIGHT;
+	b = g_byte_array_new();
+	lf_tw_u32(b, width * height * 4);
+	lf_tw_u32(b, width);
+	lf_tw_u32(b, height);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 0);
+	lf_tw_zeros(b, 28 * 4);
+	records = 144 + (gsize)width * height * 4;
+	for (i = 0; i < width * height; i++)
+		lf_tw_u32(b, (guint32)(records + (gsize)i * 47));
+	for (i = 0; i < width * height; i++) {
+		guint k;
+
+		lf_tw_zeros(b, 22);
+		for (k = 0; k < 25; k++)
+			lf_tw_u8(b, (gint)(i / width) >= sea_row ? 0 : 10);
+	}
+	height_map = b->len;
+	for (i = 0; i < width * height; i++) {
+		guint column;
+		guint row;
+
+		column = i % width;
+		row = i / width;
+		/* land north; the sea floor south of it rises and falls from pixel to pixel */
+		lf_tw_u8(b, (gint)row >= sea_row ? (guint8)(1u + (column * 7u + row * 13u) % 3u) : 10);
+	}
+	lf_tw_patch_u32(b, 28, (guint32)height_map);
+	woods = g_byte_array_free_to_bytes(b);
+	write_file(arena2, "WOODS.WLD", woods);
+	g_bytes_unref(woods);
+
+	points = g_array_new(FALSE, FALSE, sizeof(LfTmPakPoint));
+	for (y = sea_row + 1; y <= sea_row + 6; y++) {
+		for (x = 90; x <= 110; x++) {
+			LfTmPakPoint point;
+
+			point.x = x;
+			point.y = y;
+			point.value = LF_CLIMATE_OCEAN;
+			g_array_append_val(points, point);
+		}
+	}
+	climate = lf_tm_build_pak(LF_CLIMATE_WOODLANDS, (const LfTmPakPoint *)points->data, points->len);
+	write_file(arena2, "CLIMATE.PAK", climate);
+}
+
 gchar *
 lf_tl_make_overworld(const gchar *root)
 {

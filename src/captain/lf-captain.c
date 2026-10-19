@@ -118,6 +118,7 @@ lf_captain_dispose(GObject *object)
 		}
 		g_weak_ref_set(&self->map_model, NULL);
 	}
+	lf_captain_unwatch_spawns(self);
 	if (self->sources != NULL)
 		g_ptr_array_set_size(self->sources, 0);
 	/* U15.3 detailed ships: the decks leave the collision world */
@@ -2728,6 +2729,7 @@ lf_captain_attach(LfSession *session)
 	}
 	lf_captain_register_cabins(self);
 	lf_captain_register_open_water(self);
+	lf_captain_watch_spawns(self);
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
 		lf_save_game_register_section(save, LF_CAPTAIN_SAVE_SECTION, LF_SAVE_VERSION_CAPTAIN, section_save,

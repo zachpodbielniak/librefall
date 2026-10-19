@@ -77,6 +77,27 @@ lf_tl_build_woods(
 );
 
 /*
+ * lf_tl_add_sea:
+ * @arena2: an ARENA2 path of lf_tl_make_overworld() (or a world on it)
+ * @sea_row: the first WOODS row that is sea (rows from it south)
+ *
+ * The gaps unit (G6): gives the synthetic test world a real sea.
+ * Rewrites WOODS.WLD (128 x 256) so the rows from @sea_row south are
+ * sea floor with relief, not a flat clamped plane: small heights 1 .. 3
+ * in a pattern that makes the floor's depth vary pixel to pixel (about
+ * 13 to 32 m of water: shoals, a slope and a trench), while the rows north stay well-above-sea land
+ * (small height and relief 10); and CLIMATE.PAK with the ocean climate
+ * on rows @sea_row + 1 .. @sea_row + 6, columns 90 .. 110.  The same
+ * sea the sea tests (test-sea, test-naval, test-captain) draw for
+ * themselves, now shared and with a seabed to walk on.
+ */
+void
+lf_tl_add_sea(
+	const gchar *arena2,
+	gint         sea_row
+);
+
+/*
  * lf_tl_make_overworld:
  * @root: an existing directory
  *
