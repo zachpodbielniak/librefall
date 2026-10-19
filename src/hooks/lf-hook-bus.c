@@ -63,6 +63,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_CARAVAN_ATTACKED:
 	/* M16 (U16.5): a server command no mod registered by name */
 	case LF_HOOK_SERVER_COMMAND:
+	/* M17 (U17.2): a bot's line a mod says instead */
+	case LF_HOOK_BOT_CHAT:
 		return LF_HOOK_REDUCTION_CONSUMABLE;
 
 	case LF_HOOK_ASSET_TEXTURE:

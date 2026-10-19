@@ -1822,6 +1822,9 @@ create_m7(LfSession *self)
 	if (lf_captain_get_for_session(self) != NULL && lf_naval_get_for_session(self) != NULL)
 		lf_captain_add_objective_source(lf_captain_get_for_session(self),
 		                                LF_SEA_OBJECTIVE_SOURCE(lf_naval_get_for_session(self)));
+	/* M17 (U17.2): bot brains and companions (save section "bots";
+	 * bots.*: nothing runs while off) */
+	lf_bots_attach(self);
 }
 
 /*

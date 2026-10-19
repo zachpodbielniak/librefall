@@ -42,6 +42,7 @@
 - [[file:look/00_index.org][look/]]: colour and brightness presets, the grade of the 3D view, the ambient floor (M8)
 - [[file:explore/00_index.org][explore/]]: map pins, the way-out compass, the dungeon sense pulse and the lever echo (M8)
 - [[file:l10n/00_index.org][l10n/]]: localization (M9): the engine's string table, =ui.language=, Daggerfall Unity translation packs, fallback glyphs for the classic fonts
+- [[file:bots/00_index.org][bots/]]: bot brains (M17): the actor action layer (the player, companion bodies, server bodies), roles, difficulty, personality, behaviours, the offline party and companions, =lf.bots=
 - [[file:steeds/00_index.org][steeds/]]: owned horses and wagons: following, care, coats, wagon sizes and upkeep, the caravan, the merchant yards, the holdings window (M10)
 - [[file:living/00_index.org][living/]]: the living world (M13): townspeople's day plans and sleep, taverns busier in the evening, travellers and guarded caravans on the roads, bandits, raiding parties on towns
 - [[file:activities/00_index.org][activities/]]: things to do (M13): bounty boards, searchables, items lying in the world, ambient text, gravestone lore, the family line, tavern card and board games, the arena league

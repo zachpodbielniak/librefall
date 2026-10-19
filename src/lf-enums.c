@@ -189,6 +189,7 @@ G_DEFINE_ENUM_TYPE(LfHookPoint, lf_hook_point,
 	G_DEFINE_ENUM_VALUE(LF_HOOK_SERVER_ROOM_CLOSED, "server-room-closed"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_SERVER_CHAT, "server-chat"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_SERVER_COMMAND, "server-command"),
+	G_DEFINE_ENUM_VALUE(LF_HOOK_BOT_CHAT, "bot-chat"),
 	G_DEFINE_ENUM_VALUE(LF_HOOK_LAST, "last"))
 
 G_DEFINE_ENUM_TYPE(LfHookReduction, lf_hook_reduction,

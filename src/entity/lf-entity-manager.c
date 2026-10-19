@@ -892,7 +892,8 @@ snapshot_active(LfEntityManager *self)
 		LfEntity *entity;
 
 		entity = (LfEntity *)g_ptr_array_index(self->entities, i);
-		if (!LF_IS_ENEMY(entity))
+		/* M17: bot companions are saved by their own section */
+		if (!LF_IS_ENEMY(entity) || !lf_entity_get_saved(entity))
 			continue;
 		key = load_id_key(lf_entity_get_load_id(entity));
 		record = lf_entity_save_state(entity);

@@ -92,6 +92,9 @@
 /* DFU PlayerSpeedChanger.dfWalkBase, MeshReader.GlobalScale and the
  * classic-to-Unity speed ratio of the knock-back formulas */
 #define WALK_BASE      (150.0f)
+
+/* M17: a commanded run is this much faster than the pursuit's pace */
+#define COMMAND_RUN_SCALE (1.35f)
 #define GLOBAL_SCALE   (0.025f)
 #define SPEED_RATIO    (3.95f)
 
@@ -313,6 +316,14 @@ struct _LfEnemyAi {
 	gfloat           dormant_delta;
 	gboolean         initialised;
 	gboolean         senses_started;
+
+	/* --- M17 (U17.2): driven by a bot brain --- */
+	gboolean         commanded;
+	gboolean         has_command_point;
+	gfloat           command_point[3];
+	gfloat           command_tolerance;
+	gboolean         command_run;
+	gfloat           aim_error;     /* degrees; widens commanded blows and arrows */
 };
 
 G_DEFINE_FINAL_TYPE(LfEnemyAi, lf_enemy_ai, G_TYPE_OBJECT)
@@ -931,6 +942,11 @@ may_target(
 		return FALSE;
 	if (team == LF_MOBILE_TEAM_PLAYER_ALLY)
 		return lf_enemy_is_hostile(LF_ENEMY(other));
+	/* a hostile enemy may always take on the player's allies (M17: the
+	 * rule the comment above always stated; without it bot companions
+	 * and charmed foes were never fought back without infighting) */
+	if (lf_entity_get_team(other) == LF_MOBILE_TEAM_PLAYER_ALLY)
+		return TRUE;
 	return infighting && lf_entity_get_team(other) != team;
 }
 
@@ -1586,7 +1602,8 @@ sense(
 	/* --- GetTargets every five system ticks --- */
 	if (self->target_update_ticks > TARGET_UPDATE_TICKS) {
 		self->target_update_ticks = 0.0f;
-		if (self->would_be_spawned || self->player_in_sight) {
+		/* M17: a commanded enemy's brain picks its targets */
+		if (!self->commanded && (self->would_be_spawned || self->player_in_sight)) {
 			LfEntity *previous;
 
 			previous = self->target;
@@ -3163,6 +3180,11 @@ strike(
 	me = LF_ENTITY(self->enemy);
 	lf_formulas_calculate_attack(me, target, weapon, LF_SWING_DIRECTION_NONE, FALSE, 0.0f,
 	                             lf_entity_manager_get_random(manager), &result);
+	/* M17: a bot's aim error sends a share of its hits wide (one draw,
+	 * only for commanded enemies with an error: classic rolls stay) */
+	if (self->commanded && self->aim_error > 0.0f && result.hit && !bow &&
+	    lf_random_float_range(lf_entity_manager_get_random(manager), 0.0f, 90.0f) < self->aim_error)
+		result.hit = FALSE;
 	if (LF_IS_PLAYER(target))
 		lf_player_tally_skill(LF_PLAYER(target), LF_SKILL_DODGING, 1);
 	if (bow)
@@ -3542,6 +3564,10 @@ lf_enemy_ai_react_to_attacker(
 	g_return_if_fail(LF_IS_ENTITY(attacker));
 
 	if (self->enemy == NULL || attacker == LF_ENTITY(self->enemy))
+		return;
+	/* M17: a commanded companion forgives its own side's blows */
+	if (self->commanded && lf_entity_get_team(attacker) == LF_MOBILE_TEAM_PLAYER_ALLY &&
+	    lf_entity_get_team(LF_ENTITY(self->enemy)) == LF_MOBILE_TEAM_PLAYER_ALLY)
 		return;
 	if (self->target == NULL || !self->has_last_known || !self->in_sight || self->distance > 2.0f)
 		lf_enemy_ai_set_target(self, attacker);
@@ -4230,6 +4256,54 @@ take_action(
 }
 
 /*
+ * commanded_walk:
+ * M17 (U17.2): the brain's destination, walked like a pursuit: straight
+ * when the way is clear, along the walk grid otherwise (follow_path()),
+ * with attempt_move()'s turning, obstacle checks and detours.  Within
+ * the tolerance the enemy only stands (and keeps its ground contact).
+ */
+static void
+commanded_walk(
+	LfEnemyAi       *self,
+	LfEntityManager *manager,
+	gfloat           delta,
+	gboolean         enhanced
+){
+	LfEntity *entity;
+	gfloat feet[3];
+	gfloat waypoint[3];
+	gfloat direction[3];
+	gfloat speed;
+	guint i;
+
+	entity = LF_ENTITY(self->enemy);
+	lf_entity_get_position(entity, feet);
+	if (lf_entity_distance_xz(feet, self->command_point) <= self->command_tolerance) {
+		self->following_path = FALSE;
+		return;
+	}
+	speed = ((gfloat)lf_entity_get_attribute(entity, LF_ATTRIBUTE_SPEED) + WALK_BASE) * GLOBAL_SCALE;
+	if (self->command_run)
+		speed *= COMMAND_RUN_SCALE;
+	if (self->avoid_timer > 0.0f) {
+		memcpy(self->destination, self->detour_destination, sizeof(gfloat) * 3);
+	} else if (clear_path_to(self, manager, self->command_point,
+	                         lf_entity_distance(self->command_point, feet))) {
+		memcpy(self->destination, self->command_point, sizeof(gfloat) * 3);
+		self->following_path = FALSE;
+	} else if (follow_path(self, manager, self->command_point, waypoint)) {
+		memcpy(self->destination, waypoint, sizeof(gfloat) * 3);
+	} else {
+		memcpy(self->destination, self->command_point, sizeof(gfloat) * 3);
+	}
+	self->has_destination = TRUE;
+	for (i = 0; i < 3; i++)
+		direction[i] = self->destination[i] - feet[i];
+	normalise(direction);
+	attempt_move(self, manager, direction, speed, FALSE, FALSE, 0.0f, enhanced, delta);
+}
+
+/*
  * knockback_movement:
  * DFU KnockbackMovement: pushed at most 25 classic units per second
  * (the speed itself is capped at 40), hurt while faster than 5, losing
@@ -4770,6 +4844,12 @@ lf_enemy_ai_update(
 			}
 		}
 	}
+	/* M17: a commanded walk replaces the fight while it lasts */
+	if (self->commanded && self->has_command_point) {
+		if (can_act && !self->bashing)
+			commanded_walk(self, manager, delta, enhanced);
+		can_act = FALSE;
+	}
 	if (self->target == NULL || !self->has_last_known || self->give_up <= 0) {
 		set_change_state_timer(self, lf_entity_manager_get_random(manager), enhanced);
 		self->search_mult = 0;
@@ -4839,4 +4919,82 @@ lf_enemy_ai_update(
 		                           self->moving || self->rotating ||
 		                           lf_entity_distance_xz(before, after) > 1e-4f);
 	g_clear_weak_pointer(&self->manager);
+}
+
+/* --- M17 (U17.2): driven by a bot brain --- */
+
+void
+lf_enemy_ai_set_commanded(
+	LfEnemyAi *self,
+	gboolean   commanded
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+
+	self->commanded = commanded;
+	if (!commanded)
+		self->has_command_point = FALSE;
+}
+
+gboolean
+lf_enemy_ai_is_commanded(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	return self->commanded;
+}
+
+void
+lf_enemy_ai_command_move(
+	LfEnemyAi    *self,
+	const gfloat *point,
+	gfloat        tolerance,
+	gboolean      run
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+
+	if (point == NULL || !isfinite(point[0]) || !isfinite(point[1]) || !isfinite(point[2])) {
+		if (self->has_command_point)
+			clear_path(self);
+		self->has_command_point = FALSE;
+		return;
+	}
+	/* a new far goal plans its path again */
+	if (!self->has_command_point || lf_entity_distance(self->command_point, point) > 1.0f)
+		clear_path(self);
+	memcpy(self->command_point, point, sizeof(gfloat) * 3);
+	self->command_tolerance = MAX(tolerance, 0.1f);
+	self->command_run = run;
+	self->has_command_point = TRUE;
+}
+
+gboolean
+lf_enemy_ai_get_command_point(
+	LfEnemyAi *self,
+	gfloat    *out_point
+){
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), FALSE);
+
+	if (!self->has_command_point)
+		return FALSE;
+	if (out_point != NULL)
+		memcpy(out_point, self->command_point, sizeof(gfloat) * 3);
+	return TRUE;
+}
+
+void
+lf_enemy_ai_set_aim_error(
+	LfEnemyAi *self,
+	gfloat     degrees
+){
+	g_return_if_fail(LF_IS_ENEMY_AI(self));
+
+	self->aim_error = isfinite(degrees) ? CLAMP(degrees, 0.0f, 90.0f) : 0.0f;
+}
+
+gfloat
+lf_enemy_ai_get_aim_error(LfEnemyAi *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_AI(self), 0.0f);
+
+	return self->aim_error;
 }

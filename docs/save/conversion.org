@@ -69,6 +69,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =sea= | 1 | new in M15 U15.1 (the owned ships, their crews, cargo and upgrades, where each lies, and the voyage: the ship at the helm and her anchor; [[file:../sea/ships.org][sea/ships.org]]); a save without it owns no ships |
 | =naval= | 1 | new in M15 U15.2 (the AI ships near the player, the boarding and the prize, the prizes taken, the crews' names, wages and morale, the infamy, an ambushed passage; [[file:../sea/naval.org][sea/naval.org]]); a save without it has no AI ships and gives the fleet fresh hands.  U15.2 leaves =sea= at version 1 |
 | =captain= | 1 | new in M15 U15.3 (contracts, letters of marque, charts known, wrecks searched and holes dived, the holds' trade goods, the markets' pressure, the cabins' lockers, the islands visited, the cabin and the drowned dungeon the player is in; [[file:../sea/captain.org][sea/captain.org]]); a save without it starts with none |
+| =bots= | 1 | new in M17 U17.2 (the bot companions: name, class body, role, difficulty, personality, command, loot rule, health and spell points; [[file:../bots/bots.org][bots/bots.org]]); a save without it has no companions.  The companions' bodies are never in the =entities= section |
 
 * The conversion
 

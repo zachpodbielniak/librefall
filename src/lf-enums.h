@@ -330,6 +330,8 @@ G_BEGIN_DECLS
  * @LF_HOOK_SERVER_COMMAND: a player's slash command or a console line
  *   no server mod registered by name; a handler may take it
  *   (consumable, the server's bus; M16 U16.5)
+ * @LF_HOOK_BOT_CHAT: a bot is about to say a line; a handler that
+ *   consumes it speaks instead (consumable; M17 U17.2, docs/bots/bots.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -580,6 +582,8 @@ typedef enum {
 	LF_HOOK_SERVER_ROOM_CLOSED,
 	LF_HOOK_SERVER_CHAT,
 	LF_HOOK_SERVER_COMMAND,
+	/* M17 (U17.2): bots */
+	LF_HOOK_BOT_CHAT,
 
 	LF_HOOK_LAST
 } LfHookPoint;

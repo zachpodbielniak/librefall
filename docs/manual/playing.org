@@ -301,6 +301,15 @@ Each of these is off in a plain run; turn them on with =sea.enabled= in the opti
 - *Ocean holes* (=sea.ocean-holes=): rare holes in the deep seabed (charted, or found by swimming down): dive to one and you come out in a dungeon flooded to its roof.  Mind your breath.
 - *The Eltheric Ocean* (=sea.open-ocean=): sail on past the western edge of the map into open ocean with weather of its own; small islands with a castaways' camp or an old ruin hold a cache the first time you set foot on them.  The ocean is bounded; sail back over the edge to return.
 
+* Companions (M17)
+
+Off in a plain run.  With =bots.companions= on ([[file:options.org][options.org]], =bots=) you can bring up to =bots.max-companions= bot companions along: each is a class body (a knight for a tank, a healer, an archer for damage) driven by the same brain as the online bots ([[file:../bots/bots.org][bots/bots.org]]).  Give them orders with the =/companion= command, from a macro (put it on an action bar button) or a macro line:
+
+- =/companion recruit [tank|healer|damage] [easy|normal|hard|expert] [aggressive,cautious,loot-greedy,chatty]= recruits one beside you; =/companion list= names them with their role, order and health; =/companion dismiss [name|all]= sends them away.
+- =/companion follow= (the default: they keep their places beside you, the tank ahead, the others behind, and fight what comes near you), =assist= (only what you fight and what attacks the party), =hold= (stay here), =attack= (everything they see), =rest= (stay and recover), =return= (go back with you); add a name to order only that one.
+- Tanks taunt the foes that attack you and keep them busy, healers mend whoever falls below six tenths of their health (with their own spell points), damage companions hit the foe you are fighting, or the weakest one, and archers step back from foes that come close.  When they are badly hurt they drink a healing potion if they carry one, or run; afterwards they rest.  What they pick up from bodies and piles (gold and valuables by default, everything for loot-greedy ones) goes into your inventory.
+- They follow you through doors into dungeons, buildings and back outside, and they are saved with your game.  A companion that falls is gone.
+
 * Saving
 
 F9 quick saves, F12 quick loads, the pause menu saves and loads named games, an autosave is kept on entering and leaving dungeons and buildings.  See [[file:saves.org][saves.org]].

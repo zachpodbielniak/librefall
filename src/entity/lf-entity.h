@@ -710,6 +710,35 @@ lf_entity_revive(
 	gint      health
 );
 
+/* --- M17 (U17.2): bodies the space records do not keep --- */
+
+/**
+ * lf_entity_set_saved:
+ * @self: an #LfEntity
+ * @saved: %FALSE keeps the entity out of #LfEntityManager's space
+ *   records (and so out of the "entities" save section)
+ *
+ * Bot companions (docs/bots/bots.org) follow the player from space to
+ * space and are saved by their own section; the manager drops them with
+ * the space they were in and never brings them back from its records.
+ * Entities are saved by default.
+ */
+void
+lf_entity_set_saved(
+	LfEntity *self,
+	gboolean  saved
+);
+
+/**
+ * lf_entity_get_saved:
+ * @self: an #LfEntity
+ *
+ * Returns: %FALSE for an entity lf_entity_set_saved() keeps out of the
+ *   space records
+ */
+gboolean
+lf_entity_get_saved(LfEntity *self);
+
 G_END_DECLS
 
 #endif /* LF_ENTITY_H */
