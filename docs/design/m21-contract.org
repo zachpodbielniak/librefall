@@ -1,23 +1,41 @@
 #+title: M21 contract: controllers, appearance, tooltips, loot filters, photo mode and death
-#+description: Units and shared rules of milestone 21 (v0.15.0): gamepads and controllers, transmog and the appearance collection, item tooltips, the loot filter, photo mode, and death, release and spirit healers; and what each unit landed
+#+description: Units, ordering and shared rules of milestone 21 (World of Warcraft style play): gamepads and controllers, transmog and the appearance collection, item tooltips that mods extend, the loot filter, photo mode, and death, release and spirit healers; what each unit landed and the integration (U21.7)
 #+authors: Zach Podbielniak
 #+categories: librefall design m21
 #+created: 2026-10-18T00:00:00-04:00
-#+updated: 2026-10-18T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-19T06:00:00-04:00
+#+version: 0.2.0
 
-M21 is "Milestone 21" of the [[file:../roadmap.org][roadmap]]: six units that run in parallel worktrees (=trees/m21-<unit>= on =feat/m21-<unit>=, from master), each building against libregnum read-only unless it changes it (then =trees/m21-<unit>-lrg= on the same branch name), appending to the shared lists (=src/lf-enums.h=, =src/config/lf-config.c= + =make regen=, =src/librefall.h=, the key binding catalogue, the docs indexes) only at their ends so the integrator can merge them.  New options default to classic behaviour unless a unit says otherwise.  This file is created by whichever unit lands first; every unit keeps its own part self-contained.
+* Goal
+
+M21 brings play features of World of Warcraft that Daggerfall lacks, each behind an option and, where a classic rule would change, off by default: controller support with a one-click setup, the appearance collection and transmogrification, WoW style item tooltips that mods extend, a loot filter, a photo mode, and WoW style death with a corpse run, release and spirit healers.  It is "Milestone 21" of the [[file:../roadmap.org][roadmap]] (the user's request); the roadmap's M20 (guild politics) is a separate milestone, not built when M21 was integrated, and the version M21 releases as is the user's call (U21.7 below).
+
+Every unit created its own copy of this file on its branch; the integration (U21.7) merged them into this one with every unit's Landed section.
+
+* How M21 runs
+
+As [[file:m15-contract.org][M15's "How M15 runs"]]: each unit works in its own worktree (=trees/m21-<unit>= on =feat/m21-<unit>=, from master =73b52ca= (=v0.9.0=)), builds against a libregnum tree (the shared one read-only, or its own worktree =trees/m21-<unit>-lrg= when it needs a generic change), edits the shared lists (the hook points, the window kinds, the script API areas, the property sections, the save version tables, the key binding catalogue, the docs indexes) by appending, and does not bump =config.mk=, tag or push.  New input actions start unbound.  The units were based on =v0.9.0=, so the integration merged them onto =v0.13.2= (M16 .. M19 and the gaps since): see U21.7.
+
+* Save conversion
+
+As [[file:m8-contract.org][M8's "Save conversion"]] ([[file:../save/conversion.org][save/conversion.org]]):
+
+- U21.2 moves the item states to layout 3 (=LF_ITEM_STATE_VERSION= 3, the optional =look=) and adds the section =transmog= at version 1: =player= 3 -> 4, =entities= 3 -> 4, =loot=, =economy=, =transport= and =steeds= 2 -> 3, each with =items_2_to_3()=; the integration added =activities= 1 -> 2 (its world items hold item states too, M13 U13.9).  Fixture =tests/fixtures/saves/v2/transmog.yaml=.
+- U21.6 adds the section =spirit= at version 1 and changes no other section.
+- U21.1, U21.3, U21.4 and U21.5 save nothing in the game: the controller profile, the loot filter's profiles and the options are configuration; photo mode keeps its panel's look, lens and frame in the profile's =photo.yaml= (version 1, the integration's).
+- The realm's server state is unchanged: the item states it holds load at layouts 1 .. 3 (=lf_item_new_from_state()=), and the worn looks a client sends (the integration's =looks= message) live in memory only.
 
 * Units
 
 | Unit | Worktree | Scope |
 |------+----------+-------|
 | U21.1 | =m21-controllers= | Gamepads and controllers: family detection (Xbox 360 / One / Series, DualShock 4, DualSense, DualSense Edge, Switch Pro, Steam Controller, Steam Deck, Steam Frame), glyphs, preset maps, the one-click "Use controller" setup and its offer, every window navigable by pad, action bars on a pad, stick options, vibration, the Steam Deck layout |
-| U21.2 | =m21-transmog= | Transmog and the appearance collection |
-| U21.3 | =m21-tooltips= | World of Warcraft style item tooltips with mod-extensible lines |
-| U21.4 | =m21-lootfilter= | The loot filter |
-| U21.5 | =m21-photo= | Photo mode |
-| U21.6 | =m21-death= | World of Warcraft style death, release and spirit healers |
+| U21.2 | =m21-transmog= | Transmog and the appearance collection: every wearable item's look is an appearance unlocked on possession (selling unworn still unlocks), account-wide in the profile with a per-character fallback, counters per slot and tier; transmog at tailors and armourers for gold with hidden looks and outfits, the paper doll, first person weapon and Morrowind bodies drawing the look, a collections window and a transmog window, a tooltip seam, achievements, =lf.transmog.*=; libregnum's =LrgCollection= kind =APPEARANCE= |
+| U21.3 | =m21-tooltips= | WoW style item tooltips, extensible by mods: libregnum's =LrgTooltip= (lines, pairs, colours, icons, separators, wrapped flavour text), =LrgTooltipLayout= (sizing, wrapping, drawing through callbacks) and screen placement with a side-by-side comparison; the =LfTooltipProvider= GInterface and the =LfItemTooltips= service (built-in sections as providers, priority order, hide and move, the =item-tooltip= hook and the =built= signal); =lf.tooltip.*= for script mods; the hover tooltip in the inventory, paper doll, accessories, loot, trade window and action bars with a Shift (or =item-tooltip-compare=) comparison against what is worn; the =tooltip-extras= example mod |
+| U21.4 | =m21-lootfilter= | the loot filter: ordered rules by rarity colour, value, weight, kind, slot, material, armour weight, enchanted, name, usable and new appearance that take, show, hide or leave what corpses and piles hold; presets, YAML profiles in the configuration directory, an editor window, the loot window's "show hidden"; [[file:../items/loot-filter.org][items/loot-filter.org]] |
+| U21.5 | =m21-photo= | photo mode: free and orbit camera with limits, depth of field, grading, frames, supersampled PNG photos with metadata, the pause-the-world contract |
+| U21.6 | =m21-death= | WoW style death (=death.mode spirit=, never with =activities.permadeath=): release the spirit at a death prompt, the corpse stays marked on the compass and maps, the ghost stands at the closest spirit healer (temples, graveyards, and a town or wayside healer wherever a settlement or place has none near, closest by the road network's travel cost; a figure only the ghost sees and speaks to) or, in dungeons and delves, at the closest resurrection stone by navigation-mesh walking path (never the straight line); the stones, the healer and the corpse drawn from the player's own data; the ghost runs half again as fast, sees grey (the M14 grade), touches and fights nothing but those and doorways (back into the delve that holds its corpse) and is ignored by foes; resurrection at the corpse (within a radius) or at the healer with the resurrection sickness and an optional durability loss; offered resurrections with a timer; hooks =spirit-release=, =spirit-healer=, =spirit-resurrect=; the =spirit= save section; =lf.spirit.*= |
+| U21.7 | master | Integration: merges U21.1 .. U21.6 in this order (libregnum first), resolves the shared lists, redoes the save version bumps on master's versions, wires the seams, runs every target, the roadmap and dfo-gap status, the release |
 
 * Landed
 
@@ -86,6 +104,42 @@ Branch =feat/m21-lootfilter= (worktree =trees/m21-lootfilter=); no libregnum cha
 - Docs: [[file:../items/loot-filter.org][items/loot-filter.org]], [[file:../manual/loot-filter.org][manual/loot-filter.org]], the manual's options page, the scripting API, the hook reference, [[file:../api/headers.org][api/headers.org]], the configuration reference (regenerated).
 - Left: professions materials do not lie in containers (they go to the materials bag), so there is no "profession material" kind beyond =ingredient=; a mod uses a predicate for finer cases; the filter does not act in shops, houses or on what the player dropped by design; the editor edits one threshold per rule with =-= / =+= (a rule's other numbers and its text, colour, sound and predicates come from YAML or a script); the shared multiplayer containers of M17 (if they use =LfLootSystem= the filter applies, if they have their own list they do not).
 
+
+** U21.5 photo mode
+:PROPERTIES:
+:CUSTOM_ID: landed-u21-5
+:END:
+
+Docs: [[file:../photo/00_index.org][photo/]] (the module, the world contract, the panel, capture), [[file:../manual/photo-mode.org][manual/photo-mode.org]] for players, libregnum's =docs/modules/photomode/index.org= for the generic part.
+
+*** libregnum (branch =feat/m21-photo=)
+
+Audit of =src/photomode= first: the controller had roll that was stored but never applied, =new_from_camera= copied the position and not the direction, strafing right went left (the right vector was mirrored), there was no limit, no collision, no orbit; the photo mode had no host contract, no look, no depth of field, no frames or grids, no capture pipeline (it screenshot the window as drawn, with the UI), no metadata and no timer.  Now:
+
+- =LrgPhotoCameraController=: =LrgPhotoCameraMode= (free, orbit), =focus_on()=, =orbit()=, =zoom()=, roll applied to the up vector, a maximum distance from an anchor, an optional collision callback (=LrgPhotoCollisionFunc=, off by default), =new_from_camera()= keeps the direction, strafe fixed.
+- =LrgPhotoLook= (exposure, contrast, saturation, white balance, lift, gamma, LUT, vignette, grain, eight presets, CPU references and a CPU =apply_image()=), reusing M14's =LrgColorGrade= and =LrgColorLut=; =LrgPhotoDof= and =LrgPhotoDepthTarget= (thin-lens gather depth of field, reading a depth texture); frame and grid overlays (=lrg-photo-overlay.h=); =LrgScreenshot= PNG tEXt metadata with =lrg_screenshot_read_png_metadata()=; =LrgPhotoHost= (freeze, HUD, hour, weather, anchor, describe); =LrgPhotoMode= grew the host, the capture state machine (=shoot=, =request_capture=, =finish_capture=, =get_capture_size=), the self timer and the time and weather overrides with their return on exit.
+- Enums: =LrgPhotoCameraMode=, =LrgPhotoPreset=, =LrgPhotoFrame=, =LrgPhotoGrid=; =LrgPhotoModeError= gained NOT_ACTIVE, BUSY, INVALID_ARGUMENT.
+- Tests: =tests/test-photo-pipeline.c= (38 cases, no window); the existing =test-photomode= unchanged and passing.
+
+*** librefall
+
+- Types: =LfPhoto= (=src/photo/lf-photo.[ch]=: the host for a session, options, panel rows, the camera's collision query over the session's collision world), =LfPhotoRow=.  Window glue =src/game/lf-game-photo.c=; seams in the shared code: =lf_camera_rig_set_force_body()=, =lf_weather_set_held()=, =lf_game_set_photo_mode()= / =lf_game_get_photo_mode()=.
+- Options (section =photo=): =photo.directory=, =photo.freeze-world=, =photo.hide-hud=, =photo.capture-scale=, =photo.max-distance=, =photo.collision=, =photo.grid=, =photo.timer=.
+- Action: =photo-mode=, unbound by default (in the catalogue, [[file:../manual/controls.org][controls.org]]); inside photo mode the camera's keys are fixed and listed in the panel and the manual (the game's own actions are suspended).
+- Hook: =draw-hud= gained the boolean fields =photo= and =hud-hidden=.
+- Script API: the =lf.photo= module (20 functions, [[file:../mods/scripting-api.org][scripting-api.org]]).
+- Saved sections: none (photo mode keeps nothing in saves; the look is per run).
+- Tests: =tests/test-photo.c= (options, panel rows, the world contract on a session: freeze, the online seam, HUD, hour and weather overrides and their return, anchored camera, distance limit, collision with a wall in the session's collision world, the capture path and its failures, timer, LUT row); window check =tests/window/m21-photo.lua= (one sample photo under =photos/= with its metadata asserted).
+- Seams for other M21 units: U21.1 (controllers) maps the pad's buttons onto =lf_game_input_photo()= (shutter, leave) and =panel_input()= (select, step) in =lf-game-photo.c=, and a photo-mode button on the pad; the online layer (M16 servers) calls =lf_photo_set_can_freeze (photo, FALSE)=; U21.6 (death) is unaffected (photo mode cannot be entered with a window open, and dying opens the death screen; photo mode is left by the player, not by death).
+
+*** What is left (honest)
+
+- No pose or expression for the character (nothing in the game poses the player; documented).
+- The depth of field is a gather blur (a blurred foreground does not bleed over a sharp background) and needs depth textures; the panel offers it regardless and a failure logs and skips it.
+- The photo is the 3D view through the post passes; the 2D weather overlays (lightning flash, fog veil) are not in it.
+- The hour override suppresses the lights-on milestone, so building lights do not switch at the new hour until the clock crosses the next milestone.
+- The pad's buttons do not drive the panel (sticks and the UI pointer do): U21.1's seam.
+- PNG only; no JPEG or EXR.
 
 ** U21.6 WoW style death, release and spirit healers
 
