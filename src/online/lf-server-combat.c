@@ -310,7 +310,7 @@ lf_server_combat_item_state(LfItem *item)
 	g_autoptr(GVariant) state = NULL;
 	g_autoptr(GVariant) normal = NULL;
 
-	state = g_variant_ref_sink(lf_item_save_state(item));
+	state = lf_item_save_state(item);
 	normal = g_variant_get_normal_form(state);
 	return g_variant_get_data_as_bytes(normal);
 }

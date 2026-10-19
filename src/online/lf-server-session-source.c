@@ -43,7 +43,7 @@ plan_items(LfItemCollection *items)
 		const gchar *name;
 
 		item = lf_item_collection_get_item(items, i);
-		state = g_variant_ref_sink(lf_item_save_state(item));
+		state = lf_item_save_state(item);
 		normal = g_variant_get_normal_form(state);
 		if (g_variant_get_size(normal) > LF_PARTY_ITEM_STATE_LIMIT)
 			continue;
@@ -163,6 +163,7 @@ plan_geometry(LfScene *scene)
 {
 	g_autoptr(GByteArray) soup = NULL;
 	LfCollisionGeometry *geometry;
+	gpointer copy;
 	const gfloat *vertices;
 	const guint32 *tags;
 	guint n_floats;
@@ -189,8 +190,9 @@ plan_geometry(LfScene *scene)
 			continue;
 		object_triangles(object, soup, min, max);
 	}
-	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, g_memdup2(soup->data, soup->len),
-	                               soup->len, TRUE, g_free, NULL);
+	/* the copy is freed with the variant (g_free gets it as user data) */
+	copy = g_memdup2(soup->data, soup->len);
+	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, copy, soup->len, TRUE, g_free, copy);
 }
 
 static void
@@ -344,6 +346,7 @@ session_source_build_plan(
 	const gchar         *key,
 	GError             **error
 ){
+	g_autoptr(GVariant) restored = NULL;
 	LfServerSessionSource *self;
 	LfOnlineSpaceKind kind;
 	GVariantDict state;
@@ -382,8 +385,8 @@ session_source_build_plan(
 		g_variant_dict_insert(&state, "record", "i", (gint32)record);
 	}
 	g_variant_dict_insert(&state, "has-return", "b", FALSE);
-	if (!lf_world_restore_state(lf_session_get_world(self->session), g_variant_dict_end(&state),
-	                            error))
+	restored = g_variant_ref_sink(g_variant_dict_end(&state));
+	if (!lf_world_restore_state(lf_session_get_world(self->session), restored, error))
 		return NULL;
 	return lf_server_session_source_plan_session(self->session);
 }

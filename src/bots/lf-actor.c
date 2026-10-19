@@ -496,10 +496,12 @@ lf_actor_list_piles(LfActor *self)
 		lf_bot_pile_set_container(pile, container);
 		items = lf_container_get_items(container);
 		for (j = 0; j < lf_item_collection_get_count(items); j++) {
+			g_autofree gchar *name = NULL;
 			LfItem *item;
 
 			item = lf_item_collection_get_item(items, j);
-			lf_bot_pile_add_item(pile, lf_item_get_uid(item), lf_item_get_name(item),
+			name = lf_item_get_name(item);
+			lf_bot_pile_add_item(pile, lf_item_get_uid(item), name,
 			                     lf_item_get_value(item),
 			                     lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY, item);
 		}

@@ -1016,7 +1016,8 @@ send_receipt(
 	Character     *c,
 	GVariant      *receipt
 ){
-	lf_server_send_to(self->server, c->account, LF_ONLINE_OPCODE_RECEIPT, g_variant_ref(receipt));
+	/* a full reference: lf_server_send_to() takes its own */
+	lf_server_send_to(self->server, c->account, LF_ONLINE_OPCODE_RECEIPT, receipt);
 }
 
 static Character *
@@ -5398,6 +5399,7 @@ handle_import(
 		if (self->templates != NULL) {
 			g_autoptr(LfItem) parsed = NULL;
 			g_autoptr(GError) error = NULL;
+			g_autofree gchar *parsed_name = NULL;
 
 			/* with the server's data the item must be one the game makes */
 			parsed = lf_item_new_from_state(self->templates, dict, &error);
@@ -5405,7 +5407,8 @@ handle_import(
 				refuse(self, c->account, "an item is not one the game can make");
 				return;
 			}
-			g_ptr_array_add(imported, item_new(0, lf_item_get_name(parsed),
+			parsed_name = lf_item_get_name(parsed);
+			g_ptr_array_add(imported, item_new(0, parsed_name,
 			                                   (guint8)lf_item_get_tier(parsed),
 			                                   (guint32)MAX(lf_item_get_value(parsed), 0), bytes));
 		} else {
@@ -6684,7 +6687,9 @@ lf_server_world_get_character(
 
 	c = character_get(self, account);
 	if (c != NULL) {
-		g_variant_dict_init(&dict, character_section(c));
+		g_autoptr(GVariant) section = g_variant_ref_sink(character_section(c));
+
+		g_variant_dict_init(&dict, section);
 		g_variant_dict_insert_value(&dict, "items", items_to_variant(c->items));
 		return g_variant_ref_sink(g_variant_dict_end(&dict));
 	}
@@ -7219,10 +7224,12 @@ give_item(
 	gboolean       wear
 ){
 	g_autoptr(GBytes) state = NULL;
+	g_autofree gchar *name = NULL;
 	Item *stored;
 
 	state = lf_server_combat_item_state(item);
-	stored = item_new(self->next_item++, lf_item_get_name(item), (guint8)lf_item_get_tier(item),
+	name = lf_item_get_name(item);
+	stored = item_new(self->next_item++, name, (guint8)lf_item_get_tier(item),
 	                  (guint32)MAX(lf_item_get_value(item), 0), state);
 	g_ptr_array_add(c->items, stored);
 	if (wear)

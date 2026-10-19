@@ -1148,7 +1148,9 @@ lf_online_world_import(
 	owned = g_variant_ref_sink(payload);
 	if (!online(self))
 		return FALSE;
-	return lf_online_client_send(self->client, LF_ONLINE_OPCODE_IMPORT, g_variant_ref(owned));
+	/* the encoder borrows a full reference (its sink and unref): owned
+	 * stays ours to drop */
+	return lf_online_client_send(self->client, LF_ONLINE_OPCODE_IMPORT, owned);
 }
 
 GVariant *
@@ -1193,10 +1195,10 @@ lf_online_world_build_import(
 		g_autoptr(GVariant) state = NULL;
 		g_autoptr(GVariant) normal = NULL;
 		LfItem *item;
-		const gchar *item_name;
+		g_autofree gchar *item_name = NULL;
 
 		item = lf_item_collection_get_item(carried, i);
-		state = g_variant_ref_sink(lf_item_save_state(item));
+		state = lf_item_save_state(item);
 		normal = g_variant_get_normal_form(state);
 		if (g_variant_get_size(normal) > LF_PARTY_ITEM_STATE_LIMIT)
 			continue;

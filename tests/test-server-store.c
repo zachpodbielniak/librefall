@@ -1087,8 +1087,8 @@ test_world_records(void)
 	g_clear_pointer(&converted, g_variant_unref);
 
 	/* a cloud record of a newer server is refused */
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-		"(uint32 3, {'cloud': <@a{sv} {}>}, {'cloud': uint32 3})", NULL, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'cloud': <@a{sv} {}>}, {'cloud': uint32 3})", NULL, NULL, &error);
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_null(converted);

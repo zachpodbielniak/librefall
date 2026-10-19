@@ -54,6 +54,30 @@
 #define OUTSIDE "exterior:101,200"
 #define OUTSIDE_FOE "exterior:7,7"
 
+/* commits a batch of planted records (the store borrows the batch: the
+ * builder's floating one is sunk and dropped here) */
+static gboolean
+commit_changes(
+	LrgMmoStore      *raw,
+	GVariantBuilder  *changes,
+	GError          **error
+){
+	g_autoptr(GVariant) batch = NULL;
+
+	batch = g_variant_ref_sink(g_variant_builder_end(changes));
+	return lrg_mmo_store_commit(raw, batch, error);
+}
+
+/* the number of children of @list's first child */
+static gsize
+first_child_count(GVariant *list)
+{
+	g_autoptr(GVariant) first = NULL;
+
+	first = g_variant_get_child_value(list, 0);
+	return g_variant_n_children(first);
+}
+
 typedef struct {
 	gchar              *dir;
 	gchar              *cert;
@@ -1171,7 +1195,11 @@ test_receipts(void)
 	g_assert_false(lf_server_world_verify(server_world(&realm), forged, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
-	g_assert_false(lf_server_world_verify(server_world(&realm), g_variant_new_string("x"), NULL));
+	{
+		g_autoptr(GVariant) not_one = g_variant_ref_sink(g_variant_new_string("x"));
+
+		g_assert_false(lf_server_world_verify(server_world(&realm), not_one, NULL));
+	}
 
 	/* the key lives next to the store, mode 0600; a restart keeps it */
 	key = g_build_filename(realm.dir, "receipt.key", NULL);
@@ -1221,8 +1249,8 @@ test_character_fixture(void)
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
 	                        "character-v1-tamsin.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-	                                            text, NULL, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	                                            text, NULL, NULL, &error);
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
@@ -1259,9 +1287,9 @@ test_character_fixture(void)
 	{
 		g_autoptr(GVariant) future = NULL;
 
-		future = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		future = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
 		         "(uint32 3, {'character': <@a{sv} {}>}, {'character': uint32 9})", NULL, NULL,
-		         NULL));
+		         NULL);
 		g_assert_null(lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, future, NULL, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
 		g_clear_error(&error);
@@ -1270,8 +1298,8 @@ test_character_fixture(void)
 	{
 		g_autoptr(GVariant) broken = NULL;
 
-		broken = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-		         "(uint32 3, {'character': <'oops'>}, {'character': uint32 1})", NULL, NULL, NULL));
+		broken = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		         "(uint32 3, {'character': <'oops'>}, {'character': uint32 1})", NULL, NULL, NULL);
 		g_assert_null(lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, broken, NULL, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	}
@@ -1306,8 +1334,8 @@ test_character_store(void)
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
 	                        "character-v1-tamsin.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-	                                            text, NULL, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	                                            text, NULL, NULL, &error);
 	normal = g_variant_get_normal_form(stored);
 	raw = lrg_mmo_store_new(realm.store, &error);
 	g_assert_no_error(error);
@@ -1323,7 +1351,7 @@ test_character_store(void)
 		                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,
 		                                                g_variant_get_data(normal),
 		                                                g_variant_get_size(normal), 1));
-		g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+		g_assert_true(commit_changes(raw, &changes, &error));
 		g_assert_no_error(error);
 	}
 	g_clear_object(&raw);
@@ -1650,13 +1678,17 @@ test_plans(void)
 	for (i = 0; i < G_N_ELEMENTS(bad); i++) {
 		g_autoptr(GVariant) v = NULL;
 
-		v = g_variant_ref_sink(g_variant_parse(NULL, bad[i], NULL, NULL, &error));
+		v = g_variant_parse(NULL, bad[i], NULL, NULL, &error);
 		g_assert_no_error(error);
 		g_assert_false(lf_server_world_check_plan(v, &error));
 		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 		g_clear_error(&error);
 	}
-	g_assert_false(lf_server_world_check_plan(g_variant_new_string("x"), NULL));
+	{
+		g_autoptr(GVariant) not_a_plan = g_variant_ref_sink(g_variant_new_string("x"));
+
+		g_assert_false(lf_server_world_check_plan(not_a_plan, NULL));
+	}
 	plan = g_variant_ref_sink(test_plan(5, 1));
 	g_assert_true(lf_server_world_check_plan(plan, &error));
 	g_assert_no_error(error);
@@ -1957,7 +1989,7 @@ test_cloud(void)
 	g_assert_true(wait_heard(&realm, ha->events, "cloud:wren:saved:", 1));
 	list = lf_online_world_get_cloud_list(world_of(a));
 	g_assert_nonnull(list);
-	g_assert_cmpuint(g_variant_n_children(g_variant_get_child_value(list, 0)), ==, 1);
+	g_assert_cmpuint(first_child_count(list), ==, 1);
 	{
 		g_autoptr(GVariant) slots = g_variant_get_child_value(list, 0);
 
@@ -2021,7 +2053,7 @@ test_cloud(void)
 	g_assert_true(wait_heard(&realm, ha->events, "refused::no such cloud save", 1));
 	g_clear_pointer(&list, g_variant_unref);
 	list = lf_online_world_get_cloud_list(world_of(a));
-	g_assert_cmpuint(g_variant_n_children(g_variant_get_child_value(list, 0)), ==, 1);
+	g_assert_cmpuint(first_child_count(list), ==, 1);
 
 	/* guests keep nothing on the realm */
 	guest = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Wanderer");
@@ -2070,8 +2102,8 @@ test_cloud_fixture(void)
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
 	                        "cloud-v1-wren.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-	                                            text, NULL, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	                                            text, NULL, NULL, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (the M17 integration), then the record's own layout:
 	 * cloud v1 -> v2 (the save stays inline) */
@@ -2120,7 +2152,7 @@ test_cloud_fixture(void)
 		                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,
 		                                                g_variant_get_data(normal),
 		                                                g_variant_get_size(normal), 1));
-		g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+		g_assert_true(commit_changes(raw, &changes, &error));
 		g_assert_no_error(error);
 	}
 	g_clear_object(&raw);
@@ -2432,8 +2464,8 @@ test_room_fixture(void)
 	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", "v3",
 	                        "room-v1-crypt.gvariant", NULL);
 	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
-	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
-	                                            text, NULL, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+	                                            text, NULL, NULL, &error);
 	g_assert_no_error(error);
 	normal = g_variant_get_normal_form(stored);
 	raw = lrg_mmo_store_new(realm.store, &error);
@@ -2442,7 +2474,7 @@ test_room_fixture(void)
 	g_variant_builder_add(&changes, "(st@ay)", "librefall/room/" ROOM, (guint64)0,
 	                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
 	                                                g_variant_get_size(normal), 1));
-	g_assert_true(lrg_mmo_store_commit(raw, g_variant_builder_end(&changes), &error));
+	g_assert_true(commit_changes(raw, &changes, &error));
 	g_assert_no_error(error);
 	g_clear_object(&raw);
 	server_start(&realm);

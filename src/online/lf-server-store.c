@@ -2054,7 +2054,8 @@ record_document(
 		}
 	}
 	*out_key = g_steal_pointer(&key);
-	return g_variant_ref_sink(lrg_save_document_to_variant(document));
+	/* a full reference already (not floating) */
+	return lrg_save_document_to_variant(document);
 }
 
 gboolean

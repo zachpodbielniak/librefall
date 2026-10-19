@@ -148,9 +148,9 @@ real_item(
 	items = lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)));
 	g_assert_cmpuint(lf_item_collection_get_count(items), >, 0);
 	item = lf_item_collection_get_item(items, 0);
-	*name = g_strdup(lf_item_get_name(item));
+	*name = lf_item_get_name(item);
 	*value = (guint32)MAX(lf_item_get_value(item), 0);
-	state = g_variant_ref_sink(lf_item_save_state(item));
+	state = lf_item_save_state(item);
 	normal = g_variant_get_normal_form(state);
 	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, g_variant_get_data(normal),
 	                               g_variant_get_size(normal), TRUE,
@@ -167,6 +167,7 @@ fx_setup(
 	g_autofree gchar *saves = NULL;
 	g_autofree gchar *store = NULL;
 	g_autofree gchar *item_name = NULL;
+	g_autoptr(GVariant) foes = NULL;
 	GVariantBuilder items;
 	GVariantDict plan;
 	gfloat feet[3];
@@ -217,10 +218,11 @@ fx_setup(
 	                       "'damage-max': <uint32 1>, 'speed': <0.0>, 'x': <%f>, 'y': <%f>, "
 	                       "'z': <%f>}]", (gdouble)feet[0] + 1.0, (gdouble)feet[1],
 	                       (gdouble)feet[2]);
-	g_variant_dict_insert_value(&plan, "foes", g_variant_parse(G_VARIANT_TYPE("aa{sv}"), text, NULL,
-	                                                           NULL, &error));
+	foes = g_variant_parse(G_VARIANT_TYPE("aa{sv}"), text, NULL, NULL, &error);
 	g_free(text);
 	g_assert_no_error(error);
+	/* g_variant_parse() gives a full reference: the dict takes its own */
+	g_variant_dict_insert_value(&plan, "foes", foes);
 	{
 		GVariantBuilder containers;
 		GVariantDict chest;
@@ -358,7 +360,11 @@ test_session_source(
 	plan = lf_server_session_source_plan_session(f->session);
 	g_assert_true(lf_server_world_check_plan(plan, &error));
 	g_assert_no_error(error);
-	g_assert_true(g_variant_lookup_value(plan, "spawn", G_VARIANT_TYPE("(ddd)")) != NULL);
+	{
+		g_autoptr(GVariant) spawn = g_variant_lookup_value(plan, "spawn", G_VARIANT_TYPE("(ddd)"));
+
+		g_assert_nonnull(spawn);
+	}
 	foes = g_variant_lookup_value(plan, "foes", G_VARIANT_TYPE("aa{sv}"));
 	g_assert_nonnull(foes);
 	g_assert_cmpuint(g_variant_n_children(foes), ==,

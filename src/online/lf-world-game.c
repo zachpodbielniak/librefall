@@ -1208,6 +1208,7 @@ realm_weather(
 	LfSession   *session
 ){
 	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) restored = NULL;
 	g_autoptr(GError) error = NULL;
 	GVariantBuilder slots;
 	GVariantDict dict;
@@ -1230,7 +1231,8 @@ realm_weather(
 	g_variant_dict_insert_value(&dict, "slots", g_variant_builder_end(&slots));
 	g_variant_dict_insert(&dict, "day", "x", day);
 	g_variant_dict_insert(&dict, "initialized", "b", TRUE);
-	if (!lf_weather_restore_state(weather, g_variant_dict_end(&dict), &error))
+	restored = g_variant_ref_sink(g_variant_dict_end(&dict));
+	if (!lf_weather_restore_state(weather, restored, &error))
 		g_warning("online world: the realm's weather: %s", error->message);
 }
 
@@ -1670,7 +1672,8 @@ cmd_world(
 			payload = session != NULL ? lf_online_world_build_import(session, error) : NULL;
 			if (payload == NULL)
 				return session != NULL ? FALSE : not_online(error);
-			return lf_online_world_import(world, g_variant_ref(payload)) || not_online(error);
+			/* a full reference: the import takes its own */
+			return lf_online_world_import(world, payload) || not_online(error);
 		}
 		if (g_strcmp0(words[0], "rest") == 0)
 			return lf_online_world_request(world, LF_WORLD_ACTION_REST, 0, NULL, 0);

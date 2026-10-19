@@ -143,6 +143,7 @@ geometry_of(GArray *tris)
 {
 	GByteArray *bytes;
 	GVariant *out;
+	gpointer copy;
 	guint i;
 
 	bytes = g_byte_array_new();
@@ -156,8 +157,8 @@ geometry_of(GArray *tris)
 		bits.u = GUINT32_TO_LE(bits.u);
 		g_byte_array_append(bytes, (const guint8 *)&bits.u, 4);
 	}
-	out = g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, g_memdup2(bytes->data, bytes->len),
-	                              bytes->len, TRUE, g_free, NULL);
+	copy = g_memdup2(bytes->data, bytes->len);
+	out = g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, copy, bytes->len, TRUE, g_free, copy);
 	g_byte_array_unref(bytes);
 	return out;
 }
@@ -749,6 +750,7 @@ test_doors(void)
 
 	/* --- a locked door holds even a warrior --- */
 	realm_setup(&realm, FALSE, FALSE);
+	g_array_unref(tris);
 	tris = door_rooms();
 	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
 	add_foe(&foes, 10, "Warrior", MOBILE_WARRIOR, 15.0, 5.0, 200, 1);
@@ -852,6 +854,7 @@ test_shots(void)
 
 	/* --- a realm that reads no items shoots nothing --- */
 	realm_setup(&realm, FALSE, FALSE);
+	g_array_unref(tris);
 	tris = wall_room();
 	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
 	add_foe(&foes, 11, "Rat", MOBILE_RAT, 12.0, 9.0, 400, 1);
