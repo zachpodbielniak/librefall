@@ -12,11 +12,14 @@
  *     it climbs up and stands on the gallery, and down again; with them
  *     off it never leaves the floor; the option defaults to classic (off);
  *   - steeds (U10.3): a follow step into a wall turns round it, a step
- *     boxed in on every side waits, a clear one is kept.
+ *     boxed in on every side waits, a clear one is kept;
+ *   - staff spots (U13.5): on a floor with a counter and a pit, the hires
+ *     stand on the anchor's floor, its side of the counter, apart.
  */
 
 #include <librefall.h>
 #include "entity/lf-nav-mesh-private.h"
+#include "estate/lf-estate-private.h"
 #include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
@@ -304,6 +307,47 @@ test_steed_avoid(void)
 	g_assert_cmpfloat(where[2], ==, 0.0f);
 }
 
+/* ------------------------------------------------------------------ */
+/* Staff spots (U13.5)                                                  */
+
+/*
+ * A shop floor (x -5 .. 5, z -5 .. 5, top y 0) with a counter wall along
+ * z = 1 (x -5 .. 5) and a sunken pit (x 2 .. 5, z -5 .. 1, floor y -2):
+ * the hires stand on the shopkeeper's floor, on its side of the counter,
+ * apart, never in the pit; without collision the plain ring.
+ */
+static void
+test_staff_spots(void)
+{
+	g_autoptr(LfCollisionGeometry) g = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) collision = NULL;
+	g_autoptr(GError) error = NULL;
+	const gfloat anchor[3] = { -1.0f, 0.0f, -2.0f };
+	gfloat spots[4][3];
+	guint i;
+	guint j;
+
+	box(g, -5.0f, -1.0f, -5.0f, 2.0f, 0.0f, 5.0f);
+	box(g, 2.0f, -1.0f, 1.0f, 5.0f, 0.0f, 5.0f);
+	box(g, 2.0f, -3.0f, -5.0f, 5.0f, -2.0f, 1.0f);
+	box(g, -5.0f, 0.0f, 0.9f, 5.0f, 2.0f, 1.1f);
+	collision = lf_collision_world_new();
+	g_assert_true(lf_collision_world_set_static(collision, g, &error));
+	g_assert_no_error(error);
+	for (i = 0; i < 4; i++) {
+		g_assert_true(lf_staff_npc_spot(collision, anchor, i, spots[i]));
+		/* the anchor's floor (not the pit), its side of the counter */
+		g_assert_cmpfloat(fabsf(spots[i][1]), <, 0.05f);
+		g_assert_cmpfloat(spots[i][2], <, 0.9f);
+		g_assert_false(spots[i][0] > 2.0f && spots[i][2] < 1.0f);
+		for (j = 0; j < i; j++)
+			g_assert_cmpfloat(hypotf(spots[i][0] - spots[j][0], spots[i][2] - spots[j][2]), >, 0.3f);
+	}
+	/* no collision: the plain ring, 1.4 m out first */
+	g_assert_true(lf_staff_npc_spot(NULL, anchor, 0, spots[0]));
+	g_assert_cmpfloat(fabsf(hypotf(spots[0][0] - anchor[0], spots[0][2] - anchor[2]) - 1.4f), <, 0.01f);
+}
+
 int
 main(
 	int    argc,
@@ -313,5 +357,6 @@ main(
 
 	g_test_add_func("/gaps-nav-npcs/ladder-climb", test_ladder_climb);
 	g_test_add_func("/gaps-nav-npcs/steed-avoid", test_steed_avoid);
+	g_test_add_func("/gaps-nav-npcs/staff-spots", test_staff_spots);
 	return g_test_run();
 }
