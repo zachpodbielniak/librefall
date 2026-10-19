@@ -58,8 +58,9 @@ G_BEGIN_DECLS
  *   account (U17.1): sections "character" (v4: name, class, level,
  *   vitals, gold, attributes, renown, kills, deaths, skills, worn
  *   items, the receipts; M18: the materials and the crafts import; M19
- *   U19.2: the PvP tally and titles) and "inventory" (v1: the items)
- *   (nick "character")
+ *   U19.2: the PvP tally and titles (v5); M19 U19.4: the big content's
+ *   ledger (v6)), "inventory" (v1: the items) and (the gaps unit)
+ *   "progress" (v1) (nick "character")
  * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
  *   "mailbox" (v1) (nick "mailbox")
  * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):
@@ -69,7 +70,9 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
  *   (v2, with the realm's weather) and "receipts" (v1), and (M19 U19.3) "raids" (v2:
  *   boss timers, weekly lockouts, mounts won, the damage of raided towns,
- *   the rewards owed to players away) (nick "world")
+ *   the rewards owed to players away) and (the M19 integration)
+ *   "bigcontent" (v1: the big content's runs and open Elite Gates)
+ *   (nick "world")
  * @LF_SERVER_RECORD_CLOUD: an account's cloud saves (U17.1): section
  *   "cloud" (v2: the slots, each a whole save file of the game, kept
  *   compressed in its part records and converted by the game's own save
@@ -90,11 +93,14 @@ G_BEGIN_DECLS
  *   from format 7): section "business" (nick "business")
  * @LF_SERVER_RECORD_WARDEN: the wagon warden's wagons (M18 U18.3, from
  *   format 7): section "wagons" (nick "warden")
+ * @LF_SERVER_RECORD_FINDER: the group finder (M19 U19.1, from format 8):
+ *   sections "queue", "instances" and "completions" (nick "finder")
+ * @LF_SERVER_RECORD_PVP: player against player (M19 U19.2, from format
+ *   9): section "season" (v2: the season's number, start and end, the
+ *   match counter, the ended seasons, the deserters, the duel blocks)
+ *   (nick "pvp"); the arenas' ratings are #LrgMmoSeason's own records in
+ *   the same store
  *
- * @LF_SERVER_RECORD_PVP: player against player (M19 U19.2, from format 9): section
- *   "season" (v1: the season's number, start and end, the match
- *   counter, the ended seasons) (nick "pvp"); the arenas' ratings are
- *   #LrgMmoSeason's own records in the same store
  * The kinds of stored record; each has its own chain of steps.
  */
 /**

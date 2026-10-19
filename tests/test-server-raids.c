@@ -1216,7 +1216,7 @@ test_leash(void)
 	{
 		guint i;
 
-		for (i = 0; i < 12; i++) {
+		for (i = 0; i < 12 && room_foe_health(&realm, ROOM, boss_id(raid->id)) == 228; i++) {
 			lf_online_world_request(world_of(a), LF_WORLD_ACTION_ATTACK, boss, NULL, 0);
 			run_for(&realm, 0.08);
 		}
@@ -1293,11 +1293,13 @@ test_leash_in_room(void)
 	wait_standing(&realm, raid->id);
 	boss = lf_server_raids_get_boss_entity(raids, raid->id);
 	run_for(&realm, 0.8);
-	for (i = 0; i < 10; i++) {
+	/* until it is hurt (a master's blows may fell it: stop at the first) */
+	for (i = 0; i < 10 && room_foe_health(&realm, ROOM, boss_id(raid->id)) == 120; i++) {
 		lf_online_world_request(world_of(a), LF_WORLD_ACTION_ATTACK, boss, NULL, 0);
 		run_for(&realm, 0.08);
 	}
 	g_assert_cmpuint(room_foe_health(&realm, ROOM, boss_id(raid->id)), <, 120);
+	g_assert_cmpuint(room_foe_health(&realm, ROOM, boss_id(raid->id)), >, 0);
 
 	/* a walks 300 units off but stays in the room: the room runs on, the raid lets go */
 	enter(&realm, a, ROOM, 300.0);
