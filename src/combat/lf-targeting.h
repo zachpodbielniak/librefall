@@ -322,6 +322,35 @@ lf_targeting_ray_hits(
 	gfloat             *out_distance
 );
 
+/**
+ * lf_targeting_screen_ray:
+ * @eye: (array fixed-size=3): the camera's position
+ * @target: (array fixed-size=3): the point it looks at
+ * @fovy: the vertical field of view, degrees (0 .. 180)
+ * @width: the view's width, pixels
+ * @height: the view's height, pixels
+ * @x: a pixel's column (0 at the left)
+ * @y: a pixel's row (0 at the top)
+ * @out_direction: (out caller-allocates) (array fixed-size=3): the unit
+ *   direction from @eye through the pixel
+ *
+ * The ray under the mouse pointer when the pointer is free (a
+ * perspective camera with +Y up), for the click that targets.
+ *
+ * Returns: %TRUE unless the view or the camera is degenerate
+ */
+gboolean
+lf_targeting_screen_ray(
+	const gfloat *eye,
+	const gfloat *target,
+	gfloat        fovy,
+	gint          width,
+	gint          height,
+	gfloat        x,
+	gfloat        y,
+	gfloat       *out_direction
+);
+
 #define LF_TYPE_TARGETING (lf_targeting_get_type())
 
 G_DECLARE_FINAL_TYPE(LfTargeting, lf_targeting, LF, TARGETING, GObject)
@@ -449,6 +478,20 @@ lf_targeting_add_source(
 	LfTargetAmendFunc   amend_func,
 	gpointer            user_data,
 	GDestroyNotify      destroy
+);
+
+/**
+ * lf_targeting_set_source_late:
+ * @self: an #LfTargeting
+ * @id: a source id
+ * @late: whether its amendment runs after every other source's (it then
+ *   sees their realm ids)
+ */
+void
+lf_targeting_set_source_late(
+	LfTargeting *self,
+	guint        id,
+	gboolean     late
 );
 
 /**

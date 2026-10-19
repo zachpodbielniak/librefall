@@ -277,6 +277,67 @@ lf_targeting_ray_hits(
 	return TRUE;
 }
 
+gboolean
+lf_targeting_screen_ray(
+	const gfloat *eye,
+	const gfloat *target,
+	gfloat        fovy,
+	gint          width,
+	gint          height,
+	gfloat        x,
+	gfloat        y,
+	gfloat       *out_direction
+){
+	gdouble f[3];
+	gdouble r[3];
+	gdouble u[3];
+	gdouble length;
+	gdouble half;
+	gdouble aspect;
+	gdouble nx;
+	gdouble ny;
+	gdouble d[3];
+	guint k;
+
+	g_return_val_if_fail(eye != NULL && target != NULL && out_direction != NULL, FALSE);
+	if (width <= 0 || height <= 0 || !(fovy > 0.0f) || fovy >= 180.0f)
+		return FALSE;
+
+	/* --- the camera's basis: forward, right, up (world up is +Y) --- */
+	for (k = 0; k < 3; k++)
+		f[k] = (gdouble)target[k] - (gdouble)eye[k];
+	length = sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+	if (length < 1e-9)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		f[k] /= length;
+	/* right = forward x up */
+	r[0] = -f[2];
+	r[1] = 0.0;
+	r[2] = f[0];
+	length = sqrt(r[0] * r[0] + r[2] * r[2]);
+	if (length < 1e-9)
+		return FALSE;
+	r[0] /= length;
+	r[2] /= length;
+	/* up = right x forward */
+	u[0] = r[1] * f[2] - r[2] * f[1];
+	u[1] = r[2] * f[0] - r[0] * f[2];
+	u[2] = r[0] * f[1] - r[1] * f[0];
+
+	/* --- the pixel on the image plane at distance 1 --- */
+	half = tan((gdouble)fovy * G_PI / 360.0);
+	aspect = (gdouble)width / (gdouble)height;
+	nx = (2.0 * ((gdouble)x + 0.5) / (gdouble)width - 1.0) * half * aspect;
+	ny = (1.0 - 2.0 * ((gdouble)y + 0.5) / (gdouble)height) * half;
+	for (k = 0; k < 3; k++)
+		d[k] = f[k] + r[k] * nx + u[k] * ny;
+	length = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+	for (k = 0; k < 3; k++)
+		out_direction[k] = (gfloat)(d[k] / length);
+	return TRUE;
+}
+
 /* ------------------------------------------------------------------ */
 /* LfTargeting                                                        */
 
@@ -287,6 +348,7 @@ typedef struct {
 	LfTargetAmendFunc   amend;
 	gpointer            data;
 	GDestroyNotify      destroy;
+	gboolean            late;     /* amends after the others */
 } Source;
 
 typedef struct {
@@ -533,6 +595,20 @@ lf_targeting_add_source(
 	return source.id;
 }
 
+void
+lf_targeting_set_source_late(
+	LfTargeting *self,
+	guint        id,
+	gboolean     late
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_TARGETING(self));
+	for (i = 0; i < self->sources->len; i++)
+		if (g_array_index(self->sources, Source, i).id == id)
+			g_array_index(self->sources, Source, i).late = late;
+}
+
 gboolean
 lf_targeting_remove_source(
 	LfTargeting *self,
@@ -632,6 +708,7 @@ lf_targeting_list_units(LfTargeting *self)
 	LfEntityManager *entities;
 	LfNpcManager *npcs;
 	LfPlayer *player;
+	guint pass;
 	guint i;
 
 	g_return_val_if_fail(LF_IS_TARGETING(self), NULL);
@@ -678,15 +755,18 @@ lf_targeting_list_units(LfTargeting *self)
 		if (source->list != NULL)
 			source->list(self, units, source->data);
 	}
-	for (i = 0; i < self->sources->len; i++) {
-		Source *source;
-		guint k;
+	/* the late ones see what the others amended (realm ids) */
+	for (pass = 0; pass < 2; pass++) {
+		for (i = 0; i < self->sources->len; i++) {
+			Source *source;
+			guint k;
 
-		source = &g_array_index(self->sources, Source, i);
-		if (source->amend == NULL)
-			continue;
-		for (k = 0; k < units->len; k++)
-			source->amend(self, (LfTargetUnit *)g_ptr_array_index(units, k), source->data);
+			source = &g_array_index(self->sources, Source, i);
+			if (source->amend == NULL || source->late != (pass == 1))
+				continue;
+			for (k = 0; k < units->len; k++)
+				source->amend(self, (LfTargetUnit *)g_ptr_array_index(units, k), source->data);
+		}
 	}
 	return units;
 }

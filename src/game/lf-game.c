@@ -1760,6 +1760,11 @@ lf_game_window_pre_update_body(
 			return;
 		}
 	} else if (!game->captured && !ui_consumed && !travel_click &&
+	           grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT) &&
+	           lf_game_targeting_pointer_click(game)) {
+		/* tab targeting: the unit under the free pointer is the target
+		 * (a click no window took); the pointer stays free */
+	} else if (!game->captured && !ui_consumed && !travel_click &&
 	           !(game->ui != NULL && lf_ui_windows_any_open(game->ui)) &&
 	           grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT)) {
 		set_capture(self, TRUE);

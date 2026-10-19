@@ -71,6 +71,10 @@ The click is the crosshair's (the pointer is locked to it in play, so this is th
 - =combat.tab-targeting-click-swings= is the mouse-look mode: every left click swings (classic), and targets come from Tab, the right click and macros.
 - Escape clears the target first; with no target it frees the pointer as before.
 
+** The free pointer
+
+When the pointer is free (the mouse look released with Escape, a window open; the modern UI's free cursor mode when it lands), a left click that no window takes targets the unit under the pointer: =lf_targeting_screen_ray()= casts the ray from the camera (the rig's eye and target, =video.fov=) through the pointer, and =lf_targeting_click()= picks along it.  The pointer stays free; a click over nothing locks it again as before.  =combat.tab-targeting-click-swings= turns this off too.
+
 * Tab
 
 =lf_targeting_order()= lists the living units of a filter (=LfTargetFilter=: hostile, friendly, any) within 40 m that the player sees (no wall between the eye and the unit's middle), ordered by =lf_targeting_tab_score()=: the distance plus 0.15 m per degree off the view; a unit more than 60 degrees off the view comes after every unit in front (+1000).  =lf_targeting_cycle()= takes the unit after the target (the first when the target is not in the order) and wraps; backwards the one before.  It works the same in dungeons, outside and in realm rooms (the realm's foes are puppets: entities).
@@ -107,7 +111,7 @@ Spells (=lf_casting_aim()=) and arrows are aimed from the eye at the middle of t
 
 With the option on, the target frame (=HudTargetFrame=, [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]) shows the target until it is cleared (the look rule of M8 is for the option off): the name coloured by reaction and the level, the rank's line, the health bar, a hint line with the keys (the pad's glyphs while the pad is in use) and "Attacking" while auto-attack is on.  Two small frames: the target-of-target (=HudTargetOfTarget=, "Targets Name") and the focus (=HudFocusFrame=).  Both are HUD layout pieces (=target-of-target=, =focus-frame=).
 
-In the world a ring lies under the target (red hostile, gold neutral, green friendly) and a violet one under the focus; a realm unit's target also has a marker over its head.
+In the world a ring lies on the ground under the target (red hostile, gold neutral, green friendly) and a violet one under the focus: a ray straight down from the unit's middle finds the floor, so a flier's ring is on the floor under it, not at its feet in the air.  A realm unit's target also has a marker over its head, at the top of its body, so it rides a flier up and down.
 
 * Macros
 
@@ -146,6 +150,8 @@ so attacks whatever the leader targets.  The M16 "assist" input action still cal
 | =target-unit= (31) | client | "(yt)": =LfOnlineUnitTargetKind= (none, foe, player) and the realm entity id |
 | =unit-target= (108) | server | "(tyt)": the sender's body id, then the kind and id |
 
+The realm also tells each room which player each of its foes fights (=lf_server_relay_foe_targets()= from the server's tick: =unit-target= with the foe as the body, when it changes, at most every 0.25 s, and again every 5 s while it fights, for players who came later), so a realm foe's puppet has a target-of-target (the puppet's own local mind is ignored).
+
 The client sends its target when it changed (at most every 0.25 s) and again every 5 s for players who came into the room later; only realm units go (a puppet's realm id, a player's body).  The server never trusts it: a foe must be one of the sender's running room (=lf_server_world_get_foe()=), a player one in the same room, anything else is dropped; it relays to every other player of the room.  It decides nothing: blows, arrows and spells on puppets stay the realm's (U17.5).
 
 A member of the group selected as the target becomes the party target (so M17 casts party spells at its body), and a party target set elsewhere (a party frame, =/target Name=) becomes the target when its body is in the room.
@@ -174,6 +180,7 @@ Nothing is saved: the target, the focus and auto-attack are runtime only and are
 * Tests
 
 - =tests/test-targeting.c=: the geometry (score, cylinder), the Tab order (angle, distance, line of sight, wrap, backwards, friendly), the click and Escape, the focus across target changes and its loss, auto-attack (refusals, timing, facing, auto-face, stop conditions), the aim (a target outside the classic arc is struck; spells and the cast unit), macros and conditionals (=@focus=, =@party1=, =@mouseover=, =@targettarget=, =/assist=, =/startattack [@focus]=), the option's keys (displacement, notes, the pad, restoring, the player's own keys);
+- =tests/test-online-world-game.c= "/online/world-game/puppet-targeting": a realm foe's puppet has its realm id and is hostile, auto-attack takes it, the realm's foe fights the player and the target-of-target is the player, offline the target goes with the puppet;
 - =tests/test-multibox.c= "/multibox/tab-targeting": the realm relays a target by id, drops a bogus one, the member's frames see the leader's target, and the member's =/assist Leader= + =/startattack= macro attacks the leader's foe;
 - =tests/test-online-protocol.c=: the new opcodes' validation;
 - =tests/play/tab-targeting.lua= (real data, Privateer's Hold): Tab a foe and auto-attack it;
@@ -185,4 +192,5 @@ Nothing is saved: the target, the focus and auto-attack are runtime only and are
 - G3 (=feat/gaps-transport=) switches =/assist= of a foe to server foe ids inside =lf_multibox_assist()=: this unit keeps its own id path in =lf_targeting_assist()= (before the multibox fallback) and the multibox no longer registers =/assist= (the targeting does, and falls back to =lf_multibox_assist()=); keep one id path when merging.
 - Opcodes 31 and 108 are appended (the integrator renumbers parallel units).
 - KP0 is taken by the moved mode wheel while the option is on; another unit binding KP0 by default would be displaced the same way (the rule notes it).
-- Not done: a realm foe's own target (which player it fights) is not replicated, so a puppet's target-of-target is unknown on the client; picking by the free pointer (only the crosshair: play locks the pointer).
+- =unit-target= (108) also carries the realm's foes' targets (the body is a foe); no payload changed.  The online source's amendment runs late (=lf_targeting_set_source_late()=) so it sees the world game's realm ids.
+- The modern UI's free cursor mode, if it lands, should call =lf_game_targeting_pointer_click()= on its world clicks (today the pointer is free with Escape or a window open).

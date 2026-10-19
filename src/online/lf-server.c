@@ -1467,6 +1467,8 @@ lf_server_iterate(LfServer *self)
 	if (self->estate != NULL)
 		lf_server_estate_sweep(self->estate);
 	sweep_rooms(self);
+	/* tab targeting: which player each foe fights, to its room */
+	lf_server_relay_foe_targets(self, now);
 	if (self->market != NULL)
 		lf_server_market_sweep(self->market);
 	if (self->crafting != NULL)

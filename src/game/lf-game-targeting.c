@@ -21,6 +21,7 @@
  */
 
 #include "lf-game-private.h"
+#include "physics/lf-physics-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -30,6 +31,9 @@
 /* the ring's segments are graylib's own; three rings make it thick */
 #define RING_LIFT    (0.04f)
 #define MARKER_LIFT  (0.45f)
+
+/* how far below a unit's middle the ring looks for the ground */
+#define GROUND_PROBE (40.0f)
 
 typedef struct {
 	gboolean held_off;   /* the attack press selected: no swing until release */
@@ -98,6 +102,33 @@ lf_game_targeting_attack(LfGame *game)
 		return FALSE;
 	state->held_off = TRUE;
 	return TRUE;
+}
+
+gboolean
+lf_game_targeting_pointer_click(LfGame *game)
+{
+	LfTargeting *targeting;
+	gdouble fov;
+	gfloat eye[3];
+	gfloat target[3];
+	gfloat dir[3];
+	gint width;
+	gint height;
+
+	targeting = active_targeting(game);
+	if (targeting == NULL || game->captured || game->window == NULL ||
+	    config_flag(game, "combat-tab-targeting-click-swings"))
+		return FALSE;
+	/* the ray from the camera through the pointer */
+	width = height = 0;
+	lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(game->window), &width, &height);
+	g_object_get(game->config, "video-fov", &fov, NULL);
+	lf_camera_rig_get_eye(game->rig, eye);
+	lf_camera_rig_get_target(game->rig, target);
+	if (!lf_targeting_screen_ray(eye, target, (gfloat)fov, width, height, (gfloat)grl_input_get_mouse_x(),
+	                             (gfloat)grl_input_get_mouse_y(), dir))
+		return FALSE;
+	return lf_targeting_click(targeting, eye, dir);
 }
 
 gboolean
@@ -196,8 +227,37 @@ lf_game_input_targeting(
 
 /* --- the rings --- */
 
+/*
+ * ground_under:
+ * The floor under a unit: a ray straight down from its middle into the
+ * session's collision world (a flier's feet are in the air), else its
+ * feet.
+ */
+static gfloat
+ground_under(
+	LfGame             *game,
+	const LfTargetUnit *unit
+){
+	LfPlayerMotor *motor;
+	LfCollisionWorld *collision;
+	LfCollisionHit hit;
+	gfloat from[3];
+	gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+
+	motor = game->session != NULL ? lf_session_get_player_motor(game->session) : NULL;
+	collision = motor != NULL ? lf_player_motor_get_collision_world(motor) : NULL;
+	if (collision == NULL)
+		return unit->position[1];
+	lf_target_unit_get_centre(unit, from);
+	if (!lf_collision_world_raycast_solid(collision, from, down, GROUND_PROBE, &hit))
+		return unit->position[1];
+	/* never above the feet: a unit standing on a ledge keeps its own */
+	return MIN(from[1] - hit.distance, unit->position[1]);
+}
+
 static void
 ring(
+	LfGame             *game,
 	const LfTargetUnit *unit,
 	const GrlColor     *color,
 	gfloat              scale
@@ -210,13 +270,14 @@ ring(
 	axis.y = 0.0f;
 	axis.z = 0.0f;
 	centre.x = unit->position[0];
-	centre.y = unit->position[1] + RING_LIFT;
+	centre.y = ground_under(game, unit) + RING_LIFT;
 	centre.z = unit->position[2];
 	for (k = 0; k < 3; k++)
 		grl_draw_circle_3d(&centre, (unit->radius + 0.25f) * scale + 0.03f * (gfloat)k, &axis, 90.0f, color);
 }
 
-/* online: a marker over the target's head, seen across the room */
+/* online: a marker over the target's head (its body's top, so it rides a
+ * flier up and down), seen across the room */
 static void
 marker(
 	const LfTargetUnit *unit,
@@ -256,7 +317,7 @@ lf_game_draw_world_targeting(
 	focus = lf_targeting_get_focus_unit(targeting);
 	if (focus != NULL && !focus->dead &&
 	    !(target != NULL && target->kind == focus->kind && target->id == focus->id))
-		ring(focus, &focus_colour, 0.85f);
+		ring(game, focus, &focus_colour, 0.85f);
 	if (target == NULL || (target->kind == LF_TARGET_KIND_ENTITY && target->id == LF_ENTITY_PLAYER_LOAD_ID))
 		return;
 	switch (target->reaction) {
@@ -265,7 +326,7 @@ lf_game_draw_world_targeting(
 	case LF_TARGET_REACTION_NEUTRAL:
 	default:                          colour = &neutral; break;
 	}
-	ring(target, colour, 1.0f);
+	ring(game, target, colour, 1.0f);
 	/* a realm's unit carries the marker the others see too */
 	if (target->realm_id != 0 || target->kind == LF_TARGET_KIND_PEER)
 		marker(target, colour);

@@ -1023,6 +1023,11 @@ lf_game_targeting_attack(LfGame *game);
 G_GNUC_INTERNAL gboolean
 lf_game_targeting_escape(LfGame *game);
 
+/* a left click with the pointer free: the unit under the pointer (a ray
+ * from the camera) becomes the target; TRUE when it did */
+G_GNUC_INTERNAL gboolean
+lf_game_targeting_pointer_click(LfGame *game);
+
 G_GNUC_INTERNAL void
 lf_game_draw_world_targeting(
 	LfGame       *game,

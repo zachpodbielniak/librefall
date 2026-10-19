@@ -50,6 +50,22 @@ lf_server_relay_unit_target(
 	GVariant    *payload
 );
 
+/*
+ * lf_server_relay_foe_targets:
+ * Tab targeting: at most every LF_SERVER_FOE_TARGET_US, every running
+ * room with players tells them which player each of its foes fights:
+ * %LF_ONLINE_OPCODE_UNIT_TARGET with the foe's entity as the body (kind
+ * player and the player's body id, or none when it stopped), when that
+ * changed and again every LF_SERVER_FOE_TARGET_REPEAT_US for players who
+ * came later.  The realm's own state, nothing the clients said.
+ * Returns: the messages sent
+ */
+guint
+lf_server_relay_foe_targets(
+	LfServer *server,
+	gint64    now_us
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_MULTIBOX_PRIVATE_H */

@@ -1051,6 +1051,10 @@ amend_puppet(
 	unit->realm_id = realm;
 	unit->reaction = g_hash_table_contains(self->allies, &realm) ? LF_TARGET_REACTION_FRIENDLY
 	                                                             : LF_TARGET_REACTION_HOSTILE;
+	/* the puppet's own mind is not the realm's: what it fights comes from
+	 * the realm (unit-target, lf-targeting-online.c) */
+	unit->target_kind = LF_TARGET_KIND_NONE;
+	unit->target_id = 0;
 }
 
 /* the session's foes leave and puppets stand where the server's are */

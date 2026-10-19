@@ -171,6 +171,7 @@ amend_player(
 	gpointer      user_data
 ){
 	LfTargetingOnline *self;
+	UnitTarget *heard;
 
 	(void)targeting;
 	self = (LfTargetingOnline *)user_data;
@@ -178,6 +179,13 @@ amend_player(
 		return;
 	if (unit->kind == LF_TARGET_KIND_ENTITY && unit->id == LF_ENTITY_PLAYER_LOAD_ID)
 		unit->realm_id = lf_online_client_get_entity_id(self->client);
+	/* what a realm unit fights or targets, as the realm said: a foe's
+	 * player (the realm's own news), another player's target */
+	if (unit->realm_id == 0 || unit->target_kind != LF_TARGET_KIND_NONE || unit->target_realm_id != 0)
+		return;
+	heard = (UnitTarget *)g_hash_table_lookup(self->heard, &unit->realm_id);
+	if (heard != NULL && heard->kind != LF_ONLINE_UNIT_TARGET_NONE)
+		unit->target_realm_id = heard->id;
 }
 
 /* --- the room's targets --- */
@@ -350,6 +358,8 @@ lf_targeting_online_new(
 	self->targeting = lf_targeting_attach(session);
 	g_object_add_weak_pointer(G_OBJECT(self->targeting), (gpointer *)&self->targeting);
 	self->source_id = lf_targeting_add_source(self->targeting, "online", list_peers, amend_player, self, NULL);
+	/* after the world game's amendment: the puppets have their realm ids */
+	lf_targeting_set_source_late(self->targeting, self->source_id, TRUE);
 	self->changed_id = g_signal_connect(self->targeting, "target-changed", G_CALLBACK(on_target_changed), self);
 	return self;
 }

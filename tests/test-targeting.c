@@ -79,7 +79,7 @@ add_foe(
 	gfloat feet[3];
 
 	enemy = (LfEnemy *)g_object_new(LF_TYPE_ENEMY, NULL);
-	/* +X is the view's right at yaw 0 (forward = (sin yaw, ., cos yaw)) */
+	/* @right is +X (forward = (sin yaw, ., cos yaw); the screen's right is -X) */
 	feet[0] = f->eye[0] + right;
 	feet[1] = f->eye[1] - 1.7f;
 	feet[2] = f->eye[2] + ahead;
@@ -182,6 +182,29 @@ test_geometry(void)
 	unit->position[2] = 0.0f;
 	unit->position[1] = 0.0f;
 	g_assert_true(lf_targeting_ray_hits(unit, eye, up, NULL));
+
+	/* --- the pointer's ray: the middle looks ahead, the right edge at
+	 * half the horizontal field of view --- */
+	{
+		gfloat look_at[3] = { 0.0f, 1.7f, 10.0f };
+		gfloat ray[3];
+		gdouble half_h;
+
+		g_assert_true(lf_targeting_screen_ray(eye, look_at, 60.0f, 800, 600, 399.5f, 299.5f, ray));
+		g_assert_cmpfloat_with_epsilon(ray[2], 1.0f, 1e-4);
+		g_assert_true(lf_targeting_screen_ray(eye, look_at, 60.0f, 800, 600, 799.5f, 299.5f, ray));
+		half_h = atan(tan(30.0 * G_PI / 180.0) * 800.0 / 600.0) * 180.0 / G_PI;
+		/* raylib's right-handed frame: looking along +Z, the screen's
+		 * right is -X */
+		g_assert_cmpfloat(ray[0], <, 0.0f);
+		g_assert_cmpfloat_with_epsilon(atan2(-ray[0], ray[2]) * 180.0 / G_PI, half_h, 0.1);
+		/* the top row looks up */
+		g_assert_true(lf_targeting_screen_ray(eye, look_at, 60.0f, 800, 600, 399.5f, -0.5f, ray));
+		g_assert_cmpfloat_with_epsilon(atan2(ray[1], ray[2]) * 180.0 / G_PI, 30.0, 0.1);
+		/* a degenerate view */
+		g_assert_false(lf_targeting_screen_ray(eye, eye, 60.0f, 800, 600, 0.0f, 0.0f, ray));
+		g_assert_false(lf_targeting_screen_ray(eye, look_at, 60.0f, 0, 600, 0.0f, 0.0f, ray));
+	}
 
 	/* --- filters --- */
 	unit->reaction = LF_TARGET_REACTION_HOSTILE;

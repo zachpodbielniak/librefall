@@ -52,7 +52,7 @@ With =combat.tab-targeting= (or =--tab-targeting=; [[file:../combat/targeting.or
 
 | Action | Keys (option on) | Notes |
 |--------+------------------+-------|
-| =attack= | left mouse button | on a foe, a person or a player under the crosshair that is not your target: targets it (no swing); on your target or on nothing: swings as always (=combat.tab-targeting-click-swings=: always swings) |
+| =attack= | left mouse button | on a foe, a person or a player under the crosshair (or, with the pointer free, under the pointer) that is not your target: targets it (no swing); on your target or on nothing: swings as always (=combat.tab-targeting-click-swings=: always swings) |
 | =target-next= | Tab | the next enemy in front (nearest and most in front first); Shift+Tab (Run held) the previous one, Control+Tab (Sneak held) the next friend |
 | =target-previous= | none | the previous enemy |
 | =target-friend= | none | the next friendly unit (party members, allies) |
