@@ -193,23 +193,21 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U8.2 / U8.9: objectives read from conditions (alternatives all listed; first sited one followed) — a design limit of reading QBN conditions
 - U8.2: the classic font has no arrow glyphs — art limit
 - U8.9: Castle Daggerfall's royal hall behind lock-255 doors; exit walk stops 34 m from the Queen — story-gated by design
-- U8.3 / U8.9: Gjs and crispy C macros still run to completion, and Lua functions defined outside a task run JITed — no interrupt or suspend point in those runtimes (libregnum would need one)
+- U8.3 / U8.9: Gjs and crispy C macros run to their end at once (a cooperative interrupt point since G7, no forced one) — SpiderMonkey's interrupt callback can only terminate, not suspend, and is reachable only through a C++ shim against gjs's exact mozjs headers; compiled C has no safe interrupt point (a signal-and-longjmp leaves locks and allocations behind); see [[file:../ui/macros.org][ui/macros.org]] "Why Gjs and crispy C are not preempted"
 - U8.3: =/target= only decides conditions; drags only from the spellbook and the inventory list; potions no cooldown, equip no delay — Daggerfall rules / scope
 - U8.4 / U8.9: world tooltips name action objects "Mechanism", unnamed people "Townsperson" — no per-model names in the data
 - U8.4: hit numbers show damage dealt only (no misses, heals) — scope
 - U8.4 / U8.9: the HUD layout editor boxes only pieces laid out once; at a large text size quick-loot and tooltip overlap (=m8-hud-modern= 10) — layout work
 - U8.4: the quick-loot plaque takes from bodies, piles and drops only — by design (crime rules)
 - U8.6 / U8.9: a profile switch is a restart; installed mods and caches shared by profiles; mods not loaded live — design
-- U8.6: loading screenshots random per screen; thumbnails of the frame after the save — minor, left
 - U8.6 / U8.9: render scale smooths with bilinear only (no sharpening) — needs a sharpening pass
-- U8.8 / U8.9: the Crux solver runs but removes no carry (four carries per crossing remain) — a better solver needs hours of real-data certify runs to tune; not attempted
+- U8.8 / U8.9: the Crux's carries remain (three or four per crossing from S0000016's start, four before G7) — G7 built a real lever search (=crux.search()= in =tests/certify/lib/crux.lua=, run by =tests/play/g7-crux-levers.lua=): candidates pulled by the levers' own activation from a save, the walk grid baked again, the reach read on an over-approximating map (drops, running jumps up to 3.2 m, objects used from the floor round them, teleporters, riddles and Levitate floods), breadth first with the widest reach followed first, seen arrangements and dead pulls pruned.  Real data (2026-10-19, =--seed 1=): 900 arrangements and 527 nodes in 60 minutes, sequences up to five pulls, a lever up to three times in a row: the reach grows from 49 regions to 559 of 1073 (=A > B > A > B= turns the bridges the right way; the order matters, the levers do not simply toggle), but no order joins the start to the last object, whose floor no flood reaches from any place read.  Not exhaustive, so not a proof; and the walk cannot even reach the widest order's first lever without a carry (the search's jumps and 2 m activations are optimistic).  What it would take: deeper search (each map costs 2 .. 7 s, the branching reaches 30 levers), and a walk that jumps and climbs as the map assumes (librefall has no climbing on the walk grid)
 - U8.8 / U8.9: the way out runs only in dungeons — interiors have one door (by design)
 - U8.8 / U8.9: the grade covers the 3D view only — by design (HUD ungraded)
 - U8.2: =m8-guidance.lua= lets the harness carry the player the last stretch (Daggerfall's ghosts block the travel map) — test-only limit
 
 ** M9 ([[file:m9-contract.org][m9-contract.org]])
 
-- U9.1 / U9.7: Overhauls picker reloads the file lists live, but textures already on screen keep their old pixels until their window or scene is rebuilt
 - U9.1 / U9.7: normal, height and metallic maps found but not drawn — only enum names in =lf-dfu-loose.c=; needs material slots in the lit shader
 - U9.1 / U9.7: not read: texture arrays, dyed paperdoll items, terrain atlases, sky replacements, =Img/*.xml= sidecars, DFU UI window factory/button sidecars, =.ttf= fonts — each a reader of its own
 - U9.2 / U9.7: Vorbis, ADPCM and console AudioClips not rebuilt; MPEG clips (=.mp3=) not played — FMOD's header table missing; no MP3 decoder (also blocks Immersive Footsteps' clips)
@@ -218,14 +216,12 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U9.3 / U9.7: skinned or animated glTF and morph targets draw in their bind pose; =COLOR_0=, PBR maps, =KHR_texture_transform= read not drawn; Draco/meshopt fall back — no glTF skinning in =src/= (M14 skinned only Morrowind NIFs)
 - U9.3 / U9.7: collision of models added after a scene's collision world is built (=lf.models.place=, spawned flats) — U13.11 added solid estate furniture via a scene object, but general placement still adds none (unverified beyond grep)
 - U9.4: =NiPixelData= not decoded; TGA only with graylib's TGA; particle systems (shown as a texture card in M14), morph targets and UV/visibility/material controllers not converted; the Morrowind VFS lists archive entries, not loose files — reader scope
-- U9.5 / U9.7: an override added while a location is built applies at its next build; quests' world updates are not yet wired to pick a variant — design/scope
+- U9.5 / U9.7: an override added while a location is built applies at its next build — design (the quest world update half is closed by G7)
 - U9.6 / U9.7: DFU's other =Internal_*= collections loaded but unused; theme font ASCII only; no RTL or complex shaping; =TEXT_xx.RSC= and TextMeshPro fonts not read — l10n scope
 
 ** M10 ([[file:m10-contract.org][m10-contract.org]])
 
 - U10.1 / U10.5: region and world tabs have no relief hatching — art work
-- U10.1 / U10.5: the classic travel map's extras (ports filter, identify flashing) not mirrored — Travel hands over to the classic window; left
-- U10.1: the quick start leaves Privateer's Hold's dungeons undiscovered — classic discovery rules; the option =travel.discover-on-approach= already exists, left
 - U10.1: guild waypoints — wait for M20 (player guilds)
 - U10.2 / U10.5: the carriage is a horse billboard; wagons are placeholder boxes (=src/steeds/lf-steeds-draw.c=); no rope harness; one inside for every caravan — needs our own models (art) and libregnum ropes
 - U10.2 / U10.5: the travel view marks far places instead of LOD impostors — libregnum LOD past the grid
@@ -467,6 +463,19 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
   - closed: The Overhauls picker reloads pack lists live (=lf-ui-overhauls-window.c=).
 - U9.6 / U9.7: option labels with the restart star and enum nicks stay English; DFU's other =Internal_*= collections loaded but unused; theme font ASCII only; no RTL or complex shaping; quests keep their text after a language switch; =TEXT_xx.RSC= and TextMeshPro fonts not read — l10n scope
   - closed: Option labels and enum nicks are marked for translation; quests are re-texted after a language switch (=lf-quest-library.c=).
+- U8.3 / U8.9 (second pass): Lua functions defined outside a task run JITed; Gjs and crispy C have no interrupt point
+  - closed (Lua), partly (Gjs, crispy C): the macro runtime's Lua state runs without the JIT from its creation, and =lf.spawn= turns the JIT off for any other state (a mod's) the first time it starts a task, so a function from outside the task is interpreted and preempted (=/macro/runner/outside-task=, which fails without the change).  Gjs and crispy C get a cooperative interrupt point, =lf_macro_runner_should_yield()= / =lf.macro.should_yield()= (true once the frame's budget is spent); a forced one stays out (reason in (d) and [[file:../ui/macros.org][ui/macros.org]]).
+- U8.6: loading screenshots random per screen; thumbnails of the frame after the save
+  - closed: the loading screen shows the loaded save's own thumbnail, else the newest screenshot (=lf_screenshots_pick_for()=, =LfSaveGame::loaded=); a thumbnail waits for a settled world frame (three world frames after a change of space, never the loading screen), [[file:../frontend/screenshots.org][frontend/screenshots.org]].
+- U9.1 / U9.7: Overhauls picker reloads the file lists live, but textures already on screen keep their old pixels until their window or scene is rebuilt
+  - closed: =lf_assets_reload_textures()= (picker and =lf.overhauls.apply()=) decodes every uploaded texture again and replaces its pixels on the GPU in place (another size: the old texture gets the new pixels scaled, a new one serves later uploads); the asset generation makes the classic UI skin, the weapon view and the spell hands drop their decoded art.  Models, sounds and music follow at their next load.
+- U9.5 / U9.7: quests' world updates are not yet wired to pick a variant
+  - closed: the session quest world hands Daggerfall Unity's =WorldUpdate= line to =lf_world_data_apply_world_update()= (all six forms); =block ... at L in region R= and =building ... at L in region R= choose for one location (=FILE@R-L=, applied by the location builder through =lf_world_data_resolve_rmb_at()=); saved in =world-variants= (v1, unreleased, no conversion).
+- U10.1 / U10.5: the classic travel map's extras (ports filter, identify flashing) not mirrored
+  - closed: the map window has a Ports narrowing (=LF_MAP_PLACE_PORTS=, appended flag; port towns from each town's MAPS.BSA record, read lazily) and the identify crosshair flashing four times on the player at opening and on a clicked place (=lf_ui_map_window_get_identify()=), [[file:../map/map-window.org][map/map-window.org]].
+- U10.1: the quick start leaves Privateer's Hold's dungeons undiscovered
+  - closed (classic rules kept): with =travel.discover-on-approach= on, the discovery also runs inside a dungeon or building from where that location lies on the map, so a new game in Privateer's Hold puts the Hold on the map at once and its neighbours as the player nears them (real data: none within 3 km of the Hold, checked with a 300-tick headless run); off (default) the classic rule stands ([[file:../travel/realtime.org][travel/realtime.org]]).
+- Verification pass: the straight-line fast path of =lf_exterior_path_plan()= cast no side rays and walked a slit narrower than the capsule (=/exterior-path/slit=), fixed; regression tests for the focus no-op keeping the path (=/quest-guidance/tracking=), the monotonic corner index (=lf_exterior_path_next_corner()=, =/exterior-path/next-corner=) and the S.03 court gate (=/quest-guidance/objectives/court-gate=); the HUD layout only registers the achievement toast (no hard offset; default regions and priorities are the modern UI's); =make gir= failed on two first-pass headers (=lf_map_ink_paint_region_names()= is =(skip)=, =lf_save_game_get_migrator()= returns a =gpointer= typed =GObject.Object=, the migrator callback is =(skip)=); =crux.walk()= no longer loops a flight that does not land in its use's region or leaves the player off the walk grid (at most three flights to one use, then the carry).
 
 * Merged branches' seams (M18/M19/M21)
 
