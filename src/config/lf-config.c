@@ -5705,9 +5705,10 @@ lf_config_class_init(LfConfigClass *klass)
 	 * M16: what the broadcast sends.
 	 */
 	properties[PROP_MULTIBOX_ACTIONS] = g_param_spec_string("multibox-actions", NULL,
-		"Input actions the leader broadcasts and members replay, comma separated, '*' "
-		"patterns allowed (the console, saving, pause and UI clicks never are)",
-		"action-bar-1-*,jump,ready-weapon,recast-spell", RW_FLAGS);
+		"Input actions the leader broadcasts and members replay, held as long as the leader holds them, "
+		"comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are)",
+		"action-bar-1-*,jump,ready-weapon,recast-spell,move-forward,move-backward,strafe-left,strafe-right,"
+		"turn-left,turn-right,run", RW_FLAGS);
 
 	/**
 	 * LfConfig:multibox-follow-distance:

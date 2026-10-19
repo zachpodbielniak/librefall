@@ -457,6 +457,19 @@ count_action(
 	(*(guint *)user_data)++;
 }
 
+/* the gaps unit: the distinct actions a listener heard held down */
+static void
+count_hold(
+	LfMultiboxLink *link,
+	const gchar    *action,
+	gboolean        down,
+	gpointer        user_data
+){
+	(void)link;
+	if (down)
+		g_hash_table_add((GHashTable *)user_data, g_strdup(action));
+}
+
 static gboolean
 no_keys(
 	LfInputDevice device,
@@ -1004,6 +1017,7 @@ test_broadcast(
 	g_autoptr(LfMultiboxLink) listener = NULL;
 	g_autoptr(LfInput) input = NULL;
 	g_autofree gchar *runtime = NULL;
+	g_autoptr(GHashTable) held = NULL;
 	LfMacroRunner *runner;
 	guint heard;
 	guint i;
@@ -1013,6 +1027,7 @@ test_broadcast(
 		g_test_skip("built without GnuTLS");
 		return;
 	}
+	held = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	runtime = g_build_filename(f->dir, "run", NULL);
 	runner = lf_macro_runner_get_for_session(f->session);
 	g_assert_false(lf_macro_runner_execute(runner, "/multibox", &error));
@@ -1082,6 +1097,7 @@ test_broadcast(
 	g_assert_no_error(error);
 	heard = 0;
 	g_signal_connect(listener, "action", G_CALLBACK(count_action), &heard);
+	g_signal_connect(listener, "hold", G_CALLBACK(count_hold), held);
 	lf_multibox_set_link(f->multibox, leader);
 	for (i = 0; i < 400 && !lf_multibox_link_is_connected(listener); i++) {
 		lf_multibox_link_iterate(listener);
@@ -1103,15 +1119,109 @@ test_broadcast(
 		g_usleep(1000);
 	}
 	g_assert_cmpuint(lf_multibox_get_sent_count(f->multibox), ==, 2);
-	/* action-bar-1-3 and the second jump; not the console, not attack,
-	 * not the jump while it was off */
-	g_assert_cmpuint(heard, ==, 2);
+	/* action-bar-1-3 and the second jump held down; not the console, not
+	 * attack, not the jump while it was off (the gaps unit: keys travel
+	 * as "hold" and "let", never as one-off presses) */
+	g_assert_cmpuint(heard, ==, 0);
+	g_assert_cmpuint(g_hash_table_size(held), ==, 2);
+	g_assert_true(g_hash_table_contains(held, "action-bar-1-3"));
+	g_assert_true(g_hash_table_contains(held, "jump"));
 
 	/* /multibox invite: Brienne leads the broadcast group; the member
 	 * reported no realm name (a test link), so nobody is invited */
 	g_assert_true(lf_macro_runner_execute(runner, "/multibox invite", &error));
 	g_assert_cmpuint(lf_multibox_invite_peers(f->multibox), ==, 0);
 	lf_multibox_set_link(f->multibox, NULL);
+	lf_multibox_set_input(f->multibox, NULL);
+}
+
+/* the gaps unit: a key the leader holds is held on the member as long as
+ * the leader holds it */
+static void
+test_held_keys(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfMultiboxLink) leader = NULL;
+	g_autoptr(LfMultiboxLink) member = NULL;
+	g_autoptr(LfInput) input = NULL;
+	g_autofree gchar *runtime = NULL;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	runtime = g_build_filename(f->dir, "run", NULL);
+	lf_multibox_set_broadcast_actions(f->multibox, "move-forward,strafe-left,jump");
+	leader = lf_multibox_link_new(LF_MULTIBOX_ROLE_LEADER, "box", "box-1", runtime, &error);
+	g_assert_no_error(error);
+	member = lf_multibox_link_new(LF_MULTIBOX_ROLE_MEMBER, "box", "box-2", runtime, &error);
+	g_assert_no_error(error);
+	input = lf_input_new(f->world.config, lf_session_get_hooks(f->session));
+	lf_input_set_reader(input, no_keys, NULL, NULL);
+	lf_multibox_set_input(f->multibox, input);
+	lf_multibox_set_link(f->multibox, member);
+	for (i = 0; i < 400 && lf_multibox_link_get_peer_count(leader) == 0; i++) {
+		lf_multibox_link_iterate(leader);
+		fx_iterate(f);
+		g_usleep(1000);
+	}
+	g_assert_cmpuint(lf_multibox_link_get_peer_count(leader), ==, 1);
+
+	/* --- held down: down at every poll, the press edge once --- */
+	g_assert_cmpuint(lf_multibox_link_broadcast_hold(leader, "move-forward", TRUE), ==, 1);
+	g_assert_cmpuint(lf_multibox_link_broadcast_hold(leader, "move-backward", TRUE), ==, 1);  /* not listed */
+	for (i = 0; i < 100 && !lf_input_is_held(input, "move-forward"); i++) {
+		lf_multibox_link_iterate(leader);
+		fx_iterate(f);
+		g_usleep(1000);
+	}
+	g_assert_true(lf_input_is_held(input, "move-forward"));
+	g_assert_false(lf_input_is_held(input, "move-backward"));
+	lf_input_poll(input);
+	g_assert_true(lf_input_is_down(input, "move-forward"));
+	g_assert_true(lf_input_was_pressed(input, "move-forward"));
+	lf_input_poll(input);
+	g_assert_true(lf_input_is_down(input, "move-forward"));
+	g_assert_false(lf_input_was_pressed(input, "move-forward"));
+
+	/* --- let go: up again --- */
+	g_assert_cmpuint(lf_multibox_link_broadcast_hold(leader, "move-forward", FALSE), ==, 1);
+	for (i = 0; i < 100 && lf_input_is_held(input, "move-forward"); i++) {
+		lf_multibox_link_iterate(leader);
+		fx_iterate(f);
+		g_usleep(1000);
+	}
+	g_assert_false(lf_input_is_held(input, "move-forward"));
+	lf_input_poll(input);
+	g_assert_false(lf_input_is_down(input, "move-forward"));
+
+	/* --- a "let" that never came: the hold expires --- */
+	g_assert_cmpuint(lf_multibox_link_broadcast_hold(leader, "strafe-left", TRUE), ==, 1);
+	for (i = 0; i < 100 && !lf_input_is_held(input, "strafe-left"); i++) {
+		lf_multibox_link_iterate(leader);
+		fx_iterate(f);
+		g_usleep(1000);
+	}
+	g_assert_true(lf_input_is_held(input, "strafe-left"));
+	lf_multibox_update(f->multibox, 1.0);
+	g_assert_true(lf_input_is_held(input, "strafe-left"));
+	lf_multibox_update(f->multibox, 1.0);
+	g_assert_false(lf_input_is_held(input, "strafe-left"));
+
+	/* --- the link goes: nothing stays held --- */
+	g_assert_cmpuint(lf_multibox_link_broadcast_hold(leader, "jump", TRUE), ==, 1);
+	for (i = 0; i < 100 && !lf_input_is_held(input, "jump"); i++) {
+		lf_multibox_link_iterate(leader);
+		fx_iterate(f);
+		g_usleep(1000);
+	}
+	g_assert_true(lf_input_is_held(input, "jump"));
+	lf_multibox_set_link(f->multibox, NULL);
+	g_assert_false(lf_input_is_held(input, "jump"));
 	lf_multibox_set_input(f->multibox, NULL);
 }
 
@@ -1131,5 +1241,6 @@ main(
 	g_test_add("/multibox/follow", Fx, NULL, fx_setup, test_follow, fx_teardown);
 	g_test_add("/multibox/assist", Fx, NULL, fx_setup, test_assist, fx_teardown);
 	g_test_add("/multibox/broadcast", Fx, NULL, fx_setup, test_broadcast, fx_teardown);
+	g_test_add("/multibox/held-keys", Fx, NULL, fx_setup, test_held_keys, fx_teardown);
 	return g_test_run();
 }

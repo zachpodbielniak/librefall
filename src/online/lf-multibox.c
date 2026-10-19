@@ -49,6 +49,11 @@ G_DEFINE_ENUM_TYPE(LfMultiboxTargetKind, lf_multibox_target_kind,
 	G_DEFINE_ENUM_VALUE(LF_MULTIBOX_TARGET_MEMBER, "member"))
 
 /* the actions that act on the client, not the character: never sent */
+/* the gaps unit: how often a leader repeats a held key, and how long a
+ * member keeps one it hears nothing more about (seconds) */
+#define MULTIBOX_HOLD_REPEAT (0.5)
+#define MULTIBOX_HOLD_EXPIRY (1.5)
+
 static const gchar * const never_broadcast[] = {
 	"console", "quicksave", "quickload", "pause", "screenshot", "keybindings", "macros",
 	"online", "multibox-broadcast", "ui-*", NULL
@@ -87,6 +92,12 @@ struct _LfMultibox {
 	GHashTable      *targets;       /* account -> MemberTarget */
 	gchar          **patterns;      /* multibox.actions */
 	gboolean         broadcasting;
+	/* the gaps unit: held keys.  A leader's keys held down (name ->
+	 * seconds since the last "hold" sent), a member's keys the leader
+	 * holds (name -> seconds since its last "hold") */
+	GHashTable      *leader_held;
+	GHashTable      *member_held;
+	gulong           hold_id;
 	guint            sent;
 	guint            replayed;
 	gdouble          follow_distance;
@@ -1296,6 +1307,50 @@ on_link_action(
 		self->replayed++;
 }
 
+/* the gaps unit: lets go of every key the leader held here */
+static void
+release_member_held(LfMultibox *self)
+{
+	GHashTableIter iter;
+	gpointer key;
+
+	if (self->input != NULL) {
+		g_hash_table_iter_init(&iter, self->member_held);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			(void)lf_input_set_held(self->input, (const gchar *)key, FALSE);
+	}
+	g_hash_table_remove_all(self->member_held);
+}
+
+/* a member: the leader holds @action down, or let go of it */
+static void
+on_link_hold(
+	LfMultiboxLink *link,
+	const gchar    *action,
+	gboolean        down,
+	gpointer        user_data
+){
+	LfMultibox *self;
+
+	(void)link;
+	self = LF_MULTIBOX(user_data);
+	if (!lf_multibox_action_is_broadcast(self, action) || self->input == NULL ||
+	    !lf_input_has_action(self->input, action))
+		return;
+	if (down) {
+		gdouble *since;
+
+		if (!g_hash_table_contains(self->member_held, action)) {
+			(void)lf_input_set_held(self->input, action, TRUE);
+			self->replayed++;
+		}
+		since = g_new0(gdouble, 1);
+		g_hash_table_replace(self->member_held, g_strdup(action), since);
+	} else if (g_hash_table_remove(self->member_held, action)) {
+		(void)lf_input_set_held(self->input, action, FALSE);
+	}
+}
+
 void
 lf_multibox_set_link(
 	LfMultibox     *self,
@@ -1307,13 +1362,21 @@ lf_multibox_set_link(
 		return;
 	if (self->link != NULL && self->link_id != 0)
 		g_signal_handler_disconnect(self->link, self->link_id);
+	if (self->link != NULL && self->hold_id != 0)
+		g_signal_handler_disconnect(self->link, self->hold_id);
 	self->link_id = 0;
+	self->hold_id = 0;
 	g_clear_object(&self->link);
+	/* the gaps unit: nothing stays held across links */
+	release_member_held(self);
+	g_hash_table_remove_all(self->leader_held);
 	if (link == NULL)
 		return;
 	self->link = (LfMultiboxLink *)g_object_ref(link);
-	if (lf_multibox_link_get_role(link) == LF_MULTIBOX_ROLE_MEMBER)
+	if (lf_multibox_link_get_role(link) == LF_MULTIBOX_ROLE_MEMBER) {
 		self->link_id = g_signal_connect(link, "action", G_CALLBACK(on_link_action), self);
+		self->hold_id = g_signal_connect(link, "hold", G_CALLBACK(on_link_hold), self);
+	}
 	self->broadcasting = TRUE;
 }
 
@@ -1358,21 +1421,95 @@ on_input(
 	const gchar *action;
 
 	self = LF_MULTIBOX(user_data);
-	if (!lf_hook_event_get_boolean(event, "pressed", FALSE))
-		return FALSE;
 	action = lf_hook_event_get_string(event, "action");
 	if (action == NULL)
 		return FALSE;
+	/* the gaps unit: a key the leader holds is held on the members as long
+	 * as it is (the edges come back from the member's own input as the
+	 * hook too: those are the leader's, not the player's) */
+	if (self->input != NULL && lf_input_is_held(self->input, action))
+		return FALSE;
+	if (!lf_hook_event_get_boolean(event, "pressed", FALSE)) {
+		if (g_hash_table_remove(self->leader_held, action) && self->link != NULL)
+			(void)lf_multibox_link_broadcast_hold(self->link, action, FALSE);
+		return FALSE;
+	}
 	if (self->following != NULL && !matches_any(view_actions, action))
 		lf_multibox_stop_follow(self, "input");
 	if (lf_multibox_get_broadcasting(self) && lf_multibox_action_is_broadcast(self, action) &&
-	    lf_multibox_link_broadcast(self->link, action) > 0)
+	    lf_multibox_link_broadcast_hold(self->link, action, TRUE) > 0) {
 		self->sent++;
+		g_hash_table_replace(self->leader_held, g_strdup(action), g_new0(gdouble, 1));
+	}
 	return FALSE;
 }
 
 /* ------------------------------------------------------------------ */
 /* The frame                                                          */
+
+/*
+ * held_step:
+ * The gaps unit: a leader repeats each held key's "hold" every
+ * MULTIBOX_HOLD_REPEAT seconds (a member that missed the first, or joined
+ * since, picks it up); a member lets go of a key it has not heard about
+ * for MULTIBOX_HOLD_EXPIRY seconds (a lost "let", a leader gone), and of
+ * every key when the link to its leader is down.
+ */
+static void
+held_step(
+	LfMultibox *self,
+	gdouble     delta
+){
+	g_autoptr(GPtrArray) expired = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint i;
+
+	if (!isfinite(delta) || delta < 0.0)
+		delta = 0.0;
+	/* the broadcast went off with keys held: the members let go */
+	if (g_hash_table_size(self->leader_held) > 0 && !lf_multibox_get_broadcasting(self)) {
+		g_hash_table_iter_init(&iter, self->leader_held);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			if (self->link != NULL)
+				(void)lf_multibox_link_broadcast_hold(self->link, (const gchar *)key, FALSE);
+		g_hash_table_remove_all(self->leader_held);
+	}
+	g_hash_table_iter_init(&iter, self->leader_held);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		gdouble *since;
+
+		since = (gdouble *)value;
+		*since += delta;
+		if (*since >= MULTIBOX_HOLD_REPEAT && self->link != NULL) {
+			*since = 0.0;
+			(void)lf_multibox_link_broadcast_hold(self->link, (const gchar *)key, TRUE);
+		}
+	}
+	if (self->link == NULL || !lf_multibox_link_is_connected(self->link)) {
+		release_member_held(self);
+		return;
+	}
+	expired = g_ptr_array_new_with_free_func(g_free);
+	g_hash_table_iter_init(&iter, self->member_held);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		gdouble *since;
+
+		since = (gdouble *)value;
+		*since += delta;
+		if (*since >= MULTIBOX_HOLD_EXPIRY)
+			g_ptr_array_add(expired, g_strdup((const gchar *)key));
+	}
+	for (i = 0; i < expired->len; i++) {
+		const gchar *action;
+
+		action = (const gchar *)g_ptr_array_index(expired, i);
+		g_hash_table_remove(self->member_held, action);
+		if (self->input != NULL)
+			(void)lf_input_set_held(self->input, action, FALSE);
+	}
+}
 
 void
 lf_multibox_update(
@@ -1404,6 +1541,7 @@ lf_multibox_update(
 			lf_multibox_set_broadcasting(self, !self->broadcasting);
 	}
 
+	held_step(self, delta);
 	follow_step(self, delta);
 	report_target(self, delta);
 }
@@ -1528,6 +1666,8 @@ lf_multibox_finalize(GObject *object)
 
 	self = LF_MULTIBOX(object);
 	g_hash_table_unref(self->targets);
+	g_hash_table_unref(self->leader_held);
+	g_hash_table_unref(self->member_held);
 	g_strfreev(self->patterns);
 	g_free(self->stop_reason);
 	g_free(self->sent_name);
@@ -1552,6 +1692,8 @@ static void
 lf_multibox_init(LfMultibox *self)
 {
 	self->targets = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, member_target_free);
+	self->leader_held = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->member_held = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->patterns = g_new0(gchar *, 1);
 	self->follow_distance = 3.0;
 }

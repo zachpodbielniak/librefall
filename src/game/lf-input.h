@@ -356,6 +356,48 @@ lf_input_trigger(
 );
 
 /**
+ * lf_input_set_held:
+ * @self: an #LfInput
+ * @action: an action name
+ * @down: whether another program holds it down
+ *
+ * The gaps unit: @action reads as held down at every lf_input_poll()
+ * until it is let go, as if its key were (a multibox leader's movement
+ * keys on a member; its edges fire %LF_HOOK_INPUT_ACTION like a key's).
+ * Bindings play no part: an unbound action can be held.
+ *
+ * Returns: %FALSE for an action the input does not know
+ */
+gboolean
+lf_input_set_held(
+	LfInput     *self,
+	const gchar *action,
+	gboolean     down
+);
+
+/**
+ * lf_input_is_held:
+ * @self: an #LfInput
+ * @action: an action name
+ *
+ * Returns: whether another program holds @action (lf_input_set_held())
+ */
+gboolean
+lf_input_is_held(
+	LfInput     *self,
+	const gchar *action
+);
+
+/**
+ * lf_input_release_held:
+ * @self: an #LfInput
+ *
+ * Lets go of every action other programs held.
+ */
+void
+lf_input_release_held(LfInput *self);
+
+/**
  * lf_input_has_action:
  * @self: an #LfInput
  * @action: an action name

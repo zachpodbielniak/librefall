@@ -229,6 +229,9 @@ struct _LfInput {
 	 * last press for the key labels' gamepad glyphs */
 	GPtrArray      *triggered;
 	LfInputDevice   last_device;
+	/* the gaps unit: actions another program holds down (a multibox
+	 * leader's held keys), read as if their key were down */
+	GHashTable     *held;
 };
 
 G_DEFINE_FINAL_TYPE(LfInput, lf_input, G_TYPE_OBJECT)
@@ -295,6 +298,7 @@ lf_input_finalize(GObject *object)
 	g_array_unref(LF_INPUT(object)->injected);
 	g_ptr_array_unref(LF_INPUT(object)->actions);
 	g_ptr_array_unref(LF_INPUT(object)->triggered);
+	g_hash_table_unref(LF_INPUT(object)->held);
 	G_OBJECT_CLASS(lf_input_parent_class)->finalize(object);
 }
 
@@ -314,6 +318,7 @@ lf_input_init(LfInput *self)
 	self->actions = g_ptr_array_new_with_free_func(action_free);
 	self->injected = g_array_new(FALSE, TRUE, sizeof(Injected));
 	self->triggered = g_ptr_array_new_with_free_func(g_free);
+	self->held = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->last_device = LF_INPUT_DEVICE_KEY;
 	self->reader = real_reader;
 	self->reader_data = self;
@@ -562,6 +567,9 @@ lf_input_poll(LfInput *self)
 			down = self->reader(binding->device, binding->code, self->reader_data) ||
 			       injected_down(self, binding->device, binding->code);
 		}
+		/* the gaps unit: held by another program, bound or not */
+		if (!down && g_hash_table_size(self->held) > 0 && g_hash_table_contains(self->held, a->name))
+			down = TRUE;
 
 		a->pressed = FALSE;
 		if (down == a->down)
@@ -750,6 +758,40 @@ lf_input_trigger(
 		return FALSE;
 	g_ptr_array_add(self->triggered, g_strdup(action));
 	return TRUE;
+}
+
+gboolean
+lf_input_set_held(
+	LfInput     *self,
+	const gchar *action,
+	gboolean     down
+){
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+	g_return_val_if_fail(action != NULL, FALSE);
+
+	if (find_action(self, action) == NULL)
+		return FALSE;
+	if (down)
+		g_hash_table_add(self->held, g_strdup(action));
+	else
+		g_hash_table_remove(self->held, action);
+	return TRUE;
+}
+
+gboolean
+lf_input_is_held(
+	LfInput     *self,
+	const gchar *action
+){
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+	return action != NULL && g_hash_table_contains(self->held, action);
+}
+
+void
+lf_input_release_held(LfInput *self)
+{
+	g_return_if_fail(LF_IS_INPUT(self));
+	g_hash_table_remove_all(self->held);
 }
 
 gboolean

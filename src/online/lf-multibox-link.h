@@ -240,6 +240,27 @@ lf_multibox_link_broadcast(
 );
 
 /**
+ * lf_multibox_link_broadcast_hold:
+ * @self: a leader's #LfMultiboxLink
+ * @action: an input action (lf_multibox_action_is_valid())
+ * @down: held down, or let go
+ *
+ * The gaps unit (M16 sent presses only): a key the leader holds (a
+ * movement key) and when it lets go, so members move as long as it does;
+ * members emit #LfMultiboxLink::hold.  The leader repeats a held key's
+ * "hold" now and then (#LfMultibox): a member lets go of a key it has not
+ * heard about for a while.
+ *
+ * Returns: the members it was sent to
+ */
+guint
+lf_multibox_link_broadcast_hold(
+	LfMultiboxLink *self,
+	const gchar    *action,
+	gboolean        down
+);
+
+/**
  * lf_multibox_link_set_name:
  * @self: an #LfMultiboxLink
  * @name: (nullable): the client's display name on the realm, %NULL when
@@ -319,6 +340,16 @@ lf_multibox_link_get_last_refusal(LfMultiboxLink *self);
  * @action: the input action the leader pressed
  *
  * The leader broadcast @action (members only; validated).
+ */
+
+/**
+ * LfMultiboxLink::hold:
+ * @link: the member's #LfMultiboxLink
+ * @action: the input action
+ * @down: held down, or let go
+ *
+ * The leader holds @action down or let go of it (members only;
+ * validated; the gaps unit).
  */
 
 /**

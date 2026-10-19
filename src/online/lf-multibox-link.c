@@ -13,6 +13,8 @@
  *   member -> leader  "auth <profile> <nonce M> <HMAC(secret, member|L|M|group|profile)>"
  *   leader -> member  "ok <HMAC(secret, leader|L|M|group)>"  or  "refused <why>"
  *   leader -> member  "action <name>"                       (after ok)
+ *   leader -> member  "hold <name>", "let <name>"           (the gaps unit:
+ *                                                            a held key)
  *   member -> leader  "name <display name>" / "name"          (after ok)
  *
  * Nonces are 32 random bytes in hex; the proofs are HMAC-SHA256 with the
@@ -89,6 +91,7 @@ G_DEFINE_FINAL_TYPE(LfMultiboxLink, lf_multibox_link, G_TYPE_OBJECT)
 
 enum {
 	SIGNAL_ACTION,
+	SIGNAL_HOLD,
 	SIGNAL_PEERS_CHANGED,
 	N_SIGNALS
 };
@@ -898,6 +901,15 @@ member_line(
 		g_signal_emit(self, signals[SIGNAL_ACTION], 0, line + 7);
 		return TRUE;
 	}
+	/* the gaps unit: a key the leader holds down, and lets go */
+	if (g_str_has_prefix(line, "hold ") && lf_multibox_action_is_valid(line + 5)) {
+		g_signal_emit(self, signals[SIGNAL_HOLD], 0, line + 5, TRUE);
+		return TRUE;
+	}
+	if (g_str_has_prefix(line, "let ") && lf_multibox_action_is_valid(line + 4)) {
+		g_signal_emit(self, signals[SIGNAL_HOLD], 0, line + 4, FALSE);
+		return TRUE;
+	}
 	refuse(self, "the leader broke the protocol");
 	return FALSE;
 }
@@ -1071,6 +1083,31 @@ lf_multibox_link_broadcast(
 	return sent;
 }
 
+guint
+lf_multibox_link_broadcast_hold(
+	LfMultiboxLink *self,
+	const gchar    *action,
+	gboolean        down
+){
+	g_autofree gchar *line = NULL;
+	guint sent;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MULTIBOX_LINK(self), 0);
+	if (self->role != LF_MULTIBOX_ROLE_LEADER || !lf_multibox_action_is_valid(action))
+		return 0;
+	line = g_strconcat(down ? "hold " : "let ", action, NULL);
+	sent = 0;
+	for (i = 0; i < self->conns->len; i++) {
+		Conn *conn;
+
+		conn = (Conn *)g_ptr_array_index(self->conns, i);
+		if (conn->authed && conn_queue(conn, line) && conn_flush(conn))
+			sent++;
+	}
+	return sent;
+}
+
 void
 lf_multibox_link_set_name(
 	LfMultiboxLink *self,
@@ -1187,6 +1224,8 @@ lf_multibox_link_class_init(LfMultiboxLinkClass *klass)
 
 	signals[SIGNAL_ACTION] = g_signal_new("action", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
 		0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+	signals[SIGNAL_HOLD] = g_signal_new("hold", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
+		0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_BOOLEAN);
 	signals[SIGNAL_PEERS_CHANGED] = g_signal_new("peers-changed", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }

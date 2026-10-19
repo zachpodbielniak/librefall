@@ -1046,8 +1046,8 @@ multibox:
   group: "main"
   # This client leads its broadcast group (sends its presses); the others replay them
   leader: false
-  # Input actions the leader broadcasts and members replay, comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are)
-  actions: "action-bar-1-*,jump,ready-weapon,recast-spell"
+  # Input actions the leader broadcasts and members replay, held as long as the leader holds them, comma separated, '*' patterns allowed (the console, saving, pause and UI clicks never are)
+  actions: "action-bar-1-*,jump,ready-weapon,recast-spell,move-forward,move-backward,strafe-left,strafe-right,turn-left,turn-right,run"
   # Metres /follow stays behind the member it follows [1 .. 20]
   follow-distance: 3
   # The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) [-1 .. 16384]
