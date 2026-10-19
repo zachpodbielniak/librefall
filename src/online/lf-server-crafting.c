@@ -36,6 +36,7 @@
 
 #include "librefall.h"
 #include "professions/lf-professions-private.h"
+#include "online/lf-server-world-private.h"
 
 #include <string.h>
 #include <libregnum.h>
@@ -101,6 +102,9 @@ struct _LfServerCrafting {
 };
 
 G_DEFINE_FINAL_TYPE(LfServerCrafting, lf_server_crafting, G_TYPE_OBJECT)
+
+static void do_import(LfServerCrafting *self, const gchar *account, guint64 request, Crafter *crafter,
+                      GVariant *args);
 
 /* ------------------------------------------------------------------ */
 /* Small helpers                                                      */
@@ -2520,10 +2524,166 @@ lf_server_crafting_handle(
 	case LF_CRAFT_ACTION_RESOLVE:
 		do_resolve(self, account, request, crafter, args);
 		break;
+	case LF_CRAFT_ACTION_IMPORT:
+		do_import(self, account, request, crafter, args);
+		break;
 	case LF_CRAFT_ACTION_NOTIFY:
 	default:
 		refuse(self, account, request, (LfCraftAction)action, LF_MARKET_STATUS_INVALID, "unknown request");
 		break;
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* M18 integration: importing the game's crafts once                  */
+
+/* the most material stacks one import may bring */
+#define IMPORT_MAX_STACKS (512)
+
+/*
+ * import_check:
+ * Everything of an imported professions state the restore does not
+ * check itself: every learned profession's cap is one of its ranks'
+ * caps, every known recipe's required skill is within its profession's
+ * skill, every material of the bag is the table's, no stack too big.
+ */
+static gboolean
+import_check(
+	LfServerCrafting  *self,
+	LfProfessions     *scratch,
+	GError           **error
+){
+	g_auto(GStrv) known = NULL;
+	g_auto(GStrv) recipes = NULL;
+	g_auto(GStrv) materials = NULL;
+	LfMaterialsBag *bag;
+	guint stacks;
+	guint i;
+	gint tier;
+
+	known = lf_professions_get_known(scratch);
+	for (i = 0; known[i] != NULL; i++) {
+		const LfPtProfession *p;
+
+		p = lf_professions_table_find_profession(self->table, known[i]);
+		if (p == NULL || lrg_profession_def_get_tier_for_cap(p->def,
+		                     lf_professions_get_max_skill(scratch, known[i])) < 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: a rank the game has not", known[i]);
+			return FALSE;
+		}
+	}
+	recipes = lf_professions_get_recipes(scratch, NULL);
+	for (i = 0; recipes[i] != NULL; i++) {
+		const LfPtRecipe *r;
+
+		r = lf_professions_table_find_recipe(self->table, recipes[i]);
+		if (r == NULL || !lf_professions_knows(scratch, r->profession) ||
+		    (gint)lf_professions_get_skill(scratch, r->profession) < r->skill) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: a recipe beyond the skill", recipes[i]);
+			return FALSE;
+		}
+	}
+	bag = lf_professions_get_bag(scratch);
+	materials = lf_materials_bag_get_materials(bag);
+	stacks = 0;
+	for (i = 0; materials[i] != NULL; i++) {
+		if (lf_professions_table_find_material(self->table, materials[i]) == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: no such material", materials[i]);
+			return FALSE;
+		}
+		for (tier = FIRST_TIER; tier <= LAST_TIER; tier++) {
+			gint count;
+
+			count = lf_materials_bag_get_count(bag, materials[i], (LfItemTier)tier);
+			if (count <= 0)
+				continue;
+			if ((gint64)count > LF_SERVER_WORLD_MAX_MATERIALS || ++stacks > IMPORT_MAX_STACKS) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the bag holds more than one may bring");
+				return FALSE;
+			}
+		}
+	}
+	return TRUE;
+}
+
+/*
+ * do_import:
+ * The game's professions and materials bag, once per account: refused
+ * for a second import, once the realm professions were begun, and as a
+ * whole on any lie (the restore's own checks and import_check()).  The
+ * crafter record is written first, then the realm character takes the
+ * materials and the mark (a crash between leaves the professions without
+ * the mark: an import again brings the same state, never more).
+ */
+static void
+do_import(
+	LfServerCrafting *self,
+	const gchar      *account,
+	guint64           request,
+	Crafter          *crafter,
+	GVariant         *args
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) materials = NULL;
+	g_autoptr(GVariant) clean = NULL;
+	g_autoptr(LfProfessions) scratch = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) known = NULL;
+	LfServerWorld *world;
+	GVariantIter iter;
+	const gchar *resource;
+	gint64 count;
+	gint64 total;
+
+	world = lf_server_get_world(self->server);
+	if (lf_server_world_crafts_imported(world, account)) {
+		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT, LF_MARKET_STATUS_DENIED,
+		       "Your crafts were imported into this realm already");
+		return;
+	}
+	known = lf_professions_get_known(crafter->professions);
+	if (known[0] != NULL) {
+		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT, LF_MARKET_STATUS_DENIED,
+		       "Your realm professions were begun already");
+		return;
+	}
+	state = g_variant_lookup_value(args, "professions", G_VARIANT_TYPE_VARDICT);
+	scratch = lf_professions_new(self->table);
+	if (state == NULL || !lf_professions_restore_state(scratch, state, &error) ||
+	    !import_check(self, scratch, &error)) {
+		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT, LF_MARKET_STATUS_INVALID,
+		       error != NULL ? error->message : "No professions to import");
+		return;
+	}
+	materials = bag_resources(lf_professions_get_bag(scratch));
+	/* the realm materials of the crafter stay the ledger's */
+	lf_materials_bag_clear(lf_professions_get_bag(scratch));
+	clean = g_variant_ref_sink(lf_professions_save_state(scratch));
+	if (!lf_professions_restore_state(crafter->professions, clean, &error) ||
+	    !crafter_save(self, account, crafter, &error)) {
+		g_warning("online crafting: import of %s: %s", account, error->message);
+		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT, LF_MARKET_STATUS_FAILED,
+		       "The realm could not keep your professions");
+		return;
+	}
+	if (!lf_server_world_import_crafts(world, account, materials, &error)) {
+		refuse(self, account, request, LF_CRAFT_ACTION_IMPORT,
+		       g_error_matches(error, LF_ERROR, LF_ERROR_INVALID_DATA) ? LF_MARKET_STATUS_INVALID
+		                                                               : LF_MARKET_STATUS_DENIED,
+		       error->message);
+		return;
+	}
+	total = 0;
+	if (materials != NULL) {
+		g_variant_iter_init(&iter, materials);
+		while (g_variant_iter_next(&iter, "{&sx}", &resource, &count))
+			total += count;
+	}
+	{
+		g_autofree gchar *text = NULL;
+
+		text = g_strdup_printf("Imported your professions and %" G_GINT64_FORMAT " materials", total);
+		state_reply(self, account, request, LF_CRAFT_ACTION_IMPORT, crafter, text);
 	}
 }
 

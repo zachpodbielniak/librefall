@@ -149,7 +149,7 @@ If the connection drops, or the game stops or crashes, in the middle of a sale, 
 
 * Professions on the realm and crafting orders
 
-Logged in with an account, you also have *realm professions*: skills, ranks, specialisations and recipes the realm keeps for you, apart from your own game's (M13's professions; your offline skills are not carried over).  Your *realm materials* are a materials bag kept on the realm, beside your purse.  The realm decides every gather and every craft with the same rules as your game.
+Logged in with an account, you also have *realm professions*: skills, ranks, specialisations and recipes the realm keeps for you, apart from your own game's (M13's professions).  Once per account you may bring your game's professions and materials bag over (=lf.crafting.import()=): the realm checks everything and refuses the whole import if anything is wrong, and only while your realm professions are still empty; afterwards the materials you deposit come out of your realm character's materials.  Likewise, once you imported your character (=/realm import=), what you sell, offer or deposit on the market must be your realm character's: the realm takes it from your realm character and gives it back there.  Your *realm materials* are a materials bag kept on the realm, beside your purse.  The realm decides every gather and every craft with the same rules as your game.
 
 Open the *notice board* with the =crafting-orders= action (it has no default key; bind it like =online=):
 

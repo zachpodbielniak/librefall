@@ -886,3 +886,4 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server-crafting.h= | [[file:../online/crafting.org][online/crafting.org]] |
 | =ui/windows/online/lf-ui-crafting-window.h= | [[file:../manual/online.org][manual/online.org]] |
 | =ui/windows/online/lf-ui-realty-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =online/lf-server-character-authority.h= | [[file:../online/market.org][online/market.org]] |

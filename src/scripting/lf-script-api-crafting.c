@@ -239,6 +239,35 @@ host_crafting_withdraw(
 	return material_move("lf.crafting.withdraw", FALSE, n_args, args, return_value, user_data, error);
 }
 
+/* lf.crafting.import() -> the request id of the once-only import of the
+ * session's professions and materials bag (M18 integration), 0 offline
+ * or without professions */
+static gboolean
+host_crafting_import(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfScriptApi *self;
+	LfOnlineCrafting *crafting;
+	LfProfessions *professions;
+	guint64 request;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.crafting.import", n_args, 0, 0, error))
+		return FALSE;
+	self = LF_SCRIPT_API(user_data);
+	crafting = crafting_end(self);
+	professions = self->session != NULL ? lf_professions_get_for_session(self->session) : NULL;
+	request = crafting != NULL && professions != NULL ? lf_online_crafting_import(crafting, professions) : 0;
+	return_int(return_value, (gint64)request);
+	return TRUE;
+}
+
 /* lf.crafting.pending() -> material moves still unanswered */
 static gboolean
 host_crafting_pending(
@@ -541,5 +570,6 @@ const LfHostFunction lf_script_api_crafting_functions[] = {
 	{ "lf_crafting_click", host_crafting_click },
 	{ "lf_crafting_row", host_crafting_row },
 	{ "lf_crafting_status", host_crafting_status },
+	{ "lf_crafting_import", host_crafting_import },
 	{ NULL, NULL }
 };
