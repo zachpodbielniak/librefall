@@ -530,6 +530,8 @@ shoot_or_cast(
 			self->next_shot_us = now + (gint64)(1.5 * G_USEC_PER_SEC);
 			if (request(self, LF_WORLD_ACTION_SHOOT, target, NULL, 0))
 				self->shots++;
+			/* counted from the realm's stamp, as the blows (actor_tick()) */
+			self->next_shot_us = lf_server_world_now_us(world) + (gint64)(1.5 * G_USEC_PER_SEC);
 		}
 		move_body(self, at, atan2(foe[0] - at[0], foe[2] - at[2]) * 180.0 / G_PI);
 		return TRUE;
@@ -544,6 +546,7 @@ shoot_or_cast(
 				self->next_cast_us = now + 2 * G_USEC_PER_SEC;
 				if (request(self, LF_WORLD_ACTION_CAST, target, self->spell, 0))
 					self->casts++;
+				self->next_cast_us = lf_server_world_now_us(world) + 2 * G_USEC_PER_SEC;
 			}
 			move_body(self, at, atan2(foe[0] - at[0], foe[2] - at[2]) * 180.0 / G_PI);
 			return TRUE;
@@ -659,6 +662,13 @@ actor_tick(
 		}
 		self->swings++;
 		request(self, LF_WORLD_ACTION_ATTACK, lf_server_body_get_entity_id(self->engaged), NULL, 0);
+		/* the gaps batch 2 integration: the interval counts from when the
+		 * realm stamped the blow (the request is handled at once, but the
+		 * clock may move on between the read above and the stamp when the
+		 * host is busy: counted from the read, the next blow came a hair
+		 * too soon and was refused as "too fast") */
+		self->next_swing_us = lf_server_world_now_us(world) + (gint64)(lf_server_config_get_attack_interval(
+		                          lf_server_get_config(self->server)) * G_USEC_PER_SEC) + 1;
 		/* the foe's health (and whom it fights) in the mirror at once */
 		lf_server_bots_refresh_foe(lf_server_get_bots(self->server),
 		                           lf_server_get_player_room(self->server, self->account),
