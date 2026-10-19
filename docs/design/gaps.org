@@ -202,8 +202,6 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U8.3 / U8.7 / U8.9: "any key" stops macros only through bound input actions — raw unbound keys not watched
 - U8.3: =/target= only decides conditions; drags only from the spellbook and the inventory list; potions no cooldown, equip no delay — Daggerfall rules / scope
 - U8.4: holding Ctrl to zoom also holds sneak's key — documented workaround (=alt=)
-- U8.4 / U8.9: world tooltips name action objects "Mechanism", unnamed people "Townsperson" — no per-model names in the data
-- U8.4: hit numbers show damage dealt only (no misses, heals) — scope
 - U8.4 / U8.9: the HUD layout editor boxes only pieces laid out once; at a large text size quick-loot and tooltip overlap (=m8-hud-modern= 10) — layout work
 - U8.4: the quick-loot plaque takes from bodies, piles and drops only — by design (crime rules)
 - U8.5 / U8.9: no "map discovery" achievement criterion — no hook reports discovery
@@ -251,11 +249,9 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U10.1: guild waypoints — wait for M20 (player guilds)
 - U10.2 / U10.5: the carriage is a horse billboard; wagons are placeholder boxes (=src/steeds/lf-steeds-draw.c=); no rope harness; one inside for every caravan — needs our own models (art) and libregnum ropes
 - U10.2 / U10.5: the travel view marks far places instead of LOD impostors — libregnum LOD past the grid
-- U10.2 / U10.5: an accelerated journey carries the player along the route through walls — not through the capsule
 - U10.2 / U10.5: Basic Roads' rivers and streams not generated (and M14 landforms add no river beds) — terrain work
 - U10.2: road painter's tiles never compared with Basic Roads' art on screen — visual check
 - U10.3 / U10.5: following steeds walk straight with no collision or path finding; horses do not fight or get hurt — could use M12's navigator
-- U10.4 / U10.5: parkour simplifications (no crack scans, no shimmy along eaves, no wall run, no climbing gate, no camera feel or sounds, free climb from the ground only) — [[file:../physics/parkour.org][physics/parkour.org]]
 - U10.4: the running roof-to-roof leap is covered only by unit tests on real data — Daggerfall's roofs stand far apart
 - U10.5: keypad and Pause defaults need a rebind on keyboards without them — every letter/digit/F-key is taken
 
@@ -302,23 +298,15 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 ** M13 ([[file:m13-contract.org][m13-contract.org]])
 
 - U13.1 / U13.10: exterior gather nodes placed per map pixel, not streamed with terrain — =lf-professions.c= still keys nodes by pixel
-- U13.1: stations found by building type or scripts (no world-data station records); enchanting's masterwork does not raise an enchanted item's tier — scope
-- U13.2: rescues at a wilderness camp, not in dungeons; the herald does not announce world quests (only gates' and bosses' in =lf-ui-guidance.c=) — scope
-- U13.3 / U13.10 / U13.11: hunts happen in the wilderness only; a nightmare death is undone by a reload; the board is a key (no popup or object); rumours at the board only; torment minions wait; vendor armour random slot — "not gaps of the roadmap's text" (U13.11)
 - U13.4 / U13.10 / U13.11: the plane uses the town's climate textures, red from the grade only — art
-- U13.4: the compass shows no gate or boss mark offline — M19 U19.3 adds =HudCompassRaidMark= for online raids only
 - U13.5 / U13.10 / U13.11: NPC staff do not stand in their business — M18 U18.3 lists placing staff NPCs in shared interiors as an M17 seam, not done
-- U13.5: the furniture catalog's model ids beyond the bed and chest not checked against the data — data check
 - U13.6 / U13.10: caravans and parties walk pixel centres off the painted bends; bodies do not collide or path; only the caravan trades; its purse does not cap; sleepers lie hidden; tavern patrons stand; no watch roles placed in towns — scope
-- U13.7 / U13.10: provisions are a pack, not inventory items; no survival window — no custom item templates
-- U13.7: animal bodies give no meat; interior fireplaces that are models do not count; the menus' region groups approximate — scope
+- U13.7 / U13.10: provisions are survival's counts, not inventory items (G10 added the survival page that shows and uses them) — Daggerfall has no templates for them; items would be a new custom-template family past 512 with stand-in pictures, every pack reader moved to the player's items and a survival save step of its own ([[file:../survival/survival.org][survival/survival.org]], "The pack")
 - U13.8 / U13.10: guards exist only when the watch is called — Daggerfall has no wandering guards (by design)
-- U13.8: probation blocks nothing; stolen pieces taint a merged stack; fences have no stock; pardons bought in palaces without dialogue; no voiced challenge — scope
-- U13.9 / U13.10: tavern games and the arena bout not saved mid-game; epitaphs use the Breton name bank; activity rewards are gold and reputation only (no M11 tiered gear: =lf-bounty-board.c= pays gold) — scope
-- U13.9: kill bounties count the beast anywhere; boards/searchables/gravestones reached on real data only; permadeath never deletes the ancestor's saves; exterior world items keyed by pixel but placed in absolute space — scope
-- U13.11: the rare mount's edge is the bond only (no rarity field) — a steeds layout and balance decision
-- U13.11: a wrecked building keeps its model whole — no burnt model in the data
-- U13.11: furniture's solid body is only as good as the ARCH3D model (low chest can be stepped on); furniture does not collide when a move ends on the player's space — model / design
+- U13.8: stolen pieces taint a merged stack; no voiced challenge (no voice lines may be shipped) — scope
+- U13.9 / U13.10: epitaphs use the Breton name bank — scope
+- U13.9: boards/searchables/gravestones reached on real data only; exterior world items keyed by pixel but placed in absolute space — scope
+- U13.11: furniture's solid body is only as good as the ARCH3D model (low chest can be stepped on) — model
 - U13.11: the long targets were not run by the unit — run later by U15.4 (certify with the M13 gap options, ASAN found the =living= step leak)
 
 ** M14 ([[file:m14-contract.org][m14-contract.org]])
@@ -340,8 +328,8 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U14.6: "behind walls" is the muffled outdoor bed, not per-voice occlusion — raudio processors carry no user data
 - U14.6: the device mix's sample rate assumed 48 kHz — raylib does not report it
 - U14.6 / U14.9: MIDI out is ALSA only — no other backends (hardware run is under (c))
-- U14.7 / U14.9: no teleport locomotion; the VR controller map is fixed (not rebindable; =feat/m21-controllers= is about gamepads, not VR); room-scale walking moves the view, not the body; weapon/spell sprites not drawn in the eyes; text entry needs the keyboard; third person forced to first — VR scope
-- U14.8 / U14.9: the colour-blind filter recolours UI text and fills, not textures; the system cursor stays visible over the large pointer; palettized view uses =ART_PAL.COL=; the 1.2 stretch is the 3D view's only; high-contrast outline thin; nothing to subtitle — accessibility scope
+- U14.7 / U14.9: the G10 VR options (teleport, rebinding, room-scale body, hand sprites, the virtual keyboard, third person) are tested on the simulated headset only — hardware, see (c)
+- U14.8 / U14.9: palettized view uses =ART_PAL.COL=; nothing to subtitle; with =video.aspect-correct-ui= the UI is drawn into a render target and stretched (point sampled), so a window's text is 1.2 times taller but no sharper — accessibility scope
 
 ** M15 ([[file:m15-contract.org][m15-contract.org]])
 
@@ -410,10 +398,10 @@ What the M21 units and their integration left, each with what it would take.
 
 - U21.6: online death stays M17's (the server decides it: a realm's foe never kills the local player, the realm's =died= event and its timed respawn stand); =death.mode= =spirit= is offline play.  A server-run WoW death needs, per "Online seam" in [[file:../combat/death.org][combat/death.org]]: a signed release receipt carrying the healer or stone the server chose (with the instance's walk mesh for the closest stone by path), the corpse and the resurrection grant owned by the server, the sickness and the durability loss as signed state changes, ghost actions refused server side; and for M19's instances the instance kept while a member's corpse lies in it and a re-join message for the ghost.  Not built by the M21 integration: it is a server feature of its own (protocol, receipts, the room simulation's ghost rules, the finder's instance lifetime).
 - U21.3: chat item links — the M16 chat carries text only; a link needs an item token in the chat line (the item state or a realm item id), its validation and a clickable span in the chat window; =LF_TOOLTIP_SOURCE_LINK= is reserved for it.  The bank holds no items (=LF_TOOLTIP_SOURCE_BANK= reserved).
-- U21.2: the base game draws online peers as townsfolk billboards without equipment, so the worn looks that travel since the integration show only through a mod's body (=peer-body-draw=, field =looks=); artifacts keep their own look; the collections window previews on the doll only.
+- U21.2: the base game draws online peers as townsfolk billboards without equipment, so the worn looks that travel since the integration show only through a mod's body (=peer-body-draw=, field =looks=); artifacts keep their own look; the collections window previews on the doll, the weapon in hand and the Morrowind body (G10).
 - U21.1: nothing verified on a real pad (see (c)); the Steam Frame is matched by name only (no Linux, SDL or udev gamepad id exists for it upstream, checked October 2026).
-- U21.4: no profession-material kind; the filter does not act in shops, houses or the player's own drops (by design); the editor moves one threshold per rule.
-- U21.5: no character pose or expression; the depth of field needs depth textures (a warning without); the 2D weather overlays are not in the photo; PNG only.
+- U21.4: the filter does not act in shops, houses or the player's own drops (by design).
+- U21.5: no facial expressions: the sprite body is Daggerfall's townsfolk frames (no face of its own) and the Morrowind heads are rigid NIFs without morph targets (librefall converts no morphs), so there is nothing to move; the depth of field needs depth textures (a warning without); JPEG and WebP need libjpeg-turbo and libwebp at build time (PNG always).
 
 ** The gaps unit's list: still open
 
@@ -444,10 +432,16 @@ M13
 - U13.8 probation blocks nothing: closed behind =law.probation-effects= (the guild withholds its services).
 - U13.9 activity rewards are gold only: closed behind =activities.gear-rewards= (tiered gear for a claimed bounty and a won bout); kill bounties count anywhere: closed behind =activities.bounty-region-kills=; tavern games and the arena bout not saved mid-game: closed (activities section 3, =games=); permadeath never deletes the ancestor's saves: closed behind =activities.permadeath-purge=.
 - U13.11 the rare mount has no rarity field: closed (=LfSteed.rarity=, steeds section 4, =steeds.rare-edge=); a wrecked building keeps its model whole: closed (=living.burnt-look=: the building's models are drawn charred when its town is built); furniture does not collide when a move ends on the player: closed (the piece is pushed out of the player's space).
+- U13.1 stations from world-data records: closed (a world-data kind =stations= =stations-NAME.yaml=, key =s:BLOCK:RECORD=; professions place a recorded station on entering the building, =lf_world_get_block_name()=; [[file:../mods/world-data.org][mods/world-data.org]]).
+- U13.2 rescues in dungeons: closed behind =worldquests.dungeon-rescues= (the spot is one of the region's dungeons; entering it takes the rescue up and the captive and guards stand at the farthest start marker; no save change, the spot's location is saved already).
+- U13.3 hunts in dungeons: closed behind =hunts.dungeon-lairs= (a lair within two map pixels of a dungeon moves into it at the reveal; the tracker names it); the board as an object: closed (activating a town bulletin board offers Hunts or News, =lf_hunts_use_board()=, =LfHunts::board-requested=); rumours beyond the board: closed (a talk topic may tell the day's rumour, =LF_HOOK_TOPIC_ASKED=).
+- U13.7 fireplaces that are models: closed (=fire-models= 41116 and 41117 in =survival.yaml=: the hearths whose fire is TEXTURE.087's animated record, 9566 placements in 568 blocks by =lf-dump worlddata=); the menus' region groups: closed (each region's dominant climate and centre row from CLIMATE.PAK and POLITIC.PAK; =region-climates= and =map-rows= replace the hand-kept lists); a survival window: closed (the survival page, =LF_UI_WINDOW_KIND_SURVIVAL=, the =survival-pack= action, unbound).  Provisions as inventory items: not done, see (d).
+- U13.8 fences with stock: closed (law state 2, =law.fence-markup=, Ware/Buy on the law page, =lf.law.wares()=/=buy_ware()=); pardons with dialogue: closed (the magistrate's, priest's or clerk's words with Pay / Not now).
 - Compatible-only: the quick-loot/tooltip overlap and the layout editor's boxes were moved to =feat/modern-ui= (below).
 
 M14
 - U14.8 the colour-blind filter on textures: closed (=a11y.colour-blind-textures=); the system cursor under the large pointer: closed (=a11y.hide-system-cursor=); high-contrast outline thin: closed (=a11y.outline-width=).
+- U14.8 the 1.2 stretch beyond the 3D view: closed behind =video.aspect-correct-ui= (the HUD and the windows drawn into a render target stretched 1.2 tall into the 4:3 rectangle, the pointer mapped back; the first-person weapon and hands stretched too).
 - U14.7 teleport locomotion (=vr.locomotion=), the rebindable controller map (=vr.bind-*=), room-scale walking moving the body (=vr.room-scale=), weapon and spell sprites in the eyes (=vr.hand-sprites=), a virtual keyboard (=LfVrKeyboard=), third person allowed (=vr.allow-third-person=): closed, all tested on the simulated headset only.
 
 M8 U8.4
@@ -456,14 +450,14 @@ M8 U8.4
 
 M21
 - U21.4 a profession-material kind for the loot filter: closed (=material=, the smith's metals); the editor moving more than one threshold per rule: closed (the Field button).
-- U21.5 the 2D weather overlays in photos: closed; character poses: closed for the sprite body (the Pose row).
+- U21.5 the 2D weather overlays in photos: closed; character poses: closed for the sprite body and the Morrowind body (=lf_mw_body_pose_apply()=: the bones bent from the bind pose, the feet lowered by the pose's drop); JPEG and WebP: closed (=photo.format=, =photo.quality=; libjpeg-turbo and libwebp through pkg-config, the optional =photo-export= group of =packaging/deps.yaml=; the PNG's entries kept as JPEG COM segments and a WebP XMP chunk).  Expressions: not possible, see (d).
 - U21.2 the collections window previews on the first-person weapon and the Morrowind body too: closed.
 
 M10
 - U10.2 an accelerated journey carries the traveller through walls: closed behind =travel.journey-collide=.
-- U10.4 parkour: the climbing gate (=enhancements.parkour-climb-gate=), the free climb from the air (=enhancements.parkour-air-climb=), camera feel and sounds (=enhancements.parkour-feel=, =enhancements.parkour-sounds=) closed.
+- U10.4 parkour: the climbing gate (=enhancements.parkour-climb-gate=), the free climb from the air (=enhancements.parkour-air-climb=), camera feel and sounds (=enhancements.parkour-feel=, =enhancements.parkour-sounds=) closed; crack scans (=enhancements.parkour-cracks=), the shimmy along eaves (=enhancements.parkour-eave-shimmy=) and the wall run (=enhancements.parkour-wall-run=, =LF_PARKOUR_STATE_WALL_RUN= appended) closed ([[file:../physics/parkour.org][physics/parkour.org]]).
 
-*Seams for the integrator*: new HUD-visible things from this unit register through the existing HUD paths and place nothing by hand: the compass marks reuse =HudCompassRaidMark=, the hit-number miss/heal numbers are the existing floating numbers, the VR keyboard and hands are VR-only textures (no HUD pieces).  New config sections: none; new options are in each page's table.  Save changes: steeds 3 -> 4, activities 2 -> 3 (fixtures =steeds-rarity.yaml=, =activities-games.yaml=).  Enum/header additions are append-only (=LfVrAction=, =LfHuntArmorSlot=, =LfBodyPose=, =LF_PHOTO_ROW_POSE= inserted before the frame row, =LF_LOOT_KIND_MATERIAL= appended).
+*Seams for the integrator*: new HUD-visible things from this unit register through the existing HUD paths and place nothing by hand: the compass marks reuse =HudCompassRaidMark=, the hit-number miss/heal numbers are the existing floating numbers, the VR keyboard and hands are VR-only textures (no HUD pieces); the survival page is a window (=LF_UI_WINDOW_KIND_SURVIVAL=), not a HUD piece.  New config sections: none; new options are in each page's table.  Save changes: steeds 3 -> 4, activities 2 -> 3, law 1 -> 2 (fixtures =steeds-rarity.yaml=, =activities-games.yaml=, =v2/law-fence.yaml=); G1 and G2 step steeds and activities too, so the integrator renumbers whichever lands second and keeps both fixtures.  Enum/header additions are append-only (=LfVrAction=, =LfHuntArmorSlot=, =LfBodyPose=, =LF_LOOT_KIND_MATERIAL=, =LF_PARKOUR_STATE_WALL_RUN=, =LF_WORLD_DATA_KIND_STATIONS=, =LF_UI_WINDOW_KIND_SURVIVAL=, the key-binding catalogue's =survival-pack=, the new =LfPhotoFormat=; =LfHunts::board-requested= is a new signal) except =LF_PHOTO_ROW_POSE=, inserted before the frame row so the pose sits with the look rows (the rows' values are not saved; nicks are what scripts use).  New optional build dependency: the =photo-export= group (libjpeg-turbo, libwebp; =HAS_JPEG= / =HAS_WEBP= in =config.mk=).
 
 * Merged branches' seams (M18/M19/M21)
 
