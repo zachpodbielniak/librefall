@@ -70,6 +70,8 @@ GType lf_item_tier_get_type(void) G_GNUC_CONST;
  * @LF_AFFIX_KIND_LIGHTNESS: per cent less weight (set on the item)
  * @LF_AFFIX_KIND_DURABILITY: per cent more condition (set on the item)
  * @LF_AFFIX_KIND_WORTH: per cent more value (set on the item)
+ * @LF_AFFIX_KIND_RESISTANCE: points of the resistance named by the
+ *   parameter (#LfResistElement), while worn
  *
  * What an affix changes (M11).  Negative values are curses.  The nicks
  * are saved with every affix.
@@ -81,7 +83,8 @@ typedef enum {
 	LF_AFFIX_KIND_SKILL,
 	LF_AFFIX_KIND_LIGHTNESS,
 	LF_AFFIX_KIND_DURABILITY,
-	LF_AFFIX_KIND_WORTH
+	LF_AFFIX_KIND_WORTH,
+	LF_AFFIX_KIND_RESISTANCE
 } LfAffixKind;
 
 GType lf_affix_kind_get_type(void) G_GNUC_CONST;

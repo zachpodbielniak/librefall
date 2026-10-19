@@ -1345,7 +1345,9 @@ local_item_action(
 	case LF_UI_WIN_MODE_EQUIP:
 		if (ctx->equip == NULL || lf_item_get_equip_slot(item) == LF_EQUIP_SLOT_NONE ||
 		    lf_equip_table_equip(ctx->equip, item, NULL) == LF_EQUIP_SLOT_NONE) {
-			show_info(w, loot, g_strdup("You cannot equip this."));
+			show_info(w, loot, g_strdup(ctx->equip != NULL && lf_equip_table_get_binds_cursed(ctx->equip)
+			                            ? "You cannot equip this, or a cursed piece is in the way."
+			                            : "You cannot equip this."));
 			break;
 		}
 		lf_ui_win_inventory_changed(w, "equip", item);
@@ -1439,6 +1441,8 @@ doll_action(
 			show_item_info(w, loot, item);
 		} else if (lf_equip_table_unequip(ctx->equip, item)) {
 			lf_ui_win_inventory_changed(w, "unequip", item);
+		} else if (lf_equip_table_is_stuck(ctx->equip, item)) {
+			show_info(w, loot, g_strdup("It is cursed, and it will not come off."));
 		}
 		return;
 	}
@@ -1539,6 +1543,8 @@ inventory_action(
 				show_item_info(w, loot, item);
 			else if (lf_equip_table_unequip(ctx.equip, item))
 				lf_ui_win_inventory_changed(w, "unequip", item);
+			else if (lf_equip_table_is_stuck(ctx.equip, item))
+				show_info(w, loot, g_strdup("It is cursed, and it will not come off."));
 		}
 		break;
 	case ACT_REMOTE_ICON:

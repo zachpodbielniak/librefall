@@ -76,6 +76,7 @@ G_DEFINE_FINAL_TYPE(LfGear, lf_gear, G_TYPE_OBJECT)
 typedef struct {
 	gint stats[LF_ATTRIBUTE_COUNT];
 	gint skills[LF_SKILL_COUNT];
+	gint resist[LF_RESIST_ELEMENT_COUNT];
 } Applied;
 
 /* --- lifetime --- */
@@ -1715,12 +1716,14 @@ lf_gear_service_available(
 
 /* --- the fold --- */
 
-void
-lf_gear_compute_mods(
+/* the fold into all three arrays */
+static void
+fold_mods(
 	LfGear   *self,
 	LfEntity *entity,
 	gint     *out_stats,
-	gint     *out_skills
+	gint     *out_skills,
+	gint     *out_resist
 ){
 	const LfGearData *d;
 	g_autoptr(GHashTable) sets = NULL;
@@ -1736,6 +1739,7 @@ lf_gear_compute_mods(
 
 	memset(out_stats, 0, sizeof(gint) * LF_ATTRIBUTE_COUNT);
 	memset(out_skills, 0, sizeof(gint) * LF_SKILL_COUNT);
+	memset(out_resist, 0, sizeof(gint) * LF_RESIST_ELEMENT_COUNT);
 	d = data_of(self);
 	sets = g_hash_table_new(g_str_hash, g_str_equal);
 	items = lf_entity_get_items(entity);
@@ -1757,6 +1761,8 @@ lf_gear_compute_mods(
 				out_stats[param] += v;
 			else if (kind == LF_AFFIX_KIND_SKILL && param >= 0 && param < LF_SKILL_COUNT)
 				out_skills[param] += v;
+			else if (kind == LF_AFFIX_KIND_RESISTANCE && param >= 0 && param < LF_RESIST_ELEMENT_COUNT)
+				out_resist[param] += v;
 		}
 		if (lf_item_get_set_id(item) != NULL)
 			g_hash_table_insert(sets, (gpointer)lf_item_get_set_id(item),
@@ -1784,9 +1790,44 @@ lf_gear_compute_mods(
 			else if (bonus->bonus.kind == LF_AFFIX_KIND_SKILL && bonus->bonus.param >= 0 &&
 			         bonus->bonus.param < LF_SKILL_COUNT)
 				out_skills[bonus->bonus.param] += bonus->bonus.value;
+			else if (bonus->bonus.kind == LF_AFFIX_KIND_RESISTANCE && bonus->bonus.param >= 0 &&
+			         bonus->bonus.param < LF_RESIST_ELEMENT_COUNT)
+				out_resist[bonus->bonus.param] += bonus->bonus.value;
 		}
 	}
 	(void)d;
+}
+
+void
+lf_gear_compute_mods(
+	LfGear   *self,
+	LfEntity *entity,
+	gint     *out_stats,
+	gint     *out_skills
+){
+	gint resist[LF_RESIST_ELEMENT_COUNT];
+
+	g_return_if_fail(LF_IS_GEAR(self));
+	g_return_if_fail(LF_IS_ENTITY(entity));
+	g_return_if_fail(out_stats != NULL && out_skills != NULL);
+
+	fold_mods(self, entity, out_stats, out_skills, resist);
+}
+
+void
+lf_gear_compute_resistances(
+	LfGear   *self,
+	LfEntity *entity,
+	gint     *out_resist
+){
+	gint stats[LF_ATTRIBUTE_COUNT];
+	gint skills[LF_SKILL_COUNT];
+
+	g_return_if_fail(LF_IS_GEAR(self));
+	g_return_if_fail(LF_IS_ENTITY(entity));
+	g_return_if_fail(out_resist != NULL);
+
+	fold_mods(self, entity, stats, skills, out_resist);
 }
 
 void
@@ -1799,13 +1840,15 @@ lf_gear_apply_mods(
 	gint skills[LF_SKILL_COUNT];
 	gint delta_stats[LF_ATTRIBUTE_COUNT];
 	gint delta_skills[LF_SKILL_COUNT];
+	gint resist[LF_RESIST_ELEMENT_COUNT];
+	gint delta_resist[LF_RESIST_ELEMENT_COUNT];
 	gboolean changed;
 	guint i;
 
 	g_return_if_fail(LF_IS_GEAR(self));
 	g_return_if_fail(LF_IS_ENTITY(entity));
 
-	lf_gear_compute_mods(self, entity, stats, skills);
+	fold_mods(self, entity, stats, skills, resist);
 	applied = (Applied *)g_object_get_data(G_OBJECT(entity), APPLIED_DATA_KEY);
 	if (applied == NULL) {
 		applied = g_new0(Applied, 1);
@@ -1820,12 +1863,18 @@ lf_gear_apply_mods(
 		delta_skills[i] = skills[i] - applied->skills[i];
 		changed |= delta_skills[i] != 0;
 	}
+	for (i = 0; i < LF_RESIST_ELEMENT_COUNT; i++) {
+		delta_resist[i] = resist[i] - applied->resist[i];
+		changed |= delta_resist[i] != 0;
+	}
 	if (!changed)
 		return;
+	lf_effect_manager_merge_direct_resistance_mods(lf_entity_get_effects(entity), delta_resist);
 	lf_effect_manager_merge_direct_stat_mods(lf_entity_get_effects(entity), delta_stats);
 	lf_effect_manager_merge_direct_skill_mods(lf_entity_get_effects(entity), delta_skills);
 	memcpy(applied->stats, stats, sizeof(stats));
 	memcpy(applied->skills, skills, sizeof(skills));
+	memcpy(applied->resist, resist, sizeof(resist));
 }
 
 /* the entity's direct modifiers were cleared: nothing of ours is in them */
@@ -1837,6 +1886,44 @@ forget_applied(LfEntity *entity)
 	applied = (Applied *)g_object_get_data(G_OBJECT(entity), APPLIED_DATA_KEY);
 	if (applied != NULL)
 		memset(applied, 0, sizeof(*applied));
+}
+
+static gchar *affix_line(LfAffixKind kind, gint param, gint value);
+
+guint
+lf_gear_get_set_bonus_count(
+	LfGear      *self,
+	const gchar *set_id
+){
+	const LfGearSet *set;
+
+	g_return_val_if_fail(LF_IS_GEAR(self), 0);
+	g_return_val_if_fail(set_id != NULL, 0);
+
+	set = lf_gear_table_find_set(self->table, set_id);
+	return set != NULL ? set->bonuses->len : 0;
+}
+
+gchar *
+lf_gear_describe_set_bonus(
+	LfGear      *self,
+	const gchar *set_id,
+	guint        index,
+	gint        *out_pieces
+){
+	const LfGearSet *set;
+	const LfGearSetBonus *bonus;
+
+	g_return_val_if_fail(LF_IS_GEAR(self), NULL);
+	g_return_val_if_fail(set_id != NULL, NULL);
+
+	set = lf_gear_table_find_set(self->table, set_id);
+	if (set == NULL || index >= set->bonuses->len)
+		return NULL;
+	bonus = &g_array_index(set->bonuses, LfGearSetBonus, index);
+	if (out_pieces != NULL)
+		*out_pieces = bonus->pieces;
+	return affix_line(bonus->bonus.kind, bonus->bonus.param, bonus->bonus.value);
 }
 
 guint
@@ -1910,6 +1997,9 @@ affix_line(
 		return g_strdup_printf("%d%% lighter", value);
 	case LF_AFFIX_KIND_DURABILITY:
 		return g_strdup_printf("%+d%% durability", value);
+	case LF_AFFIX_KIND_RESISTANCE:
+		name = title_of(lf_enum_to_nick(LF_TYPE_RESIST_ELEMENT, param));
+		return g_strdup_printf("%+d %s resistance", value, name);
 	case LF_AFFIX_KIND_WORTH:
 	default:
 		return g_strdup_printf("%+d%% worth", value);
@@ -1966,6 +2056,15 @@ lf_gear_describe_item(
 
 		name = lf_gear_table_get_set_name(self->table, lf_item_get_set_id(item));
 		g_string_append_printf(text, "\nSet: %s", name != NULL ? name : lf_item_get_set_id(item));
+		/* its bonus lines, one per tier */
+		for (i = 0; i < lf_gear_get_set_bonus_count(self, lf_item_get_set_id(item)); i++) {
+			g_autofree gchar *bonus = NULL;
+			gint pieces;
+
+			bonus = lf_gear_describe_set_bonus(self, lf_item_get_set_id(item), i, &pieces);
+			if (bonus != NULL)
+				g_string_append_printf(text, "\n  (%d) %s", pieces, bonus);
+		}
 	}
 	if (lf_item_get_hone(item) > 0)
 		g_string_append_printf(text, "\nHoned +%d", lf_item_get_hone(item));
@@ -2196,6 +2295,60 @@ on_picked_up(
 	return FALSE;
 }
 
+/*
+ * sync_binds:
+ * The curses option (loot.curses-bind) on the player's equipment table,
+ * and the moment of truth: a cursed piece worn with the option on shows
+ * its curse at once (it is identified and named for what it is).
+ */
+static void
+sync_binds(
+	LfGear   *self,
+	LfEntity *player,
+	gboolean  reveal
+){
+	LfItemCollection *items;
+	gboolean binds;
+	guint i;
+
+	if (lf_entity_get_equipment(player) == NULL)
+		return;
+	binds = option(self, "loot-curses-bind", FALSE);
+	lf_equip_table_set_binds_cursed(lf_entity_get_equipment(player), binds);
+	if (!binds || !reveal)
+		return;
+	items = lf_entity_get_items(player);
+	for (i = 0; i < lf_item_collection_get_count(items); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(items, i);
+		if (!lf_item_is_cursed(item) || lf_item_is_identified(item) || !is_worn(player, item))
+			continue;
+		lf_item_set_identified(item, TRUE);
+		compose_name(self, item, NULL);
+		if (self->session != NULL)
+			lf_session_post_message(self->session, "It is cursed, and it will not come off.");
+	}
+}
+
+/* the curses option changed: bind (or free) the worn cursed pieces at once */
+static void
+on_binds_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfGear *self;
+	LfEntity *player;
+
+	(void)config;
+	(void)pspec;
+	self = LF_GEAR(user_data);
+	player = player_of(self);
+	if (player != NULL)
+		sync_binds(self, player, TRUE);
+}
+
 /* the player's equipment may have changed: fold again */
 static gboolean
 on_inventory(
@@ -2208,8 +2361,10 @@ on_inventory(
 	(void)event;
 	self = LF_GEAR(user_data);
 	player = player_of(self);
-	if (player != NULL)
+	if (player != NULL) {
+		sync_binds(self, player, TRUE);
 		lf_gear_apply_mods(self, player);
+	}
 	return FALSE;
 }
 
@@ -2228,6 +2383,7 @@ on_magic_round(
 	if (player == NULL)
 		return FALSE;
 	forget_applied(player);
+	sync_binds(self, player, FALSE);
 	lf_gear_apply_mods(self, player);
 	return FALSE;
 }
@@ -2310,6 +2466,9 @@ lf_gear_attach(LfSession *session)
 		self->hook_ids[HOOK_NEW_GAME] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME,
 			self->owner, on_new_game, self, NULL, 0);
 	}
+	if (lf_session_get_config(session) != NULL)
+		g_signal_connect_object(lf_session_get_config(session), "notify::loot-curses-bind",
+		                        G_CALLBACK(on_binds_changed), self, 0);
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
 		lf_save_game_register_section(save, LF_GEAR_SAVE_SECTION, LF_SAVE_VERSION_GEAR, section_save,

@@ -54,6 +54,7 @@ struct _LfEffectManager {
 	/* summed modifiers (DFU combined* arrays) and direct modifiers */
 	gint             direct_stat[LF_ATTRIBUTE_COUNT];
 	gint             direct_skill[LF_SKILL_COUNT];
+	gint             direct_resist[LF_RESIST_ELEMENT_COUNT];
 	gint             stat[LF_ATTRIBUTE_COUNT];
 	gint             stat_max[LF_ATTRIBUTE_COUNT];
 	gint             skill[LF_SKILL_COUNT];
@@ -1199,6 +1200,7 @@ lf_effect_manager_clear(LfEffectManager *self)
 	self->cast_in_progress = FALSE;
 	memset(self->direct_stat, 0, sizeof(self->direct_stat));
 	memset(self->direct_skill, 0, sizeof(self->direct_skill));
+	memset(self->direct_resist, 0, sizeof(self->direct_resist));
 	memset(self->stat, 0, sizeof(self->stat));
 	memset(self->stat_max, 0, sizeof(self->stat_max));
 	memset(self->skill, 0, sizeof(self->skill));
@@ -1253,6 +1255,8 @@ update_mods(LfEffectManager *self)
 		self->stat[i] += self->direct_stat[i];
 	for (i = 0; i < LF_SKILL_COUNT; i++)
 		self->skill[i] += self->direct_skill[i];
+	for (i = 0; i < LF_RESIST_ELEMENT_COUNT; i++)
+		self->resist[i] += self->direct_resist[i];
 
 	/* the maxima of fatigue and magicka follow live Strength, Endurance
 	 * and Intelligence: recompute them when those modifiers changed */
@@ -1388,6 +1392,7 @@ lf_effect_manager_magic_round(LfEffectManager *self)
 
 	memset(self->direct_stat, 0, sizeof(self->direct_stat));
 	memset(self->direct_skill, 0, sizeof(self->direct_skill));
+	memset(self->direct_resist, 0, sizeof(self->direct_resist));
 	if (self->entity == NULL || self->bundles->len == 0 || lf_entity_is_dead(self->entity))
 		return;
 
@@ -1493,6 +1498,23 @@ lf_effect_manager_merge_direct_skill_mods(
 
 	for (i = 0; i < LF_SKILL_COUNT; i++)
 		self->direct_skill[i] += mods[i];
+}
+
+void
+lf_effect_manager_merge_direct_resistance_mods(
+	LfEffectManager *self,
+	const gint      *mods
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_EFFECT_MANAGER(self));
+	g_return_if_fail(mods != NULL);
+
+	for (i = 0; i < LF_RESIST_ELEMENT_COUNT; i++) {
+		self->direct_resist[i] += mods[i];
+		/* live now too: the next tick's update would be a frame late */
+		self->resist[i] += mods[i];
+	}
 }
 
 /* --- constant state --- */

@@ -328,7 +328,7 @@ lf_effects_c_lower_condition(
 		return;
 	lf_enchant_do_payloads(lf_entity_get_effects(owner), LF_PAYLOAD_FLAGS_BREAKS, item,
 	                       lf_entity_get_items(owner), NULL, 0);
-	lf_equip_table_unequip(lf_entity_get_equipment(owner), item);
+	lf_equip_table_force_unequip(lf_entity_get_equipment(owner), item);
 	lf_item_collection_remove(lf_entity_get_items(owner), item);
 }
 
@@ -2070,7 +2070,7 @@ unequip_slot(
 
 	item = lf_equip_table_get_item(lf_entity_get_equipment(host), slot);
 	if (item != NULL)
-		lf_equip_table_unequip(lf_entity_get_equipment(host), item);
+		lf_equip_table_force_unequip(lf_entity_get_equipment(host), item);
 }
 
 /* DFU MorphSelf */

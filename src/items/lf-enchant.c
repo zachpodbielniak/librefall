@@ -572,7 +572,7 @@ quiet_unequip(
 	if (equip == NULL || lf_equip_table_get_slot(equip, item) == LF_EQUIP_SLOT_NONE)
 		return FALSE;
 	g_object_set_data(G_OBJECT(equip), SUPPRESS_KEY, GINT_TO_POINTER(1));
-	done = lf_equip_table_unequip(equip, item);
+	done = lf_equip_table_force_unequip(equip, item);
 	g_object_set_data(G_OBJECT(equip), SUPPRESS_KEY, NULL);
 	return done;
 }

@@ -487,6 +487,9 @@ affix_text(
 		return g_strdup_printf("%d%% lighter", value);
 	case LF_AFFIX_KIND_DURABILITY:
 		return g_strdup_printf("%+d%% durability", value);
+	case LF_AFFIX_KIND_RESISTANCE:
+		name = title_of(lf_enum_to_nick(LF_TYPE_RESIST_ELEMENT, param));
+		return g_strdup_printf("%+d %s resistance", value, name);
 	case LF_AFFIX_KIND_WORTH:
 	default:
 		return g_strdup_printf("%+d%% worth", value);
@@ -590,6 +593,26 @@ section_set(
 	else
 		text = g_strdup_printf("Set: %s", name != NULL ? name : set_id);
 	lrg_tooltip_add_line(tooltip, text, LF_TOOLTIP_COLOR_YELLOW);
+
+	/* the set's bonus line per tier: green once the worn pieces reach it
+	 * (an unworn set shows them all grey) */
+	if (gear != NULL) {
+		guint count;
+		guint i;
+
+		count = lf_gear_get_set_bonus_count(gear, set_id);
+		for (i = 0; i < count; i++) {
+			g_autofree gchar *bonus = NULL;
+			g_autofree gchar *line = NULL;
+			gint pieces;
+
+			bonus = lf_gear_describe_set_bonus(gear, set_id, i, &pieces);
+			if (bonus == NULL)
+				continue;
+			line = g_strdup_printf("(%d) %s", pieces, bonus);
+			lrg_tooltip_add_line(tooltip, line, worn >= (guint)pieces ? LF_TOOLTIP_COLOR_GREEN : LF_TOOLTIP_COLOR_GREY);
+		}
+	}
 }
 
 /* --- requirements (600) --- */

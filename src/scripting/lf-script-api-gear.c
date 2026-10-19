@@ -124,9 +124,10 @@ param_of(
 	nick = lf_script_require_string(name, args, index, error);
 	if (nick == NULL)
 		return FALSE;
-	type = kind == LF_AFFIX_KIND_SKILL ? LF_TYPE_SKILL : LF_TYPE_ATTRIBUTE;
+	type = kind == LF_AFFIX_KIND_SKILL ? LF_TYPE_SKILL
+	       : kind == LF_AFFIX_KIND_RESISTANCE ? LF_TYPE_RESIST_ELEMENT : LF_TYPE_ATTRIBUTE;
 	if (!lf_enum_from_nick(type, nick, out)) {
-		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s: unknown attribute or skill \"%s\"", name, nick);
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s: unknown attribute, skill or resistance \"%s\"", name, nick);
 		return FALSE;
 	}
 	return TRUE;
@@ -252,6 +253,8 @@ lf_script_gear_items_affixes(
 			param_nick = lf_enum_to_nick(LF_TYPE_ATTRIBUTE, param);
 		else if (kind == LF_AFFIX_KIND_SKILL && param >= 0)
 			param_nick = lf_enum_to_nick(LF_TYPE_SKILL, param);
+		else if (kind == LF_AFFIX_KIND_RESISTANCE && param >= 0)
+			param_nick = lf_enum_to_nick(LF_TYPE_RESIST_ELEMENT, param);
 		g_string_append_printf(text, "%s%s %s %s %d %s", i > 0 ? "\n" : "",
 		                       lf_enum_to_nick(LF_TYPE_AFFIX_KIND, (gint)kind), id, param_nick, value, source);
 	}
