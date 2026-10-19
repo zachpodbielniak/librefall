@@ -800,7 +800,7 @@ transmog_refresh(LfUiWindows *w)
 		gint cost;
 
 		cost = lf_transmog_get_cost(transmog, item, lf_appearance_get_id(picked_look(state)));
-		store(&state->t_cost, cost > 0 ? g_strdup_printf(LF_TR("Cost: %d gold"), cost) : g_strdup(LF_N("Free")));
+		store(&state->t_cost, cost > 0 ? g_strdup_printf(LF_TR("Cost: %d gold"), cost) : g_strdup(LF_TR("Free")));
 	} else if (item != NULL && state->t_looks->len == 0) {
 		store(&state->t_cost, g_strdup(LF_N("No collected look fits this.")));
 	} else {
@@ -870,7 +870,7 @@ transmog_action(
 			say(state, id == ID_T_APPLY ? LF_N("The look is changed.") : LF_N("The item shows its own look again."));
 			state->t_look = -1;
 		} else {
-			say(state, error->message);
+			say(state, lf_tr(error->message));
 		}
 	} else if (id == ID_T_OUTFIT_PREV) {
 		state->t_outfit = state->t_outfit > 0 ? state->t_outfit - 1 : n_outfits;
@@ -895,7 +895,7 @@ transmog_action(
 		if (lf_transmog_save_outfit(transmog, name, &error))
 			say(state, LF_N("The outfit is saved."));
 		else
-			say(state, error->message);
+			say(state, lf_tr(error->message));
 	} else if (id == ID_T_OUTFIT_WEAR && state->t_outfit < n_outfits) {
 		guint applied;
 		guint skipped;
@@ -905,7 +905,7 @@ transmog_action(
 
 			say(state, text);
 		} else {
-			say(state, error->message);
+			say(state, lf_tr(error->message));
 		}
 	} else if (id == ID_T_OUTFIT_DELETE && state->t_outfit < n_outfits) {
 		lf_transmog_remove_outfit(transmog, outfits[state->t_outfit]);
@@ -1039,7 +1039,7 @@ lf_ui_transmog_open(
 	if (w == NULL || transmog == NULL || !lf_transmog_is_enabled(transmog))
 		return FALSE;
 	if (!anywhere && !lf_transmog_service_available(transmog)) {
-		lf_ui_hud_add_message(ui, LF_N("Only a tailor or an armourer can change how your things look."));
+		lf_ui_hud_add_message(ui, LF_TR("Only a tailor or an armourer can change how your things look."));
 		return FALSE;
 	}
 	if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_TRANSMOG)) {
