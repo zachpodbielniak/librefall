@@ -789,6 +789,7 @@ Runs %s,Runs %s
 Withdraw lot,Withdraw lot
 Collect,Collect
 Collect all,Collect all
+"%u sold here: %s g on average, %s .. %s g; last to %s","%u sold here: %s g on average, %s .. %s g; last to %s"
 "%u sold here: %s g on average, %s .. %s g","%u sold here: %s g on average, %s .. %s g"
 None sold here yet.,None sold here yet.
 That is no amount of gold.,That is no amount of gold.
