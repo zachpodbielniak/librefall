@@ -120,7 +120,7 @@ Each unit appends its section below when it lands: the types it added, the hooks
 | =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests= | 174 / 7 on =v0.12.0=, 181 / 0 on =v0.12.1= | 409 s, 137 s |
 | =make test-arena2= | 19 / 0 | 25 s |
 | =make test-play= | play 30 / 0, certification 17 / 0 | 335 s (certification 277 s) |
-| =make test-window= | 55 / 1 (=m14-morrowind=, fixed above) | 197 s |
+| =make test-window= | 55 / 1 (=m14-morrowind=, fixed above), then 56 / 0 | 197 s, 182 s |
 
 - Certification once with =CERTIFY_OPTIONS="-s features.online=true -s online.server=localhost:7710 -s online.professions=true -s sandbox.enabled=true -s bots.enabled=true -s bots.companions=true"= (M16's online feature, M18's =online.professions=, the whole certification under =--sandbox=, M17's bot brains and companions).
 - Perf: the M18 contract names no perf scene.
