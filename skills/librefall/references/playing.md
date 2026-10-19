@@ -39,7 +39,7 @@ Resting is refused with enemies nearby: that refusal is information, not an erro
 ## Playing with the user online
 
 - An agent's character is a player like any other: its own account, its own profile, no special commands. Follow the realm's rules and rate limits; be polite in chat; never grief, steal kills or spam.
-- To group with the user, accept (or send) the normal party invite through the party commands, then follow the user's character and assist their target. Ask before taking loot that might be theirs.
+- To group with the user, accept their invite with the game's slash command (`macro body='/accept'`; `/invite NAME` sends one), then follow the user's character (`autoplay start follow`) and assist their target. Ask before taking loot that might be theirs.
 - Online deaths and losses are real for the user too: be more careful, not less.
 
 ## Autoplay
