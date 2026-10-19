@@ -543,6 +543,15 @@ G_GNUC_INTERNAL void
 lf_game_look_shutdown(LfGame *game);
 
 G_GNUC_INTERNAL gboolean
+lf_game_look_draw_view_into(
+	LfGame             *game,
+	GrlTexture         *texture,
+	const GrlRectangle *source,
+	const GrlRectangle *dest,
+	GrlRenderTexture   *final_target
+);
+
+G_GNUC_INTERNAL gboolean
 lf_game_look_draw_view(
 	LfGame             *game,
 	GrlTexture         *texture,
@@ -900,6 +909,101 @@ lf_game_draw_ui_pad(
 	gint    width,
 	gint    height
 );
+
+/*
+ * M21 (U21.5), lf-game-photo.c: photo mode in the window: the action and
+ * the panel's input, the photo camera and its controls, the 3D view's
+ * target (depth of field), the photo itself, the grade and finish passes,
+ * the 2D overlays.
+ */
+G_GNUC_INTERNAL void
+lf_game_set_capture(
+	LfGame   *game,
+	gboolean  capture
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_photo_active(LfGame *game);
+
+G_GNUC_INTERNAL gboolean
+lf_game_photo_frozen(LfGame *game);
+
+G_GNUC_INTERNAL gboolean
+lf_game_photo_hud_hidden(LfGame *game);
+
+G_GNUC_INTERNAL gboolean
+lf_game_input_photo(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_photo_controls(
+	LfGame  *game,
+	gdouble  delta
+);
+
+G_GNUC_INTERNAL void
+lf_game_photo_session_input(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_photo_camera(
+	LfGame      *game,
+	LrgCamera3D *camera
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_photo_view_frame(
+	LfGame      *game,
+	gint         width,
+	gint         height,
+	LfViewFrame *out
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_photo_begin_scene(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_photo_end_scene(
+	LfGame           *game,
+	GrlRenderTexture *target
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_photo_capture_view(
+	LfGame             *game,
+	GrlTexture         *texture,
+	const GrlRectangle *src,
+	const GrlRectangle *dst,
+	gint                width,
+	gint                height
+);
+
+G_GNUC_INTERNAL gboolean
+lf_game_photo_wants_grade(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_photo_adjust_grade(
+	LfGame        *game,
+	LrgColorGrade *effect
+);
+
+G_GNUC_INTERNAL LrgPhotoLook *
+lf_game_photo_finish(LfGame *game);
+
+G_GNUC_INTERNAL gboolean
+lf_game_draw_ui_photo(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+G_GNUC_INTERNAL void
+lf_game_shutdown_photo(LfGame *game);
 
 G_END_DECLS
 

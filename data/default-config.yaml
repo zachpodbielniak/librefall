@@ -997,6 +997,24 @@ transmog:
   # The transmog window opens anywhere (its key, lf.transmog.open()), not only at the tailors' and armourers' counters (M21)
   anywhere: false
 
+photo:
+  # The directory photo mode saves its photos in, as PNG files with the camera, lens, time and weather in their metadata (null: librefall under your pictures directory) (M21)
+  directory: null
+  # Entering photo mode (the photo-mode action, unbound by default) stops the world while you frame the shot; off, or in an online session, the world keeps running behind the free camera (M21)
+  freeze-world: true
+  # Photo mode starts with the game's HUD hidden (the panel's HUD row shows it again) (M21)
+  hide-hud: true
+  # A photo is rendered at this many times the window's width and height (1 to 4; 2 and 4 are supersampled and smoother; limited to 8192 pixels on the longer side) (M21) [1 .. 4]
+  capture-scale: 2
+  # The photo camera stays within this many metres of the player (0: no limit) (M21) [0 .. 100000]
+  max-distance: 60
+  # The photo camera is stopped by walls and the ground instead of passing through them (M21)
+  collision: true
+  # Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21)
+  grid: true
+  # Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) [0 .. 60]
+  timer: 0
+
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)
   dir: null

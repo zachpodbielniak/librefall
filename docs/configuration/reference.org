@@ -510,3 +510,11 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =loot.filter-enabled= | boolean | =false= |  | The loot filter acts on corpses and treasure piles: rules by rarity, value, weight, kind, material and more take, highlight, hide or leave items (M21; false: Daggerfall's looting) |
 | =loot.filter-profile= | string | ="classic"= |  | The loot filter's profile: a file in the loot-filters directory beside config.yaml, or a preset (classic, hoarder, valuables, rare-and-better) (M21) |
 | =loot.filter-auto-take= | boolean | =true= |  | With loot.filter-enabled, items a rule says to take are taken as the container opens (false: only by take all) (M21) |
+| =photo.directory= | string | =null= |  | The directory photo mode saves its photos in, as PNG files with the camera, lens, time and weather in their metadata (null: librefall under your pictures directory) (M21) |
+| =photo.freeze-world= | boolean | =true= |  | Entering photo mode (the photo-mode action, unbound by default) stops the world while you frame the shot; off, or in an online session, the world keeps running behind the free camera (M21) |
+| =photo.hide-hud= | boolean | =true= |  | Photo mode starts with the game's HUD hidden (the panel's HUD row shows it again) (M21) |
+| =photo.capture-scale= | integer | =2= | 1 .. 4 | A photo is rendered at this many times the window's width and height (1 to 4; 2 and 4 are supersampled and smoother; limited to 8192 pixels on the longer side) (M21) |
+| =photo.max-distance= | number | =60= | 0 .. 100000 | The photo camera stays within this many metres of the player (0: no limit) (M21) |
+| =photo.collision= | boolean | =true= |  | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
+| =photo.grid= | boolean | =true= |  | Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21) |
+| =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |

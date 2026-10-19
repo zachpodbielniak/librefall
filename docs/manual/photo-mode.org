@@ -1,0 +1,43 @@
+#+title: Photo mode
+#+description: Taking photos in librefall: entering photo mode, flying the camera, depth of field and grading, frames, supersampled photos and where they go
+#+authors: Zach Podbielniak
+#+categories: librefall manual photo
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 1.0.0
+
+Photo mode lets you step out of the game and take pictures of it: the world stops, the HUD goes, and a free camera (or one that orbits you) frames the shot with a real camera's controls.  The photo is saved as a PNG, optionally at two or four times your window's size.
+
+* Starting
+
+Bind the =photo-mode= action in the key binding window (=K=; it starts unbound because every letter, digit and function key already has an action).  Press it to enter and again, or Escape, to leave.  It does not work while a window (inventory, map, a conversation) or a cinematic is open.
+
+You start behind the player, in third person, so your character is in the first picture (the body is drawn even in a doorway).  The world is stopped (=photo.freeze-world=); in an online game it cannot be, so the camera only detaches and the world carries on around it.
+
+* Flying
+
+With the mouse locked (as when playing):
+
+- your movement keys, or the left stick, fly the camera; Run flies three times faster; Jump and Crouch go up and down; the mouse or the right stick looks;
+- the mouse wheel and Page Up / Page Down zoom, =[= and =]= roll, Home puts the camera back where it started;
+- Enter takes the photo.
+
+Tab hands the pointer to the panel (the list of controls at the right of the screen) and back.  With the pointer free, hover and click a row (left part: less, right part: more, middle: do it), or use the arrow keys and Enter; the gamepad's UI pointer works too.  The panel's rows are described in [[file:../photo/panel.org][photo/panel.org]]:
+
+- *Camera*: free, or orbit the player (forward and back then zoom, sideways pans, the mouse swings you round);
+- *Field of view*, *roll*;
+- *Depth of field*: the focus distance (Enter focuses on the player), the aperture (f/1.4 blurs most) and the field of view, which sets the lens: a narrow view blurs more;
+- *Grade*: presets (vivid, noir, sepia, faded, warm, cool, dramatic) and *exposure*, *contrast*, *saturation*, *vignette* and *film grain*; the *colour look* picks one of the game's time-of-day tables;
+- *Time of day* and *weather*, when the world offers them: set the sun or the storm you want; leaving puts both back;
+- *Frame* (thin, wide, polaroid, cinema bars) and *grid* (thirds, golden ratio, cross, diagonals); the frame is in the photo, the grid is not;
+- *Game HUD*, *resolution* (x1, x2, x4) and the *self timer*.
+
+The camera stays within =photo.max-distance= metres of you (60 by default; 0 is no limit) and is stopped by walls and the ground (=photo.collision=; turn it off to fly through them).
+
+* Photos
+
+The shutter renders one more frame at the chosen resolution (a x4 photo of a 1920 by 1080 window is 7680 by 4320, or less where your graphics card's textures end), saves it and flashes the screen.  Photos go to =photo.directory= (by default =Pictures/librefall= in your home), named =librefall-photo_<date>_<time>_<n>.png=.  The panel's last line says where the latest went, or why one could not be saved.
+
+The PNG carries text entries (the game and its version, the in-game date and time, where you were standing, the camera's position, angles and field of view, the grade, the lens when the depth of field is on, the hour and weather you set); =exiftool= or ImageMagick's =identify -verbose= show them.  Everything about photo mode is in [[file:../photo/00_index.org][photo/00_index.org]].
+
+What it cannot do (yet): pose or change the expression of your character, drive the panel with the gamepad's buttons (only its sticks and UI pointer), or save anything but PNG.

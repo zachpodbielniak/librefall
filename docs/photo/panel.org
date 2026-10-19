@@ -1,0 +1,73 @@
+#+title: Photo mode panel
+#+description: The photo mode panel's rows, keys, pointer and gamepad use
+#+authors: Zach Podbielniak
+#+categories: librefall photo m21
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 1.0.0
+
+The panel is drawn at the right of the view (=lf_game_draw_ui_photo()=), as immediate-mode rows in =src/game/lf-game-photo.c=; what each row shows, how a step changes it and what Enter does are =LfPhoto='s (=lf_photo_row_get_value()=, =lf_photo_row_step()=, =lf_photo_row_activate()=), so the rules are tested without a window (=tests/test-photo.c=).
+
+* The two pointers
+
+Photo mode has one pointer and gives it to either of two things, switched with Tab:
+
+- *Camera* (the mouse is locked, as when playing): the movement keys fly the camera, the mouse looks, the wheel zooms, Enter takes the photo.  The panel is drawn but not selected.
+- *Panel* (the pointer is free): the mouse, or the gamepad's UI pointer (left stick, =ui-click=, the same pointer the menus use) works the rows; the arrow keys and Enter work them from the keyboard.  A click in the world gives the mouse back to the camera.  The camera does not move while the pointer is the panel's (the arrow keys are the panel's then).
+
+The photo-mode action, or Escape, leaves from either.
+
+* Keys
+
+| Key | Camera (mouse locked) | Panel (pointer free) |
+|-----+-----------------------+----------------------|
+| movement keys / left stick | fly the camera (Run is three times faster) | |
+| Jump / Crouch | up / down | |
+| mouse / right stick / turn keys | look | |
+| mouse wheel | zoom (field of view; in orbit mode the distance) | step the row under the pointer |
+| =Page Up= / =Page Down= | zoom | |
+| =[= / =]= | roll | |
+| =Home= | back to where the photo camera started | |
+| =Enter= | take the photo | act on the selected row |
+| =Up= / =Down= | (move) | select a row |
+| =Left= / =Right= | (turn) | step the selected row (Run held: larger steps) |
+| =Tab= | the pointer to the panel | the pointer to the camera |
+| =Escape= or the photo-mode action | leave | leave |
+
+These keys are fixed rather than bound because photo mode suspends the game's own actions while it is entered, so nothing here steals a binding; the camera's movement uses whatever the player bound to the movement actions.
+
+* Rows
+
+In order (the time row only when the world has a clock, the weather row when it offers one, focus and aperture only with the depth of field on):
+
+| Row | Step | Enter |
+|-----+------+-------|
+| Camera | free / orbit the player | the same |
+| Field of view | 5 degrees (15 fast), 20 to 110 | steps on |
+| Roll | 5 degrees (15 fast), -90 to 90 | steps on |
+| Depth of field | on / off | the same |
+| Focus distance | times 1.1 (1.5 fast) | focus on the player: the distance from the camera to the player's chest |
+| Aperture | the f-stops 1.4 2 2.8 4 5.6 8 11 16 22 | steps on |
+| Grade | the presets: none, vivid, noir, sepia, faded, warm, cool, dramatic | steps on |
+| Exposure | 0.25 EV (1 fast), -3 to 3 | steps on |
+| Contrast | 0.05 (0.2 fast) | steps on |
+| Saturation | 0.05 (0.2 fast) | steps on |
+| Vignette | 5 % (20 % fast) | steps on |
+| Film grain | 5 % (20 % fast) | steps on |
+| Colour look | none, then M14's tables: dawn, day, dusk, night, rain, snow, fog, dungeon | steps on |
+| Time of day | half an hour (three fast), a star marks an override | steps on |
+| Weather | the seven weathers, a star marks an override | steps on |
+| Frame | none, thin, wide, polaroid, cinema bars | steps on |
+| Grid | none, thirds, golden ratio, centre cross, diagonals | steps on |
+| Game HUD | shown / hidden | the same |
+| Resolution | x1, x2, x4 | steps on |
+| Self timer | off, 3, 5, 10 seconds | steps on |
+| Reset look and lens | | resets the look, the table, the lens, the roll, the field of view and the frame |
+| Take the photo | | the shutter (starts the countdown with a timer) |
+| Leave photo mode | | leaves |
+
+The mouse: hovering selects a row; a click in its left part steps down, the right part steps up, the middle (and anywhere on a button row) acts.
+
+* The gamepad
+
+The sticks fly and look (the same =controls.joystick-*= options as the game), and the pad's UI pointer (the left stick moves it while the pointer is free, =ui-click= presses) works the panel.  Mapping the pad's buttons (bumpers to step, a face button to the shutter, a trigger to zoom) needs the controller layer of U21.1; the places to hook in are =lf_game_input_photo()= (the shutter, leaving) and =panel_input()= (selection and stepping), both in =src/game/lf-game-photo.c=.

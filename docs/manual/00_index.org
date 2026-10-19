@@ -31,6 +31,7 @@ librefall plays /The Elder Scrolls II: Daggerfall/ (1996) from the data of your 
 - [[file:online.org][online.org]]: playing on a librefall realm: enabling online play, the online window, accounts and guests, the HUD indicator, what is shared in M16, trading with other players and the auction houses (M18), hosting a realm (M16)
 - [[file:chat.org][chat.org]]: other players on a realm: their bodies and names, chat channels and slash commands, emotes, dice, friends and ignores, reports, the staff (M16)
 - [[file:beyond-classic.org][beyond-classic.org]]: the third-person camera and the other Daggerfall Online and Daggerfall Unity style features
+- [[file:photo-mode.org][photo-mode.org]]: photo mode: a free or orbiting camera, depth of field, grading, frames, and supersampled photos with metadata (M21)
 - [[file:main-quest.org][main-quest.org]]: how the main quest is run, the seven endings and what follows them, without the story's text
 - [[file:differences.org][differences.org]]: known differences from classic Daggerfall and Daggerfall Unity
 - [[file:lf-dump.org][lf-dump.org]]: inspecting and exporting the game data with =lf-dump=

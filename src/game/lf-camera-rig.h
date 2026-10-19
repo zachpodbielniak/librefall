@@ -312,6 +312,30 @@ gboolean
 lf_camera_rig_get_body_visible(LfCameraRig *self);
 
 /**
+ * lf_camera_rig_set_force_body:
+ * @self: an #LfCameraRig
+ * @force: whether the body shows whatever the spring arm allows
+ *
+ * M21 (U21.5): photo mode's camera is not the rig's, so the squeezed
+ * arm that would hide the body (a doorway) does not apply; in third
+ * person lf_camera_rig_get_body_visible() is then always %TRUE.
+ */
+void
+lf_camera_rig_set_force_body(
+	LfCameraRig *self,
+	gboolean     force
+);
+
+/**
+ * lf_camera_rig_get_force_body:
+ * @self: an #LfCameraRig
+ *
+ * Returns: whether the body is forced visible in third person
+ */
+gboolean
+lf_camera_rig_get_force_body(LfCameraRig *self);
+
+/**
  * lf_camera_rig_get_target:
  * @self: an #LfCameraRig
  * @target: (out caller-allocates) (array fixed-size=3): point looked at

@@ -1971,6 +1971,23 @@ The loot filter of the session's loot system.  Rules are YAML mappings (=name=, 
 | =evaluate(container_id, uid)=, =kind(container_id, uid)= | the action the filter picks for an item of a container; its kind nick |
 | =apply(container_id)= | stacks taken: what opening the container does (the take rules) |
 
+** lf.photo (=src/scripting/lf-script-api-photo.c=, M21 U21.5; [[file:../photo/00_index.org][photo/]])
+
+Photo mode.  =enter= and =exit= need the windowed game (=LF_ERROR_UNSUPPORTED= headless); the rest needs a session.  Rows are the panel's nicks (=camera=, =fov=, =roll=, =dof=, =focus=, =aperture=, =preset=, =exposure=, =contrast=, =saturation=, =vignette=, =grain=, =lut=, =time=, =weather=, =frame=, =grid=, =hud=, =scale=, =timer=, =reset=, =shoot=, =exit=; [[file:../photo/panel.org][photo/panel.org]]).
+
+| Function | Returns |
+|----------+---------|
+| =active()=, =frozen()=, =hud_hidden()= | photo mode is entered; the world is held; the game's HUD is hidden |
+| =enter()=, =exit()= | =true=, as the photo-mode action (windowed) |
+| =can_freeze()=, =set_can_freeze(bool)= | whether the world may be stopped; the online seam |
+| =rows()= | ="row\tlabel\tvalue"= lines of the rows the panel offers now |
+| =value(row)=, =step(row [, direction [, fast]])=, =activate(row)= | the row's text; =true= (direction -1 or 1); =true= (Enter on it) |
+| =camera(x, y, z [, yaw, pitch])=, =position()= | =true= (the photo camera there; entered); ="x,y,z,yaw,pitch,roll,fov"= |
+| =set_time(hour)=, =set_weather(id)= | =true= when the world has the clock or lists the weather |
+| =shoot()=, =pending()= | =true= (the shutter; a refusal raises: not entered, one already on its way); a photo is requested and not rendered yet |
+| =last_path()=, =message()= | the last photo written, or =nil=; the panel's last line, or =nil= |
+| =metadata(path)= | ="key\tvalue"= lines of a PNG's text chunks, sorted (an unreadable or non-PNG file raises) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

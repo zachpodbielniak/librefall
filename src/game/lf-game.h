@@ -350,6 +350,37 @@ const gchar *
 lf_game_get_screenshot_error(LfGame *self);
 
 /**
+ * lf_game_set_photo_mode:
+ * @self: a session #LfGame in its world (lf_game_new_for_session())
+ * @on: %TRUE to enter photo mode, %FALSE to leave it
+ * @error: (nullable): a location for an error
+ *
+ * M21 (U21.5): what the photo-mode action does, for scripts and
+ * windowed checks: the rig goes to third person, the world is frozen,
+ * the HUD goes and the photo camera starts where the player's view is
+ * (docs/photo/00_index.org).  Entering while photo mode is entered, or
+ * leaving while it is not, does nothing and succeeds.
+ *
+ * Returns: %TRUE when the mode is as asked afterwards; %FALSE with
+ *   %LF_ERROR_UNSUPPORTED before the world is ready
+ */
+gboolean
+lf_game_set_photo_mode(
+	LfGame    *self,
+	gboolean   on,
+	GError   **error
+);
+
+/**
+ * lf_game_get_photo_mode:
+ * @self: an #LfGame
+ *
+ * Returns: %TRUE while photo mode is entered
+ */
+gboolean
+lf_game_get_photo_mode(LfGame *self);
+
+/**
  * lf_game_set_front_end:
  * @self: a session #LfGame (lf_game_new_for_session())
  * @front_end: (nullable): the front end to present before the game, or

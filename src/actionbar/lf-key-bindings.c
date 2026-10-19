@@ -166,6 +166,8 @@ static const struct {
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },
+	/* M21 (U21.5): unbound (every spare key is taken; photo mode's own keys are listed in its panel) */
+	{ "photo-mode", "Photo mode", "interface" },
 	{ "console", "Developer console", "interface" },
 	{ "pause", "Pause menu", "interface" },
 	{ "toggle-camera", "First / third person", "camera" },

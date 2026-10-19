@@ -1,0 +1,68 @@
+#+title: Photo mode
+#+description: librefall's photo mode (M21 U21.5): a free or orbiting camera with limits, lens and depth of field, colour grading, frames and grids, supersampled PNG photos with metadata, and the contract with the running game
+#+authors: Zach Podbielniak
+#+categories: librefall photo m21
+#+created: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-18T16:00:00-04:00
+#+version: 1.0.0
+
+Photo mode is a camera that leaves the player: the world stops (offline), the HUD goes, and a free or orbiting camera frames the shot with the options of a real camera: field of view, roll, depth of field, exposure, grading, vignette, grain, a frame and a composition grid.  A photo is rendered again at up to four times the window's size and saved as a PNG with the camera, lens, time of day and weather in its metadata.
+
+The generic parts are libregnum's (=src/photomode=, documented in [[file:../../deps/libregnum/docs/modules/photomode/index.org][its photo mode module page]] when the submodule is checked out): =LrgPhotoMode= (the state machine), =LrgPhotoCameraController= (free and orbit camera, limits, collision), =LrgPhotoLook= (the colour look), =LrgPhotoDof= and =LrgPhotoDepthTarget= (depth of field), the frame and grid overlays, =LrgScreenshot= (PNG metadata) and =LrgPhotoHost= (the game's side).  librefall adds =LfPhoto= (the host for a session, the options, the panel's rows) and the window glue.
+
+Pages:
+
+- [[file:panel.org][panel.org]]: the panel's rows, the keys, the pointer and the gamepad
+- [[file:capture.org][capture.org]]: how a photo is rendered, the post passes, the files and their metadata
+
+* Using it
+
+The =photo-mode= action enters and leaves; it is unbound (every letter, digit and F-key has a default; bind it in the key binding window, =K=).  The player's manual page is [[file:../manual/photo-mode.org][manual/photo-mode.org]]; the options are the =photo.*= section of [[file:../manual/options.org][options.org]].
+
+* Types
+
+| Type or file                    | Where                    | Role                                                                    |
+|---------------------------------+--------------------------+-------------------------------------------------------------------------|
+| =LfPhoto=                       | =src/photo/lf-photo.[ch]= | host of a session, options into the mode, panel rows, collision query   |
+| =LfPhotoRow=                    | the same                 | the panel's rows (enum with nicks)                                      |
+| window glue                     | =src/game/lf-game-photo.c= | input, camera, the view's targets, the photo, the overlays             |
+| =lf_camera_rig_set_force_body()=| =src/game/lf-camera-rig.c= | the third-person body shows whatever the spring arm allows              |
+| =lf_weather_set_held()=         | =src/world/lf-weather.c= | keeps a weather the photo mode set while the world runs                 |
+
+* How it fits the game loop
+
+=lf_game_input_photo()= runs first in the frame, after the input poll.  Not entered, it reads the =photo-mode= action (never while a window or a cinematic holds the game).  Entered, it returns TRUE and the frame skips the game's own UI routing and action keys (a =goto= over that block in =lf_game_window_pre_update_body()=), so nothing the player does reaches the world:
+
+- =apply_controls()= hands the frame's keys, sticks and mouse look to the photo camera instead of the rig (=lf_game_photo_controls()=) and clears them;
+- the session's input is none (=lf_game_photo_session_input()=: the player stands, keeps his look);
+- the session is not stepped while frozen (=game->paused=, as behind a window); presentation (HUD messages, UI timers) still runs;
+- the template camera takes the photo camera's position, target, up vector (roll) and field of view every frame (=lf_game_photo_camera()=), and gets the config's field of view and an upright up vector back when photo mode ends.
+
+Entering puts the rig in third person with =lf_camera_rig_set_force_body()= on, so the player's body is drawn (the third-person feature's body, or the Morrowind body of M14) even when a doorway would squeeze the spring arm; leaving restores the rig's mode.  The photo camera starts where that third-person view is, so the first picture already has the player in it.  The weapon, the hands, the HUD and its draw-hud hook are not drawn, nor the quest and map-pin beacons (guidance is HUD).
+
+* The world contract
+
+LfPhoto implements =LrgPhotoHost= for the session:
+
+- *Freeze.* Offline, entering stops the session (the game holds it as it does behind a window) and leaving resumes it.  =photo.freeze-world= off, or =lf_photo_set_can_freeze (photo, FALSE)=, makes the host refuse: the camera is detached, the player stands still (the input is not his), and the world runs on behind it.  =lf_photo_set_can_freeze()= is the *online seam*: the M16 networked session calls it with FALSE, since one player cannot stop a shared world.  Nothing else in photo mode changes online: the camera, the look, the lens and the capture are local.
+- *HUD.* The host's hidden flag (=lf_photo_is_hud_hidden()=) is what the window reads; the panel's HUD row shows it again.
+- *Time of day.* The hour is set by moving the clock within the same day (=lf_world_time_from_seconds()=, which restarts the change tracking, so a shift is not reported as dawn, dusk or a new hour); the shift is remembered and taken back from wherever the clock is on exit (an unfrozen world's clock keeps running, and the shift is subtracted from where it got to).  The hour wraps round the day.  The sky, the sun and the lighting follow the clock; the building lights that Daggerfall switches at the lights-on hour do not (the milestone is suppressed on purpose).
+- *Weather.* One of the seven weathers (sunny, cloudy, overcast, fog, rain, thunder, snow) through =lf_weather_set_weather()=, with the weather held (=lf_weather_set_held()=) so the player's pixel climate does not select another while the world runs on; exit lifts the hold and sets back the weather that was.
+- *Anchor.* The camera's maximum distance is measured from the player's chest (=photo.max-distance=).
+- *Collision.* With =photo.collision= the camera is stopped by the session's collision world (=lf_collision_world_raycast_solid()=, the call the third-person spring arm uses, with a camera radius of 0.4 m); off, it flies through walls and the ground.
+
+* Options
+
+The =photo.*= section ([[file:../manual/options.org][options.org]]): =photo.directory= (null: =~/Pictures/librefall=), =photo.freeze-world= (true), =photo.hide-hud= (true), =photo.capture-scale= (2), =photo.max-distance= (60 metres), =photo.collision= (true), =photo.grid= (true, the rule of thirds in the preview), =photo.timer= (0).  Every option only matters inside photo mode; a plain run never enters it.  The look, lens, frame, grid and resolution chosen in the panel are kept for the next time within a run, not saved.
+
+* Character pose and expression
+
+Nothing in librefall poses the player: the third-person body is an animated sprite (or the Morrowind body in M14's mode) with no expression or pose set, and no emote system exists.  Photo mode therefore shows the body as the game has it, standing, facing where the player faced.  A pose or emote layer would hook into the same panel (a row that steps through poses) and the same body draw; it is not part of M21.
+
+* Limits, honestly
+
+- The depth of field is a gather blur: a blurred object in front of a sharp one does not bleed over it.  It needs a GL context with depth textures; without one the panel's depth of field row is on but nothing blurs (a warning in the log).
+- The photo is the 3D view through the post passes.  The 2D weather overlays (lightning flash, fog veil) that are drawn after it are not in the photo, nor is anything of the HUD.
+- The hour override suppresses the lights-on milestone (above).
+- A pad's buttons do not drive the panel yet: the left stick moves the camera, the right stick looks, and the UI pointer of the menus (=ui-click=) works the panel; mapping the pad's face buttons to the rows is a seam of U21.1 (controllers).
+- Photos are PNG only.

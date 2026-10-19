@@ -457,6 +457,31 @@ LfWeatherType
 lf_weather_get_weather(LfWeather *self);
 
 /**
+ * lf_weather_set_held:
+ * @self: an #LfWeather
+ * @held: whether the weather stays as it is
+ *
+ * M21 (U21.5): a held weather is not selected from the player's
+ * climate by lf_weather_update() (the daily roll still runs, so the
+ * slots are current when the hold ends).  Photo mode holds the weather
+ * it set while the world runs on (an online session).
+ */
+void
+lf_weather_set_held(
+	LfWeather *self,
+	gboolean   held
+);
+
+/**
+ * lf_weather_get_held:
+ * @self: an #LfWeather
+ *
+ * Returns: whether the weather is held
+ */
+gboolean
+lf_weather_get_held(LfWeather *self);
+
+/**
  * lf_weather_update:
  * @self: an #LfWeather
  * @session: the session (clock, world, maps, random)

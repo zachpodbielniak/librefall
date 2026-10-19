@@ -774,6 +774,9 @@
 #include "loot/lf-loot-filter.h"
 #include "ui/windows/lootfilter/lf-ui-loot-filter-window.h"
 
+/* M21 (U21.5): photo mode over libregnum's LrgPhotoMode */
+#include "photo/lf-photo.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

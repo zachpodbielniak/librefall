@@ -958,6 +958,21 @@ The appearance collection and transmogrification (M21; [[file:../items/transmog.
 | =transmog.cost-percent= | =10= | 0 .. 1000 | What changing an item's look costs at a tailor or armourer, in percent of the item's value (at least 5 gold; 0 makes it free; putting the item's own look back is always free) (M21) |
 | =transmog.anywhere= | =false= | boolean | The transmog window opens anywhere (its key, =lf.transmog.open()=), not only at the tailors' and armourers' counters (M21) |
 
+** =photo=
+
+Photo mode (M21, the =photo-mode= action, unbound by default: [[file:photo-mode.org][photo-mode.org]]).  Every key only matters while photo mode is entered.
+
+| Key | Default | Values | What |
+|-----+---------+--------+------|
+| =photo.directory= | =null= | path | The directory photos are saved in as PNG files with the camera, lens, time and weather in their metadata (null: =librefall= under your pictures directory) (M21) |
+| =photo.freeze-world= | =true= | boolean | Entering photo mode stops the world while you frame the shot; off, or in an online session, the world keeps running behind the free camera (M21) |
+| =photo.hide-hud= | =true= | boolean | Photo mode starts with the game's HUD hidden (the panel's HUD row shows it) (M21) |
+| =photo.capture-scale= | =2= | 1 .. 4 | A photo is rendered at this many times the window's width and height (supersampled; limited to 8192 pixels on the longer side) (M21) |
+| =photo.max-distance= | =60.0= | 0 .. 100000 | The photo camera stays within this many metres of the player (0: no limit) (M21) |
+| =photo.collision= | =true= | boolean | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
+| =photo.grid= | =true= | boolean | Photo mode starts with the rule of thirds grid over the view; a grid is never in the photo (M21) |
+| =photo.timer= | =0.0= | 0 .. 60 | Seconds the shutter waits before the photo is taken (0: at once) (M21) |
+
 ** =input=
 
 The key bindings: =action: [keys]=.  Only the actions you list change.  The actions, the key names and rebinding in the game are in [[file:controls.org][controls.org]].

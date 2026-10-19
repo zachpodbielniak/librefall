@@ -766,6 +766,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =sea/lf-ship.h= | [[file:../sea/ships.org][sea/ships.org]] |
 | =sea/lf-seabed.h= | [[file:../sea/seabed.org][sea/seabed.org]] |
 | =sea/lf-harbour.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
+| =photo/lf-photo.h= | [[file:../photo/00_index.org][photo/00_index.org]] |
 | =sea/lf-sea.h= | [[file:../sea/ships.org][sea/ships.org]] |
 | =sandbox/lf-sandbox.h= | [[file:../sandbox/sandbox.org][sandbox/sandbox.org]] |
 | =ui/windows/sea/lf-ui-sea.h= | [[file:../sea/harbours.org][sea/harbours.org]] |
