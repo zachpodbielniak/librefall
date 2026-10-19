@@ -50,6 +50,7 @@ typedef struct {
 	guint         cleared;
 	gboolean      done;
 	gboolean      completed;
+	gboolean      registered; /* M19 integration: its wings are the session source's */
 	gint64        started_us;
 	gdouble       linger;     /* real seconds left once done */
 	GPtrArray    *rooms;      /* the room key of each wing */
@@ -118,6 +119,8 @@ struct _LfServerContent {
 	LfWorldQuests       *quests;
 	GHashTable          *shared;         /* id -> SharedQuest */
 	GHashTable          *claim_ready;    /* account -> gint64 (monotonic µs) */
+	GVariant            *refused;        /* a stored section it refused: written back as stored */
+	gboolean             stopping;       /* the realm stops: players leaving keep their runs */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerContent, lf_server_content, G_TYPE_OBJECT)
@@ -847,6 +850,47 @@ lockout_key(
 	return scratch->str;
 }
 
+/*
+ * register_wings:
+ * A realm with its own session (librefall-server with arena2) reads each
+ * wing's dungeon from it: grown from Daggerfall's blocks by the run's
+ * seed, registered as the wing room's custom dungeon.  Used when a run
+ * starts and when a restarted realm resumes it (the same seed, the same
+ * wings).
+ */
+static gboolean
+register_wings(
+	LfServerContent  *self,
+	Run              *run,
+	GError          **error
+){
+	LfServerSessionSource *session_source;
+	guint i;
+
+	ensure_source(self);
+	session_source = self->source->inner != NULL && LF_IS_SERVER_SESSION_SOURCE(self->source->inner)
+	                 ? LF_SERVER_SESSION_SOURCE(self->source->inner) : NULL;
+	for (i = 0; session_source != NULL && i < run->n_wings; i++) {
+		g_autoptr(LfCustomDungeon) dungeon = NULL;
+		g_autofree gchar *tag = NULL;
+		LfWorld *world;
+		gint keep_x;
+		gint keep_z;
+
+		world = lf_session_get_world(lf_server_session_source_get_session(session_source));
+		tag = wing_tag(run, i);
+		dungeon = lf_super_wing_make(world, wing_of(self, run, i), tag, lf_server_content_wing_seed(self, run->id, i),
+		                             &keep_x, &keep_z, error);
+		if (dungeon == NULL ||
+		    !lf_server_session_source_add_custom_dungeon(session_source,
+		                                                 (const gchar *)g_ptr_array_index(run->rooms, i),
+		                                                 dungeon, error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+
 gchar *
 lf_server_content_start_run(
 	LfServerContent  *self,
@@ -860,7 +904,6 @@ lf_server_content_start_run(
 	g_auto(GStrv) listed = NULL;
 	const LfSuperDungeonDef *super;
 	const LfEliteGateDef *grade;
-	LfServerSessionSource *session_source;
 	Run *run;
 	gboolean elite;
 	gint64 level_sum;
@@ -988,33 +1031,11 @@ lf_server_content_start_run(
 		g_ptr_array_add(run->rooms, lf_super_wing_room_key(run->map_x, run->map_y, tag));
 	}
 	g_ptr_array_add(self->runs, run);
-
-	/* a realm with a session reads each wing's dungeon from it */
-	ensure_source(self);
-	session_source = self->source->inner != NULL && LF_IS_SERVER_SESSION_SOURCE(self->source->inner)
-	                 ? LF_SERVER_SESSION_SOURCE(self->source->inner) : NULL;
-	for (i = 0; session_source != NULL && i < wings; i++) {
-		g_autoptr(LfCustomDungeon) dungeon = NULL;
-		g_autofree gchar *tag = NULL;
-		LfWorld *world;
-		gint keep_x;
-		gint keep_z;
-
-		world = lf_session_get_world(lf_server_session_source_get_session(session_source));
-		tag = wing_tag(run, i);
-		dungeon = lf_super_wing_make(world, wing_of(self, run, i), tag, lf_server_content_wing_seed(self, run->id, i),
-		                             &keep_x, &keep_z, error);
-		if (dungeon == NULL) {
-			g_ptr_array_remove(self->runs, run);
-			return NULL;
-		}
-		if (!lf_server_session_source_add_custom_dungeon(session_source,
-		                                                 (const gchar *)g_ptr_array_index(run->rooms, i),
-		                                                 dungeon, error)) {
-			g_ptr_array_remove(self->runs, run);
-			return NULL;
-		}
+	if (!register_wings(self, run, error)) {
+		g_ptr_array_remove(self->runs, run);
+		return NULL;
 	}
+	run->registered = TRUE;
 
 	/* who is under a lockout: they may run it, for nothing */
 	scratch = g_string_new(NULL);
@@ -2485,6 +2506,9 @@ on_player_left(
 	self = LF_SERVER_CONTENT(user_data);
 	g_hash_table_remove(self->harpoon_ready, account);
 	g_hash_table_remove(self->claim_ready, account);
+	/* the realm stops: the runs are kept as they are for its restart */
+	if (self->stopping)
+		return;
 	/* a run with nobody left ends; the others go on without the one who left */
 	for (i = 0; i < self->runs->len; i++) {
 		Run *run;
@@ -2550,6 +2574,15 @@ lf_server_content_tick(
 		Run *run;
 
 		run = (Run *)g_ptr_array_index(self->runs, i - 1);
+		/* a run resumed after a restart: its wings once the realm's
+		 * session reads them (librefall-server sets it after the content) */
+		if (!run->registered && self->source != NULL) {
+			g_autoptr(GError) error = NULL;
+
+			if (!register_wings(self, run, &error))
+				g_message("online server: the resumed %s: %s", run->id, error->message);
+			run->registered = TRUE;
+		}
 		if (!run->done) {
 			if ((now_us - run->started_us) / G_USEC_PER_SEC >= (gint64)lf_server_config_get_content_run_seconds(config_of(self)))
 				end_run(self, run, FALSE, "timed out");
@@ -2570,9 +2603,11 @@ lf_server_content_clear(LfServerContent *self)
 
 	g_return_if_fail(LF_IS_SERVER_CONTENT(self));
 
-	for (i = 0; i < self->runs->len; i++)
-		end_run(self, (Run *)g_ptr_array_index(self->runs, i), FALSE, "the realm stops");
-	g_ptr_array_set_size(self->runs, 0);
+	/* M19 integration: the runs are not ended: the world record keeps
+	 * them (the "bigcontent" section) and a restarted realm resumes
+	 * them; the serpent goes with the realm */
+	(void)i;
+	self->stopping = TRUE;
 	g_clear_object(&self->serpent);
 	g_clear_pointer(&self->serpent_room, g_free);
 }
@@ -2586,6 +2621,10 @@ lf_server_content_dispose(GObject *object)
 	LfServerContent *self;
 
 	self = LF_SERVER_CONTENT(object);
+	if (self->world != NULL) {
+		lf_server_world_remove_section_provider(self->world, LF_SERVER_CONTENT_SECTION);
+		self->world = NULL;
+	}
 	g_clear_object(&self->serpent);
 	g_clear_object(&self->quests);
 	g_clear_object(&self->source);
@@ -2605,6 +2644,7 @@ lf_server_content_finalize(GObject *object)
 	g_clear_pointer(&self->claim_ready, g_hash_table_unref);
 	g_clear_pointer(&self->serpent_room, g_free);
 	g_clear_pointer(&self->catalogue, lf_content_catalogue_unref);
+	g_clear_pointer(&self->refused, g_variant_unref);
 	G_OBJECT_CLASS(lf_server_content_parent_class)->finalize(object);
 }
 
@@ -2684,6 +2724,208 @@ lf_server_content_load_catalogue(
 	return TRUE;
 }
 
+/* ------------------------------------------------------------------ */
+/* M19 integration: runs and open Elite Gates kept across a restart    */
+
+/* the world record's "bigcontent" section v1: the runs and the gates */
+static GVariant *
+save_state(gpointer user_data)
+{
+	LfServerContent *self;
+	GVariantBuilder runs;
+	GVariantBuilder gates;
+	GVariantDict dict;
+	gint64 now_us;
+	guint i;
+
+	self = LF_SERVER_CONTENT(user_data);
+	/* never lost: a section this realm could not read stays as stored */
+	if (self->refused != NULL)
+		return g_variant_ref(self->refused);
+	now_us = g_get_monotonic_time();
+	g_variant_builder_init(&runs, G_VARIANT_TYPE("aa{sv}"));
+	for (i = 0; i < self->runs->len; i++) {
+		GVariantBuilder members;
+		GVariantBuilder locked;
+		GHashTableIter iter;
+		gpointer key;
+		GVariantDict r;
+		Run *run;
+		guint j;
+
+		run = (Run *)g_ptr_array_index(self->runs, i);
+		if (run->done)
+			continue;
+		g_variant_builder_init(&members, G_VARIANT_TYPE("as"));
+		for (j = 0; j < run->members->len; j++)
+			g_variant_builder_add(&members, "s", (const gchar *)g_ptr_array_index(run->members, j));
+		g_variant_builder_init(&locked, G_VARIANT_TYPE("as"));
+		g_hash_table_iter_init(&iter, run->locked);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			g_variant_builder_add(&locked, "s", (const gchar *)key);
+		g_variant_dict_init(&r, NULL);
+		g_variant_dict_insert(&r, "serial", "u", run->serial);
+		g_variant_dict_insert(&r, "kind", "s", run->kind);
+		g_variant_dict_insert(&r, "def", "s", run->def_id);
+		g_variant_dict_insert(&r, "leader", "s", run->leader);
+		g_variant_dict_insert_value(&r, "members", g_variant_builder_end(&members));
+		g_variant_dict_insert_value(&r, "locked", g_variant_builder_end(&locked));
+		g_variant_dict_insert(&r, "size", "u", run->size);
+		g_variant_dict_insert(&r, "level", "i", run->level);
+		g_variant_dict_insert(&r, "seed", "t", run->seed);
+		g_variant_dict_insert(&r, "wing", "u", run->wing);
+		g_variant_dict_insert(&r, "cleared", "u", run->cleared);
+		g_variant_dict_insert(&r, "age", "x", MAX(now_us - run->started_us, (gint64)0));
+		g_variant_dict_insert_value(&r, "keepers",
+		                            g_variant_new_fixed_array(G_VARIANT_TYPE_UINT32, run->keepers->data,
+		                                                      run->keepers->len, sizeof(guint32)));
+		g_variant_builder_add_value(&runs, g_variant_dict_end(&r));
+	}
+	g_variant_builder_init(&gates, G_VARIANT_TYPE("a(stt)"));
+	for (i = 0; i < self->elite_gates->len; i++) {
+		EliteGate *gate;
+
+		gate = (EliteGate *)g_ptr_array_index(self->elite_gates, i);
+		g_variant_builder_add(&gates, "(stt)", gate->grade, gate->opened_at, gate->closes_at);
+	}
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "next-run", "u", self->next_run);
+	g_variant_dict_insert_value(&dict, "runs", g_variant_builder_end(&runs));
+	g_variant_dict_insert_value(&dict, "gates", g_variant_builder_end(&gates));
+	return g_variant_dict_end(&dict);
+}
+
+/*
+ * restore_state:
+ * The stored runs come back as they were (their seed grows the same
+ * wings; the rooms' memories keep what was slain), with their time
+ * counted from where it stopped; a run of an entry the catalogue no
+ * longer has is dropped.  The open Elite Gates come back.  A malformed
+ * section changes nothing and is refused.
+ */
+static gboolean
+restore_state(
+	LfServerContent  *self,
+	GVariant         *state,
+	GError          **error
+){
+	g_autoptr(GVariant) runs = NULL;
+	g_autoptr(GVariant) gates = NULL;
+	g_autoptr(GPtrArray) staged = NULL;
+	GVariantIter iter;
+	GVariant *entry;
+	guint32 next_run;
+	gint64 now_us;
+
+	if (!g_variant_lookup(state, "next-run", "u", &next_run) ||
+	    (runs = g_variant_lookup_value(state, "runs", G_VARIANT_TYPE("aa{sv}"))) == NULL ||
+	    (gates = g_variant_lookup_value(state, "gates", G_VARIANT_TYPE("a(stt)"))) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the big content section is malformed");
+		return FALSE;
+	}
+	now_us = g_get_monotonic_time();
+	staged = g_ptr_array_new_with_free_func(run_free);
+	g_variant_iter_init(&iter, runs);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+		g_autoptr(GVariant) members = NULL;
+		g_autoptr(GVariant) locked = NULL;
+		g_autoptr(GVariant) keepers = NULL;
+		const LfSuperDungeonDef *super;
+		const LfEliteGateDef *grade;
+		const gchar *kind;
+		const gchar *def;
+		const gchar *leader;
+		const guint32 *list;
+		GVariantIter it;
+		const gchar *account;
+		gint64 age;
+		gsize n;
+		Run *run;
+		guint i;
+
+		run = g_new0(Run, 1);
+		run->members = g_ptr_array_new_with_free_func(g_free);
+		run->locked = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		run->rooms = g_ptr_array_new_with_free_func(g_free);
+		run->keepers = g_array_new(FALSE, TRUE, sizeof(guint32));
+		g_ptr_array_add(staged, run);
+		if (!g_variant_lookup(owned, "serial", "u", &run->serial) ||
+		    !g_variant_lookup(owned, "kind", "&s", &kind) || !g_variant_lookup(owned, "def", "&s", &def) ||
+		    !g_variant_lookup(owned, "leader", "&s", &leader) ||
+		    !g_variant_lookup(owned, "size", "u", &run->size) || !g_variant_lookup(owned, "level", "i", &run->level) ||
+		    !g_variant_lookup(owned, "seed", "t", &run->seed) || !g_variant_lookup(owned, "wing", "u", &run->wing) ||
+		    !g_variant_lookup(owned, "cleared", "u", &run->cleared) || !g_variant_lookup(owned, "age", "x", &age) ||
+		    (members = g_variant_lookup_value(owned, "members", G_VARIANT_TYPE_STRING_ARRAY)) == NULL ||
+		    (locked = g_variant_lookup_value(owned, "locked", G_VARIANT_TYPE_STRING_ARRAY)) == NULL ||
+		    (keepers = g_variant_lookup_value(owned, "keepers", G_VARIANT_TYPE("au"))) == NULL ||
+		    (g_strcmp0(kind, "super") != 0 && g_strcmp0(kind, "elite") != 0) || run->serial == 0 || age < 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a stored run is malformed");
+			return FALSE;
+		}
+		run->kind = g_strdup(kind);
+		run->def_id = g_strdup(def);
+		run->leader = g_strdup(leader);
+		run->id = g_strdup_printf("run-%u", run->serial);
+		g_variant_iter_init(&it, members);
+		while (g_variant_iter_next(&it, "&s", &account))
+			g_ptr_array_add(run->members, g_strdup(account));
+		g_variant_iter_init(&it, locked);
+		while (g_variant_iter_next(&it, "&s", &account))
+			g_hash_table_add(run->locked, g_strdup(account));
+		list = (const guint32 *)g_variant_get_fixed_array(keepers, &n, sizeof(guint32));
+		if (n > 0)
+			g_array_append_vals(run->keepers, list, (guint)n);
+		run->started_us = now_us - age;
+		super = g_strcmp0(kind, "super") == 0 ? lf_content_catalogue_find_super_dungeon(self->catalogue, def)
+		                                     : NULL;
+		grade = g_strcmp0(kind, "elite") == 0 ? lf_content_catalogue_find_elite_gate(self->catalogue, def)
+		                                     : NULL;
+		if (super == NULL && grade == NULL) {
+			/* the catalogue no longer has it: the run is gone */
+			g_ptr_array_remove(staged, run);
+			continue;
+		}
+		run->map_x = super != NULL ? super->map_x : grade->map_x;
+		run->map_y = super != NULL ? super->map_y : grade->map_y;
+		lf_group_scale_compute(run->size, run->level, &run->scale);
+		if (grade != NULL)
+			run->elite_wing = lf_elite_gate_make_wing(grade, run->level);
+		run->n_wings = super != NULL ? super->wings->len : 1;
+		if (run->wing >= run->n_wings)
+			run->wing = run->n_wings - 1;
+		for (i = 0; i < run->n_wings; i++) {
+			g_autofree gchar *tag = NULL;
+
+			tag = wing_tag(run, i);
+			g_ptr_array_add(run->rooms, lf_super_wing_room_key(run->map_x, run->map_y, tag));
+		}
+		if (run->keepers->len < run->n_wings)
+			g_array_set_size(run->keepers, run->n_wings);
+	}
+	/* --- apply --- */
+	self->next_run = MAX(self->next_run, next_run);
+	while (staged->len > 0)
+		g_ptr_array_add(self->runs, g_ptr_array_steal_index(staged, 0));
+	{
+		const gchar *grade;
+		guint64 opened;
+		guint64 closes;
+
+		g_variant_iter_init(&iter, gates);
+		while (g_variant_iter_next(&iter, "(&stt)", &grade, &opened, &closes)) {
+			EliteGate *gate;
+
+			gate = g_new0(EliteGate, 1);
+			gate->grade = g_strdup(grade);
+			gate->opened_at = opened;
+			gate->closes_at = closes;
+			g_ptr_array_add(self->elite_gates, gate);
+		}
+	}
+	return TRUE;
+}
+
 LfServerContent *
 lf_server_content_new(LfServer *server)
 {
@@ -2702,5 +2944,20 @@ lf_server_content_new(LfServer *server)
 	g_signal_connect_object(self->world, "event-due", G_CALLBACK(on_event_due), self, (GConnectFlags)0);
 	g_signal_connect_object(self->world, "foe-died", G_CALLBACK(on_foe_died), self, (GConnectFlags)0);
 	g_signal_connect_object(server, "player-left", G_CALLBACK(on_player_left), self, (GConnectFlags)0);
+	/* M19 integration: the runs and open gates a stopped realm kept */
+	lf_server_world_add_section_provider(self->world, LF_SERVER_CONTENT_SECTION, save_state, self, NULL);
+	{
+		g_autoptr(GVariant) record = NULL;
+		g_autoptr(GVariant) section = NULL;
+		g_autoptr(GError) error = NULL;
+
+		record = lf_server_store_load_record(lf_server_get_store(server), LF_SERVER_RECORD_WORLD, NULL, &error);
+		section = record != NULL ? g_variant_lookup_value(record, LF_SERVER_CONTENT_SECTION, G_VARIANT_TYPE_VARDICT)
+		                         : NULL;
+		if (section != NULL && !restore_state(self, section, &error)) {
+			g_warning("online server: the stored big content is refused (kept as stored): %s", error->message);
+			self->refused = g_variant_ref(section);
+		}
+	}
 	return self;
 }

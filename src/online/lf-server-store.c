@@ -198,6 +198,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define SEASON_SECTION_VERSION      (2)
 /* M19 (U19.3): the world record's raids */
 #define RAIDS_SECTION_VERSION       (2)
+/* M19 integration: the world record's big content runs and gates (new: no step) */
+#define CONTENT_RUNS_SECTION_VERSION (1)
 
 /* how many record kinds there are (the migrators' table) */
 #define RECORD_KINDS ((guint)LF_SERVER_RECORD_PVP + 1)
@@ -1369,6 +1371,7 @@ build_migrator(LfServerRecordKind kind)
 		/* M19 (U19.3): "raids" was new at version 1 (a world record from
 		 * before has none); 2 adds the towns' damage and the owed rewards */
 		lrg_save_migrator_set_section_version(migrator, "raids", RAIDS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "bigcontent", CONTENT_RUNS_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 3,
 		         "world: format 4 (no change to its sections)",
 		         world_document_3_to_4, (gpointer)"clock", NULL, &error) &&
@@ -2579,6 +2582,7 @@ static const SectionInfo world_sections[] = {
 	{ "clock", CLOCK_SECTION_VERSION },
 	{ "receipts", RECEIPTS_SECTION_VERSION },
 	{ "raids", RAIDS_SECTION_VERSION },
+	{ "bigcontent", CONTENT_RUNS_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo cloud_sections[] = {

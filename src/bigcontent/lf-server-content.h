@@ -60,6 +60,15 @@ G_BEGIN_DECLS
 #define LF_SERVER_CONTENT_MAX_RUNS (64)
 
 /**
+ * LF_SERVER_CONTENT_SECTION:
+ *
+ * The world record's section the realm keeps its runs and open Elite
+ * Gates in across a restart (M19 integration; version 1:
+ * docs/online/state.org).
+ */
+#define LF_SERVER_CONTENT_SECTION "bigcontent"
+
+/**
  * LfServerRunInfo:
  * @id: the run's id ("run-3")
  * @kind: "super" or "elite"

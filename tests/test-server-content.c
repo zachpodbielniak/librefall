@@ -1842,6 +1842,47 @@ test_leaving(void)
 	realm_teardown(&realm);
 }
 
+/* M19 integration: a stopped realm keeps its runs (the world record's
+ * "bigcontent" section) and resumes them when it starts again */
+static void
+test_resume(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *run = NULL;
+	g_autofree gchar *room = NULL;
+	LfServerRunInfo info;
+	LfOnlineClient *a;
+	Realm realm;
+
+	realm_setup(&realm, TRUE);
+	a = guest(&realm, "Adela");
+	enter(&realm, a, OTHER_ROOM, 0.0, 0.0);
+	shape(&realm, a, 8);
+	run = lf_server_content_start_run(content_of(&realm), lf_online_client_get_account(a), "super",
+	                                  "drowned-reliquary", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(run);
+	g_assert_true(lf_server_content_get_run_info(content_of(&realm), run, &info));
+	room = g_strdup(info.room);
+	g_assert_cmpuint(info.n_wings, >, 1);
+
+	/* --- the realm stops (its players with it) and starts again: the run
+	 * is there, at its wing --- */
+	lf_server_stop(realm.server);
+	g_clear_object(&realm.server);
+	g_ptr_array_set_size(realm.clients, 0);
+	realm_start(&realm);
+	g_assert_cmpuint(lf_server_content_get_run_count(content_of(&realm)), ==, 1);
+	g_assert_true(lf_server_content_get_run_info(content_of(&realm), run, &info));
+	g_assert_cmpstr(info.def_id, ==, "drowned-reliquary");
+	g_assert_cmpstr(info.room, ==, room);
+	g_assert_cmpuint(info.wing, ==, 0);
+	g_assert_false(info.done);
+	/* the next run is numbered after it */
+	run_for(&realm, 0.3);
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1861,6 +1902,7 @@ main(
 	g_test_add_func("/online/content/leaving", test_leaving);
 	g_test_add_func("/online/content/observed-kills", test_observed_kills);
 	g_test_add_func("/online/content/realm-catalogue", test_realm_catalogue);
+	g_test_add_func("/online/content/resume", test_resume);
 
 	return g_test_run();
 }
