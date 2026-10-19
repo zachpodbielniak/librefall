@@ -1035,6 +1035,114 @@ test_ranged(
 	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), ==, lf_entity_get_max_health(LF_ENTITY(puppet)));
 }
 
+/* the gaps unit: the party target cast (on_spell_cast()) */
+static gboolean
+mira_seen(Fx *f)
+{
+	LfOnlineParty *party;
+	g_autoptr(GArray) ids = NULL;
+	guint i;
+
+	party = lf_online_party_get_for_client(f->client);
+	if (party == NULL || lf_online_party_get_member(party, "bot-mira") == NULL)
+		return FALSE;
+	ids = lf_online_client_list_entities(f->client);
+	for (i = 0; ids != NULL && i < ids->len; i++) {
+		g_autofree gchar *name = NULL;
+		LfOnlineEntityKind kind;
+
+		if (lf_online_client_get_entity(f->client, g_array_index(ids, guint64, i), &kind, &name, NULL,
+		                                NULL, NULL) &&
+		    kind == LF_ONLINE_ENTITY_PLAYER && g_strcmp0(name, "Mira") == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+heard_heal_answer(Fx *f)
+{
+	return heard(f, "spell:Heal-Health:") || heard(f, "refused::");
+}
+
+static LfHookDecision
+cast_spell(
+	Fx          *f,
+	const gchar *text
+){
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEffectManager *manager;
+
+	manager = lf_entity_get_effects(LF_ENTITY(lf_session_get_player(f->session)));
+	spell = lf_world_spell_from_text(text, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_effect_manager_set_ready_spell(manager, spell, TRUE, &error));
+	g_assert_no_error(error);
+	event = lf_hook_event_new(LF_HOOK_SPELL_CAST);
+	lf_hook_event_set_int(event, "caster-load-id", (gint64)LF_ENTITY_PLAYER_LOAD_ID);
+	lf_hook_bus_emit(lf_session_get_hooks(f->session), event);
+	return lf_hook_event_get_decision(event);
+}
+
+static void
+test_party_cast(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) invite = NULL;
+	g_autoptr(GVariant) accept = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerCombatStats stats;
+	LfOnlineParty *party;
+	gfloat feet[3];
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	arrive(f);
+	lf_session_get_player_position(f->session, feet);
+	/* a member in the same room: a bot of the realm, invited and accepting */
+	g_assert_true(lf_server_add_bot(f->server, "bot-mira", "Mira", f->room, feet[0] + 1.5, feet[1],
+	                                feet[2], 0.0, &error));
+	g_assert_no_error(error);
+	invite = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)LF_PARTY_COMMAND_INVITE, "bot-mira",
+	                                          "", 0u));
+	accept = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)LF_PARTY_COMMAND_ACCEPT, "brienne",
+	                                          "", 0u));
+	g_assert_true(lf_server_groups_handle(lf_server_get_groups(f->server), "brienne",
+	                                      LF_ONLINE_OPCODE_PARTY, invite));
+	g_assert_true(lf_server_groups_handle(lf_server_get_groups(f->server), "bot-mira",
+	                                      LF_ONLINE_OPCODE_PARTY, accept));
+	g_assert_true(run_until(f, mira_seen));
+	party = lf_online_party_get_for_client(f->client);
+
+	/* --- without a party target the cast is the game's own --- */
+	g_assert_true(lf_online_party_set_target(party, NULL));
+	g_assert_cmpint(cast_spell(f, "touch;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"), !=,
+	                LF_HOOK_DECISION_DENY);
+
+	/* --- a touch heal with the member targeted: the local cast is called
+	 * off and the realm casts it at the member's body (a friend's spell) --- */
+	g_assert_true(lf_online_party_set_target(party, "bot-mira"));
+	g_assert_cmpint(cast_spell(f, "touch;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"), ==,
+	                LF_HOOK_DECISION_DENY);
+	g_assert_true(run_until(f, heard_heal_answer));
+	g_assert_true(heard(f, "spell:Heal-Health:landed:"));
+	lf_server_world_get_combat_stats(lf_server_get_world(f->server), &stats);
+	g_assert_cmpuint(stats.player_casts, ==, 1);
+
+	/* --- a spell on oneself stays local even with a target --- */
+	g_assert_cmpint(cast_spell(f, "caster;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"), !=,
+	                LF_HOOK_DECISION_DENY);
+	run_for(f, 0.2);
+	lf_server_world_get_combat_stats(lf_server_get_world(f->server), &stats);
+	g_assert_cmpuint(stats.player_casts, ==, 1);
+}
+
 gint
 main(
 	gint   argc,
@@ -1056,5 +1164,6 @@ main(
 	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
 	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
 	g_test_add("/online/world-game/ranged", Fx, NULL, fx_setup, test_ranged, fx_teardown);
+	g_test_add("/online/world-game/party-cast", Fx, NULL, fx_setup, test_party_cast, fx_teardown);
 	return g_test_run();
 }

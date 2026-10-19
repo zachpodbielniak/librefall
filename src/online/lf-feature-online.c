@@ -385,6 +385,7 @@ draw_chat_lines(
 		case LF_ONLINE_CHAT_REALM:
 		case LF_ONLINE_CHAT_TRADE:
 		case LF_ONLINE_CHAT_CUSTOM:
+		case LF_ONLINE_CHAT_REGION:
 			colour = grl_color_new(250, 200, 140, 255);
 			break;
 		case LF_ONLINE_CHAT_SYSTEM:

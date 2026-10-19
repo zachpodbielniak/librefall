@@ -43,6 +43,10 @@
  *     "character" v3 adds skills ay (35, CHARACTER_DEFAULT_SKILL each
  *               for a v2 character)
  *     "inventory" v1, "mailbox" v1, "receipts" v1
+ *     "progress" v1 (the gaps unit, a new section of the character
+ *               record): skill-uses aq (35, the uses tallied towards
+ *               each skill's next point on the server); a record
+ *               without it has tallied nothing
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
  *     "memory" v3 (U17.5) adds places a(uddddu): where each living foe
@@ -102,6 +106,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define RECEIPTS_SECTION_VERSION  (1)
 #define CLOUD_SECTION_VERSION     (2)
 #define PART_SECTION_VERSION      (1)
+/* the gaps unit (M15 .. M17): a new section of the character record */
+#define PROGRESS_SECTION_VERSION  (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -727,6 +733,7 @@ build_migrator(LfServerRecordKind kind)
 	} else if (kind == LF_SERVER_RECORD_CHARACTER) {
 		lrg_save_migrator_set_section_version(migrator, "character", CHARACTER_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "progress", PROGRESS_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 3,
 		         "character: format 4 (no change to its sections)",
 		         world_document_3_to_4, (gpointer)"character", NULL, &error) &&
@@ -1878,6 +1885,7 @@ typedef struct {
 static const SectionInfo character_sections[] = {
 	{ "character", CHARACTER_SECTION_VERSION },
 	{ "inventory", INVENTORY_SECTION_VERSION },
+	{ "progress", PROGRESS_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo mailbox_sections[] = {

@@ -55,7 +55,7 @@ A bot is a player the server runs itself:
 | =taunt= | world-action =taunt= within =foe-aggro-radius= (out of it the tank closes in first) |
 | =cast_heal= | world-action =heal= (=LF_SERVER_WORLD_HEAL_COST= spell points, within =LF_SERVER_WORLD_HEAL_RANGE=) |
 | =set_resting= | world-action =rest= / =stop-rest= (not while a foe fights the bot: the realm would refuse it) |
-| =say= | =LfServerBots::chat= (the realm's chat channel is U16.2's) |
+| =say= | =LfServerBots::chat=, and since the gaps unit the players' chat: the party channel in a party, else said in the room (=lf_server_social_speak()=) |
 
 Every request goes through =lf_server_world_handle()=, the entry a client's message takes, so a bot obeys exactly the rules a player does.  The actor's senses (=list_bodies=, =is_hostile=, =get_foe_target=, =list_piles=) are the interface methods U17.3 added to =LfActor= ([[file:../bots/bots.org][bots/bots.org]], "The actor layer"); a server body has no session (=get_session= is =NULL=).
 
@@ -129,7 +129,7 @@ The tick is 50 ms, so a realm of 200 bots spends about 2 % of it, and 1 000 bots
 
 - (U17.5, [[file:combat.org][combat.org]]: bots walk the room's walk mesh, damage bots shoot a bow and healers cast a bolt at range.)  No potions on the server; tanks fight in melee only.
 - A fill-in follows its leader into another room at once (instant, at the leader's spot): real party travel and shared quests are M19's group finder.
-- Bots never speak on a channel players read: =LfServerBots::chat= carries their lines for U16.2's chat.
+- Closed by the gaps unit: bots' lines reach the players' chat (=lf_server_social_speak()=: the party channel when the bot is in a party, else said in its room within =say-distance=, through the mods' filter and the listeners' ignores); =LfServerBots::chat= still fires first.
 - The brains' looting works on the server's piles (=bots-loot=), but the default is =none= so bots never take what people could; in a group, a body's items go through the group's rule (the bots pass on rolls).
 - Run once with real data (after merging U17.1's real-dungeon plans): =librefall-server --set arena2=.../ARENA2 --set bots-enabled=true --set "bots-rooms=dungeon:109,158" --set bots-level=8= brings a crew of five into Privateer's Hold, which hunts its real foes: 22 kills in the first minute, 34 after two, no death, 0 of 177 requests refused, 0.4 .. 0.65 ms of bot work per tick.  No window or play script with bots on a realm (the realm needs two processes; the GTests drive the real server and clients).
 - The client's =/bots= slash command is not covered by a test of its own (the GTests send the same world action the command sends).

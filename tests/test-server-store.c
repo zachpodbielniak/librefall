@@ -1095,6 +1095,69 @@ test_world_records(void)
 	g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
 }
 
+/*
+ * The gaps unit: the character record's new "progress" section (v1, the
+ * skill uses the realm tallies).  A record written without it (every
+ * character before the gaps unit) loads as before and has none; one
+ * written with it keeps it.
+ */
+static void
+test_character_progress(void)
+{
+	g_autoptr(LfServerStore) store = NULL;
+	g_autoptr(GVariant) loaded = NULL;
+	g_autoptr(GVariant) progress = NULL;
+	g_autoptr(GVariant) uses = NULL;
+	g_autoptr(GVariant) character = NULL;
+	g_autoptr(GError) error = NULL;
+	guint16 tally[LF_WORLD_SKILLS];
+	GVariantDict sections;
+	GVariantDict dict;
+	const gchar *text;
+	guint i;
+
+	store = lf_server_store_new(":memory:", &error);
+	g_assert_no_error(error);
+
+	/* --- an old record: the character section only --- */
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "name", "s", "Odric");
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "character", g_variant_dict_end(&dict));
+	g_assert_true(lf_server_store_save_record(store, LF_SERVER_RECORD_CHARACTER, "odric",
+	                                          g_variant_dict_end(&sections), &error));
+	g_assert_no_error(error);
+	loaded = lf_server_store_load_record(store, LF_SERVER_RECORD_CHARACTER, "odric", &error);
+	g_assert_no_error(error);
+	character = g_variant_lookup_value(loaded, "character", G_VARIANT_TYPE_VARDICT);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Odric");
+	progress = g_variant_lookup_value(loaded, "progress", G_VARIANT_TYPE_VARDICT);
+	g_assert_null(progress);
+	g_clear_pointer(&loaded, g_variant_unref);
+
+	/* --- with the progress: kept --- */
+	for (i = 0; i < LF_WORLD_SKILLS; i++)
+		tally[i] = (guint16)(i * 3);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "skill-uses",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_UINT16, tally, LF_WORLD_SKILLS,
+	                                                      sizeof(guint16)));
+	g_variant_dict_init(&sections, NULL);
+	g_variant_dict_insert_value(&sections, "progress", g_variant_dict_end(&dict));
+	g_assert_true(lf_server_store_save_record(store, LF_SERVER_RECORD_CHARACTER, "odric",
+	                                          g_variant_dict_end(&sections), &error));
+	g_assert_no_error(error);
+	loaded = lf_server_store_load_record(store, LF_SERVER_RECORD_CHARACTER, "odric", &error);
+	g_assert_no_error(error);
+	progress = g_variant_lookup_value(loaded, "progress", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(progress);
+	uses = g_variant_lookup_value(progress, "skill-uses", G_VARIANT_TYPE("aq"));
+	g_assert_nonnull(uses);
+	g_assert_cmpuint(g_variant_n_children(uses), ==, LF_WORLD_SKILLS);
+	g_assert_cmpuint(((const guint16 *)g_variant_get_data(uses))[7], ==, 21);
+}
+
 int
 main(
 	int   argc,
@@ -1115,6 +1178,7 @@ main(
 	g_test_add_func("/online/store/new-realm", test_store_new_realm);
 	g_test_add_func("/online/config", test_config);
 	g_test_add_func("/online/store/world-records", test_world_records);
+	g_test_add_func("/online/store/character-progress", test_character_progress);
 
 	return g_test_run();
 }

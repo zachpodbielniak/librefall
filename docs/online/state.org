@@ -21,7 +21,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/report/<N>= | =report= | =report= (U16.2; from format 4) |
 | =librefall/groups= | =groups= (U16.3) | =groups= |
 | =librefall/mod/<id>= | =mod= (U16.5) | =state= (the mod's version), =meta= |
-| =librefall/character/<account>= | =character= (U17.1) | =character=, =inventory= |
+| =librefall/character/<account>= | =character= (U17.1) | =character=, =inventory=, =progress= (the gaps unit) |
 | =librefall/mail/<account>= | =mailbox= (U17.1) | =mailbox= |
 | =librefall/room/<room key>= | =room= (U17.1) | =memory= |
 | =librefall/world= | =world= (U17.1) | =clock=, =receipts= |
@@ -51,6 +51,7 @@ A first log-in of an account writes its record at once (U16.2), so its social an
 New record kinds of format 3 on U17.1's branch, written at format 4 since the M17 integration (a format 3 record passes a document step that changes nothing) ([[file:world.org][world.org]]), read and written with =lf_server_store_load_record()= / =lf_server_store_save_record()= (sections by name, each at its current version; a section the kind does not have is refused).
 
 - =character= v3: =name= (s), =class= (s), =level= (u), =health= (u), =max-health= (u), =gold= (u), =attributes= (ay, eight), =skills= (ay, the 35 =LfSkill= values), =renown= (i), =kills= (u), =deaths= (u), =imported= (b), =created= (x), =equipped= (at, worn realm item ids), =history= (a(stxsay), the last 32 receipts).  v1 (the development layout) lacks =renown= and =equipped=; v2 lacks =skills=.
+- =progress= v1 (the gaps unit, a new section of the character record, no step): =skill-uses= (aq, 35: the uses the realm tallied towards each skill's next point, [[file:combat.org][combat.org]] "Skills").  A record without it (every character written before) has tallied nothing; nothing else of the record changed, so no format or section version moved and no fixture is needed beyond =test-server-store='s =character-progress= (an old record without the section, a new one with it).
 - =inventory= v1: =items= (a(tsyuay): realm id, name, =LfItemTier=, value, item state).
 - =mailbox= v1: =next-id= (t), =mails= (aa{sv}: =id= t, =from= s (account), =from-name= s, =subject= s, =text= s, =gold= u, =sent= x, =deliver= x, =items= a(tsyuay)).
 - =memory= v3: =key= (s), =saved= (x), =expires= (x), =foes= (a(ubuxua(tsyuay)): id, alive, health, respawn time, gold, body items), =places= (a(uddddu): id, x, y, z, yaw and spell points of each living foe; U17.5: foes path and chase, so the room wakes with them where they stood), =doors= (a(ubu): id, open, lock level; =LF_SERVER_MEMORY_PLAN_LOCK= (0xffffffff) for "the plan's"), =containers= (a(uua(tsyuay)): id, gold, items).  v1's doors were =a(ub)=; v2 had no =places=.

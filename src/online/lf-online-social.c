@@ -20,7 +20,16 @@ G_DEFINE_ENUM_TYPE(LfOnlineChatChannel, lf_online_chat_channel,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_CHAT_REALM, "realm"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_CHAT_TRADE, "trade"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_CHAT_CUSTOM, "custom"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_CHAT_SYSTEM, "system"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_CHAT_SYSTEM, "system"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_CHAT_REGION, "region"))
+
+/* every channel a player speaks on (the system one is the client's own) */
+gboolean
+lf_online_chat_channel_is_sendable(gint channel)
+{
+	return channel >= (gint)LF_ONLINE_CHAT_SAY && channel <= (gint)LF_ONLINE_CHAT_REGION &&
+	       channel != (gint)LF_ONLINE_CHAT_SYSTEM;
+}
 
 G_DEFINE_ENUM_TYPE(LfOnlineEmote, lf_online_emote,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_EMOTE_NONE, "none"),

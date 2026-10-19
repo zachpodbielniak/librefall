@@ -60,6 +60,7 @@ The server sends the whole roster (=roster=) at log-in and on request (=social r
 | realm | =/g=, =/realm= | everyone in the =realm= channel (everyone joins it at first) |
 | trade | =/trade= | everyone in the =trade= channel (joined at first) |
 | custom | =/c NAME TEXT= | everyone who =/join=ed the channel NAME |
+| region | =/region= | everyone whose room lies in the sender's region of the Iliac Bay (the gaps unit; below) |
 
 A channel command without text switches where lines without a command go (=/y= alone, =/c lfg= alone); the chat window shows the current one.  =/join NAME= and =/leave NAME= change the channels (=realm= and =trade= too); names are 1 to 24 ASCII letters, digits, =-= or =_=, in any case.  A player is in at most =max-channels= (10); accounts keep their channels in their record, guests until they leave.
 
@@ -69,6 +70,8 @@ Names with spaces need no quotes when the player is on the roster or the friend 
 
 - Say: the sender must be in a room; the receivers are the room's players within =say-distance= of the sender (positions from the server's integration, never the client's word).
 - Every line (say, yell, whisper, party, the channels) passes the server mods' =server-chat= filter first ([[file:server-mods.org][server-mods.org]]): a rewritten line goes on rewritten (it must still be clean text), a blocked one reaches nobody and the speaker is told the reason.
+- Region (=LF_ONLINE_CHAT_REGION=, appended after =system=; =lf_online_chat_channel_is_sendable()= tells the channels a player speaks on): the region of the sender's room is the region of its map pixel on the server's map (=lf_server_world_get_room_region()=: POLITIC.PAK through =lf_server_world_set_maps()=, which =librefall-server= sets from its =arena2= key); every player whose room lies in the same region hears it (exteriors, dungeons and interiors of the region's pixels).  Without a map, in a custom interior (no pixel) or at sea the line is refused ("The realm does not know which region you are in.").  Nobody joins or leaves it.  The chat window shows it on the realm tab, as "[Region] Name: text".
+- Lines of players the server runs itself (bots, U17.3) reach players through =lf_server_social_speak()= (the gaps unit; before, they reached a signal only): a bot in a party speaks on the party channel, else it says the line in its room within =say-distance=; the server mods' filter and the listeners' ignores apply.
 - Yell: the room.  Whisper: the named player (not oneself).  Party: the resolver's members online.  Realm, trade, custom: the channel's members; the sender must be one.
 - A receiver who ignores the sender gets nothing, for every channel, emotes and rolls included; a whisperer is not told.
 - Every line is checked: the client's text must be clean (=lf_online_text_is_clean()=: UTF-8 without control or format characters, at most 512 bytes; a message that fails is a protocol error and ends the connection), at most =chat-max-length= characters (255; longer is refused), and one token of the player's chat bucket (=chat-burst= 5, =chat-rate= 1 per second; =LrgMmoGate=).

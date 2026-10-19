@@ -164,6 +164,8 @@ lf_online_chat_line_format(LfOnlineChatLine *self)
 		return g_strdup_printf(LF_TR("[Trade] %s: %s"), self->sender, self->text);
 	case LF_ONLINE_CHAT_CUSTOM:
 		return g_strdup_printf("[%s] %s: %s", self->target, self->sender, self->text);
+	case LF_ONLINE_CHAT_REGION:
+		return g_strdup_printf(LF_TR("[Region] %s: %s"), self->sender, self->text);
 	case LF_ONLINE_CHAT_SYSTEM:
 	default:
 		return g_strdup(self->text);
@@ -557,7 +559,7 @@ lf_online_presence_set_channel(
 	const gchar         *name
 ){
 	g_return_if_fail(LF_IS_ONLINE_PRESENCE(self));
-	if (channel == LF_ONLINE_CHAT_WHISPER || channel >= LF_ONLINE_CHAT_SYSTEM)
+	if (channel == LF_ONLINE_CHAT_WHISPER || !lf_online_chat_channel_is_sendable((gint)channel))
 		return;
 	self->channel = channel;
 	g_free(self->channel_name);
@@ -606,7 +608,7 @@ lf_online_presence_send_chat(
 		                                              : LF_TR("Which channel?"));
 		return FALSE;
 	}
-	if (channel >= LF_ONLINE_CHAT_SYSTEM) {
+	if (!lf_online_chat_channel_is_sendable((gint)channel)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s", LF_TR("You cannot speak there."));
 		return FALSE;
 	}
@@ -746,6 +748,7 @@ static const struct {
 	{ "g", CMD_CHANNEL, LF_ONLINE_CHAT_REALM },
 	{ "realm", CMD_CHANNEL, LF_ONLINE_CHAT_REALM },
 	{ "trade", CMD_CHANNEL, LF_ONLINE_CHAT_TRADE },
+	{ "region", CMD_CHANNEL, LF_ONLINE_CHAT_REGION },
 	{ "c", CMD_CUSTOM, 0 },
 	{ "join", CMD_SOCIAL, LF_ONLINE_SOCIAL_JOIN },
 	{ "leave", CMD_SOCIAL, LF_ONLINE_SOCIAL_LEAVE },

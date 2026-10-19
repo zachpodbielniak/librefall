@@ -66,6 +66,11 @@ G_BEGIN_DECLS
  *   name)
  * @LF_ONLINE_CHAT_SYSTEM: the client's own lines (notices, emotes and
  *   rolls in the chat log); never sent by a client
+ * @LF_ONLINE_CHAT_REGION: everyone whose room lies in the sender's
+ *   region of the Iliac Bay (the region of the room's map pixel on the
+ *   server's map; refused where the realm has no map or the room has no
+ *   pixel); no joining (the gaps unit, appended after
+ *   %LF_ONLINE_CHAT_SYSTEM: use lf_online_chat_channel_is_sendable())
  *
  * Where a chat line goes.  Values are append-only.
  */
@@ -77,11 +82,26 @@ typedef enum {
 	LF_ONLINE_CHAT_REALM,
 	LF_ONLINE_CHAT_TRADE,
 	LF_ONLINE_CHAT_CUSTOM,
-	LF_ONLINE_CHAT_SYSTEM
+	LF_ONLINE_CHAT_SYSTEM,
+	/* the gaps unit (M15 .. M17) */
+	LF_ONLINE_CHAT_REGION
 } LfOnlineChatChannel;
 
 GType lf_online_chat_channel_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_ONLINE_CHAT_CHANNEL (lf_online_chat_channel_get_type())
+
+/**
+ * lf_online_chat_channel_is_sendable:
+ * @channel: an #LfOnlineChatChannel value (any number)
+ *
+ * Whether a client may send a chat line on @channel: every channel but
+ * %LF_ONLINE_CHAT_SYSTEM and values past the last one (the region
+ * channel was appended after the system one).
+ *
+ * Returns: %TRUE for a channel a player speaks on
+ */
+gboolean
+lf_online_chat_channel_is_sendable(gint channel);
 
 /**
  * LfOnlineEmote:

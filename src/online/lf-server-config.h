@@ -779,6 +779,15 @@ lf_server_config_get_spell_range(LfServerConfig *self);
 GStrv
 lf_server_config_list_bots_rooms(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_foe_tactics:
+ * @self: an #LfServerConfig
+ *
+ * Returns: foes fight with Daggerfall Unity's enhanced combat moves on the server: they size a player up and fall back for a while, and sidestep around their target (the gaps unit)
+ */
+gboolean
+lf_server_config_get_foe_tactics(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

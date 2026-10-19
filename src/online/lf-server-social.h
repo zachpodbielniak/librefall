@@ -147,6 +147,33 @@ lf_server_social_iterate(
 );
 
 /**
+ * lf_server_social_speak:
+ * @self: an #LfServerSocial
+ * @account: the speaking account: a player the server runs itself (a
+ *   bot, lf_server_add_bot()), who has no connection of its own
+ * @display: its display name
+ * @channel: %LF_ONLINE_CHAT_SAY (the room within `say-distance` of the
+ *   speaker) or %LF_ONLINE_CHAT_PARTY (its party; refused without one)
+ * @text: the line (one line of clean text)
+ *
+ * The gaps unit (M17 left the server bots' lines on a signal only): a
+ * line spoken by a player without a connection reaches the players who
+ * would hear it as a chat line of @channel, through the server mods'
+ * chat filter (a block or a bad rewrite drops it) and the listeners'
+ * ignores, and counts as routed (#LfServerSocial::chat-routed).
+ *
+ * Returns: how many players it reached
+ */
+guint
+lf_server_social_speak(
+	LfServerSocial      *self,
+	const gchar         *account,
+	const gchar         *display,
+	LfOnlineChatChannel  channel,
+	const gchar         *text
+);
+
+/**
  * lf_server_social_set_party_func:
  * @self: an #LfServerSocial
  * @func: (scope notified) (closure user_data) (destroy destroy) (nullable):

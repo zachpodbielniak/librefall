@@ -94,6 +94,7 @@ enum {
 	PROP_FOE_RANGED,
 	PROP_SHOOT_RANGE,
 	PROP_SPELL_RANGE,
+	PROP_FOE_TACTICS,
 	N_PROPS
 };
 
@@ -670,6 +671,11 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"The longest reach of a spell cast at range, world units (U17.5)",
 		1.0, 1000.0, 51.2, RW_FLAGS);
 
+	/* LfServerConfig:foe-tactics (the gaps unit) */
+	properties[PROP_FOE_TACTICS] = g_param_spec_boolean("foe-tactics", NULL,
+		"Foes fight with Daggerfall Unity's enhanced combat moves on the server: they size a player up and fall back for a while, and sidestep around their target",
+		FALSE, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -1178,3 +1184,4 @@ BOOL_GETTER(lf_server_config_get_room_navigation, PROP_ROOM_NAVIGATION)
 BOOL_GETTER(lf_server_config_get_foe_ranged, PROP_FOE_RANGED)
 DOUBLE_GETTER(lf_server_config_get_shoot_range, PROP_SHOOT_RANGE)
 DOUBLE_GETTER(lf_server_config_get_spell_range, PROP_SPELL_RANGE)
+BOOL_GETTER(lf_server_config_get_foe_tactics, PROP_FOE_TACTICS)

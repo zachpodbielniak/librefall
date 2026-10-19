@@ -120,7 +120,8 @@ lf_ui_chat_tab_shows(
 	case LF_UI_CHAT_TAB_PARTY:
 		return channel == LF_ONLINE_CHAT_PARTY;
 	case LF_UI_CHAT_TAB_REALM:
-		return channel == LF_ONLINE_CHAT_REALM;
+		/* the gaps unit: the region's lines share the realm's tab */
+		return channel == LF_ONLINE_CHAT_REALM || channel == LF_ONLINE_CHAT_REGION;
 	case LF_UI_CHAT_TAB_TRADE:
 		return channel == LF_ONLINE_CHAT_TRADE;
 	case LF_UI_CHAT_TAB_CHANNELS:
@@ -194,6 +195,8 @@ channel_label(LfOnlinePresence *presence)
 		return g_strdup(LF_TR("Realm"));
 	case LF_ONLINE_CHAT_TRADE:
 		return g_strdup(LF_TR("Trade"));
+	case LF_ONLINE_CHAT_REGION:
+		return g_strdup(LF_TR("Region"));
 	case LF_ONLINE_CHAT_CUSTOM:
 		return g_strdup(name != NULL ? name : "?");
 	case LF_ONLINE_CHAT_SAY:

@@ -243,6 +243,10 @@ on_event(
 		else if (g_strcmp0(text, "missed") == 0)
 			line = g_strdup(LF_TR("The spell misses."));
 		break;
+	case LF_WORLD_EVENT_SKILL:
+		/* the gaps unit: a realm skill rose from the realm's own tally */
+		line = g_strdup_printf(LF_TR("Your realm skill %s rises to %d."), name, number);
+		break;
 	case LF_WORLD_EVENT_DAMAGED:
 		line = g_strcmp0(text, "dead") == 0 ? g_strdup_printf(LF_TR("You slay %s."), name) : NULL;
 		break;
@@ -507,7 +511,9 @@ on_arrow_landed(
 	if (entity == 0)
 		return FALSE;
 	lf_hook_event_set_boolean(event, "recover", FALSE);
-	lf_online_world_request(self->world, LF_WORLD_ACTION_SHOOT, entity, NULL, 0);
+	/* the gaps unit: the arrow flew here already; the realm lands it at
+	 * once instead of flying it again (hits land when they look) */
+	lf_online_world_request(self->world, LF_WORLD_ACTION_SHOOT, entity, NULL, LF_WORLD_ACTION_LANDED);
 	return FALSE;
 }
 
@@ -539,7 +545,8 @@ on_spell_hit(
 		last = lf_effect_manager_get_last_spell(lf_entity_get_effects(player));
 	text = last != NULL ? lf_world_spell_to_text(lf_effect_bundle_get_settings(last)) : NULL;
 	if (text != NULL)
-		lf_online_world_request(self->world, LF_WORLD_ACTION_CAST, entity, text, 0);
+		lf_online_world_request(self->world, LF_WORLD_ACTION_CAST, entity, text,
+		                        LF_WORLD_ACTION_LANDED);
 	return FALSE;
 }
 
