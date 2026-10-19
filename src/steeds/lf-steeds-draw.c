@@ -17,6 +17,7 @@
 #include "librefall.h"
 #include "steeds/lf-steeds-private.h"
 #include "steeds/lf-wagon-model-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -270,6 +271,8 @@ lf_steeds_draw(
 	camera.x = eye[0];
 	camera.y = eye[1];
 	camera.z = eye[2];
+	/* gaps G8: receives the sun's shadows and casts next frame */
+	lf_lighting_billboard_actor(view->batch);
 	lrg_billboard_batch_draw(view->batch, &camera);
 }
 

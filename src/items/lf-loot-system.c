@@ -24,6 +24,7 @@
 
 #include "librefall.h"
 #include "items/lf-items-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -1482,6 +1483,8 @@ lf_loot_system_draw(
 	camera.x = eye[0];
 	camera.y = eye[1];
 	camera.z = eye[2];
+	/* gaps G8: receives the sun's shadows and casts next frame */
+	lf_lighting_billboard_actor(self->batch);
 	lrg_billboard_batch_draw(self->batch, &camera);
 }
 

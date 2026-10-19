@@ -205,6 +205,11 @@ static gboolean in_shadow_pass = FALSE;
 static LrgShadowRenderer *pass_renderer = NULL;
 static gboolean billboard_shadows_on = TRUE;
 
+/* gaps G8: the entity layer's batches noted this frame, and the ones the
+ * passes of this frame cast (last frame's notes) */
+static GPtrArray *actors_noted = NULL;
+static GPtrArray *actors_casting = NULL;
+
 /* =========================================================================
  * Table
  * ========================================================================= */
@@ -486,6 +491,60 @@ gboolean
 lf_lighting_get_billboard_shadows(void)
 {
 	return billboard_shadows_on;
+}
+
+void
+lf_lighting_billboard_actor(LrgBillboardBatch *batch)
+{
+	g_return_if_fail(LRG_IS_BILLBOARD_BATCH(batch));
+
+	lrg_billboard_batch_set_receive_shadows(batch, billboard_shadows_on);
+	if (!billboard_shadows_on || in_shadow_pass)
+		return;
+	if (actors_noted == NULL)
+		actors_noted = g_ptr_array_new_with_free_func(g_object_unref);
+	/* a VR frame draws the world twice */
+	if (!g_ptr_array_find(actors_noted, batch, NULL))
+		g_ptr_array_add(actors_noted, g_object_ref(batch));
+}
+
+void
+lf_lighting_draw_actor_shadows(const gfloat *eye)
+{
+	GrlVector3 camera;
+	guint i;
+
+	g_return_if_fail(eye != NULL);
+
+	if (!in_shadow_pass || pass_renderer == NULL || !billboard_shadows_on ||
+	    actors_casting == NULL)
+		return;
+	camera.x = eye[0];
+	camera.y = eye[1];
+	camera.z = eye[2];
+	for (i = 0; i < actors_casting->len; i++)
+		lrg_billboard_batch_draw_shadow((LrgBillboardBatch *)g_ptr_array_index(actors_casting, i),
+		                                pass_renderer, &camera);
+}
+
+guint
+lf_lighting_get_actor_caster_count(void)
+{
+	return actors_casting != NULL ? actors_casting->len : 0;
+}
+
+/*
+ * rotate_actor_casters:
+ * A frame begins: last frame's notes become this frame's casters (the
+ * entity layers draw after the shadow passes, so they cast one frame
+ * late), and the notes start empty.
+ */
+static void
+rotate_actor_casters(void)
+{
+	g_clear_pointer(&actors_casting, g_ptr_array_unref);
+	actors_casting = actors_noted;
+	actors_noted = NULL;
 }
 
 /* --- M14 (U14.1): the windows of interiors --- */
@@ -1871,6 +1930,8 @@ lf_lighting_prepare_shadows(
 
 	/* a frame begins: this frame's lights go to the light set once */
 	self->synced = FALSE;
+	rotate_actor_casters();
+	g_object_get(self->config, "video-billboard-shadows", &billboard_shadows_on, NULL);
 	if (!self->enabled || self->drawing || self->space == LF_SPACE_NONE ||
 	    !ensure_light_set(self))
 		return 0;

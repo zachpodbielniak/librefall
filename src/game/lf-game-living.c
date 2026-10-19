@@ -17,6 +17,7 @@
 #include "lf-game-private.h"
 #include "entity/lf-npc-private.h"
 #include "living/lf-living-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 
@@ -184,5 +185,7 @@ lf_game_draw_world_living(
 	camera.x = eye[0];
 	camera.y = eye[1];
 	camera.z = eye[2];
+	/* gaps G8: receives the sun's shadows and casts next frame */
+	lf_lighting_billboard_actor(draw->batch);
 	lrg_billboard_batch_draw(draw->batch, &camera);
 }
