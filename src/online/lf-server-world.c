@@ -298,6 +298,7 @@ typedef struct {
 	guint      risen_serial;
 	gchar     *risen;        /* the "risen" text of that resurrection */
 	gchar     *spirit_room;  /* runtime: the room whose stones were sent last */
+	gchar     *woke_room;    /* runtime (the gaps unit G5): the room last made sure to run */
 } Character;
 
 typedef struct {
@@ -385,6 +386,9 @@ struct _LfServerWorld {
 	GPtrArray           *healers;
 	gboolean             healers_tried;
 	gdouble              spirit_clock;
+	/* the gaps unit G5: awards held for guests away (account -> GPtrArray
+	 * of GuestAward*), kept while the realm keeps guest tokens */
+	GHashTable          *guest_awards;
 };
 
 G_DEFINE_FINAL_TYPE(LfServerWorld, lf_server_world, G_TYPE_OBJECT)
@@ -432,6 +436,8 @@ static void spirit_send(LfServerWorld *self, Character *c, const gchar *step, co
 static void act_spirit(LfServerWorld *self, Character *c, guint64 target, const gchar *request, guint serial);
 static void spirit_tick(LfServerWorld *self, gdouble step);
 static void law_tick(LfServerWorld *self, Sim *sim);
+static void room_wake(LfServerWorld *self, Character *c);
+static gboolean account_is_guest(const gchar *account);
 
 /* ------------------------------------------------------------------ */
 /* Small things                                                       */
@@ -1032,6 +1038,7 @@ character_free(gpointer data)
 	g_free(c->offer_name);
 	g_free(c->risen);
 	g_free(c->spirit_room);
+	g_free(c->woke_room);
 	if (c->ledger != NULL) {
 		g_signal_handlers_disconnect_by_data(c->ledger, c);
 		g_object_unref(c->ledger);
@@ -8795,6 +8802,9 @@ lf_server_world_send_realm_mail(
 	}
 	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
 	                                     account, NULL);
+	/* the gaps unit G5: a guest's letter is held for its next log-in */
+	if (record == NULL && account_is_guest(account))
+		return lf_server_world_hold_guest_award(self, account, gold, NULL, subject);
 	if (record == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s has no stored realm character (a guest)",
 		            account);
@@ -9373,6 +9383,7 @@ lf_server_world_tick(
 		rest_tick(self, c, step);
 		travel_tick(self, c, step);
 		respawn_tick(self, c);
+		room_wake(self, c);
 	}
 	spirit_tick(self, step);
 	mail_tick(self);
@@ -9463,6 +9474,132 @@ lf_server_world_advance(
 }
 
 /* ------------------------------------------------------------------ */
+/* The gaps unit G5: awards held for guests away                      */
+
+/*
+ * A guest has no stored realm character and so no mailbox: a reward it
+ * earned while away (a raid it fought in, a finder run it left before
+ * the end) would be lost.  The realm holds it instead, in memory, under
+ * the guest's account, for guest-token-seconds from when it was earned
+ * (as long as the guest's token can bring the same account back); the
+ * guest's next log-in with that token is paid with a signed reward
+ * receipt, and told.  A guest that never comes back in that time, or a
+ * restart of the server (guest tokens do not outlive it either), loses
+ * it.  lf_server_world_send_realm_mail() and lf_server_world_mail_reward()
+ * hold a guest's letter this way.
+ */
+
+typedef struct {
+	guint     gold;
+	GVariant *items;     /* a(syuay), nullable */
+	gchar    *reason;
+	gint64    expires;   /* Unix seconds */
+} GuestAward;
+
+static void
+guest_award_free(gpointer data)
+{
+	GuestAward *award;
+
+	award = (GuestAward *)data;
+	g_clear_pointer(&award->items, g_variant_unref);
+	g_free(award->reason);
+	g_free(award);
+}
+
+static gboolean
+account_is_guest(const gchar *account)
+{
+	return account != NULL && g_str_has_prefix(account, "guest-") && lf_online_account_is_valid(account);
+}
+
+gboolean
+lf_server_world_hold_guest_award(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	GVariant      *items,
+	const gchar   *reason
+){
+	g_autoptr(GVariant) owned = NULL;
+	GuestAward *award;
+	GPtrArray *list;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	if (items != NULL)
+		owned = g_variant_ref_sink(items);
+	if (!account_is_guest(account) || gold > LF_WORLD_MAX_GOLD ||
+	    (owned != NULL && !g_variant_is_of_type(owned, G_VARIANT_TYPE("a(syuay)"))))
+		return FALSE;
+	if (gold == 0 && (owned == NULL || g_variant_n_children(owned) == 0))
+		return TRUE;
+	if (self->guest_awards == NULL)
+		self->guest_awards = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+		                                           (GDestroyNotify)g_ptr_array_unref);
+	list = (GPtrArray *)g_hash_table_lookup(self->guest_awards, account);
+	if (list == NULL) {
+		list = g_ptr_array_new_with_free_func(guest_award_free);
+		g_hash_table_replace(self->guest_awards, g_strdup(account), list);
+	}
+	award = g_new0(GuestAward, 1);
+	award->gold = gold;
+	award->items = owned != NULL ? g_variant_ref(owned) : NULL;
+	award->reason = g_strdup(reason != NULL ? reason : "the realm");
+	award->expires = now_unix(self) + (gint64)lf_server_config_get_guest_token_seconds(config(self));
+	g_ptr_array_add(list, award);
+	return TRUE;
+}
+
+guint
+lf_server_world_count_guest_awards(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	GPtrArray *list;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), 0);
+
+	list = self->guest_awards != NULL && account != NULL
+	       ? (GPtrArray *)g_hash_table_lookup(self->guest_awards, account) : NULL;
+	return list != NULL ? list->len : 0;
+}
+
+/* a guest back with its token: what it is owed, paid (the expired dropped) */
+static void
+guest_awards_deliver(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	g_autoptr(GPtrArray) list = NULL;
+	gpointer stolen;
+	gint64 now;
+	guint i;
+
+	if (self->guest_awards == NULL ||
+	    !g_hash_table_steal_extended(self->guest_awards, account, &stolen, (gpointer *)&list))
+		return;
+	g_free(stolen);
+	now = now_unix(self);
+	for (i = 0; i < list->len; i++) {
+		g_autofree gchar *text = NULL;
+		GuestAward *award;
+
+		award = (GuestAward *)g_ptr_array_index(list, i);
+		if (now >= award->expires)
+			continue;
+		if (!lf_server_world_grant_reward(self, account, award->gold,
+		                                  award->items != NULL ? g_variant_ref(award->items) : NULL,
+		                                  award->reason))
+			continue;
+		text = g_strdup_printf("While you were away %s paid you %u gold%s.", award->reason, award->gold,
+		                       award->items != NULL && g_variant_n_children(award->items) > 0
+		                       ? " and the spoils" : "");
+		send_event(self, account, LF_WORLD_EVENT_MAIL, 0, "The realm", text, 0);
+	}
+}
+
+/* ------------------------------------------------------------------ */
 /* Players come and go                                                */
 
 static void
@@ -9518,6 +9655,9 @@ on_player_joined(
 	/* the gaps unit G5: a death that was running runs on */
 	if (c->spirit != LF_SPIRIT_STATE_ALIVE)
 		spirit_send(self, c, "state", c->spirit_killer, 0);
+	/* the gaps unit G5: a guest back with its token is paid what it earned away */
+	if (c->guest)
+		guest_awards_deliver(self, account);
 }
 
 static void
@@ -9537,6 +9677,31 @@ on_player_left(
 	c->online = FALSE;
 	character_save(self, c);
 	g_hash_table_remove(self->characters, account);
+}
+
+/*
+ * room_wake:
+ * The gaps unit G5: a player (or a bot placed by the server) who comes
+ * into a room whose simulation went to sleep while the server's room
+ * stayed open (it closes only at the next sweep) wakes it: room-opened
+ * is not emitted again for a room that never closed.  Asked once per
+ * room change, so a room that plans nothing is not planned every tick.
+ */
+static void
+room_wake(
+	LfServerWorld *self,
+	Character     *c
+){
+	const gchar *room;
+
+	room = lf_server_get_player_room(self->server, c->account);
+	if (room == NULL || g_strcmp0(room, c->woke_room) == 0)
+		return;
+	g_free(c->woke_room);
+	c->woke_room = g_strdup(room);
+	if (!g_hash_table_contains(self->sims, room) && lf_server_get_room(self->server, room) != NULL &&
+	    !g_hash_table_contains(self->forgotten, room))
+		sim_open(self, room);
 }
 
 static void
@@ -9573,6 +9738,7 @@ lf_server_world_finalize(GObject *object)
 	g_clear_object(&self->random);
 	g_clear_object(&self->maps);
 	g_clear_pointer(&self->healers, g_ptr_array_unref);
+	g_clear_pointer(&self->guest_awards, g_hash_table_unref);
 	g_clear_pointer(&self->catalogue, lf_content_catalogue_unref);
 	g_clear_object(&self->weather);
 	g_clear_pointer(&self->missiles, g_ptr_array_unref);
@@ -11848,6 +12014,7 @@ lf_server_world_mail_reward(
 	g_autoptr(GVariant) mails = NULL;
 	g_autoptr(GPtrArray) made = NULL;
 	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GError) missing = NULL;
 	GVariantBuilder letters;
 	GVariantDict letter;
 	GVariantDict box;
@@ -11876,9 +12043,15 @@ lf_server_world_mail_reward(
 		return FALSE;
 	}
 	record = lf_server_store_load_record(lf_server_get_store(self->server), LF_SERVER_RECORD_CHARACTER,
-	                                     account, error);
-	if (record == NULL)
+	                                     account, &missing);
+	/* the gaps unit G5: a guest's reward is held for its next log-in */
+	if (record == NULL && account_is_guest(account) && g_error_matches(missing, LF_ERROR, LF_ERROR_NOT_FOUND))
+		return lf_server_world_hold_guest_award(self, account, gold,
+		                                        owned != NULL ? g_variant_ref(owned) : NULL, subject);
+	if (record == NULL) {
+		g_propagate_error(error, g_steal_pointer(&missing));
 		return FALSE;
+	}
 	mailbox = load_mailbox(self, account, error);
 	if (mailbox == NULL)
 		return FALSE;

@@ -879,6 +879,33 @@ lf_server_world_add_stone(
 	const gdouble *position
 );
 
+/*
+ * lf_server_world_hold_guest_award:
+ * The gaps unit G5: a reward of @gold and @items (a(syuay), floating
+ * reference consumed, nullable) for the guest @account, which has no
+ * mailbox, held in memory for guest-token-seconds and paid (a signed
+ * reward receipt, a line) at the guest's next log-in with its token.
+ * FALSE for an account that is no guest or bad items; the realm's mail
+ * (lf_server_world_send_realm_mail(), lf_server_world_mail_reward())
+ * holds a guest's letter this way.  Lost when the guest does not come
+ * back in time or the server restarts (guest tokens end with it too).
+ */
+gboolean
+lf_server_world_hold_guest_award(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	GVariant      *items,
+	const gchar   *reason
+);
+
+/* the awards held for the guest @account (tests) */
+guint
+lf_server_world_count_guest_awards(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
 /* the replicated entity of the door @id of the running room @key, 0 when
  * there is none (tests) */
 guint64

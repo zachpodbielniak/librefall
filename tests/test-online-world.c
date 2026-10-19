@@ -2609,6 +2609,66 @@ test_spirit_store(void)
 	realm_teardown(&realm);
 }
 
+static gboolean
+nobody_plays(gpointer data)
+{
+	return lf_server_get_player_count(((Realm *)data)->server) == 0;
+}
+
+/*
+ * The gaps unit G5: a guest away is paid at its next log-in with its
+ * token: the realm's letter (a raid's, a finder run's) is held for it.
+ */
+static void
+test_guest_award(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *account = NULL;
+	g_autofree gchar *token = NULL;
+	LfOnlineClient *g;
+	Heard *hg;
+	guint32 gold;
+	Realm realm;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	g = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Rover");
+	account = g_strdup(lf_online_client_get_account(g));
+	token = g_strdup(lf_online_client_get_token(g));
+	/* the connection drops without a goodbye: the token stays good */
+	g_ptr_array_remove(realm.clients, g);
+	g_assert_true(run_until(&realm, nobody_plays, &realm, 10.0));
+
+	/* away: the letters are held (a guest has no mailbox) */
+	g_assert_true(lf_server_world_send_realm_mail(server_world(&realm), account, "The group finder",
+	                                              "Your share while you were away.", 40, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_server_world_mail_reward(server_world(&realm), account, "The realm", "Hallow Raid",
+	                                          "Your share.", 60, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_server_world_count_guest_awards(server_world(&realm), account), ==, 2);
+	/* nobody else's: a stored account without a record is refused as before */
+	g_assert_false(lf_server_world_hold_guest_award(server_world(&realm), "wren", 5, NULL, "x"));
+
+	/* back with the token: paid and told */
+	g = realm_client(&realm);
+	hg = heard_of(g);
+	g_assert_true(lf_online_client_connect(g, "localhost", lf_server_get_port(realm.server),
+	                                       LF_ONLINE_MODE_RESUME, "", token, NULL, NULL));
+	g_assert_true(run_until(&realm, settled, g, 30.0));
+	g_assert_cmpstr(lf_online_client_get_account(g), ==, account);
+	g_assert_true(wait_heard(&realm, hg->events, "mail:The realm:While you were away Hallow Raid paid you 60", 1));
+	g_assert_cmpuint(lf_server_world_count_guest_awards(server_world(&realm), account), ==, 0);
+	{
+		g_autoptr(GVariant) character = NULL;
+
+		character = lf_server_world_get_character(server_world(&realm), account);
+		g_assert_true(g_variant_lookup(character, "gold", "u", &gold));
+		g_assert_cmpuint(gold, ==, 100);
+	}
+	realm_teardown(&realm);
+}
+
 gint
 main(
 	gint   argc,
@@ -2641,5 +2701,6 @@ main(
 	g_test_add_func("/online/world/cloud-large", test_cloud_large);
 	g_test_add_func("/online/world/room-fixture", test_room_fixture);
 	g_test_add_func("/online/world/spirit-store", test_spirit_store);
+	g_test_add_func("/online/world/guest-award", test_guest_award);
 	return g_test_run();
 }

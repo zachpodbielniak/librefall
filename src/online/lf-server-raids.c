@@ -1442,7 +1442,10 @@ owed_free(gpointer data)
  * gets the gold and the loot as a letter of the realm (U17.1's mail,
  * waiting in the mailbox) and the renown and any mount when they next
  * come (the "owed" of the raids' section).  Both are locked out like the
- * others.  A guest that left takes nothing: its character left with it.
+ * others.  The gaps unit G5: a guest that left has no mailbox; the realm
+ * holds its gold and loot for its next log-in with its guest token
+ * (lf_server_world_hold_guest_award(), through the realm's mail), and
+ * its renown and mount wait in "owed" as anyone's.
  */
 static GPtrArray *
 raid_pay(

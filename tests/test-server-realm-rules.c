@@ -1242,6 +1242,30 @@ test_revenant(void)
 	realm_teardown(&realm);
 }
 
+/* a room whose simulation slept while the server kept the room open wakes
+ * when a player (a bot placed by the server) comes back into it */
+static void
+test_room_wake(void)
+{
+	Realm realm;
+
+	realm_setup(&realm, FALSE);
+	set_plan(&realm, BIG, plan_of(900.0, 900.0, 1, NULL));
+	realm_start(&realm);
+	join(&realm, "bot-bors", BIG, 1.0, 1.0);
+	advance(&realm, 0.3);
+	g_assert_true(lf_server_world_is_room_run(world_of(&realm), BIG));
+	place(&realm, "bot-bors", OUTSIDE, 0.0, 0.0);
+	advance(&realm, 3.0);
+	g_assert_false(lf_server_world_is_room_run(world_of(&realm), BIG));
+	/* the server's room was not swept (no iteration): room-opened is not emitted again */
+	g_assert_nonnull(lf_server_get_room(realm.server, BIG));
+	place(&realm, "bot-bors", BIG, 1.0, 1.0);
+	advance(&realm, 0.2);
+	g_assert_true(lf_server_world_is_room_run(world_of(&realm), BIG));
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int    argc,
@@ -1256,5 +1280,6 @@ main(
 	g_test_add_func("/server-foes/ranks", test_ranks);
 	g_test_add_func("/server-foes/town-watch", test_town_watch);
 	g_test_add_func("/server-foes/revenant", test_revenant);
+	g_test_add_func("/server-rooms/wake", test_room_wake);
 	return g_test_run();
 }
