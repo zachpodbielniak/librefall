@@ -1997,10 +1997,12 @@ test_v2_item_layout_3(
  * The M21 integration: the activities section (M13 U13.9) keeps the
  * items lying in the world as item states too, so it takes the item step
  * 1 -> 2.  tests/fixtures/saves/v2/transmog.yaml with a hand-written
- * version 1 activities section (one layout 2 item lying in the world)
- * added to its subsystems' sections goes through lf_save_upgrade_directory(): the section comes
- * out at version 2, its item state at layout 3 with no look, the rest as
- * it was.
+ * version 1 activities section (two layout 2 items lying in the world,
+ * one in a dungeon, one outside) added to its subsystems' sections goes
+ * through lf_save_upgrade_directory(): the section comes out at version
+ * 3 (the gaps pass G1's step 2 -> 3 keeps the exterior item's numbers as
+ * its pixel-frame position), its item states at layout 3 with no look,
+ * the rest as it was.
  */
 static void
 test_activities_item_layout_3(
@@ -2024,6 +2026,8 @@ test_activities_item_layout_3(
 	g_assert_cmpuint(g_string_replace(edited, "      'wren-notes': <",
 		"      'activities': <{'searched': <@a{st} {}>, 'scattered': <@as []>, "
 		"'items': <[('dungeon:101,200', 1.0, 2.0, 3.0, <{'template': <7>, 'group-index': <1>, "
+		"'enchantments': <@ai []>, 'magic': <@as []>, 'version': <uint32 2>}>), "
+		"('exterior:101,200', 400.5, 12.25, -300.75, <{'template': <7>, 'group-index': <1>, "
 		"'enchantments': <@ai []>, 'magic': <@as []>, 'version': <uint32 2>}>)]>}>,\n"
 		"      'wren-notes': <", 1), ==, 1);
 	g_assert_true(g_file_set_contents(path, edited->str, -1, &error));
@@ -2032,7 +2036,8 @@ test_activities_item_layout_3(
 
 	g_assert_true(lf_save_upgrade_directory(f->dir, &results, &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(file_section_version(path, LF_ACTIVITIES_SAVE_SECTION), ==, 2);
+	/* the gaps pass G1: 2 -> 3 names the exterior item's frame, its numbers kept */
+	g_assert_cmpuint(file_section_version(path, LF_ACTIVITIES_SAVE_SECTION), ==, 3);
 	state = read_section(path, "sections");
 	text = g_variant_print(state, FALSE);
 	g_assert_nonnull(strstr(text, "'activities'"));
@@ -2040,6 +2045,7 @@ test_activities_item_layout_3(
 	g_assert_null(strstr(text, "'version': <uint32 2>"));
 	g_assert_null(strstr(text, "'look'"));
 	g_assert_nonnull(strstr(text, "'dungeon:101,200'"));
+	g_assert_nonnull(strstr(text, "('exterior:101,200', 400.5, 12.25, -300.75"));
 }
 
 /* (transfer full) @value with the layout version taken off every item

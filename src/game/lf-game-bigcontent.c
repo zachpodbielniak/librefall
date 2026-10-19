@@ -37,7 +37,7 @@ typedef struct {
 	guint           max_health;
 } SerpentView;
 
-/* the realm serpent's room frame to engine: the pixel's scene origin, as
+/* the realm serpent's room frame to engine: the pixel's fixed frame, as
  * the online feature sends positions (lf-feature-online.c) */
 static gboolean
 realm_view(
@@ -72,7 +72,7 @@ realm_view(
 		    here_kind != LF_ONLINE_SPACE_EXTERIOR || ABS(hx - x) > 1 || ABS(hy - y) > 1)
 			return FALSE;
 	}
-	if (!lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin))
+	if (!lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, origin))
 		return FALSE;
 	out->base[0] = origin[0] + (gfloat)serpent->x;
 	out->base[1] = origin[1];

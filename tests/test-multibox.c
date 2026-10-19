@@ -66,7 +66,7 @@ report_player(Fx *f)
 	if (room == NULL || !lf_online_room_key_parse(room, &kind, &x, &y))
 		return;
 	if (kind == LF_ONLINE_SPACE_EXTERIOR)
-		g_assert_true(lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin));
+		g_assert_true(lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, origin));
 	lf_session_get_player_position(f->session, feet);
 	if (g_strcmp0(room, f->room) != 0) {
 		g_assert_true(lf_online_client_enter(f->player, room, feet[0] - origin[0], feet[1] - origin[1],
@@ -323,7 +323,7 @@ my_room_position(
 	g_assert_true(lf_online_room_key_parse(f->room, &kind, &x, &y));
 	world = lf_session_get_world(f->session);
 	if (kind == LF_ONLINE_SPACE_EXTERIOR)
-		g_assert_true(lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin));
+		g_assert_true(lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, origin));
 	lf_session_get_player_position(f->session, feet);
 	out[0] = (gdouble)(feet[0] - origin[0]);
 	out[1] = (gdouble)(feet[1] - origin[1]);

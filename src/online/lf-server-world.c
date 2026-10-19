@@ -42,6 +42,7 @@
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-combat-private.h"
 #include "online/lf-server-pvp-private.h"
+#include "online/lf-walk-grid-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -91,6 +92,16 @@
 #define NEW_HEALTH (25)
 
 #define KEY_BYTES (32)
+
+/* DFU's transportation group indices (lf-travel.c): the small cart and the horse */
+#define TRANSPORT_CART  (0)
+#define TRANSPORT_HORSE (1)
+
+/* G1: the ids of an exterior's encounters (above any plan's own) */
+#define ENCOUNTER_ID_BASE (0xE0000000u)
+
+/* G1: the most classic minutes one tick rolls encounters for (a jump of the clock) */
+#define ENCOUNTER_CATCH_UP (60u)
 
 typedef struct {
 	guint64  id;
@@ -142,6 +153,7 @@ typedef struct {
 	gdouble    classic;      /* seconds to its next classic AI tick */
 	gboolean   seen;         /* its target was in sight at the last look */
 	gboolean   transient;    /* M19: a raid's foe: never remembered, never respawns */
+	gboolean   skinned;      /* G1: its body was skinned (once a death) */
 	gboolean   ally;         /* M19: a defender of the town (the town watch): fights the
 	                          * other foes, is never attacked by players */
 	guint32    target_foe;   /* M19: the foe it fights (an ally's quarry, or the ally a
@@ -218,6 +230,18 @@ typedef struct {
 	gboolean    watch_called; /* the gaps unit G5: town-watch's guards stand for an ordinary fight */
 	gdouble     watch_quiet;  /* seconds since a foe last fought a player here */
 	gint        town;         /* -1 not known yet, 0 no town, 1 a town's room */
+	/* G1: a server-run exterior (the plan's "exterior" and "heights") */
+	gboolean    exterior;
+	gint        climate;     /* CLIMATE.PAK world climate of the pixel */
+	gboolean    has_rect;
+	gdouble     rect[4];     /* the location's area: x min, z min, x max, z max */
+	gdouble    *heights;     /* n * n ground heights: row j at z = -j * step, column i at x = i * step */
+	guint       n_heights;   /* n, 0 without */
+	LfWalkGrid *grid;        /* G1: the exterior's walk grid ("walk"), NULL without */
+	GArray     *entrances;   /* G1: gdouble x, y, z: where players come in ("entrances"), NULL without */
+	guint64     minute;      /* the last classic minute the encounters were rolled for */
+	guint32     encounters;  /* encounter foes made (their ids) */
+	GHashTable *told;        /* accounts told that the realm runs the room */
 } Sim;
 
 typedef struct {
@@ -262,6 +286,11 @@ typedef struct {
 	gchar     *upload_slot;
 	guint      upload_next;
 	gboolean   travelling;
+	gboolean   owns_ship;    /* G1: the "ship" section: the game's ship, brought once */
+	gint64     ship_imported; /* G1: when it was brought (Unix seconds), 0: never */
+	gint       arrival_x;    /* G1: the pixel the realm's last journey arrived at */
+	gint       arrival_y;
+	gint64     arrival_until_us; /* G1: until when its arrival may come (0: none) */
 	gdouble    travel_left;  /* real seconds still to wait */
 	gdouble    travel_at[3];
 	guint64    travel_target;
@@ -413,6 +442,13 @@ struct _LfServerWorld {
 	/* the gaps unit G5: awards held for guests away (account -> GPtrArray
 	 * of GuestAward*), kept while the realm keeps guest tokens */
 	GHashTable          *guest_awards;
+	/* G1: who makes an exterior encounter's foe (the server's session) */
+	LfServerGuildTravelFunc guild_travel;   /* G1: the guilds' travel benefits */
+	gpointer             guild_travel_data;
+	GDestroyNotify       guild_travel_destroy;
+	LfServerFoeMaker     foe_maker;
+	gpointer             foe_maker_data;
+	GDestroyNotify       foe_maker_destroy;
 };
 
 G_DEFINE_FINAL_TYPE(LfServerWorld, lf_server_world, G_TYPE_OBJECT)
@@ -429,6 +465,7 @@ enum {
 	SIGNAL_PLAYER_HARMED,
 	SIGNAL_TRAVELLED,
 	SIGNAL_FOE_HURT,
+	SIGNAL_ENCOUNTER,
 	N_SIGNALS
 };
 
@@ -462,6 +499,7 @@ static void spirit_tick(LfServerWorld *self, gdouble step);
 static void law_tick(LfServerWorld *self, Sim *sim);
 static void room_wake(LfServerWorld *self, Character *c);
 static gboolean account_is_guest(const gchar *account);
+static gboolean sim_ground(Sim *sim, gdouble x, gdouble z, gdouble *out);
 
 /* ------------------------------------------------------------------ */
 /* Small things                                                       */
@@ -1449,6 +1487,25 @@ character_load_vault(
 	}
 }
 
+/* G1: reads the "ship" section (v1: owned b, imported x); a record
+ * without it never brought a ship */
+static void
+character_load_ship(
+	Character *c,
+	GVariant  *record
+){
+	g_autoptr(GVariant) ship = NULL;
+	gboolean owned;
+	gint64 imported;
+
+	ship = g_variant_lookup_value(record, "ship", G_VARIANT_TYPE_VARDICT);
+	if (ship == NULL || !g_variant_lookup(ship, "owned", "b", &owned) ||
+	    !g_variant_lookup(ship, "imported", "x", &imported) || imported <= 0)
+		return;
+	c->owns_ship = owned;
+	c->ship_imported = imported;
+}
+
 /* the character record's sections as stored (floating) */
 static GVariant *
 character_sections(Character *c)
@@ -1465,6 +1522,15 @@ character_sections(Character *c)
 	g_variant_dict_insert_value(&sections, "spirit", character_spirit(c));
 	g_variant_dict_insert_value(&sections, "guilds", character_guilds(c));
 	g_variant_dict_insert_value(&sections, "vault", character_vault(c));
+	/* G1: the ship, once it was brought */
+	if (c->ship_imported > 0) {
+		GVariantDict ship;
+
+		g_variant_dict_init(&ship, NULL);
+		g_variant_dict_insert(&ship, "owned", "b", c->owns_ship);
+		g_variant_dict_insert(&ship, "imported", "x", c->ship_imported);
+		g_variant_dict_insert_value(&sections, "ship", g_variant_dict_end(&ship));
+	}
 	return g_variant_dict_end(&sections);
 }
 
@@ -1632,6 +1698,108 @@ plan_coords(
 	       fabs(out[1]) < 1.0e7 && fabs(out[2]) < 1.0e7;
 }
 
+/*
+ * plan_exterior_ok:
+ * G1: an exterior's "exterior" (a{sv}: "climate" i, "location" (dddd)
+ * with its minimum below its maximum) and "heights" (ad: n * n finite
+ * heights, 2 <= n <= LF_SERVER_WORLD_MAX_HEIGHTS).
+ */
+static gboolean
+plan_exterior_ok(
+	GVariant  *plan,
+	GError   **error
+){
+	g_autoptr(GVariant) exterior = NULL;
+	g_autoptr(GVariant) heights = NULL;
+
+	exterior = g_variant_lookup_value(plan, "exterior", NULL);
+	if (exterior != NULL) {
+		g_autoptr(GVariant) climate = NULL;
+		g_autoptr(GVariant) location = NULL;
+
+		if (!g_variant_is_of_type(exterior, G_VARIANT_TYPE_VARDICT))
+			return plan_fail(error, "exterior is not an a{sv}");
+		climate = g_variant_lookup_value(exterior, "climate", NULL);
+		if (climate != NULL && !g_variant_is_of_type(climate, G_VARIANT_TYPE_INT32))
+			return plan_fail(error, "the exterior's climate is not i");
+		location = g_variant_lookup_value(exterior, "location", NULL);
+		if (location != NULL) {
+			gdouble r[4];
+
+			if (!g_variant_is_of_type(location, G_VARIANT_TYPE("(dddd)")))
+				return plan_fail(error, "the exterior's location is not (dddd)");
+			g_variant_get(location, "(dddd)", &r[0], &r[1], &r[2], &r[3]);
+			if (!isfinite(r[0]) || !isfinite(r[1]) || !isfinite(r[2]) || !isfinite(r[3]) ||
+			    r[0] > r[2] || r[1] > r[3])
+				return plan_fail(error, "the exterior's location is no area");
+		}
+	}
+	{
+		g_autoptr(GVariant) entrances = NULL;
+
+		entrances = g_variant_lookup_value(plan, "entrances", NULL);
+		if (entrances != NULL) {
+			GVariantIter iter;
+			gdouble at[3];
+
+			if (!g_variant_is_of_type(entrances, G_VARIANT_TYPE("a(ddd)")) ||
+			    g_variant_n_children(entrances) > PLAN_MAX_OBJECTS)
+				return plan_fail(error, "entrances are not a(ddd) of at most 2048");
+			g_variant_iter_init(&iter, entrances);
+			while (g_variant_iter_next(&iter, "(ddd)", &at[0], &at[1], &at[2]))
+				if (!isfinite(at[0]) || !isfinite(at[1]) || !isfinite(at[2]))
+					return plan_fail(error, "an entrance is not finite");
+		}
+	}
+	{
+		g_autoptr(GVariant) walk = NULL;
+
+		walk = g_variant_lookup_value(plan, "walk", NULL);
+		if (walk != NULL) {
+			g_autoptr(GVariant) cells = NULL;
+			const guint8 *data;
+			gdouble cell;
+			guint32 size;
+			gsize n;
+			gsize i;
+
+			if (!g_variant_is_of_type(walk, G_VARIANT_TYPE_VARDICT))
+				return plan_fail(error, "walk is not an a{sv}");
+			cells = g_variant_lookup_value(walk, "cells", G_VARIANT_TYPE_BYTESTRING);
+			if (cells == NULL || !g_variant_lookup(walk, "cell", "d", &cell) ||
+			    !g_variant_lookup(walk, "size", "u", &size))
+				return plan_fail(error, "walk needs cell d, size u and cells ay");
+			n = g_variant_get_size(cells);
+			if (!isfinite(cell) || cell < 0.25 || cell > 64.0 || size < 2 || size > 4096 ||
+			    n != (gsize)size * size)
+				return plan_fail(error, "walk is not a square grid of cells");
+			data = (const guint8 *)g_variant_get_data(cells);
+			for (i = 0; i < n; i++)
+				if (data[i] > LF_WALK_GRID_WATER)
+					return plan_fail(error, "a walk cell is neither open, blocked nor water");
+		}
+	}
+	heights = g_variant_lookup_value(plan, "heights", NULL);
+	if (heights != NULL) {
+		const gdouble *values;
+		gsize n;
+		gsize side;
+		gsize i;
+
+		if (!g_variant_is_of_type(heights, G_VARIANT_TYPE("ad")))
+			return plan_fail(error, "heights is not ad");
+		values = (const gdouble *)g_variant_get_fixed_array(heights, &n, sizeof(gdouble));
+		for (side = 2; side * side < n; side++)
+			;
+		if (side * side != n || side > LF_SERVER_WORLD_MAX_HEIGHTS)
+			return plan_fail(error, "heights is not a square grid");
+		for (i = 0; i < n; i++)
+			if (!isfinite(values[i]) || fabs(values[i]) >= 1.0e7)
+				return plan_fail(error, "a height is not finite");
+	}
+	return TRUE;
+}
+
 static gboolean
 plan_items_ok(GVariant *entry)
 {
@@ -1786,7 +1954,7 @@ lf_server_world_check_plan(
 	       plan_list_ok(plan, "containers", 2, ids, error) &&
 	       plan_list_ok(plan, "npcs", 3, ids, error) && plan_list_ok(plan, "props", 4, ids, error) &&
 	       lf_server_combat_check_geometry(plan, error) &&
-	       lf_server_combat_check_terrain(plan, error);
+	       lf_server_combat_check_terrain(plan, error) && plan_exterior_ok(plan, error);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1854,6 +2022,10 @@ sim_free(gpointer data)
 	g_hash_table_unref(sim->containers);
 	g_clear_object(&sim->level);
 	g_clear_pointer(&sim->stones, g_array_unref);
+	g_free(sim->heights);
+	g_clear_pointer(&sim->grid, lf_walk_grid_free);
+	g_clear_pointer(&sim->entrances, g_array_unref);
+	g_clear_pointer(&sim->told, g_hash_table_unref);
 	g_free(sim);
 }
 
@@ -1974,6 +2146,7 @@ foe_reset(
 	foe->target_foe = 0;
 	foe->cooldown = 0.0;
 	g_hash_table_remove_all(foe->damagers);
+	foe->skinned = FALSE;
 	g_ptr_array_unref(foe->items);
 	foe->items = items_from_plan(self, foe->plan_items);
 	foe->gold = foe->plan_gold;
@@ -2154,14 +2327,88 @@ sim_from_plan(
 	}
 	/* U17.5: walls and floors: the walk and sight mesh */
 	sim->level = room_level(self, key, plan);
+	/* G1: an exterior the realm runs: its encounters and its ground */
+	{
+		g_autoptr(GVariant) exterior = NULL;
+		g_autoptr(GVariant) heights = NULL;
+
+		exterior = g_variant_lookup_value(plan, "exterior", G_VARIANT_TYPE_VARDICT);
+		if (exterior != NULL) {
+			sim->exterior = TRUE;
+			sim->climate = LF_CLIMATE_DEFAULT;
+			(void)g_variant_lookup(exterior, "climate", "i", &sim->climate);
+			sim->has_rect = g_variant_lookup(exterior, "location", "(dddd)", &sim->rect[0], &sim->rect[1],
+			                                 &sim->rect[2], &sim->rect[3]);
+			sim->minute = lf_world_time_to_classic(self->clock);
+			sim->told = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		}
+		{
+			g_autoptr(GVariant) walk = NULL;
+
+			walk = g_variant_lookup_value(plan, "walk", G_VARIANT_TYPE_VARDICT);
+			if (walk != NULL) {
+				g_autoptr(GVariant) cells = NULL;
+				gdouble cell;
+				guint32 size;
+
+				cells = g_variant_lookup_value(walk, "cells", G_VARIANT_TYPE_BYTESTRING);
+				if (cells != NULL && g_variant_lookup(walk, "cell", "d", &cell) &&
+				    g_variant_lookup(walk, "size", "u", &size))
+					sim->grid = lf_walk_grid_new(size, cell, (const guint8 *)g_variant_get_data(cells),
+					                             g_variant_get_size(cells));
+			}
+		}
+		{
+			g_autoptr(GVariant) entrances = NULL;
+
+			entrances = g_variant_lookup_value(plan, "entrances", G_VARIANT_TYPE("a(ddd)"));
+			if (entrances != NULL && g_variant_n_children(entrances) > 0) {
+				GVariantIter iter;
+				gdouble at[3];
+
+				sim->entrances = g_array_new(FALSE, FALSE, sizeof(gdouble));
+				g_variant_iter_init(&iter, entrances);
+				while (g_variant_iter_next(&iter, "(ddd)", &at[0], &at[1], &at[2]))
+					g_array_append_vals(sim->entrances, at, 3);
+			}
+		}
+		heights = g_variant_lookup_value(plan, "heights", G_VARIANT_TYPE("ad"));
+		if (heights != NULL) {
+			const gdouble *values;
+			gsize n;
+
+			values = (const gdouble *)g_variant_get_fixed_array(heights, &n, sizeof(gdouble));
+			for (sim->n_heights = 2; (gsize)sim->n_heights * sim->n_heights < n; sim->n_heights++)
+				;
+			sim->heights = (gdouble *)g_memdup2(values, n * sizeof(gdouble));
+		}
+	}
 	return sim;
 }
 
 static gboolean
 sim_is_empty(Sim *sim)
 {
+	/* G1: an exterior the realm runs is kept even while nothing stands there */
 	return g_hash_table_size(sim->foes) == 0 && g_hash_table_size(sim->doors) == 0 &&
-	       g_hash_table_size(sim->containers) == 0 && g_hash_table_size(sim->figures) == 0;
+	       g_hash_table_size(sim->containers) == 0 && g_hash_table_size(sim->figures) == 0 &&
+	       !sim->exterior;
+}
+
+/* whether @sim holds anything a memory keeps: doors, containers, foes that are no raid's or encounter's */
+static gboolean
+sim_has_own(Sim *sim)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	if (g_hash_table_size(sim->doors) > 0 || g_hash_table_size(sim->containers) > 0)
+		return TRUE;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (!((Foe *)value)->transient)
+			return TRUE;
+	return FALSE;
 }
 
 /* the memory record: what changed since the plan, and when it lapses */
@@ -2676,7 +2923,7 @@ sim_remember(
 	/* a room with nothing of its own (an empty sim that only carried a
 	 * fight's missiles or a raid's transient foes) leaves no memory, nor
 	 * does a forgotten one (a closed instance) */
-	if (sim_is_empty(sim) || g_hash_table_contains(self->forgotten, sim->key))
+	if (!sim_has_own(sim) || g_hash_table_contains(self->forgotten, sim->key))
 		return;
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "memory", sim_memory(self, sim));
@@ -4579,6 +4826,84 @@ walk_straight(
 		foe->pos[i] += (goal[i] - foe->pos[i]) * move / d;
 }
 
+/* G1: an exterior's walker keeps to the ground of its plan */
+static void
+foe_to_ground(
+	Sim *sim,
+	Foe *foe
+){
+	gdouble ground;
+
+	if (!foe->flies && sim_ground(sim, foe->pos[0], foe->pos[2], &ground))
+		foe->pos[1] = ground;
+}
+
+/*
+ * foe_walk_grid:
+ * G1: one step of a foe over an exterior's walk grid: straight while the
+ * line to the goal crosses only open cells, else along a path of the
+ * grid's bounded A* (asked again as foe_walk() asks the mesh), round the
+ * buildings and through the gates; on the plan's ground.
+ */
+static gboolean
+foe_walk_grid(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	const gdouble *goal,
+	gdouble        budget,
+	gdouble        step
+){
+	if (lf_walk_grid_line_clear(sim->grid, foe->pos, goal)) {
+		foe_clear_path(foe);
+		walk_straight(foe, goal, budget);
+		foe_to_ground(sim, foe);
+		return TRUE;
+	}
+	foe->path_age += step;
+	if (foe->path_failed && foe->path_age < LF_SERVER_COMBAT_REPATH * 2.0)
+		return FALSE;
+	if (foe->path == NULL || foe->path_i >= foe->path_n ||
+	    (foe->path_age >= LF_SERVER_COMBAT_REPATH && distance(goal, foe->path_goal) > 1.0)) {
+		guint n;
+
+		foe_clear_path(foe);
+		foe->path_age = 0.0;
+		memcpy(foe->path_goal, goal, sizeof(foe->path_goal));
+		foe->path = lf_walk_grid_find_path(sim->grid, foe->pos, goal, LF_WALK_GRID_MAX_EXPANDED, &n, NULL);
+		self->stats.paths++;
+		if (foe->path == NULL) {
+			self->stats.paths_failed++;
+			foe->path_failed = TRUE;
+			return FALSE;
+		}
+		foe->path_failed = FALSE;
+		foe->path_n = n;
+		foe->path_i = 1;
+	}
+	while (budget > 1e-6 && foe->path_i < foe->path_n) {
+		gdouble waypoint[3];
+		gdouble leg;
+
+		waypoint[0] = foe->path[foe->path_i * 3];
+		waypoint[1] = foe->pos[1];
+		waypoint[2] = foe->path[foe->path_i * 3 + 2];
+		leg = hypot(waypoint[0] - foe->pos[0], waypoint[2] - foe->pos[2]);
+		foe->yaw = atan2(waypoint[0] - foe->pos[0], waypoint[2] - foe->pos[2]) * 180.0 / G_PI;
+		if (leg <= budget) {
+			foe->pos[0] = waypoint[0];
+			foe->pos[2] = waypoint[2];
+			budget -= leg;
+			foe->path_i++;
+		} else {
+			walk_straight(foe, waypoint, budget);
+			budget = 0.0;
+		}
+		foe_to_ground(sim, foe);
+	}
+	return TRUE;
+}
+
 /*
  * foe_walk:
  * One step of a foe towards @goal, stopping @short_of it: straight when
@@ -4612,7 +4937,11 @@ foe_walk(
 	budget = MIN(foe->speed * step, d - short_of);
 	foe->yaw = atan2(goal[0] - foe->pos[0], goal[2] - foe->pos[2]) * 180.0 / G_PI;
 	if (sim->level == NULL || !lrg_nav_level_is_baked(sim->level)) {
+		/* G1: an exterior walks its grid (a flier flies straight over it) */
+		if (sim->grid != NULL && !foe->flies)
+			return foe_walk_grid(self, sim, foe, goal, budget, step);
 		walk_straight(foe, goal, budget);
+		foe_to_ground(sim, foe);
 		return TRUE;
 	}
 	point_above(foe->pos, 0.0, from);
@@ -5620,6 +5949,257 @@ foe_tick(
 		publish_foe(self, sim, foe);
 }
 
+/* ------------------------------------------------------------------ */
+/* G1: server-run exteriors                                           */
+
+/* the ground height at (@x, @z) of @sim's frame from the plan's grid (bilinear) */
+static gboolean
+sim_ground(
+	Sim     *sim,
+	gdouble  x,
+	gdouble  z,
+	gdouble *out
+){
+	gdouble step;
+	gdouble fi;
+	gdouble fj;
+	gdouble tx;
+	gdouble tz;
+	const gdouble *h;
+	guint n;
+	guint i;
+	guint j;
+
+	if (sim->heights == NULL || sim->n_heights < 2)
+		return FALSE;
+	n = sim->n_heights;
+	step = (gdouble)LF_TERRAIN_SIZE / (gdouble)(n - 1);
+	/* the pixel runs east (+X) and north (-Z) from its frame */
+	fi = CLAMP(x / step, 0.0, (gdouble)(n - 1));
+	fj = CLAMP(-z / step, 0.0, (gdouble)(n - 1));
+	i = MIN((guint)fi, n - 2);
+	j = MIN((guint)fj, n - 2);
+	tx = fi - (gdouble)i;
+	tz = fj - (gdouble)j;
+	h = sim->heights;
+	*out = (h[j * n + i] * (1.0 - tx) + h[j * n + i + 1] * tx) * (1.0 - tz) +
+	       (h[(j + 1) * n + i] * (1.0 - tx) + h[(j + 1) * n + i + 1] * tx) * tz;
+	return TRUE;
+}
+
+/* how many of @sim's encounters stand alive */
+static guint
+encounters_alive(Sim *sim)
+{
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint alive;
+
+	alive = 0;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		if (GPOINTER_TO_UINT(key) >= ENCOUNTER_ID_BASE && ((Foe *)value)->alive)
+			alive++;
+	return alive;
+}
+
+/*
+ * default_encounter:
+ * An encounter's foe from the enemy catalog alone (a server without its
+ * own session): the classic level and health of the mobile for the
+ * player's level, its first attack's damage, its armour as a miss
+ * chance, nothing carried.  A floating a{sv} plan entry, NULL for an
+ * unknown mobile.
+ */
+static GVariant *
+default_encounter(
+	LfServerWorld *self,
+	gint           mobile,
+	guint          level,
+	guint32        id,
+	const gdouble *at
+){
+	g_autoptr(LfEnemy) enemy = NULL;
+	g_autoptr(GError) error = NULL;
+	const LfMobileEnemy *definition;
+	GVariantDict dict;
+
+	enemy = lf_enemy_new(enemies(self), mobile, LF_MOBILE_GENDER_UNSPECIFIED, (gint)MAX(level, 1u), self->random,
+	                     &error);
+	if (enemy == NULL)
+		return NULL;
+	definition = lf_enemy_get_definition(enemy);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "id", "u", id);
+	g_variant_dict_insert(&dict, "name", "s", lf_entity_get_name(LF_ENTITY(enemy)));
+	g_variant_dict_insert(&dict, "mobile", "i", (gint32)mobile);
+	g_variant_dict_insert(&dict, "level", "u", (guint32)MAX(lf_entity_get_level(LF_ENTITY(enemy)), 1));
+	g_variant_dict_insert(&dict, "health", "u",
+	                      (guint32)CLAMP(lf_entity_get_max_health(LF_ENTITY(enemy)), 1, 100000));
+	g_variant_dict_insert(&dict, "damage-min", "u", (guint32)CLAMP(definition->min_damage, 1, 1000));
+	g_variant_dict_insert(&dict, "damage-max", "u",
+	                      (guint32)CLAMP(MAX(definition->max_damage, definition->min_damage), 1, 1000));
+	g_variant_dict_insert(&dict, "armor", "u", (guint32)CLAMP((10 - definition->armor_value) * 5, 0, 60));
+	g_variant_dict_insert(&dict, "x", "d", at[0]);
+	g_variant_dict_insert(&dict, "y", "d", at[1]);
+	g_variant_dict_insert(&dict, "z", "d", at[2]);
+	g_variant_dict_insert(&dict, "gold", "u", 0u);
+	g_variant_dict_insert(&dict, "transient", "b", TRUE);
+	return g_variant_dict_end(&dict);
+}
+
+/*
+ * exterior_spawn:
+ * IntermittentEnemySpawn's placement on the realm: the foe stands
+ * between %LF_ENCOUNTERS_MIN_DISTANCE_OUTSIDE and twice that from the
+ * player, in a random direction, inside the pixel, on the plan's ground;
+ * it is transient (never remembered, never respawning) and comes for
+ * the player it appeared for.
+ */
+static void
+exterior_spawn(
+	LfServerWorld *self,
+	Sim           *sim,
+	const gchar   *account,
+	gint           mobile,
+	guint          level,
+	const gdouble *feet
+){
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder foes;
+	GVariant *entry;
+	gdouble angle;
+	gdouble distance;
+	gdouble at[3];
+	guint32 id;
+	Foe *foe;
+
+	angle = (gdouble)lf_random_float_range(self->random, 0.0f, (gfloat)(2.0 * G_PI));
+	distance = (gdouble)lf_random_float_range(self->random, LF_ENCOUNTERS_MIN_DISTANCE_OUTSIDE,
+	                                          2.0f * LF_ENCOUNTERS_MIN_DISTANCE_OUTSIDE);
+	at[0] = CLAMP(feet[0] + cos(angle) * distance, 1.0, (gdouble)LF_TERRAIN_SIZE - 1.0);
+	at[2] = CLAMP(feet[2] + sin(angle) * distance, -(gdouble)LF_TERRAIN_SIZE + 1.0, -1.0);
+	if (!sim_ground(sim, at[0], at[2], &at[1]))
+		at[1] = feet[1];
+	do {
+		sim->encounters = (sim->encounters + 1u) & 0x0FFFFFFFu;
+		id = ENCOUNTER_ID_BASE + sim->encounters;
+	} while (g_hash_table_contains(sim->foes, GUINT_TO_POINTER(id)));
+	entry = self->foe_maker != NULL ? self->foe_maker(mobile, level, id, at, self->foe_maker_data)
+	                                : default_encounter(self, mobile, level, id, at);
+	if (entry == NULL)
+		return;
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_value(&foes, entry);
+	if (!sim_add_foes(self, sim, g_variant_ref_sink(g_variant_builder_end(&foes)), &error)) {
+		g_message("online server: an encounter in %s: %s", sim->key, error->message);
+		return;
+	}
+	foe = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id));
+	if (foe == NULL)
+		return;
+	/* never remembered whatever the maker said; it comes for its player */
+	foe->transient = TRUE;
+	g_free(foe->target);
+	foe->target = g_strdup(account);
+	g_signal_emit(self, signals[SIGNAL_ENCOUNTER], 0, sim->key, id, mobile, account);
+}
+
+/* one spawn minute of IntermittentEnemySpawn for @account outside */
+static void
+exterior_roll(
+	LfServerWorld *self,
+	Sim           *sim,
+	const gchar   *account,
+	guint32        minute
+){
+	LfEncounterContext context;
+	Character *c;
+	gdouble feet[3];
+	guint32 time_of_day;
+	gint table;
+	gint mobile;
+
+	c = (Character *)g_hash_table_lookup(self->characters, account);
+	if (c == NULL || c->dead || !lf_server_get_player_position(self->server, account, feet) ||
+	    encounters_alive(sim) >= LF_SERVER_WORLD_MAX_ENCOUNTERS)
+		return;
+	memset(&context, 0, sizeof(context));
+	context.space = LF_SPACE_EXTERIOR;
+	context.dungeon_type = -1;
+	context.building_type = -1;
+	context.world_climate = sim->climate;
+	context.in_location_rect = sim->has_rect && feet[0] >= sim->rect[0] && feet[0] <= sim->rect[2] &&
+	                           feet[2] >= sim->rect[1] && feet[2] <= sim->rect[3];
+	time_of_day = minute % 1440u;
+	context.is_day = time_of_day >= 360u && time_of_day <= 1080u;
+	if (!lf_encounters_roll_spawn(&context, minute, c->resting, FALSE, self->random))
+		return;
+	table = lf_encounters_choose_table(&context);
+	mobile = lf_encounters_choose_enemy(enemies(self), table, (gint)MAX(c->level, 1u), self->random);
+	if (mobile < 0)
+		return;
+	exterior_spawn(self, sim, account, mobile, c->level, feet);
+}
+
+/*
+ * exterior_tick:
+ * A realm-run exterior: every player in it is told so once (the game
+ * then rolls no encounters of its own), and every classic spawn minute
+ * the realm clock passed (at most ENCOUNTER_CATCH_UP of them) rolls
+ * IntermittentEnemySpawn for every person there (bots draw no foes).
+ */
+static void
+exterior_tick(
+	LfServerWorld *self,
+	Sim           *sim,
+	GPtrArray     *players
+){
+	g_autoptr(GHashTable) here = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	guint64 now;
+	guint64 minute;
+	guint i;
+
+	here = g_hash_table_new(g_str_hash, g_str_equal);
+	for (i = 0; i < players->len; i++) {
+		const gchar *account;
+
+		account = (const gchar *)g_ptr_array_index(players, i);
+		g_hash_table_add(here, (gpointer)account);
+		if (!g_hash_table_contains(sim->told, account)) {
+			g_hash_table_add(sim->told, g_strdup(account));
+			send_event(self, account, LF_WORLD_EVENT_ROOM, 0, sim->key, NULL, 1);
+		}
+	}
+	g_hash_table_iter_init(&iter, sim->told);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		if (!g_hash_table_contains(here, key))
+			g_hash_table_iter_remove(&iter);
+
+	now = (guint64)lf_world_time_to_classic(self->clock);
+	if (now <= sim->minute) {
+		/* the clock went back (an administrator): start again from here */
+		sim->minute = now;
+		return;
+	}
+	minute = MAX(sim->minute + 1, now >= ENCOUNTER_CATCH_UP ? now - ENCOUNTER_CATCH_UP + 1 : 0);
+	sim->minute = now;
+	for (; minute <= now; minute++) {
+		if (!lf_encounters_is_spawn_minute((guint32)minute))
+			continue;
+		for (i = 0; i < players->len; i++) {
+			const gchar *account;
+
+			account = (const gchar *)g_ptr_array_index(players, i);
+			if (!g_str_has_prefix(account, LF_SERVER_BOT_PREFIX))
+				exterior_roll(self, sim, account, (guint32)minute);
+		}
+	}
+}
+
 static void
 sim_tick(
 	LfServerWorld *self,
@@ -5646,6 +6226,9 @@ sim_tick(
 	}
 	sim->empty_since = 0;
 	now = now_unix(self);
+	/* G1: an exterior's encounters and its players told */
+	if (sim->exterior)
+		exterior_tick(self, sim, players);
 	/*
 	 * The foes by id, looked up again one by one: a foe may fall to
 	 * another (M19's town watch) and a raid may take foes out of the
@@ -6157,6 +6740,20 @@ send_contents(
 	                             g_variant_builder_end(&builder)));
 }
 
+
+/*
+ * loot_reach:
+ * G1 (U17.1): how near a container or body is opened and taken from: the
+ * game's activation reach (LF_ACTIVATION_DEFAULT_DISTANCE, 3.2) when it
+ * is longer than melee-reach, plus a little for the authoritative
+ * position's lag, so a pile the game lets the player open is served.
+ */
+static gdouble
+loot_reach(LfServerWorld *self)
+{
+	return MAX(lf_server_config_get_melee_reach(config(self)), (gdouble)LF_ACTIVATION_DEFAULT_DISTANCE) + 0.5;
+}
+
 static void
 act_open(
 	LfServerWorld *self,
@@ -6176,7 +6773,7 @@ act_open(
 		refuse(self, c->account, "nothing to open there");
 		return;
 	}
-	if (distance(at, pos) > lf_server_config_get_melee_reach(config(self))) {
+	if (distance(at, pos) > loot_reach(self)) {
 		refuse(self, c->account, "too far away");
 		return;
 	}
@@ -6249,7 +6846,7 @@ act_take(
 		refuse(self, c->account, "nothing to take there");
 		return;
 	}
-	if (distance(at, pos) > lf_server_config_get_melee_reach(config(self))) {
+	if (distance(at, pos) > loot_reach(self)) {
 		refuse(self, c->account, "too far away");
 		return;
 	}
@@ -7736,9 +8333,141 @@ party_travel(
  * be at least what the distance allows at the quickest pace (25 minutes
  * a pixel: a reckless crossing by ship) and nothing is charged.
  */
+/*
+ * act_ship:
+ * G1 (U17.1): the game's owned ship comes to the realm character once
+ * (like the import: the realm takes the game's word within its bounds,
+ * the receipt "ship" signs it); a guest keeps nothing, a second time is
+ * refused.
+ */
+static void
+act_ship(
+	LfServerWorld *self,
+	Character     *c,
+	guint          owned
+){
+	g_autoptr(GVariant) receipt = NULL;
+	g_autofree gchar *body = NULL;
+
+	if (c->guest) {
+		refuse(self, c->account, "guests have no realm character: log in with an account");
+		return;
+	}
+	if (c->ship_imported > 0) {
+		refuse(self, c->account, "your ship was brought over already");
+		return;
+	}
+	c->owns_ship = owned != 0;
+	c->ship_imported = now_unix(self);
+	body = g_strdup_printf("account=%s;ship=%u", c->account, owned != 0 ? 1u : 0u);
+	receipt = issue_receipt(self, c, "ship", body);
+	character_save(self, c);
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_IMPORTED, 0, "ship", NULL, owned != 0 ? 1 : 0);
+}
+
+/*
+ * character_transport:
+ * G1 (U17.1): the horse and the small cart the realm character holds
+ * (its realm items, an import brings the game's; read with the server's
+ * own templates, so a client cannot claim one it does not hold): the
+ * classic plan then rides or drives, as the game's own does.
+ */
+static void
+character_transport(
+	LfServerWorld   *self,
+	Character       *c,
+	LfTravelOptions *options
+){
+	guint i;
+
+	if (c == NULL || self->templates == NULL)
+		return;
+	for (i = 0; i < c->items->len; i++) {
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(LfItem) parsed = NULL;
+		Item *item;
+
+		item = (Item *)g_ptr_array_index(c->items, i);
+		if (item->state == NULL || g_bytes_get_size(item->state) == 0)
+			continue;
+		state = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, item->state, FALSE));
+		if (!g_variant_is_normal_form(state))
+			continue;
+		parsed = lf_item_new_from_state(self->templates, state, NULL);
+		if (parsed == NULL || lf_item_get_group(parsed) != LF_ITEM_GROUP_TRANSPORTATION)
+			continue;
+		if (lf_item_get_group_index(parsed) == TRANSPORT_HORSE)
+			options->has_horse = TRUE;
+		else if (lf_item_get_group_index(parsed) == TRANSPORT_CART)
+			options->has_cart = TRUE;
+	}
+}
+
+/*
+ * guilds_of:
+ * G1 (U17.1): the thin adapter to the realm character's guilds, a(sus)
+ * (guild, rank, title): G4's lf_server_world_get_guilds() (the "guilds"
+ * section, the gaps pass G4), whose stand-in on this branch has none.
+ */
+static GVariant *
+guilds_of(
+	LfServerWorld *self,
+	Character     *c
+){
+	return lf_server_world_get_guilds(self, c->account);
+}
+
+void
+lf_server_world_journey_options(
+	LfServerWorld   *self,
+	const gchar     *account,
+	gint             from_x,
+	gint             from_y,
+	LfTravelOptions *options
+){
+	g_autoptr(GVariant) guilds = NULL;
+	Character *c;
+
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+	g_return_if_fail(options != NULL);
+
+	c = account != NULL ? (Character *)g_hash_table_lookup(self->characters, account) : NULL;
+	if (c == NULL)
+		return;
+	character_transport(self, c, options);
+	/* G1 (U17.1): the ship the character brought */
+	if (c->owns_ship)
+		options->has_ship = TRUE;
+	/* G1 (U17.1): the guilds' benefits: free passage, free rooms */
+	guilds = guilds_of(self, c);
+	if (guilds != NULL && self->guild_travel != NULL)
+		(void)self->guild_travel(guilds, self->maps != NULL ? lf_maps_file_get_region_for_map_pixel(self->maps,
+		                                                                                         from_x, from_y)
+		                                                     : -1,
+		                         options, -1, self->guild_travel_data);
+}
+
+void
+lf_server_world_set_guild_travel_func(
+	LfServerWorld           *self,
+	LfServerGuildTravelFunc  func,
+	gpointer                 user_data,
+	GDestroyNotify           destroy
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	if (self->guild_travel_destroy != NULL)
+		self->guild_travel_destroy(self->guild_travel_data);
+	self->guild_travel = func;
+	self->guild_travel_data = user_data;
+	self->guild_travel_destroy = destroy;
+}
+
 static gboolean
 plan_journey(
 	LfServerWorld *self,
+	Character     *c,
 	gint           from_x,
 	gint           from_y,
 	gint           to_x,
@@ -7753,8 +8482,25 @@ plan_journey(
 	options.speed_cautious = (flags & LF_WORLD_TRAVEL_CAUTIOUS) != 0;
 	options.sleep_inn = (flags & LF_WORLD_TRAVEL_INN) != 0;
 	options.travel_ship = (flags & LF_WORLD_TRAVEL_SHIP) != 0;
+	lf_server_world_journey_options(self, c->account, from_x, from_y, &options);
 	if (self->maps != NULL) {
+		g_autoptr(GVariant) guilds = NULL;
+
 		lf_travel_plan_compute(self->maps, from_x, from_y, to_x, to_y, &options, plan);
+		/* G1 (U17.1): a temple's members travel faster (Akatosh's), then repriced */
+		guilds = guilds_of(self, c);
+		if (plan->minutes > 0 && guilds != NULL && self->guild_travel != NULL) {
+			gint minutes;
+
+			minutes = self->guild_travel(guilds, lf_maps_file_get_region_for_map_pixel(self->maps, from_x, from_y),
+			                             NULL, plan->minutes, self->guild_travel_data);
+			if (minutes > 0 && minutes != plan->minutes) {
+				plan->minutes = minutes;
+				plan->days = lf_travel_time_days(minutes);
+				lf_travel_time_calculate_cost(minutes, plan->ocean_pixels, &options, &plan->pieces_cost,
+				                              &plan->total_cost);
+			}
+		}
 		return plan->minutes > 0;
 	}
 	memset(plan, 0, sizeof(*plan));
@@ -7812,7 +8558,7 @@ act_travel(
 	}
 	to_x = lf_world_travel_target_get_x(target);
 	to_y = lf_world_travel_target_get_y(target);
-	if (!plan_journey(self, from_x, from_y, to_x, to_y, number >> 8, number & 0xffu, &plan)) {
+	if (!plan_journey(self, c, from_x, from_y, to_x, to_y, number >> 8, number & 0xffu, &plan)) {
 		refuse(self, c->account, "no such journey");
 		return;
 	}
@@ -7906,6 +8652,10 @@ arrive_at(
 		}
 	}
 	arrival = lf_world_travel_target(x, y);
+	/* G1 (U16.1): the game arrives there in a moment, wherever the pixel puts it */
+	c->arrival_x = x;
+	c->arrival_y = y;
+	c->arrival_until_us = now_us(self) + 60 * G_USEC_PER_SEC;
 	c->gold -= cost;
 	c->dirty = TRUE;
 	clean = clean_value(name);
@@ -9728,6 +10478,9 @@ world_handle(
 		case LF_WORLD_ACTION_VAULT_TAKE:
 			act_vault(self, c, action == LF_WORLD_ACTION_VAULT_PUT, target, text);
 			break;
+		case LF_WORLD_ACTION_SHIP:
+			act_ship(self, c, number);
+			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
 			send_character(self, c);
@@ -10163,6 +10916,7 @@ on_player_joined(
 			}
 			character_load_guilds(c, record);
 			character_load_vault(self, c, record);
+			character_load_ship(c, record);
 		} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
 			/* never replace a character the server cannot read */
 			g_warning("online server: character %s: %s", account, error->message);
@@ -10279,6 +11033,10 @@ lf_server_world_finalize(GObject *object)
 	g_clear_object(&self->magic);
 	if (self->harm_destroy != NULL)
 		self->harm_destroy(self->harm_data);
+	if (self->foe_maker_destroy != NULL)
+		self->foe_maker_destroy(self->foe_maker_data);
+	if (self->guild_travel_destroy != NULL)
+		self->guild_travel_destroy(self->guild_travel_data);
 	memset(self->key, 0, sizeof(self->key));
 	G_OBJECT_CLASS(lf_server_world_parent_class)->finalize(object);
 }
@@ -10303,6 +11061,10 @@ lf_server_world_class_init(LfServerWorldClass *klass)
 	signals[SIGNAL_FOE_HURT] = g_signal_new("foe-hurt", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_STRING, G_TYPE_UINT,
 		G_TYPE_STRING, G_TYPE_UINT, G_TYPE_UINT);
+	/* LfServerWorld::encounter (room, foe id, mobile, account) (G1) */
+	signals[SIGNAL_ENCOUNTER] = g_signal_new("encounter", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 4, G_TYPE_STRING, G_TYPE_UINT,
+		G_TYPE_INT, G_TYPE_STRING);
 	/* LfServerWorld::player-died (account, room) */
 	signals[SIGNAL_PLAYER_DIED] = g_signal_new("player-died", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_STRING);
@@ -11178,6 +11940,25 @@ lf_server_world_find_path(
 
 	*n_points = 0;
 	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	/* G1: an exterior's walk grid (its ground for the heights) */
+	if (sim != NULL && (sim->level == NULL || !lrg_nav_level_is_baked(sim->level)) && sim->grid != NULL) {
+		guint i;
+
+		if (out_has_level != NULL)
+			*out_has_level = TRUE;
+		path = lf_walk_grid_find_path(sim->grid, from, to, LF_WALK_GRID_MAX_EXPANDED, &n, NULL);
+		self->stats.paths++;
+		if (path == NULL)
+			return NULL;
+		for (i = 0; i < n; i++) {
+			gdouble ground;
+
+			path[i * 3 + 1] = sim_ground(sim, path[i * 3], path[i * 3 + 2], &ground) ? (gfloat)ground
+			                                                                        : (gfloat)from[1];
+		}
+		*n_points = n;
+		return path;
+	}
 	if (out_has_level != NULL)
 		*out_has_level = sim != NULL && sim->level != NULL && lrg_nav_level_is_baked(sim->level);
 	if (sim == NULL || sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
@@ -11229,6 +12010,9 @@ lf_server_world_can_walk(
 	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), TRUE);
 
 	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	/* G1: an exterior's walk grid */
+	if (sim != NULL && (sim->level == NULL || !lrg_nav_level_is_baked(sim->level)) && sim->grid != NULL)
+		return lf_walk_grid_line_clear(sim->grid, from, to);
 	if (sim == NULL || sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
 		return TRUE;
 	point_above(from, 0.0, a);
@@ -12783,5 +13567,264 @@ lf_server_world_foe_cast(
 	previous = server_formulas_begin(self);
 	foe_cast(self, sim, foe, victim, settings, at);
 	server_formulas_end(self, previous);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* G1: exteriors, steps and bodies                                    */
+
+void
+lf_server_world_set_foe_maker(
+	LfServerWorld    *self,
+	LfServerFoeMaker  maker,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	if (self->foe_maker_destroy != NULL)
+		self->foe_maker_destroy(self->foe_maker_data);
+	self->foe_maker = maker;
+	self->foe_maker_data = user_data;
+	self->foe_maker_destroy = destroy;
+}
+
+gboolean
+lf_server_world_get_ground(
+	LfServerWorld *self,
+	const gchar   *key,
+	gdouble        x,
+	gdouble        z,
+	gdouble       *out_height
+){
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(out_height != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	return sim != NULL && sim_ground(sim, x, z, out_height);
+}
+
+gboolean
+lf_server_world_spawn_encounter(
+	LfServerWorld  *self,
+	const gchar    *account,
+	gint            mobile,
+	GError        **error
+){
+	gdouble feet[3];
+	Character *c;
+	Sim *sim;
+	guint before;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL, FALSE);
+
+	sim = player_sim(self, account, feet);
+	if (sim == NULL || !sim->exterior) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s is in no exterior the realm runs", account);
+		return FALSE;
+	}
+	c = (Character *)g_hash_table_lookup(self->characters, account);
+	before = g_hash_table_size(sim->foes);
+	exterior_spawn(self, sim, account, mobile, c != NULL ? c->level : 1u, feet);
+	if (g_hash_table_size(sim->foes) == before) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no foe of mobile %d could be made", mobile);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_server_world_check_step(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+){
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), TRUE);
+	g_return_val_if_fail(from != NULL && to != NULL, TRUE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL)
+		return TRUE;
+	/* inside: the step at knee height must not pass through a wall or a shut door */
+	if (sim->level != NULL && lrg_nav_level_is_baked(sim->level)) {
+		gfloat a[3];
+		gfloat b[3];
+
+		point_above(from, LF_SERVER_WORLD_STEP_HEIGHT, a);
+		point_above(to, LF_SERVER_WORLD_STEP_HEIGHT, b);
+		if (!lrg_nav_level_has_line_of_sight(sim->level, a, b, NULL))
+			return FALSE;
+	}
+	/* outside: nobody sinks below the ground of the pixel (falling further is refused) */
+	if (sim->heights != NULL && to[0] >= 0.0 && to[0] <= (gdouble)LF_TERRAIN_SIZE && to[2] <= 0.0 &&
+	    to[2] >= -(gdouble)LF_TERRAIN_SIZE) {
+		gdouble ground;
+
+		if (sim_ground(sim, to[0], to[2], &ground) && to[1] < ground - LF_SERVER_WORLD_UNDERGROUND &&
+		    to[1] < from[1])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_server_world_claim_body(
+	LfServerWorld  *self,
+	const gchar    *account,
+	guint64         body,
+	GArray         *mobiles,
+	gdouble         reach,
+	const gchar   **message
+){
+	GHashTableIter iter;
+	gpointer value;
+	gdouble feet[3];
+	Foe *found;
+	Sim *sim;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL && message != NULL, FALSE);
+
+	sim = player_sim(self, account, feet);
+	/* a room the realm does not run: the beasts there are the game's own */
+	if (sim == NULL)
+		return TRUE;
+	if (body == 0) {
+		*message = "Which body? (the bodies here are the realm's)";
+		return FALSE;
+	}
+	found = NULL;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (found == NULL && g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Foe *)value)->entity == body)
+			found = (Foe *)value;
+	if (found == NULL || found->alive) {
+		*message = "There is no body like that here";
+		return FALSE;
+	}
+	if (lf_server_combat_distance(feet, found->pos) > reach) {
+		*message = "That body is out of your reach";
+		return FALSE;
+	}
+	for (i = 0; mobiles != NULL && i < mobiles->len; i++)
+		if (g_array_index(mobiles, gint, i) == found->mobile)
+			break;
+	if (mobiles == NULL || i == mobiles->len) {
+		*message = "There is nothing to skin on that body";
+		return FALSE;
+	}
+	if (found->skinned) {
+		*message = "That body was skinned already";
+		return FALSE;
+	}
+	found->skinned = TRUE;
+	return TRUE;
+}
+
+gboolean
+lf_server_world_take_arrival(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *key
+){
+	LfOnlineSpaceKind kind;
+	Character *c;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = account != NULL ? (Character *)g_hash_table_lookup(self->characters, account) : NULL;
+	if (c == NULL || c->arrival_until_us == 0 || now_us(self) > c->arrival_until_us ||
+	    !lf_online_room_key_parse(key, &kind, &x, &y) || kind != LF_ONLINE_SPACE_EXTERIOR ||
+	    x != c->arrival_x || y != c->arrival_y)
+		return FALSE;
+	c->arrival_until_us = 0;
+	return TRUE;
+}
+
+/*
+ * lf_server_world_settle_arrival:
+ * G1 (U16.1).  See lf-server-world-private.h.
+ */
+gboolean
+lf_server_world_settle_arrival(
+	LfServerWorld *self,
+	const gchar   *previous,
+	const gchar   *key,
+	gboolean       journey,
+	gdouble       *position
+){
+	LfOnlineSpaceKind kind;
+	LfOnlineSpaceKind before;
+	Sim *sim;
+	gint x;
+	gint y;
+	gint px;
+	gint py;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL || !lf_online_room_key_parse(key, &kind, &x, &y))
+		return FALSE;
+	/* the way in from outside: a dungeon's or a building's own door */
+	if (kind != LF_ONLINE_SPACE_EXTERIOR) {
+		gdouble best;
+		guint found;
+		guint i;
+
+		if (sim->entrances == NULL || previous == NULL || !lf_online_room_key_parse(previous, &before, &px, &py) ||
+		    before != LF_ONLINE_SPACE_EXTERIOR || px != x || py != y)
+			return FALSE;
+		best = G_MAXDOUBLE;
+		found = 0;
+		for (i = 0; i + 3 <= sim->entrances->len; i += 3) {
+			const gdouble *at = &g_array_index(sim->entrances, gdouble, i);
+			gdouble flat;
+
+			flat = hypot(at[0] - position[0], at[2] - position[2]);
+			if (flat <= LF_SERVER_WORLD_ENTRANCE_REACH && fabs(at[1] - position[1]) <= 3.5)
+				return FALSE;
+			if (flat < best) {
+				best = flat;
+				found = i;
+			}
+		}
+		/* nowhere a door lets in: the nearest entrance of the plan */
+		memcpy(position, &g_array_index(sim->entrances, gdouble, found), 3 * sizeof(gdouble));
+		return TRUE;
+	}
+	/* outside: a journey the realm decided, or out of a building or dungeon of the pixel */
+	if (!journey) {
+		if (previous == NULL || !lf_online_room_key_parse(previous, &before, &px, &py) ||
+		    before == LF_ONLINE_SPACE_EXTERIOR || px != x || py != y ||
+		    g_str_has_prefix(previous, "interior:custom:"))
+			return FALSE;
+	}
+	/* in the pixel, and by its town (its doors, the fast travel's arrival at its side) */
+	if (position[0] >= 0.0 && position[0] <= (gdouble)LF_TERRAIN_SIZE && position[2] <= 0.0 &&
+	    position[2] >= -(gdouble)LF_TERRAIN_SIZE &&
+	    (!sim->has_rect || (position[0] >= sim->rect[0] - LF_SERVER_WORLD_TOWN_MARGIN &&
+	                        position[0] <= sim->rect[2] + LF_SERVER_WORLD_TOWN_MARGIN &&
+	                        position[2] >= sim->rect[1] - LF_SERVER_WORLD_TOWN_MARGIN &&
+	                        position[2] <= sim->rect[3] + LF_SERVER_WORLD_TOWN_MARGIN))) {
+		gdouble ground;
+
+		/* on the ground, not over or under it */
+		if (!sim_ground(sim, position[0], position[2], &ground) || fabs(position[1] - ground) <= 6.0)
+			return FALSE;
+		position[1] = ground;
+		return TRUE;
+	}
+	memcpy(position, sim->spawn, sizeof(sim->spawn));
 	return TRUE;
 }

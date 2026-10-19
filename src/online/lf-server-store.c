@@ -72,6 +72,9 @@
  *               record): items a(tsyuay) (the bank vault, as the
  *               inventory's), done as (the last vault moves' intents);
  *               a record without it keeps nothing in a vault
+ *     "ship" v1 (the gaps pass G1, a new section of the character
+ *               record): owned b (the game's ship), imported x (when it
+ *               was brought, once); a record without it never brought one
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
  *     "memory" v3 (U17.5) adds places a(uddddu): where each living foe
@@ -240,6 +243,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define GUILDS_SECTION_VERSION    (1)
 /* the gaps unit (G4): the bank vault of the character record (new: no step) */
 #define VAULT_SECTION_VERSION     (1)
+/* the gaps pass G1: the ship a character brought (new: no step) */
+#define SHIP_SECTION_VERSION      (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -1442,6 +1447,7 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "spirit", SPIRIT_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "guilds", GUILDS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "vault", VAULT_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "ship", SHIP_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 3,
 		         "character: format 4 (no change to its sections)",
 		         world_document_3_to_4, (gpointer)"character", NULL, &error) &&
@@ -2685,6 +2691,7 @@ static const SectionInfo character_sections[] = {
 	{ "spirit", SPIRIT_SECTION_VERSION },
 	{ "guilds", GUILDS_SECTION_VERSION },
 	{ "vault", VAULT_SECTION_VERSION },
+	{ "ship", SHIP_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo mailbox_sections[] = {

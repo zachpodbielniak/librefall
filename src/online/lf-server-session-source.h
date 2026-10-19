@@ -45,8 +45,9 @@ G_DECLARE_FINAL_TYPE(LfServerSessionSource, lf_server_session_source, LF, SERVER
  * lf_server_session_source_new:
  * @session: a headless session with a player (a new game started), used
  *   by this source alone from now on
- * Builds dungeon and interior rooms; an exterior is an empty plan (the
- * overworld's foes are the encounters of each player's own game).
+ * Builds dungeon, interior and (the gaps pass G1) exterior rooms: an
+ * exterior's plan is its ground, climate and town area, its foes the
+ * realm's random encounters.
  * Returns: (transfer full): the source
  */
 LfServerSessionSource *
@@ -146,6 +147,77 @@ gboolean
 lf_server_session_source_remove_custom_dungeon(
 	LfServerSessionSource *self,
 	const gchar           *key
+);
+
+/**
+ * LF_SERVER_SESSION_SOURCE_HEIGHTS:
+ * The gaps pass G1: the rows (and columns) of an exterior plan's ground
+ * grid: a height every 12.8 units across the pixel.
+ */
+#define LF_SERVER_SESSION_SOURCE_HEIGHTS (65)
+
+/**
+ * lf_server_session_source_make_foe:
+ * @self: an #LfServerSessionSource
+ * @mobile: a mobile id
+ * @level: the level of the player it appears for
+ * @id: the plan id
+ * @at: (array fixed-size=3): where it stands, in the room's frame
+ * The gaps pass G1: an exterior encounter's foe as the session spawns
+ * it (its classic level and health, its equipment), as a transient
+ * plan entry.
+ * Returns: (transfer floating) (nullable): the a{sv} entry, %NULL for a
+ *   mobile the session cannot spawn
+ */
+GVariant *
+lf_server_session_source_make_foe(
+	LfServerSessionSource *self,
+	gint                   mobile,
+	guint                  level,
+	guint32                id,
+	const gdouble         *at
+);
+
+/**
+ * lf_server_session_source_foe_maker: (skip)
+ * @mobile: a mobile id
+ * @level: the player's level
+ * @id: the plan id
+ * @at: where it stands
+ * @user_data: an #LfServerSessionSource
+ * The #LfServerFoeMaker of a source, for lf_server_world_set_foe_maker()
+ * (with the source as its data).
+ * Returns: (transfer floating) (nullable): the entry
+ */
+GVariant *
+lf_server_session_source_foe_maker(
+	gint           mobile,
+	guint          level,
+	guint32        id,
+	const gdouble *at,
+	gpointer       user_data
+);
+
+/**
+ * lf_server_session_source_guild_travel: (skip)
+ * @guilds: a realm character's guilds, a(sus) (guild, rank, title)
+ * @region: the region the journey starts in, -1 unknown
+ * @options: (nullable): the journey's options to fill (free passage on
+ *   ships, free tavern rooms)
+ * @minutes: the journey's minutes, -1 when only @options are asked
+ * @user_data: an #LfServerSessionSource
+ * The gaps pass G1 (U17.1): the guilds' travel benefits as the game's
+ * travel takes them, each guild found by its faction's name in the
+ * session's FACTION.TXT and given the character's rank.
+ * Returns: @minutes shortened by the temples' fast travel
+ */
+gint
+lf_server_session_source_guild_travel(
+	GVariant        *guilds,
+	gint             region,
+	LfTravelOptions *options,
+	gint             minutes,
+	gpointer         user_data
 );
 
 G_END_DECLS

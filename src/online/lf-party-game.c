@@ -620,7 +620,7 @@ map_source(
 		if (room != NULL && lf_online_room_key_parse(room, &kind, &x, &y)) {
 			have_origin = kind != LF_ONLINE_SPACE_EXTERIOR ||
 			              (lf_world_get_overworld(world) != NULL &&
-			               lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y,
+			               lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y,
 			                                                   origin));
 		}
 	}

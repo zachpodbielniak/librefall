@@ -143,6 +143,14 @@ G_BEGIN_DECLS
 #define lf_world_flags_get_rank(flags) ((gint)(((flags) >> LF_WORLD_FOE_RANK_SHIFT) & 0x3u))
 
 /**
+ * LF_WORLD_BODY_ENTITY_KEY:
+ * The gaps pass G1: the object data key of a game's pile that stands for
+ * a realm body (a guint64 entity id): a skinning of it names the body,
+ * so the realm checks the beast.
+ */
+#define LF_WORLD_BODY_ENTITY_KEY "lf-world-body-entity"
+
+/**
  * LF_WORLD_DOOR_OPEN:
  * Flag bit of a replicated door: open.
  */
@@ -259,6 +267,9 @@ G_BEGIN_DECLS
  *   vault, @text the move's intent (nick "vault-put")
  * @LF_WORLD_ACTION_VAULT_TAKE: take the vault's item @target back,
  *   @text the move's intent (nick "vault-take")
+ * @LF_WORLD_ACTION_SHIP: bring the game's owned ship to the realm
+ *   character, once: @number 1 when the game owns one, 0 when it does
+ *   not (nick "ship"; the gaps pass G1, appended)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -296,7 +307,9 @@ typedef enum {
 	/* the gaps unit (G4): the bank vault */
 	LF_WORLD_ACTION_VAULT_LIST,
 	LF_WORLD_ACTION_VAULT_PUT,
-	LF_WORLD_ACTION_VAULT_TAKE
+	LF_WORLD_ACTION_VAULT_TAKE,
+	/* the gaps pass G1 */
+	LF_WORLD_ACTION_SHIP
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -402,6 +415,9 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   the foe it stands as, name its name, text "stands", "slain" or
  *   "gone", number its ledger id (nick "revenant"; the gaps unit G5,
  *   appended)
+ * @LF_WORLD_EVENT_ROOM: the realm runs the exterior room the player is
+ *   in (its random encounters, their bodies and its gather spots): name
+ *   the room key, number 1 (nick "room"; the gaps pass G1, appended)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -443,7 +459,9 @@ typedef enum {
 	/* the gaps unit G5: the realm's law */
 	LF_WORLD_EVENT_CRIME,
 	/* the gaps unit G5: a revenant on the realm */
-	LF_WORLD_EVENT_REVENANT
+	LF_WORLD_EVENT_REVENANT,
+	/* the gaps pass G1: server-run exteriors */
+	LF_WORLD_EVENT_ROOM
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
@@ -890,6 +908,17 @@ lf_online_world_get_vault(LfOnlineWorld *self);
  */
 GVariant *
 lf_online_world_get_character(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_run_exterior:
+ * @self: an #LfOnlineWorld
+ * The gaps pass G1: the exterior room the realm last said it runs
+ * (%LF_WORLD_EVENT_ROOM): there the realm rolls the random encounters,
+ * so the game rolls none of its own.
+ * Returns: (transfer none) (nullable): the room key, %NULL before any
+ */
+const gchar *
+lf_online_world_get_run_exterior(LfOnlineWorld *self);
 
 /**
  * lf_online_world_get_renown:

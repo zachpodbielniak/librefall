@@ -93,8 +93,9 @@
 /* the load ids of the realm's containers in the loot system */
 #define PROXY_LOAD_ID_BASE (G_GUINT64_CONSTANT(0xFFFD000000000000))
 
-/* how near a realm container is looked into (below the server's reach) */
-#define PROXY_REACH (2.9)
+/* how near a realm container is looked into: as far as the game opens one
+ * (G1, U17.1; the realm serves its loot a little farther) */
+#define PROXY_REACH ((gdouble)LF_ACTIVATION_DEFAULT_DISTANCE)
 
 /* how far a bash reaches a door in front of the player */
 #define BASH_REACH (2.5)
@@ -128,6 +129,7 @@ struct _LfWorldGame {
 	guint64         slain;       /* the gaps unit: the foe a "You slay" line was shown for */
 	gint64          looked_at_us;
 	gboolean        weather_dirty;
+	gint64          weather_held; /* G1: the session day the realm's last weather was held for */
 	GHashTable     *puppets;     /* guint64* entity -> LfEnemy* (the manager owns it) */
 	GHashTable     *echoes;      /* load ids of doors the server's state turned */
 	gchar          *cleared;     /* the room whose containers left */
@@ -167,6 +169,9 @@ struct _LfWorldGame {
 	LfFinderGame   *finder;        /* weak: the instance a ghost goes back into */
 	gchar          *revenant_room; /* the room a revenant was asked for last */
 	gboolean        darkened;      /* a finder delve's darkness is on */
+	/* G1: the session's random encounters were turned off for a realm-run exterior */
+	gboolean        encounters_off;
+	gulong          opened_id;   /* G1: the session's container-opened */
 };
 
 static LfSession *
@@ -199,7 +204,7 @@ player_entity(LfWorldGame *self)
 
 /*
  * The engine offset of the room the client is in: outside, the realm's
- * positions are relative to the map pixel's scene origin (as the online
+ * positions are in the map pixel's fixed frame (G1) (as the online
  * feature reports the player's); TRUE there, FALSE (a zero offset) in a
  * dungeon or interior.
  */
@@ -220,7 +225,7 @@ room_frame(
 		return FALSE;
 	world = session != NULL ? lf_session_get_world(session) : NULL;
 	return world != NULL && lf_world_get_overworld(world) != NULL &&
-	       lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin);
+	       lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, origin);
 }
 
 /* the server governs health: set it, never killing the local player */
@@ -1634,7 +1639,7 @@ follow_foes(
 	for (i = 0; i < gone->len; i++)
 		lf_entity_manager_remove(entities, LF_ENTITY(g_ptr_array_index(gone, i)));
 
-	/* outside, the realm's positions are relative to the pixel's scene origin */
+	/* outside, the realm's positions are in the pixel's fixed frame (G1) */
 	exterior = room_frame(self, session, origin);
 	overworld = exterior ? lf_world_get_overworld(lf_session_get_world(session)) : NULL;
 	seen = g_hash_table_new(g_int64_hash, g_int64_equal);
@@ -2048,6 +2053,46 @@ fill_proxy(LfWorldGame *self)
 		                    GSIZE_TO_POINTER((gsize)id));
 		lf_item_collection_add(collection, item);
 	}
+	/* G1 (U17.1): a loot window opened before the contents came shows them now */
+	if (self->hooks != NULL && lf_session_get_player(self->session) != NULL) {
+		g_autoptr(LfHookEvent) changed = NULL;
+
+		changed = lf_hook_event_new(LF_HOOK_INVENTORY_CHANGED);
+		lf_hook_event_set_subject(changed, G_OBJECT(lf_session_get_player(self->session)));
+		lf_hook_event_set_string(changed, "reason", "realm-contents");
+		lf_hook_bus_emit(self->hooks, changed);
+	}
+}
+
+/*
+ * on_container_opened:
+ * G1 (U17.1): the loot window opened a pile of the realm (from as far as
+ * the game's activation reaches, or before its contents came): ask the
+ * realm what it holds now; fill_proxy() refreshes the window.
+ */
+static void
+on_container_opened(
+	LfSession   *session,
+	LfContainer *container,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+
+	(void)session;
+	self = (LfWorldGame *)user_data;
+	g_hash_table_iter_init(&iter, self->proxies);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		if (value != (gpointer)container)
+			continue;
+		if (lf_online_world_request(self->world, LF_WORLD_ACTION_OPEN, *(guint64 *)key, NULL, 0)) {
+			self->looked_into = *(guint64 *)key;
+			self->looked_at_us = g_get_monotonic_time();
+		}
+		return;
+	}
 }
 
 /* the window takes from a pile of the realm: a request instead */
@@ -2097,6 +2142,7 @@ follow_loot(
 	gpointer key;
 	gpointer value;
 	gfloat feet[3];
+	gfloat origin[3];
 	gdouble best;
 	guint64 nearest;
 	guint i;
@@ -2104,6 +2150,11 @@ follow_loot(
 	if (self->loot == NULL)
 		return;
 	lf_session_get_player_position(session, feet);
+	/* G1: outside, the realm's piles stand in the pixel's fixed frame */
+	room_frame(self, session, origin);
+	feet[0] -= origin[0];
+	feet[1] -= origin[1];
+	feet[2] -= origin[2];
 	seen = g_hash_table_new(g_int64_hash, g_int64_equal);
 	ids = lf_online_client_list_entities(self->client);
 	best = PROXY_REACH * PROXY_REACH;
@@ -2122,9 +2173,9 @@ follow_loot(
 		if (!lf_online_client_get_entity(self->client, *id, &kind, &name, pos, NULL, &flags) ||
 		    kind != LF_ONLINE_ENTITY_LOOT)
 			continue;
-		at[0] = (gfloat)pos[0];
-		at[1] = (gfloat)pos[1];
-		at[2] = (gfloat)pos[2];
+		at[0] = (gfloat)pos[0] + origin[0];
+		at[1] = (gfloat)pos[1] + origin[1];
+		at[2] = (gfloat)pos[2] + origin[2];
 		container = (LfContainer *)g_hash_table_lookup(self->proxies, id);
 		if (container == NULL) {
 			/* a slain foe's body lies as a pile; a chest is a treasure pile */
@@ -2136,8 +2187,18 @@ follow_loot(
 			lf_container_set_remote(container, TRUE);
 			if (name != NULL && name[0] != '\0')
 				lf_container_set_name(container, name);
+			/* G1 (M18): a slain beast's body is skinned through the realm, which checks it */
+			if ((flags & LF_WORLD_FOE_DEAD) != 0 && lf_world_flags_get_mobile(flags) >= 0) {
+				g_object_set_data(G_OBJECT(container), LF_PROFESSIONS_BODY_MOBILE_KEY,
+				                  GINT_TO_POINTER(lf_world_flags_get_mobile(flags) + 1));
+				g_object_set_data_full(G_OBJECT(container), LF_WORLD_BODY_ENTITY_KEY,
+				                       g_memdup2(id, sizeof(*id)), g_free);
+			}
 			g_hash_table_insert(self->proxies, g_memdup2(id, sizeof(*id)), container);
 			lf_loot_system_add(self->loot, container);
+		} else {
+			/* a pile outside follows the floating origin (and a moved body) */
+			lf_container_set_position(container, at);
 		}
 		g_hash_table_add(seen, id);
 		d = (pos[0] - feet[0]) * (pos[0] - feet[0]) + (pos[1] - feet[1]) * (pos[1] - feet[1]) +
@@ -2418,13 +2479,32 @@ realm_weather(
 	guint8 values[LF_WORLD_WEATHER_SLOTS];
 	LfWeather *weather;
 	gint64 day;
+	gint64 stamp;
 	guint i;
 
-	if (!self->weather_dirty)
-		return;
 	weather = lf_session_get_weather(session);
 	if (weather == NULL || !lf_online_world_get_weather(self->world, &day, values))
 		return;
+	stamp = day;
+	if (!self->weather_dirty) {
+		LfWorldTime *time;
+		gint64 today;
+
+		/*
+		 * G1 (U17.1): the session's clock passed midnight before the
+		 * realm's weather of the new day arrived: the realm's last
+		 * weather holds, stamped with the session's day, so the session
+		 * never rolls a day of its own; the realm's message replaces it.
+		 */
+		time = lf_session_get_world_time(session);
+		if (time == NULL)
+			return;
+		today = (gint64)(lf_world_time_to_classic(time) / (24 * 60));
+		if (today <= day || today == self->weather_held)
+			return;
+		self->weather_held = today;
+		stamp = today;
+	}
 	self->weather_dirty = FALSE;
 	state = lf_weather_save_state(weather);
 	g_variant_builder_init(&slots, G_VARIANT_TYPE("ai"));
@@ -2432,7 +2512,7 @@ realm_weather(
 		g_variant_builder_add(&slots, "i", (gint32)values[i]);
 	g_variant_dict_init(&dict, state);
 	g_variant_dict_insert_value(&dict, "slots", g_variant_builder_end(&slots));
-	g_variant_dict_insert(&dict, "day", "x", day);
+	g_variant_dict_insert(&dict, "day", "x", stamp);
 	g_variant_dict_insert(&dict, "initialized", "b", TRUE);
 	restored = g_variant_ref_sink(g_variant_dict_end(&dict));
 	if (!lf_weather_restore_state(weather, restored, &error))
@@ -2466,8 +2546,9 @@ room_mode(LfWorldGame *self)
 		                                 NULL, NULL, NULL))
 			continue;
 		if (exterior) {
-			/* the raids put foes (and their bodies) here; nothing else of an exterior is the server's */
-			if (kind == LF_ONLINE_ENTITY_FOE)
+			/* the raids (and G1's server-run exteriors) put foes and their bodies here: puppets
+			 * and the realm's piles beside the session's own world */
+			if (kind == LF_ONLINE_ENTITY_FOE || kind == LF_ONLINE_ENTITY_LOOT)
 				return 2;
 		} else if (kind != LF_ONLINE_ENTITY_PLAYER && kind != LF_ONLINE_ENTITY_OBJECT &&
 		           kind != LF_ONLINE_ENTITY_NPC && kind != LF_ONLINE_ENTITY_PROP) {
@@ -2481,6 +2562,36 @@ room_mode(LfWorldGame *self)
 /* ------------------------------------------------------------------ */
 /* The session                                                        */
 
+/*
+ * realm_encounters:
+ * G1: in an exterior the realm runs (LF_WORLD_EVENT_ROOM) the realm rolls
+ * the random encounters, so the session's own stay off there; anywhere
+ * else (and offline) they run again as they did.
+ */
+static void
+realm_encounters(
+	LfWorldGame *self,
+	LfSession   *session,
+	gboolean     realm_runs
+){
+	LfEncounters *encounters;
+
+	encounters = session != NULL ? lf_encounters_get_for_session(session) : NULL;
+	if (encounters == NULL) {
+		self->encounters_off = FALSE;
+		return;
+	}
+	if (realm_runs && !self->encounters_off && lf_encounters_get_enabled(encounters)) {
+		lf_encounters_set_enabled(encounters, FALSE);
+		self->encounters_off = TRUE;
+	} else if (!realm_runs && self->encounters_off) {
+		lf_encounters_set_enabled(encounters, TRUE);
+		/* the minutes while the realm rolled are not replayed here */
+		lf_encounters_prevent_spawns(encounters, session);
+		self->encounters_off = FALSE;
+	}
+}
+
 static void
 detach(LfWorldGame *self)
 {
@@ -2489,6 +2600,9 @@ detach(LfWorldGame *self)
 	if (self->darkened && self->session != NULL && lf_session_get_lighting(self->session) != NULL)
 		lf_lighting_set_dungeon_scale(lf_session_get_lighting(self->session), 1.0f);
 	self->darkened = FALSE;
+	realm_encounters(self, self->session, FALSE);
+	if (self->session != NULL)
+		g_clear_signal_handler(&self->opened_id, self->session);
 	if (self->session != NULL) {
 		LfMacroRunner *runner;
 		LfBigContent *content;
@@ -2603,6 +2717,8 @@ attach(
 		g_object_add_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
 		self->miss_id = g_signal_connect(self->melee, "miss", G_CALLBACK(on_melee_miss), self);
 	}
+	/* G1: a realm pile opened in the loot window asks for its contents at once */
+	self->opened_id = g_signal_connect(session, "container-opened", G_CALLBACK(on_container_opened), self);
 	self->clock_dirty = TRUE;
 }
 
@@ -2752,6 +2868,7 @@ lf_world_game_update(
 		if (self->darkened && lf_session_get_lighting(session) != NULL)
 			lf_lighting_set_dungeon_scale(lf_session_get_lighting(session), 1.0f);
 		self->darkened = FALSE;
+		realm_encounters(self, session, FALSE);
 		if (self->deferring)
 			drop_puppets(self);
 		self->deferring = FALSE;
@@ -2797,6 +2914,12 @@ lf_world_game_update(
 	/* the gaps unit G5: a finder delve's darkness, the week's */
 	delve_darkness(self, session);
 
+	/* G1: a realm-run exterior rolls its encounters on the realm */
+	realm_encounters(self, session,
+	                 lf_online_world_get_run_exterior(self->world) != NULL &&
+	                 g_strcmp0(lf_online_world_get_run_exterior(self->world),
+	                           lf_online_client_get_room(self->client)) == 0);
+
 	mode = room_mode(self);
 	if (mode == 0) {
 		if (self->deferring) {
@@ -2812,8 +2935,10 @@ lf_world_game_update(
 	/* the gaps unit G5: a due revenant stands in the realm's room */
 	revenant_ask(self, session);
 	if (mode == 2) {
-		/* a raid in an exterior: puppets for the server's foes beside the session's own world */
+		/* a raid in an exterior: puppets for the server's foes beside the session's own world;
+		 * G1 (U19.3): their bodies are the realm's piles in the loot window too */
 		follow_foes(self, session, FALSE);
+		follow_loot(self, session);
 		return;
 	}
 	/* the room's containers are the server's: the session's own leave once */
@@ -3116,6 +3241,16 @@ cmd_world(
 		}
 		if (g_strcmp0(words[0], "rest") == 0)
 			return lf_online_world_request(world, LF_WORLD_ACTION_REST, 0, NULL, 0);
+		/* G1 (U17.1): the game's owned ship comes to the realm character, once */
+		if (g_strcmp0(words[0], "ship") == 0) {
+			LfSession *session;
+			LfTravel *travel;
+
+			session = lf_macro_runner_get_session(runner);
+			travel = session != NULL ? lf_travel_get_for_session(session) : NULL;
+			return lf_online_world_request(world, LF_WORLD_ACTION_SHIP, 0, NULL,
+			                               travel != NULL && lf_travel_get_owns_ship(travel) ? 1u : 0u);
+		}
 		return lf_online_world_request(world, LF_WORLD_ACTION_CHARACTER, 0, NULL, 0);
 	}
 	if (g_strcmp0(command, "renown") == 0) {

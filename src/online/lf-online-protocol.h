@@ -1075,6 +1075,65 @@ lf_online_room_key_get_base(const gchar *key);
 gboolean
 lf_online_instance_tag_is_valid(const gchar *tag);
 
+/**
+ * LF_ONLINE_OVERWORLD_ZONE:
+ * The gaps unit G1: the replication zone every exterior room shares.
+ * Exterior rooms publish their players and objects there in the
+ * overworld frame (lf_online_room_to_overworld()), so interest crosses
+ * map pixel borders; clients receive them back in their own room's frame.
+ */
+#define LF_ONLINE_OVERWORLD_ZONE "overworld"
+
+/**
+ * lf_online_room_frame_offset:
+ * @from: a room key
+ * @to: a room key
+ * @out_offset: (out caller-allocates) (array fixed-size=3): what to add to
+ *   a position in @from's frame for the same point in @to's frame
+ *
+ * The gaps unit G1: an exterior room's frame is its map pixel's fixed
+ * frame (lf_overworld_get_pixel_frame_origin(): the south-west corner at
+ * the world's height zero), so two exterior rooms' frames differ by
+ * whole map pixels: ((from.x - to.x) * %LF_TERRAIN_SIZE, 0,
+ * (from.y - to.y) * %LF_TERRAIN_SIZE).  A room and itself are 0 apart.
+ *
+ * Returns: %TRUE when both are exterior rooms or the same room; %FALSE
+ *   (and a zero offset) when the frames are unrelated
+ */
+gboolean
+lf_online_room_frame_offset(
+	const gchar *from,
+	const gchar *to,
+	gdouble     *out_offset
+);
+
+/**
+ * lf_online_room_to_overworld:
+ * @room: a room key
+ * @position: (array fixed-size=3): a position in @room's frame
+ * @out_position: (out caller-allocates) (array fixed-size=3): the same
+ *   point in the overworld frame (map pixel (0, 0)'s fixed frame) for an
+ *   exterior room; @position unchanged for any other room
+ *
+ * Returns: %TRUE for an exterior room
+ */
+gboolean
+lf_online_room_to_overworld(
+	const gchar   *room,
+	const gdouble *position,
+	gdouble       *out_position
+);
+
+/**
+ * lf_online_room_replication_zone:
+ * @room: a room key
+ *
+ * Returns: (transfer none): the replication zone of @room:
+ *   %LF_ONLINE_OVERWORLD_ZONE for an exterior room, @room itself otherwise
+ */
+const gchar *
+lf_online_room_replication_zone(const gchar *room);
+
 G_END_DECLS
 
 #endif /* LF_ONLINE_PROTOCOL_H */

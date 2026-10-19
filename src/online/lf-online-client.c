@@ -1212,6 +1212,18 @@ lf_online_client_get_entity(
 			position[1] = y;
 			position[2] = z;
 		}
+		/* G1: outside, the realm replicates in the overworld frame (interest crosses map
+		 * pixels); the caller gets the position in its own room's frame */
+		{
+			gdouble zero[3] = { 0.0, 0.0, 0.0 };
+			gdouble origin[3];
+
+			if (lf_online_room_to_overworld(self->room, zero, origin)) {
+				position[0] -= origin[0];
+				position[1] -= origin[1];
+				position[2] -= origin[2];
+			}
+		}
 	}
 	return TRUE;
 }

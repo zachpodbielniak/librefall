@@ -381,6 +381,8 @@ test_respawn_town(
 	LfArrivalPoint arrival;
 	LfWorld *world;
 	gfloat feet[3];
+	gfloat came[3];
+	gfloat frame[3];
 
 	(void)data;
 	world = lf_session_get_world(f->session);
@@ -395,19 +397,40 @@ test_respawn_town(
 	g_assert_cmpint(point.kind, ==, LF_RESPAWN_KIND_TOWN);
 	g_assert_cmpint(point.map_x, ==, 101);
 	g_assert_cmpint(point.map_y, ==, 200);
+	/* G1 (U11.5): where the player came out, in the map pixel's fixed frame */
+	lf_session_get_player_position(f->session, came);
+	g_assert_true(lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), 101, 200, frame));
+	g_assert_cmpfloat(fabsf(point.feet[0] - (came[0] - frame[0])), <, 0.01f);
+	g_assert_cmpfloat(fabsf(point.feet[2] - (came[2] - frame[2])), <, 0.01f);
 	/* noting the same space again changes nothing */
 	g_assert_false(lf_combat_feel_note_space(f->feel));
 
-	/* --- a death out here: the town's centre --- */
+	/* --- a death out here: where the player came into the town --- */
 	lf_entity_set_gold(player(f), 300);
 	lf_entity_die(player(f), NULL);
 	g_assert_true(lf_combat_feel_respawn(f->feel, &error));
 	g_assert_no_error(error);
 	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
 	g_assert_cmpint(lf_entity_get_gold(player(f)), ==, 300);
-	g_assert_true(lf_world_get_arrival(world, &arrival));
 	lf_session_get_player_position(f->session, feet);
-	g_assert_cmpfloat(distance(feet, arrival.position), <, 0.5f);
+	g_assert_true(lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), 101, 200, frame));
+	g_assert_cmpfloat(fabsf(feet[0] - (frame[0] + point.feet[0])), <, 0.5f);
+	g_assert_cmpfloat(fabsf(feet[2] - (frame[2] + point.feet[2])), <, 0.5f);
+
+	/* --- a town point of an older save (no feet): the pixel's arrival --- */
+	{
+		LfRespawnPoint older;
+
+		older = point;
+		memset(older.feet, 0, sizeof(older.feet));
+		lf_combat_feel_set_respawn_point(f->feel, &older);
+		lf_entity_die(player(f), NULL);
+		g_assert_true(lf_combat_feel_respawn(f->feel, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_world_get_arrival(world, &arrival));
+		lf_session_get_player_position(f->session, feet);
+		g_assert_cmpfloat(distance(feet, arrival.position), <, 0.5f);
+	}
 
 	/* --- a point in another space: the dungeon is entered again --- */
 	lf_combat_feel_set_respawn_point(f->feel, &dungeon);

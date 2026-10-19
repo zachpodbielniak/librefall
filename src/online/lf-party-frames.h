@@ -154,7 +154,7 @@ lf_party_frames_draw(
  * @member: a member
  * @room: (nullable): the room the player is in
  * @origin: (nullable) (array fixed-size=3): the engine position of the
- *   player's room's frame (the pixel's scene origin outside, zero
+ *   player's room's frame (the pixel's fixed frame outside, zero
  *   inside), when known
  * @space: (nullable): the player's space key (lf_world_get_space_key())
  *

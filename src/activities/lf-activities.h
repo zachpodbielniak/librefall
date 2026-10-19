@@ -97,7 +97,10 @@ GType lf_activity_get_type(void) G_GNUC_CONST;
  * LfWorldItem:
  * @id: the item's id among the items lying in the world, from 1
  * @space: the space key it lies in (lf_world_get_space_key())
- * @position: where it lies, engine space of that space
+ * @position: where it lies, engine space of that space (the gaps pass
+ *   G1: the activities keep an exterior's items in their map pixel's
+ *   fixed frame and lf_activities_get_world_items() hands them out at
+ *   their engine positions of the moment)
  * @item: the item
  *
  * An item lying in the world.  Reference counted; the activities' own

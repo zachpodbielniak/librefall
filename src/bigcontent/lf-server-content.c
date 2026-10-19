@@ -1454,7 +1454,7 @@ serpent_sailors(LfServerContent *self)
  * M19 integration: who sees the realm's serpent: the players (not bots)
  * of its room and of the eight exterior rooms round its pixel, the sea
  * it reaches into (each game draws it in the serpent's own room frame
- * from that pixel's scene origin).  The fight stays its own room's
+ * from that pixel's fixed frame).  The fight stays its own room's
  * (serpent_sailors()).
  */
 static GPtrArray *

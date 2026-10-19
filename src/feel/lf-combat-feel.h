@@ -132,7 +132,8 @@ GType lf_death_mode_get_type(void) G_GNUC_CONST;
  * LfRespawnKind:
  * @LF_RESPAWN_KIND_NONE: no point yet: the arrival of the space the
  *   player died in
- * @LF_RESPAWN_KIND_TOWN: a town's centre (its map pixel's origin)
+ * @LF_RESPAWN_KIND_TOWN: a town: where the player came into it (the
+ *   pixel's arrival for a point saved before the gaps pass G1)
  * @LF_RESPAWN_KIND_TEMPLE: inside a temple, at its enter marker
  * @LF_RESPAWN_KIND_DUNGEON: a dungeon's entrance (where the player came in)
  *
@@ -197,7 +198,9 @@ GType lf_supply_kind_get_type(void) G_GNUC_CONST;
  * @block_y: a temple's RMB block row
  * @record: a temple's building record in its block
  * @feet: (array fixed-size=3): the feet position in its space (a temple
- *   or a dungeon; unused for a town)
+ *   or a dungeon); a town's (the gaps pass G1): where the player came in,
+ *   in its map pixel's fixed frame (lf_overworld_get_pixel_frame_origin()),
+ *   all zero for a point of an older save (the pixel's arrival)
  * @yaw: the heading there, degrees
  *
  * Where the player comes back after a death (death.mode respawn).

@@ -207,7 +207,7 @@ GType lf_raid_site_kind_get_type(void) G_GNUC_CONST;
  * @tagged_by: the account that hurt the raid's boss first, "" before
  * @defeats: how often the region's boss fell
  * @position: (array fixed-size=3): the site in @room's frame (outside:
- *   relative to the map pixel's scene origin, as players report theirs);
+ *   in the map pixel's fixed frame, lf_overworld_get_pixel_frame_origin(), as players report theirs);
  *   a gate's portal stands there
  * @plane_room: an Oblivion gate's plane ("dungeon:X,Y:plane-N"), "" when
  *   the gate is fought at its portal

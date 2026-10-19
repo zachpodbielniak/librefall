@@ -517,6 +517,80 @@ lf_server_world_crafts_imported(
 
 /* --- U19.2: what PvP needs of the world --- */
 
+/*
+ * G1 (U17.1): the guilds' travel benefits for a realm character's guilds
+ * @guilds (a(sus): guild, rank, title, G4's "guilds" section) in the
+ * region @region (-1 unknown): with @options it sets the free passage on
+ * ships and the free tavern rooms; with @minutes >= 0 (and @options
+ * NULL) it returns the trip's minutes the temples shorten.
+ */
+typedef gint (*LfServerGuildTravelFunc)(GVariant        *guilds,
+                                        gint             region,
+                                        LfTravelOptions *options,
+                                        gint             minutes,
+                                        gpointer         user_data);
+
+/* G1: who reads the guilds' travel benefits (the server's session:
+ * lf_server_session_source_guild_travel()); NULL: none */
+void
+lf_server_world_set_guild_travel_func(
+	LfServerWorld           *self,
+	LfServerGuildTravelFunc  func,
+	gpointer                 user_data,
+	GDestroyNotify           destroy
+);
+
+/* G1 (U17.1): the journey options the realm knows of @account at the
+ * pixel (@from_x, @from_y): the horse and cart its realm items hold, the
+ * ship it brought, its guilds' free passage and rooms */
+void
+lf_server_world_journey_options(
+	LfServerWorld   *self,
+	const gchar     *account,
+	gint             from_x,
+	gint             from_y,
+	LfTravelOptions *options
+);
+
+/* G1 (U16.1): how near (horizontally) an entrance of a dungeon's or a
+ * building's plan an arrival through its door must stand */
+#define LF_SERVER_WORLD_ENTRANCE_REACH (3.0)
+
+/* G1 (U16.1): how far round a town's area an arrival outside may stand
+ * (a block: fast travel puts the traveller at a side of the town) */
+#define LF_SERVER_WORLD_TOWN_MARGIN (110.0)
+
+/*
+ * G1 (U16.1): an arrival the realm can place.  Into a dungeon or a
+ * building the realm runs, from the exterior of its pixel (its door):
+ * within LF_SERVER_WORLD_ENTRANCE_REACH of one of the plan's entrances
+ * (its start and enter markers, its arrival), else the nearest one.  Out
+ * into a realm-run exterior after a journey the realm decided (@journey)
+ * or from a building or dungeon of the same pixel: inside the pixel by
+ * its town (within LF_SERVER_WORLD_TOWN_MARGIN of the plan's town area)
+ * and on the ground, else the plan's spawn.  Every other arrival (a log
+ * in, a spell's teleport, a custom interior, a room the realm does not
+ * run) stays the client's.  Returns TRUE when @position was replaced.
+ */
+gboolean
+lf_server_world_settle_arrival(
+	LfServerWorld *self,
+	const gchar   *previous,
+	const gchar   *key,
+	gboolean       journey,
+	gdouble       *position
+);
+
+/* G1 (U16.1): whether @account may arrive in the room @key where it
+ * stands, because the realm decided a journey there (within a minute);
+ * the allowance is used up */
+gboolean
+lf_server_world_take_arrival(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *key
+);
+
 /* the world's Unix time (moved on by lf_server_world_advance()) */
 gint64
 lf_server_world_now_unix(LfServerWorld *self);
@@ -810,7 +884,8 @@ lf_server_world_get_guild_title(
 	const gchar   *account
 );
 
-/* the gaps unit (G4): a playing account's guilds, a(sus) (transfer full), NULL without */
+/* the gaps unit (G4): a playing account's guilds, a(sus) (transfer full),
+ * NULL without; G1 prices the realm's journeys with them */
 GVariant *
 lf_server_world_get_guilds(
 	LfServerWorld *self,

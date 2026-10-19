@@ -550,6 +550,66 @@ lf_online_room_key_get_base(const gchar *key)
 	return g_strndup(key, (gsize)(tag - 1 - key));
 }
 
+gboolean
+lf_online_room_frame_offset(
+	const gchar *from,
+	const gchar *to,
+	gdouble     *out_offset
+){
+	LfOnlineSpaceKind from_kind;
+	LfOnlineSpaceKind to_kind;
+	gint fx;
+	gint fy;
+	gint tx;
+	gint ty;
+
+	g_return_val_if_fail(out_offset != NULL, FALSE);
+
+	out_offset[0] = 0.0;
+	out_offset[1] = 0.0;
+	out_offset[2] = 0.0;
+	if (from == NULL || to == NULL)
+		return FALSE;
+	if (g_strcmp0(from, to) == 0)
+		return TRUE;
+	/* only exterior rooms share a frame family: a pixel's fixed frame */
+	if (!lf_online_room_key_parse(from, &from_kind, &fx, &fy) ||
+	    !lf_online_room_key_parse(to, &to_kind, &tx, &ty) ||
+	    from_kind != LF_ONLINE_SPACE_EXTERIOR || to_kind != LF_ONLINE_SPACE_EXTERIOR)
+		return FALSE;
+	out_offset[0] = (gdouble)(fx - tx) * (gdouble)LF_TERRAIN_SIZE;
+	out_offset[2] = (gdouble)(fy - ty) * (gdouble)LF_TERRAIN_SIZE;
+	return TRUE;
+}
+
+gboolean
+lf_online_room_to_overworld(
+	const gchar   *room,
+	const gdouble *position,
+	gdouble       *out_position
+){
+	LfOnlineSpaceKind kind;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(position != NULL && out_position != NULL, FALSE);
+
+	out_position[0] = position[0];
+	out_position[1] = position[1];
+	out_position[2] = position[2];
+	if (!lf_online_room_key_parse(room, &kind, &x, &y) || kind != LF_ONLINE_SPACE_EXTERIOR)
+		return FALSE;
+	out_position[0] += (gdouble)x * (gdouble)LF_TERRAIN_SIZE;
+	out_position[2] += (gdouble)y * (gdouble)LF_TERRAIN_SIZE;
+	return TRUE;
+}
+
+const gchar *
+lf_online_room_replication_zone(const gchar *room)
+{
+	return room != NULL && g_str_has_prefix(room, "exterior:") ? LF_ONLINE_OVERWORLD_ZONE : room;
+}
+
 gchar *
 lf_online_room_key_for_world(LfWorld *world)
 {

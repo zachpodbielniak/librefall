@@ -2130,8 +2130,10 @@ raid_update(
 		guint phase;
 
 		phase = lf_world_bosses_phase_for((gint)view.health, (gint)view.max_health);
-		if (phase > raid->phase)
-			raid_enter_phase(self, raid, phase);
+		/* every phase crossed in turn: blows that land in one tick (a heavy
+		 * hitter, a loaded realm) skip no call for aid */
+		while (raid->phase < phase && raid->standing)
+			raid_enter_phase(self, raid, raid->phase + 1);
 	}
 
 	/* a gate's waves pour into the street while it stands (its warden lives, or its plane is open) */
@@ -3294,8 +3296,18 @@ site_ground(
 	}
 	overworld = lf_world_get_overworld(world);
 	if (overworld == NULL ||
-	    !lf_overworld_get_pixel_scene_origin(overworld, site->map_x, site->map_y, origin))
+	    !lf_overworld_get_pixel_frame_origin(overworld, site->map_x, site->map_y, origin))
 		return;
+	/* G1: a town site made from the map was placed from the town's origin
+	 * (its south-west corner); the room's frame is the pixel's fixed one */
+	if (site->kind == LF_RAID_SITE_TOWN && site->derived) {
+		gfloat scene[3];
+
+		if (lf_overworld_get_pixel_scene_origin(overworld, site->map_x, site->map_y, scene)) {
+			site->pos[0] += (gdouble)(scene[0] - origin[0]);
+			site->pos[2] += (gdouble)(scene[2] - origin[2]);
+		}
+	}
 	if (site->kind == LF_RAID_SITE_BOSS && site->derived) {
 		gfloat feet[3];
 
@@ -4240,4 +4252,16 @@ lf_server_raids_new(LfServer *server)
 		g_warning("online server: the raids' record: %s", error->message);
 	}
 	return self;
+}
+
+gdouble
+lf_server_raids_get_presence(
+	LfServerRaids *self,
+	guint          raid,
+	const gchar   *account
+){
+	g_return_val_if_fail(LF_IS_SERVER_RAIDS(self), 0.0);
+	g_return_val_if_fail(account != NULL, 0.0);
+
+	return lrg_mmo_tag_board_get_presence(self->board, (guint64)raid, account);
 }

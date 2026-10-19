@@ -37,6 +37,7 @@
 #include <libregnum.h>
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <glib/gstdio.h>
 
@@ -384,9 +385,87 @@ test_session_source(
 	g_assert_nonnull(plan);
 	g_assert_true(lf_server_world_check_plan(plan, NULL));
 	g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, LF_SPACE_DUNGEON);
-	exterior = lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), "exterior:3,4", &error);
-	g_assert_nonnull(exterior);
-	g_assert_cmpuint(g_variant_n_children(exterior), ==, 0);
+	/* G1: an exterior is the realm's: its ground grid, its climate and town area, no foes of its own */
+	{
+		g_autofree gchar *town = g_strdup_printf("exterior:%d,%d", LF_TS_TOWN_X, LF_TS_TOWN_Y);
+		g_autoptr(GVariant) heights = NULL;
+		g_autoptr(GVariant) outside = NULL;
+		g_autoptr(GVariant) none = NULL;
+		g_autoptr(GVariant) description = NULL;
+		g_autoptr(GVariant) spots = NULL;
+		gdouble rect[4];
+		gint32 climate;
+
+		exterior = lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), town, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(exterior);
+		g_assert_true(lf_server_world_check_plan(exterior, &error));
+		g_assert_no_error(error);
+		g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, LF_SPACE_EXTERIOR);
+		heights = g_variant_lookup_value(exterior, "heights", G_VARIANT_TYPE("ad"));
+		g_assert_nonnull(heights);
+		g_assert_cmpuint(g_variant_n_children(heights), ==,
+		                 LF_SERVER_SESSION_SOURCE_HEIGHTS * LF_SERVER_SESSION_SOURCE_HEIGHTS);
+		outside = g_variant_lookup_value(exterior, "exterior", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(outside);
+		g_assert_true(g_variant_lookup(outside, "climate", "i", &climate));
+		/* the town's area lies inside its pixel's frame */
+		g_assert_true(g_variant_lookup(outside, "location", "(dddd)", &rect[0], &rect[1], &rect[2], &rect[3]));
+		g_assert_cmpfloat(rect[0], <, rect[2]);
+		g_assert_cmpfloat(rect[1], <, rect[3]);
+		g_assert_cmpfloat(rect[2], >, 0.0);
+		g_assert_cmpfloat(rect[1], <, 0.0);
+		none = g_variant_lookup_value(exterior, "foes", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_nonnull(none);
+		g_assert_cmpuint(g_variant_n_children(none), ==, 0);
+		/* its gather spots: the game's own placement, in the pixel's frame, the same every time */
+		description = lf_server_crafting_world_describe_room(LF_SERVER_CRAFTING_WORLD(source), town, &error);
+		g_assert_no_error(error);
+		spots = g_variant_lookup_value(description, "spots", G_VARIANT_TYPE("a(ddd)"));
+		g_assert_nonnull(spots);
+		g_assert_cmpuint(g_variant_n_children(spots), >, 0);
+		{
+			g_autoptr(GArray) again = NULL;
+			GVariantIter iter;
+			gdouble x;
+			gdouble y;
+			gdouble z;
+			guint i;
+
+			again = lf_professions_exterior_spots(lf_world_get_overworld(lf_session_get_world(f->session)),
+			                                      LF_TS_TOWN_X, LF_TS_TOWN_Y);
+			g_assert_cmpuint(again->len, ==, 3 * g_variant_n_children(spots));
+			g_assert_cmpuint(g_variant_n_children(spots), <=, LF_PROFESSIONS_NODES_PER_PIXEL);
+			i = 0;
+			g_variant_iter_init(&iter, spots);
+			while (g_variant_iter_next(&iter, "(ddd)", &x, &y, &z)) {
+				g_assert_cmpfloat(x, >, 0.0);
+				g_assert_cmpfloat(x, <, LF_TERRAIN_SIZE);
+				g_assert_cmpfloat(z, <, 0.0);
+				g_assert_cmpfloat(z, >, -LF_TERRAIN_SIZE);
+				/* never in the town's streets */
+				g_assert_false(x >= rect[0] && x <= rect[2] && z >= rect[1] && z <= rect[3]);
+				g_assert_cmpfloat_with_epsilon(x, g_array_index(again, gfloat, i), 1e-3);
+				g_assert_cmpfloat_with_epsilon(z, g_array_index(again, gfloat, i + 2), 1e-3);
+				i += 3;
+			}
+		}
+		/* the session's own encounter foe for the realm, as a transient plan entry */
+		{
+			g_autoptr(GVariant) foe = NULL;
+			gdouble at[3] = { 10.0, 0.0, -10.0 };
+			gboolean transient;
+			guint32 id;
+
+			foe = g_variant_ref_sink(lf_server_session_source_make_foe(source, 0, 3, 77, at));
+			g_assert_nonnull(foe);
+			g_assert_true(g_variant_lookup(foe, "id", "u", &id));
+			g_assert_cmpuint(id, ==, 77);
+			g_assert_true(g_variant_lookup(foe, "transient", "b", &transient));
+			g_assert_true(transient);
+			g_assert_null(lf_server_session_source_make_foe(source, 9999, 3, 78, at));
+		}
+	}
 	g_assert_null(lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), "nowhere", &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_clear_error(&error);
@@ -913,6 +992,61 @@ rich(Fx *f)
  * denied, the server's wait passes in real time, then the journey runs
  * in the session and the session's clock stays the realm's.
  */
+static gboolean
+ship_imported(Fx *f)
+{
+	return heard(f, "imported:ship:");
+}
+
+static gboolean
+ship_refused(Fx *f)
+{
+	guint i;
+
+	for (i = 0; i < f->events->len; i++)
+		if (strstr((const gchar *)g_ptr_array_index(f->events, i), "brought over already") != NULL)
+			return TRUE;
+	return FALSE;
+}
+
+/* the last travel receipt of the session (NULL: none) */
+static GVariant *
+last_travel_receipt(GVariant *receipts)
+{
+	gsize i;
+
+	for (i = g_variant_n_children(receipts); i > 0; i--) {
+		g_autoptr(GVariant) receipt = g_variant_get_child_value(receipts, i - 1);
+		g_autofree gchar *kind = NULL;
+
+		g_variant_get_child(receipt, 0, "s", &kind);
+		if (g_strcmp0(kind, "travel") == 0)
+			return g_steal_pointer(&receipt);
+	}
+	return NULL;
+}
+
+/* the realm decided two journeys (two travel receipts) */
+static gboolean
+two_journeys(Fx *f)
+{
+	g_autoptr(GVariant) receipts = NULL;
+	guint n;
+	gsize i;
+
+	receipts = lf_online_world_get_receipts(lf_online_world_get_for_client(f->client));
+	n = 0;
+	for (i = 0; receipts != NULL && i < g_variant_n_children(receipts); i++) {
+		g_autoptr(GVariant) receipt = g_variant_get_child_value(receipts, i);
+		g_autofree gchar *kind = NULL;
+
+		g_variant_get_child(receipt, 0, "s", &kind);
+		if (g_strcmp0(kind, "travel") == 0)
+			n++;
+	}
+	return n >= 2 && !lf_world_game_is_travelling(f->game);
+}
+
 static void
 test_travel(
 	Fx            *f,
@@ -1003,6 +1137,81 @@ test_travel(
 	realm = lf_online_world_get_world_seconds(lf_online_world_get_for_client(f->client));
 	g_assert_cmpuint(after, <, before + 104 * 60);
 	g_assert_cmpuint(after > realm ? after - realm : realm - after, <, 120);
+
+	/* G1 (U17.1): the realm rides with the horse its realm character holds */
+	{
+		g_autoptr(LfItem) horse = NULL;
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(GVariant) receipts = NULL;
+		g_autoptr(GVariant) receipt = NULL;
+		g_autofree gchar *minutes = NULL;
+		LfMacroRunner *runner;
+		LfItemTemplateTable *templates;
+		LfTravelPlan walking;
+
+		runner = lf_macro_runner_get_for_session(f->session);
+		g_assert_true(lf_macro_runner_execute(runner, "/realm import", &error));
+		g_assert_no_error(error);
+		g_assert_true(run_until(f, imported));
+		templates = lf_session_get_item_templates(f->session);
+		lf_server_world_set_item_templates(lf_server_get_world(f->server), templates);
+		horse = lf_item_new(templates, LF_ITEM_GROUP_TRANSPORTATION, 1, &error);
+		g_assert_no_error(error);
+		state = g_variant_ref_sink(lf_item_save_state(horse));
+		g_assert_true(lf_server_world_add_item(lf_server_get_world(f->server), "brienne", state, "Horse", 0, 0));
+		g_assert_true(lf_server_world_give_gold(lf_server_get_world(f->server), "brienne", 500, "test"));
+		/* the realm hears of the arrival in the town's pixel (the online feature's part) */
+		{
+			g_autofree gchar *town = g_strdup_printf("exterior:%d,%d", LF_TS_TOWN_X, LF_TS_TOWN_Y);
+
+			g_assert_true(lf_online_client_enter(f->client, town, 400.0, 0.0, -400.0, 0.0));
+		}
+		run_for(f, 0.3);
+		/* the game, without a horse of its own, plans walking */
+		g_assert_true(lf_travel_plan(travel, f->session, LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y, NULL, &walking,
+		                             &error));
+		g_assert_no_error(error);
+		g_assert_false(walking.options.has_horse);
+		g_assert_false(lf_travel_execute(travel, f->session, &walking, NULL, &error));
+		g_clear_error(&error);
+		g_assert_true(run_until(f, two_journeys));
+		g_assert_false(heard(f, "refused:"));
+		receipts = lf_online_world_get_receipts(lf_online_world_get_for_client(f->client));
+		receipt = last_travel_receipt(receipts);
+		g_assert_nonnull(receipt);
+		minutes = lf_world_receipt_get_field(receipt, "minutes");
+		g_assert_nonnull(minutes);
+		g_assert_cmpint(atoi(minutes), <, walking.minutes);
+
+		/* G1 (U17.1): the game's owned ship comes to the realm character, once, kept in its record */
+		{
+			g_autoptr(GVariant) record = NULL;
+			g_autoptr(GVariant) ship = NULL;
+			LfTravelOptions options;
+			gboolean owned;
+
+			lf_travel_set_owns_ship(travel, TRUE);
+			g_assert_true(lf_macro_runner_execute(runner, "/realm ship", &error));
+			g_assert_no_error(error);
+			g_assert_true(run_until(f, ship_imported));
+			lf_travel_options_init(&options);
+			lf_server_world_journey_options(lf_server_get_world(f->server), "brienne", LF_TS_TOWN_X, LF_TS_TOWN_Y,
+			                                &options);
+			g_assert_true(options.has_ship);
+			g_assert_true(options.has_horse);
+			record = lf_server_store_load_record(lf_server_get_store(f->server), LF_SERVER_RECORD_CHARACTER,
+			                                     "brienne", &error);
+			g_assert_no_error(error);
+			ship = g_variant_lookup_value(record, "ship", G_VARIANT_TYPE_VARDICT);
+			g_assert_nonnull(ship);
+			g_assert_true(g_variant_lookup(ship, "owned", "b", &owned));
+			g_assert_true(owned);
+			/* a second time is refused */
+			g_assert_true(lf_macro_runner_execute(runner, "/realm ship", &error));
+			g_assert_true(run_until(f, ship_refused));
+			lf_travel_set_owns_ship(travel, FALSE);
+		}
+	}
 
 	/* offline the journey is the classic one again */
 	lf_online_client_disconnect(f->client);
@@ -1443,7 +1652,7 @@ test_plane(
 	world = lf_online_world_get_for_client(f->client);
 	g_assert_true(g_str_has_prefix(f->room, "exterior:"));
 	g_assert_true(lf_online_room_key_parse(f->room, NULL, &x, &y));
-	g_assert_true(lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(lf_session_get_world(f->session)),
+	g_assert_true(lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(lf_session_get_world(f->session)),
 	                                                  x, y, origin));
 	lf_session_get_player_position(f->session, feet);
 
