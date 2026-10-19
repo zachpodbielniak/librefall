@@ -262,7 +262,8 @@ refresh(LfUiWindows *w)
 		lf_ui_button_set_text(LF_UI_BUTTON(button), line);
 
 	if (state->status == NULL)
-		set_status(state, "Rules run top to bottom; the first match decides. Quest items and gold are never hidden.");
+		/* one line of the panel's width (about 78 letters) */
+		set_status(state, "The first rule that matches decides; gold and quest items always show.");
 	lf_ui_win_set_text(w, LF_UI_LOOT_FILTER_WINDOW_NAME "Status", state->status);
 	lf_ui_win_set_shown(w, LF_UI_LOOT_FILTER_WINDOW_NAME "Previous", state->page > 0);
 	lf_ui_win_set_shown(w, LF_UI_LOOT_FILTER_WINDOW_NAME "Next", state->page + 1 < pages);
@@ -544,11 +545,14 @@ build(
 		child = make_label(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Status", 8.0f, 128.0f, 304.0f, &local);
 		if (child != NULL)
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.75f, 0.72f, 0.64f, 1.0f);
-		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Preset", "Preset", 8.0f, 142.0f, 108.0f,
+		/* the preset's label is the longest ("Preset: Off (show everything)",
+		 * 29 letters): the row gives it the room (M21 integration's window
+		 * check) */
+		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Preset", "Preset", 8.0f, 142.0f, 140.0f,
 		            ACT_PRESET, &local);
-		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Enabled", "Filter", 120.0f, 142.0f, 56.0f,
+		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Enabled", "Filter", 152.0f, 142.0f, 56.0f,
 		            ACT_ENABLED, &local);
-		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Default", "Else", 180.0f, 142.0f, 56.0f,
+		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Default", "Else", 212.0f, 142.0f, 60.0f,
 		            ACT_DEFAULT, &local);
 		make_button(w, panel, LF_UI_LOOT_FILTER_WINDOW_NAME "Add", "Add", 8.0f, 155.0f, 30.0f, ACT_ADD,
 		            &local);
