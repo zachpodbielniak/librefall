@@ -653,6 +653,18 @@ test_fill_party(void)
 	/* --- the fight: the tank takes the rat, the healer heals, the rat falls --- */
 	advance(&realm, 1.0);
 	assert_mirror(&realm);
+	/* the gaps unit: the bots tell the group their vitals: the frames get every bar */
+	run_for(&realm, 0.5);
+	{
+		LfPartyMember *member;
+
+		member = lf_online_party_get_member(lf_online_party_get_for_client(a), healer);
+		g_assert_nonnull(member);
+		g_assert_cmpuint(member->max_health, >, 1);
+		g_assert_cmpuint(member->max_magicka, >, 0);
+		g_assert_cmpuint(member->max_fatigue, >, 0);
+		g_assert_cmpuint(member->fatigue, <=, member->max_fatigue);
+	}
 	advance(&realm, 25.0);
 	assert_mirror(&realm);
 	g_assert_false(foe_alive(&realm, ROOM, 10, &health));

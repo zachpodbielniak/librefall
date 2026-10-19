@@ -370,7 +370,8 @@ test_login(
 	g_assert_true(lf_online_client_is_guest(t->client));
 	g_clear_pointer(&status, g_free);
 	status = status_of(t);
-	g_assert_cmpstr(status, ==, "Online in Test Realm as Wren Lee (guest).");
+	/* the gaps unit: the account holds "Wren Lee" on the realm; a guest of that name is numbered */
+	g_assert_cmpstr(status, ==, "Online in Test Realm as Wren Lee 2 (guest).");
 }
 
 /* the gaps unit: lf.online.log_in()'s checks, before any connection */

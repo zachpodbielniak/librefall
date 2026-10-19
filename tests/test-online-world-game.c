@@ -423,6 +423,31 @@ foe_hurt(Fx *f)
 }
 
 static void
+on_session_message(
+	LfSession   *session,
+	const gchar *text,
+	gpointer     user_data
+){
+	(void)session;
+	g_ptr_array_add(((Fx *)user_data)->events, g_strdup_printf("line:%s", text));
+}
+
+static guint
+count_containing(
+	Fx          *f,
+	const gchar *needle
+){
+	guint count;
+	guint i;
+
+	count = 0;
+	for (i = 0; i < f->events->len; i++)
+		if (strstr((const gchar *)g_ptr_array_index(f->events, i), needle) != NULL)
+			count++;
+	return count;
+}
+
+static void
 test_defer(
 	Fx            *f,
 	gconstpointer  data
@@ -431,6 +456,7 @@ test_defer(
 	LfEnemy *puppet;
 	guint64 foe;
 	guint64 seconds;
+	gulong message_id;
 	guint i;
 
 	(void)data;
@@ -507,6 +533,38 @@ test_defer(
 			                 LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(puppet));
 			g_assert_cmpint(lf_entity_get_health(LF_ENTITY(lf_session_get_player(f->session))), ==,
 			                before);
+		}
+		/* the gaps unit: slain, the puppet lies as its corpse (the realm's body
+		 * holds nothing here); no local death, the realm owns it */
+		g_assert_true(lf_server_world_rescale_foe(lf_server_get_world(f->server), f->room, 7001, 2, 1, 1));
+		{
+			guint8 skills[LF_WORLD_SKILLS];
+
+			memset(skills, 100, sizeof(skills));
+			lf_server_world_set_skills(lf_server_get_world(f->server), "brienne", skills);
+		}
+		g_ptr_array_set_size(f->events, 0);
+		message_id = g_signal_connect(f->session, "message", G_CALLBACK(on_session_message), f);
+		for (i = 0; i < 40 && !lf_entity_is_dead(LF_ENTITY(puppet)); i++) {
+			lf_entity_damage(LF_ENTITY(puppet), 5, LF_DAMAGE_SOURCE_MELEE,
+			                 LF_ENTITY(lf_session_get_player(f->session)));
+			run_for(f, 0.5);
+		}
+		run_for(f, 0.3);
+		g_signal_handler_disconnect(f->session, message_id);
+		g_assert_true(lf_entity_is_dead(LF_ENTITY(puppet)));
+		/* one line of the kill for the killer: "You slay", never also "falls to" */
+		g_assert_cmpuint(count_containing(f, "line:You slay"), ==, 1);
+		g_assert_cmpuint(count_containing(f, "falls to"), ==, 0);
+		g_assert_true(lf_world_game_find_body(f->session, foe) == LF_ENTITY(puppet));
+		{
+			gboolean present;
+
+			present = FALSE;
+			for (i = 0; i < lf_entity_manager_get_count(entities); i++)
+				if (lf_entity_manager_get_entity(entities, i) == LF_ENTITY(puppet))
+					present = TRUE;
+			g_assert_true(present);
 		}
 	}
 	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {

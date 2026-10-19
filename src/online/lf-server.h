@@ -702,6 +702,23 @@ gchar **
 lf_server_list_players(LfServer *self);
 
 /**
+ * lf_server_get_name_owner:
+ * @self: an #LfServer
+ * @name: a display name (case does not matter)
+ *
+ * The gaps unit: the realm's index of display names, kept since state
+ * format 10: each registered account holds the name it last played as;
+ * nobody else may log in as it (a numeric suffix is added instead).
+ *
+ * Returns: (nullable): the account holding @name, online or not
+ */
+const gchar *
+lf_server_get_name_owner(
+	LfServer    *self,
+	const gchar *name
+);
+
+/**
  * lf_server_get_player_display_name:
  * @self: an #LfServer
  * @account: an account

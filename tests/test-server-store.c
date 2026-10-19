@@ -2168,6 +2168,44 @@ test_character_progress(void)
 	g_assert_cmpuint(((const guint16 *)g_variant_get_data(uses))[7], ==, 21);
 }
 
+/* the gaps unit: format 9 -> 10, the empty index of display names */
+static void
+test_realm_v9(void)
+{
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) converted = NULL;
+	g_autoptr(GVariant) realm = NULL;
+	g_autoptr(GVariant) names = NULL;
+	g_autoptr(GVariant) owners = NULL;
+	g_autoptr(GVariant) estate = NULL;
+	g_autoptr(GVariant) crafting = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree const gchar **pending = NULL;
+	guint64 next;
+	guint64 week;
+	guint steps;
+	guint version;
+
+	stored = load_fixture("v9/realm.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 9);
+	realm = section(converted, "realm", NULL);
+	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
+	g_assert_cmpuint(next, ==, 9001);
+	estate = section(converted, "estate", NULL);
+	g_assert_true(g_variant_lookup(estate, "week", "t", &week));
+	g_assert_cmpuint(week, ==, 6);
+	crafting = section(converted, "crafting", NULL);
+	g_assert_true(g_variant_lookup(crafting, "pending", "^a&s", &pending));
+	g_assert_cmpstr(pending[0], ==, "wren");
+	names = section(converted, "names", &version);
+	g_assert_cmpuint(version, ==, 1);
+	owners = g_variant_lookup_value(names, "owners", G_VARIANT_TYPE("a{ss}"));
+	g_assert_nonnull(owners);
+	g_assert_cmpuint(g_variant_n_children(owners), ==, 0);
+}
+
 int
 main(
 	int   argc,
@@ -2199,5 +2237,6 @@ main(
 	g_test_add_func("/online/store/world-records", test_world_records);
 	g_test_add_func("/online/store/character-progress", test_character_progress);
 
+	g_test_add_func("/server-store/realm-v9", test_realm_v9);
 	return g_test_run();
 }

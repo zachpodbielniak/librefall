@@ -777,6 +777,9 @@ resolve_offline(
 		if (g_strcmp0(folded, wanted) == 0)
 			found = (const gchar *)key;
 	}
+	/* the realm's index of display names (unique since state format 10) */
+	if (found == NULL)
+		found = lf_server_get_name_owner(self->server, name);
 	if (found == NULL && lf_online_account_is_valid(name))
 		found = name;
 	if (found == NULL || find_player(self, found) != NULL || lf_server_account_is_bot(found) ||

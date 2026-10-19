@@ -72,7 +72,8 @@ A player asks for bots with the slash command =/bots [fill [N] [ROLE ...] | dism
 - never more than =bots-party-size= members or =bots-max= bots;
 - each joins the player's group and follows its leader (the brain's =follow= command with the group as its party); it travels with its leader by U19.1's party travel ([[file:finder.org][finder.org]], "Party travel"): through a door of the same map pixel it walks to where the leader was last seen and comes in where the leader stands; on the leader's fast journey it arrives where the leader arrives (=LfServerWorld::travelled=); anywhere else it waits, and after five minutes left behind it leaves the party ("left-behind"); a group finder instance's bots (=lf_server_bots_join_instance()=) stay in their instance;
 - a fill-in leaves when its player and its leader are gone, when it no longer is in a group, and when people make the group larger than =bots-party-size=; when the leader invites a person into a full party, a bot leaves first so the invitation fits;
-- the answer comes as a notice ("Bots joined: ...", "Bots dismissed: N", "Your bots: ...").
+- the answer comes as a notice ("Bots joined: ...", "Bots dismissed: N", "Your bots: ...");
+- (the gaps unit) a bot in a group reports its vitals to it twice a second as a client does: health, magicka and level from its realm character, fatigue from its body, so the party frames show every bar.
 
 * Crews: dungeons and empty places
 

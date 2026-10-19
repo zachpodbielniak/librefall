@@ -1414,6 +1414,42 @@ test_offline(void)
 	lf_tr_teardown(&realm);
 }
 
+/* the gaps unit: display names unique per realm: the first to log in as
+ * a name holds it, the next gets a numeric suffix and a notice; held
+ * across a restart; a guest never takes a held name */
+static void
+test_unique_names(void)
+{
+	LfTrRealm realm;
+	LfOnlineClient *alice;
+	LfOnlineClient *carol;
+	LfOnlineClient *guest;
+
+	if (!lf_tr_setup(&realm, talkative))
+		return;
+	alice = lf_tr_account(&realm, "alice", "Alice");
+	carol = lf_tr_account(&realm, "carol", "alice");
+	g_assert_cmpstr(lf_online_client_get_display_name(alice), ==, "Alice");
+	g_assert_cmpstr(lf_online_client_get_display_name(carol), ==, "alice 2");
+	g_assert_true(lf_tr_wait_line(&realm, carol, "Another player holds the name alice on this realm: you are alice 2 here.", 1));
+	g_assert_cmpstr(lf_server_get_name_owner(realm.server, "ALICE"), ==, "alice");
+	g_assert_cmpstr(lf_server_get_name_owner(realm.server, "Alice 2"), ==, "carol");
+	guest = lf_tr_guest(&realm, "Alice");
+	g_assert_cmpstr(lf_online_client_get_display_name(guest), ==, "Alice 3");
+	g_assert_null(lf_server_get_name_owner(realm.server, "Alice 3"));
+
+	/* the index and the renamed profile outlive a restart; Alice away still holds her name */
+	lf_tr_restart(&realm);
+	g_assert_cmpint(lf_tr_connect(&realm, carol, LF_ONLINE_MODE_LOGIN, "carol", LF_TR_PASSWORD, "Alice"),
+	                ==, LF_ONLINE_STATE_ONLINE);
+	g_assert_cmpstr(lf_online_client_get_display_name(carol), ==, "alice 2");
+	g_assert_cmpstr(lf_server_get_name_owner(realm.server, "alice"), ==, "alice");
+	/* a whisper by the held name reaches Alice away (the index names her) */
+	g_assert_true(execute(carol, "/w Alice Your name is safe."));
+	g_assert_true(lf_tr_wait_line(&realm, carol, "Alice is offline: your whisper waits in their mailbox.", 1));
+	lf_tr_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1440,6 +1476,7 @@ main(
 	g_test_add_func("/online/presence/region", test_region);
 	g_test_add_func("/online/presence/bot-lines", test_bot_lines);
 	g_test_add_func("/online/presence/offline", test_offline);
+	g_test_add_func("/online/presence/unique-names", test_unique_names);
 
 	return g_test_run();
 }

@@ -122,6 +122,11 @@
  *     "season" v1 {number u, started x, ends x, next-match t, history
  *               aa{sv}}; v2 adds deserters a(sx) and duel-blocks as (v1:
  *               none)
+ *   format 10 (the gaps unit, unique display names): realm document
+ *               step 9 -> 10 adds "names" v1 {owners a{ss}: a display
+ *               name folded (g_utf8_casefold) -> the account holding it,
+ *               empty after the step}; every other kind a step that
+ *               changes nothing
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -188,6 +193,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define ORDERS_SECTION_VERSION      (1)
 /* M18 (U18.3): the realm's and an account's "estate", a business, the warden */
 #define ESTATE_SECTION_VERSION      (1)
+/* the gaps unit: the realm's index of display names */
+#define NAMES_SECTION_VERSION       (1)
 #define BUSINESS_SECTION_VERSION    (1)
 #define WAGONS_SECTION_VERSION      (3)   /* 3: the gaps unit */
 /* M19 (U19.1): the group finder */
@@ -1032,6 +1039,29 @@ realm_document_6_to_7(
 	return TRUE;
 }
 
+/*
+ * realm format 9 -> 10 (the gaps unit): the index of display names,
+ * empty: every account claims its name at its next log-in (the first of
+ * a shared name to log in keeps it, the others get a numeric suffix)
+ */
+static gboolean
+realm_document_9_to_10(
+	LrgSaveDocument  *document,
+	gpointer          user_data,
+	GError          **error
+){
+	GVariantDict dict;
+
+	(void)user_data;
+	(void)error;
+	if (!lrg_save_document_has_section(document, "names")) {
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert_value(&dict, "owners", g_variant_new_array(G_VARIANT_TYPE("{ss}"), NULL, 0));
+		lrg_save_document_set_section(document, "names", g_variant_dict_end(&dict), NAMES_SECTION_VERSION);
+	}
+	return TRUE;
+}
+
 /* account format 6 -> 7 (M18 U18.3): the estate inbox, empty */
 static gboolean
 account_document_6_to_7(
@@ -1199,6 +1229,8 @@ format_change(guint from)
 		return "the group finder, M19 U19.1";
 	case 8:
 		return "player against player, M19 U19.2";
+	case 9:
+		return "unique display names, the gaps unit";
 	default:
 		return "a later layout";
 	}
@@ -1290,6 +1322,7 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "market", MARKET_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "crafting", CRAFTING_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "estate", ESTATE_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "names", NAMES_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 1,
 		         "realm: format 2 changed account records only",
 		         realm_document_1_to_2, NULL, NULL, &error) &&
@@ -1308,7 +1341,10 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_document_step(migrator, 6,
 		         "realm: the estate section (M18 U18.3: the business week, the businesses)",
 		         realm_document_6_to_7, NULL, NULL, &error) &&
-		     add_unchanged_steps(migrator, "realm", 4, (1u << 4) | (1u << 5) | (1u << 6), &error) &&
+		     lrg_save_migrator_add_document_step(migrator, 9,
+		         "realm: the index of display names (the gaps unit)",
+		         realm_document_9_to_10, NULL, NULL, &error) &&
+		     add_unchanged_steps(migrator, "realm", 4, (1u << 4) | (1u << 5) | (1u << 6) | (1u << 9), &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "realm", 1,
 		         "realm: the message of the day",
 		         realm_section_1_to_2, NULL, NULL, &error) &&

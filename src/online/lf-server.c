@@ -152,6 +152,8 @@ struct _LfServer {
 	LfServerEstate   *estate;      /* M18: deeds, businesses, investments, the warden */
 
 	/* the gaps unit: the datagram channel's credentials and counts */
+	GHashTable       *names;             /* the gaps unit: folded display name -> account */
+	GHashTable       *name_of;           /* account -> its folded name in @names */
 	gchar            *datagram_dir;      /* private: the server's DTLS certificate, peers' anchors */
 	gchar            *datagram_cert;     /* paths of the current certificate and key */
 	gchar            *datagram_key;
@@ -571,6 +573,148 @@ build_stats(LfServer *self)
 	return g_variant_dict_end(&dict);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit: display names unique per realm                      */
+
+/* whether another playing account (a bot too) goes by @folded now */
+static gboolean
+name_in_play(
+	LfServer    *self,
+	const gchar *folded,
+	const gchar *account
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		g_autofree gchar *other = NULL;
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity == NULL || peer->close_at_us != 0 ||
+		    g_strcmp0(lf_server_identity_get_account(peer->identity), account) == 0)
+			continue;
+		other = g_utf8_casefold(lf_server_identity_get_display_name(peer->identity), -1);
+		if (g_strcmp0(other, folded) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* whether @account may go by @folded: nobody else holds it or plays as it */
+static gboolean
+name_free(
+	LfServer    *self,
+	const gchar *folded,
+	const gchar *account
+){
+	const gchar *owner;
+
+	owner = (const gchar *)g_hash_table_lookup(self->names, folded);
+	return (owner == NULL || g_strcmp0(owner, account) == 0) && !name_in_play(self, folded, account);
+}
+
+/* the index written at once: a claim survives a crash */
+static void
+save_names(LfServer *self)
+{
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder owners;
+	GVariantDict dict;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+
+	g_variant_builder_init(&owners, G_VARIANT_TYPE("a{ss}"));
+	g_hash_table_iter_init(&iter, self->names);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_variant_builder_add(&owners, "{ss}", (const gchar *)key, (const gchar *)value);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "owners", g_variant_builder_end(&owners));
+	if (!lf_server_store_save_realm_section(self->store, "names", g_variant_dict_end(&dict), &error))
+		g_warning("online server: the index of names: %s", error->message);
+}
+
+/*
+ * unique_name:
+ * The name @account plays as: @wanted when nobody else holds it (a
+ * registered account then holds it in the realm's index, giving up the
+ * one it held before), else @wanted with the first free numeric suffix
+ * ("Wren 2", the base shortened to fit), which is held instead.  Guests
+ * hold nothing but never take a held name or one in play.  Returns a new
+ * string; @renamed tells whether it differs from @wanted.
+ */
+static gchar *
+unique_name(
+	LfServer    *self,
+	const gchar *account,
+	gboolean     guest,
+	const gchar *wanted,
+	gboolean    *renamed
+){
+	g_autofree gchar *folded = NULL;
+	g_autofree gchar *chosen = NULL;
+	guint n;
+
+	*renamed = FALSE;
+	folded = g_utf8_casefold(wanted, -1);
+	if (name_free(self, folded, account)) {
+		chosen = g_strdup(wanted);
+	} else {
+		for (n = 2; n < 10000 && chosen == NULL; n++) {
+			g_autofree gchar *suffix = g_strdup_printf(" %u", n);
+			g_autofree gchar *base = g_strdup(wanted);
+			g_autofree gchar *candidate = NULL;
+			g_autofree gchar *candidate_folded = NULL;
+
+			/* shorten the base by whole characters until the suffix fits */
+			while (strlen(base) + strlen(suffix) > LF_ONLINE_MAX_DISPLAY_NAME && g_utf8_strlen(base, -1) > 1) {
+				gchar *last = g_utf8_find_prev_char(base, base + strlen(base));
+
+				*last = '\0';
+				g_strchomp(base);
+			}
+			candidate = g_strconcat(base, suffix, NULL);
+			if (!lf_online_display_name_is_valid(candidate))
+				continue;
+			candidate_folded = g_utf8_casefold(candidate, -1);
+			if (name_free(self, candidate_folded, account)) {
+				chosen = g_steal_pointer(&candidate);
+				g_free(folded);
+				folded = g_steal_pointer(&candidate_folded);
+			}
+		}
+		if (chosen == NULL)
+			chosen = g_strdup(wanted);
+		*renamed = g_strcmp0(chosen, wanted) != 0;
+	}
+	if (!guest && g_strcmp0((const gchar *)g_hash_table_lookup(self->names, folded), account) != 0) {
+		const gchar *before;
+
+		before = (const gchar *)g_hash_table_lookup(self->name_of, account);
+		if (before != NULL && g_strcmp0((const gchar *)g_hash_table_lookup(self->names, before), account) == 0)
+			g_hash_table_remove(self->names, before);
+		g_hash_table_replace(self->names, g_strdup(folded), g_strdup(account));
+		g_hash_table_replace(self->name_of, g_strdup(account), g_strdup(folded));
+		save_names(self);
+	}
+	return g_steal_pointer(&chosen);
+}
+
+const gchar *
+lf_server_get_name_owner(
+	LfServer    *self,
+	const gchar *name
+){
+	g_autofree gchar *folded = NULL;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+	folded = g_utf8_casefold(name, -1);
+	return (const gchar *)g_hash_table_lookup(self->names, folded);
+}
+
 static void
 save_realm(LfServer *self)
 {
@@ -673,6 +817,8 @@ login_finished(
 	g_autoptr(GError) local = NULL;
 	g_autoptr(GVariant) profile = NULL;
 	g_autofree gchar *display = NULL;
+	g_autofree gchar *taken = NULL;
+	gboolean renamed = FALSE;
 	Peer *peer;
 	guint count;
 
@@ -741,6 +887,17 @@ login_finished(
 	}
 	if (display == NULL)
 		display = g_strdup(lf_server_identity_get_display_name(identity));
+	/* the gaps unit: one player per name on the realm */
+	{
+		gchar *unique;
+
+		unique = unique_name(self, lf_server_identity_get_account(identity),
+		                     lf_server_identity_is_guest(identity), display, &renamed);
+		if (renamed)
+			taken = g_steal_pointer(&display);
+		g_free(display);
+		display = unique;
+	}
 	peer->identity = lf_server_identity_new(lf_server_identity_get_account(identity), display,
 	                                        lf_server_identity_get_token(identity),
 	                                        lf_server_identity_get_expires(identity),
@@ -749,7 +906,7 @@ login_finished(
 	index_peer(self, peer);
 	/* U16.2: a first log-in writes the record at once, so the friends,
 	 * channels and mute of the account have a place from the start */
-	if (profile == NULL && !lf_server_identity_is_guest(peer->identity))
+	if ((profile == NULL || renamed) && !lf_server_identity_is_guest(peer->identity))
 		save_profile(self, peer);
 
 	self->logins++;
@@ -778,6 +935,13 @@ login_finished(
 	                           peer->entity_id, (guint32)TICK_HZ));
 	if (self->motd[0] != '\0')
 		send_notice(self, peer, LF_ONLINE_NOTICE_MOTD, self->motd);
+	if (renamed) {
+		g_autofree gchar *why = NULL;
+
+		why = g_strdup_printf(LF_TR("Another player holds the name %s on this realm: you are %s here."), taken,
+		                      lf_server_identity_get_display_name(peer->identity));
+		send_notice(self, peer, LF_ONLINE_NOTICE_INFO, why);
+	}
 	g_message("online server: %s joined as %s",
 	          lf_server_identity_get_account(peer->identity),
 	          lf_server_identity_get_display_name(peer->identity));
@@ -1827,6 +1991,8 @@ lf_server_finalize(GObject *object)
 	g_clear_object(&self->config);
 	g_free(self->realm_name);
 	g_free(self->motd);
+	g_clear_pointer(&self->names, g_hash_table_unref);
+	g_clear_pointer(&self->name_of, g_hash_table_unref);
 	/* the gaps unit: the server's DTLS key does not outlive the server */
 	if (self->datagram_key != NULL)
 		g_unlink(self->datagram_key);
@@ -1964,6 +2130,26 @@ lf_server_new(
 			self->logins = 0;
 		if (g_variant_lookup(stats, "peak-players", "u", &peak))
 			self->peak_players = peak;
+	}
+	/* the gaps unit: the index of display names (empty before format 10's first log-ins) */
+	self->names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->name_of = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	{
+		g_autoptr(GVariant) names = NULL;
+		g_autoptr(GVariant) owners = NULL;
+		GVariantIter iter;
+		const gchar *folded;
+		const gchar *account;
+
+		names = lf_server_store_load_realm_section(self->store, "names", NULL);
+		owners = names != NULL ? g_variant_lookup_value(names, "owners", G_VARIANT_TYPE("a{ss}")) : NULL;
+		if (owners != NULL) {
+			g_variant_iter_init(&iter, owners);
+			while (g_variant_iter_next(&iter, "{&s&s}", &folded, &account)) {
+				g_hash_table_replace(self->names, g_strdup(folded), g_strdup(account));
+				g_hash_table_replace(self->name_of, g_strdup(account), g_strdup(folded));
+			}
+		}
 	}
 	/* the configured name and message win; the store remembers them */
 	name = lf_server_config_get_realm_name(config);
