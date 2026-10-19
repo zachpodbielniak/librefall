@@ -70,6 +70,7 @@ struct _LfWorldGame {
 	gulong          damage_id;
 	gulong          arrow_id;    /* U17.5: arrow-landed */
 	gulong          spell_id;    /* U17.5: spell-hit */
+	gulong          cast_id;     /* M17 integration: spell-cast at a member */
 	gulong          rest_id;
 	gulong          door_id;
 	gulong          event_id;
@@ -539,6 +540,79 @@ on_spell_hit(
 	text = last != NULL ? lf_world_spell_to_text(lf_effect_bundle_get_settings(last)) : NULL;
 	if (text != NULL)
 		lf_online_world_request(self->world, LF_WORLD_ACTION_CAST, entity, text, 0);
+	return FALSE;
+}
+
+/* the replicated body of the group member @display_name (0: not seen) */
+static guint64
+member_body(
+	LfWorldGame *self,
+	const gchar *display_name
+){
+	g_autoptr(GArray) ids = NULL;
+	guint i;
+
+	ids = lf_online_client_list_entities(self->client);
+	for (i = 0; ids != NULL && i < ids->len; i++) {
+		g_autofree gchar *name = NULL;
+		LfOnlineEntityKind kind;
+		guint64 id;
+
+		id = g_array_index(ids, guint64, i);
+		if (lf_online_client_get_entity(self->client, id, &kind, &name, NULL, NULL, NULL) &&
+		    kind == LF_ONLINE_ENTITY_PLAYER && g_strcmp0(name, display_name) == 0)
+			return id;
+	}
+	return 0;
+}
+
+/*
+ * on_spell_cast:
+ * M17 integration (M16 left the party target an account: other players
+ * had no bodies to aim at): the player casts a touch or single-target
+ * spell while a member of the online group is the party target
+ * (/target Name, a party frame) and its body is in the realm-run room:
+ * the realm casts it at that body (a heal heals the member there; a
+ * hostile spell asks the realm's harm guard).  The local cast is called
+ * off before any spell point is spent, so the spell stays ready; the
+ * realm takes its own spell points and answers with its events.
+ */
+static gboolean
+on_spell_cast(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autofree gchar *text = NULL;
+	LfEffectBundleSettings *settings;
+	LfWorldGame *self;
+	LfOnlineParty *party;
+	LfPartyMember *member;
+	LfEffectBundle *ready;
+	LfEntity *player;
+	const gchar *target;
+	guint64 body;
+
+	self = (LfWorldGame *)user_data;
+	if (!self->deferring || self->session == NULL || self->client == NULL ||
+	    lf_hook_event_get_int(event, "caster-load-id", 0) != (gint64)LF_ENTITY_PLAYER_LOAD_ID)
+		return FALSE;
+	party = lf_online_party_get_for_client(self->client);
+	target = party != NULL ? lf_online_party_get_target(party) : NULL;
+	member = target != NULL ? lf_online_party_get_member(party, target) : NULL;
+	player = LF_ENTITY(lf_session_get_player(self->session));
+	if (member == NULL || player == NULL)
+		return FALSE;
+	ready = lf_effect_manager_get_ready_spell(lf_entity_get_effects(player));
+	settings = ready != NULL ? lf_effect_bundle_get_settings(ready) : NULL;
+	if (settings == NULL || (settings->target != LF_EFFECT_TARGET_TOUCH &&
+	                         settings->target != LF_EFFECT_TARGET_SINGLE_AT_RANGE))
+		return FALSE;
+	body = member_body(self, member->display_name);
+	text = body != 0 ? lf_world_spell_to_text(settings) : NULL;
+	if (text == NULL)
+		return FALSE;
+	lf_hook_event_vote(event, LF_HOOK_DECISION_DENY);
+	lf_online_world_request(self->world, LF_WORLD_ACTION_CAST, body, text, 0);
 	return FALSE;
 }
 
@@ -1204,6 +1278,7 @@ detach(LfWorldGame *self)
 		lf_hook_bus_disconnect(self->hooks, self->damage_id);
 		lf_hook_bus_disconnect(self->hooks, self->arrow_id);
 		lf_hook_bus_disconnect(self->hooks, self->spell_id);
+		lf_hook_bus_disconnect(self->hooks, self->cast_id);
 		lf_hook_bus_disconnect(self->hooks, self->rest_id);
 		lf_hook_bus_disconnect(self->hooks, self->door_id);
 		lf_hook_bus_disconnect(self->hooks, self->travel_id);
@@ -1243,6 +1318,8 @@ attach(
 	                                     NULL, LF_HOOK_PRIORITY_LATE);
 	self->spell_id = lf_hook_bus_connect(self->hooks, LF_HOOK_SPELL_HIT, on_spell_hit, self, NULL,
 	                                     LF_HOOK_PRIORITY_DEFAULT);
+	self->cast_id = lf_hook_bus_connect(self->hooks, LF_HOOK_SPELL_CAST, on_spell_cast, self, NULL,
+	                                    LF_HOOK_PRIORITY_DEFAULT);
 	self->rest_id = lf_hook_bus_connect(self->hooks, LF_HOOK_REST_START, on_rest_start, self, NULL,
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 	self->door_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DOOR_OPENED, on_door, self, NULL,

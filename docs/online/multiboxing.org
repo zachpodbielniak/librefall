@@ -83,6 +83,8 @@ It fails (=LF_ERROR_NOT_FOUND=) for no such member, a member without a target, a
 /cast [@party2,dead] Resurrect; [@party2,help] Heal
 #+end_example
 
+In a realm-run room (M17) the party target is a body: a touch or single-target spell cast while a member is the party target goes to the realm as =cast= at that member's replicated body, so =/target Brienne= then =/cast Heal= heals Brienne there (a friend's spell that is not hostile needs no PvP; [[file:combat.org][combat.org]], "=cast="; =on_spell_cast()= in =lf-world-game.c=).  Outside a realm-run room, or with the member out of sight, the spell is cast as usual where the player looks.
+
 * The broadcast link
 
 With =multibox.broadcast: true= the online feature opens an =LfMultiboxLink= in the group =multibox.group= (="main"=): the client with =multibox.leader: true= listens, the others connect.  A link that cannot open (the group has a leader already, an unsafe directory) is reported on the message line and tried again every five seconds.

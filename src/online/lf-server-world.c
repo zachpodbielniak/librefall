@@ -2272,6 +2272,81 @@ harm_allowed(
 	return self->harm_func(self, attacker->account, victim->account, action, self->harm_data);
 }
 
+/* M17 integration: @a and @b are in the same group (party or raid) */
+static gboolean
+same_group(
+	LfServerWorld *self,
+	Character     *a,
+	Character     *b
+){
+	LfServerGroups *groups;
+	guint64 id;
+
+	groups = lf_server_get_groups(self->server);
+	if (groups == NULL)
+		return FALSE;
+	id = lf_server_groups_get_group_id(groups, a->account);
+	return id != 0 && id == lf_server_groups_get_group_id(groups, b->account);
+}
+
+/*
+ * spell_is_hostile:
+ * Whether a spell of @caster's would hurt or hold a friend: an effect of
+ * the Destruction school (damage, drain, transfer, disintegrate,
+ * continuous damage), paralysis, silence or a soul trap; an effect the
+ * registry does not know counts as hostile.  Heals, cures,
+ * fortifications, shields and the like are not.
+ */
+static gboolean
+spell_is_hostile(
+	LfServerWorld          *self,
+	Character              *caster,
+	LfEffectBundleSettings *spell
+){
+	LfEffectRegistry *registry;
+	guint i;
+
+	registry = NULL;
+	if (self->magic != NULL)
+		registry = lf_magic_get_registry(self->magic);
+	else if (caster->body != NULL)
+		registry = lf_effect_manager_get_registry(lf_entity_get_effects(caster->body));
+	for (i = 0; spell->effects != NULL && i < spell->effects->len; i++) {
+		LfEffectEntry *entry;
+		LfEffect *effect;
+
+		entry = (LfEffectEntry *)g_ptr_array_index(spell->effects, i);
+		effect = registry != NULL ? lf_effect_registry_get_template(registry, entry->key) : NULL;
+		if (effect == NULL || lf_effect_get_properties(effect)->magic_skill == LF_SKILL_DESTRUCTION ||
+		    g_strcmp0(entry->key, "Paralyze") == 0 || g_strcmp0(entry->key, "Silence") == 0 ||
+		    g_strcmp0(entry->key, "SoulTrap") == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * cast_allowed:
+ * A single-target spell of @c at another player (M17 integration: the
+ * party target is a real body now).  A member of the caster's group
+ * takes a spell that is not hostile (spell_is_hostile()) as a friend's:
+ * never lethal, and what it heals counts (spell_on_player()); any other
+ * spell at a player asks the harm guard, as a blow does.
+ */
+static LfServerHarm
+cast_allowed(
+	LfServerWorld          *self,
+	Character              *c,
+	Character              *victim,
+	LfEffectBundleSettings *spell
+){
+	if (victim == c)
+		return LF_SERVER_HARM_REFUSED;
+	if (same_group(self, c, victim) && !spell_is_hostile(self, c, spell))
+		return LF_SERVER_HARM_YIELD;
+	return harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST);
+}
+
 /*
  * player_fell:
  * A player killed by another player (a lethal PvP harm; @killer) or by a
@@ -2551,6 +2626,16 @@ spell_on_player(
 	send_event(self, c->account, LF_WORLD_EVENT_SPELL,
 	           lf_server_get_player_entity_id(self->server, victim->account), name,
 	           landed ? "landed" : "resisted", taken);
+	/* a friend's heal (M17 integration): what the body gained is the
+	 * victim's, up to its maximum */
+	if (taken == 0 && lf_entity_get_health(victim->body) > (gint)victim->health) {
+		victim->health = MIN((guint)lf_entity_get_health(victim->body), victim->max_health);
+		victim->dirty = TRUE;
+		send_event(self, victim->account, LF_WORLD_EVENT_HEALED, 0,
+		           lf_server_get_player_display_name(self->server, c->account), NULL,
+		           (gint)victim->health);
+		send_character(self, victim);
+	}
 	/* the victim's health is the server's: the body only measured it */
 	lf_entity_set_health(victim->body, (gint)victim->health);
 	if (taken > 0)
@@ -2704,7 +2789,7 @@ spell_lands(
 	{
 		LfServerHarm harm;
 
-		harm = harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST);
+		harm = cast_allowed(self, c, victim, m->bundle);
 		if (harm == LF_SERVER_HARM_REFUSED)
 			send_event(self, c->account, LF_WORLD_EVENT_SPELL, m->target, m->name, "missed", 0);
 		else
@@ -3045,8 +3130,7 @@ act_cast(
 			refuse(self, c->account, "no target for the spell there");
 			return;
 		}
-		if (victim != NULL && (victim == c || harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST) ==
-		                                        LF_SERVER_HARM_REFUSED)) {
+		if (victim != NULL && cast_allowed(self, c, victim, spell) == LF_SERVER_HARM_REFUSED) {
 			refuse(self, c->account, "you cannot cast at another player here");
 			return;
 		}
@@ -3089,8 +3173,7 @@ act_cast(
 		if (foe != NULL)
 			spell_on_foe(self, sim, c, spell, name, foe);
 		else
-			spell_on_player(self, sim, c, spell, name, victim,
-			                harm_allowed(self, c, victim, LF_WORLD_ACTION_CAST));
+			spell_on_player(self, sim, c, spell, name, victim, cast_allowed(self, c, victim, spell));
 		break;
 	case LF_EFFECT_TARGET_AREA_AROUND_CASTER:
 		spell_area(self, sim, c, spell, name, at);

@@ -29,6 +29,9 @@
  *     a player (PvP allowed), and a silenced player cannot cast;
  *   - PvP: no harm guard refuses blows, shots and spells at players; a
  *     yield guard never kills (the last point stays), a lethal one does;
+ *   - friends (the M17 integration): a heal at a member of the caster's
+ *     group heals there (touch and at range), a heal at a stranger and
+ *     a bolt at a member are refused without a harm guard;
  *   - memory: a foe that chased is where it stood when the room wakes;
  *   - bots: an archer bot shoots and a healer bot casts at range.
  */
@@ -59,6 +62,8 @@
 #define BOLT "target-at-range;fire;Damage-Health:1,0,1,0,0,1,10,10,0,0,1"
 #define TOUCH "touch;fire;Damage-Health:1,0,1,0,0,1,4,4,0,0,1"
 #define SILENCE "target-at-range;magic;Silence:4,0,1,100,0,1,0,0,0,0,1"
+#define HEAL_TOUCH "touch;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"
+#define HEAL_RANGE "target-at-range;magic;Heal-Health:1,0,1,0,0,1,6,6,0,0,1"
 
 typedef struct {
 	gchar               *dir;
@@ -1097,6 +1102,120 @@ test_pvp(void)
 	realm_teardown(&realm);
 }
 
+/* a group command of @account (the groups answer before it returns) */
+static void
+party_command(
+	Realm          *realm,
+	const gchar    *account,
+	LfPartyCommand  command,
+	const gchar    *target
+){
+	g_autoptr(GVariant) payload = NULL;
+
+	payload = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)command, target, "", 0u));
+	g_assert_true(lf_server_groups_handle(lf_server_get_groups(realm->server), account,
+	                                      LF_ONLINE_OPCODE_PARTY, payload));
+}
+
+/*
+ * M17 integration: the party target is a real body now, so a spell at a
+ * member of the caster's group that neither hurts nor holds lands as a
+ * friend's (the heal counts); a stranger and a hostile spell still need
+ * the harm guard.
+ */
+static void
+test_party_spells(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	LfServerGroups *groups;
+	static const guint8 weak[8] = { 50, 40, 5, 50, 50, 40, 50, 5 };
+	guint64 brin;
+	guint wounded;
+	guint healed;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, TRUE, FALSE);
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 20, 10);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 11, "Rat", MOBILE_RAT, 18.0, 9.0, 400, 1);
+	set_plan(&realm, ROOM, plan_of(&foes, NULL, tris));
+	g_object_set(realm.config, "foe-aggro-radius", 0.0, NULL);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 5.0, 5.0);
+	join(&realm, "bot-brin", ROOM, 6.5, 5.0);
+	brin = lf_server_get_player_entity_id(realm.server, "bot-brin");
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-aldo", "Spellsword", 20, 100,
+	                                          60000, NULL));
+	/* a weak will and no luck: brin seldom saves against a spell (the
+	 * classic saving throw cuts a heal's magnitude too) */
+	g_assert_true(lf_server_world_shape_guest(world_of(&realm), "bot-brin", "Knight", 5, 60, 20,
+	                                          weak));
+
+	/* --- wounded in a duel, then the realm has no PvP again --- */
+	realm.harm = LF_SERVER_HARM_YIELD;
+	lf_server_world_set_harm_func(world_of(&realm), harm_guard, &realm, NULL);
+	for (i = 0; i < 100 && vitals(&realm, "bot-brin").health > 30; i++) {
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, brin, BOLT);
+		advance(&realm, 0.5);
+	}
+	lf_server_world_set_harm_func(world_of(&realm), NULL, NULL, NULL);
+	wounded = vitals(&realm, "bot-brin").health;
+	g_assert_cmpuint(wounded, <=, 30);
+	g_assert_cmpuint(wounded, >, 0);
+
+	/* --- a stranger's heal is a spell at another player: refused --- */
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, brin, HEAL_TOUCH);
+	assert_refused(&realm, "bot-aldo", "you cannot cast at another player here");
+	g_assert_cmpuint(vitals(&realm, "bot-brin").health, ==, wounded);
+
+	/* --- one party --- */
+	party_command(&realm, "bot-aldo", LF_PARTY_COMMAND_INVITE, "bot-brin");
+	party_command(&realm, "bot-brin", LF_PARTY_COMMAND_ACCEPT, "bot-aldo");
+	groups = lf_server_get_groups(realm.server);
+	g_assert_cmpuint(lf_server_groups_get_group_id(groups, "bot-aldo"), !=, 0);
+	g_assert_cmpuint(lf_server_groups_get_group_id(groups, "bot-aldo"), ==,
+	                 lf_server_groups_get_group_id(groups, "bot-brin"));
+	advance(&realm, 0.5);
+
+	/* --- a friend's heal by touch lands and heals there at once (its
+	 * first magic round; a made saving throw may still cut it) --- */
+	forget(&realm, "bot-aldo");
+	forget(&realm, "bot-brin");
+	for (i = 0; i < 20 && vitals(&realm, "bot-brin").health == wounded; i++) {
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, brin, HEAL_TOUCH);
+		advance(&realm, 0.5);
+	}
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "refused:"), ==, 0);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "spell:Heal-Health:landed:"), >=, 1);
+	g_assert_cmpuint(heard(&realm, "bot-brin", "healed:aldo:"), >=, 1);
+	healed = vitals(&realm, "bot-brin").health;
+	g_assert_cmpuint(healed, >, wounded);
+	g_assert_cmpuint(realm.harmed, >, 0);   /* the duel's */
+
+	/* --- a bolt at a friend still needs the guard --- */
+	advance(&realm, 0.5);
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, brin, BOLT);
+	assert_refused(&realm, "bot-aldo", "you cannot cast at another player here");
+	g_assert_cmpuint(vitals(&realm, "bot-brin").health, ==, healed);
+
+	/* --- at range: the missile heals on arrival --- */
+	place(&realm, "bot-brin", 15.0, 5.0);
+	advance(&realm, 0.5);
+	forget(&realm, "bot-aldo");
+	for (i = 0; i < 20 && vitals(&realm, "bot-brin").health == healed; i++) {
+		act(&realm, "bot-aldo", LF_WORLD_ACTION_CAST, brin, HEAL_RANGE);
+		advance(&realm, 1.0);
+	}
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "refused:"), ==, 0);
+	g_assert_cmpuint(heard(&realm, "bot-aldo", "spell:Heal-Health:landed:"), >=, 1);
+	g_assert_cmpuint(vitals(&realm, "bot-brin").health, >, healed);
+	g_assert_cmpuint(vitals(&realm, "bot-brin").health, <=, 60);
+	realm_teardown(&realm);
+}
+
 /* ------------------------------------------------------------------ */
 /* Memory                                                             */
 
@@ -1200,6 +1319,7 @@ main(
 	g_test_add_func("/server-combat/spells", test_spells);
 	g_test_add_func("/server-combat/silence", test_silence);
 	g_test_add_func("/server-combat/pvp", test_pvp);
+	g_test_add_func("/server-combat/party-spells", test_party_spells);
 	g_test_add_func("/server-combat/memory", test_memory);
 	g_test_add_func("/server-combat/bots-at-range", test_bots_at_range);
 	return g_test_run();
