@@ -49,6 +49,8 @@
 #define HUD_MESSAGE_SPACING     (1.0f)
 #define HUD_MESSAGE_RUBBERBAND  (0.8)
 #define HUD_MESSAGE_LINE_H      (7.0f)  /* FONT0003 until measured */
+#define HUD_MESSAGE_MARGIN      (8.0f)  /* canvas units kept clear at each side of a row */
+#define HUD_MESSAGE_WIDTH       (0.7f)  /* the most of the canvas width a row takes (the banner) */
 
 /* crosshair (drawn with fills; Daggerfall Unity ships its own image) */
 #define HUD_CROSSHAIR_SIZE      (9.0f)
@@ -356,6 +358,91 @@ message_line_height(LfUiHud *hud)
 	if (skin != NULL && lf_ui_skin_measure_text(skin, NULL, "A", NULL, &height) && height > 0.0f)
 		return height;
 	return HUD_MESSAGE_LINE_H;
+}
+
+/*
+ * message_fits:
+ * Whether @text drawn in the HUD's text size fits in @room canvas units
+ * (TRUE when nothing can measure it: no skin, a headless run).
+ */
+static gboolean
+message_fits(
+	LfUiSkin    *skin,
+	const gchar *text,
+	gdouble      text_scale,
+	gfloat       room
+){
+	gfloat width;
+	gboolean measured;
+
+	lf_ui_skin_set_text_scale(skin, (gfloat)text_scale);
+	measured = lf_ui_skin_measure_text(skin, NULL, text, &width, NULL);
+	lf_ui_skin_set_text_scale(skin, 1.0f);
+	return !measured || width <= room;
+}
+
+/*
+ * message_wrap:
+ * A message too wide for the banner (HUD_MESSAGE_WIDTH of the canvas, and
+ * HUD_MESSAGE_MARGIN clear of each edge, in the HUD's text size) is
+ * broken between words into rows that fit, so no row runs past the
+ * screen's edge or into the pieces beside the banner; a single word wider than the room keeps a row of its own
+ * (the row is clipped by the layout's band).  The text is translated
+ * first, as the row would draw it.  Returns the rows (transfer full).
+ */
+static GPtrArray *
+message_wrap(
+	LfUiHud     *hud,
+	const gchar *text
+){
+	g_auto(GStrv) words = NULL;
+	g_autoptr(GString) row = NULL;
+	GPtrArray *rows;
+	LfUiSkin *skin;
+	const gchar *translated;
+	gdouble text_scale;
+	gfloat width;
+	gfloat height;
+	guint i;
+
+	rows = g_ptr_array_new_with_free_func(g_free);
+	skin = lf_ui_manager_get_skin(hud->ui);
+	translated = lf_l10n_translate(lf_l10n_get_default(), text);
+	text_scale = 1.0;
+	if (lf_ui_manager_get_config(hud->ui) != NULL)
+		g_object_get(lf_ui_manager_get_config(hud->ui), "ui-hud-text-scale", &text_scale, NULL);
+	width = 0.0f;
+	height = 0.0f;
+	lf_ui_manager_get_canvas_size(hud->ui, &width, &height);
+	width = MIN(width - 2.0f * HUD_MESSAGE_MARGIN, width * HUD_MESSAGE_WIDTH);
+	if (skin == NULL || width <= 0.0f || message_fits(skin, translated, text_scale, width)) {
+		g_ptr_array_add(rows, g_strdup(text));
+		return rows;
+	}
+	words = g_strsplit(translated, " ", -1);
+	row = g_string_new(NULL);
+	for (i = 0; words[i] != NULL; i++) {
+		g_autofree gchar *longer = NULL;
+
+		if (*words[i] == '\0')
+			continue;
+		if (row->len == 0) {
+			g_string_assign(row, words[i]);
+			continue;
+		}
+		longer = g_strdup_printf("%s %s", row->str, words[i]);
+		if (message_fits(skin, longer, text_scale, width)) {
+			g_string_assign(row, longer);
+			continue;
+		}
+		g_ptr_array_add(rows, g_strdup(row->str));
+		g_string_assign(row, words[i]);
+	}
+	if (row->len > 0)
+		g_ptr_array_add(rows, g_strdup(row->str));
+	if (rows->len == 0)
+		g_ptr_array_add(rows, g_strdup(text));
+	return rows;
 }
 
 /* PopupText.AddText */
@@ -786,7 +873,16 @@ lf_ui_hud_add_message_for(
 	hud = find_hud(ui);
 	if (hud == NULL)
 		return FALSE;
-	messages_push(hud, text, seconds > 0.0 ? seconds : LF_UI_HUD_MESSAGE_SECONDS);
+	{
+		g_autoptr(GPtrArray) rows = NULL;
+		guint i;
+
+		/* the gaps batch 2 integration: a long message wraps to the screen */
+		rows = message_wrap(hud, text);
+		for (i = 0; i < rows->len; i++)
+			messages_push(hud, (const gchar *)g_ptr_array_index(rows, i),
+			              seconds > 0.0 ? seconds : LF_UI_HUD_MESSAGE_SECONDS);
+	}
 
 	args = lf_ui_args_new();
 	lf_hook_event_set_string(args, "text", text);

@@ -25,6 +25,7 @@
 
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
+#include "fixtures/lf-test-writer.h"
 
 /* --- the regions alone --- */
 
@@ -723,6 +724,25 @@ check_frames(
 	g_assert_cmpuint(n, >=, 4);
 }
 
+/* a classic font of fixed 6x7 cells, every glyph 4 wide (the wrap test) */
+static GBytes *
+build_wrap_font(void)
+{
+	GByteArray *b;
+	guint i;
+
+	b = g_byte_array_new();
+	lf_tw_u16(b, 6);
+	lf_tw_u16(b, 7);
+	for (i = 0; i < LF_FNT_GLYPH_COUNT; i++) {
+		lf_tw_u16(b, (guint16)(4 + LF_FNT_GLYPH_COUNT * 4 + i * LF_FNT_GLYPH_DATA_LENGTH));
+		lf_tw_u16(b, 4);
+	}
+	for (i = 0; i < LF_FNT_GLYPH_COUNT; i++)
+		lf_tw_zeros(b, LF_FNT_GLYPH_DATA_LENGTH);
+	return g_byte_array_free_to_bytes(b);
+}
+
 static void
 test_frames(
 	Fx            *f,
@@ -777,6 +797,45 @@ test_frames(
 	lf_ui_manager_set_skin(f->ui, NULL);
 	tick(f, 1280, 800);
 	check_frames(f, "classic 1280x800");
+
+	/* the gaps batch 2 integration: a message wider than the banner wraps
+	 * between words into rows that fit (none past the screen's edge) */
+	{
+		g_autoptr(LfUiSkinClassic) classic = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		g_autoptr(LfFntFile) fnt = NULL;
+		guint before;
+		guint i;
+
+		/* a skin that measures text: a classic font of our own */
+		bytes = build_wrap_font();
+		fnt = lf_fnt_file_new_from_bytes(bytes, &error);
+		g_assert_no_error(error);
+		classic = lf_ui_skin_classic_new();
+		lf_ui_skin_classic_add_font(classic, "FONT0003.FNT", fnt);
+		lf_ui_manager_set_skin(f->ui, LF_UI_SKIN(classic));
+		before = lf_ui_hud_get_message_count(f->ui);
+		lf_ui_hud_add_message(f->ui, "Your crew boards the galleon and fights across its deck while "
+		                      "the enemy's hands fall back to the stern and the captain calls for quarter");
+		g_assert_cmpuint(lf_ui_hud_get_message_count(f->ui), >, before + 1);
+		tick(f, 1280, 800);
+		check_frames(f, "classic 1280x800, a long message");
+		for (i = 1; i <= 4; i++) {
+			g_autofree gchar *name = g_strdup_printf("HudMessageRow%u", i);
+			LfUiFrame *row;
+			LfUiRect rect;
+			gfloat canvas_w;
+			gfloat canvas_h;
+
+			row = lf_ui_manager_get_frame(f->ui, name);
+			if (row == NULL || !lf_ui_frame_is_shown(row))
+				continue;
+			lf_ui_manager_get_canvas_size(f->ui, &canvas_w, &canvas_h);
+			lf_ui_frame_get_rect(row, &rect);
+			g_assert_cmpfloat(rect.x, >=, 0.0f);
+			g_assert_cmpfloat(rect.x + rect.width, <=, canvas_w);
+		}
+	}
 
 	/* a raw piece without a claim for four passes takes no room */
 	for (r = 0; r < 5; r++)
