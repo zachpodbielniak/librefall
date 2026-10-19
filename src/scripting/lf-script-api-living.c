@@ -25,6 +25,9 @@
  *   lf.living.length(id) -> number       the route's metres
  *   lf.living.bodies(id) -> int          bodies standing near the player
  *   lf.living.body(id, i) -> string      "x,y,z" of body i (0-based), or nil
+ *   lf.living.posed(pose) -> string      G2: "x,y,z;..." of the people of the
+ *                                        space lying ("lying") or seated
+ *                                        ("seated"), "" for none
  *   lf.living.spawn(kind, from, to) -> id or why not
  *   lf.living.remove(id) -> bool
  *   lf.living.advance(hours) -> true     the abstract simulation
@@ -553,6 +556,55 @@ host_body(
 	return TRUE;
 }
 
+/* G2: the posed people of the active space */
+static gboolean
+host_posed(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GString) text = NULL;
+	LfNpcManager *npcs;
+	LfSession *session;
+	const gchar *pose;
+	gint wanted;
+	guint i;
+
+	(void)scripting;
+	if (living_of(user_data, "lf.living.posed", n_args, 1, 1, error) == NULL)
+		return FALSE;
+	pose = lf_script_require_string("lf.living.posed", args, 0, error);
+	if (pose == NULL)
+		return FALSE;
+	if (g_strcmp0(pose, "lying") == 0) {
+		wanted = 1;
+	} else if (g_strcmp0(pose, "seated") == 0) {
+		wanted = 2;
+	} else {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "lf.living.posed: \"lying\" or \"seated\"");
+		return FALSE;
+	}
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.living.posed", error);
+	npcs = session != NULL ? lf_session_get_npcs(session) : NULL;
+	text = g_string_new(NULL);
+	for (i = 0; npcs != NULL && i < lf_npc_manager_get_count(npcs); i++) {
+		LfNpc *npc;
+		gfloat feet[3];
+
+		npc = lf_npc_manager_get_npc(npcs, i);
+		if (lf_npc_manager_get_npc_pose(npcs, npc) != wanted)
+			continue;
+		lf_npc_get_position(npc, feet);
+		g_string_append_printf(text, "%s%.3f,%.3f,%.3f", text->len > 0 ? ";" : "", (gdouble)feet[0],
+		                       (gdouble)feet[1], (gdouble)feet[2]);
+	}
+	lf_script_return_string(return_value, text->str);
+	return TRUE;
+}
+
 static gboolean
 host_spawn(
 	LrgScripting  *scripting,
@@ -1004,5 +1056,6 @@ const LfHostFunction lf_script_api_living_functions[] = {
 	{ "lf_living_repair_cost", host_repair_cost },
 	{ "lf_living_repair", host_repair },
 	{ "lf_living_next_raid", host_next_raid },
+	{ "lf_living_posed", host_posed },
 	{ NULL, NULL }
 };

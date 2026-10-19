@@ -2045,6 +2045,7 @@ Day plans, parties on the roads and raids.  Functions that act return =true= (or
 | =repair_cost(town)= | int | gold for every wrecked building (150 each) |
 | =repair(town)= | int | the player pays for the repairs, oldest first, as far as the gold goes; the buildings repaired (raises when nothing is wrecked or the gold is short) |
 | =next_raid()= | number | world second of the next scheduled raid, 0 before one is drawn |
+| =posed(pose)= | ="x,y,z;x,y,z"=, =""= for none | the gaps unit G2: the people of the active space lying on a bed (="lying"=) or seated (="seated"=), their feet; another pose raises |
 
 * Hook handlers
 

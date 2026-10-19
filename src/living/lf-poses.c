@@ -35,11 +35,11 @@
 #define BED_HIGH    (1.2f)
 #define BED_DEFAULT (0.5f)
 
-/* a lying person floats this little above the bed (no fighting with the blanket) */
-#define LYING_LIFT (0.04f)
+/* a lying person floats this little above the mattress (level with the pillow) */
+#define LYING_LIFT (0.12f)
 
 /* the share of a seated billboard sunk below the seat's top */
-#define SIT_SINK (0.38f)
+#define SIT_SINK (0.20f)
 
 GArray *
 lf_living_collect_bed_poses(
@@ -247,7 +247,7 @@ lf_living_place_lying(
 	pos[1] = top_y + LYING_LIFT;
 	pos[2] = -bed->at[2];
 	rot[0] = 0.0f;
-	rot[1] = -bed->yaw;
+	rot[1] = bed->yaw;
 	rot[2] = 0.0f;
 	lf_transform_unity_trs(pos, rot, NULL, &unity);
 	lf_transform_from_unity(&unity, &engine);
