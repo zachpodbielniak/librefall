@@ -1160,7 +1160,7 @@ test_upgrade_directory(
 	/* the format step, movement 1 -> 2 (M10), M11's five item steps,
 	 * the foe step (U11.2), the player's skills step (U11.4), the world
 	 * step (U13.4), M21's five item steps (layout 3) */
-	g_assert_cmpuint(result->steps, ==, 15);
+	g_assert_cmpuint(result->steps, ==, 16);
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1278,9 +1278,10 @@ test_describe(
 	 * the five item sections, the entities' foe step (U11.2), the
 	 * player's skills step (U11.4), the world's custom dungeon (U13.4) and
 	 * M21's item layout 3 in the five item sections */
-	g_assert_nonnull(strstr(text, "conversion:  15 steps"));
+	g_assert_nonnull(strstr(text, "conversion:  16 steps"));
 	g_assert_nonnull(strstr(text, "section \"player\" 3 -> 4"));
 	g_assert_nonnull(strstr(text, "section \"entities\" 3 -> 4"));
+	g_assert_nonnull(strstr(text, "section \"entities\" 4 -> 5"));
 	g_assert_nonnull(strstr(text, "section \"loot\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "section \"economy\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "section \"transport\" 2 -> 3"));
@@ -1599,7 +1600,7 @@ test_v2_foe_states(
 	name = g_strdup(lf_entity_get_name(alive));
 	g_assert_true(lf_save_game_save(f->save, "brood", LF_SAVE_KIND_MANUAL, "Elite", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 4);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 5);
 	path = slot_file(f->dir, "brood");
 	{
 		g_autoptr(GVariant) state = NULL;
@@ -1619,6 +1620,218 @@ test_v2_foe_states(
 	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(alive)), ==, LF_FOE_RANK_ELITE);
 	g_assert_cmpstr(lf_entity_get_name(alive), ==, name);
 	g_assert_cmpstr(lf_enemy_get_kind_name(LF_ENEMY(alive)), ==, "TestMonster0");
+}
+
+/*
+ * test_v2_champion_clocks:
+ * tests/fixtures/saves/v2/champion.yaml (format 2, entities at version 4:
+ * a living summoner champion whose "foe" has no power clocks, and a
+ * slain plain rat) loads through the entities step 4 -> 5: the champion
+ * has its clocks seeded as a fresh one's (the summoner's a third of the
+ * way into a fight), the rat none; the next save writes version 5 with
+ * the champion's clocks, and a clock run on comes back from it.
+ */
+static void
+test_v2_champion_clocks(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	LfEntityManager *entities;
+	LfEntity *champion;
+	LfEntity *plain;
+	const guint64 champion_id = G_GUINT64_CONSTANT(18446462598732840961);
+	const guint64 plain_id = G_GUINT64_CONSTANT(18446462598732840962);
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "champion", "champion");
+	g_assert_true(lf_save_game_load(f->save, "champion", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+
+	entities = lf_session_get_entities(f->session);
+	champion = lf_entity_manager_find(entities, champion_id);
+	plain = lf_entity_manager_find(entities, plain_id);
+	g_assert_nonnull(champion);
+	g_assert_nonnull(plain);
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(champion)), ==, LF_FOE_RANK_CHAMPION);
+	g_assert_true(lf_enemy_has_affix(LF_ENEMY(champion), LF_FOE_AFFIX_SUMMONER));
+	g_assert_cmpint(lf_entity_get_health(champion), ==, 7);
+
+	/* the step seeded the champion's clocks; the plain rat has none */
+	g_assert_true(lf_enemy_get_powers_started(LF_ENEMY(champion)));
+	g_assert_cmpfloat_with_epsilon(lf_enemy_get_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON),
+	                               20.0 / 3.0, 1e-9);
+	g_assert_cmpfloat(lf_enemy_get_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SHIELD), ==, 0.0);
+	g_assert_false(lf_enemy_get_powers_started(LF_ENEMY(plain)));
+
+	/* a clock run on, saved at version 5, comes back */
+	lf_enemy_set_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON, 9.25);
+	g_assert_true(lf_save_game_save(f->save, "champion", LF_SAVE_KIND_MANUAL, "Clocks", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 5);
+	path = slot_file(f->dir, "champion");
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = read_section(path, "entities");
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'clocks'"));
+	}
+	lf_enemy_set_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON, 0.5);
+	g_assert_true(lf_save_game_load(f->save, "champion", &error));
+	g_assert_no_error(error);
+	champion = lf_entity_manager_find(lf_session_get_entities(f->session), champion_id);
+	g_assert_nonnull(champion);
+	g_assert_cmpfloat_with_epsilon(lf_enemy_get_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON), 9.25, 1e-9);
+}
+
+/*
+ * test_v2_revenants_arc:
+ * tests/fixtures/saves/v2/feud.yaml (format 2, revenants at version 1: a
+ * living grade-2 orc and an ended feud, no arc fields) loads through the
+ * revenants step 1 -> 2 (G9): both records learned no habit and hide
+ * their weakness; the next save writes version 2 with "habit" and
+ * "weakness-known" on every record.  A version 1 record that already
+ * holds "habit" is refused by the step and the load fails as a whole.
+ */
+static void
+test_v2_revenants_arc(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	LfRevenants *revenants;
+	LfRevenant *orc;
+	gchar *at;
+
+	(void)data;
+	start_game(f);
+	revenants = lf_revenants_get_for_session(f->session);
+	g_assert_nonnull(revenants);
+	copy = install_fixture(f->dir, 2, "feud", "feud");
+	g_assert_true(lf_save_game_load(f->save, "feud", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+	g_assert_cmpstr(lf_revenants_get_ledger_id(revenants), ==, "00c0ffee00c0ffee");
+	orc = lf_revenants_get(revenants, 1);
+	g_assert_nonnull(orc);
+	g_assert_cmpstr(lf_revenant_get_name(orc), ==, "Grushnak the Gravedigger");
+	g_assert_cmpint(lf_revenant_get_grade(orc), ==, 2);
+	g_assert_cmpint(lf_revenant_get_habit(orc), ==, LF_REVENANT_HABIT_NONE);
+	g_assert_false(lf_revenant_is_weakness_known(orc));
+	g_assert_nonnull(lf_revenants_get(revenants, 3));
+
+	/* --- the next save: version 2, the arc's fields on every record --- */
+	g_assert_true(lf_save_game_save(f->save, "feud", LF_SAVE_KIND_MANUAL, "Feud", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, LF_REVENANTS_SAVE_SECTION), ==, 2);
+	path = slot_file(f->dir, "feud");
+	g_assert_cmpuint(file_section_version(path, LF_REVENANTS_SAVE_SECTION), ==, 2);
+	{
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) ledger = NULL;
+		g_autofree gchar *text = NULL;
+
+		sections = read_section(path, "sections");
+		ledger = g_variant_lookup_value(sections, LF_REVENANTS_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(ledger);
+		text = g_variant_print(ledger, FALSE);
+		g_assert_nonnull(strstr(text, "'habit': <'none'>"));
+		g_assert_nonnull(strstr(text, "'weakness-known': <false>"));
+	}
+	g_assert_true(lf_save_game_load(f->save, "feud", &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_revenant_get_habit(lf_revenants_get(revenants, 1)), ==, LF_REVENANT_HABIT_NONE);
+
+	/* --- a version 1 record with the arc's fields is refused --- */
+	at = strstr(copy, "'given': <'Grushnak'>");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s'habit': <'magic'>, %s", (gint)(at - copy), copy, at);
+	{
+		g_autofree gchar *target = NULL;
+
+		target = slot_file(f->dir, "feud-broken");
+		g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	}
+	g_assert_false(lf_save_game_load(f->save, "feud-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+}
+
+/*
+ * test_v2_delves_resume:
+ * tests/fixtures/saves/v2/delve-run.yaml (format 2, delves at version 1
+ * inside a tier 2 run, without the section 2 fields) loads through the
+ * delves step 1 -> 2 (G9): the progress as it was, the run under way and
+ * set to restart (no "resume"); the next save writes version 2 with
+ * "resume" in the run.  A version 1 run that already holds "resume" is
+ * refused and the load fails as a whole.
+ */
+static void
+test_v2_delves_resume(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	LfDelves *delves;
+	gchar *at;
+
+	(void)data;
+	start_game(f);
+	delves = lf_delves_get_for_session(f->session);
+	g_assert_nonnull(delves);
+	copy = install_fixture(f->dir, 2, "delve-run", "delve-run");
+	g_assert_true(lf_save_game_load(f->save, "delve-run", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+	g_assert_cmpint(lf_delves_get_best_tier(delves), ==, 1);
+	g_assert_cmpint(lf_delves_get_keys(delves), ==, 2);
+	g_assert_cmpuint(lf_delves_get_completions(delves, 1), ==, 1);
+	g_assert_true(lf_delves_in_run(delves));
+	g_assert_cmpint(lf_delves_get_run_tier(delves), ==, 2);
+	g_assert_cmpuint(lf_delves_get_run_kills(delves), ==, 0);
+
+	g_assert_true(lf_save_game_save(f->save, "delve-run", LF_SAVE_KIND_MANUAL, "Delve", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, LF_DELVES_SAVE_SECTION), ==, 2);
+	path = slot_file(f->dir, "delve-run");
+	g_assert_cmpuint(file_section_version(path, LF_DELVES_SAVE_SECTION), ==, 2);
+	{
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		sections = read_section(path, "sections");
+		state = g_variant_lookup_value(sections, LF_DELVES_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(state);
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'resume'"));
+	}
+
+	/* --- a version 1 run with "resume" is refused --- */
+	at = strstr(copy, "'bountiful': <true>");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s'resume': <true>, %s", (gint)(at - copy), copy, at);
+	{
+		g_autofree gchar *target = NULL;
+
+		target = slot_file(f->dir, "delve-broken");
+		g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	}
+	g_assert_false(lf_save_game_load(f->save, "delve-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
 }
 
 /*
@@ -1752,7 +1965,7 @@ test_v2_item_layout_3(
 		g_assert_null(strstr(text, "'look'"));
 	}
 	g_assert_cmpuint(file_section_version(path, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
-	g_assert_cmpuint(file_section_version(path, "entities"), ==, 4);
+	g_assert_cmpuint(file_section_version(path, "entities"), ==, 5);
 	g_assert_cmpuint(file_section_version(path, "loot"), ==, 3);
 	g_assert_cmpuint(file_section_version(path, "economy"), ==, 3);
 	g_assert_cmpuint(file_section_version(path, "transport"), ==, 3);
@@ -2405,10 +2618,13 @@ main(
 	ADD("/save-migration/v1/item-states", test_v1_item_states);
 	ADD("/save-migration/steeds-cargo", test_steeds_cargo);
 	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
+	ADD("/save-migration/v2/champion-clocks", test_v2_champion_clocks);
 	ADD("/save-migration/v2/world-custom-dungeon", test_v2_world_custom_dungeon);
 	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
 	ADD("/save-migration/v2/world-bosses-lockouts", test_v2_world_bosses_lockouts);
 	ADD("/save-migration/v2/sea-gaps", test_v2_sea_gaps);
+	ADD("/save-migration/v2/revenants-arc", test_v2_revenants_arc);
+	ADD("/save-migration/v2/delves-resume", test_v2_delves_resume);
 
 #undef ADD
 	return g_test_run();

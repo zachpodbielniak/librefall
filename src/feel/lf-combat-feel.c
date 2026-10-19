@@ -29,6 +29,7 @@
 #include "librefall.h"
 #include "combat/lf-casting-private.h"
 #include "items/lf-items-private.h"
+#include "feel/lf-arrow-sprite-private.h"
 #include "save/lf-save-migrations-private.h"
 
 #include <libregnum.h>
@@ -69,7 +70,9 @@ G_DEFINE_ENUM_TYPE(LfRespawnKind, lf_respawn_kind,
 G_DEFINE_ENUM_TYPE(LfImpactKind, lf_impact_kind,
 	G_DEFINE_ENUM_VALUE(LF_IMPACT_KIND_BLOOD, "blood"),
 	G_DEFINE_ENUM_VALUE(LF_IMPACT_KIND_DUST, "dust"),
-	G_DEFINE_ENUM_VALUE(LF_IMPACT_KIND_SPARKS, "sparks"))
+	G_DEFINE_ENUM_VALUE(LF_IMPACT_KIND_SPARKS, "sparks"),
+	G_DEFINE_ENUM_VALUE(LF_IMPACT_KIND_FLAME, "flame"),
+	G_DEFINE_ENUM_VALUE(LF_IMPACT_KIND_WARD, "ward"))
 
 G_DEFINE_ENUM_TYPE(LfSupplyKind, lf_supply_kind,
 	G_DEFINE_ENUM_VALUE(LF_SUPPLY_KIND_NONE, "none"),
@@ -77,7 +80,7 @@ G_DEFINE_ENUM_TYPE(LfSupplyKind, lf_supply_kind,
 	G_DEFINE_ENUM_VALUE(LF_SUPPLY_KIND_HEALING_POTION, "healing-potion"),
 	G_DEFINE_ENUM_VALUE(LF_SUPPLY_KIND_REPAIR_KIT, "repair-kit"))
 
-#define N_IMPACTS (3)
+#define N_IMPACTS (5)
 
 enum {
 	HOOK_SPACE,
@@ -98,6 +101,20 @@ enum {
 
 static guint signals[N_SIGNALS];
 
+/* an arrow in a living foe: where it sits relative to the foe's feet */
+typedef struct {
+	guint64 load_id;
+	gfloat  offset[3];
+} FoeArrow;
+
+#define FOE_ARROWS_PER_FOE (4)
+#define FOE_ARROWS_MAX     (32)
+#define FOE_ARROW_WIDTH    (0.45f)
+#define FOE_ARROW_HEIGHT   (0.22f)
+
+static void note_foe_arrow(LfCombatFeel *self, LfEntity *target, const gfloat *point);
+static void draw_foe_arrows(LfCombatFeel *self, const gfloat *eye);
+
 struct _LfCombatFeel {
 	GObject            parent_instance;
 
@@ -117,6 +134,10 @@ struct _LfCombatFeel {
 
 	/* load bookkeeping: whether the last load had the section */
 	gboolean           section_seen;
+
+	/* G9: arrows sticking in living foes, drawn with our own sprite */
+	GArray            *foe_arrows;       /* FoeArrow */
+	LrgBillboardBatch *arrow_batch;      /* made on first draw */
 
 	/* the sprays (CPU particles; the renderer is GPU, made on first draw) */
 	LrgParticleSystem *sprays[N_IMPACTS];
@@ -144,6 +165,8 @@ lf_combat_feel_dispose(GObject *object)
 	for (i = 0; i < N_IMPACTS; i++)
 		g_clear_object(&self->sprays[i]);
 	g_clear_object(&self->camera);
+	g_clear_object(&self->arrow_batch);
+	g_clear_pointer(&self->foe_arrows, g_array_unref);
 #ifdef LRG_TYPE_PARTICLE_BILLBOARD_RENDERER
 	g_clear_object(&self->renderer);
 #endif
@@ -730,7 +753,46 @@ lf_combat_feel_land_arrow(
 	/* --- a recovered miss sticks where it struck --- */
 	if (recover && target == NULL)
 		return lf_combat_feel_stick_arrow(self, point) != NULL;
+	/* --- a recovered hit stays in the living foe, drawn there --- */
+	if (recover && target != NULL && LF_IS_ENEMY(target) && !lf_entity_is_dead(target))
+		note_foe_arrow(self, target, point);
 	return recover;
+}
+
+/*
+ * note_foe_arrow:
+ * An arrow that struck @target stays drawn in its body (four at most per
+ * foe, thirty-two in all) until the foe dies, where it goes into the
+ * body's pack as before.  @point is where it struck; the arrow sits there
+ * relative to the foe's feet and moves with it.
+ */
+static void
+note_foe_arrow(
+	LfCombatFeel *self,
+	LfEntity     *target,
+	const gfloat *point
+){
+	FoeArrow arrow;
+	gfloat feet[3];
+	guint count;
+	guint i;
+
+	if (self->foe_arrows == NULL)
+		self->foe_arrows = g_array_new(FALSE, FALSE, sizeof(FoeArrow));
+	arrow.load_id = lf_entity_get_load_id(target);
+	count = 0;
+	for (i = 0; i < self->foe_arrows->len; i++)
+		if (g_array_index(self->foe_arrows, FoeArrow, i).load_id == arrow.load_id)
+			count++;
+	if (count >= FOE_ARROWS_PER_FOE)
+		return;
+	if (self->foe_arrows->len >= FOE_ARROWS_MAX)
+		g_array_remove_index(self->foe_arrows, 0);
+	lf_entity_get_position(target, feet);
+	arrow.offset[0] = point[0] - feet[0];
+	arrow.offset[1] = CLAMP(point[1] - feet[1], 0.3f, 1.6f);
+	arrow.offset[2] = point[2] - feet[2];
+	g_array_append_val(self->foe_arrows, arrow);
 }
 
 /* the player's ordinary arrows: what a new arrow joins */
@@ -981,6 +1043,28 @@ get_spray(
 		lrg_particle_emitter_set_end_color(emitter, 1.0f, 0.4f, 0.1f, 0.0f);
 		gravity = lrg_particle_force_gravity_new(0.0f, -9.0f, 0.0f);
 		break;
+	case LF_IMPACT_KIND_FLAME:
+		/* embers rise slowly (a negative gravity), additive orange to red */
+		lrg_particle_system_set_blend_mode(system, LRG_PARTICLE_BLEND_ADDITIVE);
+		lrg_particle_emitter_set_spread_angle(emitter, (gfloat)G_PI * 0.35f);
+		lrg_particle_emitter_set_initial_speed(emitter, 0.6f, 1.6f);
+		lrg_particle_emitter_set_initial_lifetime(emitter, SPRAY_LIFE * 0.7f, SPRAY_LIFE * 1.1f);
+		lrg_particle_emitter_set_initial_size(emitter, 0.06f, 0.13f);
+		lrg_particle_emitter_set_start_color(emitter, 1.0f, 0.65f, 0.15f, 1.0f);
+		lrg_particle_emitter_set_end_color(emitter, 0.8f, 0.1f, 0.0f, 0.0f);
+		gravity = lrg_particle_force_gravity_new(0.0f, 1.2f, 0.0f);
+		break;
+	case LF_IMPACT_KIND_WARD:
+		/* a shimmer that hangs, additive pale blue */
+		lrg_particle_system_set_blend_mode(system, LRG_PARTICLE_BLEND_ADDITIVE);
+		lrg_particle_emitter_set_spread_angle(emitter, (gfloat)G_PI * 0.9f);
+		lrg_particle_emitter_set_initial_speed(emitter, 0.2f, 0.9f);
+		lrg_particle_emitter_set_initial_lifetime(emitter, SPRAY_LIFE * 0.8f, SPRAY_LIFE * 1.3f);
+		lrg_particle_emitter_set_initial_size(emitter, 0.05f, 0.1f);
+		lrg_particle_emitter_set_start_color(emitter, 0.6f, 0.85f, 1.0f, 0.9f);
+		lrg_particle_emitter_set_end_color(emitter, 0.3f, 0.5f, 1.0f, 0.0f);
+		gravity = lrg_particle_force_gravity_new(0.0f, 0.0f, 0.0f);
+		break;
 	case LF_IMPACT_KIND_DUST:
 		lrg_particle_emitter_set_spread_angle(emitter, (gfloat)G_PI * 0.5f);
 		lrg_particle_emitter_set_initial_speed(emitter, 0.3f, 1.0f);
@@ -1120,6 +1204,8 @@ lf_combat_feel_draw(
 	g_return_if_fail(LF_IS_COMBAT_FEEL(self));
 	g_return_if_fail(eye != NULL);
 
+	draw_foe_arrows(self, eye);
+
 #ifdef LRG_TYPE_PARTICLE_BILLBOARD_RENDERER
 	for (i = 0; i < N_IMPACTS; i++) {
 		if (self->sprays[i] == NULL || lrg_particle_system_get_active_count(self->sprays[i]) == 0)
@@ -1136,10 +1222,74 @@ lf_combat_feel_draw(
 #endif
 }
 
+/*
+ * draw_foe_arrows:
+ * The arrows in living foes, as camera-facing sprites at their places;
+ * entries of foes that died or left the space are dropped.
+ */
+static void
+draw_foe_arrows(
+	LfCombatFeel *self,
+	const gfloat *eye
+){
+	LfEntityManager *entities;
+	GrlVector3 camera;
+	guint i;
+
+	if (self->foe_arrows == NULL || self->foe_arrows->len == 0 || self->session == NULL)
+		return;
+	entities = lf_session_get_entities(self->session);
+	if (entities == NULL)
+		return;
+	if (self->arrow_batch == NULL) {
+		g_autoptr(GrlTexture) texture = NULL;
+
+		texture = lf_arrow_sprite_new_texture();
+		if (texture == NULL)
+			return;
+		self->arrow_batch = lrg_billboard_batch_new();
+		lrg_billboard_batch_set_material_texture(self->arrow_batch, 0, texture);
+	}
+	lrg_billboard_batch_clear(self->arrow_batch);
+	for (i = 0; i < self->foe_arrows->len;) {
+		FoeArrow *arrow;
+		LfEntity *foe;
+		gfloat feet[3];
+		GrlVector3 position;
+
+		arrow = &g_array_index(self->foe_arrows, FoeArrow, i);
+		foe = lf_entity_manager_find(entities, arrow->load_id);
+		if (foe == NULL || lf_entity_is_dead(foe)) {
+			g_array_remove_index(self->foe_arrows, i);
+			continue;
+		}
+		lf_entity_get_position(foe, feet);
+		position.x = feet[0] + arrow->offset[0];
+		position.y = feet[1] + arrow->offset[1] - FOE_ARROW_HEIGHT * 0.5f;
+		position.z = feet[2] + arrow->offset[2];
+		lrg_billboard_batch_add(self->arrow_batch, 0, &position, FOE_ARROW_WIDTH, FOE_ARROW_HEIGHT);
+		i++;
+	}
+	camera.x = eye[0];
+	camera.y = eye[1];
+	camera.z = eye[2];
+	lrg_billboard_batch_draw(self->arrow_batch, &camera);
+}
+
+guint
+lf_combat_feel_get_foe_arrow_count(LfCombatFeel *self)
+{
+	g_return_val_if_fail(LF_IS_COMBAT_FEEL(self), 0);
+
+	return self->foe_arrows != NULL ? self->foe_arrows->len : 0;
+}
+
 void
 lf_combat_feel_release_gpu(LfCombatFeel *self)
 {
 	g_return_if_fail(LF_IS_COMBAT_FEEL(self));
+
+	g_clear_object(&self->arrow_batch);
 
 #ifdef LRG_TYPE_PARTICLE_BILLBOARD_RENDERER
 	if (self->renderer != NULL)
@@ -1410,6 +1560,10 @@ apply_bandage(
 	heal = lf_combat_feel_bandage_heal(lf_entity_get_max_health(player),
 	                                   option_int(self, "supply-bandage-heal", 15),
 	                                   lf_entity_get_skill(player, LF_SKILL_MEDICAL));
+	/* G9: the Medical master's Field Surgeon */
+	if (self->session != NULL && lf_mastery_get_for_session(self->session) != NULL)
+		heal = heal * (100 + lf_mastery_get_perk_bonus(lf_mastery_get_for_session(self->session),
+		                                               LF_SKILL_MEDICAL)) / 100;
 	before = lf_entity_get_health(player);
 	lf_entity_set_health(player, before + heal);
 	use_one(lf_entity_get_items(player), bandage);
@@ -1849,6 +2003,11 @@ on_damage(
 		if (load_id >= 0 && entities != NULL)
 			attacker = lf_entity_manager_find(entities, (guint64)load_id);
 		lf_combat_feel_hit_from(LF_COMBAT_FEEL(user_data), LF_ENTITY(subject), amount, attacker);
+
+		/* G9 (combat.poise): a spell's damage wears poise too */
+		if (amount > 0 && g_strcmp0(lf_hook_event_get_string(event, "source"), "spell") == 0 &&
+		    option_bool(LF_COMBAT_FEEL(user_data), "combat-poise"))
+			lf_poise_apply_spell(LF_ENTITY(subject), amount);
 	}
 	return FALSE;
 }
@@ -1915,6 +2074,8 @@ on_new_game(
 	(void)event;
 	self = LF_COMBAT_FEEL(user_data);
 	self->debuff_applied = 0;
+	if (self->foe_arrows != NULL)
+		g_array_set_size(self->foe_arrows, 0);
 	lf_combat_feel_reset(self);
 	/* the start's own space is the first point */
 	lf_combat_feel_note_space(self);
@@ -1932,6 +2093,8 @@ on_load(
 
 	(void)event;
 	self = LF_COMBAT_FEEL(user_data);
+	if (self->foe_arrows != NULL)
+		g_array_set_size(self->foe_arrows, 0);
 	if (!self->section_seen) {
 		self->debuff_applied = 0;
 		lf_combat_feel_reset(self);
@@ -1972,6 +2135,27 @@ section_load(
 	return TRUE;
 }
 
+/* the stackable bandages option changed */
+static void
+on_stackable_bandages_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfCombatFeel *self;
+	LfItemTemplateTable *templates;
+	gboolean stackable;
+
+	(void)pspec;
+	self = LF_COMBAT_FEEL(user_data);
+	templates = self->session != NULL ? lf_session_get_item_templates(self->session) : NULL;
+	if (templates == NULL)
+		return;
+	stackable = FALSE;
+	g_object_get(config, "supply-stackable-bandages", &stackable, NULL);
+	lf_item_template_table_set_stackable_bandages(templates, stackable);
+}
+
 LfCombatFeel *
 lf_combat_feel_attach(LfSession *session)
 {
@@ -1989,6 +2173,12 @@ lf_combat_feel_attach(LfSession *session)
 	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
 	g_object_set_data_full(G_OBJECT(session), FEEL_DATA_KEY, self, g_object_unref);
 	owner = LF_COMBAT_FEEL_HOOK_OWNER;
+	/* G9: supply.stackable-bandages follows the option, now and as it changes */
+	if (lf_session_get_config(session) != NULL) {
+		on_stackable_bandages_changed(G_OBJECT(lf_session_get_config(session)), NULL, self);
+		g_signal_connect_object(lf_session_get_config(session), "notify::supply-stackable-bandages",
+		                        G_CALLBACK(on_stackable_bandages_changed), self, 0);
+	}
 	if (lf_session_get_hooks(session) != NULL) {
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 		self->hook_ids[HOOK_SPACE] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_SPACE_CHANGED, owner,

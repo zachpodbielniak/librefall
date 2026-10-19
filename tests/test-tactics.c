@@ -953,6 +953,139 @@ test_prop_blocks_sight_and_arrows(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* G9: spells wear poise, foe techniques                                */
+
+static void
+test_poise_spells(void)
+{
+	Rig r;
+	LfEnemy *orc;
+	LfPoise *poise;
+	gfloat before;
+
+	rig_init(&r);
+	room(r.geometry, -10.0f, -10.0f, 10.0f, 10.0f, 12.0f);
+	rig_finish(&r);
+	place(LF_ENTITY(r.player), 0.0f, 9.0f);
+	orc = spawn(&r, ID_ORC, 0.0f, -5.0f);
+	poise = lf_poise_get_for(LF_ENTITY(orc));
+	before = lf_poise_get_value(poise);
+
+	/* no damage, nothing; a bolt wears a share of its damage */
+	g_assert_false(lf_poise_apply_spell(LF_ENTITY(orc), 0));
+	g_assert_cmpfloat(lf_poise_get_value(poise), ==, before);
+	g_assert_false(lf_poise_apply_spell(LF_ENTITY(orc), 5));
+	g_assert_cmpfloat_with_epsilon(lf_poise_get_value(poise), before - 5.0f * LF_POISE_SPELL_WEIGHT, 1e-4f);
+
+	/* enough of them stagger it */
+	{
+		guint i;
+		gboolean staggered;
+
+		staggered = FALSE;
+		for (i = 0; i < 50 && !staggered; i++)
+			staggered = lf_poise_apply_spell(LF_ENTITY(orc), 30);
+		g_assert_true(staggered);
+		g_assert_true(lf_poise_is_staggered(poise));
+	}
+	/* the dead are not worn */
+	lf_entity_die(LF_ENTITY(orc), LF_ENTITY(r.player));
+	g_assert_false(lf_poise_apply_spell(LF_ENTITY(orc), 30));
+	rig_clear(&r);
+}
+
+typedef struct {
+	guint  techniques;
+	gint   last;
+	guint  telegraphs;
+	gfloat longest;
+} TechLog;
+
+static void
+on_tech_telegraph(
+	LfEnemyAi *ai,
+	gfloat     seconds,
+	gpointer   user_data
+){
+	TechLog *log;
+
+	(void)ai;
+	log = (TechLog *)user_data;
+	log->telegraphs++;
+	log->longest = MAX(log->longest, seconds);
+}
+
+static void
+on_tech_technique(
+	LfEnemyAi *ai,
+	gint       technique,
+	gpointer   user_data
+){
+	TechLog *log;
+
+	(void)ai;
+	log = (TechLog *)user_data;
+	log->techniques++;
+	log->last = technique;
+}
+
+/* runs an armed orc against a god mode player and reports its blows */
+static void
+run_armed_orc(
+	gboolean  enemy_techniques,
+	TechLog  *log
+){
+	g_autoptr(LfItemTemplateTable) table = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfItem) sword = NULL;
+	Rig r;
+	LfEnemy *orc;
+	guint i;
+
+	rig_init(&r);
+	g_object_set(r.config, "combat-telegraphs", TRUE, "combat-enemy-techniques", enemy_techniques, NULL);
+	room(r.geometry, -10.0f, -10.0f, 10.0f, 10.0f, 4.0f);
+	rig_finish(&r);
+	lf_player_set_god_mode(r.player, TRUE);
+	place(LF_ENTITY(r.player), 0.0f, 1.8f);
+	orc = spawn(&r, ID_ORC, 0.0f, 0.0f);
+	table = lf_ti_template_table();
+	sword = lf_item_new_weapon(table, 7, 0, &error);
+	g_assert_no_error(error);
+	lf_item_collection_add(lf_entity_get_items(LF_ENTITY(orc)), sword);
+	g_assert_cmpint(lf_equip_table_equip(lf_entity_get_equipment(LF_ENTITY(orc)), sword, NULL), !=,
+	                LF_EQUIP_SLOT_NONE);
+	memset(log, 0, sizeof(*log));
+	g_signal_connect(lf_enemy_get_ai(orc), "telegraph", G_CALLBACK(on_tech_telegraph), log);
+	g_signal_connect(lf_enemy_get_ai(orc), "technique", G_CALLBACK(on_tech_technique), log);
+	for (i = 0; i < 90 * 60 && log->telegraphs < 40; i++)
+		lf_entity_manager_update(r.manager, STEP);
+	rig_clear(&r);
+}
+
+static void
+test_enemy_techniques(void)
+{
+	TechLog off;
+	TechLog on;
+
+	/* off: wind-ups stay within the plain bounds, no technique */
+	run_armed_orc(FALSE, &off);
+	g_assert_cmpuint(off.telegraphs, >=, 10);
+	g_assert_cmpuint(off.techniques, ==, 0);
+	g_assert_cmpfloat(off.longest, <=, LF_ENEMY_AI_WINDUP_MAX + 1e-4f);
+
+	/* on: about a quarter of the blows carry one, with the longer tell */
+	run_armed_orc(TRUE, &on);
+	g_assert_cmpuint(on.telegraphs, >=, 10);
+	g_assert_cmpuint(on.techniques, >=, 1);
+	g_assert_cmpuint(on.techniques, <, on.telegraphs);
+	g_assert_cmpint(on.last, !=, LF_WEAPON_TECHNIQUE_NONE);
+	g_assert_cmpfloat(on.longest, >, LF_ENEMY_AI_WINDUP_MAX);
+	g_assert_cmpfloat(on.longest, <=, LF_ENEMY_AI_WINDUP_MAX * LF_ENEMY_AI_TECHNIQUE_WINDUP + 1e-4f);
+}
+
+/* ------------------------------------------------------------------ */
 /* Telegraphs                                                           */
 
 /*
@@ -1710,6 +1843,8 @@ main(
 	g_test_add_func("/tactics/props/index", test_prop_index);
 	g_test_add_func("/tactics/props/grid", test_prop_grid);
 	g_test_add_func("/tactics/props/sight-and-arrows", test_prop_blocks_sight_and_arrows);
+	g_test_add_func("/tactics/poise/spells", test_poise_spells);
+	g_test_add_func("/tactics/telegraph/enemy-techniques", test_enemy_techniques);
 	g_test_add_func("/tactics/telegraph/timing", test_telegraph_timing);
 	g_test_add_func("/tactics/telegraph/dodge", test_telegraph_dodge);
 	g_test_add_func("/tactics/telegraph/holds-knockback", test_telegraph_holds_knockback);

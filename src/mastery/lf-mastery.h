@@ -297,6 +297,67 @@ lf_mastery_decorate_spell(
 	LfEffectBundleSettings *settings
 );
 
+/**
+ * lf_mastery_get_best_title:
+ * @self: an #LfMastery
+ * @out_skill: (out) (optional): the skill the title is for
+ *
+ * The softcap title (Expert, Master, Grandmaster, Legend) of the
+ * player's highest skill past 100, for the places that name the
+ * character outside the skills tracker (the character sheet's class
+ * line).
+ *
+ * Returns: (transfer none) (nullable): the title; %NULL with
+ *   `progression.softcap` off or no skill past the first milestone
+ */
+const gchar *
+lf_mastery_get_best_title(
+	LfMastery *self,
+	LfSkill   *out_skill
+);
+
+/**
+ * lf_mastery_real_use_level:
+ * @skill_value: a skill's permanent value
+ *
+ * The real-use law (`progression.real-use`, after Daggerfall Online's
+ * law of skills past 100, re-derived): the level of the foe a fight must
+ * be against for a fighting skill of this value to learn from it, 4 at
+ * 100 and a point more for every 5 above.
+ *
+ * Returns: the foe level
+ */
+gint
+lf_mastery_real_use_level(gint skill_value);
+
+/**
+ * lf_mastery_get_best_base:
+ * @self: an #LfMastery
+ *
+ * Returns: the highest permanent value among the player's skills (0
+ *   without a player)
+ */
+gint
+lf_mastery_get_best_base(LfMastery *self);
+
+/**
+ * lf_mastery_get_perk_bonus:
+ * @self: an #LfMastery
+ * @skill: a skill
+ *
+ * For the master perks no formula hook carries (healing, pickpocketing,
+ * pacifying: the places that roll them ask): the amount of @skill's
+ * master perk while `progression.master-perks` is on and the skill is
+ * mastered, else 0.
+ *
+ * Returns: the perk's amount (percent or points, by its kind)
+ */
+gint
+lf_mastery_get_perk_bonus(
+	LfMastery *self,
+	LfSkill    skill
+);
+
 /* --- the bonuses as the formula hooks apply them --- */
 
 /**

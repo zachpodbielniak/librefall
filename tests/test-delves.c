@@ -787,6 +787,8 @@ test_session_run(
 
 	(void)data;
 	world = lf_session_get_world(f->session);
+	/* the rewards into the pack (M12's way; G9's chest is /delves/session/chest) */
+	g_object_set(f->world.config, "delves-reward-chest", FALSE, NULL);
 
 	/* --- the region's delves: Castle Test only (Sentinel Docks has no dungeon) --- */
 	sites = lf_delves_list_region_sites(f->delves, TS_REGION, &error);
@@ -1193,6 +1195,8 @@ test_session_save(
 	LfSaveGame *save;
 	GVariantBuilder builder;
 	gint saved_keys;
+	guint64 slain;
+	gfloat stood[3];
 
 	(void)data;
 	/* --- progress to keep --- */
@@ -1272,12 +1276,28 @@ test_session_save(
 	}
 	g_assert_true(lf_delves_restore_state(f->delves, state, &error));
 
-	/* --- through a save slot, inside a run: progress kept, the run
-	 * starts again at the entrance --- */
+	/* --- through a save slot, inside a run (G9, section 2): progress
+	 * kept, and the run resumes where the player stood, the slain foe
+	 * still slain and counted --- */
 	save = lf_session_get_save_game(f->session);
-	g_assert_cmpuint(lf_save_game_get_section_version(save, LF_DELVES_SAVE_SECTION), ==, 1);
+	g_assert_cmpuint(lf_save_game_get_section_version(save, LF_DELVES_SAVE_SECTION), ==, 2);
 	g_assert_true(lf_delves_start(f->delves, TS_REGION, TS_DUNGEON, 2, 1, &error));
 	g_assert_no_error(error);
+	{
+		g_autoptr(GPtrArray) foes = NULL;
+		gfloat feet[3];
+
+		foes = living_foes(f);
+		g_assert_cmpuint(foes->len, >, 1);
+		slain = lf_entity_get_load_id((LfEntity *)g_ptr_array_index(foes, 0));
+		lf_entity_die((LfEntity *)g_ptr_array_index(foes, 0), player(f));
+		g_assert_cmpuint(lf_delves_get_run_kills(f->delves), ==, 1);
+		lf_entity_get_position(player(f), feet);
+		feet[0] += 1.0f;
+		lf_session_teleport_player(f->session, feet);
+		step(f, 2);
+		lf_entity_get_position(player(f), stood);
+	}
 	saved_keys = lf_delves_get_keys(f->delves);
 	g_assert_true(lf_save_game_save(save, "delve", LF_SAVE_KIND_MANUAL, "Delve", &error));
 	g_assert_no_error(error);
@@ -1293,9 +1313,31 @@ test_session_save(
 	step(f, 2);
 	g_assert_cmpstr(lf_world_get_instance(lf_session_get_world(f->session)), ==, LF_DELVES_INSTANCE);
 	g_assert_true(lf_delves_in_run(f->delves));
-	g_assert_cmpuint(lf_delves_get_run_kills(f->delves), ==, 0);
+	g_assert_cmpuint(lf_delves_get_run_kills(f->delves), ==, 1);
+	{
+		LfEntity *dead;
+		gfloat feet[3];
+
+		dead = lf_entity_manager_find(lf_session_get_entities(f->session), slain);
+		g_assert_true(dead == NULL || lf_entity_is_dead(dead));
+		lf_entity_get_position(player(f), feet);
+		g_assert_cmpfloat(fabsf(feet[0] - stood[0]) + fabsf(feet[2] - stood[2]), <, 0.5f);
+	}
+	g_assert_nonnull(lf_delves_get_companion(f->delves));
 	clear_run(f);
 	g_assert_cmpint(lf_delves_get_best_tier(f->delves), ==, 2);
+
+	/* --- a broken run to resume is refused --- */
+	{
+		g_autoptr(GVariant) bad = NULL;
+
+		bad = g_variant_parse(NULL, "{'run': <{'region': <0>, 'location': <1>, 'tier': <2>, 'resume': <true>}>}",
+		                      NULL, NULL, &error);
+		g_assert_no_error(error);
+		g_assert_false(lf_delves_restore_state(f->delves, bad, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		g_clear_error(&error);
+	}
 
 	/* --- a new game forgets it all --- */
 	{
@@ -1308,6 +1350,247 @@ test_session_save(
 		g_assert_cmpint(lf_delves_get_keys(f->delves), ==, 0);
 		g_assert_false(lf_delves_in_run(f->delves));
 	}
+}
+
+/* G9: the rewards lie in a chest where the keeper fell */
+static void
+test_session_chest(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfContainer *chest;
+	LfEntity *keeper;
+	gfloat fell[3];
+	gfloat at[3];
+	guint items_before;
+	gint gold_before;
+	guint i;
+	gint gold;
+
+	(void)data;
+	gold_before = lf_entity_get_gold(player(f));
+	items_before = lf_item_collection_get_count(lf_entity_get_items(player(f)));
+	g_assert_true(lf_delves_start(f->delves, TS_REGION, TS_DUNGEON, 1, 1, &error));
+	g_assert_no_error(error);
+	for (i = 0; lf_delves_get_keeper(f->delves) == 0 && i < 200; i++) {
+		g_autoptr(GPtrArray) foes = living_foes(f);
+
+		lf_entity_die((LfEntity *)g_ptr_array_index(foes, 0), player(f));
+	}
+	keeper = lf_entity_manager_find(lf_session_get_entities(f->session), lf_delves_get_keeper(f->delves));
+	g_assert_nonnull(keeper);
+	lf_entity_get_position(keeper, fell);
+	lf_entity_die(keeper, player(f));
+	g_assert_true(lf_delves_is_run_complete(f->delves));
+
+	/* nothing in the pack, the gold not in the purse */
+	g_assert_cmpint(lf_entity_get_gold(player(f)), ==, gold_before);
+	g_assert_cmpuint(lf_item_collection_get_count(lf_entity_get_items(player(f))), ==, items_before);
+	g_assert_nonnull(strstr(lf_delves_get_run_rewards(f->delves), "in the reward chest"));
+
+	/* the chest where it fell: the tier's piece and its gold */
+	chest = NULL;
+	for (i = 0; i < lf_loot_system_get_count(lf_session_get_loot(f->session)); i++) {
+		LfContainer *c;
+
+		c = lf_loot_system_get_container(lf_session_get_loot(f->session), i);
+		if (g_strcmp0(lf_container_get_name(c), "Delve reward chest") == 0)
+			chest = c;
+	}
+	g_assert_nonnull(chest);
+	lf_container_get_position(chest, at);
+	g_assert_cmpfloat(fabsf(at[0] - fell[0]) + fabsf(at[2] - fell[2]), <, 0.01f);
+	gold = 0;
+	for (i = 0; i < lf_item_collection_get_count(lf_container_get_items(chest)); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(lf_container_get_items(chest), i);
+		if (lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY)
+			gold += lf_item_get_stack_count(item);
+	}
+	g_assert_cmpint(gold, ==, 50);
+	g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(chest)), ==, 2);
+}
+
+/* G9: the dungeon's hand-made keeper: its name and powers (in the
+ * delve's body when the game lacks its kind), its call at half health */
+static void
+test_session_hand_made_keeper(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	const LfDelveKeeper *own;
+	LfLocation *location;
+	LfEntity *keeper;
+	g_autofree gchar *name = NULL;
+	guint before;
+	guint after;
+	guint i;
+	LfDungeonType type;
+
+	(void)data;
+	/* every dungeon type has one, each its own */
+	g_assert_cmpuint(lf_delve_keeper_count(), ==, LF_DUNGEON_TYPE_CEMETERY + 1);
+	for (i = 0; i <= LF_DUNGEON_TYPE_CEMETERY; i++) {
+		own = lf_delve_keeper_for_dungeon((LfDungeonType)i);
+		g_assert_nonnull(own);
+		g_assert_cmpint(own->dungeon, ==, i);
+		g_assert_cmpuint(own->affixes, !=, 0);
+		g_assert_cmpfloat(own->health_scale, >=, 1.0);
+	}
+	g_assert_null(lf_delve_keeper_for_dungeon(LF_DUNGEON_TYPE_NO_DUNGEON));
+
+	location = lf_maps_file_get_location(lf_world_get_maps(lf_session_get_world(f->session)), TS_REGION,
+	                                     TS_DUNGEON, &error);
+	g_assert_no_error(error);
+	type = lf_location_get_summary(location)->dungeon_type;
+	lf_location_unref(location);
+	own = lf_delve_keeper_for_dungeon(type);
+	g_assert_nonnull(own);
+
+	g_assert_true(lf_delves_start(f->delves, TS_REGION, TS_DUNGEON, 1, 1, &error));
+	g_assert_no_error(error);
+	for (i = 0; lf_delves_get_keeper(f->delves) == 0 && i < 200; i++) {
+		g_autoptr(GPtrArray) foes = living_foes(f);
+
+		lf_entity_die((LfEntity *)g_ptr_array_index(foes, 0), player(f));
+	}
+	keeper = lf_entity_manager_find(lf_session_get_entities(f->session), lf_delves_get_keeper(f->delves));
+	g_assert_nonnull(keeper);
+	name = g_strdup_printf("%s, Keeper of the Delve", own->name);
+	g_assert_cmpstr(lf_entity_get_name(keeper), ==, name);
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(keeper)), ==, LF_FOE_RANK_CHAMPION);
+	g_assert_cmpuint(lf_enemy_get_affixes(LF_ENEMY(keeper)) & own->affixes, ==, own->affixes);
+
+	/* --- at half health it calls for aid, once --- */
+	before = lf_entity_manager_get_count(lf_session_get_entities(f->session));
+	lf_entity_set_health(keeper, lf_entity_get_max_health(keeper) / 2 - 1);
+	step(f, 1);
+	after = lf_entity_manager_get_count(lf_session_get_entities(f->session));
+	g_assert_cmpuint(after, >=, before + LF_DELVE_KEEPER_MINIONS);
+	step(f, 1);
+	g_assert_cmpuint(lf_entity_manager_get_count(lf_session_get_entities(f->session)), <=,
+	                 after + 1);   /* a summoner's own minion at most, never another call */
+
+	/* --- the option off: the promoted keeper of M12 --- */
+	lf_entity_die(keeper, player(f));
+	g_assert_true(lf_delves_leave(f->delves, NULL));
+	step(f, 2);
+	g_object_set(f->world.config, "delves-hand-made-keepers", FALSE, NULL);
+	g_assert_true(lf_delves_start(f->delves, TS_REGION, TS_DUNGEON, 1, 1, &error));
+	g_assert_no_error(error);
+	for (i = 0; lf_delves_get_keeper(f->delves) == 0 && i < 200; i++) {
+		g_autoptr(GPtrArray) foes = living_foes(f);
+
+		lf_entity_die((LfEntity *)g_ptr_array_index(foes, 0), player(f));
+	}
+	keeper = lf_entity_manager_find(lf_session_get_entities(f->session), lf_delves_get_keeper(f->delves));
+	g_assert_nonnull(keeper);
+	g_assert_null(strstr(lf_entity_get_name(keeper), own->name));
+}
+
+/* G9: the best tier is raised only by completions, or by a grant with
+ * delves.grant-tiers */
+static void
+test_session_best_tier_guard(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+
+	(void)data;
+	g_assert_false(lf_delves_set_best_tier(f->delves, 7, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_delves_get_best_tier(f->delves), ==, 0);
+	g_assert_false(lf_delves_set_best_tier(f->delves, 12, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_object_set(f->world.config, "delves-grant-tiers", TRUE, NULL);
+	g_assert_true(lf_delves_set_best_tier(f->delves, 7, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_delves_get_best_tier(f->delves), ==, 7);
+	g_object_set(f->world.config, "delves-grant-tiers", FALSE, NULL);
+	/* lowering is always allowed */
+	g_assert_true(lf_delves_set_best_tier(f->delves, 2, &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_delves_set_best_tier(f->delves, 3, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+}
+
+static void
+on_board_activated(
+	LfDelves *delves,
+	gboolean  stone,
+	gpointer  user_data
+){
+	(void)delves;
+	(void)stone;
+	(*(guint *)user_data)++;
+}
+
+/* G9: the placed board beside the town's bulletin board and the stone at
+ * the delve dungeon's way in; a look at either opens the window */
+static void
+test_session_board_object(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	guint opened;
+	guint signalled;
+	gfloat at[3];
+	gfloat eye[3];
+	gfloat dir[3];
+	gboolean any;
+	guint i;
+
+	(void)data;
+	opened = 0;
+	signalled = 0;
+	g_signal_connect(f->delves, "board-activated", G_CALLBACK(on_board_activated), &signalled);
+	g_assert_cmpuint(lf_delves_get_board_spot_count(f->delves), ==, LF_DELVES_N_BOARD_SPOTS);
+	g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(f->session), 101, 200, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	/* Castle Test: a delve dungeon; its stone stands when its pixel has a
+	 * start marker; the town board only beside a bulletin board */
+	any = FALSE;
+	for (i = 0; i < LF_DELVES_N_BOARD_SPOTS; i++) {
+		if (!lf_delves_get_board_spot(f->delves, i, at))
+			continue;
+		any = TRUE;
+		/* a look at it from two metres in front touches it */
+		eye[0] = at[0];
+		eye[1] = at[1] + LF_DELVES_BOARD_HEIGHT * 0.5f;
+		eye[2] = at[2] - 2.0f;
+		dir[0] = 0.0f;
+		dir[1] = 0.0f;
+		dir[2] = 1.0f;
+		g_assert_true(lf_delves_activate_board(f->delves, eye, dir));
+		opened++;
+		/* looking away does not */
+		dir[2] = -1.0f;
+		g_assert_false(lf_delves_activate_board(f->delves, eye, dir));
+		/* too far does not */
+		eye[2] = at[2] - LF_DELVES_BOARD_REACH - 1.0f;
+		dir[2] = 1.0f;
+		g_assert_false(lf_delves_activate_board(f->delves, eye, dir));
+	}
+	g_assert_true(any);
+	g_assert_cmpuint(opened, >=, 1);
+	g_assert_cmpuint(signalled, ==, opened);
+
+	/* off: nothing stands */
+	g_object_set(f->world.config, "delves-board-object", FALSE, NULL);
+	for (i = 0; i < LF_DELVES_N_BOARD_SPOTS; i++)
+		g_assert_false(lf_delves_get_board_spot(f->delves, i, NULL));
+	g_object_set(f->world.config, "delves-board-object", TRUE, NULL);
+	g_object_set(f->world.config, "delves-enabled", FALSE, NULL);
+	for (i = 0; i < LF_DELVES_N_BOARD_SPOTS; i++)
+		g_assert_false(lf_delves_get_board_spot(f->delves, i, NULL));
 }
 
 gint
@@ -1336,6 +1619,10 @@ main(
 	ADD("/delves/session/companion", test_session_companion);
 	ADD("/delves/session/journey", test_session_journey);
 	ADD("/delves/session/save", test_session_save);
+	ADD("/delves/session/chest", test_session_chest);
+	ADD("/delves/session/hand-made-keeper", test_session_hand_made_keeper);
+	ADD("/delves/session/best-tier-guard", test_session_best_tier_guard);
+	ADD("/delves/session/board-object", test_session_board_object);
 #undef ADD
 
 	return g_test_run();

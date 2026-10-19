@@ -100,6 +100,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =combat/lf-enemy-spells.h= | [[file:../combat/spells.org][combat/spells.org]] |
 | =combat/lf-melee.h= | [[file:../combat/melee.org][combat/melee.org]] |
 | =combat/lf-missile.h= | [[file:../combat/spells.org][combat/spells.org]] |
+| =combat/lf-combat-wear.h= | [[file:../combat/wear.org][combat/wear.org]] |
 | =combat/lf-poise.h= | [[file:../combat/poise.org][combat/poise.org]] |
 | =combat/lf-spell-cast.h= | [[file:../combat/spells.org][combat/spells.org]] |
 | =combat/lf-weapon-technique.h= | [[file:../combat/techniques.org][combat/techniques.org]] |
@@ -758,6 +759,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =delves/lf-delve-rules.h= | [[file:../delves/delves.org][delves/delves.org]] |
 | =delves/lf-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
 | =ui/windows/delves/lf-ui-delves.h= | [[file:../delves/delves.org][delves/delves.org]] |
+| =ui/windows/mastery/lf-ui-perks.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =quest/lf-quest-objective-source.h= | [[file:../quests/guidance.org][quests/guidance.org]] |
 | =worldquests/lf-world-quest-template.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |
 | =worldquests/lf-world-quest-objective.h= | [[file:../quests/world-quests.org][quests/world-quests.org]] |

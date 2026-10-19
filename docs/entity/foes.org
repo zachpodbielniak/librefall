@@ -144,6 +144,18 @@ Each enemy record (=lf_entity_save_state()=, in the =entities= section, version 
 | =foes.plain-loot-cap= | =none= | the best tier of a plain foe's body (with =loot.tiers=) |
 | =foes.meaner-monsters= | =false= | Meaner Monsters' table |
 | =foes.meaner-sizes= | =true= | its larger sprites |
+| =foes.elite-dungeons=, =foes.elite-dungeon-chance= | =false=, 100 | Elite Dungeons and the per mille of dungeons marked (G9) |
+| =foes.tough-dungeons= | =false= | foes spawned in a dungeon scale with the best skill past 100 (G9) |
+
+* The gaps pass (G9)
+
+- *Saved power clocks.*  A champion's clocks (the ward's cycle and whether it is up, the aura's, the summoner's, the teleporter's, the minions called) live on the enemy (=lf_enemy_get_power_clock()=, slots =LF_ENEMY_CLOCK_*=) and are saved in its =foe= dictionary as =clocks= (=ad=, entities section 5, [[file:../save/conversion.org][save/conversion.org]]); a reload keeps the cycles.  The first summon still comes a third of the way into a fight (the clocks are seeded once, =lf_enemy_get_powers_started()=).
+- *The blink's ground probe.*  The teleporter lands where a ray from the player along the line to the champion ended, but now only on walkable ground: the point is probed from =LF_FOES_TELEPORT_STEP_UP= (1 m) above the player's feet down =LF_FOES_TELEPORT_DROP= (4 m) (=lf_collision_world_probe_ground()=), set on the ground's height, and drawn in towards the player half a metre at a time when there is none; with no ground at all the blink does not happen and is tried again a second later (=LF_FOES_TELEPORT_RETRY_SECONDS=).  With no ground under the player's own feet (in the air, swimming, over a pit) the blink waits the same way rather than leave the champion hanging at the player's height; only a bare world with no triangles and no objects at all (a synthetic session) keeps the plain landing.
+- *Fire aura and shield effects.*  The fire aura's burn throws a spray of rising embers (=LF_IMPACT_KIND_FLAME=) and the fire cast sound; the ward rising throws a pale blue shimmer (=LF_IMPACT_KIND_WARD=) and the magic cast sound ([[file:../combat/feel.org][combat/feel.org]]).  Embers and shimmer leave no decals.
+- *Shared aggro.*  A summoner and its minions are one band: striking any of them (=damage= with an attacker that is no enemy) turns the rest hostile on the attacker.
+- *Meaner Monsters beyond the spawn.*  Switching =foes.meaner-monsters= on in a running game applies the rows to the plain monsters already standing (elites and champions keep what they were promoted to); saved ones were already re-applied on load.  Its corpse sprites stay uncarried: they are the mod's texture replacements.
+- *Elite Dungeons* (=foes.elite-dungeons=, =foes.elite-dungeon-chance=): =lf_foes_is_elite_dungeon()= marks a share of the dungeons by a stable draw of the game's seed and the dungeon's map pixel (100 per mille by default).  In a marked dungeon the eligible spawns roll =LF_FOES_ELITE_DUNGEON_ELITE= (500 per mille elite) and =LF_FOES_ELITE_DUNGEON_CHAMPION= (200 per mille champion, drawn first) whatever the per spawn options say; M19's Elite Gates are gates, these are the dungeons themselves.
+- *Tougher dungeons past 100* (=foes.tough-dungeons=): a foe spawned in a dungeon takes up to double health and a half more damage as the character's best permanent skill climbs from 100 to 200 (=lf_mastery_get_best_base()=); applied once at the spawn and saved with the foe.  Without =progression.softcap= no skill passes 100 and the option does nothing.
 
 * Tests
 

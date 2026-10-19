@@ -97,6 +97,14 @@ G_BEGIN_DECLS
  */
 #define LF_TOWN_WATCH_REPUTATION_PER_DAY (5)
 
+/**
+ * LF_TOWN_WATCH_CALL_SOUND:
+ *
+ * The DAGGER.SND clip (by its #LfSoundLibrary name) the guards call as
+ * they answer: their "Halt!" (G9).
+ */
+#define LF_TOWN_WATCH_CALL_SOUND "halt"
+
 #define LF_TYPE_TOWN_WATCH (lf_town_watch_get_type())
 
 G_DECLARE_FINAL_TYPE(LfTownWatch, lf_town_watch, LF, TOWN_WATCH, GObject)

@@ -122,6 +122,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =held-map= | unbound (the map held in the hands, M10) |
 | =furniture-move= | keypad 9, =KP9= (inside a property of yours: pick up the piece of furniture you aim at, walk with it, press again to set it down; M13 gaps) |
 | =law= | keypad 8, =KP8= (the law page: bounties, banishments, standing, the services of the place; M13, [[file:../crime/law.org][crime/law.org]]) |
+| =perks= | unbound (the perks window: your specialisation, its perk tree, the signature spell and the master perks you have earned; bind it in the key binding window (K); G9, [[file:../entity/mastery.org][entity/mastery.org]]) |
 | =photo-mode= | unbound (enter or leave photo mode: the world stops, the HUD goes and a free camera frames the shot; the keys inside it are in [[file:photo-mode.org][photo-mode.org]]; M21) |
 | =rest= | R |
 | =transport= | T |

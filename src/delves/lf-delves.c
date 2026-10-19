@@ -55,6 +55,7 @@ enum {
 	HOOK_NEW_GAME,
 	HOOK_LOAD,
 	HOOK_FINDER,
+	HOOK_ACTIVATE,
 	N_HOOKS
 };
 
@@ -64,6 +65,7 @@ enum {
 	SIGNAL_KEEPER,
 	SIGNAL_COMPANION_LEVELED,
 	SIGNAL_JOURNEY_LEVELED,
+	SIGNAL_BOARD_ACTIVATED,
 	N_SIGNALS
 };
 
@@ -100,6 +102,17 @@ typedef struct {
 	gchar       *instance;
 	gboolean     group;
 	guint        size;
+	/* G9: the hand-made keeper, its fall, its call */
+	const LfDelveKeeper *keeper_entry;  /* NULL: the promoted keeper */
+	gboolean     keeper_called;   /* its minions came at half health */
+	gboolean     keeper_fell;     /* keeper_feet holds where it fell */
+	gfloat       keeper_feet[3];
+	guint64      chest;           /* the reward chest's load id, 0 none */
+	/* G9: a save inside the run resumes it where the player stood */
+	gboolean     resume;
+	gfloat       resume_feet[3];
+	gfloat       resume_yaw;
+	guint64      resume_companion;
 } Run;
 
 struct _LfDelves {
@@ -234,6 +247,10 @@ lf_delves_class_init(LfDelvesClass *klass)
 	signals[SIGNAL_JOURNEY_LEVELED] = g_signal_new("journey-leveled", G_TYPE_FROM_CLASS(klass),
 	                                               G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                               G_TYPE_NONE, 1, G_TYPE_INT);
+	/* G9: a placed delve board (FALSE) or delve stone (TRUE) was activated */
+	signals[SIGNAL_BOARD_ACTIVATED] = g_signal_new("board-activated", G_TYPE_FROM_CLASS(klass),
+	                                               G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                               G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
 }
 
 static void
@@ -390,6 +407,179 @@ lf_delves_board_available(LfDelves *self)
 	if (space == LF_SPACE_INTERIOR)
 		return TRUE;
 	return space == LF_SPACE_EXTERIOR && lf_world_get_location(world) != NULL;
+}
+
+/* =========================================================================
+ * G9: the placed delve board and delve stones
+ * ========================================================================= */
+
+/* the first marker of @kind in the current pixel's scene, engine space */
+static gboolean
+current_marker(
+	LfDelves      *self,
+	LfSceneMarker  kind,
+	gfloat        *out
+){
+	LfOverworld *overworld;
+	LfScene *scene;
+	gfloat origin[3];
+	gint x;
+	gint y;
+
+	overworld = world_of(self) != NULL ? lf_world_get_overworld(world_of(self)) : NULL;
+	if (overworld == NULL || !lf_world_get_map_pixel(world_of(self), &x, &y))
+		return FALSE;
+	scene = lf_overworld_get_pixel_scene(overworld, x, y);
+	if (scene == NULL || !lf_overworld_get_pixel_scene_origin(overworld, x, y, origin) ||
+	    lf_scene_get_marker_count(scene, kind) == 0 || !lf_scene_get_marker(scene, kind, 0, out))
+		return FALSE;
+	out[0] += origin[0];
+	out[1] += origin[1];
+	out[2] += origin[2];
+	return TRUE;
+}
+
+/* @at's height set to the terrain under it (kept when the terrain there
+ * is not loaded) */
+static void
+on_ground(
+	LfDelves *self,
+	gfloat   *at
+){
+	LfOverworld *overworld;
+	gfloat height;
+
+	overworld = world_of(self) != NULL ? lf_world_get_overworld(world_of(self)) : NULL;
+	if (overworld != NULL && lf_overworld_get_ground_height(overworld, at[0], at[2], &height))
+		at[1] = height;
+}
+
+/* the board (index 0) and the stone (index 1) of the player's location,
+ * when they stand; FALSE for a spot that does not */
+static gboolean
+board_spot(
+	LfDelves *self,
+	guint     index,
+	gfloat   *out
+){
+	LfWorld *world;
+	LfLocation *location;
+	gboolean ok;
+
+	world = world_of(self);
+	if (!lf_delves_is_enabled(self) || !option_bool(self, "delves-board-object", TRUE) || world == NULL ||
+	    lf_world_get_space(world) != LF_SPACE_EXTERIOR)
+		return FALSE;
+	location = lf_world_get_location(world);
+	if (location == NULL)
+		return FALSE;
+	if (index == 0) {
+		/* the board: beside the town's first bulletin board */
+		if (!current_marker(self, LF_SCENE_MARKER_BULLETIN_BOARD, out))
+			return FALSE;
+		out[0] += LF_DELVES_BOARD_OFFSET;
+		/* the marker is the bulletin board's centre: down to the street */
+		on_ground(self, out);
+		return TRUE;
+	}
+	/* the stone: beside a delve dungeon's way in (the location's first
+	 * start marker; a main story dungeon has none) */
+	ok = lf_location_has_dungeon(location) &&
+	     !lf_dungeon_is_main_story(lf_location_get_summary(location)->map_id) &&
+	     current_marker(self, LF_SCENE_MARKER_START, out);
+	if (ok) {
+		out[2] += LF_DELVES_BOARD_OFFSET;
+		on_ground(self, out);
+	}
+	return ok;
+}
+
+guint
+lf_delves_get_board_spot_count(LfDelves *self)
+{
+	g_return_val_if_fail(LF_IS_DELVES(self), 0);
+
+	return LF_DELVES_N_BOARD_SPOTS;
+}
+
+gboolean
+lf_delves_get_board_spot(
+	LfDelves *self,
+	guint     index,
+	gfloat   *out_position
+){
+	gfloat at[3];
+
+	g_return_val_if_fail(LF_IS_DELVES(self), FALSE);
+
+	if (index >= LF_DELVES_N_BOARD_SPOTS || !board_spot(self, index, at))
+		return FALSE;
+	if (out_position != NULL)
+		memcpy(out_position, at, sizeof(at));
+	return TRUE;
+}
+
+gboolean
+lf_delves_activate_board(
+	LfDelves     *self,
+	const gfloat *eye,
+	const gfloat *direction
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_DELVES(self), FALSE);
+	g_return_val_if_fail(eye != NULL && direction != NULL, FALSE);
+
+	for (i = 0; i < LF_DELVES_N_BOARD_SPOTS; i++) {
+		gfloat at[3];
+		gfloat to[3];
+		gfloat along;
+		gfloat off;
+
+		if (!board_spot(self, i, at))
+			continue;
+		/* the look ray's nearest approach to the board's face */
+		at[1] += LF_DELVES_BOARD_HEIGHT * 0.5f;
+		to[0] = at[0] - eye[0];
+		to[1] = at[1] - eye[1];
+		to[2] = at[2] - eye[2];
+		along = to[0] * direction[0] + to[1] * direction[1] + to[2] * direction[2];
+		if (along < 0.0f || along > LF_DELVES_BOARD_REACH)
+			continue;
+		off = sqrtf(MAX(to[0] * to[0] + to[1] * to[1] + to[2] * to[2] - along * along, 0.0f));
+		if (off > LF_DELVES_BOARD_HEIGHT * 0.5f)
+			continue;
+		g_signal_emit(self, signals[SIGNAL_BOARD_ACTIVATED], 0, i == 1);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* activate: a look at a placed board or stone in reach opens the window */
+static gboolean
+on_activate(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfDelves *self;
+	gfloat eye[3];
+	gfloat direction[3];
+	gfloat yaw;
+	gfloat pitch;
+
+	(void)event;
+	self = LF_DELVES(user_data);
+	if (self->session == NULL || !lf_delves_is_enabled(self))
+		return FALSE;
+	lf_session_get_player_position(self->session, eye);
+	eye[1] += LF_DELVES_EYE_HEIGHT;
+	lf_session_get_player_look(self->session, &yaw, &pitch);
+	yaw = yaw * (gfloat)(G_PI / 180.0);
+	pitch = pitch * (gfloat)(G_PI / 180.0);
+	direction[0] = sinf(yaw) * cosf(pitch);
+	direction[1] = sinf(pitch);
+	direction[2] = cosf(yaw) * cosf(pitch);
+	return lf_delves_activate_board(self, eye, direction);
 }
 
 guint
@@ -987,13 +1177,15 @@ lf_delves_get_journey_level(LfDelves *self)
 	return lf_delve_journey_level(self->journey_xp);
 }
 
-/* one reward piece of @tier at @item_level into the player's pack */
+/* one reward piece of @tier at @item_level into @into (the reward
+ * chest's items), or the player's pack when NULL */
 static LfItem *
-give_piece(
-	LfDelves   *self,
-	LfItemTier  tier,
-	gint        item_level,
-	LfRandom   *random
+give_piece_into(
+	LfDelves          *self,
+	LfItemTier         tier,
+	gint               item_level,
+	LfRandom          *random,
+	LfItemCollection  *into
 ){
 	g_autoptr(LfItem) item = NULL;
 	LfItemTemplateTable *templates;
@@ -1015,7 +1207,18 @@ give_piece(
 	gear = lf_gear_get_for_session(self->session);
 	if (gear != NULL && tier != LF_ITEM_TIER_NONE)
 		lf_gear_apply_tier(gear, item, tier, CLAMP(item_level, 1, 100), random);
-	return lf_item_collection_add(lf_entity_get_items(player), item);
+	return lf_item_collection_add(into != NULL ? into : lf_entity_get_items(player), item);
+}
+
+/* one reward piece into the player's pack */
+static LfItem *
+give_piece(
+	LfDelves   *self,
+	LfItemTier  tier,
+	gint        item_level,
+	LfRandom   *random
+){
+	return give_piece_into(self, tier, item_level, random, NULL);
 }
 
 static LfRandom *
@@ -1072,14 +1275,30 @@ lf_delves_get_best_tier(LfDelves *self)
 	return self->best_tier;
 }
 
-void
+gboolean
 lf_delves_set_best_tier(
-	LfDelves *self,
-	gint      tier
+	LfDelves  *self,
+	gint       tier,
+	GError   **error
 ){
-	g_return_if_fail(LF_IS_DELVES(self));
+	g_return_val_if_fail(LF_IS_DELVES(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
-	self->best_tier = CLAMP(tier, 0, LF_DELVE_MAX_TIER);
+	if (tier < 0 || tier > LF_DELVE_MAX_TIER) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "delves: no tier %d (0 .. %d)", tier,
+		            LF_DELVE_MAX_TIER);
+		return FALSE;
+	}
+	/* G9: raising it past the tiers completed is a grant, allowed only
+	 * with delves.grant-tiers (lowering it is always allowed) */
+	if (tier > self->best_tier && !option_bool(self, "delves-grant-tiers", FALSE)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "delves: tier %d was never completed (the best is %d; delves.grant-tiers allows a grant)",
+		            tier, self->best_tier);
+		return FALSE;
+	}
+	self->best_tier = tier;
+	return TRUE;
 }
 
 guint
@@ -1350,7 +1569,13 @@ enter_run(
 	self->run.completed = FALSE;
 	self->run.seconds = 0.0;
 	self->run.kill_xp = 0;
+	self->run.keeper_called = FALSE;
+	self->run.keeper_fell = FALSE;
+	self->run.chest = 0;
 	self->companion = 0;
+	/* G9: the dungeon's hand-made keeper (delves.hand-made-keepers) */
+	self->run.keeper_entry = option_bool(self, "delves-hand-made-keepers", TRUE)
+	                         ? lf_delve_keeper_for_dungeon(lf_location_get_summary(location)->dungeon_type) : NULL;
 
 	self->run.entering = TRUE;
 	ok = lf_world_enter_dungeon_layout(world, location, layout, n, run_instance(self), TRUE, error);
@@ -1686,7 +1911,18 @@ summon_keeper(
 	LfEnemy *keeper;
 
 	self->run.keeper_coming = TRUE;
-	keeper = lf_entity_manager_spawn_enemy(entities_of(self), mobile_id, feet, &error);
+	keeper = NULL;
+	/* G9: a hand-made keeper stands as its own kind when the game has it
+	 * (else in the body the delve chose, with its name and powers) */
+	if (self->run.keeper_entry != NULL) {
+		g_autoptr(GError) own = NULL;
+
+		keeper = lf_entity_manager_spawn_enemy(entities_of(self), self->run.keeper_entry->mobile_id, feet, &own);
+		if (keeper == NULL)
+			g_debug("delves: %s stands in another body: %s", self->run.keeper_entry->name, own->message);
+	}
+	if (keeper == NULL)
+		keeper = lf_entity_manager_spawn_enemy(entities_of(self), mobile_id, feet, &error);
 	self->run.keeper_coming = FALSE;
 	if (keeper == NULL) {
 		/* no keeper (an unknown kind): the run completes without one */
@@ -1706,6 +1942,7 @@ complete_run(LfDelves *self)
 {
 	g_autoptr(LfHookEvent) event = NULL;
 	g_autoptr(GString) line = NULL;
+	LfItemCollection *chest_items;
 	LfDelveTier row;
 	LfEntity *player;
 	LfRandom *random;
@@ -1737,12 +1974,38 @@ complete_run(LfDelves *self)
 		gold *= 2;
 		tier = (LfItemTier)MIN((gint)tier + 1, (gint)LF_ITEM_TIER_LEGENDARY);
 	}
+	/* G9 (delves.reward-chest): the rewards lie in a chest where the
+	 * keeper fell (beside the player without a keeper), not in the pack */
+	chest_items = NULL;
+	if (option_bool(self, "delves-reward-chest", TRUE) && self->session != NULL &&
+	    lf_session_get_loot(self->session) != NULL && lf_session_get_item_templates(self->session) != NULL) {
+		g_autoptr(LfItem) purse = NULL;
+		LfContainer *chest;
+		gfloat at[3];
+
+		if (self->run.keeper_fell)
+			memcpy(at, self->run.keeper_feet, sizeof(at));
+		else
+			beside_player(self, at);
+		purse = lf_item_new_gold(lf_session_get_item_templates(self->session), gold);
+		if (purse != NULL) {
+			chest = lf_loot_system_add_pile(lf_session_get_loot(self->session), purse, at,
+			                                LF_TR("Delve reward chest"));
+			if (chest != NULL) {
+				chest_items = lf_container_get_items(chest);
+				self->run.chest = lf_container_get_load_id(chest);
+			}
+		}
+	}
 	for (i = 0; random != NULL && i < pieces; i++)
-		give_piece(self, i == 0 || !coffer ? row.reward_tier : tier, row.item_level + (coffer ? 5 : 0), random);
-	if (player != NULL)
+		give_piece_into(self, i == 0 || !coffer ? row.reward_tier : tier, row.item_level + (coffer ? 5 : 0),
+		                random, chest_items);
+	if (player != NULL && chest_items == NULL)
 		lf_entity_set_gold(player, lf_entity_get_gold(player) + gold);
 	g_string_append_printf(line, "%d %s piece%s, %d gold", pieces, lf_item_tier_get_label(row.reward_tier),
 	                       pieces == 1 ? "" : "s", gold);
+	if (chest_items != NULL)
+		g_string_append(line, LF_TR(" in the reward chest"));
 	if (coffer)
 		g_string_append(line, ", the bountiful coffer");
 	else if (self->run.bountiful)
@@ -1862,15 +2125,29 @@ on_spawn_promote(
 	scale = lf_enemy_get_damage_scale(enemy);
 	if (self->run.keeper_coming) {
 		g_autofree gchar *name = NULL;
+		const LfDelveKeeper *own;
 
-		affixes = lf_foe_roll_affixes(KEEPER_POWERS, self->run.random);
+		own = self->run.keeper_entry;
+		affixes = own != NULL ? own->affixes : lf_foe_roll_affixes(KEEPER_POWERS, self->run.random);
 		if ((self->run.affixes & (1u << LF_DELVE_AFFIX_FIRE_AURA)) != 0)
 			affixes |= 1u << LF_FOE_AFFIX_FIRE_AURA;
 		if (lf_enemy_get_rank(enemy) == LF_FOE_RANK_PLAIN)
 			lf_foes_promote(foes, enemy, LF_FOE_RANK_CHAMPION, affixes);
+		else if (own != NULL)
+			lf_enemy_set_rank(enemy, LF_FOE_RANK_CHAMPION, affixes, lf_enemy_get_damage_scale(enemy));
 		lf_enemy_set_rank(enemy, lf_enemy_get_rank(enemy), lf_enemy_get_affixes(enemy),
-		                  lf_enemy_get_damage_scale(enemy) * scale);
-		name = g_strdup_printf("%s, Keeper of the Delve", lf_entity_get_name(LF_ENTITY(enemy)));
+		                  lf_enemy_get_damage_scale(enemy) * scale * (own != NULL ? own->damage_scale : 1.0));
+		if (own != NULL) {
+			gint health;
+
+			/* G9: a hand-made keeper: its own name, powers and weight */
+			health = (gint)CLAMP(round((gdouble)lf_entity_get_max_health(LF_ENTITY(enemy)) * own->health_scale),
+			                     1.0, 1000000.0);
+			lf_entity_set_max_health(LF_ENTITY(enemy), health);
+			lf_entity_set_health(LF_ENTITY(enemy), health);
+			name = g_strdup_printf("%s, Keeper of the Delve", own->name);
+		} else
+			name = g_strdup_printf("%s, Keeper of the Delve", lf_entity_get_name(LF_ENTITY(enemy)));
 		lf_entity_set_name(LF_ENTITY(enemy), name);
 		return FALSE;
 	}
@@ -1923,6 +2200,8 @@ on_died(
 		return FALSE;
 
 	if (self->run.keeper != 0 && load_id == self->run.keeper) {
+		lf_entity_get_position(entity, self->run.keeper_feet);
+		self->run.keeper_fell = TRUE;
 		complete_run(self);
 		return FALSE;
 	}
@@ -2148,6 +2427,94 @@ companion_tick(
 	}
 }
 
+/* G9: a run saved inside comes back as it was: the same layout (its
+ * saved seed), the instance's records kept (lf_delves_reenter()), the
+ * player where it stood, the counts, the keeper and the companion */
+static gboolean
+resume_run(
+	LfDelves  *self,
+	GError   **error
+){
+	LfEntity *player;
+	LfLocation *location;
+
+	location = delve_location(self, self->run.region, self->run.location, error);
+	if (location == NULL)
+		return FALSE;
+	g_free(self->run.space_key);
+	self->run.space_key = g_strdup_printf("dungeon:%d,%d:%s", lf_location_get_summary(location)->map_pixel_x,
+	                                      lf_location_get_summary(location)->map_pixel_y, run_instance(self));
+	self->run.keeper_entry = option_bool(self, "delves-hand-made-keepers", TRUE)
+	                         ? lf_delve_keeper_for_dungeon(lf_location_get_summary(location)->dungeon_type) : NULL;
+	lf_location_unref(location);
+	g_clear_object(&self->run.random);
+	self->run.random = lf_random_new((guint64)self->run.seed * 31u + (guint64)self->run.tier);
+	if (!lf_delves_reenter(self, error))
+		return FALSE;
+	self->run.resume = FALSE;
+	player = player_of(self);
+	if (player != NULL) {
+		lf_session_teleport_player(self->session, self->run.resume_feet);
+		lf_entity_set_yaw(player, self->run.resume_yaw);
+	}
+	/* the keeper and the companion as they were saved (gone: none) */
+	if (self->run.keeper != 0 && self->run.keeper != G_MAXUINT64 &&
+	    lf_entity_manager_find(entities_of(self), self->run.keeper) == NULL)
+		self->run.keeper = 0;
+	self->companion = 0;
+	if (self->run.resume_companion != 0 && lf_entity_manager_find(entities_of(self), self->run.resume_companion) != NULL)
+		self->companion = self->run.resume_companion;
+	else
+		spawn_companion(self);
+	return TRUE;
+}
+
+/* G9: a hand-made keeper at half health calls its minions (once) */
+static void
+keeper_tick(LfDelves *self)
+{
+	LfEntity *keeper;
+	LfEntity *player;
+	gfloat feet[3];
+	gint i;
+
+	if (self->run.keeper_entry == NULL || self->run.keeper_called || self->run.keeper == 0 ||
+	    self->run.keeper == G_MAXUINT64 || entities_of(self) == NULL)
+		return;
+	keeper = lf_entity_manager_find(entities_of(self), self->run.keeper);
+	if (keeper == NULL || lf_entity_is_dead(keeper) ||
+	    lf_entity_get_health(keeper) * 2 > lf_entity_get_max_health(keeper))
+		return;
+	self->run.keeper_called = TRUE;
+	player = player_of(self);
+	lf_entity_get_position(keeper, feet);
+	for (i = 0; i < LF_DELVE_KEEPER_MINIONS; i++) {
+		g_autoptr(GError) error = NULL;
+		LfEnemy *minion;
+		gfloat at[3];
+
+		at[0] = feet[0] + (i == 0 ? 1.5f : -1.5f);
+		at[1] = feet[1];
+		at[2] = feet[2];
+		minion = lf_entity_manager_spawn_enemy(entities_of(self), self->run.keeper_entry->minion_id, at, &error);
+		if (minion == NULL)
+			minion = lf_entity_manager_spawn_enemy(entities_of(self), lf_enemy_get_mobile_id(LF_ENEMY(keeper)), at,
+			                                       NULL);
+		if (minion == NULL)
+			break;
+		lf_enemy_set_summoner(minion, self->run.keeper);
+		lf_enemy_set_hostile(minion, TRUE);
+		if (player != NULL && lf_enemy_get_ai(minion) != NULL)
+			lf_enemy_ai_set_target(lf_enemy_get_ai(minion), player);
+	}
+	{
+		g_autofree gchar *text = NULL;
+
+		text = g_strdup_printf(LF_TR("%s calls for aid!"), self->run.keeper_entry->name);
+		post(self, text);
+	}
+}
+
 void
 lf_delves_update(
 	LfDelves *self,
@@ -2166,6 +2533,17 @@ lf_delves_update(
 		g_autoptr(GError) error = NULL;
 
 		self->run.restart = FALSE;
+		if (self->run.resume && lf_delves_is_enabled(self)) {
+			if (resume_run(self, &error)) {
+				post(self, LF_TR("You are back in the delve."));
+				return;
+			}
+			/* the instance cannot come back: the run starts again */
+			g_message("delves: the saved run cannot resume (%s): it starts again", error->message);
+			g_clear_error(&error);
+			self->run.resume = FALSE;
+			self->run.seed = lf_delve_layout_seed(self->run.map_id, lf_delves_get_week(self));
+		}
 		if (!lf_delves_is_enabled(self) || !enter_run(self, &error)) {
 			g_message("delves: the saved run cannot restart: %s",
 			          error != NULL ? error->message : "delves are off");
@@ -2186,6 +2564,7 @@ lf_delves_update(
 	if (!in_instance(self))
 		return;
 	self->run.seconds += delta;
+	keeper_tick(self);
 	companion_tick(self, delta);
 }
 
@@ -2302,6 +2681,37 @@ lf_delves_save_state(LfDelves *self)
 		g_variant_builder_add(&run, "{sv}", "affixes", g_variant_new_string(affixes));
 		g_variant_builder_add(&run, "{sv}", "bountiful", g_variant_new_boolean(self->run.bountiful));
 		g_variant_builder_add(&run, "{sv}", "completed", g_variant_new_boolean(self->run.completed));
+		/* G9 (delves section 2): inside the instance the run resumes where
+		 * the player stood, its foes as they were (their records are the
+		 * entities section's, under the instance's space key) */
+		g_variant_builder_add(&run, "{sv}", "resume", g_variant_new_boolean(in_instance(self)));
+		if (in_instance(self)) {
+			LfEntity *player;
+			gfloat feet[3];
+			gfloat yaw;
+
+			player = player_of(self);
+			feet[0] = feet[1] = feet[2] = 0.0f;
+			yaw = 0.0f;
+			if (player != NULL) {
+				lf_entity_get_position(player, feet);
+				yaw = lf_entity_get_yaw(player);
+			}
+			g_variant_builder_add(&run, "{sv}", "seed", g_variant_new_uint32(self->run.seed));
+			g_variant_builder_add(&run, "{sv}", "foes", g_variant_new_int32((gint32)self->run.foes));
+			g_variant_builder_add(&run, "{sv}", "reachable", g_variant_new_int32((gint32)self->run.reachable));
+			g_variant_builder_add(&run, "{sv}", "objective", g_variant_new_int32((gint32)self->run.objective));
+			g_variant_builder_add(&run, "{sv}", "kills", g_variant_new_int32((gint32)self->run.kills));
+			g_variant_builder_add(&run, "{sv}", "keeper-kind", g_variant_new_int32(self->run.keeper_kind));
+			g_variant_builder_add(&run, "{sv}", "keeper", g_variant_new_uint64(self->run.keeper));
+			g_variant_builder_add(&run, "{sv}", "keeper-called", g_variant_new_boolean(self->run.keeper_called));
+			g_variant_builder_add(&run, "{sv}", "seconds", g_variant_new_double(self->run.seconds));
+			g_variant_builder_add(&run, "{sv}", "kill-xp", g_variant_new_int64(self->run.kill_xp));
+			g_variant_builder_add(&run, "{sv}", "companion", g_variant_new_uint64(self->companion));
+			g_variant_builder_add(&run, "{sv}", "feet", g_variant_new("(ddd)", (gdouble)feet[0], (gdouble)feet[1],
+			                                                          (gdouble)feet[2]));
+			g_variant_builder_add(&run, "{sv}", "yaw", g_variant_new_double((gdouble)yaw));
+		}
 		g_variant_builder_add(&builder, "{sv}", "run", g_variant_builder_end(&run));
 	}
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
@@ -2436,6 +2846,47 @@ lf_delves_restore_state(
 			restored.bountiful = flag;
 		if (g_variant_lookup(run, "completed", "b", &flag))
 			restored.completed = flag;
+		/* G9: a run saved inside resumes (section 2; the step 1 -> 2
+		 * writes "resume" false for an older run, which restarts) */
+		if (g_variant_lookup(run, "resume", "b", &flag) && flag) {
+			gint64 foes;
+			gint64 reachable;
+			gint64 objective;
+			gint64 kills;
+			gint64 kind;
+			gdouble x;
+			gdouble y;
+			gdouble z;
+			gdouble yaw;
+
+			if (!read_int(run, "foes", -1, &foes, error) || !read_int(run, "reachable", -1, &reachable, error) ||
+			    !read_int(run, "objective", -1, &objective, error) || !read_int(run, "kills", -1, &kills, error) ||
+			    !read_int(run, "keeper-kind", -1, &kind, error) || !read_int(run, "kill-xp", 0, &restored.kill_xp, error))
+				return FALSE;
+			if (foes < 0 || reachable < 0 || objective < 0 || kills < 0 || reachable > foes ||
+			    !g_variant_lookup(run, "seed", "u", &restored.seed) ||
+			    !g_variant_lookup(run, "keeper", "t", &restored.keeper) ||
+			    !g_variant_lookup(run, "seconds", "d", &restored.seconds) ||
+			    !g_variant_lookup(run, "companion", "t", &restored.resume_companion) ||
+			    !g_variant_lookup(run, "feet", "(ddd)", &x, &y, &z) ||
+			    !g_variant_lookup(run, "yaw", "d", &yaw) || !isfinite(restored.seconds) || restored.seconds < 0.0 ||
+			    !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "delves: a broken run to resume");
+				return FALSE;
+			}
+			restored.resume_feet[0] = (gfloat)x;
+			restored.resume_feet[1] = (gfloat)y;
+			restored.resume_feet[2] = (gfloat)z;
+			restored.resume_yaw = (gfloat)yaw;
+			restored.foes = (guint)foes;
+			restored.reachable = (guint)reachable;
+			restored.objective = (guint)objective;
+			restored.kills = (guint)kills;
+			restored.keeper_kind = (gint)kind;
+			if (g_variant_lookup(run, "keeper-called", "b", &flag))
+				restored.keeper_called = flag;
+			restored.resume = TRUE;
+		}
 	}
 
 	/* --- apply --- */
@@ -2463,7 +2914,8 @@ lf_delves_restore_state(
 		self->run = restored;
 		self->run.active = TRUE;
 		self->run.restart = TRUE;
-		self->run.seed = 0;
+		if (!restored.resume)
+			self->run.seed = 0;
 		{
 			LfLocation *loc;
 
@@ -2474,7 +2926,10 @@ lf_delves_restore_state(
 				lf_location_unref(loc);
 			}
 		}
-		self->run.seed = lf_delve_layout_seed(self->run.map_id, lf_delves_get_week(self));
+		/* a resumed run keeps the layout it was saved in (the week may
+		 * have turned since) */
+		if (!restored.resume)
+			self->run.seed = lf_delve_layout_seed(self->run.map_id, lf_delves_get_week(self));
 	}
 	return TRUE;
 }
@@ -2550,6 +3005,9 @@ lf_delves_attach(LfSession *session)
 		/* M19 (U19.1): the group finder's delves */
 		self->hook_ids[HOOK_FINDER] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_FINDER_ENTER, owner,
 			on_finder_enter, self, NULL, 0);
+		/* G9: the placed boards and stones, before the bulletin boards */
+		self->hook_ids[HOOK_ACTIVATE] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ACTIVATE, owner,
+			on_activate, self, NULL, -10);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)

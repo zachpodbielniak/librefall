@@ -238,6 +238,10 @@ Clicking a person (=lf_npc_manager_click()=) emits =npc-clicked=; when no handle
 
 The parity unit (U7.3) added five kinds after =credits=: =book-reader= (=BookReaderWindow=), =transport= (=TransportWindow=), =player-history= (=PlayerHistoryWindow=), =input-box= (=InputBox=) and =teleport= (=TeleportWindow=), built last by =lf_ui_windows_install()= through =lf_ui_parity_install()=, with the HUD extras.  =lf_ui_windows_handle_action()= hands =transport=, =notebook= and =status= to =lf_ui_parity_handle_action()= first; before that, an open Daedra summoned window swallows every action (modal, Escape as its own Escape; [[file:../magic/daedra.org][magic/daedra.org]]), and =lf_ui_windows_close()= of the =daedra-summoned= kind closes the window itself (=lf_ui_daedra_window_close()=).  Layouts, keys and the parts of other windows they take over (the character sheet's history button, the pause menu's Controls, the journal's "Add note", the wagon button, books in the use mode, the guild's teleportation, the dungeon exit's wagon prompt): [[file:parity-windows.org][parity-windows.org]]; the HUD parts: [[file:hud-extras.org][hud-extras.org]].
 
+* The perks window (G9)
+
+=PerksWindow= (=LF_UI_WINDOW_KIND_PERKS=, the =perks= action, unbound): the specialisation, its perk tree, the signature spell and the master perks; see [[file:../entity/mastery.org][entity/mastery.org]].
+
 * UI events
 
 =WINDOW_OPENED=, =WINDOW_CLOSED=, =LOOT_OPENED=, =INVENTORY_CHANGED=, =PLAYER_DEAD=; fields in [[file:events.org][events.org]].

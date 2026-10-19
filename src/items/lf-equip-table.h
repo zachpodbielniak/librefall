@@ -81,6 +81,75 @@ lf_equip_table_unequip(
 );
 
 /**
+ * lf_equip_table_force_unequip:
+ * @self: an #LfEquipTable
+ * @item: an equipped item
+ *
+ * lf_equip_table_unequip() that ignores a cursed piece's binding: for
+ * effects that break, steal or destroy the item.
+ *
+ * Returns: %TRUE when it was equipped
+ */
+gboolean
+lf_equip_table_force_unequip(
+	LfEquipTable *self,
+	LfItem       *item
+);
+
+/**
+ * lf_equip_table_is_stuck:
+ * @self: an #LfEquipTable
+ * @item: (nullable): an item
+ *
+ * Returns: %TRUE when @item is worn, cursed and the table binds cursed
+ *   pieces (lf_equip_table_set_binds_cursed()): it cannot be taken off,
+ *   nor pushed out by another piece
+ */
+gboolean
+lf_equip_table_is_stuck(
+	LfEquipTable *self,
+	LfItem       *item
+);
+
+/**
+ * lf_equip_table_set_binds_cursed:
+ * @self: an #LfEquipTable
+ * @binds: whether cursed pieces stay on once worn
+ *
+ * The curses option (loot.curses-bind): lf_equip_table_unequip() refuses
+ * a cursed piece and lf_equip_table_equip() will not push one out.
+ */
+void
+lf_equip_table_set_binds_cursed(
+	LfEquipTable *self,
+	gboolean      binds
+);
+
+/**
+ * lf_equip_table_get_binds_cursed:
+ * @self: an #LfEquipTable
+ *
+ * Returns: whether cursed pieces bind
+ */
+gboolean
+lf_equip_table_get_binds_cursed(LfEquipTable *self);
+
+/**
+ * lf_equip_table_get_item_for_body_part:
+ * @self: an #LfEquipTable
+ * @part: a body part
+ *
+ * Returns: (transfer none) (nullable): the armour piece worn on @part
+ *   (the helm over the head, the cuirass over the chest ...), %NULL when
+ *   the part is bare
+ */
+LfItem *
+lf_equip_table_get_item_for_body_part(
+	LfEquipTable *self,
+	LfBodyPart    part
+);
+
+/**
  * lf_equip_table_get_item:
  * @self: an #LfEquipTable
  * @slot: a slot

@@ -169,6 +169,31 @@ lf_enemy_set_defender(
 );
 
 /**
+ * lf_enemy_is_quest_foe:
+ * @self: an #LfEnemy
+ *
+ * A foe a quest spawned (G9): the player's business, never the town
+ * watch's (lf_enemy_is_watch_foe() is %FALSE for it).  Set by the quest
+ * world when it spawns one and by the town watch as it meets one; not
+ * saved (the quest world's own record says it again after a load).
+ *
+ * Returns: %TRUE for a quest's foe
+ */
+gboolean
+lf_enemy_is_quest_foe(LfEnemy *self);
+
+/**
+ * lf_enemy_set_quest_foe:
+ * @self: an #LfEnemy
+ * @quest_foe: whether a quest spawned it
+ */
+void
+lf_enemy_set_quest_foe(
+	LfEnemy  *self,
+	gboolean  quest_foe
+);
+
+/**
  * lf_enemy_is_watch_foe:
  * @self: an #LfEnemy
  * @other: another #LfEnemy
@@ -327,6 +352,96 @@ lf_enemy_set_summoner(
 	LfEnemy *self,
 	guint64  load_id
 );
+
+/**
+ * LF_ENEMY_CLOCK_SHIELD:
+ *
+ * Slot of a champion's shield clock in lf_enemy_get_power_clock().
+ */
+#define LF_ENEMY_CLOCK_SHIELD (0)
+
+/**
+ * LF_ENEMY_CLOCK_SHIELD_UP:
+ *
+ * Slot holding 1.0 while the shield is raised, 0.0 otherwise.
+ */
+#define LF_ENEMY_CLOCK_SHIELD_UP (1)
+
+/**
+ * LF_ENEMY_CLOCK_AURA:
+ *
+ * Slot of the fire aura's clock.
+ */
+#define LF_ENEMY_CLOCK_AURA (2)
+
+/**
+ * LF_ENEMY_CLOCK_SUMMON:
+ *
+ * Slot of the summoner's clock.
+ */
+#define LF_ENEMY_CLOCK_SUMMON (3)
+
+/**
+ * LF_ENEMY_CLOCK_TELEPORT:
+ *
+ * Slot of the teleporter's clock.
+ */
+#define LF_ENEMY_CLOCK_TELEPORT (4)
+
+/**
+ * LF_ENEMY_CLOCK_SUMMONED:
+ *
+ * Slot counting the minions called so far (for their spread).
+ */
+#define LF_ENEMY_CLOCK_SUMMONED (5)
+
+/**
+ * LF_ENEMY_CLOCK_COUNT:
+ *
+ * Number of power clock slots (saved with the foe, entities section 5).
+ */
+#define LF_ENEMY_CLOCK_COUNT (6)
+
+/**
+ * lf_enemy_get_power_clock:
+ * @self: an #LfEnemy
+ * @slot: one of the %LF_ENEMY_CLOCK_SHIELD family
+ *
+ * A champion's power clocks live on the enemy so a save keeps its
+ * cycles (entities section 5).
+ *
+ * Returns: the clock's value, 0.0 for a slot out of range
+ */
+gdouble
+lf_enemy_get_power_clock(
+	LfEnemy *self,
+	guint    slot
+);
+
+/**
+ * lf_enemy_set_power_clock:
+ * @self: an #LfEnemy
+ * @slot: one of the %LF_ENEMY_CLOCK_SHIELD family
+ * @value: the new value (finite, not negative)
+ *
+ * Sets a power clock; marks the clocks as started.
+ */
+void
+lf_enemy_set_power_clock(
+	LfEnemy *self,
+	guint    slot,
+	gdouble  value
+);
+
+/**
+ * lf_enemy_get_powers_started:
+ * @self: an #LfEnemy
+ *
+ * Returns: %TRUE once the power clocks were seeded (a fresh champion's
+ *   first summon comes a third of the way into a fight)
+ */
+gboolean
+lf_enemy_get_powers_started(LfEnemy *self);
 
 G_END_DECLS
 

@@ -552,7 +552,7 @@ create_item_end(LfEffect *effect)
 
 		held = (LfItem *)g_object_ref(item);
 		if (lf_equip_table_get_slot(lf_entity_get_equipment(host), held) != LF_EQUIP_SLOT_NONE)
-			lf_equip_table_unequip(lf_entity_get_equipment(host), held);
+			lf_equip_table_force_unequip(lf_entity_get_equipment(host), held);
 		lf_item_collection_remove(lf_entity_get_items(host), held);
 	}
 	self->item_uid = 0;

@@ -17,15 +17,19 @@
 
 #include <libregnum.h>
 
-/* the beam: thin, a few metres tall, seen from up close */
+/* the beam: thin, a few metres tall, seen from up close; @width (the
+ * option loot.beam-width, 1 the thin classic look of M11) fattens it and
+ * lifts its top by half as much */
 static void
-beam_style(LrgBeaconStyle *style)
-{
+beam_style(
+	LrgBeaconStyle *style,
+	gfloat          width
+){
 	lrg_beacon_style_init(style);
-	style->min_radius = 0.06f;
-	style->radius_per_unit = 0.002f;
-	style->max_radius = 0.35f;
-	style->height = 6.0f;
+	style->min_radius = 0.06f * width;
+	style->radius_per_unit = 0.002f * width;
+	style->max_radius = 0.35f * width;
+	style->height = 6.0f * (1.0f + (width - 1.0f) * 0.5f);
 	style->fade_near = 0.0f;
 	style->fade_far = 0.5f;
 	style->alpha = 0.45f;
@@ -63,6 +67,7 @@ lf_game_draw_world_m11(
 	LfLootSystem *loot;
 	gboolean tiers;
 	gboolean beams;
+	gdouble width;
 	guint i;
 
 	if (game->session == NULL || game->config == NULL)
@@ -75,11 +80,12 @@ lf_game_draw_world_m11(
 		lf_spirit_draw(lf_spirit_get_for_session(game->session), lf_session_get_assets(game->session), eye);
 	tiers = FALSE;
 	beams = FALSE;
-	g_object_get(game->config, "loot-tiers", &tiers, "loot-beams", &beams, NULL);
+	width = 1.0;
+	g_object_get(game->config, "loot-tiers", &tiers, "loot-beams", &beams, "loot-beam-width", &width, NULL);
 	loot = lf_session_get_loot(game->session);
 	if (!tiers || !beams || loot == NULL)
 		return;
-	beam_style(&style);
+	beam_style(&style, (gfloat)width);
 	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
 		LfContainer *container;
 		LrgBeaconShape shape;

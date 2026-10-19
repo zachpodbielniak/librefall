@@ -69,6 +69,11 @@ Instead of swinging the moment its melee roll comes up, a foe winds up for 0.6 .
 
 When the wind-up runs out the swing plays and its hit frame judges the blow as Daggerfall Unity does (in sight, within 2.25 m, within 35 degrees of the foe's heading).  So the player dodges by backing out of reach or by stepping aside after the aim locked (=/tactics/telegraph/dodge=).  A foe winding up holds through a blow: no knock-back (its poise takes the blow instead, [[file:poise.org][poise.org]]); a stagger, death or a lost target cancels the wind-up.
 
+* Wind-up poses and foe techniques (G9)
+
+- *The tell is a pose, not only a tint.*  A foe winding up a blow draws itself a tenth taller and a little narrower (the sprite rises as the blow comes back) and a hot orange outline of the same sprite (four copies a thumb's width to every side, unlit) stands behind it; both follow the tell's strength (=lf_mobile_billboard_set_tell()=).
+- *Enemy weapon techniques* (=combat.enemy-techniques=, with =combat.telegraphs=): =LF_ENEMY_AI_TECHNIQUE_CHANCE= (25) percent of a wound-up blow of a foe that holds a weapon is the weapon's own technique ([[file:techniques.org][techniques.org]]: a power attack, a lunge, a sweep, a stun bash).  Its wind-up is =LF_ENEMY_AI_TECHNIQUE_WINDUP= (1.5) times longer, its damage carries the technique's factor (a sweep strikes only its target) and its poise damage the technique's poise factor; =LfEnemyAi::technique= reports it after the blow lands.
+
 * Saves
 
 Nothing of this is saved: tokens, slots, cover, wind-ups and the prop index are rebuilt from the world within a second of a load.  No saved section changes.

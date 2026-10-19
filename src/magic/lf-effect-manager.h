@@ -644,6 +644,24 @@ lf_effect_manager_merge_direct_skill_mods(
 	const gint      *mods
 );
 
+/**
+ * lf_effect_manager_merge_direct_resistance_mods:
+ * @self: an #LfEffectManager
+ * @mods: (array fixed-size=5): resistance modifiers to add for this
+ *   round, one per #LfResistElement
+ *
+ * The resistance twin of lf_effect_manager_merge_direct_stat_mods():
+ * resistance an item's affix grants directly (gear affixes of kind
+ * %LF_AFFIX_KIND_RESISTANCE).  Added to the live resistances at once and
+ * at every tick; cleared at every magic round like the other direct
+ * modifiers.
+ */
+void
+lf_effect_manager_merge_direct_resistance_mods(
+	LfEffectManager *self,
+	const gint      *mods
+);
+
 /* --- constant state (set by constant effects every tick) --- */
 
 /**

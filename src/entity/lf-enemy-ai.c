@@ -317,6 +317,9 @@ struct _LfEnemyAi {
 	gboolean         opt_tactics;    /* ai.tactics, read each update */
 	gboolean         opt_telegraphs; /* combat.telegraphs */
 	gboolean         opt_poise;      /* combat.poise */
+	gboolean         opt_wear;       /* combat.wear (G9) */
+	gboolean         opt_enemy_techniques; /* combat.enemy-techniques (G9) */
+	LfWeaponTechnique technique;    /* the wound-up blow's technique (G9) */
 	gboolean         opt_prop_cover; /* ai.prop-cover */
 	gfloat           windup;         /* seconds left of a telegraphed wind-up */
 	gfloat           windup_length;
@@ -349,6 +352,7 @@ enum {
 	SIGNAL_PACIFIED,
 	SIGNAL_DOOR_OPENED,
 	SIGNAL_TELEGRAPH,
+	SIGNAL_TECHNIQUE,
 	N_SIGNALS
 };
 
@@ -443,6 +447,17 @@ lf_enemy_ai_class_init(LfEnemyAiClass *klass)
 	 */
 	signals[SIGNAL_TELEGRAPH] = g_signal_new("telegraph", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_FLOAT);
+
+	/**
+	 * LfEnemyAi::technique:
+	 * @ai: the AI
+	 * @technique: the #LfWeaponTechnique the landed blow carried
+	 *
+	 * G9 (`combat.enemy-techniques`): a wound-up blow struck with a
+	 * technique of the foe's weapon.
+	 */
+	signals[SIGNAL_TECHNIQUE] = g_signal_new("technique", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT);
 }
 
 static void
@@ -1496,6 +1511,9 @@ try_pacify(
 		chance += lf_entity_get_attribute(self->target, LF_ATTRIBUTE_PERSONALITY) / 10;
 	}
 	chance += lf_player_is_weapon_ready(player) ? -25 : 10;
+	/* G9: the language's master (Etiquette and Streetwise too) is heard more often */
+	if (get_session(self) != NULL && lf_mastery_get_for_session(get_session(self)) != NULL)
+		chance += lf_mastery_get_perk_bonus(lf_mastery_get_for_session(get_session(self)), skill);
 	if (lf_random_range(lf_entity_manager_get_random(manager), 0, 200) < chance) {
 		g_autoptr(LfHookEvent) event = NULL;
 		LfSession *session;
@@ -3361,6 +3379,10 @@ strike(
 	/* M12 (combat.poise): a staggered target takes more */
 	if (self->opt_poise && result.hit && result.damage > 0)
 		result.damage = (gint)((gfloat)result.damage * lf_poise_damage_scale(target) + 0.5f);
+	/* G9: the wound-up technique lands with its weight (once) */
+	if (result.hit && result.damage > 0 && self->technique != LF_WEAPON_TECHNIQUE_NONE)
+		result.damage = MAX(1, (gint)((gfloat)result.damage *
+		                              lf_weapon_technique_get_damage_scale(self->technique) + 0.5f));
 	if (result.hit && result.damage > 0) {
 		if (LF_IS_ENEMY(target))
 			damage = hit_enemy(self, manager, LF_ENEMY(target), weapon, result.damage, direction,
@@ -3370,9 +3392,24 @@ strike(
 	} else {
 		miss_sound(self, manager, target, weapon, bow);
 	}
+	/* G9 (combat.wear): the blow wears the striker's weapon and the struck
+	 * armour; the player hears what broke */
+	if (self->opt_wear && damage > 0 && !bow) {
+		g_autofree gchar *worn = NULL;
+
+		worn = lf_combat_wear_blow(me, weapon, target, damage, result.body_part);
+		if (worn != NULL && get_session(self) != NULL)
+			lf_session_post_message(get_session(self), worn);
+	}
 	/* M12 (combat.poise): the blow wears the target's poise */
 	if (self->opt_poise && damage > 0 && !lf_entity_is_dead(target))
-		lf_poise_apply_blow(target, me, weapon, damage, bow, 1.0f);
+		lf_poise_apply_blow(target, me, weapon, damage, bow,
+		                    self->technique != LF_WEAPON_TECHNIQUE_NONE
+		                    ? lf_weapon_technique_get_poise_scale(self->technique) : 1.0f);
+	if (!bow && self->technique != LF_WEAPON_TECHNIQUE_NONE) {
+		g_signal_emit(self, signals[SIGNAL_TECHNIQUE], 0, (gint)self->technique);
+		self->technique = LF_WEAPON_TECHNIQUE_NONE;
+	}
 	return damage;
 }
 
@@ -4027,6 +4064,20 @@ start_windup(
 	                                            LF_ENEMY_AI_WINDUP_MIN, LF_ENEMY_AI_WINDUP_MAX);
 	self->windup = self->windup_length;
 	self->windup_variant = variant;
+
+	/* --- G9 (combat.enemy-techniques): a foe with a weapon sometimes puts
+	 * its weight behind the blow: the weapon's own technique, with a
+	 * longer, plainer tell so it can be seen coming --- */
+	self->technique = LF_WEAPON_TECHNIQUE_NONE;
+	if (self->opt_enemy_techniques && right_hand(LF_ENTITY(self->enemy)) != NULL &&
+	    lf_random_range(lf_entity_manager_get_random(manager), 0, 100) < LF_ENEMY_AI_TECHNIQUE_CHANCE) {
+		self->technique = lf_weapon_technique_choose(right_hand(LF_ENTITY(self->enemy)),
+		                                             LF_SWING_DIRECTION_NONE, TRUE);
+		if (self->technique != LF_WEAPON_TECHNIQUE_NONE) {
+			self->windup_length *= LF_ENEMY_AI_TECHNIQUE_WINDUP;
+			self->windup = self->windup_length;
+		}
+	}
 	lf_entity_get_position(LF_ENTITY(self->enemy), feet);
 	emit_sound(self, manager, "windup", mute_human_sounds(self) ? CLIP_SWING_HIGH : definition->attack_sound,
 	           feet, 1.0f);
@@ -4895,6 +4946,8 @@ lf_enemy_ai_update(
 	self->opt_tactics = config_bool_default(manager, "ai-tactics", FALSE);
 	self->opt_telegraphs = config_bool_default(manager, "combat-telegraphs", FALSE);
 	self->opt_poise = config_bool_default(manager, "combat-poise", FALSE);
+	self->opt_wear = config_bool_default(manager, "combat-wear", FALSE);
+	self->opt_enemy_techniques = config_bool_default(manager, "combat-enemy-techniques", FALSE);
 	self->opt_prop_cover = config_bool_default(manager, "ai-prop-cover", FALSE);
 	enhanced = enhanced || self->opt_tactics;
 	if (!self->opt_tactics && self->order.tactic != LF_ENEMY_TACTIC_NONE) {

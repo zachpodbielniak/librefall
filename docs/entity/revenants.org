@@ -92,9 +92,26 @@ The player's blow that would kill a standing revenant leaves it at one health on
 
 From its second grade, with =foes.revenant-lairs=, a revenant claims a lair (=lf_revenants_pick_lair()=): of the three claimable dungeons (a labyrinth, keep, ruin, graveyard or coven; =lf_revenant_is_lair_type()=) nearest to where it was made in that region of MAPS.BSA, never that very pixel, one picked by its seed (=lf_revenant_pick_lair()=).  A lair is pinned on the travel map as "Lair: <location>" (=LfMapPins=, [[file:../explore/map-pins.org][explore/map-pins.org]]) while the feud lasts; the pin goes when it ends (only the ledger's own pin; one the player placed there stays).  In its lair it always stands, and beaten there its feud ends whichever the choice.  Scripts claim one with =lf.revenants.claim_lair=.
 
+* The later arc (G9)
+
+With =foes.revenant-arc= (on by default, and only with =foes.revenants=) a revenant is more than a stronger foe: the gaps unit G9 adds Daggerfall Online's later feud arc, re-derived on our own numbers and lines (=src/foes/lf-revenant-arc.c=; the pure rules in =lf-revenant.{h,c}=).
+
+| Part | Rule |
+|------+------|
+| *Learned habit* | every foe keeps count of the player's blows on it by way (=LfRevenantHabit=: =melee= for weapons and fists, =ranged= for arrows and thrown missiles, =magic= for spells; =lf_revenant_habit_for_source()=).  At a deed (slew, fled, a band follower's for its leader) the revenant learns the way that landed the most blows (=lf_revenant_pick_habit()=, a tie to the later of melee, ranged, magic); a fight without a blow keeps the habit it had.  Standing, it meets the player's blows of that way at =LF_REVENANT_HABIT_SCALE= (three quarters) and says so once a return ("Your spells again? I have learned them."). |
+| *Hidden weakness* | one way drawn from its seed (=lf_revenant_get_weakness()=): the player's blows of it do =LF_REVENANT_WEAKNESS_SCALE= (half as much again).  The first one found is told ("... reels: it cannot stand against steel.") and remembered (=lf_revenant_is_weakness_known()=, saved).  When its habit is its weakness both apply: it trained against it (1.125). |
+| *Last stand* | once a return, a blow that leaves a standing revenant under =LF_REVENANT_LAST_STAND_HEALTH= (a quarter) of its health: it makes its last stand, told at once, and its blows do =LF_REVENANT_LAST_STAND_SCALE= (half as much again) for =LF_REVENANT_LAST_STAND_SECONDS= (12 s). |
+| *Signature blow* | a name drawn from its seed (=lf_revenant_make_signature()=: a person's "Widowmaker", a beast's "Throat Seeker"); its first blow on the player starts a clock, and from =LF_REVENANT_SIGNATURE_SECONDS= (10 s) on its next blow is the signature: =LF_REVENANT_SIGNATURE_SCALE= (twice) the damage, told ("Grushnak the Scarred strikes with its Widowmaker!"), and the clock starts again. |
+
+The moments are told through =LfRevenants::taunted= (the HUD line of its taunt; =lf_revenant_make_arc_line()=).  The blows are changed in the =damage= hook at priority 850, before the ledger's yield (900), so the blow that would beat it is judged on the changed amount.  The fight's clocks (the signature's, the last stand's) run on the ledger's tick and live on the foe; they are not saved (a reload starts them again).  Scripts read =lf.revenants.get(id, 'habit' | 'weakness' | 'signature')=.
+
+** The band breaks
+
+When its leader falls (on its knees, killed by anyone, or fled out of reach) a band breaks: every follower runs as a fleeing foe does (=LF_REVENANT_FLEE_SECONDS=, 4.5 m/s, round walls).  One that gets away just leaves the world: a scattered follower's flight is no deed, so it never makes or raises a revenant.  One the player keeps on its heels is cornered and fights to the end.
+
 * The feud ledger: deaths and reloads
 
-The ledger is saved as the section =revenants= (version 1), and also written, at every change, to the ledger file =<profile data>/revenants/<ledger-id>.yaml= (=lf_revenants_write_file()=; =lf_profile_build_data_path()=).  The file is how the feud survives Daggerfall's load on death: the death writes it, the reload merges it.
+The ledger is saved as the section =revenants= (version 2; 1 before G9's arc), and also written, at every change, to the ledger file =<profile data>/revenants/<ledger-id>.yaml= (=lf_revenants_write_file()=; =lf_profile_build_data_path()=).  The file is how the feud survives Daggerfall's load on death: the death writes it, the reload merges it.
 
 - A ledger has an id (16 hex digits, not from the game's dice) and the character it belongs to.  A new game starts a new ledger.
 - Loading a save restores its section, merged with the ledger held when both are the same ledger; then the file of that ledger is merged (=lf_revenants_merge_file()=).  Per record the higher revision wins; forgotten ids stay dropped; the next id and revision are the higher.  So a death after the last save is never lost, and a revenant slain since is never raised by an older save.
@@ -103,6 +120,8 @@ The ledger is saved as the section =revenants= (version 1), and also written, at
 - A broken section is logged and skipped (the character loads; the ledger stays as it was); a broken or foreign file is refused and changes nothing.  A file write that fails is logged; the game goes on.
 
 The file:
+
+A record also carries ="habit"= and ="weakness-known"= (G9); both are optional in the file, so a file written before them still reads (no habit, the weakness hidden), and the save section's step 1 -> 2 adds them ([[file:../save/conversion.org][save/conversion.org]]).
 
 #+begin_src yaml
 version: 1
@@ -133,24 +152,26 @@ All three are broadcast ([[file:../hooks/reference.org][hooks/reference.org]]). 
 | =foes.revenant-flee-chance= | 50 | per mille of eligible foes that run under a fifth of their health (a revenant three times as often) |
 | =foes.revenant-companion= | =false= | a spared ally fights at the player's side for that place (G2) |
 | =foes.revenant-lairs= | =true= | lairs from the second grade |
-| =foes.revenant-bands= | =true= | bands from the second grade |
+| =foes.revenant-bands= | =true= | bands from the second grade; a band breaks when its leader falls (G9) |
+| =foes.revenant-arc= | =true= | the later arc: learned habits, the hidden weakness, the last stand, the signature blow (G9) |
 
 =foes.min-level= is also the floor of a revenant.  The manual's [[file:../manual/options.org][options]] and [[file:../manual/playing.org][playing]] pages tell the player.
 
 * Script API
 
-=lf.revenants.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =enabled=, =count=, =ids=, =of=, =badge=, =get= (a record's field), =record=, =stand=, =release=, =flee=, =band=, =taunt=, =kill=, =spare=, =claim_lair=.
+=lf.revenants.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]): =enabled=, =count=, =ids=, =of=, =badge=, =get= (a record's field; G9 adds =habit=, =weakness=, =signature=), =record=, =stand=, =release=, =flee=, =band=, =taunt=, =kill=, =spare=, =claim_lair=.
 
 * Tests
 
 - =tests/test-revenants.c=: the rules (strength per grade, ranks, bands, trophies, return delays, the naming rule's given name, epithets by grade); the lair rule on synthetic summaries; a record's state and its refusals; creation on the player's death (off and on, named at once, the hook, the file, a second kill raising the grade, the floor); the flight (the escape, the cornered foe, the lost roll); the return's level, rank, health, blows, powers, band, badge, taunt and refusals; the spawn injection's probability over 2000 seeded spawns (one in four within 60), the not-yet-due, one-at-a-time and disabled cases; the yield, the ask again, the kill with its trophy in the body, a death by another, the slip away; the spare (ally with its word of a lair, nemesis a grade stronger); the lair's pin, its stand when not due, its clearing and the ally in a lair; the cap; the ledger's state, merge and refusals; the ledger file (written at death, merged into an older state, broken and foreign files refused); the hand-written v1 file; a save, a death after it and the reload; a pre-M12 save of the same and of another character; =lf.revenants= from Lua.
+- G9: =/revenants/arc-rules= (the ways of blows, the habit picked from tallies, the seeded weakness over seeds, the blow scales, the signature and its line, refused habit and weakness fields); =/revenants/arc= (a fresh foe burned twice and cut once learns =magic=; standing, its habit's blows a quarter less and said once, its weakness half again, found once and kept, the arc off; its blows: the last stand's half again, the signature's twice ten seconds after its first blow, not again at once; the record's round trip); =/revenants/band-scatter= (a grade-3 revenant's two followers run when it kneels: one gets away with no deed, one caught fights on); =/revenants/lair-claim= (a revenant made at Sentinel Docks claims the keep Castle Test at its second grade, pinned).  =tests/test-save-migration.c= =/save-migration/v2/revenants-arc= loads =tests/fixtures/saves/v2/feud.yaml= through the step 1 -> 2.
 - =tests/window/m12-revenants.lua=: a returned revenant before the player, taunting, its name and badge in the target frame; on its knees.
 
 * Left
 
-- No revenant learns the player's habits, hides a weakness, makes a last stand or has a signature blow (Daggerfall Online's later feud arc); the telegraphed blows are U12.2's.
+- The later arc (G9) changes damage only: the signature blow has no wind-up of its own (U12.2's telegraphs still tell a blow), and the last stand neither speeds it nor stops a flight roll under a fifth of its health.
 - The choice is the message box, not a window of its own.
-- The band follows its leader only by sharing its target; it does not scatter when the leader falls.
+- The band follows its leader only by sharing its target until it breaks.
 - Outside (no navigator) a fleeing foe still runs in a straight line turned round walls by rays; a ledge does not stop it there.
-- Lairs need a claimable dungeon in the region where the revenant was made; the synthetic test world has none, so the automatic claim is covered on synthetic summaries and the claim itself through =lf_revenants_claim_lair()=.
+- Lairs need a claimable dungeon in the region where the revenant was made (=/revenants/lair-claim= covers the automatic claim on the synthetic region's keep since G9).
 - Online (M16 ..) the ledger is the character's; nothing here is replicated yet.

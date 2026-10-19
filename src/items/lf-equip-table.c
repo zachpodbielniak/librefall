@@ -25,6 +25,7 @@ struct _LfEquipTable {
 	LfItemCollection *items;                       /* weak */
 	LfItem           *slots[LF_EQUIP_SLOT_COUNT];  /* borrowed from items */
 	gulong            changed_id;
+	gboolean          binds_cursed;                /* G9: a cursed piece stays on */
 };
 
 G_DEFINE_FINAL_TYPE(LfEquipTable, lf_equip_table, G_TYPE_OBJECT)
@@ -205,6 +206,15 @@ unequip_into(
 		g_ptr_array_add(list, g_object_ref(item));
 }
 
+/* does @slot hold a cursed piece? */
+static gboolean
+slot_is_cursed(
+	LfEquipTable *self,
+	LfEquipSlot   slot
+){
+	return self->slots[slot] != NULL && lf_item_is_cursed(self->slots[slot]);
+}
+
 /*
  * lf_equip_table_equip:
  * DFU EquipItem with alwaysEquip: arrows never; a two-handed weapon
@@ -246,8 +256,25 @@ lf_equip_table_equip(
 	if (slot == LF_EQUIP_SLOT_NONE)
 		return LF_EQUIP_SLOT_NONE;
 
-	unequipped = g_ptr_array_new_with_free_func(g_object_unref);
 	hands = item_hands(item);
+
+	/* --- cursed pieces bind: nothing cursed may be pushed out of a slot
+	 * the new piece frees (its own, both hands for a two-hander, the
+	 * right hand for a shield over a two-hander) --- */
+	if (self->binds_cursed) {
+		gboolean blocked;
+
+		blocked = slot_is_cursed(self, slot);
+		if (lf_item_get_group(item) == LF_ITEM_GROUP_WEAPONS && hands == LF_ITEM_HANDS_BOTH)
+			blocked = blocked || slot_is_cursed(self, LF_EQUIP_SLOT_LEFT_HAND) ||
+			          slot_is_cursed(self, LF_EQUIP_SLOT_RIGHT_HAND);
+		if (hands == LF_ITEM_HANDS_LEFT_ONLY && self->slots[LF_EQUIP_SLOT_RIGHT_HAND] != NULL &&
+		    item_hands(self->slots[LF_EQUIP_SLOT_RIGHT_HAND]) == LF_ITEM_HANDS_BOTH)
+			blocked = blocked || slot_is_cursed(self, LF_EQUIP_SLOT_RIGHT_HAND);
+		if (blocked)
+			return LF_EQUIP_SLOT_NONE;
+	}
+	unequipped = g_ptr_array_new_with_free_func(g_object_unref);
 
 	/* a two-handed weapon empties both hands */
 	if (lf_item_get_group(item) == LF_ITEM_GROUP_WEAPONS && hands == LF_ITEM_HANDS_BOTH) {
@@ -282,10 +309,56 @@ lf_equip_table_unequip(
 	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
 
 	slot = lf_equip_table_get_slot(self, item);
+	if (slot == LF_EQUIP_SLOT_NONE || lf_equip_table_is_stuck(self, item))
+		return FALSE;
+	clear_slot(self, slot);
+	return TRUE;
+}
+
+gboolean
+lf_equip_table_force_unequip(
+	LfEquipTable *self,
+	LfItem       *item
+){
+	LfEquipSlot slot;
+
+	g_return_val_if_fail(LF_IS_EQUIP_TABLE(self), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	slot = lf_equip_table_get_slot(self, item);
 	if (slot == LF_EQUIP_SLOT_NONE)
 		return FALSE;
 	clear_slot(self, slot);
 	return TRUE;
+}
+
+gboolean
+lf_equip_table_is_stuck(
+	LfEquipTable *self,
+	LfItem       *item
+){
+	g_return_val_if_fail(LF_IS_EQUIP_TABLE(self), FALSE);
+
+	return self->binds_cursed && item != NULL && lf_item_is_cursed(item) &&
+	       lf_equip_table_get_slot(self, item) != LF_EQUIP_SLOT_NONE;
+}
+
+void
+lf_equip_table_set_binds_cursed(
+	LfEquipTable *self,
+	gboolean      binds
+){
+	g_return_if_fail(LF_IS_EQUIP_TABLE(self));
+
+	self->binds_cursed = binds;
+}
+
+gboolean
+lf_equip_table_get_binds_cursed(LfEquipTable *self)
+{
+	g_return_val_if_fail(LF_IS_EQUIP_TABLE(self), FALSE);
+
+	return self->binds_cursed;
 }
 
 LfEquipSlot
@@ -338,6 +411,21 @@ body_part_for_slot(LfEquipSlot slot)
 	default:
 		return -1;
 	}
+}
+
+LfItem *
+lf_equip_table_get_item_for_body_part(
+	LfEquipTable *self,
+	LfBodyPart    part
+){
+	gint slot;
+
+	g_return_val_if_fail(LF_IS_EQUIP_TABLE(self), NULL);
+
+	for (slot = 0; slot < LF_EQUIP_SLOT_COUNT; slot++)
+		if (body_part_for_slot((LfEquipSlot)slot) == (gint)part && self->slots[slot] != NULL)
+			return self->slots[slot];
+	return NULL;
 }
 
 /*

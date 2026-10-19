@@ -146,6 +146,21 @@ G_BEGIN_DECLS
 #define LF_ENEMY_AI_WINDUP_MAX (0.9f)
 
 /**
+ * LF_ENEMY_AI_TECHNIQUE_CHANCE:
+ *
+ * Percent of a weapon-bearing foe's wound-up blows that carry a
+ * technique (`combat.enemy-techniques`, G9).
+ */
+#define LF_ENEMY_AI_TECHNIQUE_CHANCE (25)
+
+/**
+ * LF_ENEMY_AI_TECHNIQUE_WINDUP:
+ *
+ * The factor on the wind-up of a blow with a technique: the longer tell.
+ */
+#define LF_ENEMY_AI_TECHNIQUE_WINDUP (1.5f)
+
+/**
  * LF_ENEMY_AI_TELL_NOW:
  *
  * The last seconds of a wind-up, when its tell burns at full strength.

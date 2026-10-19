@@ -26,9 +26,23 @@ Roleplay & Realism (Hazelnut) and its companion Roleplay & Realism: Items (Hazel
 
 The nine pieces are librefall's own templates past FALL.EXE's ([[file:../items/custom-items.org][items/custom-items.org]]): the woodsman's axe and the hand flail (the mod's archer's axe and light flail: one-handed, 2 .. 10 and 3 .. 10), the ring shirt, ring leggings, left and right ring mantles and ring boots (its chain set), the padded jerkin and padded leggings (two of its light set).  Each copies a classic base template, so it is worn, drawn and fought with as its base (the base's pictures from the user's ARENA2; no art ships), with its own name, weight, price and hit points.  They are always registered, so a saved piece loads with the mod off; only the mod hands them out.
 
+* Ported as options of their own (G9)
+
+Rules the Lua formula hooks cannot carry, because they change systems the mod has no hook into, are engine options (off or classic in a plain run), not settings of the mod; the mod's page says so for the player who looks for them here.
+
+| Option | The mod's module | What it does |
+|--------+------------------+--------------|
+| =combat.wear= | =equipDamage= | a landed blow wears the striker's weapon and the struck armour piece, and a piece at zero breaks ([[file:../combat/wear.org][combat/wear.org]]) |
+| =economy.loan-per-level= | =loanAmountPerLevel= | the bank lends this much gold per level (the classic 50 000 by default) |
+| =economy.condition-prices= | Items' condition based prices and store-quality condition | a worn piece is worth a quarter plus three quarters of its condition share when bought or sold, and a poor shop (quality 1) stocks pieces at about half condition, a fine one nearly new |
+| =economy.alchemist-potions= | Items' alchemists' potions | an alchemist also keeps one ready-made potion on the shelf, plus one per five points of quality |
+| =supply.stackable-bandages= | Items' stackable bandages | bandages stack in the pack like arrows |
+| =travel.ship-ports= | ship ports | the travel map's ship sails only from a port town (Daggerfall's =PortTownAndUnknown=, =lf_location_is_port_town()=) to a port town, hired or owned; refused with "ships sail only from (to) a port town" |
+| =progression.master-perks= | (Medical) | with the Medical master's Field Surgeon bandages heal more ([[file:../entity/mastery.org][entity/mastery.org]]) |
+
 * Not ported
 
-The mod's other modules need systems librefall does not have yet or change content rather than rules: =equipDamage= (combat wear: librefall's attacks wear no gear yet; U11.5 brought repair kits and the respawn's durability loss, but no wear per blow for =equipDamage= to change), =shipPorts=, =underworldExpulsion=, =enemyAppearance= (re-textured class foes), =purificationPotion=, =autoExtinguishLight=, =classicStrengthDamageBonus=, =loanAmountPerLevel=, =variantNpcs= / =variantResidents= (the mod's own art), =fightersTeachHandToHand=, enhanced riding, refined training, the Master Armorer quests and their world data; and from Items: the loot table rewrite, condition-based prices and store-quality condition, the realistic enemy kit, skill-based starting kit and spells, weapon balance, stackable bandages, alchemists' potions, the template patches to classic rows, and its light set's helmet, boots, gloves and vambraces.
+The mod's other modules change content or need art and data librefall cannot ship, or need systems that are not here (G9 looked at each again; =shipPorts= is ported above as =travel.ship-ports=): =underworldExpulsion= (the Underworld guilds' expulsion by the mod's own ranks), =enemyAppearance= (re-textured class foes: the mod's art), =purificationPotion= and =autoExtinguishLight= (librefall has no lit-torch state to put out and no purification potion), =classicStrengthDamageBonus=, =variantNpcs= / =variantResidents= (the mod's own art), =fightersTeachHandToHand=, enhanced riding, refined training (the mod's training tables), the Master Armorer quests and their world data; and from Items: the loot table rewrite, the realistic enemy kit, skill-based starting kit and spells, weapon balance (the mod's per weapon rows), the template patches to classic rows, and its light set's helmet, boots, gloves and vambraces.  The repair kits of the mod are the =supply.repair-kits= option ([[file:../combat/feel.org][combat/feel.org]]).
 
 * Tests
 

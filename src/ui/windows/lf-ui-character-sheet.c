@@ -246,8 +246,19 @@ refresh(LfUiWindows *w)
 		                                  (leveling ? state->deltas[LF_ATTRIBUTE_STRENGTH] : 0)));
 		lf_ui_win_set_text(w, "CharacterSheetName", lf_entity_get_name(entity));
 		lf_ui_win_set_text(w, "CharacterSheetRace", race);
-		lf_ui_win_set_text(w, "CharacterSheetClass",
-		                   career != NULL && career->name != NULL ? career->name : "");
+		{
+			g_autofree gchar *class_line = NULL;
+			const gchar *title;
+			LfMastery *mastery;
+
+			/* G9: the softcap title of the best skill, beside the class */
+			mastery = session != NULL ? lf_mastery_get_for_session(session) : NULL;
+			title = mastery != NULL ? lf_mastery_get_best_title(mastery, NULL) : NULL;
+			class_line = title != NULL
+			             ? g_strdup_printf("%s (%s)", career != NULL && career->name != NULL ? career->name : "", title)
+			             : g_strdup(career != NULL && career->name != NULL ? career->name : "");
+			lf_ui_win_set_text(w, "CharacterSheetClass", class_line);
+		}
 		lf_ui_win_set_text(w, "CharacterSheetLevel", level);
 		lf_ui_win_set_text(w, "CharacterSheetGold", gold);
 		lf_ui_win_set_text(w, "CharacterSheetFatigue", fatigue);

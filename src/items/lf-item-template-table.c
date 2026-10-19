@@ -77,6 +77,7 @@ struct _LfItemTemplateTable {
 	gint                 armor_archive_female;
 	gint                 armor_archive_male;
 	gint                 weapon_female_offset;
+	gboolean             stackable_bandages; /* G9: supply.stackable-bandages */
 	gint                 body_morphology;
 	GVariant            *starting_gear;  /* owned, nullable */
 	gboolean             bow_left_hand;  /* M7: bows left-only */
@@ -1520,4 +1521,23 @@ lf_item_template_table_list_custom(LfItemTemplateTable *self)
 		g_ptr_array_add(ids, g_strdup(g_array_index(self->custom, CustomItem, i).id));
 	g_ptr_array_add(ids, NULL);
 	return (gchar **)g_ptr_array_free(ids, FALSE);
+}
+
+/* G9: the session's stackable bandages flag (supply.stackable-bandages) */
+void
+lf_item_template_table_set_stackable_bandages(
+	LfItemTemplateTable *self,
+	gboolean             stackable
+){
+	g_return_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self));
+
+	self->stackable_bandages = stackable ? TRUE : FALSE;
+}
+
+gboolean
+lf_item_template_table_get_stackable_bandages(LfItemTemplateTable *self)
+{
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), FALSE);
+
+	return self->stackable_bandages;
 }

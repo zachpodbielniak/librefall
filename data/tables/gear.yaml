@@ -82,6 +82,11 @@ data:
     trader:    {kind: skill, param: mercantile, groups: [jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Haggling", "of the Merchant", "of the Guildmaster"], ranges: [[3, 6], [6, 12], [12, 18]]}
     flame:     {kind: skill, param: destruction, groups: [weapons, jewellery], slot: suffix, words: ["of Sparks", "of the Pyre", "of the Inferno"], ranges: [[3, 6], [6, 12], [12, 18]]}
     mender:    {kind: skill, param: restoration, groups: [jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Mending", "of the Healer", "of the Saint"], ranges: [[3, 6], [6, 12], [12, 18]]}
+    ember:     {kind: resistance, param: fire, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Embers", "of the Hearth", "of the Salamander"], ranges: [[5, 10], [10, 20], [20, 35]]}
+    rime:      {kind: resistance, param: frost, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Rime", "of the Winter", "of the Glacier"], ranges: [[5, 10], [10, 20], [20, 35]]}
+    grounding: {kind: resistance, param: shock, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Earthing", "of the Lightning Rod", "of the Storm Eater"], ranges: [[5, 10], [10, 20], [20, 35]]}
+    antidote:  {kind: resistance, param: disease-or-poison, groups: [armor, jewellery, mens-clothing, womens-clothing], slot: suffix, words: ["of Purity", "of the Antidote", "of the Venomward"], ranges: [[5, 10], [10, 20], [20, 35]]}
+    abjuring:  {kind: resistance, param: magic, groups: [armor, jewellery], slot: suffix, words: ["of Abjuring", "of the Warlock Bane", "of Nullification"], ranges: [[3, 6], [6, 12], [12, 20]]}
 
   # --- curses: one is added to a cursed find (negative values) ---
   curses:

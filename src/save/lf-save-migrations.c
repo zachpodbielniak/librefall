@@ -414,9 +414,9 @@ plain_foe_record(GVariant *record)
 }
 
 static GVariant *
-entities_2_to_3(
+map_entity_records(
 	GVariant  *state,
-	gpointer   user_data,
+	GVariant *(*convert)(GVariant *record),
 	GError   **error
 ){
 	g_autoptr(GVariant) spaces = NULL;
@@ -426,7 +426,6 @@ entities_2_to_3(
 	const gchar *space;
 	GVariant *records;
 
-	(void)user_data;
 	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
 		            g_variant_get_type_string(state));
@@ -458,12 +457,181 @@ entities_2_to_3(
 			g_autoptr(GVariant) converted = NULL;
 
 			converted = g_variant_is_of_type(owned_record, G_VARIANT_TYPE_VARDICT)
-			            ? plain_foe_record(owned_record) : g_variant_ref(owned_record);
+			            ? convert(owned_record) : g_variant_ref(owned_record);
 			g_variant_builder_add(&out_records, "{sv}", key, converted);
 		}
 		g_variant_builder_add(&out_spaces, "{sv}", space, g_variant_builder_end(&out_records));
 	}
 	g_variant_dict_insert_value(&dict, "spaces", g_variant_builder_end(&out_spaces));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+static GVariant *
+entities_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	return map_entity_records(state, plain_foe_record, error);
+}
+
+/*
+ * G9 gaps (U11.2): entities 4 -> 5.
+ *
+ * A champion's "foe" dictionary gained "clocks" (ad, six doubles: the
+ * ward's cycle, whether it is up, the aura's, the summoner's, the
+ * teleporter's and the minions called) so a reload keeps its cycles.  A
+ * champion of an older save starts its cycles again, which is what a
+ * reload always did: the step seeds the clocks the way a fresh champion
+ * has them (the summoner's a third of the way into a fight).  Records of
+ * other ranks are copied as they are.
+ */
+static GVariant *
+champion_clocks_record(GVariant *record)
+{
+	GVariantDict dict;
+	GVariantDict foe;
+	g_autoptr(GVariant) foe_value = NULL;
+	const gchar *rank;
+	gdouble clocks[6] = { 0.0, 0.0, 0.0, 20.0 / 3.0, 0.0, 0.0 };
+
+	g_variant_dict_init(&dict, record);
+	foe_value = g_variant_dict_lookup_value(&dict, "foe", G_VARIANT_TYPE_VARDICT);
+	if (foe_value == NULL || !g_variant_lookup(foe_value, "rank", "&s", &rank) ||
+	    g_strcmp0(rank, "champion") != 0 || g_variant_lookup_value(foe_value, "clocks", NULL) != NULL)
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+	g_variant_dict_init(&foe, foe_value);
+	g_variant_dict_insert_value(&foe, "clocks",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_DOUBLE, clocks, 6, sizeof(gdouble)));
+	g_variant_dict_insert_value(&dict, "foe", g_variant_dict_end(&foe));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+static GVariant *
+entities_4_to_5(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	return map_entity_records(state, champion_clocks_record, error);
+}
+
+/*
+ * G9 gaps (U12.3's later arc): revenants 1 -> 2.
+ *
+ * Each record of the feud ledger gained "habit" (the LfRevenantHabit
+ * nick it learned of the player) and "weakness-known" (b).  A revenant of
+ * an older save learned nothing yet and hides its weakness still: the
+ * step writes "none" and false.  A version 1 record that already holds
+ * either (no such save was ever written) or a record that is not a
+ * dictionary is refused.
+ */
+static GVariant *
+revenants_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) records = NULL;
+	GVariantBuilder out;
+	GVariantDict dict;
+	gsize i;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	records = g_variant_dict_lookup_value(&dict, "records", G_VARIANT_TYPE("av"));
+	if (records == NULL) {
+		g_variant_dict_clear(&dict);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a ledger without its \"records\" (av)");
+		return NULL;
+	}
+	g_variant_builder_init(&out, G_VARIANT_TYPE("av"));
+	for (i = 0; i < g_variant_n_children(records); i++) {
+		g_autoptr(GVariant) boxed = NULL;
+		g_autoptr(GVariant) record = NULL;
+		g_autoptr(GVariant) habit = NULL;
+		g_autoptr(GVariant) known = NULL;
+		GVariantDict converted;
+
+		boxed = g_variant_get_child_value(records, i);
+		record = g_variant_get_variant(boxed);
+		if (!g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT)) {
+			g_variant_builder_clear(&out);
+			g_variant_dict_clear(&dict);
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "revenant record %" G_GSIZE_FORMAT
+			            " is not an a{sv}", i);
+			return NULL;
+		}
+		habit = g_variant_lookup_value(record, "habit", NULL);
+		known = g_variant_lookup_value(record, "weakness-known", NULL);
+		if (habit != NULL || known != NULL) {
+			g_variant_builder_clear(&out);
+			g_variant_dict_clear(&dict);
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "revenant record %" G_GSIZE_FORMAT
+			            " of version 1 already holds the arc's fields", i);
+			return NULL;
+		}
+		g_variant_dict_init(&converted, record);
+		g_variant_dict_insert_value(&converted, "habit", g_variant_new_string("none"));
+		g_variant_dict_insert_value(&converted, "weakness-known", g_variant_new_boolean(FALSE));
+		g_variant_builder_add(&out, "v", g_variant_dict_end(&converted));
+	}
+	g_variant_dict_insert_value(&dict, "records", g_variant_builder_end(&out));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * G9 gaps (U12.5): delves 1 -> 2.
+ *
+ * A run record gained "resume" (b) and, when true, what a resume needs
+ * (the layout's seed, the counts, the keeper, the companion, the
+ * player's feet and yaw).  A run saved by an older release had none of
+ * it and restarted at the entrance: the step writes "resume" false so
+ * it still does.  A save without a run is copied as it is; a version 1
+ * run that already holds "resume", or a "run" that is not a dictionary,
+ * is refused.
+ */
+static GVariant *
+delves_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) run = NULL;
+	g_autoptr(GVariant) any = NULL;
+	GVariantDict dict;
+	GVariantDict converted;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	any = g_variant_lookup_value(state, "run", NULL);
+	if (any == NULL)
+		return g_variant_ref(state);
+	if (!g_variant_is_of_type(any, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the delve run is %s, not an a{sv}",
+		            g_variant_get_type_string(any));
+		return NULL;
+	}
+	run = g_variant_lookup_value(any, "resume", NULL);
+	if (run != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a version 1 delve run already holds \"resume\"");
+		return NULL;
+	}
+	g_variant_dict_init(&converted, any);
+	g_variant_dict_insert_value(&converted, "resume", g_variant_new_boolean(FALSE));
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_insert_value(&dict, "run", g_variant_dict_end(&converted));
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
@@ -798,6 +966,13 @@ static const SectionStep section_steps[] = {
 	{ LF_ACTIVITIES_SAVE_SECTION, 1, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	/* the gaps unit (G2): a horse's health */
 	{ LF_STEEDS_SAVE_SECTION, 3, "every horse whole: its health 100 (steeds.combat, G2)", steeds_3_to_4, "a{sv}" },
+	/* the gaps unit G9 (combat and foes) */
+	{ "entities", 4, "every champion gains its saved power clocks, seeded (combat gaps, G9)",
+	  entities_4_to_5, "a{sv}" },
+	{ LF_REVENANTS_SAVE_SECTION, 1, "every revenant learned no habit yet and hides its weakness (combat gaps, G9)",
+	  revenants_1_to_2, "a{sv}" },
+	{ LF_DELVES_SAVE_SECTION, 1, "a delve run saved inside restarts at its entrance, as it did (combat gaps, G9)",
+	  delves_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

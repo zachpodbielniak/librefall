@@ -205,13 +205,25 @@ lf_bank_get_max_loan(
 	gint       region
 ){
 	LfEntity *player;
+	gint per_level;
 
 	g_return_val_if_fail(LF_IS_BANK(self), 0);
 
 	(void)region;
 	player = lf_economy_player(session);
-	return (player != NULL ? MAX(lf_entity_get_level(player), 1) : 1) *
-	       bank_int("loan-max-per-level", 50000);
+	/* G9: Roleplay and Realism's loan size, economy.loan-per-level (the
+	 * classic 50 000 by default; 0 would lend nothing, so it reads as
+	 * the table's) */
+	per_level = bank_int("loan-max-per-level", 50000);
+	if (session != NULL && lf_session_get_config(session) != NULL) {
+		gint option;
+
+		option = 0;
+		g_object_get(lf_session_get_config(session), "economy-loan-per-level", &option, NULL);
+		if (option > 0)
+			per_level = option;
+	}
+	return (player != NULL ? MAX(lf_entity_get_level(player), 1) : 1) * per_level;
 }
 
 gboolean
@@ -441,6 +453,16 @@ withdraw_gold(
 	                          (gdouble)MAX(lf_economy_table_int(LF_ECONOMY_SHOPS_TABLE,
 	                                                            "gold-pieces-per-kg", 400), 1)))
 		return refuse(error, "You cannot carry that much gold.");
+	/* G9: the purse (wallet.enabled) caps what the bank hands over */
+	if (lf_combat_feel_get_for_session(session) != NULL &&
+	    lf_combat_feel_get_wallet_room(lf_combat_feel_get_for_session(session)) >= 0 &&
+	    amount > lf_combat_feel_get_wallet_room(lf_combat_feel_get_for_session(session))) {
+		g_autofree gchar *message = NULL;
+
+		message = g_strdup_printf("Your purse holds only %d more gold.",
+		                          lf_combat_feel_get_wallet_room(lf_combat_feel_get_for_session(session)));
+		return refuse(error, message);
+	}
 	a->gold -= amount;
 	lf_entity_set_gold(player, lf_entity_get_gold(player) + amount);
 	return TRUE;

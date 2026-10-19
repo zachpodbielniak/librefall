@@ -282,10 +282,11 @@ parse_kind(
 	param = -1;
 	param_node = lf_items_node_member(dict, "param");
 	param_nick = lf_items_node_string(param_node);
-	if (kind == LF_AFFIX_KIND_ATTRIBUTE || kind == LF_AFFIX_KIND_SKILL) {
+	if (kind == LF_AFFIX_KIND_ATTRIBUTE || kind == LF_AFFIX_KIND_SKILL || kind == LF_AFFIX_KIND_RESISTANCE) {
 		GType type;
 
-		type = kind == LF_AFFIX_KIND_ATTRIBUTE ? LF_TYPE_ATTRIBUTE : LF_TYPE_SKILL;
+		type = kind == LF_AFFIX_KIND_ATTRIBUTE ? LF_TYPE_ATTRIBUTE
+		       : kind == LF_AFFIX_KIND_SKILL ? LF_TYPE_SKILL : LF_TYPE_RESIST_ELEMENT;
 		if (param_nick == NULL || !lf_enum_from_nick(type, param_nick, &param) || param < 0) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 			            "gear table: %s: kind %s needs a known \"param\"", what, kind_nick);

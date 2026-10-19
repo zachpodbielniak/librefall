@@ -714,6 +714,23 @@ lf_gear_compute_mods(
 );
 
 /**
+ * lf_gear_compute_resistances:
+ * @self: an #LfGear
+ * @entity: an entity
+ * @out_resist: (array fixed-size=5) (out caller-allocates): resistance
+ *   modifiers, one per #LfResistElement
+ *
+ * The resistance affixes (%LF_AFFIX_KIND_RESISTANCE) of everything
+ * @entity wears plus the resistance bonuses of its gear sets.
+ */
+void
+lf_gear_compute_resistances(
+	LfGear   *self,
+	LfEntity *entity,
+	gint     *out_resist
+);
+
+/**
  * lf_gear_apply_mods:
  * @self: an #LfGear
  * @entity: an entity
@@ -741,6 +758,42 @@ lf_gear_count_set_pieces(
 	LfGear      *self,
 	LfEntity    *entity,
 	const gchar *set_id
+);
+
+/**
+ * lf_gear_get_set_bonus_count:
+ * @self: an #LfGear
+ * @set_id: a gear set id
+ *
+ * Returns: how many bonus tiers the set has (0 for an unknown set)
+ */
+guint
+lf_gear_get_set_bonus_count(
+	LfGear      *self,
+	const gchar *set_id
+);
+
+/**
+ * lf_gear_describe_set_bonus:
+ * @self: an #LfGear
+ * @set_id: a gear set id
+ * @index: the bonus tier, 0 .. lf_gear_get_set_bonus_count() - 1,
+ *   ordered by the pieces they need
+ * @out_pieces: (out) (optional): the pieces the tier needs
+ *
+ * One set bonus as a line, "+4 Strength" or "+10 Fire resistance", the
+ * pieces left to the caller (the tooltip shows "(2) +4 Strength" and
+ * colours the tiers the worn pieces reach).
+ *
+ * Returns: (transfer full) (nullable): the line, %NULL for an unknown
+ *   set or tier
+ */
+gchar *
+lf_gear_describe_set_bonus(
+	LfGear      *self,
+	const gchar *set_id,
+	guint        index,
+	gint        *out_pieces
 );
 
 /**

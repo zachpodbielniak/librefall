@@ -194,6 +194,9 @@ test_table_refusals(void)
 		"  themes:\n    t: {mobiles: [1], signature: {legendary: nope, chance: 5}}\n",
 		/* a set bonus of one piece */
 		"  sets:\n    s: {name: S, groups: [armor], bonuses: [{pieces: 1, kind: armor, value: 1}]}\n",
+		/* a resistance affix without a known element */
+		"  affixes:\n    odd: {kind: resistance, param: nonsense, groups: [armor], slot: suffix, "
+		"words: [x, y, z], ranges: [[1, 2], [2, 3], [3, 4]]}\n",
 		/* an attribute affix without a known attribute */
 		"  gems:\n    g: {index: 0, weapon: {kind: attribute, param: charm, value: 1}, other: {kind: armor, value: 1}}\n",
 	};
@@ -616,6 +619,178 @@ test_sets(void)
 	g_assert_cmpint(stats[LF_ATTRIBUTE_SPEED], ==, 5);
 	g_assert_cmpint(skills[LF_SKILL_DODGING], ==, 10);
 	g_assert_cmpint(stats[LF_ATTRIBUTE_ENDURANCE], ==, 0);
+}
+
+/* G9: the resistance affix kind merges into the live resistances */
+static void
+test_resistance_affix(void)
+{
+	g_autoptr(LfItemTemplateTable) templates = NULL;
+	g_autoptr(LfGear) gear = NULL;
+	g_autoptr(LfItem) ring = NULL;
+	g_autoptr(LfItem) cuirass = NULL;
+	g_autoptr(LfPlayer) player = NULL;
+	LfItem *items[2];
+	gint resist[LF_RESIST_ELEMENT_COUNT];
+	gint base;
+
+	templates = lf_ti_template_table();
+	gear = lf_gear_new(NULL);
+	ring = make_item(templates, LF_ITEM_GROUP_JEWELLERY, 2);
+	cuirass = make_armor(templates, 0, 0x0201);
+	lf_item_add_affix(ring, LF_AFFIX_KIND_RESISTANCE, "ember", LF_RESIST_ELEMENT_FIRE, 12, NULL);
+	lf_item_add_affix(cuirass, LF_AFFIX_KIND_RESISTANCE, "ember", LF_RESIST_ELEMENT_FIRE, 8, NULL);
+	lf_item_add_affix(cuirass, LF_AFFIX_KIND_RESISTANCE, "rime", LF_RESIST_ELEMENT_FROST, 5, NULL);
+	items[0] = ring;
+	items[1] = cuirass;
+	player = player_with(items, 2, 1);
+
+	/* only what is worn counts */
+	lf_gear_compute_resistances(gear, LF_ENTITY(player), resist);
+	g_assert_cmpint(resist[LF_RESIST_ELEMENT_FIRE], ==, 12);
+	g_assert_cmpint(resist[LF_RESIST_ELEMENT_FROST], ==, 0);
+	base = lf_effect_manager_get_resistance_mod(lf_entity_get_effects(LF_ENTITY(player)), LF_RESIST_ELEMENT_FIRE);
+	lf_gear_apply_mods(gear, LF_ENTITY(player));
+	g_assert_cmpint(lf_effect_manager_get_resistance_mod(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                     LF_RESIST_ELEMENT_FIRE), ==, base + 12);
+	/* a tick keeps it (the direct values are re-added) */
+	lf_effect_manager_update(lf_entity_get_effects(LF_ENTITY(player)), 0.0);
+	g_assert_cmpint(lf_effect_manager_get_resistance_mod(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                     LF_RESIST_ELEMENT_FIRE), ==, base + 12);
+
+	/* the cuirass on: fire 20, frost 5, as deltas */
+	g_assert_cmpint(lf_equip_table_equip(lf_entity_get_equipment(LF_ENTITY(player)), cuirass, NULL), !=,
+	                LF_EQUIP_SLOT_NONE);
+	lf_gear_apply_mods(gear, LF_ENTITY(player));
+	lf_gear_apply_mods(gear, LF_ENTITY(player));
+	lf_effect_manager_update(lf_entity_get_effects(LF_ENTITY(player)), 0.0);
+	g_assert_cmpint(lf_effect_manager_get_resistance_mod(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                     LF_RESIST_ELEMENT_FIRE), ==, base + 20);
+	g_assert_cmpint(lf_effect_manager_get_resistance_mod(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                     LF_RESIST_ELEMENT_FROST), ==, 5);
+	/* off again */
+	lf_equip_table_unequip(lf_entity_get_equipment(LF_ENTITY(player)), ring);
+	lf_gear_apply_mods(gear, LF_ENTITY(player));
+	lf_effect_manager_update(lf_entity_get_effects(LF_ENTITY(player)), 0.0);
+	g_assert_cmpint(lf_effect_manager_get_resistance_mod(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                     LF_RESIST_ELEMENT_FIRE), ==, base + 8);
+}
+
+/* G9: a set's bonus lines */
+static void
+test_set_bonus_lines(void)
+{
+	g_autoptr(LfGear) gear = NULL;
+	g_autofree gchar *first = NULL;
+	g_autofree gchar *second = NULL;
+	g_autofree gchar *third = NULL;
+	gint pieces;
+
+	gear = lf_gear_new(NULL);
+	g_assert_cmpuint(lf_gear_get_set_bonus_count(gear, "wayfarer"), ==, 3);
+	g_assert_cmpuint(lf_gear_get_set_bonus_count(gear, "nonsense"), ==, 0);
+	first = lf_gear_describe_set_bonus(gear, "wayfarer", 0, &pieces);
+	g_assert_cmpint(pieces, ==, 2);
+	g_assert_cmpstr(first, ==, "+5 Speed");
+	second = lf_gear_describe_set_bonus(gear, "wayfarer", 1, &pieces);
+	g_assert_cmpint(pieces, ==, 3);
+	g_assert_cmpstr(second, ==, "+10 Dodging");
+	third = lf_gear_describe_set_bonus(gear, "wayfarer", 2, &pieces);
+	g_assert_cmpstr(third, ==, "+8 Endurance");
+	g_assert_cmpint(pieces, ==, 4);
+	g_assert_null(lf_gear_describe_set_bonus(gear, "wayfarer", 3, NULL));
+	g_assert_null(lf_gear_describe_set_bonus(gear, "nonsense", 0, NULL));
+}
+
+/* G9: cursed pieces bind with the option on */
+static void
+test_curses_bind(void)
+{
+	g_autoptr(LfItemTemplateTable) templates = NULL;
+	g_autoptr(LfItem) cursed = NULL;
+	g_autoptr(LfItem) other = NULL;
+	g_autoptr(LfPlayer) player = NULL;
+	LfEquipTable *equip;
+	LfItem *items[2];
+
+	templates = lf_ti_template_table();
+	cursed = make_armor(templates, 0, 0x0201);
+	other = make_armor(templates, 0, 0x0200);
+	lf_item_set_cursed(cursed, TRUE);
+	items[0] = cursed;
+	items[1] = other;
+	player = player_with(items, 2, 1);
+	equip = lf_entity_get_equipment(LF_ENTITY(player));
+
+	/* off (classic): it comes off and another takes its place */
+	g_assert_false(lf_equip_table_get_binds_cursed(equip));
+	g_assert_false(lf_equip_table_is_stuck(equip, cursed));
+	g_assert_true(lf_equip_table_unequip(equip, cursed));
+	g_assert_cmpint(lf_equip_table_equip(equip, cursed, NULL), !=, LF_EQUIP_SLOT_NONE);
+
+	/* on: stuck, and nothing pushes it out */
+	lf_equip_table_set_binds_cursed(equip, TRUE);
+	g_assert_true(lf_equip_table_is_stuck(equip, cursed));
+	g_assert_false(lf_equip_table_is_stuck(equip, other));
+	g_assert_false(lf_equip_table_unequip(equip, cursed));
+	g_assert_cmpint(lf_equip_table_equip(equip, other, NULL), ==, LF_EQUIP_SLOT_NONE);
+	g_assert_cmpint(lf_equip_table_get_slot(equip, cursed), !=, LF_EQUIP_SLOT_NONE);
+	/* effects that destroy it still can */
+	g_assert_true(lf_equip_table_force_unequip(equip, cursed));
+	g_assert_cmpint(lf_equip_table_get_slot(equip, cursed), ==, LF_EQUIP_SLOT_NONE);
+	/* worn again, stuck again; a lifted curse frees it */
+	g_assert_cmpint(lf_equip_table_equip(equip, cursed, NULL), !=, LF_EQUIP_SLOT_NONE);
+	g_assert_true(lf_equip_table_is_stuck(equip, cursed));
+	lf_item_set_cursed(cursed, FALSE);
+	g_assert_false(lf_equip_table_is_stuck(equip, cursed));
+	g_assert_true(lf_equip_table_unequip(equip, cursed));
+}
+
+/* G9: the session option reveals a cursed piece when it is worn */
+static void
+test_curses_bind_session(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfItem) cursed = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	LfItemTemplateTable *templates;
+	LfEntity *player;
+	LfGear *gear;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	session = lf_ts_world_new_session(&world);
+	options = lf_new_game_options_new_from_config(world.config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	gear = lf_gear_get_for_session(session);
+	g_assert_nonnull(gear);
+	player = LF_ENTITY(lf_session_get_player(session));
+	templates = lf_session_get_item_templates(session);
+	cursed = make_armor(templates, 0, 0x0201);
+	lf_item_set_cursed(cursed, TRUE);
+	lf_item_set_identified(cursed, FALSE);
+	lf_item_collection_add(lf_entity_get_items(player), cursed);
+	g_assert_cmpint(lf_equip_table_equip(lf_entity_get_equipment(player), cursed, NULL), !=, LF_EQUIP_SLOT_NONE);
+
+	/* option off: nothing is revealed, nothing sticks */
+	lf_gear_apply_mods(gear, player);
+	g_assert_false(lf_item_is_identified(cursed));
+	g_assert_false(lf_equip_table_get_binds_cursed(lf_entity_get_equipment(player)));
+
+	/* on: the next inventory change reveals it and binds it */
+	g_object_set(world.config, "loot-curses-bind", TRUE, NULL);
+	g_assert_true(lf_item_is_identified(cursed));
+	g_assert_true(lf_equip_table_get_binds_cursed(lf_entity_get_equipment(player)));
+	g_assert_false(lf_equip_table_unequip(lf_entity_get_equipment(player), cursed));
+
+	/* off again: free */
+	g_object_set(world.config, "loot-curses-bind", FALSE, NULL);
+	g_assert_true(lf_equip_table_unequip(lf_entity_get_equipment(player), cursed));
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
 }
 
 /* legendaries: records, powers, signature drops; themes */
@@ -1315,6 +1490,10 @@ main(
 	g_test_add_func("/gear/apply/affixes", test_apply_affixes);
 	g_test_add_func("/gear/apply/stats", test_affix_stats);
 	g_test_add_func("/gear/apply/sets", test_sets);
+	g_test_add_func("/gear/apply/resistance", test_resistance_affix);
+	g_test_add_func("/gear/apply/set-bonus-lines", test_set_bonus_lines);
+	g_test_add_func("/gear/apply/curses-bind", test_curses_bind);
+	g_test_add_func("/gear/apply/curses-bind-session", test_curses_bind_session);
 	g_test_add_func("/gear/apply/legendary-themes", test_legendary_and_themes);
 	g_test_add_func("/gear/services/junk-lock", test_junk_and_lock);
 	g_test_add_func("/gear/services/salvage-reforge-disenchant", test_salvage_reforge_disenchant);

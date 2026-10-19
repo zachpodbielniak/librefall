@@ -107,7 +107,34 @@ game_seconds(LfTownWatch *self)
 	return clock != NULL ? (gint64)lf_world_time_to_seconds(clock) : 0;
 }
 
-/* the player's town (map pixel key) when outside in one, else NO_TOWN */
+/* G9: ai.town-watch-indoors */
+static gboolean
+indoors_enabled(LfTownWatch *self)
+{
+	gboolean on;
+
+	on = FALSE;
+	g_object_get(self->config, "ai-town-watch-indoors", &on, NULL);
+	return on;
+}
+
+/* G9: a building of a town the watch comes into (the crime response's
+ * rule: a shop, a tavern or a house) */
+static gboolean
+watch_enters_building(LfWorld *world)
+{
+	LfBuildingKey key;
+	gint type;
+
+	if (!lf_world_get_interior(world, &key, &type))
+		return FALSE;
+	return lf_npc_building_is_shop(type) || type == LF_BUILDING_TYPE_TAVERN ||
+	       (type >= LF_BUILDING_TYPE_HOUSE1 && type <= LF_BUILDING_TYPE_HOUSE6);
+}
+
+/* the player's town (map pixel key) when outside in one, or (G9, with
+ * ai.town-watch-indoors) inside one of its shops, taverns or houses;
+ * else NO_TOWN */
 static gint
 current_town(LfTownWatch *self)
 {
@@ -115,13 +142,36 @@ current_town(LfTownWatch *self)
 	gint x;
 	gint y;
 
-	if (self->session == NULL || !lf_crime_is_player_in_town(self->session, TRUE, TRUE))
+	if (self->session == NULL)
 		return NO_TOWN;
 	world = lf_session_get_world(self->session);
-	if (world == NULL || lf_world_get_space(world) != LF_SPACE_EXTERIOR ||
-	    !lf_world_get_map_pixel(world, &x, &y))
+	if (world == NULL || !lf_world_get_map_pixel(world, &x, &y))
 		return NO_TOWN;
-	return y * 1000 + x;
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_crime_is_player_in_town(self->session, TRUE, TRUE))
+		return y * 1000 + x;
+	if (lf_world_get_space(world) == LF_SPACE_INTERIOR && indoors_enabled(self) &&
+	    lf_crime_is_player_in_town(self->session, FALSE, FALSE) && watch_enters_building(world))
+		return y * 1000 + x;
+	return NO_TOWN;
+}
+
+/* G9: a foe a quest of the player's spawned: the player's business, so
+ * the watch neither answers nor targets it (marked on the enemy for the
+ * enemy AI's watch rule, lf_enemy_is_watch_foe()) */
+static gboolean
+is_quest_foe(
+	LfTownWatch *self,
+	LfEntity    *entity
+){
+	LfQuestSessionWorld *quests;
+
+	if (lf_enemy_is_quest_foe(LF_ENEMY(entity)))
+		return TRUE;
+	quests = self->session != NULL ? lf_session_get_quest_world(self->session) : NULL;
+	if (quests == NULL || !lf_quest_session_world_find_foe(quests, lf_entity_get_load_id(entity), NULL, NULL))
+		return FALSE;
+	lf_enemy_set_quest_foe(LF_ENEMY(entity), TRUE);
+	return TRUE;
 }
 
 static gboolean
@@ -153,10 +203,13 @@ collect_defenders(LfTownWatch *self)
 	return out;
 }
 
-/* a living hostile monster the watch answers (no town check) */
+/* a living hostile monster the watch answers (no town check); never a
+ * quest's foe (G9) */
 static gboolean
-is_monster(LfEntity *entity)
-{
+is_monster(
+	LfTownWatch *self,
+	LfEntity    *entity
+){
 	LfMobileTeam team;
 
 	if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity))
@@ -164,7 +217,9 @@ is_monster(LfEntity *entity)
 	if (!lf_enemy_is_hostile(LF_ENEMY(entity)) || lf_enemy_is_defender(LF_ENEMY(entity)))
 		return FALSE;
 	team = lf_entity_get_team(entity);
-	return team != LF_MOBILE_TEAM_CITY_WATCH && team != LF_MOBILE_TEAM_PLAYER_ALLY;
+	if (team == LF_MOBILE_TEAM_CITY_WATCH || team == LF_MOBILE_TEAM_PLAYER_ALLY)
+		return FALSE;
+	return !is_quest_foe(self, entity);
 }
 
 /* drops the roster's places whose time has come */
@@ -255,7 +310,7 @@ nearest_threat(
 		gfloat d;
 
 		e = lf_entity_manager_get_entity(entities, i);
-		if (!is_monster(e))
+		if (!is_monster(self, e))
 			continue;
 		lf_entity_get_position(e, at);
 		d = lf_entity_distance(feet, at);
@@ -271,7 +326,10 @@ nearest_threat(
 
 /* a defender fighting a monster keeps the town from being quiet */
 static gboolean
-any_engaged(GPtrArray *defenders)
+any_engaged(
+	LfTownWatch *self,
+	GPtrArray   *defenders
+)
 {
 	guint i;
 
@@ -279,7 +337,7 @@ any_engaged(GPtrArray *defenders)
 		LfEnemyAi *ai;
 
 		ai = lf_enemy_get_ai(LF_ENEMY(g_ptr_array_index(defenders, i)));
-		if (ai != NULL && is_monster(lf_enemy_ai_get_target(ai)))
+		if (ai != NULL && is_monster(self, lf_enemy_ai_get_target(ai)))
 			return TRUE;
 	}
 	return FALSE;
@@ -595,7 +653,7 @@ lf_town_watch_is_threat(
 	g_return_val_if_fail(LF_IS_TOWN_WATCH(self), FALSE);
 	g_return_val_if_fail(LF_IS_ENTITY(entity), FALSE);
 
-	return is_monster(entity) && current_town(self) != NO_TOWN;
+	return is_monster(self, entity) && current_town(self) != NO_TOWN;
 }
 
 /*
@@ -678,6 +736,18 @@ lf_town_watch_call(
 	if (self->hooks != NULL)
 		lf_hook_bus_emit(self->hooks, event);
 	g_debug("town watch: %u guard(s) answer %s", spawned, lf_entity_get_name(monster));
+	/* G9: the guards' "Halt!" where the first of them stands (the HUD's
+	 * line is the presentation's, on LfTownWatch::called) */
+	if (arrived->len > 0) {
+		gfloat at[3];
+		gint clip;
+
+		lf_entity_get_position(LF_ENTITY(g_ptr_array_index(arrived, 0)), at);
+		at[1] += 1.6f;
+		clip = lf_sound_clip_from_name(LF_TOWN_WATCH_CALL_SOUND);
+		if (clip != LF_SOUND_CLIP_NONE)
+			lf_session_play_sound(self->session, clip, at, 1.0f);
+	}
 	g_signal_emit(self, signals[SIGNAL_CALLED], 0, monster, spawned);
 	return spawned;
 }
@@ -733,7 +803,7 @@ lf_town_watch_update(
 	lf_session_get_player_position(self->session, feet);
 	threat = nearest_threat(self, feet, TRUE);
 	defenders = collect_defenders(self);
-	if (threat == NULL && !any_engaged(defenders)) {
+	if (threat == NULL && !any_engaged(self, defenders)) {
 		self->counting = FALSE;
 		self->quiet += delta;
 		if (self->quiet >= LF_TOWN_WATCH_QUIET_SECONDS) {
@@ -754,8 +824,12 @@ lf_town_watch_update(
 
 		guard = LF_ENTITY(g_ptr_array_index(defenders, i));
 		ai = lf_enemy_get_ai(LF_ENEMY(guard));
-		if (ai == NULL || is_monster(lf_enemy_ai_get_target(ai)))
+		if (ai == NULL || is_monster(self, lf_enemy_ai_get_target(ai)))
 			continue;
+		/* G9: a defender after a quest's foe lets it be */
+		if (lf_enemy_ai_get_target(ai) != NULL && LF_IS_ENEMY(lf_enemy_ai_get_target(ai)) &&
+		    is_quest_foe(self, lf_enemy_ai_get_target(ai)))
+			lf_enemy_ai_set_target(ai, NULL);
 		lf_entity_get_position(guard, at);
 		target = nearest_threat(self, at, FALSE);
 		if (target != NULL)

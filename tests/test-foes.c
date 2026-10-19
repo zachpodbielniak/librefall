@@ -664,6 +664,10 @@ test_power_shielding(
 	g_assert_true(lf_foes_is_shield_up(f->foes, enemy));
 	g_assert_false(lf_foes_is_shield_up(f->foes, far));
 	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_SHIELDING], ==, 1);
+	/* G9: the ward shimmers as it rises */
+	if (lf_combat_feel_get_for_session(f->session) != NULL)
+		g_assert_cmpuint(lf_combat_feel_get_spray_particles(lf_combat_feel_get_for_session(f->session),
+		                                                    LF_IMPACT_KIND_WARD), >, 0);
 	g_assert_true(lf_mobile_billboard_get_highlight(lf_enemy_get_billboard(enemy), rgb));
 	g_assert_cmpfloat(rgb[2], ==, 1.0f);
 	before = lf_entity_get_health(LF_ENTITY(enemy));
@@ -713,6 +717,10 @@ test_power_fire_aura(
 	run_for(f, 0.6);
 	g_assert_cmpint(before - lf_entity_get_health(player(f)), ==, burn);
 	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_FIRE_AURA], ==, 1);
+	/* G9: embers rose with the burn (the combat feel's flame spray) */
+	if (lf_combat_feel_get_for_session(f->session) != NULL)
+		g_assert_cmpuint(lf_combat_feel_get_spray_particles(lf_combat_feel_get_for_session(f->session),
+		                                                    LF_IMPACT_KIND_FLAME), >, 0);
 	run_for(f, 3.0);
 	g_assert_cmpint(before - lf_entity_get_health(player(f)), ==, burn * 4);
 
@@ -787,6 +795,81 @@ test_power_summoner(
 	g_assert_cmpuint(lf_entity_manager_get_count(entities), ==, count);
 }
 
+/* a flat ground at the player's feet, with a hole (no ground) round x = +hole */
+typedef struct {
+	gfloat floor_y;
+	gfloat hole_x;       /* ground is missing from here east, NAN: none */
+} FlatGround;
+
+static gboolean
+flat_ground(
+	gfloat    x,
+	gfloat    z,
+	gfloat   *height,
+	gpointer  user_data
+){
+	FlatGround *ground;
+
+	(void)z;
+	ground = (FlatGround *)user_data;
+	if (!isnan(ground->hole_x) && x >= ground->hole_x)
+		return FALSE;
+	*height = ground->floor_y;
+	return TRUE;
+}
+
+/* the blink's ground probe: it lands on the ground, drawn in towards the
+ * player short of a drop, and does not happen where the player stands
+ * with ground nowhere near */
+static void
+test_power_teleporter_ground(
+	Fx            *f,
+	gconstpointer  data
+){
+	static FlatGround ground;
+	PowerSpy spy;
+	LfEnemy *enemy;
+	LfCollisionWorld *collision;
+	gfloat feet[3];
+	gfloat at[3];
+
+	(void)data;
+	memset(&spy, 0, sizeof(spy));
+	g_signal_connect(f->foes, "power", G_CALLBACK(on_power), &spy);
+	collision = lf_entity_manager_get_collision_world(lf_session_get_entities(f->session));
+	g_assert_nonnull(collision);
+	lf_entity_get_position(player(f), feet);
+	ground.floor_y = feet[1] - 0.5f;
+	ground.hole_x = feet[0] + 1.2f;
+	lf_collision_world_set_terrain_func(collision, flat_ground, &ground, NULL);
+
+	/* ground to 1.2 m east of the player, a drop beyond: the blink lands on
+	 * the near side, on the ground's height */
+	enemy = champion_with(f, LF_FOE_AFFIX_TELEPORTER, 12.0f);
+	run_for(f, 6.1);
+	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_TELEPORTER], ==, 1);
+	lf_entity_get_position(LF_ENTITY(enemy), at);
+	g_assert_cmpfloat(at[0] - feet[0], <, 1.2f);
+	g_assert_cmpfloat_with_epsilon(at[1], ground.floor_y, 0.01);
+
+	/* no ground at all round the player (a hole from its own feet): no blink */
+	lf_entity_set_position(LF_ENTITY(enemy), (const gfloat[3]){ feet[0] + 12.0f, feet[1], feet[2] });
+	ground.hole_x = feet[0] - 100.0f;
+	run_for(f, 6.5);
+	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_TELEPORTER], ==, 1);
+	lf_entity_get_position(LF_ENTITY(enemy), at);
+	g_assert_cmpfloat(at[0] - feet[0], >, 10.0f);
+
+	/* the ground comes back: the blink was retried a second at a time,
+	 * not a whole cycle later */
+	ground.hole_x = feet[0] + 1.2f;
+	run_for(f, LF_FOES_TELEPORT_RETRY_SECONDS + 0.1);
+	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_TELEPORTER], ==, 2);
+	lf_entity_get_position(LF_ENTITY(enemy), at);
+	g_assert_cmpfloat(at[0] - feet[0], <, 1.2f);
+	lf_collision_world_set_terrain_func(collision, NULL, NULL, NULL);
+}
+
 static void
 test_power_teleporter(
 	Fx            *f,
@@ -801,6 +884,18 @@ test_power_teleporter(
 	(void)data;
 	memset(&spy, 0, sizeof(spy));
 	g_signal_connect(f->foes, "power", G_CALLBACK(on_power), &spy);
+	/* ground everywhere, at the player's feet (the synthetic world has a
+	 * floor patch only) */
+	{
+		static FlatGround everywhere;
+		gfloat feet0[3];
+
+		lf_entity_get_position(player(f), feet0);
+		everywhere.floor_y = feet0[1];
+		everywhere.hole_x = NAN;
+		lf_collision_world_set_terrain_func(lf_entity_manager_get_collision_world(lf_session_get_entities(f->session)),
+		                                    flat_ground, &everywhere, NULL);
+	}
 	enemy = champion_with(f, LF_FOE_AFFIX_TELEPORTER, 12.0f);
 	run_for(f, 5.5);
 	g_assert_cmpuint(spy.counts[LF_FOE_AFFIX_TELEPORTER], ==, 0);
@@ -1053,8 +1148,8 @@ test_save_round_trip(
 	save = lf_session_get_save_game(f->session);
 	g_assert_true(lf_save_game_save(save, "foes", LF_SAVE_KIND_MANUAL, "Champion", &error));
 	g_assert_no_error(error);
-	/* 3 since the foe records (U11.2), 4 since the item layout 3 (M21) */
-	g_assert_cmpuint(lf_save_game_get_section_version(save, "entities"), ==, 4);
+	/* 3 since the foe records (U11.2), 4 since the item layout 3 (M21), 5 since the clocks (G9) */
+	g_assert_cmpuint(lf_save_game_get_section_version(save, "entities"), ==, 5);
 
 	/* elites certain now: the restored champion stays what it was */
 	g_object_set(f->world.config, "foes-elites", TRUE, "foes-elite-chance", 1000, NULL);
@@ -1071,6 +1166,205 @@ test_save_round_trip(
 	/* its look came back with it */
 	g_assert_true(lf_mobile_billboard_get_highlight(lf_enemy_get_billboard(LF_ENEMY(found)), rgb));
 	g_assert_cmpfloat(lf_mobile_billboard_get_scale(lf_enemy_get_billboard(LF_ENEMY(found))), ==, 1.25f);
+}
+
+/* =========================================================================
+ * G9: saved power clocks, shared aggro, Elite Dungeons, Meaner on a switch
+ * ========================================================================= */
+
+/* a champion's power clocks survive a save and a load: the summoner,
+ * nine seconds into its cycle, calls its minion a second later instead of
+ * starting the ten seconds again */
+static void
+test_clocks_saved(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfEnemy *enemy;
+	LfEnemy *found;
+	LfSaveGame *save;
+	guint64 id;
+
+	(void)data;
+	enemy = champion_with(f, LF_FOE_AFFIX_SUMMONER, 6.0f);
+	id = lf_entity_get_load_id(LF_ENTITY(enemy));
+	run_for(f, 3.0);
+	g_assert_cmpuint(lf_foes_count_summons(f->foes, enemy), ==, 0);
+	g_assert_true(lf_enemy_get_powers_started(enemy));
+	g_assert_cmpfloat_with_epsilon(lf_enemy_get_power_clock(enemy, LF_ENEMY_CLOCK_SUMMON), 20.0 / 3.0 + 3.0, 1e-6);
+
+	save = lf_session_get_save_game(f->session);
+	g_assert_true(lf_save_game_save(save, "clocks", LF_SAVE_KIND_MANUAL, "Clocks", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_save_game_load(save, "clocks", &error));
+	g_assert_no_error(error);
+	found = LF_ENEMY(lf_entity_manager_find(lf_session_get_entities(f->session), id));
+	g_assert_nonnull(found);
+	g_assert_true(lf_enemy_get_powers_started(found));
+	g_assert_cmpfloat_with_epsilon(lf_enemy_get_power_clock(found, LF_ENEMY_CLOCK_SUMMON), 20.0 / 3.0 + 3.0, 1e-6);
+	/* not ten seconds later: a half second after the load */
+	run_for(f, 0.2);
+	g_assert_cmpuint(lf_foes_count_summons(f->foes, found), ==, 0);
+	run_for(f, 0.6);
+	g_assert_cmpuint(lf_foes_count_summons(f->foes, found), ==, 1);
+
+	/* a plain foe carries no clocks; out of range slots read zero */
+	g_assert_false(lf_enemy_get_powers_started(spawn_at(f, 0, 30.0f)));
+	g_assert_cmpfloat(lf_enemy_get_power_clock(found, LF_ENEMY_CLOCK_COUNT), ==, 0.0);
+	lf_enemy_set_power_clock(found, 99, 5.0);
+	lf_enemy_set_power_clock(found, LF_ENEMY_CLOCK_AURA, -1.0);
+	g_assert_cmpfloat(lf_enemy_get_power_clock(found, LF_ENEMY_CLOCK_AURA), >=, 0.0);
+}
+
+/* the state with the foe's "clocks" replaced by @clocks */
+static GVariant *
+state_with_clocks(
+	LfEnemy       *enemy,
+	const gdouble *clocks,
+	gsize          n
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) foe_value = NULL;
+	GVariantDict dict;
+	GVariantDict foe;
+
+	state = lf_entity_save_state(LF_ENTITY(enemy));
+	g_variant_dict_init(&dict, state);
+	foe_value = g_variant_dict_lookup_value(&dict, "foe", G_VARIANT_TYPE_VARDICT);
+	g_variant_dict_init(&foe, foe_value);
+	g_variant_dict_insert_value(&foe, "clocks", g_variant_new_fixed_array(G_VARIANT_TYPE_DOUBLE, clocks, n,
+	                                                                      sizeof(gdouble)));
+	g_variant_dict_insert_value(&dict, "foe", g_variant_dict_end(&foe));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/* a bad clock list is refused whole */
+static void
+test_clocks_refused(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GVariant) few_state = NULL;
+	g_autoptr(GVariant) bad_state = NULL;
+	LfEnemy *enemy;
+	gdouble few[2] = { 1.0, 2.0 };
+	gdouble bad[LF_ENEMY_CLOCK_COUNT] = { 1.0, 0.0, 0.0, -4.0, 0.0, 0.0 };
+
+	(void)data;
+	enemy = champion_with(f, LF_FOE_AFFIX_FIRE_AURA, 6.0f);
+	few_state = state_with_clocks(enemy, few, 2);
+	bad_state = state_with_clocks(enemy, bad, LF_ENEMY_CLOCK_COUNT);
+	g_assert_false(lf_entity_restore_state(LF_ENTITY(enemy), few_state,
+	                                       lf_session_get_item_templates(f->session), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_entity_restore_state(LF_ENTITY(enemy), bad_state,
+	                                       lf_session_get_item_templates(f->session), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_assert_false(lf_enemy_get_powers_started(enemy));
+}
+
+/* striking a minion wakes its summoner and the rest of the band, and a
+ * blow on the champion wakes the minions */
+static void
+test_shared_aggro(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfEnemy *champion;
+	LfEnemy *minion;
+	LfEnemy *sibling;
+	LfEnemy *stranger;
+	guint64 id;
+
+	(void)data;
+	champion = champion_with(f, LF_FOE_AFFIX_SUMMONER, 30.0f);
+	id = lf_entity_get_load_id(LF_ENTITY(champion));
+	minion = spawn_at(f, 0, 31.0f);
+	sibling = spawn_at(f, 0, 32.0f);
+	stranger = spawn_at(f, 0, 33.0f);
+	lf_enemy_set_summoner(minion, id);
+	lf_enemy_set_summoner(sibling, id);
+	lf_enemy_set_hostile(champion, FALSE);
+	lf_enemy_set_hostile(sibling, FALSE);
+	lf_enemy_set_hostile(stranger, FALSE);
+	lf_entity_set_max_health(LF_ENTITY(minion), 500);
+	lf_entity_set_health(LF_ENTITY(minion), 500);
+	lf_entity_set_max_health(LF_ENTITY(champion), 500);
+	lf_entity_set_health(LF_ENTITY(champion), 500);
+
+	lf_entity_damage(LF_ENTITY(minion), 3, LF_DAMAGE_SOURCE_MELEE, player(f));
+	g_assert_true(lf_enemy_is_hostile(champion));
+	g_assert_true(lf_enemy_is_hostile(sibling));
+	g_assert_false(lf_enemy_is_hostile(stranger));
+	g_assert_true(lf_enemy_ai_get_target(lf_enemy_get_ai(champion)) == player(f));
+	g_assert_true(lf_enemy_ai_get_target(lf_enemy_get_ai(sibling)) == player(f));
+
+	/* the other way: the champion struck, a quiet minion turns */
+	lf_enemy_set_hostile(minion, FALSE);
+	lf_enemy_ai_set_target(lf_enemy_get_ai(minion), NULL);
+	lf_entity_damage(LF_ENTITY(champion), 3, LF_DAMAGE_SOURCE_MELEE, player(f));
+	g_assert_true(lf_enemy_is_hostile(minion));
+	g_assert_true(lf_enemy_ai_get_target(lf_enemy_get_ai(minion)) == player(f));
+}
+
+/* Elite Dungeons: a stable, seeded, chance-weighted draw */
+static void
+test_elite_dungeons(
+	Fx            *f,
+	gconstpointer  data
+){
+	gint marked;
+	gint x;
+	gint y;
+
+	(void)data;
+	g_object_set(f->world.config, "foes-elite-dungeon-chance", 0, NULL);
+	for (x = 0; x < 30; x++)
+		g_assert_false(lf_foes_is_elite_dungeon(f->foes, x, 7));
+	g_object_set(f->world.config, "foes-elite-dungeon-chance", 1000, NULL);
+	for (x = 0; x < 30; x++)
+		g_assert_true(lf_foes_is_elite_dungeon(f->foes, x, 7));
+	g_object_set(f->world.config, "foes-elite-dungeon-chance", 100, NULL);
+	marked = 0;
+	for (x = 0; x < 100; x++)
+		for (y = 0; y < 20; y++) {
+			gboolean once;
+
+			once = lf_foes_is_elite_dungeon(f->foes, x, y);
+			g_assert_true(once == lf_foes_is_elite_dungeon(f->foes, x, y));
+			marked += once ? 1 : 0;
+		}
+	/* about a tenth of 2000 dungeons */
+	g_assert_cmpint(marked, >, 120);
+	g_assert_cmpint(marked, <, 300);
+
+	/* outside a dungeon the option changes nothing: no elite spawns at 0 */
+	g_object_set(f->world.config, "foes-elite-dungeons", TRUE, "foes-elite-dungeon-chance", 1000, NULL);
+	g_assert_cmpint(lf_enemy_get_rank(spawn_at(f, 0, 9.0f)), ==, LF_FOE_RANK_PLAIN);
+}
+
+/* Meaner Monsters switched on mid-game reaches the monsters standing */
+static void
+test_meaner_switch(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfEnemy *rat;
+	LfEnemy *elite;
+
+	(void)data;
+	rat = spawn_at(f, 0, 9.0f);
+	elite = spawn_at(f, 0, 12.0f);
+	g_assert_true(lf_foes_promote(f->foes, elite, LF_FOE_RANK_ELITE, 0));
+	g_assert_false(lf_enemy_is_meaner(rat));
+	g_object_set(f->world.config, "foes-meaner-monsters", TRUE, NULL);
+	g_assert_true(lf_enemy_is_meaner(rat));
+	g_assert_cmpint(lf_entity_get_level(LF_ENTITY(rat)), ==, 1);
+	/* a special foe keeps what it was promoted to */
+	g_assert_false(lf_enemy_is_meaner(elite));
 }
 
 /* =========================================================================
@@ -1220,9 +1514,15 @@ main(
 	ADD("/foes/power/fire-aura", test_power_fire_aura);
 	ADD("/foes/power/summoner", test_power_summoner);
 	ADD("/foes/power/teleporter", test_power_teleporter);
+	ADD("/foes/power/teleporter-ground", test_power_teleporter_ground);
 	ADD("/foes/loot", test_loot);
 	ADD("/foes/save/record", test_record);
 	ADD("/foes/save/round-trip", test_save_round_trip);
+	ADD("/foes/power/clocks-saved", test_clocks_saved);
+	ADD("/foes/power/clocks-refused", test_clocks_refused);
+	ADD("/foes/power/shared-aggro", test_shared_aggro);
+	ADD("/foes/elite-dungeons", test_elite_dungeons);
+	ADD("/foes/meaner-switch", test_meaner_switch);
 	ADD("/foes/target-badge", test_target_badge);
 	ADD("/foes/script", test_script);
 #undef ADD

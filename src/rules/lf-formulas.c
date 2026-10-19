@@ -1400,6 +1400,7 @@ lf_formulas_calculate_attack_full(
 		lf_hook_event_set_object(event, "target", G_OBJECT(target));
 		lf_hook_event_set_boolean(event, "hit", out_result->hit);
 		lf_hook_event_set_boolean(event, "critical", critical);
+		lf_hook_event_set_boolean(event, "backstab", out_result->backstab);
 		lf_hook_event_set_boolean(event, "player", player);
 		lf_hook_event_set_int(event, "weapon-template", weapon_template);
 		lf_hook_event_set_string(event, "body-part",
@@ -1753,6 +1754,14 @@ lf_formulas_is_item_stackable(LfItem *item)
 		if (item_template != NULL)
 			is_ingredient = item_template->is_ingredient;
 	}
+	/* G9: Roleplay and Realism: Items' stackable bandages, per session:
+	 * the flag lives on the session's template table (set from
+	 * supply.stackable-bandages); the bandage is useless items 2, group
+	 * index 2 */
+	if (templates != NULL && lf_item_template_table_get_stackable_bandages(templates) &&
+	    lf_item_get_group(item) == LF_ITEM_GROUP_USELESS_ITEMS2 &&
+	    lf_item_get_group_index(item) == 2)
+		return TRUE;
 	return lf_formulas_is_template_stackable(lf_item_get_group(item), template_index,
 	                                         is_ingredient);
 }

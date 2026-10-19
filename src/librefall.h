@@ -534,6 +534,7 @@
 /* M11 (U11.5): combat feel */
 #include "feel/lf-combat-feel.h"
 /* M12 (U12.2): tactics, poise, weapon techniques */
+#include "combat/lf-combat-wear.h"
 #include "combat/lf-poise.h"
 #include "combat/lf-weapon-technique.h"
 #include "physics/lf-prop-cover.h"
@@ -546,6 +547,7 @@
 #include "delves/lf-delve-rules.h"
 #include "delves/lf-delves.h"
 #include "ui/windows/delves/lf-ui-delves.h"
+#include "ui/windows/mastery/lf-ui-perks.h"
 
 /* M17 (U17.2): bot brains, actors, parties, the session's bots */
 #include "bots/lf-actor.h"

@@ -253,6 +253,34 @@ lf_item_template_table_find_custom(
 gchar **
 lf_item_template_table_list_custom(LfItemTemplateTable *self);
 
+/**
+ * lf_item_template_table_set_stackable_bandages:
+ * @self: an #LfItemTemplateTable
+ * @stackable: whether bandages stack
+ *
+ * Roleplay and Realism: Items' stackable bandages (the option
+ * supply.stackable-bandages): lf_formulas_is_item_stackable() answers
+ * %TRUE for a bandage made from this table.  The flag belongs to the
+ * table, so to one session (lf_session_get_item_templates()); the combat
+ * feel of the session sets it from the option as it changes.  Pieces
+ * already carried as separate items merge as they are next added.
+ */
+void
+lf_item_template_table_set_stackable_bandages(
+	LfItemTemplateTable *self,
+	gboolean             stackable
+);
+
+/**
+ * lf_item_template_table_get_stackable_bandages:
+ * @self: an #LfItemTemplateTable
+ *
+ * Returns: whether bandages from this table stack (%FALSE, the classic
+ *   rule, unless set)
+ */
+gboolean
+lf_item_template_table_get_stackable_bandages(LfItemTemplateTable *self);
+
 G_END_DECLS
 
 #endif /* LF_ITEM_TEMPLATE_TABLE_H */

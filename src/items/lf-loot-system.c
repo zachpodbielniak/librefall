@@ -24,12 +24,16 @@
 
 #include "librefall.h"
 #include "items/lf-items-private.h"
+#include "feel/lf-arrow-sprite-private.h"
 
 #include <libregnum.h>
 #include <math.h>
 #include <string.h>
 
 /* pick boxes around a container's bottom centre, in metres */
+/* a stuck arrow's sprite, metres (G9; the pile is its centre) */
+#define STUCK_ARROW_WIDTH  (0.5f)
+#define STUCK_ARROW_HEIGHT (0.25f)
 #define PILE_HALF_WIDTH   (0.45f)
 #define PILE_HEIGHT       (0.9f)
 #define CORPSE_HALF_WIDTH (0.7f)
@@ -675,6 +679,10 @@ lf_loot_system_drop(
 		return NULL;
 	/* M11: a locked item is never dropped */
 	if (lf_item_is_locked(item))
+		return NULL;
+
+	/* G9: a cursed piece that binds cannot be dropped off the body */
+	if (lf_equip_table_is_stuck(lf_entity_get_equipment(LF_ENTITY(self->player)), item))
 		return NULL;
 
 	held = (LfItem *)g_object_ref(item);
@@ -1418,6 +1426,31 @@ material_for(
 	return (gint)material;
 }
 
+/* G9: the material of the stuck arrow sprite (lf-arrow-sprite.c), made on
+ * first use; -1 when there is no render context for it */
+static gint
+arrow_material(LfLootSystem *self)
+{
+	g_autoptr(GrlTexture) texture = NULL;
+	guint key;
+	gint material;
+	gpointer stored;
+
+	key = 0xffffff00u;
+	stored = g_hash_table_lookup(self->materials, GUINT_TO_POINTER(key));
+	if (stored != NULL)
+		return MAX(GPOINTER_TO_INT(stored) - 1, -1);
+	material = (gint)g_hash_table_size(self->materials);
+	texture = lf_arrow_sprite_new_texture();
+	if (texture == NULL) {
+		g_hash_table_insert(self->materials, GUINT_TO_POINTER(key), GINT_TO_POINTER(-1));
+		return -1;
+	}
+	lrg_billboard_batch_set_material_texture(self->batch, (guint)material, texture);
+	g_hash_table_insert(self->materials, GUINT_TO_POINTER(key), GINT_TO_POINTER(material + 1));
+	return material;
+}
+
 /* rebuilds the billboards of every pile and drop (corpses draw themselves) */
 static void
 rebuild_batch(
@@ -1442,6 +1475,18 @@ rebuild_batch(
 		lf_container_get_texture(container, &archive, &record);
 		if (archive < 0 || lf_container_get_kind(container) == LF_CONTAINER_KIND_CORPSE)
 			continue;
+		/* G9: stuck arrows are drawn as arrows, with our own sprite */
+		if (lf_container_get_kind(container) == LF_CONTAINER_KIND_DROPPED_LOOT &&
+		    g_strcmp0(lf_container_get_name(container), LF_COMBAT_FEEL_STUCK_ARROWS_NAME) == 0 &&
+		    arrow_material(self) >= 0) {
+			lf_container_get_position(container, feet);
+			position.x = feet[0];
+			position.y = feet[1] - STUCK_ARROW_HEIGHT * 0.5f;
+			position.z = feet[2];
+			lrg_billboard_batch_add(self->batch, (guint)arrow_material(self), &position, STUCK_ARROW_WIDTH,
+			                        STUCK_ARROW_HEIGHT);
+			continue;
+		}
 		material = material_for(self, assets, archive, record);
 		if (material < 0)
 			continue;

@@ -223,6 +223,89 @@ gboolean
 lf_delves_is_enabled(LfDelves *self);
 
 /**
+ * LF_DELVES_N_BOARD_SPOTS:
+ * The placed delve objects of a location (G9): the delve board (spot
+ * 0, beside a town's first bulletin board) and the delve stone (spot 1,
+ * beside a delve dungeon's way in).
+ */
+#define LF_DELVES_N_BOARD_SPOTS (2)
+
+/**
+ * LF_DELVES_BOARD_OFFSET:
+ * Metres from the bulletin board (along east) or the dungeon's start
+ * marker (along south) to the placed board or stone.
+ */
+#define LF_DELVES_BOARD_OFFSET (2.5f)
+
+/**
+ * LF_DELVES_BOARD_HEIGHT:
+ * The placed board's (and stone's) height in metres; a look within half
+ * of it of its middle touches it.
+ */
+#define LF_DELVES_BOARD_HEIGHT (2.0f)
+
+/**
+ * LF_DELVES_BOARD_REACH:
+ * How far along the look a placed board or stone can be activated.
+ */
+#define LF_DELVES_BOARD_REACH (3.0f)
+
+/**
+ * LF_DELVES_EYE_HEIGHT:
+ * The eye above the feet for the board's look ray.
+ */
+#define LF_DELVES_EYE_HEIGHT (1.6f)
+
+/**
+ * lf_delves_get_board_spot_count:
+ * @self: an #LfDelves
+ *
+ * Returns: %LF_DELVES_N_BOARD_SPOTS
+ */
+guint
+lf_delves_get_board_spot_count(LfDelves *self);
+
+/**
+ * lf_delves_get_board_spot:
+ * @self: an #LfDelves
+ * @index: 0 the board, 1 the stone
+ * @out_position: (out caller-allocates) (array fixed-size=3) (optional):
+ *   its feet, engine space
+ *
+ * Where a placed delve object stands at the player's location (G9,
+ * delves.board-object): outside, with delves on, the board beside the
+ * town's first bulletin board, the stone beside the way into a delve
+ * dungeon (its first start marker; never a main story dungeon).
+ *
+ * Returns: %TRUE when that object stands here
+ */
+gboolean
+lf_delves_get_board_spot(
+	LfDelves *self,
+	guint     index,
+	gfloat   *out_position
+);
+
+/**
+ * lf_delves_activate_board:
+ * @self: an #LfDelves
+ * @eye: (array fixed-size=3): the look's origin
+ * @direction: (array fixed-size=3): its unit direction
+ *
+ * A look at a placed board or stone within %LF_DELVES_BOARD_REACH: emits
+ * #LfDelves::board-activated (the windows open the delve window).  The
+ * delves' =activate= handler calls it with the player's look.
+ *
+ * Returns: %TRUE when a board or stone was touched
+ */
+gboolean
+lf_delves_activate_board(
+	LfDelves     *self,
+	const gfloat *eye,
+	const gfloat *direction
+);
+
+/**
  * lf_delves_board_available:
  * @self: an #LfDelves
  *
@@ -579,15 +662,23 @@ lf_delves_get_best_tier(LfDelves *self);
  * lf_delves_set_best_tier:
  * @self: an #LfDelves
  * @tier: a tier, 0 .. 11
+ * @error: return location for a #GError
  *
  * Sets the highest tier completed (opening the tiers above it up to
- * @tier + 1): for scripts and tests that start at a higher tier, and
- * mods that grant delve progress.
+ * @tier + 1).  Lowering it is always allowed; raising it past the tiers
+ * the character completed is a grant (scripts and tests that start at a
+ * higher tier, mods that grant delve progress) and is refused
+ * (%LF_ERROR_NOT_ALLOWED) unless the option delves.grant-tiers is on
+ * (G9: no script skips tiers behind the player's back).  A tier outside
+ * 0 .. 11 is %LF_ERROR_INVALID_DATA.
+ *
+ * Returns: %TRUE when set
  */
-void
+gboolean
 lf_delves_set_best_tier(
-	LfDelves *self,
-	gint      tier
+	LfDelves  *self,
+	gint       tier,
+	GError   **error
 );
 
 /**

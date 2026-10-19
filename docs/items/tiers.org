@@ -144,6 +144,12 @@ Fewer sockets (=lf_item_set_socket_count()=) drop the removed gems' affixes.
 
 Worn pieces count (=lf_gear_count_set_pieces()=); the bonuses fold with the affixes.  The action bars' named equipment sets (U8.3) equip whole loadouts, so a set's pieces saved as one equipment set put the bonus on one key.
 
+* The gaps pass (G9)
+
+- *A resistance affix kind.*  =LF_AFFIX_KIND_RESISTANCE= (nick =resistance=) names an element of =LfResistElement= as its parameter (=fire=, =frost=, =disease-or-poison=, =shock=, =magic=) and adds its value to that live resistance while the piece is worn (and of a set bonus, in the table).  The effect manager gained the direct resistance modifier it needed (=lf_effect_manager_merge_direct_resistance_mods()=, cleared at every magic round like the stat and skill ones); =lf_gear_compute_resistances()= folds a character's.  The shipped table adds =ember= (fire), =rime= (frost), =grounding= (shock), =antidote= (disease or poison) and =abjuring= (magic) to the affix pool, as suffixes of armour, jewellery and clothing.
+- *Set bonus lines.*  A set piece's tooltip lists every bonus tier under the set's line, "(2) +5 Speed", green once the worn pieces reach it and grey before (=lf_gear_describe_set_bonus()=); the info box lists them too.
+- *Curses that bind* (=loot.curses-bind=, off): a cursed piece is identified the moment it is worn ("It is cursed, and it will not come off.") and then cannot be taken off, dropped, or pushed out of its slot by another piece (a two-hander over a cursed shield included) until a temple lifts the curse.  The rule lives in the equipment table (=lf_equip_table_set_binds_cursed()=, =lf_equip_table_is_stuck()=); effects that break or steal an item use =lf_equip_table_force_unequip()=.
+
 * The services
 
 | Service | Where (the windows) | Price | Does |

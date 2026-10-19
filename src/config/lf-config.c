@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", NULL
+	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", NULL
 };
 
 enum {
@@ -661,6 +661,25 @@ enum {
 	PROP_PHOTO_COLLISION,
 	PROP_PHOTO_GRID,
 	PROP_PHOTO_TIMER,
+	PROP_FOES_ELITE_DUNGEONS,
+	PROP_FOES_ELITE_DUNGEON_CHANCE,
+	PROP_LOOT_CURSES_BIND,
+	PROP_COMBAT_WEAR,
+	PROP_ECONOMY_LOAN_PER_LEVEL,
+	PROP_ECONOMY_CONDITION_PRICES,
+	PROP_ECONOMY_ALCHEMIST_POTIONS,
+	PROP_SUPPLY_STACKABLE_BANDAGES,
+	PROP_PROGRESSION_REAL_USE,
+	PROP_FOES_TOUGH_DUNGEONS,
+	PROP_LOOT_BEAM_WIDTH,
+	PROP_COMBAT_ENEMY_TECHNIQUES,
+	PROP_FOES_REVENANT_ARC,
+	PROP_AI_TOWN_WATCH_INDOORS,
+	PROP_DELVES_REWARD_CHEST,
+	PROP_DELVES_HAND_MADE_KEEPERS,
+	PROP_DELVES_GRANT_TIERS,
+	PROP_DELVES_BOARD_OBJECT,
+	PROP_TRAVEL_SHIP_PORTS,
 
 	/* the gaps unit G2 (navigation, non-combatants, followers) */
 	PROP_AI_CLIMB_LADDERS,
@@ -6329,6 +6348,177 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_STEEDS_COMBAT] = g_param_spec_boolean("steeds-combat", NULL,
 		"Following horses kick the foes near them and are hurt by them; a horse beaten down stops until it mends (off: classic, horses never fight)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elite-dungeons:
+	 *
+	 * Elite Dungeons: a share of the dungeons are marked, and in a marked dungeon half of the eligible foes spawn as elites and a fifth as champions whatever foes.elites and foes.champions say (G9)
+	 */
+	properties[PROP_FOES_ELITE_DUNGEONS] = g_param_spec_boolean("foes-elite-dungeons", NULL,
+		"Elite Dungeons: a share of the dungeons are marked, and in a marked dungeon half of the eligible foes spawn as elites and a fifth as champions whatever foes.elites and foes.champions say (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-elite-dungeon-chance:
+	 *
+	 * Per mille of the dungeons Elite Dungeons marks (a stable draw per dungeon and game) (G9)
+	 */
+	properties[PROP_FOES_ELITE_DUNGEON_CHANCE] = g_param_spec_int("foes-elite-dungeon-chance", NULL,
+		"Per mille of the dungeons Elite Dungeons marks (a stable draw per dungeon and game) (G9)",
+		0, 1000, 100, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-curses-bind:
+	 *
+	 * Curses bind: a cursed piece is revealed the moment it is worn and then cannot be taken off, dropped or swapped out until a temple lifts the curse (G9)
+	 */
+	properties[PROP_LOOT_CURSES_BIND] = g_param_spec_boolean("loot-curses-bind", NULL,
+		"Curses bind: a cursed piece is revealed the moment it is worn and then cannot be taken off, dropped or swapped out until a temple lifts the curse (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-wear:
+	 *
+	 * Combat wear per blow (Roleplay and Realism equipDamage): a landed blow wears the striker's weapon (a condition point per twelve damage dealt) and the armour piece it struck (a point per six); a piece at zero breaks (G9)
+	 */
+	properties[PROP_COMBAT_WEAR] = g_param_spec_boolean("combat-wear", NULL,
+		"Combat wear per blow (Roleplay and Realism equipDamage): a landed blow wears the striker's weapon (a condition point per twelve damage dealt) and the armour piece it struck (a point per six); a piece at zero breaks (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:economy-loan-per-level:
+	 *
+	 * Roleplay and Realism: the bank lends this much gold per character level (50000 is the classic rule) (G9)
+	 */
+	properties[PROP_ECONOMY_LOAN_PER_LEVEL] = g_param_spec_int("economy-loan-per-level", NULL,
+		"Roleplay and Realism: the bank lends this much gold per character level (50000 is the classic rule) (G9)",
+		1000, 1000000, 50000, RW_FLAGS);
+
+	/**
+	 * LfConfig:economy-condition-prices:
+	 *
+	 * Roleplay and Realism: Items: a worn piece is worth less, bought or sold (a quarter plus three quarters of its condition share), and a poor shop stocks worn pieces (G9)
+	 */
+	properties[PROP_ECONOMY_CONDITION_PRICES] = g_param_spec_boolean("economy-condition-prices", NULL,
+		"Roleplay and Realism: Items: a worn piece is worth less, bought or sold (a quarter plus three quarters of its condition share), and a poor shop stocks worn pieces (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:economy-alchemist-potions:
+	 *
+	 * Roleplay and Realism: Items: alchemists also keep ready-made potions on the shelf, more in a finer shop (G9)
+	 */
+	properties[PROP_ECONOMY_ALCHEMIST_POTIONS] = g_param_spec_boolean("economy-alchemist-potions", NULL,
+		"Roleplay and Realism: Items: alchemists also keep ready-made potions on the shelf, more in a finer shop (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:supply-stackable-bandages:
+	 *
+	 * Roleplay and Realism: Items: bandages stack in the pack like arrows (G9)
+	 */
+	properties[PROP_SUPPLY_STACKABLE_BANDAGES] = g_param_spec_boolean("supply-stackable-bandages", NULL,
+		"Roleplay and Realism: Items: bandages stack in the pack like arrows (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:progression-real-use:
+	 *
+	 * Real use past 100 (Daggerfall Online's law, re-derived): a fighting skill at 100 or more learns only from fights against foes of at least level 4 plus a fifth of the points above 100 (G9)
+	 */
+	properties[PROP_PROGRESSION_REAL_USE] = g_param_spec_boolean("progression-real-use", NULL,
+		"Real use past 100 (Daggerfall Online's law, re-derived): a fighting skill at 100 or more learns only from fights against foes of at least level 4 plus a fifth of the points above 100 (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-tough-dungeons:
+	 *
+	 * Tougher dungeons past 100 (Daggerfall Online, re-derived): foes spawned in a dungeon have more health and hit harder in step with the best skill the character has past 100, up to double health and a half more damage at 200 (G9)
+	 */
+	properties[PROP_FOES_TOUGH_DUNGEONS] = g_param_spec_boolean("foes-tough-dungeons", NULL,
+		"Tougher dungeons past 100 (Daggerfall Online, re-derived): foes spawned in a dungeon have more health and hit harder in step with the best skill the character has past 100, up to double health and a half more damage at 200 (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:loot-beam-width:
+	 *
+	 * How wide the loot beams of tiered pieces are: 1 the thin classic beam, up to 5 times as wide (and a little taller) (G9)
+	 */
+	properties[PROP_LOOT_BEAM_WIDTH] = g_param_spec_double("loot-beam-width", NULL,
+		"How wide the loot beams of tiered pieces are: 1 the thin classic beam, up to 5 times as wide (and a little taller) (G9)",
+		0.5, 5.0, 1.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-enemy-techniques:
+	 *
+	 * Enemy weapon techniques: with combat.telegraphs, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon (a power attack, lunge, sweep or stun bash), with a longer tell and the technique's weight in damage and poise (G9)
+	 */
+	properties[PROP_COMBAT_ENEMY_TECHNIQUES] = g_param_spec_boolean("combat-enemy-techniques", NULL,
+		"Enemy weapon techniques: with combat.telegraphs, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon (a power attack, lunge, sweep or stun bash), with a longer tell and the technique's weight in damage and poise (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-arc:
+	 *
+	 * The feud's later arc (with foes.revenants): a revenant learns the way the player fought it and meets it better, hides a weakness, makes a last stand under a quarter of its health and strikes a signature blow (G9)
+	 */
+	properties[PROP_FOES_REVENANT_ARC] = g_param_spec_boolean("foes-revenant-arc", NULL,
+		"The feud's later arc (with foes.revenants): a revenant learns the way the player fought it and meets it better, hides a weakness, makes a last stand under a quarter of its health and strikes a signature blow (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-town-watch-indoors:
+	 *
+	 * With ai.town-watch: the watch also answers monsters inside the town's shops, taverns and houses, coming in at the door (G9)
+	 */
+	properties[PROP_AI_TOWN_WATCH_INDOORS] = g_param_spec_boolean("ai-town-watch-indoors", NULL,
+		"With ai.town-watch: the watch also answers monsters inside the town's shops, taverns and houses, coming in at the door (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-reward-chest:
+	 *
+	 * A completed delve's rewards (its pieces and gold) lie in a reward chest where the keeper fell, not in the pack (G9)
+	 */
+	properties[PROP_DELVES_REWARD_CHEST] = g_param_spec_boolean("delves-reward-chest", NULL,
+		"A completed delve's rewards (its pieces and gold) lie in a reward chest where the keeper fell, not in the pack (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-hand-made-keepers:
+	 *
+	 * Each kind of dungeon has its own hand-made delve keeper (a name, powers, weight, and minions it calls at half health) instead of a promoted foe of the delve (G9)
+	 */
+	properties[PROP_DELVES_HAND_MADE_KEEPERS] = g_param_spec_boolean("delves-hand-made-keepers", NULL,
+		"Each kind of dungeon has its own hand-made delve keeper (a name, powers, weight, and minions it calls at half health) instead of a promoted foe of the delve (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-grant-tiers:
+	 *
+	 * Scripts may raise the best delve tier past the tiers completed (lf.delves.set_best_tier); off, a grant is refused (G9)
+	 */
+	properties[PROP_DELVES_GRANT_TIERS] = g_param_spec_boolean("delves-grant-tiers", NULL,
+		"Scripts may raise the best delve tier past the tiers completed (lf.delves.set_best_tier); off, a grant is refused (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-board-object:
+	 *
+	 * With delves.enabled: a delve board stands beside a town's first bulletin board and a delve stone beside a dungeon's entrance; activating either opens the delve window (G9)
+	 */
+	properties[PROP_DELVES_BOARD_OBJECT] = g_param_spec_boolean("delves-board-object", NULL,
+		"With delves.enabled: a delve board stands beside a town's first bulletin board and a delve stone beside a dungeon's entrance; activating either opens the delve window (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-ship-ports:
+	 *
+	 * Roleplay and Realism's ship ports: a ship, hired or owned, sails only from a port town to a port town (G9)
+	 */
+	properties[PROP_TRAVEL_SHIP_PORTS] = g_param_spec_boolean("travel-ship-ports", NULL,
+		"Roleplay and Realism's ship ports: a ship, hired or owned, sails only from a port town to a port town (G9)",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

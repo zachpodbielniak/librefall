@@ -248,6 +248,30 @@ lf_poise_blow_weight(
 );
 
 /**
+ * LF_POISE_SPELL_WEIGHT:
+ *
+ * The weight of one point of a spell's damage on the poise meter (G9):
+ * a bolt jars less than a blade, as an arrow does.
+ */
+#define LF_POISE_SPELL_WEIGHT (0.4f)
+
+/**
+ * lf_poise_apply_spell:
+ * @target: who was hit
+ * @damage: the damage the spell dealt
+ *
+ * Wears @target's poise by @damage x %LF_POISE_SPELL_WEIGHT (the caller
+ * checks `combat.poise`).  The dead and 0 damage do nothing.
+ *
+ * Returns: %TRUE when the spell staggered @target
+ */
+gboolean
+lf_poise_apply_spell(
+	LfEntity *target,
+	gint      damage
+);
+
+/**
  * lf_poise_apply_blow:
  * @target: who was hit
  * @attacker: (nullable): who struck

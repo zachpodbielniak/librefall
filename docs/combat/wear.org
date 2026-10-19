@@ -1,0 +1,22 @@
+#+title: Combat wear per blow
+#+description: combat.wear: a landed blow wears the striker's weapon and the armour piece it struck (G9, Roleplay and Realism's equipDamage)
+#+authors: Zach Podbielniak
+#+categories: librefall combat g9
+#+created: 2026-10-19T00:00:00-04:00
+#+updated: 2026-10-19T00:00:00-04:00
+#+version: 0.1.0
+
+Roleplay and Realism (Hazelnut, MIT) wears the gear that takes part in a blow: =equipDamage=.  librefall did not port it with the mod (M11) because its attacks wore nothing; the option =combat.wear= (off: Daggerfall's gear never wears from blows) is the rule on its own, in =src/combat/lf-combat-wear.{h,c}=.  The numbers are librefall's own.
+
+| What | Wear |
+|------+------|
+| the striker's weapon | one condition point per =LF_COMBAT_WEAR_WEAPON_DIVISOR= (12) points of damage dealt, at least one; only a weapon the striker carries (never an arrow, never fists) |
+| the struck armour piece | one point per =LF_COMBAT_WEAR_ARMOR_DIVISOR= (6) points, at least one; the piece on the body part the blow struck (=lf_equip_table_get_item_for_body_part()=: the helm over the head, the cuirass over the chest ...) |
+
+A piece at zero condition breaks as Daggerfall's items do (=lf_effects_c_lower_condition()=: its "breaks" payloads run and it leaves the inventory).  The player is told of the one that matters ("Your steel longsword breaks."): the struck armour first, else the weapon.  Applied by =LfMelee= for the player's blows and by the enemy AI for the blows of class foes against the player or each other; a monster's natural attacks wear nothing (it holds no weapon), arrows wear nothing.
+
+Pair it with the repair kits of =supply.repair-kits= ([[file:feel.org][feel.org]]) and the smiths' repairs; with =economy.condition-prices= a worn piece is also worth less ([[file:../mods/roleplay-realism.org][mods/roleplay-realism.org]]).
+
+* Tests
+
+=tests/test-combat-feel.c= =/combat-feel/wear=: the amounts, the weapon and the armour piece wearing by the damage, an arrow and fists wearing nothing, the break and its message, and the option off.
