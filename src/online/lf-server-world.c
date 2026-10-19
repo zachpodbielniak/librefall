@@ -42,6 +42,7 @@
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-combat-private.h"
 #include "online/lf-server-pvp-private.h"
+#include "online/lf-walk-grid-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -205,6 +206,7 @@ typedef struct {
 	gdouble     rect[4];     /* the location's area: x min, z min, x max, z max */
 	gdouble    *heights;     /* n * n ground heights: row j at z = -j * step, column i at x = i * step */
 	guint       n_heights;   /* n, 0 without */
+	LfWalkGrid *grid;        /* G1: the exterior's walk grid ("walk"), NULL without */
 	guint64     minute;      /* the last classic minute the encounters were rolled for */
 	guint32     encounters;  /* encounter foes made (their ids) */
 	GHashTable *told;        /* accounts told that the realm runs the room */
@@ -407,6 +409,7 @@ static void melee_player(LfServerWorld *self, Character *c, const gchar *victim,
 static void foe_make_body(LfServerWorld *self, Foe *foe);
 static LrgNavLevel *room_level(LfServerWorld *self, const gchar *key, GVariant *plan);
 static void sim_door_changed(Sim *sim, Door *door);
+static gboolean sim_ground(Sim *sim, gdouble x, gdouble z, gdouble *out);
 
 /* ------------------------------------------------------------------ */
 /* Small things                                                       */
@@ -1515,6 +1518,34 @@ plan_exterior_ok(
 				return plan_fail(error, "the exterior's location is no area");
 		}
 	}
+	{
+		g_autoptr(GVariant) walk = NULL;
+
+		walk = g_variant_lookup_value(plan, "walk", NULL);
+		if (walk != NULL) {
+			g_autoptr(GVariant) cells = NULL;
+			const guint8 *data;
+			gdouble cell;
+			guint32 size;
+			gsize n;
+			gsize i;
+
+			if (!g_variant_is_of_type(walk, G_VARIANT_TYPE_VARDICT))
+				return plan_fail(error, "walk is not an a{sv}");
+			cells = g_variant_lookup_value(walk, "cells", G_VARIANT_TYPE_BYTESTRING);
+			if (cells == NULL || !g_variant_lookup(walk, "cell", "d", &cell) ||
+			    !g_variant_lookup(walk, "size", "u", &size))
+				return plan_fail(error, "walk needs cell d, size u and cells ay");
+			n = g_variant_get_size(cells);
+			if (!isfinite(cell) || cell < 0.25 || cell > 64.0 || size < 2 || size > 4096 ||
+			    n != (gsize)size * size)
+				return plan_fail(error, "walk is not a square grid of cells");
+			data = (const guint8 *)g_variant_get_data(cells);
+			for (i = 0; i < n; i++)
+				if (data[i] > LF_WALK_GRID_WATER)
+					return plan_fail(error, "a walk cell is neither open, blocked nor water");
+		}
+	}
 	heights = g_variant_lookup_value(plan, "heights", NULL);
 	if (heights != NULL) {
 		const gdouble *values;
@@ -1715,6 +1746,7 @@ sim_free(gpointer data)
 	g_hash_table_unref(sim->containers);
 	g_clear_object(&sim->level);
 	g_free(sim->heights);
+	g_clear_pointer(&sim->grid, lf_walk_grid_free);
 	g_clear_pointer(&sim->told, g_hash_table_unref);
 	g_free(sim);
 }
@@ -1966,6 +1998,22 @@ sim_from_plan(
 			                                 &sim->rect[2], &sim->rect[3]);
 			sim->minute = lf_world_time_to_classic(self->clock);
 			sim->told = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		}
+		{
+			g_autoptr(GVariant) walk = NULL;
+
+			walk = g_variant_lookup_value(plan, "walk", G_VARIANT_TYPE_VARDICT);
+			if (walk != NULL) {
+				g_autoptr(GVariant) cells = NULL;
+				gdouble cell;
+				guint32 size;
+
+				cells = g_variant_lookup_value(walk, "cells", G_VARIANT_TYPE_BYTESTRING);
+				if (cells != NULL && g_variant_lookup(walk, "cell", "d", &cell) &&
+				    g_variant_lookup(walk, "size", "u", &size))
+					sim->grid = lf_walk_grid_new(size, cell, (const guint8 *)g_variant_get_data(cells),
+					                             g_variant_get_size(cells));
+			}
 		}
 		heights = g_variant_lookup_value(plan, "heights", G_VARIANT_TYPE("ad"));
 		if (heights != NULL) {
@@ -4315,6 +4363,84 @@ walk_straight(
 		foe->pos[i] += (goal[i] - foe->pos[i]) * move / d;
 }
 
+/* G1: an exterior's walker keeps to the ground of its plan */
+static void
+foe_to_ground(
+	Sim *sim,
+	Foe *foe
+){
+	gdouble ground;
+
+	if (!foe->flies && sim_ground(sim, foe->pos[0], foe->pos[2], &ground))
+		foe->pos[1] = ground;
+}
+
+/*
+ * foe_walk_grid:
+ * G1: one step of a foe over an exterior's walk grid: straight while the
+ * line to the goal crosses only open cells, else along a path of the
+ * grid's bounded A* (asked again as foe_walk() asks the mesh), round the
+ * buildings and through the gates; on the plan's ground.
+ */
+static gboolean
+foe_walk_grid(
+	LfServerWorld *self,
+	Sim           *sim,
+	Foe           *foe,
+	const gdouble *goal,
+	gdouble        budget,
+	gdouble        step
+){
+	if (lf_walk_grid_line_clear(sim->grid, foe->pos, goal)) {
+		foe_clear_path(foe);
+		walk_straight(foe, goal, budget);
+		foe_to_ground(sim, foe);
+		return TRUE;
+	}
+	foe->path_age += step;
+	if (foe->path_failed && foe->path_age < LF_SERVER_COMBAT_REPATH * 2.0)
+		return FALSE;
+	if (foe->path == NULL || foe->path_i >= foe->path_n ||
+	    (foe->path_age >= LF_SERVER_COMBAT_REPATH && distance(goal, foe->path_goal) > 1.0)) {
+		guint n;
+
+		foe_clear_path(foe);
+		foe->path_age = 0.0;
+		memcpy(foe->path_goal, goal, sizeof(foe->path_goal));
+		foe->path = lf_walk_grid_find_path(sim->grid, foe->pos, goal, LF_WALK_GRID_MAX_EXPANDED, &n, NULL);
+		self->stats.paths++;
+		if (foe->path == NULL) {
+			self->stats.paths_failed++;
+			foe->path_failed = TRUE;
+			return FALSE;
+		}
+		foe->path_failed = FALSE;
+		foe->path_n = n;
+		foe->path_i = 1;
+	}
+	while (budget > 1e-6 && foe->path_i < foe->path_n) {
+		gdouble waypoint[3];
+		gdouble leg;
+
+		waypoint[0] = foe->path[foe->path_i * 3];
+		waypoint[1] = foe->pos[1];
+		waypoint[2] = foe->path[foe->path_i * 3 + 2];
+		leg = hypot(waypoint[0] - foe->pos[0], waypoint[2] - foe->pos[2]);
+		foe->yaw = atan2(waypoint[0] - foe->pos[0], waypoint[2] - foe->pos[2]) * 180.0 / G_PI;
+		if (leg <= budget) {
+			foe->pos[0] = waypoint[0];
+			foe->pos[2] = waypoint[2];
+			budget -= leg;
+			foe->path_i++;
+		} else {
+			walk_straight(foe, waypoint, budget);
+			budget = 0.0;
+		}
+		foe_to_ground(sim, foe);
+	}
+	return TRUE;
+}
+
 /*
  * foe_walk:
  * One step of a foe towards @goal, stopping @short_of it: straight when
@@ -4348,7 +4474,11 @@ foe_walk(
 	budget = MIN(foe->speed * step, d - short_of);
 	foe->yaw = atan2(goal[0] - foe->pos[0], goal[2] - foe->pos[2]) * 180.0 / G_PI;
 	if (sim->level == NULL || !lrg_nav_level_is_baked(sim->level)) {
+		/* G1: an exterior walks its grid (a flier flies straight over it) */
+		if (sim->grid != NULL && !foe->flies)
+			return foe_walk_grid(self, sim, foe, goal, budget, step);
 		walk_straight(foe, goal, budget);
+		foe_to_ground(sim, foe);
 		return TRUE;
 	}
 	point_above(foe->pos, 0.0, from);
@@ -9116,6 +9246,25 @@ lf_server_world_find_path(
 
 	*n_points = 0;
 	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	/* G1: an exterior's walk grid (its ground for the heights) */
+	if (sim != NULL && (sim->level == NULL || !lrg_nav_level_is_baked(sim->level)) && sim->grid != NULL) {
+		guint i;
+
+		if (out_has_level != NULL)
+			*out_has_level = TRUE;
+		path = lf_walk_grid_find_path(sim->grid, from, to, LF_WALK_GRID_MAX_EXPANDED, &n, NULL);
+		self->stats.paths++;
+		if (path == NULL)
+			return NULL;
+		for (i = 0; i < n; i++) {
+			gdouble ground;
+
+			path[i * 3 + 1] = sim_ground(sim, path[i * 3], path[i * 3 + 2], &ground) ? (gfloat)ground
+			                                                                        : (gfloat)from[1];
+		}
+		*n_points = n;
+		return path;
+	}
 	if (out_has_level != NULL)
 		*out_has_level = sim != NULL && sim->level != NULL && lrg_nav_level_is_baked(sim->level);
 	if (sim == NULL || sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
@@ -9145,6 +9294,9 @@ lf_server_world_can_walk(
 	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), TRUE);
 
 	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	/* G1: an exterior's walk grid */
+	if (sim != NULL && (sim->level == NULL || !lrg_nav_level_is_baked(sim->level)) && sim->grid != NULL)
+		return lf_walk_grid_line_clear(sim->grid, from, to);
 	if (sim == NULL || sim->level == NULL || !lrg_nav_level_is_baked(sim->level))
 		return TRUE;
 	point_above(from, 0.0, a);

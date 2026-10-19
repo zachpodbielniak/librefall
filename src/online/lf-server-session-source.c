@@ -19,7 +19,9 @@
  */
 
 #include "librefall.h"
+#include "online/lf-walk-grid-private.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -30,6 +32,7 @@ struct _LfServerSessionSource {
 };
 
 static void lf_server_session_source_iface_init(LfServerRoomSourceInterface *iface);
+static GVariant *plan_walk(LfOverworld *overworld, gint x, gint y, const gfloat *frame, guint *out_blocked);
 static void lf_server_session_source_crafting_init(LfServerCraftingWorldInterface *iface);
 static void lf_server_session_source_estate_init(LfServerEstateAuthorityInterface *iface);
 
@@ -426,6 +429,8 @@ plan_exterior(
 		}
 	}
 	g_variant_dict_insert_value(&plan, "heights", g_variant_builder_end(&heights));
+	/* G1: the walk grid round the buildings, through the gates */
+	g_variant_dict_insert_value(&plan, "walk", plan_walk(overworld, x, y, frame, NULL));
 
 	g_variant_dict_init(&exterior, NULL);
 	climate = lf_world_get_maps(world) != NULL ? lf_maps_file_get_climate_index(lf_world_get_maps(world), x, y)
@@ -444,6 +449,110 @@ plan_exterior(
 		                                          (gdouble)(start[1] - frame[1]),
 		                                          (gdouble)(start[2] - frame[2])));
 	return g_variant_ref_sink(g_variant_dict_end(&plan));
+}
+
+/*
+ * plan_walk:
+ * G1: the exterior's walk grid ("walk"): cells of LF_WALK_GRID_CELL in
+ * the pixel's fixed frame; a cell is blocked where a wall of the pixel
+ * scene (its static collision: buildings, town walls, fences; a triangle
+ * steeper than 60 degrees) stands between knee and head height over the
+ * ground there, water where the ground tile is water, open elsewhere.
+ * A town's gates are gaps in its walls, so they stay open.
+ */
+static GVariant *
+plan_walk(
+	LfOverworld *overworld,
+	gint         x,
+	gint         y,
+	const gfloat *frame,
+	guint       *out_blocked
+){
+	g_autofree guint8 *cells = NULL;
+	GVariantDict walk;
+	LfScene *scene;
+	gfloat origin[3];
+	gpointer copy;
+	guint size;
+	guint blocked;
+	guint i;
+	guint j;
+
+	size = (guint)ceil((gdouble)LF_TERRAIN_SIZE / LF_WALK_GRID_CELL);
+	cells = g_new0(guint8, (gsize)size * size);
+	scene = lf_overworld_get_pixel_scene(overworld, x, y);
+	if (scene != NULL && lf_overworld_get_pixel_scene_origin(overworld, x, y, origin)) {
+		LfCollisionGeometry *geometry;
+		const gfloat *vertices;
+		guint n_floats;
+		guint t;
+
+		geometry = lf_scene_get_collision_geometry(scene);
+		vertices = geometry != NULL ? lf_collision_geometry_get_vertices(geometry, &n_floats) : NULL;
+		for (t = 0; vertices != NULL && t + 9u <= n_floats; t += 9u) {
+			gfloat tri[9];
+			gfloat e1[3];
+			gfloat e2[3];
+			gfloat normal[3];
+			gfloat length;
+			gfloat low;
+			gfloat high;
+			gfloat ground;
+			guint k;
+
+			/* the scene is anchored at the town's origin: into the pixel's frame */
+			for (k = 0; k < 9; k++)
+				tri[k] = vertices[t + k] + origin[k % 3] - frame[k % 3];
+			for (k = 0; k < 3; k++) {
+				e1[k] = tri[3 + k] - tri[k];
+				e2[k] = tri[6 + k] - tri[k];
+			}
+			normal[0] = e1[1] * e2[2] - e1[2] * e2[1];
+			normal[1] = e1[2] * e2[0] - e1[0] * e2[2];
+			normal[2] = e1[0] * e2[1] - e1[1] * e2[0];
+			length = sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+			/* floors, roofs and slopes one walks on are no walls */
+			if (length < 1e-6f || fabsf(normal[1]) / length > 0.5f)
+				continue;
+			low = MIN(MIN(tri[1], tri[4]), tri[7]);
+			high = MAX(MAX(tri[1], tri[4]), tri[7]);
+			if (!lf_overworld_get_ground_height(overworld, frame[0] + (tri[0] + tri[3] + tri[6]) / 3.0f,
+			                                    frame[2] + (tri[2] + tri[5] + tri[8]) / 3.0f, &ground))
+				continue;
+			ground -= frame[1];
+			/* a wall a walker runs into: across knee to head height */
+			if (high < ground + 0.4f || low > ground + 1.8f)
+				continue;
+			lf_walk_grid_mark_triangle(cells, size, LF_WALK_GRID_CELL, tri, LF_WALK_GRID_BLOCKED);
+		}
+	}
+	/* water: the ground tile 0 under the cell's middle */
+	blocked = 0;
+	for (j = 0; j < size; j++) {
+		for (i = 0; i < size; i++) {
+			guint record;
+			guint8 *cell;
+
+			cell = &cells[(gsize)j * size + i];
+			if (*cell == LF_WALK_GRID_OPEN &&
+			    lf_overworld_get_tile_at(overworld, frame[0] + ((gfloat)i + 0.5f) * (gfloat)LF_WALK_GRID_CELL,
+			                             frame[2] - ((gfloat)j + 0.5f) * (gfloat)LF_WALK_GRID_CELL, &record) &&
+			    record == 0)
+				*cell = LF_WALK_GRID_WATER;
+			if (*cell == LF_WALK_GRID_BLOCKED)
+				blocked++;
+		}
+	}
+	if (out_blocked != NULL)
+		*out_blocked = blocked;
+	g_variant_dict_init(&walk, NULL);
+	g_variant_dict_insert(&walk, "cell", "d", LF_WALK_GRID_CELL);
+	g_variant_dict_insert(&walk, "size", "u", (guint32)size);
+	copy = g_steal_pointer(&cells);
+	g_variant_dict_insert_value(&walk, "cells", g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, copy,
+	                                                                     (gsize)size * size, TRUE, g_free,
+	                                                                     copy));
+	return g_variant_dict_end(&walk);
 }
 
 /* puts the source's session outside at the map pixel (x, y) */

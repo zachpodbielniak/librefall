@@ -38,6 +38,7 @@
 #define EAST  "exterior:6,5"
 #define FAR   "exterior:9,9"
 #define CRYPT "dungeon:5,5"
+#define GATED "exterior:5,6"
 
 /* the built-in catalog's giant rat */
 #define RAT (0)
@@ -168,6 +169,51 @@ exterior_plan(gdouble height)
 	return g_variant_dict_end(&plan);
 }
 
+/*
+ * a flat exterior with a walk grid: a town wall along X = 200 .. 202 from
+ * the pixel's south edge to Z = -600, its gate at Z = -300 .. -306, and
+ * a foe west of the wall that fights whoever comes near
+ */
+static GVariant *
+gated_plan(void)
+{
+	g_autoptr(GVariant) base = NULL;
+	GVariantDict plan;
+	GVariantDict walk;
+	guint8 *cells;
+	gpointer copy;
+	guint size;
+	guint i;
+	guint j;
+
+	base = g_variant_ref_sink(exterior_plan(0.0));
+	g_variant_dict_init(&plan, base);
+	size = (guint)ceil((gdouble)LF_TERRAIN_SIZE / 2.0);
+	cells = g_new0(guint8, (gsize)size * size);
+	for (j = 0; j < 300; j++) {
+		/* rows 150 .. 152 (Z -300 .. -306) are the gate */
+		if (j >= 150 && j <= 152)
+			continue;
+		cells[(gsize)j * size + 100] = 1;
+	}
+	/* a pond south of the gate, east of the wall */
+	for (j = 160; j < 170; j++)
+		for (i = 110; i < 120; i++)
+			cells[(gsize)j * size + i] = 2;
+	copy = cells;
+	g_variant_dict_init(&walk, NULL);
+	g_variant_dict_insert(&walk, "cell", "d", 2.0);
+	g_variant_dict_insert(&walk, "size", "u", (guint32)size);
+	g_variant_dict_insert_value(&walk, "cells", g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, copy,
+	                                                                     (gsize)size * size, TRUE, g_free, copy));
+	g_variant_dict_insert_value(&plan, "walk", g_variant_dict_end(&walk));
+	g_variant_dict_insert_value(&plan, "foes", g_variant_new_parsed(
+		"[{'id': <uint32 9>, 'name': <'Wolf'>, 'mobile': <int32 -1>, 'level': <uint32 1>, "
+		"'health': <uint32 500>, 'damage-min': <uint32 1>, 'damage-max': <uint32 1>, 'speed': <6.0>, "
+		"'x': <150.0>, 'y': <0.0>, 'z': <-100.0>}]"));
+	return g_variant_dict_end(&plan);
+}
+
 /* --- geometry of a dungeon plan --- */
 
 static void
@@ -284,6 +330,7 @@ realm_setup(Realm *realm)
 	realm->plans = lf_server_plan_source_new();
 	g_assert_true(lf_server_plan_source_set_plan(realm->plans, HERE, exterior_plan(0.0), &error));
 	g_assert_true(lf_server_plan_source_set_plan(realm->plans, CRYPT, crypt_plan(), &error));
+	g_assert_true(lf_server_plan_source_set_plan(realm->plans, GATED, gated_plan(), &error));
 	g_assert_no_error(error);
 	lf_server_world_set_room_source(lf_server_get_world(realm->server), LF_SERVER_ROOM_SOURCE(realm->plans));
 	g_signal_connect(lf_server_get_world(realm->server), "encounter", G_CALLBACK(on_encounter), realm);
@@ -490,6 +537,9 @@ test_plan_check(void)
 		"{'heights': <[1.0]>}",
 		"{'heights': <['high']>}",
 		"{'heights': <[1.0, 2.0, 3.0, inf]>}",
+		"{'walk': <{'cell': <2.0>, 'size': <uint32 2>}>}",
+		"{'walk': <{'cell': <2.0>, 'size': <uint32 2>, 'cells': <@ay [0, 0, 0]>}>}",
+		"{'walk': <{'cell': <2.0>, 'size': <uint32 2>, 'cells': <@ay [0, 0, 0, 7]>}>}",
 	};
 	guint i;
 
@@ -766,6 +816,93 @@ test_steps(void)
 	realm_teardown(&realm);
 }
 
+typedef struct {
+	Realm *realm;
+} Wolf;
+
+/* the wolf of the gated room stands east of the wall */
+static gboolean
+wolf_through(gpointer data)
+{
+	g_autoptr(GVariant) room = NULL;
+	g_autoptr(GVariant) foes = NULL;
+	const gchar *name;
+	gboolean alive;
+	guint32 id;
+	guint32 health;
+	gdouble x;
+	gdouble y;
+	gdouble z;
+
+	room = lf_server_world_describe_room(lf_server_get_world(((Wolf *)data)->realm->server), GATED);
+	foes = room != NULL ? g_variant_lookup_value(room, "foes", G_VARIANT_TYPE("a(usbuddd)")) : NULL;
+	if (foes == NULL || g_variant_n_children(foes) == 0)
+		return FALSE;
+	g_variant_get_child(foes, 0, "(u&sbuddd)", &id, &name, &alive, &health, &x, &y, &z);
+	/* never inside the wall */
+	g_assert_false(x > 200.2 && x < 201.8 && (z > -299.5 || z < -306.5) && z > -600.0);
+	return x > 206.0;
+}
+
+/* a server-run exterior's foes and bots walk its grid: round the town wall, through its gate */
+static void
+test_walk_grid(void)
+{
+	g_autoptr(GError) error = NULL;
+	Realm realm;
+	LfOnlineClient *a;
+	LfServerWorld *world;
+	gdouble west[3] = { 150.0, 0.0, -100.0 };
+	gdouble east[3] = { 260.0, 0.0, -100.0 };
+	gdouble pond[3] = { 230.0, 0.0, -330.0 };
+	gfloat *path;
+	gboolean has_level;
+	gboolean through_gate;
+	guint n;
+	guint i;
+	Wolf wolf;
+
+	if (!realm_setup(&realm))
+		return;
+	g_object_set(realm.config, "foe-aggro-radius", 400.0, NULL);
+	world = lf_server_get_world(realm.server);
+	a = realm_join(&realm, "Aldric");
+	enter(&realm, a, GATED, east[0], east[1], east[2]);
+	g_assert_true(lf_server_world_is_room_run(world, GATED));
+
+	/* the wall bars the straight walk; the way goes through the gate */
+	g_assert_false(lf_server_world_can_walk(world, GATED, west, east));
+	path = lf_server_world_find_path(world, GATED, west, east, &n, &has_level);
+	g_assert_true(has_level);
+	g_assert_nonnull(path);
+	through_gate = FALSE;
+	/* the leg that crosses X = 201 crosses it in the gate */
+	for (i = 0; i + 1 < n; i++) {
+		gfloat x0 = path[i * 3];
+		gfloat x1 = path[(i + 1) * 3];
+
+		if ((x0 - 201.0f) * (x1 - 201.0f) <= 0.0f && x0 != x1) {
+			gfloat t = (201.0f - x0) / (x1 - x0);
+			gfloat z = path[i * 3 + 2] + (path[(i + 1) * 3 + 2] - path[i * 3 + 2]) * t;
+
+			g_assert_cmpfloat(z, <, -299.5f);
+			g_assert_cmpfloat(z, >, -306.5f);
+			through_gate = TRUE;
+		}
+	}
+	g_assert_true(through_gate);
+	g_assert_cmpfloat(fabsf(path[(n - 1) * 3] - (gfloat)east[0]), <, 0.01f);
+	g_free(path);
+	/* the pond is no road either: nothing ends in the water by walking */
+	g_assert_false(lf_server_world_can_walk(world, GATED, east, pond));
+
+	/* the wolf comes for the player round the wall, never through it */
+	wolf.realm = &realm;
+	g_assert_true(run_until(&realm, wolf_through, &wolf, 60.0));
+	(void)error;
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int    argc,
@@ -779,5 +916,6 @@ main(
 	g_test_add_func("/online-exteriors/arrival", test_arrival);
 	g_test_add_func("/online-exteriors/encounters", test_encounters);
 	g_test_add_func("/online-exteriors/steps", test_steps);
+	g_test_add_func("/online-exteriors/walk-grid", test_walk_grid);
 	return g_test_run();
 }
