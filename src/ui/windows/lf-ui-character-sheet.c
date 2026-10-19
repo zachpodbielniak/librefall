@@ -105,7 +105,7 @@ display_nick(
 	if (nick == NULL)
 		return g_strdup("");
 	if (strcmp(nick, "hand-to-hand") == 0)
-		return g_strdup("Hand-to-Hand");
+		return g_strdup(LF_TR("Hand-to-Hand"));
 	text = g_strdup(nick);
 	start = TRUE;
 	for (p = text; *p != '\0'; p++) {
@@ -285,7 +285,7 @@ refresh(LfUiWindows *w)
 	if (leveling) {
 		g_autofree gchar *bonus = NULL;
 
-		bonus = g_strdup_printf("Bonus %d", points_left(state, session));
+		bonus = g_strdup_printf(LF_TR("Bonus %d"), points_left(state, session));
 		lf_ui_win_set_text(w, "CharacterSheetBonus", bonus);
 	}
 
@@ -354,7 +354,7 @@ skills_text(
 
 	career = lf_entity_get_career(entity);
 	if (career == NULL)
-		return g_strdup("No class, no skills.");
+		return g_strdup(LF_TR("No class, no skills."));
 	text = g_string_new(NULL);
 	switch (which) {
 	case SHEET_PRIMARY:
@@ -397,7 +397,7 @@ level_text(LfPlayer *player)
 	current = ((gdouble)(lf_player_get_level_up_skill_sum(player) -
 	                     lf_player_get_starting_level_up_skill_sum(player)) + 28.0) / 15.0;
 	percent = (gint)((current - (gdouble)(gint)current) * 100.0);
-	return g_strdup_printf("Level %d\nYou are %d%% of the way to the next level.",
+	return g_strdup_printf(LF_TR("Level %d\nYou are %d%% of the way to the next level."),
 	                       lf_entity_get_level(LF_ENTITY(player)), CLAMP(percent, 0, 99));
 }
 
@@ -457,7 +457,7 @@ health_text(LfPlayer *player)
 	LfEntity *entity;
 
 	entity = LF_ENTITY(player);
-	return g_strdup_printf("Health %d/%d\nFatigue %d/%d\nMagicka %d/%d",
+	return g_strdup_printf(LF_TR("Health %d/%d\nFatigue %d/%d\nMagicka %d/%d"),
 	                       lf_entity_get_health(entity), lf_entity_get_max_health(entity),
 	                       lf_entity_get_fatigue(entity) / LF_FORMULAS_FATIGUE_MULTIPLIER,
 	                       lf_entity_get_max_fatigue(entity) / LF_FORMULAS_FATIGUE_MULTIPLIER,
@@ -485,7 +485,7 @@ attribute_click(
 		g_autofree gchar *text = NULL;
 
 		name = display_nick(LF_TYPE_ATTRIBUTE, (gint)attribute);
-		text = g_strdup_printf("%s %d (permanent %d)", name,
+		text = g_strdup_printf(LF_TR("%s %d (permanent %d)"), name,
 		                       lf_entity_get_attribute(entity, attribute),
 		                       lf_entity_get_permanent_attribute(entity, attribute));
 		show_info(w, text);
@@ -520,7 +520,7 @@ exit_sheet(
 	state = sheet_state(w);
 	if (session != NULL && player != NULL && pending_points(session) > 0) {
 		if (points_left(state, session) > 0 && !working_all_max(state, LF_ENTITY(player))) {
-			show_info(w, "You must distribute all of your bonus points.");
+			show_info(w, LF_TR("You must distribute all of your bonus points."));
 			return;
 		}
 		if (!lf_progression_spend_bonus_points(lf_session_get_progression(session),
@@ -613,7 +613,7 @@ sheet_action(
 		else if (id == SHEET_HEALTH)
 			text = health_text(player);
 		else if (id == SHEET_GOLD)
-			text = g_strdup_printf("You carry %d gold pieces.", lf_entity_get_gold(LF_ENTITY(player)));
+			text = g_strdup_printf(LF_TR("You carry %d gold pieces."), lf_entity_get_gold(LF_ENTITY(player)));
 		if (text != NULL)
 			show_info(w, text);
 		break;

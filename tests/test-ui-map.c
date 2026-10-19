@@ -110,6 +110,20 @@ key(
 	                       args);
 }
 
+/* G7: @seconds of the map window's OnUpdate (the identify flashing) */
+static void
+elapse(
+	Fx      *f,
+	gdouble  seconds
+){
+	g_autoptr(LfHookEvent) args = NULL;
+
+	args = lf_hook_event_new(LF_HOOK_UI_EVENT);
+	lf_hook_event_set_double(args, "elapsed", seconds);
+	lf_ui_frame_run_script(lf_ui_manager_get_frame(f->ui, LF_UI_MAP_WINDOW_NAME), LF_UI_SCRIPT_ON_UPDATE,
+	                       args);
+}
+
 /* pixels of the sheet near an ink */
 static guint
 inked(
@@ -246,6 +260,50 @@ test_town_tabs(
 	g_assert_nonnull(strstr(lf_ui_map_window_get_status(f->ui), LF_TS_DUNGEON_NAME));
 	g_assert_true(shown(f, "MapWindowTravel"));
 	g_assert_false(lf_ui_map_window_click_sheet(f->ui, 2.0, 0.5));
+
+	/* G7 (U10.1): the selection's crosshair flashes four times, half a second each */
+	{
+		gint ix;
+		gint iy;
+		guint k;
+
+		g_assert_true(lf_ui_map_window_get_identify(f->ui, &ix, &iy));
+		g_assert_cmpint(ix, ==, LF_TS_DUNGEON_X);
+		g_assert_cmpint(iy, ==, LF_TS_DUNGEON_Y);
+		for (k = 0; k < 4; k++) {
+			elapse(f, 0.25);
+			g_assert_true(lf_ui_map_window_get_identify(f->ui, NULL, NULL));
+			elapse(f, 0.25);
+			g_assert_false(lf_ui_map_window_get_identify(f->ui, NULL, NULL));
+			elapse(f, 0.5);
+			g_assert_cmpint(lf_ui_map_window_get_identify(f->ui, NULL, NULL), ==, k < 3);
+		}
+		elapse(f, 5.0);
+		g_assert_false(lf_ui_map_window_get_identify(f->ui, NULL, NULL));
+	}
+
+	/* G7 (U10.1): the ports filter: the fixture's port town (MAPS.BSA's flag) stays,
+	 * the dungeon goes */
+	g_assert_true(shown(f, "MapWindowPorts"));
+	before = lf_map_model_count_shown(model, LF_MAP_TAB_REGION);
+	g_assert_true(lf_ui_map_window_click(f->ui, "Ports"));
+	g_assert_cmpint(lf_map_model_get_filter(model) & LF_MAP_PLACE_PORTS, !=, 0);
+	g_assert_cmpuint(lf_map_model_count_shown(model, LF_MAP_TAB_REGION), ==, 1);
+	g_assert_false(lf_map_model_place_shown(model, (guint)lf_map_model_find_place(model, LF_TS_DUNGEON_NAME), -1));
+	{
+		const LfMapPlace *places;
+		guint n;
+		guint k;
+
+		places = lf_map_model_get_places(model, &n);
+		for (k = 0; k < n; k++) {
+			if (lf_map_model_place_shown(model, k, -1))
+				g_assert_true(places[k].port);
+		}
+	}
+	g_assert_true(lf_ui_map_window_click(f->ui, "Ports"));
+	g_assert_cmpuint(lf_map_model_count_shown(model, LF_MAP_TAB_REGION), ==, before);
+	lf_map_model_set_selected(model, lf_map_model_find_place(model, LF_TS_DUNGEON_NAME));
 
 	/* the filters: every kind off hides every place, on again shows them */
 	before = lf_map_model_count_shown(model, LF_MAP_TAB_REGION);

@@ -15,6 +15,7 @@
  */
 
 #include "librefall.h"
+#include "macro/lf-macro-python-private.h"
 
 #include <libregnum.h>
 #include <string.h>
@@ -156,13 +157,34 @@ lua_wrapper(const gchar *line)
 		if (strstr(line, close) == NULL)
 			break;
 	}
+	/*
+	 * G7: locals carry from line to line.  Every line runs in one scope table (the
+	 * globals behind it), and at the statements' return a debug hook copies the
+	 * chunk's locals into it, so "local x = 5" on one line is "x" on the next.
+	 */
 	return g_strdup_printf(
 		"local __load = loadstring or load\n"
+		"local __scope = rawget(_G, \"__console_scope\")\n"
+		"if __scope == nil then\n"
+		"  __scope = setmetatable({}, { __index = _G })\n"
+		"  rawset(_G, \"__console_scope\", __scope)\n"
+		"end\n"
+		"local function __compile(s)\n"
+		"  local f, e\n"
+		"  if setfenv then\n"
+		"    f, e = __load(s, \"=console\")\n"
+		"    if f then setfenv(f, __scope) end\n"
+		"  else\n"
+		"    f, e = __load(s, \"=console\", \"t\", __scope)\n"
+		"  end\n"
+		"  return f, e\n"
+		"end\n"
 		"local __src = [%s[\n%s]%s]\n"
-		"local __f = __load(\"return \" .. __src, \"=console\")\n"
+		"local __f = __compile(\"return \" .. __src)\n"
+		"local __expression = __f ~= nil\n"
 		"if __f == nil then\n"
 		"  local __e\n"
-		"  __f, __e = __load(__src, \"=console\")\n"
+		"  __f, __e = __compile(__src)\n"
 		"  if __f == nil then error(__e, 0) end\n"
 		"end\n"
 		"local function __show(...)\n"
@@ -172,7 +194,23 @@ lua_wrapper(const gchar *line)
 		"  for i = 1, n do t[i] = tostring((select(i, ...))) end\n"
 		"  lf.console.print(table.concat(t, \"\\t\"))\n"
 		"end\n"
-		"__show(__f())\n", eq, line, eq);
+		"if not __expression and debug and debug.sethook then\n"
+		"  local __chunk = __f\n"
+		"  debug.sethook(function()\n"
+		"    local info = debug.getinfo(2, \"f\")\n"
+		"    if info ~= nil and info.func == __chunk then\n"
+		"      local i = 1\n"
+		"      while true do\n"
+		"        local name, value = debug.getlocal(2, i)\n"
+		"        if name == nil then break end\n"
+		"        if name:sub(1, 1) ~= \"(\" then __scope[name] = value end\n"
+		"        i = i + 1\n"
+		"      end\n"
+		"    end\n"
+		"  end, \"r\")\n"
+		"end\n"
+		"__show(__f())\n"
+		"if debug and debug.sethook then debug.sethook() end\n", eq, line, eq);
 }
 
 /* LrgScriptScheduler::task-finished: a console task's error is printed */
@@ -264,7 +302,30 @@ eval_line(
 		return NULL;
 	}
 #endif
-	/* python, pygobject, js, c: once, to the end */
+	/* G7: Python and PyGObject lines are tasks too (a thread the scheduler hands one budget a
+	 * frame at a time, src/macro/lf-macro-python.c): a loop does not hold the frame */
+	if (lf_macro_python_is_runtime(context)) {
+		g_autoptr(LrgScriptTask) task = NULL;
+		g_autofree gchar *name = NULL;
+		guint id;
+
+		follow_scheduler(self);
+		if (self->scheduler == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the session has no task scheduler");
+			return NULL;
+		}
+		task = lf_macro_python_task_new(context, self->scheduler, (gint64)(1000000 + ++self->serial),
+		                                "console", line, error);
+		if (task == NULL)
+			return NULL;
+		name = g_strdup_printf("console:%u", self->serial);
+		lrg_script_task_set_name(task, name);
+		lrg_script_task_set_owner(task, LF_DEV_CONSOLE_OWNER);
+		id = lrg_script_scheduler_add(self->scheduler, task);
+		g_hash_table_add(self->tasks, GUINT_TO_POINTER(id));
+		return NULL;
+	}
+	/* js, c: once, to the end */
 	if (!lrg_scripting_load_string(context, "console", line, error))
 		return NULL;
 	return NULL;

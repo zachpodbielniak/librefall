@@ -1486,6 +1486,136 @@ print_saves(LfConfig *config)
 }
 
 /*
+ * l10n_template:
+ * --generate-l10n-template: the built-in table, then (G7) a row for every
+ * value of the configuration's enum options ("third-person" and the like,
+ * which the options window shows by their nick), so a pack can translate
+ * them too.  Keys and values start equal, as in the table.
+ */
+static gchar *
+l10n_template(void)
+{
+	g_autofree GParamSpec **specs = NULL;
+	g_autoptr(GHashTable) seen = NULL;
+	GString *out;
+	LfConfig *config;
+	guint n_specs;
+	guint i;
+
+	out = g_string_new(lf_l10n_get_builtin_csv());
+	if (out->len > 0 && out->str[out->len - 1] != '\n')
+		g_string_append_c(out, '\n');
+	config = lf_config_get_default();
+	specs = g_object_class_list_properties(G_OBJECT_GET_CLASS(config), &n_specs);
+	seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	for (i = 0; i < n_specs; i++) {
+		GEnumClass *klass;
+		guint v;
+
+		if (!G_IS_PARAM_SPEC_ENUM(specs[i]))
+			continue;
+		klass = G_PARAM_SPEC_ENUM(specs[i])->enum_class;
+		for (v = 0; v < klass->n_values; v++) {
+			const gchar *nick;
+
+			nick = klass->values[v].value_nick;
+			if (nick == NULL || g_hash_table_contains(seen, nick) || lf_l10n_is_builtin_key(nick))
+				continue;
+			g_hash_table_add(seen, g_strdup(nick));
+			g_string_append_printf(out, "%s,%s\n", nick, nick);
+		}
+	}
+	return g_string_free(out, FALSE);
+}
+
+/*
+ * UpgradeMods, UpgradeHolder, upgrade_mods_migrator:
+ * G7: --upgrade-saves converts a slot that holds a mod's section with the
+ * mod's own steps.  For each such slot a headless session is opened with
+ * its own hook bus and the mods are loaded into it (they register their
+ * sections and steps with lf.save.* while they load); the session's
+ * migrator then converts the slot.  Without Daggerfall data, or when a
+ * mod does not load, the slot converts with the built-in steps and its
+ * mod sections stay as they are.
+ */
+typedef struct {
+	LfConfig  *config;
+	LfInstall *install;    /* nullable: data not found */
+} UpgradeMods;
+
+typedef struct {
+	LfHookBus *hooks;
+	LfVfs     *vfs;
+	LfSession *session;
+	LfModHost *mods;
+} UpgradeHolder;
+
+/* the mods unload (and drop their steps) before the session they ran in */
+static void
+upgrade_holder_free(gpointer data)
+{
+	UpgradeHolder *holder;
+
+	holder = (UpgradeHolder *)data;
+	g_clear_object(&holder->mods);
+	g_clear_object(&holder->session);
+	g_clear_object(&holder->vfs);
+	g_clear_object(&holder->hooks);
+	g_free(holder);
+}
+
+static LrgSaveMigrator *
+upgrade_mods_migrator(
+	const gchar         *slot,
+	const gchar * const *mod_sections,
+	gpointer             user_data,
+	gpointer            *out_holder,
+	GDestroyNotify      *out_release,
+	GError             **error
+){
+	UpgradeMods *context;
+	UpgradeHolder *holder;
+	LrgSaveMigrator *migrator;
+	g_autoptr(GError) local = NULL;
+
+	context = (UpgradeMods *)user_data;
+	(void)slot;
+	(void)mod_sections;
+	if (context->install == NULL) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no Daggerfall data to run the mods on");
+		return NULL;
+	}
+	holder = g_new0(UpgradeHolder, 1);
+	holder->hooks = lf_hook_bus_new();
+	holder->vfs = lf_vfs_new(lf_install_get_arena2_path(context->install));
+	holder->session = lf_session_new(context->config, holder->hooks, holder->vfs, &local);
+	if (holder->session == NULL) {
+		g_propagate_error(error, (GError *)g_steal_pointer(&local));
+		upgrade_holder_free(holder);
+		return NULL;
+	}
+
+	/* the mods, with the session known before they run their top level */
+	holder->mods = lf_mod_host_new(context->config, holder->hooks, holder->vfs);
+	lf_mod_host_set_session(holder->mods, holder->session);
+	lf_mod_host_add_bundled_search_paths(holder->mods);
+	lf_mod_host_discover(holder->mods, &local);
+	g_clear_error(&local);
+	if (!lf_mod_host_load_all(holder->mods, &local)) {
+		GPtrArray *failures;
+		guint i;
+
+		failures = lf_mod_host_get_failures(holder->mods);
+		for (i = 0; i < failures->len; i++)
+			g_printerr("librefall: mod %s\n", ((GError *)g_ptr_array_index(failures, i))->message);
+	}
+	migrator = lf_save_game_get_migrator(lf_session_get_save_game(holder->session));
+	*out_holder = holder;
+	*out_release = upgrade_holder_free;
+	return (LrgSaveMigrator *)g_object_ref(migrator);
+}
+
+/*
  * upgrade_saves:
  * --upgrade-saves (U8.1): every slot of saves.dir converted in place
  * (lf_save_upgrade_directory()), one line per slot; LF_EXIT_UPGRADE when
@@ -1493,8 +1623,11 @@ print_saves(LfConfig *config)
  * game data.
  */
 static gint
-upgrade_saves(LfConfig *config)
-{
+upgrade_saves(
+	LfConfig  *config,
+	LfInstall *install
+){
+	UpgradeMods mods_context;
 	g_autoptr(GPtrArray) results = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *directory = NULL;
@@ -1506,7 +1639,10 @@ upgrade_saves(LfConfig *config)
 	g_object_get(config, "saves-dir", &directory, NULL);
 	if (directory == NULL)
 		directory = lf_save_game_default_directory();
-	ok = lf_save_upgrade_directory(directory, &results, &error);
+	mods_context.config = config;
+	mods_context.install = install;
+	ok = opt_no_mods ? lf_save_upgrade_directory(directory, &results, &error) :
+	     lf_save_upgrade_directory_with(directory, upgrade_mods_migrator, &mods_context, &results, &error);
 	if (results == NULL) {
 		g_printerr("librefall: %s: %s\n", directory, error->message);
 		return LF_EXIT_UPGRADE;
@@ -2117,7 +2253,10 @@ main(
 		return LF_EXIT_OK;
 	}
 	if (opt_generate_l10n) {
-		g_print("%s", lf_l10n_get_builtin_csv());
+		g_autofree gchar *template = NULL;
+
+		template = l10n_template();
+		g_print("%s", template);
 		return LF_EXIT_OK;
 	}
 
@@ -2194,8 +2333,6 @@ main(
 	/* listing saves needs no game data either */
 	if (opt_list_saves)
 		return print_saves(config);
-	if (opt_upgrade_saves)
-		return upgrade_saves(config);
 
 	/* listing mods needs no game data: they load without overlays */
 	if (opt_list_mods) {
@@ -2277,6 +2414,14 @@ main(
 		return LF_EXIT_OK;
 	}
 
+	/* G7: --upgrade-saves runs the mods of a slot that holds their sections, so it
+	 * looks for the data too, but converts the built-in sections without it */
+	if (opt_upgrade_saves) {
+		install = lf_install_locator_resolve(locator, &error);
+		g_clear_error(&error);
+		return upgrade_saves(config, install);
+	}
+
 	install = lf_install_locator_resolve(locator, &error);
 	if (install == NULL) {
 		g_printerr("librefall: %s\n", error->message);
@@ -2312,6 +2457,9 @@ main(
 	}
 	g_debug("%u replacement pack(s) mounted", lf_overhauls_apply(replacement_packs, vfs));
 
+	/* G7: the mods' and bundles' translation packs are read through the VFS */
+	lf_l10n_attach_vfs(lf_l10n_get_default(), vfs);
+
 	if (opt_no_mods) {
 		g_autoptr(LfHookEvent) none = NULL;
 
@@ -2325,6 +2473,14 @@ main(
 		/* M9 (U9.2): .dfmod bundles first, so librefall mods win over them */
 		dfmods = load_dfmods(config, vfs);
 		mods = load_mods(config, hooks, vfs);
+	}
+
+	/* G7: the bundles' translation packs (the mods' joined as they loaded) */
+	{
+		g_autoptr(GError) l10n_error = NULL;
+
+		if (!lf_l10n_reload(lf_l10n_get_default(), &l10n_error))
+			g_warning("localization: %s; keeping the current language", l10n_error->message);
 	}
 
 	/* tooling lane: the sandbox locks in here: mods and config.c are compiled

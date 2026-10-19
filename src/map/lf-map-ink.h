@@ -153,6 +153,31 @@ lf_map_ink_paint_world(
 );
 
 /**
+ * lf_map_ink_paint_region_names: (skip)
+ * @canvas: the sheet
+ * @transform: world map pixels to sheet pixels
+ * @regions: region per map pixel, @width x @height bytes (as
+ *   lf_map_ink_paint_world())
+ * @width: the grid's width
+ * @height: the grid's height
+ * @highlight: the only region lettered, -1 for every region
+ *
+ * G7: each region's name lettered in faded ink over its middle with a
+ * stroke font of our own (A to Z, the apostrophe and the hyphen): about
+ * four fifths of the region's width, so the names grow with the zoom and
+ * the small regions' stay out until they are big enough to read.
+ */
+void
+lf_map_ink_paint_region_names(
+	LfMapCanvas          *canvas,
+	const LfMapTransform *transform,
+	const guint8         *regions,
+	guint                 width,
+	guint                 height,
+	gint                  highlight
+);
+
+/**
  * lf_map_ink_place_glyph:
  * @location_type: a location type
  *

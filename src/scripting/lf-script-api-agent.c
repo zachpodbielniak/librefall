@@ -20,6 +20,9 @@
  *   stop()                                 cancel the goal
  *   busy() -> bool, goal() -> nick, status() -> nick, message() -> string|nil
  *   set_running(on), set_timeout(seconds)
+ *   travel_mode([mode]) -> nick            what a waypoint step across the
+ *                                          map does: "stop" (default),
+ *                                          "walk", "fast"
  *   looted() -> int, kills() -> int        what loot() and fight() did
  *
  * Every goal call returns at once with true (started) or raises.  In
@@ -260,6 +263,32 @@ AGENT_HOST(host_agent_set_timeout)
 	return TRUE;
 }
 
+AGENT_HOST(host_agent_travel_mode)
+{
+	LfAgent *agent;
+	const gchar *nick;
+	gint value;
+
+	(void)scripting;
+	agent = require_agent(user_data, "lf.agent.travel_mode", n_args, 0, 1, error);
+	if (agent == NULL)
+		return FALSE;
+	if (n_args == 1) {
+		nick = lf_script_require_string("lf.agent.travel_mode", args, 0, error);
+		if (nick == NULL)
+			return FALSE;
+		if (!lf_enum_from_nick(LF_TYPE_AGENT_TRAVEL, nick, &value)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "lf.agent.travel_mode: unknown mode \"%s\" (stop, walk, fast)", nick);
+			return FALSE;
+		}
+		lf_agent_set_travel(agent, (LfAgentTravel)value);
+	}
+	lf_script_return_string(return_value,
+		lf_enum_to_nick(LF_TYPE_AGENT_TRAVEL, (gint)lf_agent_get_travel(agent)));
+	return TRUE;
+}
+
 AGENT_HOST(host_agent_looted)
 {
 	LfAgent *agent;
@@ -300,6 +329,7 @@ const LfHostFunction lf_script_api_agent_functions[] = {
 	{ "lf_agent_message", host_agent_message },
 	{ "lf_agent_set_running", host_agent_set_running },
 	{ "lf_agent_set_timeout", host_agent_set_timeout },
+	{ "lf_agent_travel_mode", host_agent_travel_mode },
 	{ "lf_agent_looted", host_agent_looted },
 	{ "lf_agent_kills", host_agent_kills },
 	{ NULL, NULL }

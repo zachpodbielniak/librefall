@@ -220,6 +220,46 @@ test_skill_gains(
 	(void)state;
 }
 
+/* G7: gains beyond the skill checks: a script's or a reward's rise counts, a drop and a check's own point do not */
+static void
+test_gains_beyond_checks(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfSkillTracker *tracker;
+	gint base;
+
+	(void)data;
+	tracker = lf_skill_tracker_get_for_session(f->session);
+	g_assert_nonnull(tracker);
+	/* the first tick only takes the values */
+	lf_session_step(f->session, 0.1);
+	g_assert_cmpint(lf_skill_tracker_count_recent(tracker, LF_SKILL_ARCHERY), ==, 0);
+	base = lf_entity_get_base_skill(LF_ENTITY(f->player), LF_SKILL_ARCHERY);
+
+	/* raised by something that is no skill check */
+	lf_entity_set_skill(LF_ENTITY(f->player), LF_SKILL_ARCHERY, base + 3);
+	lf_session_step(f->session, 0.1);
+	g_assert_cmpint(lf_skill_tracker_count_recent(tracker, LF_SKILL_ARCHERY), ==, 1);
+	{
+		g_autoptr(GPtrArray) gains = lf_skill_tracker_get_gains(tracker);
+
+		g_assert_cmpint(((const LfSkillGain *)g_ptr_array_index(gains, 0))->skill, ==, LF_SKILL_ARCHERY);
+		g_assert_cmpint(((const LfSkillGain *)g_ptr_array_index(gains, 0))->value, ==, base + 3);
+	}
+	/* a drop is no gain, a still skill none either */
+	lf_entity_set_skill(LF_ENTITY(f->player), LF_SKILL_ARCHERY, base);
+	lf_session_step(f->session, 0.1);
+	lf_session_step(f->session, 0.1);
+	g_assert_cmpint(lf_skill_tracker_count_recent(tracker, LF_SKILL_ARCHERY), ==, 1);
+
+	/* a skill check's point is recorded once, by its hook, not again by the comparison */
+	lf_player_tally_skill(f->player, LF_SKILL_MEDICAL, 2 * lf_player_get_skill_uses_needed(f->player, LF_SKILL_MEDICAL));
+	lf_player_raise_skills(f->player, lf_session_get_random(f->session));
+	lf_session_step(f->session, 0.1);
+	g_assert_cmpint(lf_skill_tracker_count_recent(tracker, LF_SKILL_MEDICAL), ==, 1);
+}
+
 /* --- reputation --- */
 
 static const LfReputationRow *
@@ -427,6 +467,7 @@ main(
 
 	g_test_add("/character/skills/progress", Fx, NULL, fx_setup, test_skill_progress, fx_teardown);
 	g_test_add("/character/skills/gains", Fx, NULL, fx_setup, test_skill_gains, fx_teardown);
+	g_test_add("/character/skills/gains-beyond-checks", Fx, NULL, fx_setup, test_gains_beyond_checks, fx_teardown);
 	g_test_add("/character/reputation", Fx, NULL, fx_setup, test_reputation, fx_teardown);
 	g_test_add("/character/windows", Fx, NULL, fx_setup, test_windows, fx_teardown);
 	g_test_add("/character/toast", Fx, NULL, fx_setup, test_toast, fx_teardown);

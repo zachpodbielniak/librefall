@@ -24,7 +24,8 @@ G_DEFINE_ENUM_TYPE(LfSenseKind, lf_sense_kind,
 	G_DEFINE_ENUM_VALUE(LF_SENSE_KIND_DOOR, "door"),
 	G_DEFINE_ENUM_VALUE(LF_SENSE_KIND_MECHANISM, "mechanism"),
 	G_DEFINE_ENUM_VALUE(LF_SENSE_KIND_ITEM, "item"),
-	G_DEFINE_ENUM_VALUE(LF_SENSE_KIND_MOVED, "moved"))
+	G_DEFINE_ENUM_VALUE(LF_SENSE_KIND_MOVED, "moved"),
+	G_DEFINE_ENUM_VALUE(LF_SENSE_KIND_LEVER, "lever"))
 
 G_DEFINE_BOXED_TYPE(LfSenseMark, lf_sense_mark, lf_sense_mark_copy, lf_sense_mark_free)
 
@@ -255,10 +256,18 @@ lf_dungeon_sense_collect(
 			if (!lf_scene_object_get_static_door_world(object, mark.position, NULL))
 				continue;
 			break;
-		case LF_SCENE_OBJECT_KIND_ACTION:
-			mark.kind = LF_SENSE_KIND_MECHANISM;
+		case LF_SCENE_OBJECT_KIND_ACTION: {
+			const LfSceneObjectAction *action;
+
+			/* G7: what the player works by hand (a direct trigger) is a lever, the rest of the
+			 * action objects (pads, platforms, walls that move on their own) are mechanisms */
+			action = lf_scene_object_get_action(object);
+			mark.kind = action != NULL && (action->trigger_flags == LF_ACTION_TRIGGER_FLAG_DIRECT ||
+			                               action->trigger_flags == LF_ACTION_TRIGGER_FLAG_DIRECT6)
+			            ? LF_SENSE_KIND_LEVER : LF_SENSE_KIND_MECHANISM;
 			object_centre(object, mark.position);
 			break;
+		}
 		default:
 			continue;
 		}

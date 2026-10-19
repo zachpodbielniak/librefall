@@ -135,6 +135,25 @@ gpointer
 lf_macro_runner_get_scheduler(LfMacroRunner *self);
 
 /**
+ * lf_macro_runner_should_yield:
+ * @self: an #LfMacroRunner
+ *
+ * G7: the cooperative interrupt point of the runtimes the scheduler
+ * cannot suspend.  Lua and Python /run code is preempted by the frame
+ * budget; Gjs and crispy C code runs to its end at once (SpiderMonkey
+ * and compiled C have no suspend point librefall can reach, see
+ * docs/ui/macros.org).  While such code runs, this turns %TRUE once the
+ * frame's budget (macros.frame-budget-ms) is spent, so a loop that asks
+ * can end or hand the rest of its work to an lf.spawn() step task.
+ * Script code asks through lf.macro.should_yield(); crispy C may call
+ * this directly.
+ *
+ * Returns: %TRUE when the code running at once should give the frame back
+ */
+gboolean
+lf_macro_runner_should_yield(LfMacroRunner *self);
+
+/**
  * lf_macro_runner_get_book:
  * @self: an #LfMacroRunner
  *

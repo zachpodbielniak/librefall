@@ -115,7 +115,7 @@ Daggerfall's General MIDI songs need a General MIDI SoundFont, which librefall d
 1. =audio.soundfont= when set; a set but missing file is an error (=LF_ERROR_NOT_FOUND=), never a silent fallback;
 2. otherwise the first existing of =/usr/share/soundfonts/default.sf2=, =/usr/share/soundfonts/FluidR3_GM.sf2=, =/usr/share/sounds/sf2/FluidR3_GM.sf2=.
 
-Without one the game warns once ("no music: no SoundFont ...") and plays no music.  On Fedora (and Immutablue images) the package is =fluid-soundfont-gm= (FluidR3 GM, MIT licensed); any other General MIDI =.sf2= works (GeneralUser GS, Timbres of Heaven, ...).  The SoundFont is validated completely before use (see libregnum's =docs/modules/audio/midi-synth.org=): a damaged file fails with =LF_ERROR_INVALID_DATA= instead of crashing.
+Without one the game warns once ("no music: no SoundFont ...") and plays no music, except (G7) when every song of MIDI.BSA has an =.ogg= replacement from a pack or a mod: the player then starts with an empty synthesizer and streams the replacements; a configured =audio.soundfont= that is missing is an error as before.  On Fedora (and Immutablue images) the package is =fluid-soundfont-gm= (FluidR3 GM, MIT licensed); any other General MIDI =.sf2= works (GeneralUser GS, Timbres of Heaven, ...).  The SoundFont is validated completely before use (see libregnum's =docs/modules/audio/midi-synth.org=): a damaged file fails with =LF_ERROR_INVALID_DATA= instead of crashing.
 
 ** MIDI out (M14)
 

@@ -25,7 +25,7 @@ The name says what a file is; the text says what it holds.  =.json= is JSON, =.y
 | =NAME.RMB-I-buildingN.json= | =building= | building (subrecord) =N= of block =NAME.RMB= (=BuildingReplacementData=); =I= is the block's BLOCKS.BSA index, informative only |
 | =stations-NAME.json= | =stations= | librefall's own (gaps G10): crafting station records placed in building interiors (=LfWorldDataStation=; [[file:../mods/world-data.org][mods/world-data.org]]); no variants |
 
-Text right after the numeric part (or after =.RMB= / =.RDB=) is Daggerfall Unity's /variant/ suffix, e.g. =ARMRAM03.RMB-765-building14_master.json= or =SHIPAA00.RMB_raid.json=: quests switch variants with their =WorldUpdate= action.  librefall reads and validates variant files but serves only the plain ones until the quest action exists ([[file:../mods/world-data.org][mods/world-data.org]], "Not yet").  =region-R.json=, which Daggerfall Unity defines but never reads, is not a world-data file.  Block names are compared without regard to ASCII case.
+Text right after the numeric part (or after =.RMB= / =.RDB=) is Daggerfall Unity's /variant/ suffix, e.g. =ARMRAM03.RMB-765-building14_master.json= or =SHIPAA00.RMB_raid.json=: quests switch variants with their =WorldUpdate= action.  librefall reads and validates variant files and serves one when a quest's =WorldUpdate= (or a script) chooses it ([[file:../mods/world-data.org][mods/world-data.org]]).  =region-R.json=, which Daggerfall Unity defines but never reads, is not a world-data file.  Block names are compared without regard to ASCII case.
 
 * Serialisation rules
 
@@ -68,7 +68,7 @@ Readers are tolerant the way hand-written and YAML files need: a number may be a
 
 ** RdbBlock
 
-=ModelReferenceList=: up to 750 ={ModelId, ModelIdNum, Description}=.  =ObjectRootList=: one ={RdbObjects}= per grid cell, =RdbObjects= null for an empty cell; librefall lays the cells out as one row (the classic width x height header is not serialised; nothing reads it).  An object is ={Position, Index, XPos, YPos, ZPos, Type, Resources}=; =Resources= holds the one of:
+=ModelReferenceList=: up to 750 ={ModelId, ModelIdNum, Description}=.  =ObjectRootList=: one ={RdbObjects}= per grid cell, =RdbObjects= null for an empty cell; Daggerfall Unity does not write the classic width x height header, so its files are read as one row; librefall writes the shape as two extra members of =RdbBlock=, =GridWidth= and =GridHeight= (Daggerfall Unity's deserializer ignores them), and reads them back when their product is the number of roots (G7), so a dump of a block keeps its grid.  An object is ={Position, Index, XPos, YPos, ZPos, Type, Resources}=; =Resources= holds the one of:
 
 | Resource | Members |
 |----------+---------|

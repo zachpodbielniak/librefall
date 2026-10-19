@@ -41,7 +41,7 @@ Every piece of the HUD is a layout piece: drawn by frames (=Frame= is the frame 
 | =journey= | Journey | (pixels: =lf-game-travel.c=) | banner | banner | 0 | 74 |
 | =boss-bar= | Boss health | (pixels: =lf-game-bigcontent.c=) | banner | banner | 5 | 76 |
 | =loot-banner= | Loot banner | =HudLootBanner= | banner | banner | 30 | 58 |
-| =achievement-toast= | Achievement | =HudAchievementToast= | banner | banner | 40 | 54 |
+| =achievement-toast= | Achievement | =HudAchievementToastBox= (G7: the toast slides inside its box) | banner | banner | 40 | 54 |
 | =helm-line= | Helm | (pixels: =lf-game-sea.c=) | banner | banner | 50 | 48 |
 | =naval-line= | Naval | (pixels: =lf-game-sea.c=) | banner | banner | 51 | 47 |
 | =captain-line= | Contract | (pixels: =lf-game-captain.c=) | banner | banner | 52 | 46 |
@@ -51,6 +51,9 @@ Every piece of the HUD is a layout piece: drawn by frames (=Frame= is the frame 
 | =condition= | Condition | (pixels: the first-person widgets) | bottom-right | bottom-right | 30 | 20 |
 | =survival= | Survival | =HudSurvival= (added by its module) | bottom-left | bottom-left | 20 | 52 |
 | =status= | Status | =HudStatus= (G9: the respawn penalty, the supply cooldown) | bottom-left | bottom-left | 20 | 60 |
+| =skills-window= | Skills window | =SkillsWindow= (G7: moved by the difference from where it opens) | overlay | overlay | | |
+| =reputation-window= | Reputation window | =ReputationWindow= (G7) | overlay | overlay | | |
+| =achievements-window= | Achievements window | =AchievementsWindow= (G7) | overlay | overlay | | |
 
 Not pieces: what is drawn at points of the world (hit numbers, the quest beacon's and the map pin's labels, name plates, dungeon-sense marks), what covers the whole view (the damage flash, the near-death veil, the riding view, the weather), the large HUD's button tooltip, which follows the pointer, and the windows.
 
@@ -132,6 +135,6 @@ Only pieces with a state are written.  The file keeps placements, locks and hidd
 * Seams for other units
 
 - Focus frame and target's target (tab targeting, =combat.tab-targeting=): =focus-frame= (=HudFocusFrame=) and =target-of-target= (=HudTargetOfTarget=) are the layout's own pieces, laid out in the target region (modern) or the banner (classic).
-- Achievement toast (G7): =achievement-toast= (=HudAchievementToast=) is registered in the banner; G7's own =lf_hud_layout_add_piece()= of the same id fails harmlessly, a =lf_hud_layout_set_flow()= line can change its order or priority.
+- Achievement toast and character windows (G7, wired at the batch 3 integration): =achievement-toast= is the toast's box =HudAchievementToastBox= in the banner (its content slides inside the box, so the layout's place stays put); the skills, reputation and achievements windows are overlay pieces (windows over the view: movable in the layout editor, neither laid out nor kept clear of).
 - HUD message lines over the target frame (G9, U12.6): messages and the target are both laid out by the regions now (the classic banner stacks them, the modern target has its own region).
 - Layout editor items (G10, U8.4): the editor shows the regions' arrangement as a preview of every known piece.

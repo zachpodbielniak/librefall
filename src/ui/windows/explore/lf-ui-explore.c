@@ -364,12 +364,11 @@ on_echoed(
 		state->echo_pending = TRUE;
 }
 
-/* --- M8 (U8.8): a bookshelf's books, one box per book --- */
+/* --- M8 (U8.8): a bookshelf's books; G7: DFU's title picker --- */
 
 typedef struct {
-	LfUiManager *ui;      /* borrowed: the box lives in it */
+	LfUiManager *ui;      /* borrowed: the window lives in it */
 	GArray      *books;   /* gint book ids */
-	guint        index;
 } Shelf;
 
 static void
@@ -382,61 +381,48 @@ shelf_free(gpointer data)
 	g_free(shelf);
 }
 
-static void show_shelf(Shelf *shelf);
-
-/* Read opens the book reader; Previous and Next turn; Close closes */
-static void
-on_shelf_answer(
-	gint     button,
-	gpointer user_data
+/* the shelf's titles, a row each */
+static gchar **
+shelf_titles(
+	Shelf     *shelf,
+	LfSession *session
 ){
-	Shelf *shelf;
-	Shelf *next;
+	GPtrArray *rows;
+	guint i;
 
-	shelf = (Shelf *)user_data;
-	if (button < 1 || button > 2) {
-		if (button == 0) {
-			g_autoptr(GError) error = NULL;
+	rows = g_ptr_array_new();
+	for (i = 0; i < shelf->books->len; i++) {
+		const gchar *title;
 
-			if (!lf_ui_book_reader_window_open_id(shelf->ui, g_array_index(shelf->books, gint, shelf->index),
-			                                      &error))
-				lf_ui_hud_add_message(shelf->ui, error->message);
-		}
-		return;
+		title = NULL;
+		lf_book_catalog_lookup(lf_book_catalog_for_session(session), g_array_index(shelf->books, gint, i),
+		                       NULL, &title);
+		g_ptr_array_add(rows, g_strdup(title != NULL ? title : "?"));
 	}
-	/* the box is going: the next one takes a copy of the list */
-	next = g_new0(Shelf, 1);
-	next->ui = shelf->ui;
-	next->books = g_array_ref(shelf->books);
-	next->index = (shelf->index + shelf->books->len + (button == 2 ? 1u : shelf->books->len - 1u)) %
-	              shelf->books->len;
-	show_shelf(next);
+	g_ptr_array_add(rows, NULL);
+	return (gchar **)g_ptr_array_free(rows, FALSE);
 }
 
-static void
-show_shelf(Shelf *shelf)
-{
-	static const gchar *const buttons[] = { "Read", "Previous", "Next", "Close", NULL };
-	g_autoptr(LfSession) session = NULL;
-	g_autofree gchar *head = NULL;
-	g_autofree gchar *line = NULL;
-	ExploreState *state;
-	const gchar *title;
-	const gchar *lines[4];
+/* Read opens the book reader on the chosen title; Close closes the shelf */
+static gboolean
+on_shelf_pick(
+	LfUiManager *ui,
+	gint         row,
+	gint         button,
+	const gchar *text,
+	gpointer     user_data
+){
+	Shelf *shelf;
 
-	state = explore_state(shelf->ui);
-	session = state != NULL ? (LfSession *)g_weak_ref_get(&state->session) : NULL;
-	title = NULL;
-	if (session != NULL)
-		lf_book_catalog_lookup(lf_book_catalog_for_session(session),
-		                       g_array_index(shelf->books, gint, shelf->index), NULL, &title);
-	head = g_strdup_printf("<ce>Bookshelf, book %u of %u", shelf->index + 1, shelf->books->len);
-	line = g_strdup_printf("<ce>%s", title != NULL ? title : "");
-	lines[0] = head;
-	lines[1] = "";
-	lines[2] = line;
-	lines[3] = NULL;
-	lf_ui_message_box_show(shelf->ui, lines, buttons, on_shelf_answer, shelf, shelf_free);
+	(void)text;
+	shelf = (Shelf *)user_data;
+	if (button == 0 && row >= 0 && (guint)row < shelf->books->len) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_ui_book_reader_window_open_id(ui, g_array_index(shelf->books, gint, row), &error))
+			lf_ui_hud_add_message(ui, error->message);
+	}
+	return FALSE;
 }
 
 static void
@@ -445,7 +431,9 @@ on_bookshelf_opened(
 	guint64    load_id,
 	gpointer   user_data
 ){
+	static const gchar *const buttons[] = { "Read", "Close", NULL };
 	g_autoptr(LfSession) session = NULL;
+	g_auto(GStrv) titles = NULL;
 	ExploreState *state;
 	Shelf *shelf;
 
@@ -461,7 +449,134 @@ on_bookshelf_opened(
 		lf_ui_hud_add_message(LF_UI_MANAGER(user_data), "The shelf holds nothing you can read.");
 		return;
 	}
-	show_shelf(shelf);
+	/* the titles in a list: pick one, Read opens it */
+	titles = shelf_titles(shelf, session);
+	if (!lf_ui_picker_show(shelf->ui, "Bookshelf", (const gchar * const *)titles, 0, buttons, on_shelf_pick,
+	                       shelf, shelf_free))
+		lf_ui_hud_add_message(LF_UI_MANAGER(user_data), "The shelf cannot be read now.");
+}
+
+/* --- G7: the player's map pins in a list: choose, rename, remove --- */
+
+typedef struct {
+	GArray *ids;   /* guint: the pin of each row */
+} PinList;
+
+static void
+pin_list_free(gpointer data)
+{
+	PinList *list;
+
+	list = (PinList *)data;
+	g_array_unref(list->ids);
+	g_free(list);
+}
+
+/* the rows of the pins (and their ids in @list), the chosen pin marked */
+static gchar **
+pin_rows(
+	LfMapPins *pins,
+	PinList   *list
+){
+	g_autoptr(GPtrArray) all = NULL;
+	GPtrArray *rows;
+	guint i;
+
+	all = lf_map_pins_list(pins);
+	g_array_set_size(list->ids, 0);
+	rows = g_ptr_array_new();
+	for (i = 0; i < all->len; i++) {
+		const LfMapPin *pin;
+
+		pin = (const LfMapPin *)g_ptr_array_index(all, i);
+		g_array_append_val(list->ids, pin->id);
+		g_ptr_array_add(rows, g_strdup_printf("%s%s  (%s)", pin->id == lf_map_pins_get_chosen(pins) ? "* " : "",
+		                                      pin->name, pin->space == NULL ? "map" : "here"));
+	}
+	g_ptr_array_add(rows, NULL);
+	return (gchar **)g_ptr_array_free(rows, FALSE);
+}
+
+static gboolean
+on_pins_pick(
+	LfUiManager *ui,
+	gint         row,
+	gint         button,
+	const gchar *text,
+	gpointer     user_data
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) rows = NULL;
+	ExploreState *state;
+	LfMapPins *pins;
+	PinList *list;
+	guint id;
+
+	list = (PinList *)user_data;
+	state = explore_state(ui);
+	session = state != NULL ? (LfSession *)g_weak_ref_get(&state->session) : NULL;
+	pins = session != NULL ? lf_map_pins_get_for_session(session) : NULL;
+	if (pins == NULL || button == LF_UI_PICKER_CLOSED)
+		return FALSE;
+	id = row >= 0 && (guint)row < list->ids->len ? g_array_index(list->ids, guint, row) : 0;
+	if (id == 0 && button != 3) {
+		lf_ui_picker_set_status(ui, "Select a pin first.");
+		return TRUE;
+	}
+	switch (button) {
+	case 0:
+		/* Choose: the beacon, the compass and the label follow this pin (again: none) */
+		lf_map_pins_set_chosen(pins, id == lf_map_pins_get_chosen(pins) ? 0 : id);
+		break;
+	case 1: {
+		g_autoptr(LfMapPin) pin = lf_map_pins_get(pins, id);
+
+		lf_ui_picker_edit(ui, "Name", pin != NULL ? pin->name : "");
+		return TRUE;
+	}
+	case LF_UI_PICKER_EDITED:
+		if (!lf_map_pins_rename(pins, id, text, &error)) {
+			lf_ui_picker_set_status(ui, error->message);
+			return TRUE;
+		}
+		lf_ui_picker_set_status(ui, "Renamed.");
+		break;
+	case 2:
+		lf_map_pins_remove(pins, id);
+		row = -1;
+		break;
+	default:
+		return FALSE;
+	}
+	rows = pin_rows(pins, list);
+	lf_ui_picker_set_rows(ui, (const gchar * const *)rows,
+	                      row >= 0 ? row : (list->ids->len > 0 ? 0 : -1));
+	return TRUE;
+}
+
+gboolean
+lf_ui_explore_open_pins(LfUiManager *ui)
+{
+	static const gchar *const buttons[] = { "Choose", "Rename", "Remove", "Close", NULL };
+	g_autoptr(LfSession) session = NULL;
+	g_auto(GStrv) rows = NULL;
+	ExploreState *state;
+	LfMapPins *pins;
+	PinList *list;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = explore_state(ui);
+	session = state != NULL ? (LfSession *)g_weak_ref_get(&state->session) : NULL;
+	pins = session != NULL ? lf_map_pins_get_for_session(session) : NULL;
+	if (pins == NULL)
+		return FALSE;
+	list = g_new0(PinList, 1);
+	list->ids = g_array_new(FALSE, FALSE, sizeof(guint));
+	rows = pin_rows(pins, list);
+	return lf_ui_picker_show(ui, "Map pins", (const gchar * const *)rows, list->ids->len > 0 ? 0 : -1, buttons,
+	                         on_pins_pick, list, pin_list_free);
 }
 
 /* a bulletin board was read: its lines in a message box */
@@ -619,11 +734,13 @@ lf_ui_explore_handle_action(
 	state = explore_state(ui);
 	if (state == NULL)
 		return FALSE;
-	if (strcmp(action, "map-pin") != 0 && strcmp(action, "sense-pulse") != 0)
+	if (strcmp(action, "map-pin") != 0 && strcmp(action, "sense-pulse") != 0 && strcmp(action, "map-pins") != 0)
 		return FALSE;
 	session = (LfSession *)g_weak_ref_get(&state->session);
 	if (session == NULL || lf_ui_windows_any_open(ui))
 		return FALSE;
+	if (strcmp(action, "map-pins") == 0)
+		return lf_ui_explore_open_pins(ui);
 	if (strcmp(action, "map-pin") == 0)
 		toggle_pin_here(ui, session);
 	else

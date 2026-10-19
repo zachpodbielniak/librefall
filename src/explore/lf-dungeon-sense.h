@@ -31,11 +31,14 @@ G_BEGIN_DECLS
 /**
  * LfSenseKind:
  * @LF_SENSE_KIND_DOOR: a door (action doors and static doors)
- * @LF_SENSE_KIND_MECHANISM: an action object: a lever, a switch, a
- *   moving platform or wall
+ * @LF_SENSE_KIND_MECHANISM: an action object that is not worked by hand:
+ *   a platform, a moving wall, a pad
  * @LF_SENSE_KIND_ITEM: a container with items (treasure, a body, a
  *   dropped pile)
  * @LF_SENSE_KIND_MOVED: the lever echo: an object a lever moved
+ * @LF_SENSE_KIND_LEVER: an action object the player works by hand (a
+ *   click: the levers and switches), told from the other mechanisms by
+ *   its trigger (G7)
  *
  * What a sense mark shows.
  */
@@ -43,7 +46,8 @@ typedef enum {
 	LF_SENSE_KIND_DOOR,
 	LF_SENSE_KIND_MECHANISM,
 	LF_SENSE_KIND_ITEM,
-	LF_SENSE_KIND_MOVED
+	LF_SENSE_KIND_MOVED,
+	LF_SENSE_KIND_LEVER
 } LfSenseKind;
 
 GType lf_sense_kind_get_type(void) G_GNUC_CONST;

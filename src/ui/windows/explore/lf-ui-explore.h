@@ -70,7 +70,7 @@ lf_ui_explore_install(
  *
  * "map-pin" places a pin where the player stands (or removes the one
  * within %LF_UI_EXPLORE_PIN_REACH), "sense-pulse" pulses; both say what
- * happened on the message line.
+ * happened on the message line.  "map-pins" (G7) opens the pin list.
  *
  * Returns: %TRUE when @action was one of them
  */
@@ -79,6 +79,20 @@ lf_ui_explore_handle_action(
 	LfUiManager *ui,
 	const gchar *action
 );
+
+/**
+ * lf_ui_explore_open_pins:
+ * @ui: the UI manager
+ *
+ * G7: the player's map pins in a list (the picker window): Choose makes
+ * the selected one the beacon and the compass mark (again: none),
+ * Rename types a new name, Remove deletes it.  The "map-pins" action
+ * (unbound by default) and lf.explore.pins_window() open it.
+ *
+ * Returns: %TRUE when the window opened
+ */
+gboolean
+lf_ui_explore_open_pins(LfUiManager *ui);
 
 /**
  * lf_ui_explore_set_view:

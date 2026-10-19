@@ -44,6 +44,9 @@
 /* a path corner counts as passed within this many metres (flat) */
 #define CORNER_REACHED (0.45f)
 
+/* an exterior corner counts as passed this near (two metre cells) */
+#define EXT_CORNER (1.2f)
+
 /* a goal off the walk grid is approached from the floor within this radius */
 #define GOAL_NEAR_RADIUS (2.5f)
 
@@ -100,6 +103,11 @@ G_DEFINE_ENUM_TYPE(LfAgentStatus, lf_agent_status,
 	G_DEFINE_ENUM_VALUE(LF_AGENT_STATUS_FAILED, "failed"),
 	G_DEFINE_ENUM_VALUE(LF_AGENT_STATUS_CANCELLED, "cancelled"))
 
+G_DEFINE_ENUM_TYPE(LfAgentTravel, lf_agent_travel,
+	G_DEFINE_ENUM_VALUE(LF_AGENT_TRAVEL_STOP, "stop"),
+	G_DEFINE_ENUM_VALUE(LF_AGENT_TRAVEL_WALK, "walk"),
+	G_DEFINE_ENUM_VALUE(LF_AGENT_TRAVEL_FAST, "fast"))
+
 struct _LfAgent {
 	GObject        parent_instance;
 
@@ -115,6 +123,8 @@ struct _LfAgent {
 	gboolean       run;
 	gdouble        timeout;        /* per goal, seconds */
 	gdouble        elapsed;        /* in this goal */
+	LfAgentTravel  travel;         /* what a travel step does */
+	guint          journeys;       /* fast journeys this goal started */
 	gfloat         target[3];
 	gfloat         tolerance;
 	guint64        uid;            /* waypoint: the quest run */
@@ -243,6 +253,7 @@ begin(
 	self->status = LF_AGENT_STATUS_RUNNING;
 	g_clear_pointer(&self->message, g_free);
 	self->elapsed = 0.0;
+	self->journeys = 0;
 	self->retarget = 0.0;
 	self->pile = 0;
 	g_hash_table_remove_all(self->ignored_foes);
@@ -337,401 +348,6 @@ door_links(
 	       lf_action_system_get_door_lock(query->actions, object) <= 0;
 }
 
-/* =========================================================================
- * The exterior planner (U8.9)
- *
- * Exteriors have no walk grid, and a straight walk with obstacle rays
- * stalls behind the first house of a Daggerfall town.  Outside, the
- * agent plans on a grid of EXT_CELL metre cells over the rectangle of
- * the feet and the goal (EXT_MARGIN around, at most EXT_MAX_CELLS a
- * side; a farther goal is clamped into it and the next plan goes on):
- * A* over eight neighbours, a cell's ground probed from its parent's
- * height (EXT_PROBE_UP above, EXT_PROBE_DROP down), an edge walkable
- * when the height step is small and two rays (knee and chest height)
- * along it hit nothing.  Probes happen only for the cells the search
- * touches.  When the goal cell cannot be reached (a door in a wall) the
- * path ends at the reached cell nearest to it, and the goal follows.
- * ========================================================================= */
-
-#define EXT_CELL        (1.0f)
-#define EXT_MARGIN      (24.0f)
-#define EXT_MAX_CELLS   (360)
-#define EXT_MAX_EXPAND  (90000)
-#define EXT_PROBE_UP    (1.6f)
-#define EXT_PROBE_DROP  (5.0f)
-#define EXT_MAX_STEP    (0.6f)
-#define EXT_RAY_KNEE    (0.55f)
-#define EXT_RAY_CHEST   (1.4f)
-#define EXT_CLEARANCE   (0.5f)   /* a cell this near a wall costs EXT_TIGHT_COST */
-#define EXT_TIGHT_COST  (4.0f)
-#define EXT_CORNER      (0.9f)   /* an exterior corner counts as passed this near */
-
-typedef struct {
-	gint      width;
-	gint      depth;
-	gfloat    x0;              /* engine X of cell column 0's centre */
-	gfloat    z0;              /* engine Z of cell row 0's centre */
-	gfloat   *height;          /* ground per cell, NAN unknown */
-	guint8   *state;           /* 0 unseen, 1 open, 2 closed, 3 no ground */
-	guint8   *edge_known;      /* per cell, a bit per direction (dx/dz order) */
-	guint8   *edge_ok;
-	guint8   *tight;           /* 0 unknown, 1 open, 2 near a wall */
-	gfloat   *cost;            /* g */
-	gint32   *parent;
-	gint32   *heap;            /* open cells, by f */
-	gint      heap_len;
-	gfloat   *f;
-} ExtPlan;
-
-static void
-ext_heap_push(
-	ExtPlan *p,
-	gint32   cell
-){
-	gint i;
-
-	i = p->heap_len++;
-	p->heap[i] = cell;
-	while (i > 0) {
-		gint up = (i - 1) / 2;
-		gint32 t;
-
-		if (p->f[p->heap[up]] <= p->f[p->heap[i]])
-			break;
-		t = p->heap[up];
-		p->heap[up] = p->heap[i];
-		p->heap[i] = t;
-		i = up;
-	}
-}
-
-static gint32
-ext_heap_pop(ExtPlan *p)
-{
-	gint32 top;
-	gint i;
-
-	top = p->heap[0];
-	p->heap[0] = p->heap[--p->heap_len];
-	i = 0;
-	for (;;) {
-		gint l = i * 2 + 1;
-		gint r = l + 1;
-		gint m = i;
-		gint32 t;
-
-		if (l < p->heap_len && p->f[p->heap[l]] < p->f[p->heap[m]])
-			m = l;
-		if (r < p->heap_len && p->f[p->heap[r]] < p->f[p->heap[m]])
-			m = r;
-		if (m == i)
-			break;
-		t = p->heap[m];
-		p->heap[m] = p->heap[i];
-		p->heap[i] = t;
-		i = m;
-	}
-	return top;
-}
-
-/* the ground of @cell probed from @from_height; FALSE: none (water, a cliff) */
-static gboolean
-ext_ground(
-	ExtPlan          *p,
-	LfCollisionWorld *collision,
-	gint32            cell,
-	gfloat            from_height
-){
-	gfloat probe[3];
-	gfloat height;
-
-	if (!isnan(p->height[cell]))
-		return TRUE;
-	if (p->state[cell] == 3)
-		return FALSE;
-	probe[0] = p->x0 + (gfloat)(cell % p->width) * EXT_CELL;
-	probe[1] = from_height + EXT_PROBE_UP;
-	probe[2] = p->z0 + (gfloat)(cell / p->width) * EXT_CELL;
-	if (!lf_collision_world_probe_ground(collision, probe, EXT_PROBE_UP + EXT_PROBE_DROP, &height)) {
-		p->state[cell] = 3;
-		return FALSE;
-	}
-	p->height[cell] = height;
-	return TRUE;
-}
-
-/* the edge between two probed cells: a small step and nothing in the way */
-static gboolean
-ext_edge_clear(
-	ExtPlan          *p,
-	LfCollisionWorld *collision,
-	gint32            a,
-	gint32            b
-){
-	static const gfloat heights[] = { EXT_RAY_KNEE, EXT_RAY_CHEST };
-	gfloat from[3];
-	gfloat to[3];
-	gfloat direction[3];
-	gfloat length;
-	guint i;
-
-	if (fabsf(p->height[a] - p->height[b]) > EXT_MAX_STEP)
-		return FALSE;
-	for (i = 0; i < G_N_ELEMENTS(heights); i++) {
-		from[0] = p->x0 + (gfloat)(a % p->width) * EXT_CELL;
-		from[1] = p->height[a] + heights[i];
-		from[2] = p->z0 + (gfloat)(a / p->width) * EXT_CELL;
-		to[0] = p->x0 + (gfloat)(b % p->width) * EXT_CELL;
-		to[1] = p->height[b] + heights[i];
-		to[2] = p->z0 + (gfloat)(b / p->width) * EXT_CELL;
-		direction[0] = to[0] - from[0];
-		direction[1] = to[1] - from[1];
-		direction[2] = to[2] - from[2];
-		length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
-		if (length <= 0.0f)
-			continue;
-		direction[0] /= length;
-		direction[1] /= length;
-		direction[2] /= length;
-		/* a little past the cell: the capsule's radius */
-		if (lf_collision_world_raycast(collision, from, direction, length + 0.3f, NULL))
-			return FALSE;
-	}
-	return TRUE;
-}
-
-/* the eight directions (dx/dz below) and their opposites */
-static const gint ext_dx[] = { 1, -1, 0, 0, 1, 1, -1, -1 };
-static const gint ext_dz[] = { 0, 0, 1, -1, 1, -1, 1, -1 };
-static const gint ext_opposite[] = { 1, 0, 3, 2, 7, 6, 5, 4 };
-
-/* ext_edge_clear() of @a towards direction @k (to @b), cached both ways */
-static gboolean
-ext_edge(
-	ExtPlan          *p,
-	LfCollisionWorld *collision,
-	gint32            a,
-	gint32            b,
-	gint              k
-){
-	gboolean ok;
-
-	if ((p->edge_known[a] & (1u << k)) != 0)
-		return (p->edge_ok[a] & (1u << k)) != 0;
-	ok = ext_edge_clear(p, collision, a, b);
-	p->edge_known[a] |= (guint8)(1u << k);
-	p->edge_known[b] |= (guint8)(1u << ext_opposite[k]);
-	if (ok) {
-		p->edge_ok[a] |= (guint8)(1u << k);
-		p->edge_ok[b] |= (guint8)(1u << ext_opposite[k]);
-	}
-	return ok;
-}
-
-/* a probed cell with a wall within EXT_CLEARANCE (four diagonal knee rays) */
-static gboolean
-ext_tight(
-	ExtPlan          *p,
-	LfCollisionWorld *collision,
-	gint32            cell
-){
-	static const gfloat dirs[4][2] = { { 0.7071f, 0.7071f }, { 0.7071f, -0.7071f },
-	                                   { -0.7071f, 0.7071f }, { -0.7071f, -0.7071f } };
-	gfloat origin[3];
-	gfloat direction[3];
-	guint i;
-
-	if (p->tight[cell] != 0)
-		return p->tight[cell] == 2;
-	origin[0] = p->x0 + (gfloat)(cell % p->width) * EXT_CELL;
-	origin[1] = p->height[cell] + EXT_RAY_KNEE;
-	origin[2] = p->z0 + (gfloat)(cell / p->width) * EXT_CELL;
-	p->tight[cell] = 1;
-	for (i = 0; i < G_N_ELEMENTS(dirs); i++) {
-		direction[0] = dirs[i][0];
-		direction[1] = 0.0f;
-		direction[2] = dirs[i][1];
-		if (lf_collision_world_raycast(collision, origin, direction, EXT_CLEARANCE, NULL)) {
-			p->tight[cell] = 2;
-			break;
-		}
-	}
-	return p->tight[cell] == 2;
-}
-
-static void
-ext_plan_free(ExtPlan *p)
-{
-	g_free(p->height);
-	g_free(p->state);
-	g_free(p->edge_known);
-	g_free(p->edge_ok);
-	g_free(p->tight);
-	g_free(p->cost);
-	g_free(p->parent);
-	g_free(p->heap);
-	g_free(p->f);
-}
-
-/*
- * plan_exterior:
- * The grid search above.  Returns the corners from the feet to @goal
- * (n_floats set), or NULL when the start has no ground or nothing could
- * be searched (the caller then walks straight).
- */
-static gfloat *
-plan_exterior(
-	LfCollisionWorld *collision,
-	const gfloat     *feet,
-	const gfloat     *goal,
-	guint            *n_floats
-){
-	ExtPlan p;
-	gfloat target[3];
-	gfloat min_x;
-	gfloat min_z;
-	gfloat span;
-	gint32 start;
-	gint32 end;
-	gint32 best;
-	gfloat best_h;
-	gint32 cell;
-	gint n;
-	gint expanded;
-	GArray *corners;
-	gint32 i;
-
-	*n_floats = 0;
-	memcpy(target, goal, sizeof(target));
-
-	/* --- the rectangle: feet and goal, the goal clamped into the cap --- */
-	span = (gfloat)(EXT_MAX_CELLS - 1) * EXT_CELL - 2.0f * EXT_MARGIN;
-	if (fabsf(target[0] - feet[0]) > span || fabsf(target[2] - feet[2]) > span) {
-		gfloat scale;
-
-		scale = span / MAX(fabsf(target[0] - feet[0]), fabsf(target[2] - feet[2]));
-		target[0] = feet[0] + (target[0] - feet[0]) * scale;
-		target[2] = feet[2] + (target[2] - feet[2]) * scale;
-	}
-	min_x = MIN(feet[0], target[0]) - EXT_MARGIN;
-	min_z = MIN(feet[2], target[2]) - EXT_MARGIN;
-	memset(&p, 0, sizeof(p));
-	p.width = (gint)ceilf((MAX(feet[0], target[0]) + EXT_MARGIN - min_x) / EXT_CELL) + 1;
-	p.depth = (gint)ceilf((MAX(feet[2], target[2]) + EXT_MARGIN - min_z) / EXT_CELL) + 1;
-	p.width = MIN(p.width, EXT_MAX_CELLS);
-	p.depth = MIN(p.depth, EXT_MAX_CELLS);
-	p.x0 = min_x;
-	p.z0 = min_z;
-	n = p.width * p.depth;
-	p.height = g_new(gfloat, n);
-	for (i = 0; i < n; i++)
-		p.height[i] = NAN;
-	p.state = g_new0(guint8, n);
-	p.edge_known = g_new0(guint8, n);
-	p.edge_ok = g_new0(guint8, n);
-	p.tight = g_new0(guint8, n);
-	p.cost = g_new0(gfloat, n);
-	p.parent = g_new(gint32, n);
-	p.heap = g_new(gint32, n);
-	p.f = g_new0(gfloat, n);
-
-	start = (gint32)lroundf((feet[2] - p.z0) / EXT_CELL) * p.width + (gint32)lroundf((feet[0] - p.x0) / EXT_CELL);
-	end = (gint32)lroundf((target[2] - p.z0) / EXT_CELL) * p.width + (gint32)lroundf((target[0] - p.x0) / EXT_CELL);
-	if (start < 0 || start >= n || end < 0 || end >= n || !ext_ground(&p, collision, start, feet[1])) {
-		ext_plan_free(&p);
-		return NULL;
-	}
-
-	/* --- A*: octile distance, the reached cell nearest the goal kept --- */
-	p.parent[start] = -1;
-	p.cost[start] = 0.0f;
-	p.f[start] = 0.0f;
-	p.state[start] = 1;
-	ext_heap_push(&p, start);
-	best = start;
-	best_h = G_MAXFLOAT;
-	expanded = 0;
-	while (p.heap_len > 0 && expanded < EXT_MAX_EXPAND) {
-		gint cx;
-		gint cz;
-		gint k;
-		gfloat h;
-
-		cell = ext_heap_pop(&p);
-		if (p.state[cell] == 2)
-			continue;
-		p.state[cell] = 2;
-		expanded++;
-		cx = cell % p.width;
-		cz = cell / p.width;
-		h = hypotf((gfloat)(cx - end % p.width), (gfloat)(cz - end / p.width));
-		if (h < best_h) {
-			best_h = h;
-			best = cell;
-		}
-		if (cell == end)
-			break;
-		for (k = 0; k < 8; k++) {
-			gint nx = cx + ext_dx[k];
-			gint nz = cz + ext_dz[k];
-			gint32 next;
-			gfloat g;
-			gfloat ex;
-			gfloat ez;
-
-			if (nx < 0 || nz < 0 || nx >= p.width || nz >= p.depth)
-				continue;
-			next = nz * p.width + nx;
-			if (p.state[next] == 2 || p.state[next] == 3)
-				continue;
-			/* diagonals only past two free sides (no cutting corners) */
-			if (k >= 4) {
-				gint32 side_a = cz * p.width + nx;
-				gint32 side_b = nz * p.width + cx;
-
-				/* the orthogonal directions of dx and dz: 0/1 and 2/3 */
-				if (!ext_ground(&p, collision, side_a, p.height[cell]) ||
-				    !ext_ground(&p, collision, side_b, p.height[cell]) ||
-				    !ext_edge(&p, collision, cell, side_a, ext_dx[k] > 0 ? 0 : 1) ||
-				    !ext_edge(&p, collision, cell, side_b, ext_dz[k] > 0 ? 2 : 3))
-					continue;
-			}
-			if (!ext_ground(&p, collision, next, p.height[cell]) || !ext_edge(&p, collision, cell, next, k))
-				continue;
-			g = p.cost[cell] + (k >= 4 ? 1.4142f : 1.0f) * EXT_CELL *
-			    (ext_tight(&p, collision, next) ? EXT_TIGHT_COST : 1.0f);
-			if (p.state[next] == 1 && g >= p.cost[next])
-				continue;
-			ex = (gfloat)abs(nx - end % p.width);
-			ez = (gfloat)abs(nz - end / p.width);
-			p.cost[next] = g;
-			p.parent[next] = cell;
-			p.f[next] = g + (MAX(ex, ez) + 0.4142f * MIN(ex, ez)) * EXT_CELL;
-			p.state[next] = 1;
-			ext_heap_push(&p, next);
-		}
-	}
-
-	/* --- the corners back from the best cell, then the goal itself --- */
-	corners = g_array_new(FALSE, FALSE, sizeof(gfloat));
-	for (cell = best; cell >= 0; cell = p.parent[cell]) {
-		gfloat point[3];
-
-		point[0] = p.x0 + (gfloat)(cell % p.width) * EXT_CELL;
-		point[1] = p.height[cell];
-		point[2] = p.z0 + (gfloat)(cell / p.width) * EXT_CELL;
-		g_array_prepend_vals(corners, point, 3);
-		if (cell == start)
-			break;
-	}
-	g_array_append_vals(corners, target, 3);
-	g_debug("agent: exterior plan %dx%d cells, %d expanded, %u corners, %.1f m short of the goal",
-	        p.width, p.depth, expanded, corners->len / 3, (gdouble)(best_h * EXT_CELL));
-	ext_plan_free(&p);
-	*n_floats = corners->len;
-	return (gfloat *)(gpointer)g_array_free(corners, FALSE);
-}
-
 /* asks the grid (inside) or the exterior planner (outside) for a path to
  * @goal; without one, straight */
 static void
@@ -759,7 +375,7 @@ plan(
 		if (lf_world_get_collision(world) == NULL)
 			return;
 		lf_session_get_player_position(self->session, feet);
-		self->path = plan_exterior(lf_world_get_collision(world), feet, goal, &self->path_floats);
+		self->path = lf_exterior_path_plan(lf_world_get_collision(world), feet, goal, &self->path_floats, NULL);
 		self->path_direct = self->path == NULL || self->path_floats < 6;
 		/* outside, plans are dearer: keep one for longer */
 		self->path_age = -REPLAN_SECONDS * 2.0;
@@ -1056,6 +672,49 @@ tick_exit(
 	follow(self, door, DOOR_REACH * 0.8f, self->run, delta);
 }
 
+/*
+ * travel_step:
+ * A travel step with travel mode "walk" or "fast": the waypoint's
+ * position is the next map pixel of the roads' route, walked to with
+ * the exterior planner; "fast" starts an accelerated journey to the
+ * waypoint's pixel (lf_journey_travel_to()) and waits for it, a stopped
+ * journey (a foe, a place) is resumed twice, then the walk takes over.
+ * Returns %FALSE when nothing can be done (the caller ends the goal with
+ * "travel: place").
+ */
+static gboolean
+travel_step(
+	LfAgent         *self,
+	LfQuestWaypoint *waypoint,
+	gdouble          delta
+){
+	LfJourney *journey;
+
+	journey = lf_journey_get_for_session(self->session);
+	if (self->travel == LF_AGENT_TRAVEL_FAST && journey != NULL && waypoint->map_x >= 0) {
+		g_autoptr(GError) error = NULL;
+
+		if (lf_journey_get_state(journey) == LF_JOURNEY_STATE_TRAVELLING) {
+			/* the journey moves the player: the goal's clock waits */
+			self->elapsed = 0.0;
+			return TRUE;
+		}
+		if (self->journeys < 3) {
+			self->journeys++;
+			if (lf_journey_get_state(journey) == LF_JOURNEY_STATE_STOPPED ?
+			    lf_journey_resume(journey, &error) :
+			    lf_journey_travel_to(journey, waypoint->map_x, waypoint->map_y,
+			                         LF_JOURNEY_MODE_WALK, &error))
+				return TRUE;
+			g_debug("agent: no fast travel (%s), walking", error != NULL ? error->message : "?");
+		}
+	}
+	if (!waypoint->has_position)
+		return FALSE;
+	follow(self, waypoint->position, EXT_CORNER, self->run, delta);
+	return TRUE;
+}
+
 static void
 tick_waypoint(
 	LfAgent *self,
@@ -1092,6 +751,9 @@ tick_waypoint(
 		finish(self, LF_AGENT_STATUS_DONE, NULL);
 		return;
 	case LF_QUEST_WAYPOINT_STEP_TRAVEL:
+		if (self->travel != LF_AGENT_TRAVEL_STOP && travel_step(self, waypoint, delta))
+			return;
+		/* fall through */
 	case LF_QUEST_WAYPOINT_STEP_AREA:
 		message = g_strdup_printf("travel: %s", waypoint->label != NULL ? waypoint->label : "");
 		finish(self, LF_AGENT_STATUS_DONE, message);
@@ -1108,9 +770,11 @@ tick_waypoint(
 		}
 		break;
 	case LF_QUEST_WAYPOINT_STEP_ENTER:
-		if (waypoint->has_position && flat_distance(feet, waypoint->position) <= DOOR_REACH) {
-			if (!go_through(self, waypoint->position))
-				follow(self, waypoint->position, 0.6f, FALSE, delta);
+		/* outside the position is a corner of the planned path, the door is the target */
+		memcpy(door, waypoint->has_target ? waypoint->target : waypoint->position, sizeof(door));
+		if (waypoint->has_position && flat_distance(feet, door) <= DOOR_REACH) {
+			if (!go_through(self, door))
+				follow(self, door, 0.6f, FALSE, delta);
 			return;
 		}
 		break;
@@ -1733,6 +1397,22 @@ lf_agent_set_running(
 ){
 	g_return_if_fail(LF_IS_AGENT(self));
 	self->run = run;
+}
+
+void
+lf_agent_set_travel(
+	LfAgent       *self,
+	LfAgentTravel  travel
+){
+	g_return_if_fail(LF_IS_AGENT(self));
+	self->travel = travel;
+}
+
+LfAgentTravel
+lf_agent_get_travel(LfAgent *self)
+{
+	g_return_val_if_fail(LF_IS_AGENT(self), LF_AGENT_TRAVEL_STOP);
+	return self->travel;
 }
 
 void

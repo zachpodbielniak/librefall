@@ -1219,6 +1219,105 @@ test_upgrade_directory(
 	ledger_clear(&ledger);
 }
 
+/* G7: the callback of lf_save_upgrade_directory_with() hands out the fixture game's migrator */
+typedef struct {
+	Fixture *fixture;
+	guint    asked;
+	gchar   *slot;
+	gchar   *sections;
+	gboolean refuse;
+	guint    released;
+} ModsAsk;
+
+static void
+mods_release(gpointer data)
+{
+	((ModsAsk *)data)->released++;
+}
+
+static LrgSaveMigrator *
+mods_migrator(
+	const gchar         *slot,
+	const gchar * const *mod_sections,
+	gpointer             user_data,
+	gpointer            *out_holder,
+	GDestroyNotify      *out_release,
+	GError             **error
+){
+	ModsAsk *ask;
+
+	ask = (ModsAsk *)user_data;
+	ask->asked++;
+	g_free(ask->slot);
+	g_free(ask->sections);
+	ask->slot = g_strdup(slot);
+	ask->sections = g_strjoinv(",", (gchar **)mod_sections);
+	if (ask->refuse) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no mods here");
+		return NULL;
+	}
+	*out_holder = ask;
+	*out_release = mods_release;
+	return (LrgSaveMigrator *)g_object_ref(lf_save_game_get_migrator(ask->fixture->save));
+}
+
+static void
+test_upgrade_with_mods(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) results = NULL;
+	g_autofree gchar *wren_path = NULL;
+	g_autofree gchar *wren2_path = NULL;
+	LfSaveUpgradeResult *result;
+	ModsAsk ask;
+	Ledger ledger;
+
+	(void)data;
+	memset(&ask, 0, sizeof(ask));
+	memset(&ledger, 0, sizeof(ledger));
+	ask.fixture = f;
+	start_game(f);
+	g_free(install_fixture(f->dir, 1, "wren", WREN_SLOT));
+	wren_path = slot_file(f->dir, WREN_SLOT);
+
+	/* the mods could not be loaded: the slot still converts, its ledger stays at 1 */
+	ask.refuse = TRUE;
+	g_assert_true(lf_save_upgrade_directory_with(f->dir, mods_migrator, &ask, &results, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(ask.asked, ==, 1);
+	g_assert_cmpstr(ask.slot, ==, WREN_SLOT);
+	g_assert_nonnull(strstr(ask.sections, "ledger"));
+	g_assert_nonnull(strstr(ask.sections, "wren-notes"));
+	g_assert_null(strstr(ask.sections, "player"));
+	g_assert_cmpint(find_result(results, WREN_SLOT)->status, ==, LF_SAVE_UPGRADE_CONVERTED);
+	g_assert_cmpuint(file_section_version(wren_path, "ledger"), ==, 1);
+	g_clear_pointer(&results, g_ptr_array_unref);
+
+	/* the same save again, from the fixture, with the mod's steps: its ledger converts to 5 */
+	g_free(install_fixture(f->dir, 1, "wren", "wren2"));
+	register_ledger(f, &ledger, 5);
+	ask.refuse = FALSE;
+	ask.asked = 0;
+	g_assert_true(lf_save_upgrade_directory_with(f->dir, mods_migrator, &ask, &results, &error));
+	g_assert_no_error(error);
+	/* wren was converted by the first run (its ledger carried at 1, the mod steps now apply to
+	 * it and to the new slot) */
+	result = find_result(results, "wren2");
+	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CONVERTED);
+	wren2_path = slot_file(f->dir, "wren2");
+	g_assert_cmpuint(file_section_version(wren2_path, "ledger"), ==, 5);
+	/* both slots' ledgers (the first run left wren at 1) went through the four steps */
+	g_assert_cmpstr(ledger.steps->str, ==, "1,2,3,4,1,2,3,4");
+	g_assert_cmpuint(ask.released, >=, 1);
+	/* the first slot is current as to the built-in sections, but its ledger is behind: converted now */
+	g_assert_cmpuint(file_section_version(wren_path, "ledger"), ==, 5);
+	ledger_clear(&ledger);
+	g_free(ask.slot);
+	g_free(ask.sections);
+}
+
 static void
 test_upgrade_cli(
 	Fixture       *f,
@@ -2857,6 +2956,7 @@ main(
 	ADD("/save-migration/register-refusals", test_register_refusals);
 	ADD("/save-migration/builtin-table", test_builtin_table);
 	ADD("/save-migration/upgrade/directory", test_upgrade_directory);
+	ADD("/save-migration/upgrade/with-mods", test_upgrade_with_mods);
 	ADD("/save-migration/upgrade/cli", test_upgrade_cli);
 	ADD("/save-migration/describe", test_describe);
 	ADD("/save-migration/script-sections", test_script_sections);

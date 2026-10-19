@@ -370,6 +370,137 @@ lf_world_data_file_kind(
 );
 
 /**
+ * lf_world_data_select_variant:
+ * @self: a registry
+ * @file_name: the file the data was registered as, without its variant
+ *   suffix ("location-17-1231.json", "MAGEAA10.RMB.json",
+ *   "MAGEAA10.RMB-1-building3.json", "locationnew-Name-17.json"); a block
+ *   or building file followed by "@R-L" ("MAGEAA10.RMB.json@17-1231")
+ *   chooses for that one location (lf_world_data_resolve_rmb_at())
+ * @variant: the variant to make active, %NULL or "" for the plain data
+ *
+ * G7: Daggerfall Unity's quest world update, the engine's half: makes the
+ * entries registered with the variant suffix @variant the winners for the
+ * place @file_name names, instead of the plain ones (by priority as
+ * always among them).  A variant nothing registered changes nothing (the
+ * plain data stays).  Fires #LfWorldData::changed when the choice
+ * changed; a location already built keeps its look until built again.
+ * The choice is saved with the game (section "world-variants").
+ *
+ * Returns: %FALSE when @file_name names no place
+ */
+gboolean
+lf_world_data_select_variant(
+	LfWorldData *self,
+	const gchar *file_name,
+	const gchar *variant
+);
+
+/**
+ * lf_world_data_get_variant:
+ * @self: a registry
+ * @file_name: as lf_world_data_select_variant()
+ *
+ * Returns: (transfer full) (nullable): the variant chosen for the place,
+ *   "" for none, %NULL when @file_name names no place
+ */
+gchar *
+lf_world_data_get_variant(
+	LfWorldData *self,
+	const gchar *file_name
+);
+
+/**
+ * lf_world_data_list_variants:
+ * @self: a registry
+ *
+ * Returns: (transfer full) (array zero-terminated=1): the choices made,
+ *   "file\tvariant" each, sorted
+ */
+gchar **
+lf_world_data_list_variants(LfWorldData *self);
+
+/**
+ * lf_world_data_world_update_file:
+ * @line: a Daggerfall Unity quest line, "worldupdate ... variant V"
+ * @out_variant: (out) (optional) (transfer full): the variant it names
+ * @error: return location for a #GError, or %NULL
+ *
+ * G7: the file name lf_world_data_select_variant() takes for a quest's
+ * world update (Daggerfall Unity's WorldUpdate action): "location at L in
+ * region R" is `location-R-L.json`, "locationnew named N in region R"
+ * `locationnew-N-R.json`, "blockAll B" `B.RMB.json`, "buildingAll B N"
+ * `B.RMB-0-buildingN.json`; "block B at L in region R" and "building B N
+ * at L in region R" choose for that location only and carry the suffix
+ * `@R-L` (`B.RMB.json@R-L`).  A block name without an extension is an
+ * RMB block.
+ *
+ * Returns: (transfer full) (nullable): the file name, %NULL (with
+ *   LF_ERROR_INVALID_DATA) when @line is no world update
+ */
+gchar *
+lf_world_data_world_update_file(
+	const gchar  *line,
+	gchar       **out_variant,
+	GError      **error
+);
+
+/**
+ * lf_world_data_apply_world_update:
+ * @self: a registry
+ * @line: a Daggerfall Unity quest line, "worldupdate ... variant V"
+ * @error: return location for a #GError, or %NULL
+ *
+ * G7: a quest's WorldUpdate: lf_world_data_world_update_file() and
+ * lf_world_data_select_variant() of what it names.  The quest machine's
+ * world calls it when a quest runs the line; the choice is saved with the
+ * game like any other.
+ *
+ * Returns: %FALSE (with LF_ERROR_INVALID_DATA) when @line is no world
+ *   update or names no place
+ */
+gboolean
+lf_world_data_apply_world_update(
+	LfWorldData  *self,
+	const gchar  *line,
+	GError      **error
+);
+
+/**
+ * lf_world_data_resolve_rmb_at:
+ * @self: a registry
+ * @name: the block's name ("MAGEAA10.RMB")
+ * @block: the block as every location sees it (lf_blocks_file_get_rmb())
+ * @region: the location's region index
+ * @location: the location's index in its region
+ *
+ * G7: the block as one location sees it when a variant was chosen for
+ * that location alone (a quest's "worldupdate block B at L in region R"
+ * or "building B N at L in region R"): the block's variant, then the
+ * buildings' variants laid on a copy.
+ *
+ * Returns: (transfer full) (nullable): the block for this location, %NULL
+ *   when nothing was chosen for it (keep @block)
+ */
+LfRmbBlock *
+lf_world_data_resolve_rmb_at(
+	LfWorldData *self,
+	const gchar *name,
+	LfRmbBlock  *block,
+	guint        region,
+	guint        location
+);
+
+/**
+ * lf_world_data_clear_variants:
+ * @self: a registry
+ *
+ * Drops every chosen variant (a new game).
+ */
+void
+lf_world_data_clear_variants(LfWorldData *self);
+
+/**
  * lf_world_data_add_text:
  * @self: a registry
  * @file_name: the Daggerfall Unity file name the text was read as
@@ -383,7 +514,8 @@ lf_world_data_file_kind(
  * text registers nothing and is LF_ERROR_INVALID_DATA, so the game keeps
  * the classic (or the next) data; a name that is not a world-data file
  * is LF_ERROR_UNSUPPORTED.  A variant file (Daggerfall Unity's quest
- * world updates) is parsed but stays inactive.
+ * world updates) is parsed but stays inactive until
+ * lf_world_data_select_variant() chooses it.
  *
  * Returns: %TRUE when the override was registered
  */

@@ -35,9 +35,10 @@ G_BEGIN_DECLS
  *
  * Makes @hooks the bus the formula hook points are emitted on (a weak
  * pointer: the bus going away uninstalls it).  #LfSession installs its
- * own bus when it is created; like Daggerfall Unity's FormulaHelper the
- * formulas are process-wide, so the session created last wins.  Without
- * a bus the formulas are pure and no hook fires.
+ * own bus when it is created (the fallback outside any session's tick,
+ * where the session created last wins) and pushes it for each of its
+ * ticks (lf_formula_hooks_push()).  Without a bus the formulas are pure
+ * and no hook fires.
  */
 void
 lf_formula_hooks_install(LfHookBus *hooks);
@@ -53,9 +54,32 @@ void
 lf_formula_hooks_uninstall(LfHookBus *hooks);
 
 /**
+ * lf_formula_hooks_push:
+ * @hooks: (nullable): the hook bus of the session about to run
+ *
+ * G7: makes @hooks the bus the formulas report to until the matching
+ * lf_formula_hooks_pop(), whatever bus is installed.  A session pushes its
+ * own bus for each tick, so several sessions in one process (a
+ * multibox leader and its followers, a realm's room sessions, the tests)
+ * each decide their formulas with their own mods.  %NULL leaves the bus as
+ * it is.  Calls nest and must pair.
+ */
+void
+lf_formula_hooks_push(LfHookBus *hooks);
+
+/**
+ * lf_formula_hooks_pop:
+ *
+ * Ends the innermost lf_formula_hooks_push().
+ */
+void
+lf_formula_hooks_pop(void);
+
+/**
  * lf_formula_hooks_get_bus:
  *
- * Returns: (transfer none) (nullable): the installed bus
+ * Returns: (transfer none) (nullable): the bus the formulas report to
+ *   now: the innermost pushed one, else the installed one
  */
 LfHookBus *
 lf_formula_hooks_get_bus(void);

@@ -862,6 +862,14 @@ test_view(
 	g_assert_cmpuint(found, ==, 1);
 	g_assert_cmpuint(lf_journey_get_discovered_count(f->journey), ==, 1);
 	g_assert_cmpuint(lf_journey_discover_nearby(f->journey), ==, 0);
+
+	/* G7: inside a dungeon (the quick start in Privateer's Hold) the
+	 * search runs from where the location lies on the map */
+	lf_journey_clear(f->journey);
+	enter_dungeon(f);
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, LF_SPACE_DUNGEON);
+	g_assert_cmpuint(lf_journey_discover_nearby(f->journey), ==, 1);
+	g_assert_cmpuint(lf_journey_get_discovered_count(f->journey), ==, 1);
 }
 
 /* --- the save section --- */

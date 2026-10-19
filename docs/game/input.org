@@ -133,7 +133,7 @@ The wheel is no action: the game window (=lf-game-m8.c=) gives each frame's whee
 3. the quick-loot plaque while it shows and no modifier is held: the next or previous item (U8.4);
 4. the camera zoom while =controls.camera-zoom-modifier= is held (Ctrl by default, or Alt, Shift, nothing with =none=; never with =off=; U8.4).
 
-So the modifiers do not fight: Shift pages a bar only over a bar with the pointer free, and with =controls.camera-zoom-modifier: shift= zooms everywhere else; with =none= the plain wheel zooms unless the plaque shows.  Ctrl is also =sneak='s default key (with =controls.toggle-sneak= a Ctrl held to zoom toggles sneaking); choose =alt= (=slide=) or rebind =sneak= when that matters.  Windows read the wheel themselves while open.
+So the modifiers do not fight: Shift pages a bar only over a bar with the pointer free, and with =controls.camera-zoom-modifier: shift= zooms everywhere else; with =none= the plain wheel zooms unless the plaque shows.  Ctrl is also =sneak='s default key, and G7 keeps the two apart: while the sneak key is also the zoom modifier, a hold counts as a sneak only after 0.18 s without a wheel notch (Ctrl and the wheel is a zoom, never a sneak: the hold is dropped until the key is let go), and with =controls.toggle-sneak= the toggle changes when the key is released without a zoom instead of on the press.  Rebinding either key (or =none= / =off=) removes the delay.  Windows read the wheel themselves while open.
 
 While the interaction mode wheel is open the mouse moves its pointer instead of the view (=lf_game_mouse_look_m8()=).
 

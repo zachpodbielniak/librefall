@@ -47,6 +47,7 @@ struct _LfTravel {
 
 enum {
 	SIGNAL_TRAVELLED,
+	SIGNAL_DISCOVERED,
 	N_SIGNALS
 };
 
@@ -75,6 +76,9 @@ lf_travel_class_init(LfTravelClass *klass)
 	signals[SIGNAL_TRAVELLED] = g_signal_new("travelled", G_TYPE_FROM_CLASS(klass),
 	                                         G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 	                                         G_TYPE_NONE, 1, G_TYPE_POINTER);
+	signals[SIGNAL_DISCOVERED] = g_signal_new("discovered", G_TYPE_FROM_CLASS(klass),
+	                                          G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+	                                          G_TYPE_NONE, 2, G_TYPE_INT, G_TYPE_INT);
 }
 
 static void
@@ -219,7 +223,9 @@ lf_travel_discover(
 
 	if (map_x < 0 || map_x >= LF_MAP_PIXEL_WIDTH || map_y < 0 || map_y >= LF_MAP_PIXEL_HEIGHT)
 		return;
-	g_hash_table_add(self->discovered, pixel_key(map_x, map_y));
+	/* only a first discovery is news */
+	if (g_hash_table_add(self->discovered, pixel_key(map_x, map_y)))
+		g_signal_emit(self, signals[SIGNAL_DISCOVERED], 0, map_x, map_y);
 }
 
 gboolean

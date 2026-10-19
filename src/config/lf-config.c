@@ -868,15 +868,19 @@ static const DefaultBinding default_bindings[] = {
 	 * pulse (only with explore.sense-pulse) */
 	{ "map-pin",                  { "Slash", NULL } },
 	{ "sense-pulse",              { "Backslash", NULL } },
+	/* G7: every key below that lives on the keypad (or is Pause) has a second
+	 * binding for keyboards without one: Right Shift and the digit, Minus,
+	 * Equal, Enter or Space (a chord: the plain key it shadows reads as up
+	 * while it is held) */
 	/* M10 (U10.2): the road autopilot and the travel view (only with
 	 * travel.autopilot and travel.view); U10.5 moved them off Apostrophe
 	 * and CapsLock, which M11 takes (docs/manual/controls.org) */
 	{ "follow-road",              { "RightAlt", NULL } },
-	{ "travel-view",              { "KPSubtract", NULL } },
+	{ "travel-view",              { "KPSubtract", "RightShift+Minus", NULL } },
 	/* M10 (U10.3): the holdings window, the call to the steeds (only
 	 * with steeds.enabled) */
-	{ "holdings",                 { "KPEnter", NULL } },
-	{ "call-steed",               { "Pause", NULL } },
+	{ "holdings",                 { "KPEnter", "RightShift+Enter", NULL } },
+	{ "call-steed",               { "Pause", "RightShift+Space", NULL } },
 	/* M11 (U11.1): the loot codex (with loot.tiers) */
 	{ "loot-codex",               { "Apostrophe", NULL } },
 	/* M11 (U11.5): the healing supply and fletching (with supply.quick-heal,
@@ -884,32 +888,32 @@ static const DefaultBinding default_bindings[] = {
 	{ "quick-heal",               { "CapsLock", NULL } },
 	{ "fletch-arrows",            { "RightControl", NULL } },
 	/* M12 (U12.5): the delve window (with delves.enabled) */
-	{ "delve-board",              { "KPAdd", NULL } },
+	{ "delve-board",              { "KPAdd", "RightShift+Equal", NULL } },
 	/* M13 (U13.1): fishing (cast, reel, auto-repeat), the professions
 	 * window and the materials bag (with professions.enabled) */
 	{ "fish",                     { "F", NULL } },
 	{ "professions",              { "G", NULL } },
-	{ "materials-bag",            { "KP1", NULL } },
+	{ "materials-bag",            { "KP1", "RightShift+1", NULL } },
 	{ "loot-codex",               { "Apostrophe", NULL } },
 	/* M13 (U13.2): the world quest board (with worldquests.enabled) */
-	{ "world-quests",             { "KP2", NULL } },
+	{ "world-quests",             { "KP2", "RightShift+2", NULL } },
 	{ "loot-codex",               { "Apostrophe", NULL } },
 	/* M13 (U13.3): the hunt board (with hunts.enabled, in taverns and
 	 * guild halls) */
-	{ "hunt-board",               { "KP3", NULL } },
+	{ "hunt-board",               { "KP3", "RightShift+3", NULL } },
 	/* M13 (U13.5): the estate windows (properties, businesses, investments;
 	 * with estate.enabled, business.enabled or invest.enabled) */
-	{ "estate",                   { "KP4", NULL } },
+	{ "estate",                   { "KP4", "RightShift+4", NULL } },
 	/* M13 gaps (U13.11): the furniture move mode inside an owned property */
-	{ "furniture-move",           { "KP9", NULL } },
+	{ "furniture-move",           { "KP9", "RightShift+9", NULL } },
 	/* M13 (U13.7): eat or drink, make camp, light a campfire (with
 	 * survival.enabled) */
-	{ "survival-use",             { "KP5", NULL } },
-	{ "camp",                     { "KP6", NULL } },
-	{ "campfire",                 { "KP7", NULL } },
+	{ "survival-use",             { "KP5", "RightShift+5", NULL } },
+	{ "camp",                     { "KP6", "RightShift+6", NULL } },
+	{ "campfire",                 { "KP7", "RightShift+7", NULL } },
 	/* M13 (U13.8): the law page (bounties, banishments, standing; with
 	 * law.enabled) */
-	{ "law",                      { "KP8", NULL } },
+	{ "law",                      { "KP8", "RightShift+8", NULL } },
 	/* M13 (U13.9): the activities window of the place (tavern games, the
 	 * bounty board, the arena, the family tree; with an activity on) */
 	{ "activities",               { "Enter", NULL } }

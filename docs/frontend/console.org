@@ -17,7 +17,8 @@ M8 unit U8.6.  The model is =LfDevConsole= (=src/frontend/lf-dev-console.{h,c}=)
 A line that starts with a slash is a command: =/help=, =/clear=, =/echo=, =/history= (libregnum's), =/runtime [NAME]=, =/runtimes=, =/log [on|off]=.  Every other line is code for the console's runtime (=debug.console-runtime=: =lua= by default, =python=, =pygobject=, =js=, =c=: the macro runtimes of the session's =LfMacroRunner=, with the whole =lf.*= API, [[file:../ui/macros.org][ui/macros.org]]).  A runtime this build lacks is refused (=LF_ERROR_UNSUPPORTED=) and the console stays on Lua; an unknown name is =LF_ERROR_INVALID_DATA=.
 
 - Lua: the line runs as a coroutine task of the session's =LrgScriptScheduler= (owner =console=), so =lf.wait(2)= or =lf.wait_until(...)= inside it waits without holding the frame.  It is tried as an expression first (=1 + 2= prints =3=; several values print tab separated, =nil= as =nil=), else as statements.  The line is embedded in a long bracket of a level it never contains (=lua_wrapper()=), and its values are printed through =lf.console.print=.  Globals persist from line to line, =local=s do not.  A task's error (or a line that does not parse) is printed as an error line when the task ends.
-- Other runtimes run the line at once, to its end (=lrg_scripting_load_string()=); they print with =lf.console.print()= or =lf.log()=.
+- Gjs and C run the line at once, to its end (=lrg_scripting_load_string()=); they print with =lf.console.print()= or =lf.log()=.  G7: a Python or PyGObject line is a task too: its code runs in a thread the scheduler hands one frame budget at a time ([[file:../ui/macros.org][ui/macros.org]], "Python preemption"), so a loop does not hold the frame and a failing line prints its exception.  A Gjs or C line cannot be suspended: it holds the frame until it returns (the macro runner logs lines that held it past the watchdog).
+- G7: Lua locals carry from line to line.  Every line runs in one scope table (the globals behind it), and a debug hook copies the statements' locals into it as they return, so =local x = 5= on one line is =x= on the next (a function defined with =local function f= is callable on later lines too).  An expression line prints its values as before.
 
 * History, completion, the log
 
@@ -25,7 +26,7 @@ The history is the profile's (=console-history= in its data directory), one esca
 
 * The drop-down
 
-=console= (Grave, the ~ key) drops it down over the top of the screen in the game and over the menus: =DevConsoleBack=, ten scrollback lines (=DevConsoleLine0= .. =9=, the newest at the bottom: commands in gold with =>=, errors in red with =!=), the hint line and the input line (=lua> 1 + 1_=).  While it shows it has the keyboard: typed characters, Backspace, Enter (runs), Up, Down, Tab; Escape or ~ close it.  =lf_ui_console_set_open()=, =_is_open()=, =_key()=, =_get_input()=.
+=console= (Grave, the ~ key) drops it down over the top of the screen in the game and over the menus: =DevConsoleBack=, ten scrollback lines (Page Up and Page Down walk further back through the whole scrollback, a new line brings the newest back; G7) (=DevConsoleLine0= .. =9=, the newest at the bottom: commands in gold with =>=, errors in red with =!=), the hint line and the input line (=lua> 1 + 1_=).  While it shows it has the keyboard: typed characters, Backspace, Enter (runs), Up, Down, Tab; Escape or ~ close it.  =lf_ui_console_set_open()=, =_is_open()=, =_key()=, =_get_input()=.
 
 * Scripts
 

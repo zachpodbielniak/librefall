@@ -104,6 +104,7 @@ typedef struct {
 	/* the console */
 	GString             *input;
 	gchar               *hint;
+	guint                scroll;   /* G7: lines scrolled back from the newest */
 } FeState;
 
 static const gchar *const pane_names[PANES] = {
@@ -1195,6 +1196,65 @@ tutorials_of(LfUiWindows *w)
 	return session != NULL ? lf_tutorials_get_for_session(session) : NULL;
 }
 
+/*
+ * popup_highlight:
+ * G7: the page's target frame (LfTutorials' highlight step) outlined in
+ * gold with four edge textures on the popup's root, which covers the
+ * canvas; none for a page that points at nothing or a frame that is not
+ * showing.
+ */
+#define HIGHLIGHT_EDGE (2.0f)
+
+static void
+popup_highlight(
+	LfUiWindows *w,
+	const gchar *target
+){
+	LfUiFrame *frame;
+	LfUiFrame *root;
+	LfUiRect rect;
+	gboolean shown;
+	guint i;
+
+	root = lf_ui_win_get(w, LF_UI_TUTORIAL_POPUP_NAME, LF_TYPE_UI_FRAME);
+	frame = target != NULL ? lf_ui_manager_get_frame(w->ui, target) : NULL;
+	shown = frame != NULL && lf_ui_frame_is_shown(frame) && lf_ui_frame_get_rect(frame, &rect) &&
+	        rect.width > 0.0f && rect.height > 0.0f;
+	for (i = 0; i < 4; i++) {
+		g_autofree gchar *name = g_strdup_printf("TutorialPopupOutline%u", i);
+		LfUiFrame *edge;
+		gfloat x;
+		gfloat y;
+		gfloat width;
+		gfloat height;
+
+		edge = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+		if (edge == NULL || root == NULL)
+			continue;
+		if (!shown) {
+			lf_ui_frame_hide(edge);
+			continue;
+		}
+		/* top, bottom, left, right: a little outside the frame */
+		x = rect.x - HIGHLIGHT_EDGE;
+		y = rect.y - HIGHLIGHT_EDGE;
+		width = rect.width + 2.0f * HIGHLIGHT_EDGE;
+		height = rect.height + 2.0f * HIGHLIGHT_EDGE;
+		if (i == 1)
+			y = rect.y + rect.height;
+		if (i == 3)
+			x = rect.x + rect.width;
+		if (i < 2)
+			height = HIGHLIGHT_EDGE;
+		else
+			width = HIGHLIGHT_EDGE;
+		lf_ui_frame_clear_all_points(edge);
+		lf_ui_frame_set_point(edge, LF_UI_POINT_TOP_LEFT, root, LF_UI_POINT_TOP_LEFT, x, y);
+		lf_ui_frame_set_size(edge, width, height);
+		lf_ui_frame_show(edge);
+	}
+}
+
 static void
 popup_refresh(LfUiWindows *w)
 {
@@ -1220,6 +1280,7 @@ popup_refresh(LfUiWindows *w)
 	if (next != NULL)
 		lf_ui_button_set_text(LF_UI_BUTTON(next),
 		                      lf_tutorials_get_current_page(tutorials) + 1 < count ? "Next" : "Done");
+	popup_highlight(w, lf_tutorials_get_page_target(tutorials, id, lf_tutorials_get_current_page(tutorials)));
 }
 
 static void
@@ -1311,6 +1372,7 @@ build_popup(
 	LfUiFrame *root;
 	LfUiFrame *panel;
 	LfUiFrame *child;
+	guint i;
 
 	panel = NULL;
 	root = lf_ui_win_make_root(w, LF_UI_TUTORIAL_POPUP_NAME, 0.25f, &panel, error);
@@ -1333,6 +1395,17 @@ build_popup(
 	if (child != NULL) {
 		lf_ui_frame_set_point(child, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, 62.0f, 142.0f);
 		lf_ui_font_string_set_color(LF_UI_FONT_STRING(child), 0.7f, 0.66f, 0.56f, 1.0f);
+	}
+	/* G7: the outline of the part of the window the page talks about (placed by popup_highlight()) */
+	for (i = 0; i < 4 && (error == NULL || *error == NULL); i++) {
+		g_autofree gchar *outline = g_strdup_printf("TutorialPopupOutline%u", i);
+
+		child = lf_ui_win_make(w, "Texture", outline, root, error);
+		if (child == NULL)
+			break;
+		lf_ui_texture_set_color(LF_UI_TEXTURE(child), 0.95f, 0.78f, 0.25f, 1.0f);
+		lf_ui_frame_set_mouse_enabled(child, FALSE);
+		lf_ui_frame_hide(child);
 	}
 	button(w, panel, "TutorialPopupOff", "No more tips", 100.0f, 141.0f, 58.0f, popup_action, POP_OFF, error);
 	button(w, panel, "TutorialPopupClose", "Close", 162.0f, 141.0f, 44.0f, popup_action, POP_CLOSE, error);
@@ -1372,8 +1445,13 @@ console_refresh(LfUiManager *ui)
 	console = console_of(ui);
 	if (w == NULL || state == NULL || console == NULL)
 		return;
-	lines = lf_dev_console_get_lines(console, LF_UI_CONSOLE_LINES);
+	/* G7: the drop-down shows ten lines but keeps the scrollback: Page Up and Page Down
+	 * (and the wheel) walk back through it; @shown ends @scroll lines before the newest */
+	lines = lf_dev_console_get_lines(console, LF_UI_CONSOLE_LINES + state->scroll);
 	n = g_strv_length(lines);
+	if (n < LF_UI_CONSOLE_LINES + state->scroll)
+		state->scroll = n > LF_UI_CONSOLE_LINES ? n - LF_UI_CONSOLE_LINES : 0;
+	n -= MIN(n, state->scroll);
 	for (i = 0; i < LF_UI_CONSOLE_LINES; i++) {
 		g_autofree gchar *name = g_strdup_printf("DevConsoleLine%u", i);
 		/* the newest at the bottom */
@@ -1590,6 +1668,7 @@ lf_ui_console_key(
 		g_string_truncate(state->input, 0);
 		g_clear_pointer(&state->hint, g_free);
 		/* the line, its output and its error are in the scrollback */
+		state->scroll = 0;
 		result = lf_dev_console_run(console, line, NULL);
 	} else if (g_ascii_strcasecmp(key, "Backspace") == 0) {
 		if (state->input->len > 0) {
@@ -1597,6 +1676,11 @@ lf_ui_console_key(
 
 			g_string_truncate(state->input, last != NULL ? (gsize)(last - state->input->str) : 0);
 		}
+	} else if (g_ascii_strcasecmp(key, "PageUp") == 0 || g_ascii_strcasecmp(key, "Page Up") == 0) {
+		/* the refresh clamps it to the scrollback */
+		state->scroll += LF_UI_CONSOLE_LINES / 2;
+	} else if (g_ascii_strcasecmp(key, "PageDown") == 0 || g_ascii_strcasecmp(key, "Page Down") == 0) {
+		state->scroll = state->scroll > LF_UI_CONSOLE_LINES / 2 ? state->scroll - LF_UI_CONSOLE_LINES / 2 : 0;
 	} else if (g_ascii_strcasecmp(key, "Up") == 0) {
 		const gchar *entry = lf_dev_console_history_previous(console);
 

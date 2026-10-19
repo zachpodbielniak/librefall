@@ -570,6 +570,8 @@ Run,Run
 Place,Place
 [combat] [mod:shift] [@target] ...,[combat] [mod:shift] [@target] ...
 Enter,Enter
+Note: %s,Note: %s
+"%u of %u revealed, %u notes","%u of %u revealed, %u notes"
 Primary skills,Primary skills
 Major skills,Major skills
 Minor skills,Minor skills
@@ -793,6 +795,37 @@ Hunts,Hunts
 News,News
 The town's board.,The town's board.
 Beside the news hang the hunters' notices.,Beside the news hang the hunters' notices.
+Hand-to-Hand,Hand-to-Hand
+Bonus %d,Bonus %d
+"No class, no skills.","No class, no skills."
+"Level %d
+You are %d%% of the way to the next level.","Level %d
+You are %d%% of the way to the next level."
+"Health %d/%d
+Fatigue %d/%d
+Magicka %d/%d","Health %d/%d
+Fatigue %d/%d
+Magicka %d/%d"
+%s %d (permanent %d),%s %d (permanent %d)
+You must distribute all of your bonus points.,You must distribute all of your bonus points.
+You carry %d gold pieces.,You carry %d gold pieces.
+"
+Weight: %.2f kg","
+Weight: %.2f kg"
+"
+Condition: %d / %d","
+Condition: %d / %d"
+"
+Value: %d","
+Value: %d"
+"
+Armor: %d","
+Armor: %d"
+Show %u,Show %u
+You cannot use this item.,You cannot use this item.
+"You cannot equip this, or a cursed piece is in the way.","You cannot equip this, or a cursed piece is in the way."
+You cannot equip this.,You cannot equip this.
+Gold: %d,Gold: %d
 Video,Video
 Audio,Audio
 Controls,Controls
@@ -1273,7 +1306,6 @@ Appearance Collection,Appearance Collection
 Cost: %d gold,Cost: %d gold
 Free,Free
 No collected look fits this.,No collected look fits this.
-Gold: %d,Gold: %d
 (new outfit),(new outfit)
 The look is changed.,The look is changed.
 The item shows its own look again.,The item shows its own look again.

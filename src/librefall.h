@@ -792,6 +792,12 @@
 /* tab targeting: the target, the focus, auto-attack (combat.tab-targeting) */
 #include "combat/lf-targeting.h"
 
+/* G7 (U8.2): the exterior walking planner */
+#include "world/lf-exterior-path.h"
+
+/* G7 (U8.8): the picker window (bookshelves, map pins) */
+#include "ui/windows/picker/lf-ui-picker-window.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

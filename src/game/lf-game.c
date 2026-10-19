@@ -772,6 +772,81 @@ on_origin_shifted(
 }
 
 /*
+ * sneak_conflicts_with_zoom:
+ * G7: the zoom modifier (controls.camera-zoom-modifier, Ctrl by default)
+ * and the sneak key are the same physical key by default (LeftControl):
+ * a zoom must not also be a sneak.  TRUE when a key bound to "sneak" is
+ * the modifier's.
+ */
+static gboolean
+sneak_conflicts_with_zoom(LfGame *game)
+{
+	const gchar * const *keys;
+	gint modifier;
+	guint i;
+
+	modifier = LF_ZOOM_MODIFIER_CTRL;
+	g_object_get(game->config, "controls-camera-zoom-modifier", &modifier, NULL);
+	keys = lf_config_get_binding(game->config, "sneak");
+	for (i = 0; keys != NULL && keys[i] != NULL; i++) {
+		if ((modifier == LF_ZOOM_MODIFIER_CTRL &&
+		     (g_ascii_strcasecmp(keys[i], "LeftControl") == 0 || g_ascii_strcasecmp(keys[i], "RightControl") == 0)) ||
+		    (modifier == LF_ZOOM_MODIFIER_ALT &&
+		     (g_ascii_strcasecmp(keys[i], "LeftAlt") == 0 || g_ascii_strcasecmp(keys[i], "RightAlt") == 0)) ||
+		    (modifier == LF_ZOOM_MODIFIER_SHIFT &&
+		     (g_ascii_strcasecmp(keys[i], "LeftShift") == 0 || g_ascii_strcasecmp(keys[i], "RightShift") == 0)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * sneak_frame:
+ * The sneak intent of this frame: whether sneaking is held (or toggled
+ * on), after the toggle's change.  Normally the key's state.
+ * When the sneak key is also the zoom modifier, a hold counts as a sneak
+ * only once the key has been held LF_SNEAK_GRACE seconds without a
+ * wheel notch (Ctrl and the wheel is a zoom, never a sneak: the hold is
+ * dropped for good until the key is let go), and the toggle changes on
+ * release instead of on the press (a zoom never toggles it).
+ */
+#define LF_SNEAK_GRACE (0.18f)
+
+static gboolean
+sneak_frame(
+	LfGame   *game,
+	gboolean  toggle
+){
+	gboolean conflict;
+	gboolean down;
+
+	conflict = sneak_conflicts_with_zoom(game);
+	down = lf_input_is_down(game->input, "sneak");
+	if (!conflict) {
+		game->sneak_hold = 0.0f;
+		game->sneak_zoomed = FALSE;
+		if (toggle && lf_input_was_pressed(game->input, "sneak"))
+			game->sneaking = !game->sneaking;
+		return toggle ? game->sneaking : down;
+	}
+
+	/* --- the conflicting key: wheel notches while held make the hold a zoom --- */
+	if (down) {
+		game->sneak_hold += game->frame_delta;
+		if (grl_input_get_mouse_wheel_move() != 0.0f)
+			game->sneak_zoomed = TRUE;
+	} else {
+		if (toggle && game->sneak_hold > 0.0f && !game->sneak_zoomed)
+			game->sneaking = !game->sneaking;
+		game->sneak_hold = 0.0f;
+		game->sneak_zoomed = FALSE;
+	}
+	if (toggle)
+		return game->sneaking;
+	return down && !game->sneak_zoomed && game->sneak_hold >= LF_SNEAK_GRACE;
+}
+
+/*
  * session_input:
  * This frame's devices as session input: movement intent (nothing in
  * the free camera, which the rig moves itself), sneak (held, or toggled
@@ -783,13 +858,13 @@ session_input(LfGame *game)
 	LfMotorInput input;
 	LfActivation *activation;
 	gboolean toggle;
+	gboolean sneaking;
 	gfloat yaw;
 	gfloat pitch;
 
 	memset(&input, 0, sizeof(input));
 	g_object_get(game->config, "controls-toggle-sneak", &toggle, NULL);
-	if (toggle && lf_input_was_pressed(game->input, "sneak"))
-		game->sneaking = !game->sneaking;
+	sneaking = sneak_frame(game, toggle);
 
 	if (lf_camera_rig_get_mode(game->rig) != LF_CAMERA_MODE_FREE) {
 		/* M7: auto-run, slide and the left stick are in the frame */
@@ -797,7 +872,7 @@ session_input(LfGame *game)
 		input.right = game->frame_controls.right;
 		input.up = game->frame_controls.up;
 		input.run = game->frame_controls.run;
-		input.sneak = toggle ? game->sneaking : lf_input_is_down(game->input, "sneak");
+		input.sneak = sneaking;
 		input.crouch = lf_input_is_down(game->input, "crouch");
 		input.jump = lf_input_was_pressed(game->input, "jump");
 		/* M10: Jump held catches a lip in the air (parkour) */
@@ -1704,6 +1779,15 @@ lf_game_window_pre_update_body(
 		game->mouse_settle--;
 
 	lf_input_poll(game->input);
+
+	/* G7: any key at all, bound or not, stops the macros */
+	if (game->session != NULL && lf_input_was_raw_pressed(game->input)) {
+		LfMacroRunner *runner;
+
+		runner = lf_macro_runner_get_for_session(game->session);
+		if (runner != NULL)
+			lf_macro_runner_cancel_on_input(runner, "raw-key");
+	}
 
 	/* M21 (U21.5): photo mode takes the keys and the pointer while it is
 	 * entered; the action that enters it is read here too */

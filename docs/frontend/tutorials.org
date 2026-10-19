@@ -24,6 +24,8 @@ M8 unit U8.6 (=src/frontend/lf-tutorials.{h,c}=).  The tutorials are =LrgTutoria
 | =talk= | Conversation | a conversation opens |
 | =level-up= | A new level | the player reaches a level (=level-up=) |
 
+G7: a page may point at a part of the window it describes.  Such a page is a libregnum highlight step (=lrg_tutorial_step_new_highlight()=, outline) before its text step; the popup outlines the named frame in gold while the page shows (=lf_tutorials_get_page_target()=: the inventory's item list and paper doll, the character sheet's primary skills, the spellbook's cost and Buy buttons, the travel map's region, the rest window's main panel, the quest log's Track button, the talk window's "Tell me about").  A page whose frame is not showing outlines nothing.
+
 Window openings arrive as the UI's =WINDOW_OPENED= event (=ui-event= with =window=, the window kind's nick).  The tutorials' handlers never consume, deny or change an event.
 
 * Pending, pages, seen

@@ -131,6 +131,9 @@ GType lf_dungeon_map_style_get_type(void) G_GNUC_CONST;
  * @LF_MAP_PLACE_GRAVEYARDS: graveyards
  * @LF_MAP_PLACE_COVENS: covens
  * @LF_MAP_PLACE_ALL: every kind
+ * @LF_MAP_PLACE_PORTS: G7: not a kind but a narrowing: with it only port
+ *   towns (MAPS.BSA's port flag, lf_location_is_port_town()) show, the
+ *   classic travel map's ports filter
  *
  * The kinds of discovered places the world and region tabs show.  Flag
  * nicks ("towns", "taverns", ...) are the names scripts use.
@@ -144,7 +147,8 @@ typedef enum {
 	LF_MAP_PLACE_DUNGEONS = 1 << 4,
 	LF_MAP_PLACE_GRAVEYARDS = 1 << 5,
 	LF_MAP_PLACE_COVENS = 1 << 6,
-	LF_MAP_PLACE_ALL = 0x7f
+	LF_MAP_PLACE_ALL = 0x7f,
+	LF_MAP_PLACE_PORTS = 1 << 7
 } LfMapPlaceFilter;
 
 GType lf_map_place_filter_get_type(void) G_GNUC_CONST;
@@ -186,6 +190,9 @@ GType lf_map_marker_kind_get_type(void) G_GNUC_CONST;
  * @map_y: its map pixel Y
  * @location_type: what it is
  * @discovered: the player knows it (lf_travel_is_discovered())
+ * @port: a port town; read from the location's record the first time the
+ *   ports filter needs it (lf_map_model_load_places()), as given by
+ *   lf_map_model_set_places()
  *
  * One location of the world as the world and region tabs list it.  A
  * plain value type held by the model.
@@ -198,6 +205,7 @@ typedef struct {
 	gint            map_y;
 	LfLocationType  location_type;
 	gboolean        discovered;
+	gboolean        port;
 } LfMapPlace;
 
 /**
@@ -549,7 +557,8 @@ lf_map_model_get_filter(LfMapModel *self);
 /**
  * lf_map_model_set_filter:
  * @self: an #LfMapModel
- * @filter: the place kinds to show (bits past %LF_MAP_PLACE_ALL dropped)
+ * @filter: the place kinds to show and %LF_MAP_PLACE_PORTS (other bits
+ *   dropped)
  */
 void
 lf_map_model_set_filter(

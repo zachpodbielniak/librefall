@@ -251,7 +251,23 @@ ovw_action(
 			g_warning("overhauls: %s", error->message);
 			set_status(state, line);
 		} else {
-			set_status(state, "Saved; used from the next start.");
+			g_autoptr(LfSession) session = NULL;
+			LfVfs *vfs;
+
+			/* G7: the pack layer is remounted at once and the textures already
+			 * uploaded take the new pixels (lf_assets_reload_textures()); the UI art
+			 * and the hands are decoded again at their next draw.  Models, sounds
+			 * and music follow at their next load. */
+			session = lf_ui_windows_get_session(w);
+			vfs = session != NULL ? lf_session_get_vfs(session) : NULL;
+			if (vfs != NULL) {
+				lf_overhauls_apply(store, vfs);
+				if (lf_session_get_assets(session) != NULL)
+					lf_assets_reload_textures(lf_session_get_assets(session));
+				set_status(state, "Saved and applied; the art on screen is reloaded.");
+			} else {
+				set_status(state, "Saved; used from the next start.");
+			}
 		}
 	}
 	refresh(w);

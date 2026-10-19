@@ -578,17 +578,32 @@ test_window(void)
 	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row1More"));
 	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row1More"));
 	g_assert_cmpint(lf_mod_settings_get_int(store, "test-mod", "count", 0), ==, 5);
-	/* a bool toggles, an enum cycles, text is shown only */
+	/* a bool toggles, an enum cycles, a text setting is typed */
 	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row2Value"));
 	g_assert_false(lf_mod_settings_get_boolean(store, "test-mod", "enabled", TRUE));
 	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row4Value"));
 	row = lf_ui_mod_settings_window_get_row(ui, 4);
 	g_assert_cmpstr(row, ==, "mode: piles");
 	g_clear_pointer(&row, g_free);
+	/* G7: a text setting is typed: a click starts it, Escape leaves it as it was ... */
 	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row3Value"));
+	g_assert_true(lf_ui_mod_settings_window_key(ui, "x"));
+	g_assert_true(lf_ui_mod_settings_window_key(ui, "Escape"));
 	row = lf_ui_mod_settings_window_get_row(ui, 3);
 	g_assert_cmpstr(row, ==, "greeting: hello there");
 	g_clear_pointer(&row, g_free);
+	g_assert_false(lf_ui_mod_settings_window_key(ui, "x"));
+	/* ... Enter keeps what was typed (Backspace erases) */
+	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row3Value"));
+	g_assert_true(lf_ui_mod_settings_window_key(ui, "Backspace"));
+	g_assert_true(lf_ui_mod_settings_window_key(ui, "e"));
+	g_assert_true(lf_ui_mod_settings_window_key(ui, "Space"));
+	g_assert_true(lf_ui_mod_settings_window_key(ui, "!"));
+	g_assert_true(lf_ui_mod_settings_window_key(ui, "Enter"));
+	row = lf_ui_mod_settings_window_get_row(ui, 3);
+	g_assert_cmpstr(row, ==, "greeting: hello there !");
+	g_clear_pointer(&row, g_free);
+	g_assert_false(lf_ui_mod_settings_window_key(ui, "x"));
 	/* numbers' buttons only: a bool row has no "+" shown */
 	g_assert_false(lf_ui_mod_settings_window_click(ui, "Row2More"));
 

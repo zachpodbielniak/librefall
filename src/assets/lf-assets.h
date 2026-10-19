@@ -450,6 +450,39 @@ void
 lf_assets_clear_gpu(LfAssets *self);
 
 /**
+ * lf_assets_reload_textures:
+ * @self: an #LfAssets
+ *
+ * G7 (U9.1 / U9.7): the replacement packs or mods changed while the game
+ * runs (the Overhauls picker, lf.overhauls.apply()).  Every texture
+ * already uploaded is decoded again through the #LfVfs layers as they
+ * now stand (a pack switched off gives back the original, a pack switched
+ * on its art; replacement files reported unreadable are tried again) and
+ * its pixels replace the old ones on the GPU in place, so the surfaces
+ * already on screen (scene batches, terrain materials, billboards) show
+ * the new art at once.  A texture whose new image has another size keeps
+ * its GPU texture for what already drew it (the new pixels scaled to the
+ * old size) and a new texture at the new size serves every later upload;
+ * the old one stays alive until lf_assets_clear_gpu().  The generation
+ * (lf_assets_get_generation()) grows by one so the owners of their own
+ * caches (the UI skin, the weapon and spell sprites) drop them.
+ *
+ * Returns: the number of textures whose pixels were replaced
+ */
+guint
+lf_assets_reload_textures(LfAssets *self);
+
+/**
+ * lf_assets_get_generation:
+ * @self: an #LfAssets
+ *
+ * Returns: how many times lf_assets_reload_textures() ran; a cache of
+ *   decoded art compares it to the value it was filled at
+ */
+guint
+lf_assets_get_generation(LfAssets *self);
+
+/**
  * lf_assets_get_model_registry:
  * @self: an #LfAssets
  *

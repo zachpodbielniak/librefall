@@ -73,6 +73,39 @@ static const TutorialDef catalogue[] = {
 	    NULL } }
 };
 
+/*
+ * The frame each page points at (G7): the part of the window the page
+ * talks about.  A page with a target gets a libregnum highlight step
+ * (lrg_tutorial_step_new_highlight(), outline) before its text step; the
+ * popup outlines the frame while the page shows.
+ */
+static const struct {
+	const gchar *id;
+	const gchar *targets[MAX_PAGES];
+} highlights[] = {
+	{ "inventory", { "InventoryWindowLocalList", "InventoryWindowPaperDoll", NULL } },
+	{ "character", { "CharacterSheetPrimarySkills", NULL, NULL } },
+	{ "spellbook", { "SpellbookWindowCost", "SpellbookWindowBuy", NULL } },
+	{ "travel-map", { "TravelMapWindowRegion", NULL, NULL } },
+	{ "rest", { "RestWindowMain", NULL, NULL } },
+	{ "quest-log", { "QuestLogWindowTrack", NULL, NULL } },
+	{ "talk", { "TalkWindowTellMeAbout", NULL, NULL } }
+};
+
+/* the page's target frame in the catalogue, NULL for none */
+static const gchar *
+catalogue_target(
+	const gchar *id,
+	guint        page
+){
+	guint i;
+
+	for (i = 0; id != NULL && page < MAX_PAGES && i < G_N_ELEMENTS(highlights); i++)
+		if (strcmp(highlights[i].id, id) == 0)
+			return highlights[i].targets[page];
+	return NULL;
+}
+
 enum {
 	SIGNAL_PENDING,
 	N_SIGNALS
@@ -264,7 +297,15 @@ lf_tutorials_new(
 		lrg_tutorial_set_repeatable(tutorial, TRUE);
 		for (p = 0; p < MAX_PAGES && catalogue[i].pages[p] != NULL; p++) {
 			LrgTutorialStep *step;
+			const gchar *target;
 
+			/* G7: the highlight step first, when the page points at a part of the window */
+			target = catalogue_target(catalogue[i].id, p);
+			if (target != NULL) {
+				step = lrg_tutorial_step_new_highlight(target, LRG_HIGHLIGHT_STYLE_OUTLINE);
+				lrg_tutorial_add_step(tutorial, step);
+				lrg_tutorial_step_free(step);
+			}
 			/* the tutorial keeps a copy */
 			step = lrg_tutorial_step_new_text(catalogue[i].pages[p], NULL);
 			lrg_tutorial_add_step(tutorial, step);
@@ -359,16 +400,55 @@ lf_tutorials_get_trigger(
 	return tutorial != NULL ? lrg_tutorial_get_description(tutorial) : NULL;
 }
 
+/* the @page'th text step of @tutorial (highlight steps are not pages); @out_target gets the
+ * highlight step before it, NULL for none */
+static LrgTutorialStep *
+text_step(
+	LrgTutorial  *tutorial,
+	guint         page,
+	const gchar **out_target
+){
+	const gchar *target;
+	guint seen;
+	guint i;
+
+	target = NULL;
+	seen = 0;
+	for (i = 0; i < lrg_tutorial_get_step_count(tutorial); i++) {
+		LrgTutorialStep *step;
+
+		step = lrg_tutorial_get_step(tutorial, i);
+		if (lrg_tutorial_step_get_step_type(step) == LRG_TUTORIAL_STEP_HIGHLIGHT) {
+			target = lrg_tutorial_step_get_target_id(step);
+			continue;
+		}
+		if (seen == page) {
+			if (out_target != NULL)
+				*out_target = target;
+			return step;
+		}
+		seen++;
+		target = NULL;
+	}
+	return NULL;
+}
+
 guint
 lf_tutorials_get_page_count(
 	LfTutorials *self,
 	const gchar *id
 ){
 	LrgTutorial *tutorial;
+	guint count;
 
 	g_return_val_if_fail(LF_IS_TUTORIALS(self), 0);
 	tutorial = id != NULL ? lrg_tutorial_manager_get_tutorial(self->manager, id) : NULL;
-	return tutorial != NULL ? lrg_tutorial_get_step_count(tutorial) : 0;
+	if (tutorial == NULL)
+		return 0;
+	count = 0;
+	while (text_step(tutorial, count, NULL) != NULL)
+		count++;
+	return count;
 }
 
 const gchar *
@@ -382,10 +462,25 @@ lf_tutorials_get_page(
 
 	g_return_val_if_fail(LF_IS_TUTORIALS(self), NULL);
 	tutorial = id != NULL ? lrg_tutorial_manager_get_tutorial(self->manager, id) : NULL;
-	if (tutorial == NULL || page >= lrg_tutorial_get_step_count(tutorial))
-		return NULL;
-	step = lrg_tutorial_get_step(tutorial, page);
+	step = tutorial != NULL ? text_step(tutorial, page, NULL) : NULL;
 	return step != NULL ? lrg_tutorial_step_get_text(step) : NULL;
+}
+
+const gchar *
+lf_tutorials_get_page_target(
+	LfTutorials *self,
+	const gchar *id,
+	guint        page
+){
+	const gchar *target;
+	LrgTutorial *tutorial;
+
+	g_return_val_if_fail(LF_IS_TUTORIALS(self), NULL);
+	tutorial = id != NULL ? lrg_tutorial_manager_get_tutorial(self->manager, id) : NULL;
+	target = NULL;
+	if (tutorial != NULL)
+		text_step(tutorial, page, &target);
+	return target;
 }
 
 gboolean

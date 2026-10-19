@@ -220,6 +220,8 @@ lf_music_player_new_full(
 	g_autoptr(GBytes) bsa_bytes = NULL;
 	g_autoptr(GError) local = NULL;
 	g_autofree gchar *soundfont = NULL;
+	g_autofree gchar *configured = NULL;
+	g_autoptr(GError) font_error = NULL;
 	g_autoptr(LrgMidiOutput) midi_out = NULL;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
@@ -235,11 +237,18 @@ lf_music_player_new_full(
 		}
 	}
 
-	/* 1. the SoundFont (not needed when MIDI out plays the songs) */
-	soundfont = lf_music_player_find_soundfont(config, midi_out == NULL ? error : &local);
-	if (soundfont == NULL && midi_out == NULL)
-		return NULL;
+	/*
+	 * 1. the SoundFont (not needed when MIDI out plays the songs; G7: nor when every
+	 * song has an .ogg replacement, which step 2 checks once MIDI.BSA is open).  A
+	 * configured SoundFont that is missing is an error at once.
+	 */
+	soundfont = lf_music_player_find_soundfont(config, midi_out == NULL ? &font_error : &local);
 	g_clear_error(&local);
+	g_object_get(config, "audio-soundfont", &configured, NULL);
+	if (soundfont == NULL && midi_out == NULL && configured != NULL && configured[0] != '\0') {
+		g_propagate_error(error, (GError *)g_steal_pointer(&font_error));
+		return NULL;
+	}
 
 	self = (LfMusicPlayer *)g_object_new(LF_TYPE_MUSIC_PLAYER, NULL);
 	self->config = (LfConfig *)g_object_ref(config);
@@ -256,6 +265,26 @@ lf_music_player_new_full(
 	if (self->bsa == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "MIDI.BSA: %s", local->message);
 		return NULL;
+	}
+
+	/* a missing SoundFont is fine only when no song needs it */
+	if (soundfont == NULL && midi_out == NULL) {
+		guint n;
+
+		for (n = 0; n < lf_midi_bsa_get_count(self->bsa); n++) {
+			g_autofree gchar *name = NULL;
+			g_autofree gchar *replacement = NULL;
+			gboolean is_midi;
+
+			name = lf_midi_bsa_get_song_name(self->bsa, n);
+			is_midi = FALSE;
+			replacement = name != NULL ? lf_dfu_find_song(vfs, name, &is_midi, NULL) : NULL;
+			if (replacement == NULL || is_midi) {
+				g_propagate_error(error, (GError *)g_steal_pointer(&font_error));
+				return NULL;
+			}
+		}
+		g_message("music: no SoundFont, and every song is an .ogg replacement: the synthesizer stays empty");
 	}
 
 	/* 3. the synthesizer */

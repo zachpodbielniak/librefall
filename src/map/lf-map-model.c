@@ -66,7 +66,8 @@ G_DEFINE_FLAGS_TYPE(LfMapPlaceFilter, lf_map_place_filter,
 	G_DEFINE_ENUM_VALUE(LF_MAP_PLACE_DUNGEONS, "dungeons"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_PLACE_GRAVEYARDS, "graveyards"),
 	G_DEFINE_ENUM_VALUE(LF_MAP_PLACE_COVENS, "covens"),
-	G_DEFINE_ENUM_VALUE(LF_MAP_PLACE_ALL, "all"))
+	G_DEFINE_ENUM_VALUE(LF_MAP_PLACE_ALL, "all"),
+	G_DEFINE_ENUM_VALUE(LF_MAP_PLACE_PORTS, "ports"))
 
 G_DEFINE_ENUM_TYPE(LfMapMarkerKind, lf_map_marker_kind,
 	G_DEFINE_ENUM_VALUE(LF_MAP_MARKER_PLAYER, "player"),
@@ -107,6 +108,8 @@ struct _LfMapModel {
 	GPtrArray          *summaries;     /* const LfLocationSummary *, per place */
 	GPtrArray          *region_refs;   /* LfRegion, keeps the summaries alive */
 	gpointer            places_source; /* the maps they were read from (identity) */
+	LfMapsFile         *places_maps;   /* G7: ref of those maps, for the port flags */
+	GArray             *port_known;    /* G7: guint8 per place, the port flag was read */
 	guint8             *regions;       /* region per map pixel, 255 water */
 	guint               regions_w;
 	guint               regions_h;
@@ -336,6 +339,40 @@ lf_map_place_filter_accepts(
 
 /* --- object --- */
 
+/*
+ * place_is_port:
+ * G7: whether place @index is a port town.  MAPS.BSA's summaries do not
+ * say; the location's own record does (lf_location_is_port_town()), read
+ * once per place the first time the ports filter asks, towns only (only
+ * they have docks).  A place whose record does not read is no port.
+ */
+static gboolean
+place_is_port(
+	LfMapModel *self,
+	guint       index
+){
+	LfMapPlace *place;
+	guint8 *known;
+
+	place = &g_array_index(self->places, LfMapPlace, index);
+	if (index >= self->port_known->len)
+		return place->port;
+	known = &g_array_index(self->port_known, guint8, index);
+	if (*known == 0) {
+		*known = 1;
+		place->port = FALSE;
+		if (self->places_maps != NULL &&
+		    lf_map_place_filter_for_type(place->location_type) == LF_MAP_PLACE_TOWNS) {
+			g_autoptr(LfLocation) location = NULL;
+
+			location = lf_maps_file_get_location(self->places_maps, (guint)place->region,
+			                                     (guint)place->index, NULL);
+			place->port = location != NULL && lf_location_is_port_town(location);
+		}
+	}
+	return place->port;
+}
+
 static void
 place_clear(gpointer data)
 {
@@ -366,6 +403,7 @@ lf_map_model_dispose(GObject *object)
 	g_clear_object(&self->geometry);
 	g_clear_object(&self->automap);
 	g_clear_object(&self->plan);
+	g_clear_object(&self->places_maps);
 	if (self->sources != NULL)
 		g_array_set_size(self->sources, 0);
 
@@ -379,6 +417,7 @@ lf_map_model_finalize(GObject *object)
 
 	self = LF_MAP_MODEL(object);
 	g_array_unref(self->places);
+	g_array_unref(self->port_known);
 	g_ptr_array_unref(self->summaries);
 	g_ptr_array_unref(self->region_refs);
 	g_free(self->regions);
@@ -415,6 +454,7 @@ lf_map_model_init(LfMapModel *self)
 	self->filter = LF_MAP_PLACE_ALL;
 	self->places = g_array_new(FALSE, TRUE, sizeof(LfMapPlace));
 	g_array_set_clear_func(self->places, place_clear);
+	self->port_known = g_array_new(FALSE, TRUE, sizeof(guint8));
 	self->summaries = g_ptr_array_new();
 	self->region_refs = g_ptr_array_new_with_free_func((GDestroyNotify)lf_region_unref);
 	self->region = -1;
@@ -577,7 +617,7 @@ lf_map_model_set_filter(
 ){
 	g_return_if_fail(LF_IS_MAP_MODEL(self));
 
-	self->filter = (LfMapPlaceFilter)(filter & LF_MAP_PLACE_ALL);
+	self->filter = (LfMapPlaceFilter)(filter & (LF_MAP_PLACE_ALL | LF_MAP_PLACE_PORTS));
 	if (self->selected >= 0 && !lf_map_model_place_shown(self, (guint)self->selected, -1))
 		self->selected = -1;
 	changed(self);
@@ -590,7 +630,8 @@ lf_map_model_toggle_filter(
 ){
 	g_return_val_if_fail(LF_IS_MAP_MODEL(self), LF_MAP_PLACE_ALL);
 
-	lf_map_model_set_filter(self, (LfMapPlaceFilter)(self->filter ^ (kinds & LF_MAP_PLACE_ALL)));
+	lf_map_model_set_filter(self, (LfMapPlaceFilter)(self->filter ^
+	                                                 (kinds & (LF_MAP_PLACE_ALL | LF_MAP_PLACE_PORTS))));
 	return self->filter;
 }
 
@@ -609,13 +650,19 @@ lf_map_model_set_places(
 	g_ptr_array_set_size(self->summaries, 0);
 	g_ptr_array_set_size(self->region_refs, 0);
 	self->places_source = NULL;
+	g_clear_object(&self->places_maps);
+	g_array_set_size(self->port_known, 0);
 	for (i = 0; i < n_places; i++) {
 		LfMapPlace place;
+		guint8 known;
 
 		place = places[i];
 		place.name = g_strdup(places[i].name != NULL ? places[i].name : "");
 		g_array_append_val(self->places, place);
 		g_ptr_array_add(self->summaries, NULL);
+		/* given places carry their port flag */
+		known = 1;
+		g_array_append_val(self->port_known, known);
 	}
 	self->selected = -1;
 	changed(self);
@@ -641,6 +688,8 @@ lf_map_model_load_places(
 		g_array_set_size(self->places, 0);
 		g_ptr_array_set_size(self->summaries, 0);
 		g_ptr_array_set_size(self->region_refs, 0);
+		g_array_set_size(self->port_known, 0);
+		g_set_object(&self->places_maps, maps);
 		self->selected = -1;
 		regions = lf_maps_file_get_region_count(maps);
 		for (r = 0; r < regions; r++) {
@@ -665,7 +714,9 @@ lf_map_model_load_places(
 				place.map_y = summaries[k].map_pixel_y;
 				place.location_type = summaries[k].location_type;
 				place.discovered = summaries[k].discovered;
+				place.port = FALSE;
 				g_array_append_val(self->places, place);
+				g_array_set_size(self->port_known, self->places->len);
 				g_ptr_array_add(self->summaries, (gpointer)&summaries[k]);
 			}
 		}
@@ -713,7 +764,12 @@ lf_map_model_place_shown(
 	place = &g_array_index(self->places, LfMapPlace, index);
 	if (!place->discovered || !lf_map_place_filter_accepts(self->filter, place->location_type))
 		return FALSE;
-	return region < 0 || place->region == region;
+	if (region >= 0 && place->region != region)
+		return FALSE;
+	/* G7: the ports filter: only port towns */
+	if ((self->filter & LF_MAP_PLACE_PORTS) != 0 && !place_is_port(self, index))
+		return FALSE;
+	return TRUE;
 }
 
 guint

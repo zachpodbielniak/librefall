@@ -1658,6 +1658,13 @@ lf_wd_rdb_to_json(
 		json_array_add_element(a, obj_node(root));
 	}
 	json_object_set_member(rdb, "ObjectRootList", arr_node(a));
+	/* G7: the grid's shape, which Daggerfall Unity does not write: extra members it ignores,
+	 * read back when they fit the roots (else the roots are one row) */
+	if (block->header.width > 0 && block->header.height > 0 &&
+	    (guint)block->header.width * (guint)block->header.height == block->n_roots) {
+		put_int(rdb, "GridWidth", block->header.width);
+		put_int(rdb, "GridHeight", block->header.height);
+	}
 	json_object_set_member(top, "RdbBlock", obj_node(rdb));
 
 	rdi = json_object_new();
@@ -1885,6 +1892,18 @@ lf_wd_rdb_from_json(
 	block->roots = g_new0(RdbRoot, MAX(block->n_roots, 1));
 	block->header.width = block->n_roots;
 	block->header.height = block->n_roots > 0 ? 1 : 0;
+	/* G7: the shape this writer keeps (GridWidth x GridHeight), when it fits the roots */
+	if (json_object_has_member(rdb, "GridWidth") && json_object_has_member(rdb, "GridHeight")) {
+		gint64 gw;
+		gint64 gh;
+
+		gw = int_member(&rd, rdb, "RdbBlock", "GridWidth", 0, 4096);
+		gh = int_member(&rd, rdb, "RdbBlock", "GridHeight", 0, 4096);
+		if (!rd.failed && gw > 0 && gh > 0 && (guint64)gw * (guint64)gh == block->n_roots) {
+			block->header.width = (gint)gw;
+			block->header.height = (gint)gh;
+		}
+	}
 	for (i = 0; i < block->n_roots && !rd.failed; i++) {
 		g_autofree gchar *ip = NULL;
 		JsonObject *root;

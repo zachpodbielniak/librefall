@@ -1158,6 +1158,9 @@ on_new_game(
 	lf_economy_reset(self->economy);
 	lf_crime_system_reset(self->crime);
 	lf_automap_hide_all(self->automap);
+	/* G7: the old game's chosen world-data variants */
+	if (self->vfs != NULL)
+		lf_world_data_clear_variants(lf_world_data_get_for_vfs(self->vfs));
 	if (self->encounters != NULL)
 		lf_encounters_prevent_spawns(self->encounters, self);
 	/* the old game's quests end with it: a second new game in the same
@@ -1358,6 +1361,119 @@ create_quests(LfSession *self)
 }
 
 /*
+ * save_world_variants, load_world_variants:
+ * G7: the world-data variants the game chose (a quest's world update, a
+ * script's lf.worlddata.select_variant()), section "world-variants"
+ * version 1: an a{sv} with "variants" (a(ss): file name, variant).  A
+ * save without it has none; a broken one is refused and costs only them.
+ */
+static GVariant *
+save_world_variants(
+	gpointer   user_data,
+	GError   **error
+){
+	g_auto(GStrv) chosen = NULL;
+	GVariantBuilder builder;
+	GVariantBuilder list;
+	guint i;
+
+	(void)error;
+	chosen = lf_world_data_list_variants(LF_WORLD_DATA(user_data));
+	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_init(&list, G_VARIANT_TYPE("a(ss)"));
+	for (i = 0; chosen[i] != NULL; i++) {
+		gchar *tab;
+
+		tab = strchr(chosen[i], '\t');
+		if (tab == NULL)
+			continue;
+		*tab = '\0';
+		g_variant_builder_add(&list, "(ss)", chosen[i], tab + 1);
+	}
+	g_variant_builder_add(&builder, "{sv}", "variants", g_variant_builder_end(&list));
+	return g_variant_builder_end(&builder);
+}
+
+static gboolean
+load_world_variants(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) variants = NULL;
+	g_autoptr(GPtrArray) files = NULL;
+	g_autoptr(GPtrArray) names = NULL;
+	LfWorldData *world_data;
+	GVariantDict dict;
+	GVariantIter iter;
+	const gchar *file;
+	const gchar *variant;
+	guint i;
+
+	world_data = LF_WORLD_DATA(user_data);
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "world variants: the state is not a{sv}");
+		return FALSE;
+	}
+	g_variant_dict_init(&dict, state);
+	variants = g_variant_dict_lookup_value(&dict, "variants", G_VARIANT_TYPE("a(ss)"));
+	g_variant_dict_clear(&dict);
+	if (variants == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "world variants: \"variants\" is missing or mistyped");
+		return FALSE;
+	}
+
+	/* staged first; a file that names no place is skipped by the selection */
+	files = g_ptr_array_new_with_free_func(g_free);
+	names = g_ptr_array_new_with_free_func(g_free);
+	g_variant_iter_init(&iter, variants);
+	while (g_variant_iter_next(&iter, "(&s&s)", &file, &variant)) {
+		g_ptr_array_add(files, g_strdup(file));
+		g_ptr_array_add(names, g_strdup(variant));
+	}
+	lf_world_data_clear_variants(world_data);
+	for (i = 0; i < files->len; i++)
+		lf_world_data_select_variant(world_data, (const gchar *)g_ptr_array_index(files, i),
+		                             (const gchar *)g_ptr_array_index(names, i));
+	return TRUE;
+}
+
+/*
+ * on_travel_discovered:
+ * G7: a location showed on the map for the first time: %LF_HOOK_LOCATION_DISCOVERED
+ * (the "map discovery" achievements count it by its pixel).
+ */
+static void
+on_travel_discovered(
+	LfTravel *travel,
+	gint      map_x,
+	gint      map_y,
+	gpointer  user_data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	LfSession *self;
+	LfMapsFile *maps;
+	guint region;
+	guint index;
+
+	(void)travel;
+	self = LF_SESSION(user_data);
+	if (self->hooks == NULL)
+		return;
+	event = lf_hook_event_new(LF_HOOK_LOCATION_DISCOVERED);
+	lf_hook_event_set_int(event, "map-x", map_x);
+	lf_hook_event_set_int(event, "map-y", map_y);
+	lf_hook_event_set_int(event, "pixel", lf_map_coords_get_map_pixel_id(map_x, map_y));
+	maps = self->world != NULL ? lf_world_get_maps(self->world) : NULL;
+	if (maps != NULL && lf_maps_file_find_location_at_map_pixel(maps, map_x, map_y, &region, &index, NULL))
+		location = lf_maps_file_get_location(maps, region, index, NULL);
+	lf_hook_event_set_string(event, "name", location != NULL ? lf_location_get_name(location) : "");
+	lf_hook_event_set_string(event, "region", location != NULL ? lf_location_get_region_name(location) : "");
+	lf_hook_bus_emit(self->hooks, event);
+}
+
+/*
  * create_lanes:
  * The merged lanes' session objects: fast travel, random encounters,
  * the weather (M8 travel lane), the automap (M8 automap lane) and the
@@ -1367,6 +1483,7 @@ static void
 create_lanes(LfSession *self)
 {
 	self->travel = lf_travel_new();
+	g_signal_connect(self->travel, "discovered", G_CALLBACK(on_travel_discovered), self);
 	self->encounters = lf_encounters_new();
 	self->weather = lf_weather_new(self->tables, self->hooks);
 	/* streams of their own (DFU rolls weather and wandering monsters apart
@@ -1387,6 +1504,10 @@ create_lanes(LfSession *self)
 	                        self, G_CONNECT_AFTER);
 
 	add_section(self, "travel", LF_SAVE_VERSION_TRAVEL, save_travel, load_travel, self->travel);
+	/* G7: the world-data variants chosen (the registry belongs to the VFS) */
+	if (self->vfs != NULL)
+		add_section(self, "world-variants", LF_SAVE_VERSION_WORLD_VARIANTS, save_world_variants,
+		            load_world_variants, lf_world_data_get_for_vfs(self->vfs));
 	add_section(self, "weather", LF_SAVE_VERSION_WEATHER, save_weather, load_weather, self->weather);
 	add_section(self, "automap", LF_SAVE_VERSION_AUTOMAP, save_automap, load_automap, self->automap);
 
@@ -2145,8 +2266,21 @@ contact_triggers(
  * pre-update, motor, world (floating origin follows the motor),
  * actions, clock, post-update, counters.
  */
+static void run_tick_body(LfSession *self, gdouble delta);
+
+/* G7: the session's formulas report to its own bus during its tick */
 static void
 run_tick(
+	LfSession *self,
+	gdouble    delta
+){
+	lf_formula_hooks_push(self->hooks);
+	run_tick_body(self, delta);
+	lf_formula_hooks_pop();
+}
+
+static void
+run_tick_body(
 	LfSession *self,
 	gdouble    delta
 ){

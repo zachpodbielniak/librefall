@@ -71,6 +71,7 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make test-arena2=  | opt-in suite against real data (=LIBREFALL_ARENA2= or autodetected install)             |
 | =make test-play=    | opt-in scripted play-throughs: every =tests/play/*.lua=, then the certification (=make test-certify=), headless against real data |
 | =make test-play-scripts= | only the =tests/play/*.lua= play-throughs                                          |
+| =make test-play-crux=    | the long play scripts left out of =test-play= (=g7-crux-levers.lua=, the Mantellan Crux's lever search, about 8 min) |
 | =make test-window=  | opt-in windowed checks: every =tests/window/*.lua= in the game window, one PNG per step  |
 | =make test-certify= | opt-in certification: =tests/certify/*.lua= play the opening, the guilds' first quests, the main quest and every ending headless (M7) |
 | =make gir=          | =Librefall-1.gir= / =.typelib=; scanner warnings are fatal                              |
@@ -154,7 +155,7 @@ libregnum is linked as a shared library (=-Wl,-rpath= to its build directory) so
 
 * Scripted play-throughs
 
-=make test-play= (M2) runs every =tests/play/*.lua= through =librefall --no-window --no-yaml-config --no-c-config --no-mods --new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES) --saves-dir TMP --script FILE= (=TMP= is a =mktemp -d= directory removed afterwards, so scripts that save never touch the user's saves) against =$LIBREFALL_ARENA2= or the autodetected install.  A script passes by calling =lf.test.quit(0)=; any other exit status fails the target.  Since the M7 acceptance =make test-play= then runs =make test-certify= (=tests/certify/*.lua=: the opening, each guild's first quest, the main quest and every ending) and fails when either part fails; =make test-play-scripts= runs the play scripts alone.  =PLAY_FRAMES= (default 216000, one hour of simulated time at 60 Hz) and =PLAY_FLAGS= can be overridden on the command line.  The harness contract is in [[file:../tests/play/README.org][tests/play/README.org]].  No new Fedora packages are needed: the scripts use the Lua backend libregnum already builds.
+=make test-play= (M2) runs every =tests/play/*.lua= through =librefall --no-window --no-yaml-config --no-c-config --no-mods --new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES) --saves-dir TMP --script FILE= (=TMP= is a =mktemp -d= directory removed afterwards, so scripts that save never touch the user's saves) against =$LIBREFALL_ARENA2= or the autodetected install.  A script passes by calling =lf.test.quit(0)=; any other exit status fails the target.  Since the M7 acceptance =make test-play= then runs =make test-certify= (=tests/certify/*.lua=: the opening, each guild's first quest, the main quest and every ending) and fails when either part fails; =make test-play-scripts= runs the play scripts alone.  The long play scripts (=PLAY_LONG=: =g7-crux-levers.lua=, about eight minutes) are left out of both and run with =make test-play-crux=.  =PLAY_FRAMES= (default 216000, one hour of simulated time at 60 Hz) and =PLAY_FLAGS= can be overridden on the command line.  The harness contract is in [[file:../tests/play/README.org][tests/play/README.org]].  No new Fedora packages are needed: the scripts use the Lua backend libregnum already builds.
 
 * Real-data suite
 

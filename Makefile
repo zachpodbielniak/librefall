@@ -83,7 +83,7 @@ GEN_BIG_CONTENT_H := $(OUTDIR)/gen/lf-big-content-data.h
 # Top-level targets
 # =============================================================================
 
-.PHONY: all deps lib bin tools tests test test-arena2 test-play test-play-scripts test-certify test-window gir check-deps help regen
+.PHONY: all deps lib bin tools tests test test-arena2 test-play test-play-scripts test-play-crux test-certify test-window gir check-deps help regen
 
 all: check-deps deps
 	@$(MAKE) --no-print-directory lib bin tools
@@ -161,7 +161,11 @@ test-arena2: lib $(ARENA2_TEST_BINS)
 # skipped so runs are reproducible; saves go to a temporary directory
 # (--saves-dir) that is removed afterwards, never the user's saves.  See
 # tests/play/README.org.
-PLAY_SCRIPTS := $(sort $(wildcard tests/play/*.lua))
+# The long play scripts (minutes each) are opt-in targets of their own:
+# g7-crux-levers.lua, the Mantellan Crux's lever search (about 8 minutes),
+# runs with `make test-play-crux`.
+PLAY_LONG := tests/play/g7-crux-levers.lua
+PLAY_SCRIPTS := $(filter-out $(PLAY_LONG),$(sort $(wildcard tests/play/*.lua)))
 PLAY_FRAMES ?= 216000
 PLAY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
 	--new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES)
@@ -180,6 +184,12 @@ test-play: bin
 test-play-scripts: bin
 	@if [ -z "$(PLAY_SCRIPTS)" ]; then echo "No tests/play/*.lua scripts."; fi; \
 	$(RUN_PARALLEL) $(TEST_JOBS) PLAY "Play scripts" $(PLAY_SCRIPTS) -- \
+		$(abspath $(BIN)) $(PLAY_FLAGS) --saves-dir @SAVES@ --script @ITEM@
+
+# Opt-in: the long play scripts (PLAY_LONG), same isolation and flags as
+# test-play-scripts; not part of test-play.
+test-play-crux: bin
+	@$(RUN_PARALLEL) $(TEST_JOBS) PLAY "Long play scripts" $(PLAY_LONG) -- \
 		$(abspath $(BIN)) $(PLAY_FLAGS) --saves-dir @SAVES@ --script @ITEM@
 
 # Opt-in: windowed checks against real data on a real display (Wayland
@@ -266,6 +276,7 @@ help:
 	@echo "  test-arena2  run reader tests against real Daggerfall data"
 	@echo "  test-play    run tests/play/*.lua, then tests/certify/*.lua, headless against real data"
 	@echo "  test-play-scripts  only tests/play/*.lua"
+	@echo "  test-play-crux     the long play scripts (the Crux lever search, ~8 min)"
 	@echo "  test-certify run tests/certify/*.lua: opening, guilds, main quest, endings"
 	@echo "  test-window  run tests/window/*.lua in a window, keep screenshots"
 	@echo "               (WINDOW_DISPLAY=auto|host|headless|xvfb, WINDOW_TIMEOUT=180, WINDOW_JOBS)"

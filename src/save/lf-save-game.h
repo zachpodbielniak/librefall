@@ -500,6 +500,20 @@ gchar **
 lf_save_game_get_section_names(LfSaveGame *self);
 
 /**
+ * lf_save_game_get_migrator:
+ * @self: an #LfSaveGame
+ *
+ * The migrator a load converts with: every built-in section's steps and
+ * what the mods registered (lf_save_game_register_step()).  The mods'
+ * steps live as long as their scripts; `--upgrade-saves` converts the
+ * slots that hold a mod's section with it.
+ *
+ * Returns: (transfer none) (type GObject.Object): the #LrgSaveMigrator
+ */
+gpointer
+lf_save_game_get_migrator(LfSaveGame *self);
+
+/**
  * lf_save_game_get_builtin_version:
  * @name: a section name
  *

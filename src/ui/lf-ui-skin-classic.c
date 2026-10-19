@@ -114,6 +114,7 @@ struct _LfUiSkinClassic {
 	guint       texture_serial; /* lf_ui_skin_get_texture_filter()'s: the uploads follow it (gaps) */
 	GHashTable *failed;     /* spec or key -> TRUE (reported once) */
 	GHashTable *palettes;   /* upper-case name -> LfPalette */
+	guint       generation; /* G7: the asset store's when the art caches filled */
 };
 
 static void lf_ui_skin_classic_iface_init(LfUiSkinInterface *iface);
@@ -599,6 +600,15 @@ get_image(
 
 	replacement = NULL;
 	key = lf_ui_texture_source_get_key(source);
+	/* G7: the replacement packs changed (lf_assets_reload_textures()): every
+	 * image and texture is decoded again, the next draw shows the new art */
+	if (self->assets != NULL && self->generation != lf_assets_get_generation(self->assets)) {
+		self->generation = lf_assets_get_generation(self->assets);
+		g_hash_table_remove_all(self->images);
+		g_hash_table_remove_all(self->original);
+		g_hash_table_remove_all(self->textures);
+		g_hash_table_remove_all(self->failed);
+	}
 	image = (GrlImage *)g_hash_table_lookup(self->images, key);
 	if (image != NULL)
 		return image;

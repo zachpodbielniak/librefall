@@ -335,13 +335,13 @@ item_info(LfItem *item)
 
 	name = lf_item_get_name(item);
 	text = g_string_new(name);
-	g_string_append_printf(text, "\nWeight: %.2f kg", lf_item_get_weight(item));
+	g_string_append_printf(text, LF_TR("\nWeight: %.2f kg"), lf_item_get_weight(item));
 	if (lf_item_get_max_condition(item) > 0)
-		g_string_append_printf(text, "\nCondition: %d / %d", lf_item_get_condition(item),
+		g_string_append_printf(text, LF_TR("\nCondition: %d / %d"), lf_item_get_condition(item),
 		                       lf_item_get_max_condition(item));
-	g_string_append_printf(text, "\nValue: %d", lf_item_get_value(item));
+	g_string_append_printf(text, LF_TR("\nValue: %d"), lf_item_get_value(item));
 	if (lf_item_get_armor_value(item) > 0)
-		g_string_append_printf(text, "\nArmor: %d", lf_item_get_armor_value(item));
+		g_string_append_printf(text, LF_TR("\nArmor: %d"), lf_item_get_armor_value(item));
 	return g_string_free(text, FALSE);
 }
 
@@ -1113,7 +1113,7 @@ loot_filter_buttons_refresh(
 	set_part_shown(w, TRUE, "FilterButton", filter != NULL);
 	button = get_part(w, TRUE, "HiddenButton", LF_TYPE_UI_BUTTON);
 	if (button != NULL) {
-		text = show_hidden ? g_strdup("Hide") : g_strdup_printf("Show %u", hidden);
+		text = show_hidden ? g_strdup(LF_TR("Hide")) : g_strdup_printf(LF_TR("Show %u"), hidden);
 		lf_ui_button_set_text(LF_UI_BUTTON(button), text);
 	}
 }
@@ -1278,7 +1278,7 @@ use_item(
 	LfEffectManager *manager;
 
 	if (ctx->player == NULL) {
-		show_info(w, loot, g_strdup("You cannot use this item."));
+		show_info(w, loot, g_strdup(LF_TR("You cannot use this item.")));
 		return;
 	}
 	hold = (LfItem *)g_object_ref(item);
@@ -1347,7 +1347,7 @@ use_item(
 			return;
 		}
 	}
-	show_info(w, loot, g_strdup("You cannot use this item."));
+	show_info(w, loot, g_strdup(LF_TR("You cannot use this item.")));
 }
 
 /* --- end of the U5.5 block --- */
@@ -1371,8 +1371,8 @@ local_item_action(
 		if (ctx->equip == NULL || lf_item_get_equip_slot(item) == LF_EQUIP_SLOT_NONE ||
 		    lf_equip_table_equip(ctx->equip, item, NULL) == LF_EQUIP_SLOT_NONE) {
 			show_info(w, loot, g_strdup(ctx->equip != NULL && lf_equip_table_get_binds_cursed(ctx->equip)
-			                            ? "You cannot equip this, or a cursed piece is in the way."
-			                            : "You cannot equip this."));
+			                            ? LF_TR("You cannot equip this, or a cursed piece is in the way.")
+			                            : LF_TR("You cannot equip this.")));
 			break;
 		}
 		lf_ui_win_inventory_changed(w, "equip", item);
@@ -1578,7 +1578,7 @@ inventory_action(
 		break;
 	case ACT_GOLD:
 		if (ctx.player != NULL)
-			show_info(w, loot, g_strdup_printf("Gold: %d",
+			show_info(w, loot, g_strdup_printf(LF_TR("Gold: %d"),
 			                                   lf_entity_get_gold(LF_ENTITY(ctx.player))));
 		break;
 	case ACT_WAGON:

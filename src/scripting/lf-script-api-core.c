@@ -195,6 +195,55 @@ host_config_set(
 	return TRUE;
 }
 
+/*
+ * lf.config_set_scoped(key, value) -> true
+ * lf.config_set() that is undone when the script unloads (its mod is
+ * switched off): the option's value before the first scoped set is put
+ * back at once, not at the next start.  G7, for the built-in mods that
+ * only adjust options.
+ */
+static gboolean
+host_config_set_scoped(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfScriptApi *self;
+	const gchar *key;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *before = NULL;
+
+	(void)scripting;
+	self = LF_SCRIPT_API(user_data);
+	if (!lf_script_check_arity("lf.config_set_scoped", n_args, 2, 2, error))
+		return FALSE;
+	key = lf_script_require_string("lf.config_set_scoped", args, 0, error);
+	if (key == NULL)
+		return FALSE;
+	text = lf_script_value_to_text(&args[1]);
+	if (text == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+		            "lf.config_set_scoped: value for '%s' must be a string, number or boolean", key);
+		return FALSE;
+	}
+	before = lf_config_get_value_string(self->config, key);
+	if (!lf_config_set_from_string(self->config, key, text, error))
+		return FALSE;
+	if (before != NULL) {
+		if (self->scoped_config == NULL)
+			self->scoped_config = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+		/* the first value stays: later sets are still the same scope */
+		if (!g_hash_table_contains(self->scoped_config, key))
+			g_hash_table_insert(self->scoped_config, g_strdup(key), g_steal_pointer(&before));
+	}
+	g_value_init(return_value, G_TYPE_BOOLEAN);
+	g_value_set_boolean(return_value, TRUE);
+	return TRUE;
+}
+
 /* lf.version() -> "0.1.0" */
 static gboolean
 host_version(
@@ -285,6 +334,7 @@ const LfHostFunction lf_script_api_core_functions[] = {
 	{ "lf_log", host_log },
 	{ "lf_config_get", host_config_get },
 	{ "lf_config_set", host_config_set },
+	{ "lf_config_set_scoped", host_config_set_scoped },
 	{ "lf_version", host_version },
 	{ "lf_mod_id", host_mod_id },
 	{ "lf_hooks", host_hooks },

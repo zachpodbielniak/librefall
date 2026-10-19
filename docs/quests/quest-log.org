@@ -73,7 +73,7 @@ Daggerfall Unity's =HandleQuestClicks=: on the journal's page of current quests 
 
 * Questions asked again
 
-A quest's yes / no question closed without an answer (Escape) used to leave the quest waiting for an answer it could never get.  With =quests.prompts-ask-again= the question is shown again =LF_UI_GUIDANCE_PROMPT_DELAY= (3) seconds later, once no window is open, for as long as the machine still waits for it (=lf_quest_machine_get_pending_prompts()=); dismissing it again starts the wait again.  =lf_ui_guidance_get_pending_asks()= counts the waiting ones.
+A quest's yes / no question closed without an answer (Escape) used to leave the quest waiting for an answer it could never get.  With =quests.prompts-ask-again= the question is shown again =LF_UI_GUIDANCE_PROMPT_DELAY= (3) seconds later, once no window is open, for as long as the machine still waits for it (=lf_quest_machine_get_pending_prompts()=); dismissing it again starts the wait again.  =lf_ui_guidance_get_pending_asks()= counts the waiting ones.  G7: the guidance keeps the words of every open question (=LF_HOOK_QUEST_PROMPT='s "text", by prompt id) in its save state (the optional key "prompt-text", =a(utus)=: prompt, quest run, message id, text), and the first tick after a load raises =quest-prompt= again for each question the machine still waits for, so a save made with a question open asks it again with its text instead of leaving the quest waiting for a box that is gone.
 
 * Tests
 

@@ -158,6 +158,40 @@ lf_ui_map_view_frame_to_sheet(
 LfAutomapCamera *
 lf_ui_map_view_get_automap_camera(LfUiMapView *self);
 
+/**
+ * lf_ui_map_view_set_identify:
+ * @self: an #LfUiMapView
+ * @shown: whether the identify crosshair is drawn now
+ * @map_x: the map pixel it crosses (world and region tabs)
+ * @map_y: its Y
+ *
+ * G7 (U10.1): the classic travel map's identify crosshair (Daggerfall
+ * Unity's AnimateIdentify): two lines through @map_x, @map_y across the
+ * sheet in the identify colour.  The map window flashes it.
+ */
+void
+lf_ui_map_view_set_identify(
+	LfUiMapView *self,
+	gboolean     shown,
+	gint         map_x,
+	gint         map_y
+);
+
+/**
+ * lf_ui_map_view_get_identify:
+ * @self: an #LfUiMapView
+ * @out_x: (out) (optional): the map pixel X
+ * @out_y: (out) (optional): its Y
+ *
+ * Returns: whether the identify crosshair is drawn now
+ */
+gboolean
+lf_ui_map_view_get_identify(
+	LfUiMapView *self,
+	gint        *out_x,
+	gint        *out_y
+);
+
 #define LF_TYPE_UI_HELD_MAP_VIEW (lf_ui_held_map_view_get_type())
 
 G_DECLARE_FINAL_TYPE(LfUiHeldMapView, lf_ui_held_map_view, LF, UI_HELD_MAP_VIEW, LfUiFrame)

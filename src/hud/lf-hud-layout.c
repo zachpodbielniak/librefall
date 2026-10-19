@@ -194,7 +194,8 @@ static const struct {
 	  LF_HUD_REGION_BANNER, LF_HUD_REGION_BANNER, 5, 76 },
 	{ "loot-banner", "Loot banner", "HudLootBanner", FALSE, LRG_HUD_ANCHOR_TOP, 0.0f, 0.0f,
 	  LF_HUD_REGION_BANNER, LF_HUD_REGION_BANNER, 30, 58 },
-	{ "achievement-toast", "Achievement", "HudAchievementToast", FALSE, LRG_HUD_ANCHOR_TOP, 0.0f, 0.0f,
+	/* G7: the toast's box (its content slides inside it, so the layout's place stays put) */
+	{ "achievement-toast", "Achievement", "HudAchievementToastBox", FALSE, LRG_HUD_ANCHOR_TOP, 0.0f, 0.0f,
 	  LF_HUD_REGION_BANNER, LF_HUD_REGION_BANNER, 40, 54 },
 	{ "helm-line", "Helm", "HudHelmLine", FALSE, LRG_HUD_ANCHOR_TOP, 0.0f, 0.0f,
 	  LF_HUD_REGION_BANNER, LF_HUD_REGION_BANNER, 50, 48 },
@@ -212,7 +213,16 @@ static const struct {
 	  LF_HUD_REGION_BOTTOM_RIGHT, LF_HUD_REGION_BOTTOM_RIGHT, 30, 20 },
 	/* G9: the respawn penalty and the supply cooldown */
 	{ "status", "Status", "HudStatus", TRUE, LRG_HUD_ANCHOR_BOTTOM_LEFT, 4.0f, -52.0f,
-	  LF_HUD_REGION_BOTTOM_LEFT, LF_HUD_REGION_BOTTOM_LEFT, 20, 60 }
+	  LF_HUD_REGION_BOTTOM_LEFT, LF_HUD_REGION_BOTTOM_LEFT, 20, 60 },
+	/* G7: the character windows that open over the view, movable from the
+	 * layout editor; drawn over the view (a window, not a HUD row), so the
+	 * regions neither lay them out nor keep the HUD clear of them */
+	{ "skills-window", "Skills window", "SkillsWindow", FALSE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f,
+	  LF_HUD_REGION_OVERLAY, LF_HUD_REGION_OVERLAY, 10, 100 },
+	{ "reputation-window", "Reputation window", "ReputationWindow", FALSE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f,
+	  LF_HUD_REGION_OVERLAY, LF_HUD_REGION_OVERLAY, 11, 100 },
+	{ "achievements-window", "Achievements window", "AchievementsWindow", FALSE, LRG_HUD_ANCHOR_CENTER, 0.0f, 0.0f,
+	  LF_HUD_REGION_OVERLAY, LF_HUD_REGION_OVERLAY, 12, 100 }
 };
 
 static void

@@ -1062,6 +1062,91 @@ test_building(
 	g_assert_cmpuint(lf_world_data_get_count(f->world_data, LF_WORLD_DATA_KIND_BUILDING), ==, 1);
 	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
 
+	/* G7: choosing the variant makes it the building the place serves; a variant nothing
+	 * registered changes nothing; "" is the plain data again */
+	g_assert_false(lf_world_data_select_variant(f->world_data, "nonsense.txt", "_master"));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_nobody"));
+	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_master"));
+	g_assert_nonnull(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+	{
+		g_autofree gchar *chosen = lf_world_data_get_variant(f->world_data, "ARMRGL01.RMB-0-building1.json");
+		g_auto(GStrv) listed = lf_world_data_list_variants(f->world_data);
+
+		g_assert_cmpstr(chosen, ==, "_master");
+		g_assert_cmpuint(g_strv_length(listed), ==, 1);
+		g_assert_cmpstr(listed[0], ==, "ARMRGL01.RMB-0-building1.json\t_master");
+	}
+	lf_world_data_clear_variants(f->world_data);
+	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", "_master"));
+	g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json", ""));
+	g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+
+	/* G7: a quest's WorldUpdate line picks the variant: every location
+	 * ("buildingAll"), or one location ("building ... at L in region R"),
+	 * which only lf_world_data_resolve_rmb_at() of that location sees */
+	{
+		g_autoptr(LfRmbBlock) here = NULL;
+		g_autofree gchar *file = NULL;
+		g_autofree gchar *variant = NULL;
+		g_auto(GStrv) listed = NULL;
+
+		file = lf_world_data_world_update_file("worldupdate location at 1231 in region 17 variant _a",
+		                                       &variant, &error);
+		g_assert_no_error(error);
+		g_assert_cmpstr(file, ==, "location-17-1231.json");
+		g_assert_cmpstr(variant, ==, "_a");
+		g_clear_pointer(&file, g_free);
+		file = lf_world_data_world_update_file("worldupdate locationnew named Ash Hollow in region 3 variant _b",
+		                                       NULL, &error);
+		g_assert_cmpstr(file, ==, "locationnew-Ash Hollow-3.json");
+		g_clear_pointer(&file, g_free);
+		file = lf_world_data_world_update_file("worldupdate block mageaa10 at 4 in region 2 variant _c",
+		                                       NULL, &error);
+		g_assert_cmpstr(file, ==, "MAGEAA10.RMB.json@2-4");
+		g_clear_pointer(&file, g_free);
+		file = lf_world_data_world_update_file("worldupdate blockAll MAGEAA10.RMB variant _c", NULL, &error);
+		g_assert_cmpstr(file, ==, "MAGEAA10.RMB.json");
+		g_clear_pointer(&file, g_free);
+		g_assert_null(lf_world_data_world_update_file("worldupdate somewhere variant _x", NULL, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		g_clear_error(&error);
+
+		/* every location */
+		g_assert_true(lf_world_data_apply_world_update(f->world_data,
+		              "worldupdate buildingAll ARMRGL01.RMB 1 variant _master", &error));
+		g_assert_no_error(error);
+		g_assert_nonnull(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+		lf_world_data_clear_variants(f->world_data);
+
+		/* one location: the block served by name is untouched, location 17/9 sees it */
+		g_assert_true(lf_world_data_apply_world_update(f->world_data,
+		              "worldupdate building ARMRGL01.RMB 1 at 9 in region 17 variant _master", &error));
+		g_assert_null(lf_world_data_lookup_building(f->world_data, "ARMRGL01.RMB", 1));
+		g_assert_null(lf_world_data_resolve_rmb_at(f->world_data, "ARMRGL01.RMB", classic, 17, 8));
+		here = lf_world_data_resolve_rmb_at(f->world_data, "ARMRGL01.RMB", classic, 17, 9);
+		g_assert_nonnull(here);
+		g_assert_false(here == classic);
+		listed = lf_world_data_list_variants(f->world_data);
+		g_assert_cmpuint(g_strv_length(listed), ==, 1);
+		g_assert_cmpstr(listed[0], ==, "ARMRGL01.RMB-0-building1.json@17-9\t_master");
+		/* the listing selects again (a save's round trip) */
+		lf_world_data_clear_variants(f->world_data);
+		g_assert_null(lf_world_data_resolve_rmb_at(f->world_data, "ARMRGL01.RMB", classic, 17, 9));
+		g_assert_true(lf_world_data_select_variant(f->world_data, "ARMRGL01.RMB-0-building1.json@17-9",
+		                                           "_master"));
+		g_clear_pointer(&here, lf_rmb_block_unref);
+		here = lf_world_data_resolve_rmb_at(f->world_data, "ARMRGL01.RMB", classic, 17, 9);
+		g_assert_nonnull(here);
+		/* a location suffix on a location file names nothing */
+		g_assert_false(lf_world_data_select_variant(f->world_data, "location-1-2.json@1-2", "_a"));
+		g_assert_false(lf_world_data_apply_world_update(f->world_data,
+		               "worldupdate location at 5 in region x variant _a", &error));
+		g_clear_error(&error);
+		lf_world_data_clear_variants(f->world_data);
+	}
+
 	/* a programmatic building: classic building 0 back onto record 0 */
 	{
 		g_autoptr(LfWorldDataBuilding) back = lf_world_data_building_new_from_block(classic, 0);

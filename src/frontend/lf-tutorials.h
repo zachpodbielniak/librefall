@@ -143,6 +143,26 @@ lf_tutorials_get_page(
 );
 
 /**
+ * lf_tutorials_get_page_target:
+ * @self: an #LfTutorials
+ * @id: a tutorial id
+ * @page: a page index
+ *
+ * G7: the global name of the UI frame a page talks about (a libregnum
+ * highlight step before its text step); the popup outlines it while the
+ * page shows.
+ *
+ * Returns: (transfer none) (nullable): the frame's name, %NULL for a
+ *   page that points at nothing
+ */
+const gchar *
+lf_tutorials_get_page_target(
+	LfTutorials *self,
+	const gchar *id,
+	guint        page
+);
+
+/**
  * lf_tutorials_is_seen:
  * @self: an #LfTutorials
  * @id: a tutorial id

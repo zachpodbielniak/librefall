@@ -628,8 +628,23 @@ test_session_indoors(void)
 }
 
 static void
+on_discovered(
+	LfTravel *travel,
+	gint      map_x,
+	gint      map_y,
+	gpointer  user_data
+){
+	(void)travel;
+	(void)map_x;
+	(void)map_y;
+	(*(guint *)user_data)++;
+}
+
+static void
 test_discovery_state(void)
 {
+	guint found = 0;
+
 	g_autoptr(LfTravel) travel = NULL;
 	g_autoptr(LfTravel) other = NULL;
 	g_autoptr(GVariant) state = NULL;
@@ -651,9 +666,14 @@ test_discovery_state(void)
 	lf_travel_set_reveal_all(travel, TRUE);
 	g_assert_true(lf_travel_is_discovered(travel, &summary));
 	lf_travel_set_reveal_all(travel, FALSE);
+	/* G7: "discovered" fires for a new pixel only, and a restored set fires nothing */
+	g_signal_connect(travel, "discovered", G_CALLBACK(on_discovered), &found);
+	lf_travel_discover(travel, 12, 34);
 	lf_travel_discover(travel, 12, 34);
 	lf_travel_discover(travel, 0, 0);
 	lf_travel_discover(travel, -1, 0);
+	g_assert_cmpuint(found, ==, 2);
+	g_signal_handlers_disconnect_by_data(travel, &found);
 	g_assert_true(lf_travel_is_discovered(travel, &summary));
 	g_assert_cmpuint(lf_travel_get_discovered_count(travel), ==, 2);
 
@@ -664,8 +684,10 @@ test_discovery_state(void)
 	state = lf_travel_save_state(travel);
 
 	other = lf_travel_new();
+	g_signal_connect(other, "discovered", G_CALLBACK(on_discovered), &found);
 	g_assert_true(lf_travel_restore_state(other, state, &error));
 	g_assert_no_error(error);
+	g_assert_cmpuint(found, ==, 2);
 	g_assert_true(lf_travel_is_discovered(other, &summary));
 	g_assert_cmpuint(lf_travel_get_discovered_count(other), ==, 2);
 	g_assert_true(lf_travel_get_owns_ship(other));

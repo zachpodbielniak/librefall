@@ -271,6 +271,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_TRANSMOG_APPLIED:
 	/* M21 (U21.3): an item tooltip was assembled */
 	case LF_HOOK_ITEM_TOOLTIP:
+	/* G7: a location was discovered on the map */
+	case LF_HOOK_LOCATION_DISCOVERED:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

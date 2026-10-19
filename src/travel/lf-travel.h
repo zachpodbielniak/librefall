@@ -113,6 +113,16 @@ G_DECLARE_FINAL_TYPE(LfTravel, lf_travel, LF, TRAVEL, GObject)
  */
 
 /**
+ * LfTravel::discovered:
+ * @travel: the #LfTravel
+ * @map_x: the location's map pixel X
+ * @map_y: its map pixel Y
+ *
+ * A location was discovered for the first time (lf_travel_discover());
+ * restoring a saved set emits nothing.
+ */
+
+/**
  * lf_travel_new:
  *
  * Returns: (transfer full): fast travel without encounters, passage by

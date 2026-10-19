@@ -84,3 +84,4 @@ g_clear_object(&ui);
 #+end_src
 
 Input that a frame consumed does not reach the game; while the mouse is captured for mouse look the game does not route pointer input to the UI at all.  The development =hud= feature ([[file:../features/hud.org][features/hud.org]]) keeps drawing through the =draw-hud= hook next to the classic HUD.
+- [[file:picker.org][picker.org]]: the picker window, a list with up to four buttons and a typed line: the bookshelf's titles and the map pins list (G7)

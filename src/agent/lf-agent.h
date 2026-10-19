@@ -103,6 +103,28 @@ typedef enum {
 GType lf_agent_status_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_AGENT_STATUS (lf_agent_status_get_type())
 
+/**
+ * LfAgentTravel:
+ * @LF_AGENT_TRAVEL_STOP: a travel step ends the goal as done with the
+ *   message "travel: <place>" (the script chooses how to go; default)
+ * @LF_AGENT_TRAVEL_WALK: the agent walks the road network's route a map
+ *   pixel at a time
+ * @LF_AGENT_TRAVEL_FAST: the agent starts an accelerated journey
+ *   (#LfJourney) to the waypoint's pixel and waits for it; walks when
+ *   the journey is refused or keeps stopping
+ *
+ * What the agent does on a waypoint step that leads across the map; the
+ * nicks are what lf.agent.travel_mode() takes.  Values are append-only.
+ */
+typedef enum {
+	LF_AGENT_TRAVEL_STOP,
+	LF_AGENT_TRAVEL_WALK,
+	LF_AGENT_TRAVEL_FAST
+} LfAgentTravel;
+
+GType lf_agent_travel_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_AGENT_TRAVEL (lf_agent_travel_get_type())
+
 #define LF_TYPE_AGENT (lf_agent_get_type())
 
 G_DECLARE_FINAL_TYPE(LfAgent, lf_agent, LF, AGENT, GObject)
@@ -181,6 +203,29 @@ lf_agent_set_running(
 );
 
 /**
+ * lf_agent_set_travel:
+ * @self: an #LfAgent
+ * @travel: what a travel step does
+ *
+ * Sets what a waypoint step across the map does (default
+ * %LF_AGENT_TRAVEL_STOP).
+ */
+void
+lf_agent_set_travel(
+	LfAgent       *self,
+	LfAgentTravel  travel
+);
+
+/**
+ * lf_agent_get_travel:
+ * @self: an #LfAgent
+ *
+ * Returns: what a travel step does
+ */
+LfAgentTravel
+lf_agent_get_travel(LfAgent *self);
+
+/**
  * lf_agent_set_timeout:
  * @self: an #LfAgent
  * @seconds: game seconds the next goals may take, 0 for
@@ -200,8 +245,9 @@ lf_agent_set_timeout(
  * @error: return location for a #GError
  *
  * Walks to @point: inside along the walk grid's path (opening the doors
- * on the way), outside straight with obstacle avoidance (rays ahead;
- * blocked, it turns to the freest side).  A goal already running is
+ * on the way), outside along lf_exterior_path_plan()'s path (the straight
+ * line when it is clear) with obstacle avoidance (rays ahead; blocked,
+ * it turns to the freest side).  A goal already running is
  * cancelled.
  *
  * Returns: %FALSE with %LF_ERROR_UNSUPPORTED before the session has a
@@ -223,10 +269,12 @@ lf_agent_goto(
  *
  * Follows the quest guidance's waypoint (#LfQuestGuidance): the exit
  * and the doors it names are opened and gone through, the target is
- * walked up to.  Done when the waypoint says the player is there (or at
- * its target); a waypoint that leads across the map (%LF_QUEST_WAYPOINT_STEP_TRAVEL,
- * %LF_QUEST_WAYPOINT_STEP_AREA) ends the walk as done with the message
- * "travel: <place>" (fast travel is the script's choice).
+ * walked up to along the exterior planner's path.  Done when the
+ * waypoint says the player is there (or at its target).  A waypoint
+ * that leads across the map (%LF_QUEST_WAYPOINT_STEP_TRAVEL) is walked
+ * or travelled fast by lf_agent_set_travel(); with the default
+ * %LF_AGENT_TRAVEL_STOP, and for %LF_QUEST_WAYPOINT_STEP_AREA, the walk
+ * ends as done with the message "travel: <place>".
  *
  * Returns: %FALSE with %LF_ERROR_UNSUPPORTED without guidance
  */

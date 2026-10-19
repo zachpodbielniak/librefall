@@ -365,6 +365,7 @@ test_window(void)
 	save = g_build_filename(g_get_user_config_dir(), "picker.yaml", NULL);
 
 	/* no store, no windows: nothing opens */
+	g_assert_cmpuint(lf_assets_get_generation(lf_session_get_assets(session)), ==, 0);
 	g_assert_false(lf_ui_overhauls_window_open(ui));
 	lf_ui_overhauls_window_set_store(ui, packs, save);
 	g_assert_true(lf_ui_overhauls_window_get_store(ui) == packs);
@@ -409,7 +410,9 @@ test_window(void)
 	row = lf_ui_overhauls_window_get_row(ui, 0);
 	g_assert_cmpstr(row, ==, "1. hd-textures [off] textures");
 	g_clear_pointer(&row, g_free);
-	g_assert_cmpstr(lf_ui_overhauls_window_get_status(ui), ==, "Saved; used from the next start.");
+	/* G7: applied at once, the uploaded textures reloaded (a new asset generation) */
+	g_assert_cmpstr(lf_ui_overhauls_window_get_status(ui), ==, "Saved and applied; the art on screen is reloaded.");
+	g_assert_cmpuint(lf_assets_get_generation(lf_session_get_assets(session)), ==, 1);
 	g_assert_true(lf_ui_overhauls_window_click(ui, "Row3Up"));
 	row = lf_ui_overhauls_window_get_row(ui, 2);
 	g_assert_cmpstr(row, ==, "3. ui-pack [on] UI");

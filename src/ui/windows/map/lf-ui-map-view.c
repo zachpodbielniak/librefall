@@ -76,6 +76,11 @@ struct _LfUiMapView {
 	LfAutomapRenderer *renderer;
 	LfAutomapCamera   *camera;
 	gpointer           camera_geometry;
+
+	/* G7: the identify crosshair (the window flashes it) */
+	gboolean           identify;
+	gint               identify_x;
+	gint               identify_y;
 };
 
 G_DEFINE_FINAL_TYPE(LfUiMapView, lf_ui_map_view, LF_TYPE_UI_FRAME)
@@ -167,6 +172,35 @@ lf_ui_map_view_frame_to_sheet(
 	if (out_y != NULL)
 		*out_y = (y - rect.y) / rect.height * (gdouble)h;
 	return TRUE;
+}
+
+void
+lf_ui_map_view_set_identify(
+	LfUiMapView *self,
+	gboolean     shown,
+	gint         map_x,
+	gint         map_y
+){
+	g_return_if_fail(LF_IS_UI_MAP_VIEW(self));
+
+	self->identify = shown;
+	self->identify_x = map_x;
+	self->identify_y = map_y;
+}
+
+gboolean
+lf_ui_map_view_get_identify(
+	LfUiMapView *self,
+	gint        *out_x,
+	gint        *out_y
+){
+	g_return_val_if_fail(LF_IS_UI_MAP_VIEW(self), FALSE);
+
+	if (out_x != NULL)
+		*out_x = self->identify_x;
+	if (out_y != NULL)
+		*out_y = self->identify_y;
+	return self->identify;
 }
 
 LfAutomapCamera *
@@ -277,6 +311,31 @@ lf_ui_map_view_draw(
 	origin.y = 0.0f;
 	white.r = white.g = white.b = white.a = 255;
 	grl_draw_texture_pro(self->texture, &src, &dst, &origin, 0.0f, &white);
+
+	/* G7: the identify crosshair across the sheet (FMAP_PAL.COL 244's red
+	 * in the classic travel map; here the ink's red) */
+	if (self->identify && (lf_map_model_get_tab(self->model) == LF_MAP_TAB_WORLD ||
+	                       lf_map_model_get_tab(self->model) == LF_MAP_TAB_REGION)) {
+		LfMapTransform transform;
+		GrlColor red;
+		gdouble sx;
+		gdouble sy;
+
+		if (lf_ui_map_view_get_transform(self, &transform)) {
+			lf_map_transform_apply(&transform, (gdouble)self->identify_x + 0.5,
+			                       (gdouble)self->identify_y + 0.5, &sx, &sy);
+			red.r = 200;
+			red.g = 32;
+			red.b = 24;
+			red.a = 255;
+			sx = dst.x + sx / LF_UI_MAP_VIEW_DENSITY * scale;
+			sy = dst.y + sy / LF_UI_MAP_VIEW_DENSITY * scale;
+			if (sx >= dst.x && sx <= dst.x + dst.width)
+				grl_draw_rectangle((gint)sx, (gint)dst.y, MAX((gint)scale, 1), (gint)dst.height, &red);
+			if (sy >= dst.y && sy <= dst.y + dst.height)
+				grl_draw_rectangle((gint)dst.x, (gint)sy, (gint)dst.width, MAX((gint)scale, 1), &red);
+		}
+	}
 
 	/* the selected place's name beside its ring */
 	selected = lf_map_model_get_selected(self->model);

@@ -253,6 +253,21 @@ void
 lf_input_poll(LfInput *self);
 
 /**
+ * lf_input_was_raw_pressed:
+ * @self: an #LfInput
+ *
+ * G7: whether, at the last lf_input_poll(), a key or mouse button that no
+ * action binds went down (Shift, Control, Alt and Super aside: they are
+ * held, not pressed, for running and sneaking).  The bound ones make
+ * their action's press (%LF_HOOK_INPUT_ACTION); "any key stops the
+ * macros" reads both.
+ *
+ * Returns: %TRUE on the poll a raw key or button went down
+ */
+gboolean
+lf_input_was_raw_pressed(LfInput *self);
+
+/**
  * lf_input_is_down:
  * @self: an #LfInput
  * @action: an action name such as "move-forward"

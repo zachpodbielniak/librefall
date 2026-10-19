@@ -147,6 +147,42 @@ LfL10n *
 lf_l10n_peek_default(void);
 
 /**
+ * lf_l10n_attach_vfs:
+ * @self: an #LfL10n
+ * @vfs: (nullable): the game's VFS, %NULL to forget it
+ *
+ * G7: translation packs inside mods and bundles.  With a VFS attached,
+ * every overlay (a mod's `data/`, a .dfmod bundle) may hold
+ * `Translations/CODE/Text/Librefall_Strings.csv`; the rows of the
+ * language's file (its base language's first) are merged into the engine
+ * strings at every load, mods in load order, under the player's own pack
+ * (`ui.translation-pack`), which wins.  A weak reference is kept.  Call
+ * lf_l10n_reload() after mods were mounted or unmounted.
+ */
+void
+lf_l10n_attach_vfs(
+	LfL10n *self,
+	LfVfs  *vfs
+);
+
+/**
+ * lf_l10n_reload:
+ * @self: an #LfL10n
+ * @error: return location for a #GError, or %NULL
+ *
+ * Repeats the last lf_l10n_load() (same language and pack), so the mods
+ * mounted since contribute their strings.  Nothing to do before the first
+ * load.  Emits "changed".
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_l10n_reload(
+	LfL10n  *self,
+	GError **error
+);
+
+/**
  * lf_l10n_load:
  * @self: an #LfL10n
  * @language: (nullable): a language code ("de", "pt_BR"),

@@ -122,6 +122,24 @@ lf_screenshots_pick(
 	return g_strdup((const gchar *)g_ptr_array_index(shots, index));
 }
 
+/* the loaded save's thumbnail, else the newest screenshot (lf_screenshots_list() order) */
+gchar *
+lf_screenshots_pick_for(
+	const gchar *dir,
+	const gchar *save_thumbnail
+){
+	g_autoptr(GPtrArray) shots = NULL;
+
+	g_return_val_if_fail(dir != NULL, NULL);
+
+	if (save_thumbnail != NULL && g_file_test(save_thumbnail, G_FILE_TEST_IS_REGULAR))
+		return g_strdup(save_thumbnail);
+	shots = lf_screenshots_list(dir);
+	if (shots->len == 0)
+		return NULL;
+	return g_strdup((const gchar *)g_ptr_array_index(shots, 0));
+}
+
 gchar *
 lf_save_thumbnail_path(
 	const gchar *save_dir,

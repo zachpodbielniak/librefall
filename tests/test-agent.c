@@ -159,6 +159,22 @@ test_bad_point(
 	g_assert_false(lf_agent_is_busy(f->agent));
 }
 
+/* G7: what a travel step does is the agent's setting, "stop" until changed */
+static void
+test_travel_mode(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	g_assert_cmpint(lf_agent_get_travel(f->agent), ==, LF_AGENT_TRAVEL_STOP);
+	lf_agent_set_travel(f->agent, LF_AGENT_TRAVEL_FAST);
+	g_assert_cmpint(lf_agent_get_travel(f->agent), ==, LF_AGENT_TRAVEL_FAST);
+	lf_agent_set_travel(f->agent, LF_AGENT_TRAVEL_WALK);
+	g_assert_cmpint(lf_agent_get_travel(f->agent), ==, LF_AGENT_TRAVEL_WALK);
+	g_assert_cmpstr(lf_enum_to_nick(LF_TYPE_AGENT_TRAVEL, LF_AGENT_TRAVEL_FAST), ==, "fast");
+	lf_agent_set_travel(f->agent, LF_AGENT_TRAVEL_STOP);
+}
+
 /* --- fight, loot, exit, walk --- */
 
 static void
@@ -493,6 +509,7 @@ main(
 
 	g_test_add_func("/agent/errors", test_errors);
 	g_test_add("/agent/bad-point", Fx, NULL, fx_setup, test_bad_point, fx_teardown);
+	g_test_add("/agent/travel-mode", Fx, NULL, fx_setup, test_travel_mode, fx_teardown);
 	g_test_add("/agent/fight-and-loot", Fx, NULL, fx_setup, test_fight_and_loot, fx_teardown);
 	g_test_add("/agent/exit-and-walk", Fx, NULL, fx_setup, test_exit_and_walk, fx_teardown);
 	g_test_add("/agent/play-itself/c", Fx, NULL, fx_setup, test_play_itself_c, fx_teardown);

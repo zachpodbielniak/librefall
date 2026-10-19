@@ -19,6 +19,7 @@ The one map window (=LF_UI_WINDOW_KIND_MAP=, nick =map=, root =MapWindow=) is bu
 | =MapWindowClose= | X |
 | =MapWindowView= | the sheet (=LfUiMapView=, widget "MapView"), 312 x 160 |
 | =MapWindowTowns= .. =MapWindowCovens= | the place filters on the world and region tabs (greyed when off) |
+| =MapWindowPorts= | G7: the classic travel map's ports filter on the world and region tabs: lit, only port towns show (=LF_MAP_PLACE_PORTS=, read from each town's MAPS.BSA record the first time it is asked) |
 | =MapWindowStyle=, =MapWindowUp=, =MapWindowDown= | the dungeon tab's style and storeys (the inked style has no storeys) |
 | =MapWindowTravel= | shown with a selected place |
 | =MapWindowStatus= | the tab's line: places shown, the region's name, the town's name, the storey or the style; the selected place |
@@ -30,7 +31,8 @@ The one map window (=LF_UI_WINDOW_KIND_MAP=, nick =map=, root =MapWindow=) is bu
 - far out the world shows the cities only, closer the towns, villages, temples and great dungeons, close in every place (=lf_map_ink_place_band()=; the selection always); the status counts every place the filter shows;
 - a click on the world or region selects the nearest shown place (8 sheet pixels); a click on the world's land with no place there opens that region's tab; elsewhere a click centres the view (the floor plan, the town);
 - Travel (or Enter) closes the window and hands the selected place to the classic travel map: its region opens with the place selected and the travel popup up, so the journey, its options and its costs are the classic code path;
-- the filters toggle their kind of place;
+- the filters toggle their kind of place; Ports narrows whatever kinds show to the port towns (=lf_location_is_port_town()=);
+- G7, the classic travel map's identify flashing: a crosshair in red across the sheet flashes four times, half a second each (=IDENTIFY_INTERVAL=, =IDENTIFY_FLASHES=, as the classic window), on the player's map pixel when the window opens on the world or region tab and on a place selected by a click (=lf_ui_map_window_get_identify()=, =lf_ui_map_view_set_identify()=);
 - Style cycles the dungeon tab through classic, floor and inked; Up / Down (PageUp / PageDown) change the storey (the slice in the classic style).
 
 | Key | What |

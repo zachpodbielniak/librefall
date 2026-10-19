@@ -28,7 +28,7 @@ mods:
 | =sure-lockpicks= | lock picking succeeds | =chance= int 0 .. 100 (100): the lowest chance | =formula-lockpick= |
 | =more-gold= | more gold in piles and bodies | =multiplier= float 1 .. 10 (2) | =formula-gold= |
 | =no-fall-damage= | landings do not hurt | =fraction= float 0 .. 1 (0): the part still taken | =formula-fall-damage= |
-| =bright-dungeons= | brighter dungeons and torch | =ambient= float 1 .. 4 (2.5), =torch= float 1 .. 4 (1.5) | sets =enhancements.dungeon-ambient-light-scale= and =enhancements.player-torch-light-scale= (whose range reaches 4 since U8.7), again on every setting change (=lf.mod.on_setting=) |
+| =bright-dungeons= | brighter dungeons and torch | =ambient= float 1 .. 4 (2.5), =torch= float 1 .. 4 (1.5) | sets =enhancements.dungeon-ambient-light-scale= and =enhancements.player-torch-light-scale= (whose range reaches 4 since U8.7) with =lf.config_set_scoped()=, again on every setting change (=lf.mod.on_setting=); switched off, the options are put back at once (G7) |
 | =loose-encumbrance= | carry more | =multiplier= float 1 .. 10 (2) | =formula-encumbrance= |
 | =auto-loot= | takes everything from bodies and treasure piles within reach | =interval= float 0.1 .. 5 (0.5) seconds | =post-update= and =lf.player.loot()= (never dropped items, shop shelves or house furniture) |
 | =gear-tiers= | gear tiers on loot (M11 U11.1; [[file:../items/tiers.org][items/tiers.org]]) | =drought=, =curses=, =unidentified=, =beams= bool (true) | sets =loot.tiers= and =loot.drought-protection=, =loot.curses=, =loot.unidentified=, =loot.beams=, again on every setting change; switched off it leaves them until the next start |
@@ -39,7 +39,7 @@ mods:
 | =tooltip-extras= | extra lines in the WoW style item tooltips (M21 U21.3; [[file:tooltips.org][tooltips.org]]): the price per kilogram, an appearance placeholder, the price section moved first | =value-per-weight= bool (true), =appearance= bool (false), =price-first= bool (false) | =item-tooltip= and =lf.tooltip.set_section_priority= |
 | =meaner-monsters= | Meaner Monsters 1.5.2 (Ralzar, MIT; M11 U11.2; [[file:../entity/foes.org][entity/foes.org]]): harder monsters, weaker rats, bats and zombies | =sizes= bool (true): the larger werewolf, wereboar and dragonling | sets =foes.meaner-monsters= and =foes.meaner-sizes=, again on every setting change; monsters spawned after it applies take the table; switched off it leaves them until the next start |
 
-Colour and brightness presets of the whole picture are the look options' business (U8.8), not a mod's.  =bright-dungeons= switched off leaves the light options until the next start reads the player's config again.
+Colour and brightness presets of the whole picture are the look options' business (U8.8), not a mod's.  =bright-dungeons= switched off puts the light options back at once (G7: =lf.config_set_scoped()= remembers the value before the mod's first set and restores it when the script unloads).
 
 * Tests
 

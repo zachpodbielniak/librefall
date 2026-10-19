@@ -115,6 +115,21 @@ lf_quest_library_load(
 );
 
 /**
+ * lf_quest_library_relocalize:
+ * @self: a library
+ *
+ * G7: puts the text of the language now (a translation pack's
+ * Text/Quests/NAME-LOC.txt, else the quest's own) over every quest this
+ * library loaded, in place: the quests a machine runs are these objects, so
+ * their messages and names change at once (the library does this itself
+ * when #LfL10n changes).  Messages already shown stay as they were.
+ *
+ * Returns: the quests re-texted
+ */
+guint
+lf_quest_library_relocalize(LfQuestLibrary *self);
+
+/**
  * lf_quest_library_attach:
  * @self: an #LfQuestLibrary
  * @machine: a quest machine

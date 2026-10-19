@@ -190,64 +190,37 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 
 ** M8 ([[file:m8-contract.org][m8-contract.org]])
 
-- U8.1 / U8.9: =--upgrade-saves= cannot convert mod sections — mods need a session to register their steps; would need a headless session per slot
-- U8.2 / U8.9: outside, the waypoint points straight at a door or location; exterior plan costs about a second of CPU per 200 m — exteriors have no walk grid or navmesh; needs an exterior planner on the roads/terrain
-- U8.2 / U8.9 / U10.5: the =travel= step points across the map, not along roads — no code in =lf-quest-guidance.c= reads the road network; needs =lf_journey_get_route()= in the travel step
 - U8.2 / U8.9: objectives read from conditions (alternatives all listed; first sited one followed) — a design limit of reading QBN conditions
-- U8.2: questions asked again only when dismissed in this session — the save keeps the pending prompt, not its text
 - U8.2: the classic font has no arrow glyphs — art limit
 - U8.9: Castle Daggerfall's royal hall behind lock-255 doors; exit walk stops 34 m from the Queen — story-gated by design
-- U8.9: court objectives show from the start of a game — =S0000999= waits for the royals from the start
-- U8.3 / U8.9: only Lua =/run= code is preempted by the macro budget; Python, PyGObject, Gjs, crispy C run to completion; Lua functions defined outside a task run JITed — needs per-backend preemption
-- U8.3 / U8.7 / U8.9: "any key" stops macros only through bound input actions — raw unbound keys not watched
+- U8.3 / U8.9: Gjs and crispy C macros run to their end at once (a cooperative interrupt point since G7, no forced one) — SpiderMonkey's interrupt callback can only terminate, not suspend, and is reachable only through a C++ shim against gjs's exact mozjs headers; compiled C has no safe interrupt point (a signal-and-longjmp leaves locks and allocations behind); see [[file:../ui/macros.org][ui/macros.org]] "Why Gjs and crispy C are not preempted"
 - U8.3: =/target= only decides conditions; drags only from the spellbook and the inventory list; potions no cooldown, equip no delay — Daggerfall rules / scope
-- U8.4: holding Ctrl to zoom also holds sneak's key — documented workaround (=alt=)
 - U8.4 / U8.9: the HUD layout editor boxes only pieces laid out once; at a large text size quick-loot and tooltip overlap (=m8-hud-modern= 10) — layout work
 - U8.4: the quick-loot plaque takes from bodies, piles and drops only — by design (crime rules)
-- U8.5 / U8.9: no "map discovery" achievement criterion — no hook reports discovery
-- U8.5: recent gains count skill checks only; windows and the toast are not HUD layout pieces (not in =lf-hud-layout.c='s list); achievement icons stored, not drawn; the reputation bar's origin — small UI scope
 - U8.6 / U8.9: a profile switch is a restart; installed mods and caches shared by profiles; mods not loaded live — design
-- U8.6 / U8.9: Python, PyGObject, Gjs and C console lines run at once; Lua locals do not carry; the drop-down shows ten lines — scope
-- U8.6 / U8.9: tutorials have no highlight of the window part they describe — libregnum's highlight steps unused
-- U8.6: loading screenshots random per screen; thumbnails of the frame after the save — minor
-- U8.7 / U8.9: the mod settings window does not edit text settings — needs text entry in the window
-- U8.7 / U8.9: the formula bus is process-wide (last session wins) — as DFU's =FormulaHelper=; matters for multibox in one process
-- U8.7: =bright-dungeons= off keeps the light options until the next start; non-Lua backends poll =busy()=; the synthetic GTest dungeon has no floor — minor
-- U8.7 / U8.9: exterior agent walking avoids obstacles by its own grid/rays only (no roads); never fast-travels by itself — same exterior-planner gap as above
-- U8.8 / U8.9: the Crux solver runs but removes no carry (four carries per crossing remain) — search depth vs 23 levers; needs a better solver or accepting the carries
-- U8.8 / U8.9: pins chosen by scripts only; location pins cannot be renamed in the UI — needs a pin list window
+- U8.8 / U8.9: the Crux's carries remain (three or four per crossing from S0000016's start, four before G7) — G7 built a real lever search (=crux.search()= in =tests/certify/lib/crux.lua=, run by =tests/play/g7-crux-levers.lua=): candidates pulled by the levers' own activation from a save, the walk grid baked again, the reach read on an over-approximating map (drops, running jumps up to 3.2 m, objects used from the floor round them, teleporters, riddles and Levitate floods), breadth first with the widest reach followed first, seen arrangements and dead pulls pruned.  Real data (2026-10-19, =--seed 1=): 900 arrangements and 527 nodes in 60 minutes, sequences up to five pulls, a lever up to three times in a row: the reach grows from 49 regions to 559 of 1073 (=A > B > A > B= turns the bridges the right way; the order matters, the levers do not simply toggle), but no order joins the start to the last object, whose floor no flood reaches from any place read.  Not exhaustive, so not a proof; and the walk cannot even reach the widest order's first lever without a carry (the search's jumps and 2 m activations are optimistic).  What it would take: deeper search (each map costs 2 .. 7 s, the branching reaches 30 levers), and a walk that jumps and climbs as the map assumes (librefall has no climbing on the walk grid)
 - U8.8 / U8.9: the way out runs only in dungeons — interiors have one door (by design)
-- U8.8 / U8.9: the sense pulse calls every RDB action object a mechanism — no per-model lever detection
-- U8.8 / U8.9: bookshelves show one book at a time, not DFU's title picker — UI scope
 - U8.8 / U8.9: the grade covers the 3D view only — by design (HUD ungraded)
 - U8.2: =m8-guidance.lua= lets the harness carry the player the last stretch (Daggerfall's ghosts block the travel map) — test-only limit
 
 ** M9 ([[file:m9-contract.org][m9-contract.org]])
 
-- U9.1 / U9.7: Overhauls picker changes apply at the next start — no live reload
-- U9.1: the music player needs a SoundFont even when every song is =.ogg= — startup dependency
-- U9.1: =lf.ui.open("overhauls")= does not build the picker; no =lf.*= functions for packs — scripting scope
 - U9.2 / U9.7: crunch textures, meshes, prefabs, materials, cross-file references, type-treeless bundles not read; C# never runs — format/licence scope
 - U9.2 / U9.7: no real =.dfmod= was ever tested; the reader is verified against the synthetic writer only — needs a user-supplied pack (data, not hardware)
 - U9.3 / U9.7: flats spawned after a space is built get no collision of their own (the swap of a flat for a 3D replacement collides only at the next build) — scope
 - U9.2 / U9.7: XMA, CELT, ATRAC9 and xWMA AudioClips are not decoded — each needs its own decoder (FFmpeg has XMA, ATRAC9 and WMA Pro; LibAtrac9 is MIT; FMOD's early-CELT framing has no open decoder), none is a dependency, and desktop =.dfmod= bundles use PCM, Vorbis or ADPCM; listed with the codec's name ([[file:../formats/dfmod.org][formats/dfmod.org]], "Console codecs").  Vorbis clips need the player's or packager's setup headers (G8 below): the one known table was extracted from FMOD and is not shipped
 - U9.3 / U9.7: Draco-compressed glTF falls back to the original model and the normal map's scale factor is ignored — a Draco decoder (edgebreaker, prediction schemes, rANS) is a project of its own and no permissive single-file C decoder exists to wrap; meshopt is decoded since G8
 - U9.1 / U9.7: Daggerfall Unity's =UIWindowFactory= windows (C# classes a mod registers; no data to read, no C# runs) and the deprecated button customisation sidecars (keyed by the colour names DFU's C# windows pass) are not read — by design ([[file:../mods/loose-files.org][mods/loose-files.org]])
-- U9.5 / U9.7: world-data variants parsed but never active; an override added while a location is built applies at its next build; the RDB grid shape is not serialised — design
-- U9.6 / U9.7: classic-parity windows and data-driven text not marked for translation — still 0 =LF_TR= in the inventory, loot, automap and character sheet windows (merchant window is marked)
-- U9.6 / U9.7: option labels with the restart star and enum nicks stay English; DFU's other =Internal_*= collections loaded but unused; theme font ASCII only; no RTL or complex shaping; quests keep their text after a language switch; =TEXT_xx.RSC= and TextMeshPro fonts not read — l10n scope
-- U9.7: translation packs inside bundles or mods are not searched — =LfL10n= is process-wide and loads before mods mount
+- U9.5 / U9.7: an override added while a location is built applies at its next build — design (the quest world update half is closed by G7)
+- U9.6 / U9.7: DFU's other =Internal_*= collections loaded but unused; theme font ASCII only; no RTL or complex shaping; =TEXT_xx.RSC= and TextMeshPro fonts not read — l10n scope
 
 ** M10 ([[file:m10-contract.org][m10-contract.org]])
 
-- U10.1 / U10.5: region and world tabs have no relief hatching or lettered region names; names only for the selection — art/ink work
-- U10.1 / U10.5: the classic travel map's extras (ports filter, identify flashing) not mirrored — Travel hands over to the classic window
-- U10.1: the quick start leaves Privateer's Hold's dungeons undiscovered (empty dungeons filter far out) — data
+- U10.1 / U10.5: region and world tabs have no relief hatching — art work
 - U10.1: guild waypoints — wait for M20 (player guilds)
 - U10.2 / U10.5: a cart drawn behind a ridden horse in third person (the ridden horse is not drawn) and one caravan interior for every caravan — scope
 - U10.2: road painter's tiles never compared with Basic Roads' art on screen — visual check
 - U10.4: the running roof-to-roof leap is covered only by unit tests on real data — Daggerfall's roofs stand far apart
-- U10.5: keypad and Pause defaults need a rebind on keyboards without them — every letter/digit/F-key is taken
 
 ** M11 ([[file:m11-contract.org][m11-contract.org]])
 
@@ -555,6 +528,78 @@ M10
 - U10.4 parkour: the climbing gate (=enhancements.parkour-climb-gate=), the free climb from the air (=enhancements.parkour-air-climb=), camera feel and sounds (=enhancements.parkour-feel=, =enhancements.parkour-sounds=) closed; crack scans (=enhancements.parkour-cracks=), the shimmy along eaves (=enhancements.parkour-eave-shimmy=) and the wall run (=enhancements.parkour-wall-run=, =LF_PARKOUR_STATE_WALL_RUN= appended) closed ([[file:../physics/parkour.org][physics/parkour.org]]).
 
 *Seams for the integrator*: new HUD-visible things from this unit register through the existing HUD paths and place nothing by hand: the compass marks reuse =HudCompassRaidMark=, the hit-number miss/heal numbers are the existing floating numbers, the VR keyboard and hands are VR-only textures (no HUD pieces); the survival page is a window (=LF_UI_WINDOW_KIND_SURVIVAL=), not a HUD piece.  New config sections: none; new options are in each page's table.  Save changes: steeds 3 -> 4, activities 2 -> 3, law 1 -> 2 (fixtures =steeds-rarity.yaml=, =activities-games.yaml=, =v2/law-fence.yaml=); G1 and G2 step steeds and activities too, so the integrator renumbers whichever lands second and keeps both fixtures.  Enum/header additions are append-only (=LfVrAction=, =LfHuntArmorSlot=, =LfBodyPose=, =LF_LOOT_KIND_MATERIAL=, =LF_PARKOUR_STATE_WALL_RUN=, =LF_WORLD_DATA_KIND_STATIONS=, =LF_UI_WINDOW_KIND_SURVIVAL=, the key-binding catalogue's =survival-pack=, the new =LfPhotoFormat=; =LfHunts::board-requested= is a new signal) except =LF_PHOTO_ROW_POSE=, inserted before the frame row so the pose sits with the look rows (the rows' values are not saved; nicks are what scripts use).  New optional build dependency: the =photo-export= group (libjpeg-turbo, libwebp; =HAS_JPEG= / =HAS_WEBP= in =config.mk=).
+
+** G7 guidance, macros, mods and tools (=feat/gaps-guidance=)
+
+- U8.1 / U8.9: =--upgrade-saves= cannot convert mod sections — mods need a session to register their steps; would need a headless session per slot
+  - closed: =--upgrade-saves= now builds the loose-mod/translation world headless-free: =lf_save_upgrade_directory_with()= takes a migrator callback and =main.c= registers the mods' steps (=upgrade_mods_migrator=) after the mods resolve, so mod sections convert in the same pass.
+- U8.2 / U8.9: outside, the waypoint points straight at a door or location; exterior plan costs about a second of CPU per 200 m — exteriors have no walk grid or navmesh; needs an exterior planner on the roads/terrain
+  - closed: New =src/world/lf-exterior-path.{c,h}=: a weighted A* over probed ground cells (knee, chest and side rays for the capsule) with a straight-line fast path, a wide retry and a corner simplifier, planned once and cached (30 s, kept while the player stays near it, corners only ever pass forward). The waypoint outside follows the path's next corner; cost is measured (=LfExteriorPathStats=, =test-exterior-path=); see [[file:../world/exterior-path.org][world/exterior-path.org]].
+- U8.2 / U8.9 / U10.5: the =travel= step points across the map, not along roads — no code in =lf-quest-guidance.c= reads the road network; needs =lf_journey_get_route()= in the travel step
+  - closed: The travel step reads =lf_road_network= routes (=route_left=/=on_road= on the waypoint, route cache) and points at the next map pixel of the road route.
+- U8.2: questions asked again only when dismissed in this session — the save keeps the pending prompt, not its text
+  - closed: The guidance keeps the prompt text (=PromptText= table, optional =prompt-text= key of the guidance save section, replayed after a load) so a question asked again shows its text across save/load.
+- U8.9: court objectives show from the start of a game — =S0000999= waits for the royals from the start
+  - closed: The royals' =when NPC is available= objective is gated: it shows once Lady Brisienna has handed the letter over (=_BRISIEN= task =S.03= set, or the run ended).
+- U8.3 / U8.7 / U8.9: "any key" stops macros only through bound input actions — raw unbound keys not watched
+  - closed: =LfInput= polls the raw keyboard (=lf_input_was_raw_pressed()=); a raw unbound key cancels macros set to stop on any key.
+- U8.4: holding Ctrl to zoom also holds sneak's key — documented workaround (=alt=)
+  - closed: Ctrl+wheel zoom no longer holds sneak's key: =sneak_frame= in =lf-game.c= ignores sneak while Ctrl zooms; the =alt= workaround is no longer needed (default behaviour, documented in manual/controls).
+- U8.5 / U8.9: no "map discovery" achievement criterion — no hook reports discovery
+  - closed: New hook =LF_HOOK_LOCATION_DISCOVERED= (appended) fired from =LfTravel='s =discovered= signal; achievements =charted= and =mapmaker= (=data/achievements.yaml=) use it as a criterion.
+- U8.5: recent gains count skill checks only; windows and the toast are not HUD layout pieces (not in =lf-hud-layout.c='s list); achievement icons stored, not drawn; the reputation bar's origin — small UI scope
+  - closed: =lf-skill-tracker.c= counts gains beyond skill checks; the skills, reputation and achievements windows and the achievement toast are =lf-hud-layout.c= pieces (toast placed top, windows registered unplaced); achievement icons are drawn.
+- U8.6 / U8.9: Python, PyGObject, Gjs and C console lines run at once; Lua locals do not carry; the drop-down shows ten lines — scope
+  - closed: The dev console runs Python and PyGObject lines as macro tasks (new Python harness in =lf-macro-python.c=), Lua locals carry between lines (locals wrapper), and the drop-down scrolls beyond ten lines. Gjs and crispy C lines still run at once (see the macro preemption item left in (d)).
+- U8.6 / U8.9: tutorials have no highlight of the window part they describe — libregnum's highlight steps unused
+  - closed: =lf-tutorials= highlight steps (=lf_tutorials_get_page_target()=) outline the window part a page describes in the tutorial popup.
+- U8.7 / U8.9: the mod settings window does not edit text settings — needs text entry in the window
+  - closed: The mod settings window edits text settings (text entry rows, =lf-ui-mod-settings-window.c=).
+- U8.7 / U8.9: the formula bus is process-wide (last session wins) — as DFU's =FormulaHelper=; matters for multibox in one process
+  - closed: =lf_formula_hooks_push()/pop()= scope the bus per session around each tick (=run_tick=, =lf-server-world.c=); two sessions in one process no longer share the last one.
+- U8.7: =bright-dungeons= off keeps the light options until the next start; non-Lua backends poll =busy()=; the synthetic GTest dungeon has no floor — minor
+  - closed: =bright-dungeons= off restores the light options at once (=data/mods/bright-dungeons/main.lua=, scoped config set). The non-Lua =busy()= polling and the synthetic GTest dungeon floor remain minor and unchanged.
+- U8.7 / U8.9: exterior agent walking avoids obstacles by its own grid/rays only (no roads); never fast-travels by itself — same exterior-planner gap as above
+  - closed: The agent plans with =lf_exterior_path_plan()= outside, walks the corners, and honours =lf_agent_set_travel()= (walk or fast): fast starts an accelerated journey to the waypoint's pixel and resumes it.
+- U8.8 / U8.9: pins chosen by scripts only; location pins cannot be renamed in the UI — needs a pin list window
+  - closed: A pin list window (=map-pins= key action, =lf.ui.open("pins")=) lists, renames and removes pins.
+- U8.8 / U8.9: the sense pulse calls every RDB action object a mechanism — no per-model lever detection
+  - closed: The sense pulse tells levers apart (=LF_SENSE_KIND_LEVER=, appended) from other mechanisms.
+- U8.8 / U8.9: bookshelves show one book at a time, not DFU's title picker — UI scope
+  - closed: Bookshelves open a title picker (new window kind =LF_UI_WINDOW_KIND_PICKER=, appended; [[file:../ui/picker.org][ui/picker.org]]).
+- U9.1: the music player needs a SoundFont even when every song is =.ogg= — startup dependency
+  - closed: The music player starts without a SoundFont; =.ogg= songs play and only MIDI needs the font.
+- U9.1: =lf.ui.open("overhauls")= does not build the picker; no =lf.*= functions for packs — scripting scope
+  - closed: =lf.ui.open("overhauls")= builds the picker and a new =overhauls= script module (=lf-script-api-overhauls.c=) lists, enables and disables packs.
+- U9.5 / U9.7: world-data variants parsed but never active; an override added while a location is built applies at its next build; the RDB grid shape is not serialised — design
+  - closed: World-data variants are active: =lf_world_data_select_variant()= picks one, saved in the new =world-variants= section (v1) and in =lf.worlddata.select_variant()/variant()=; the RDB grid shape is serialised (=GridWidth=/=GridHeight=). Still left in (d): an override added while a location is built applies at its next build.
+- U9.6 / U9.7: classic-parity windows and data-driven text not marked for translation — still 0 =LF_TR= in the inventory, loot, automap and character sheet windows (merchant window is marked)
+  - closed: The inventory, loot, automap and character sheet windows are marked with =LF_TR=; =data/l10n/en.csv= regenerated.
+- U9.7: translation packs inside bundles or mods are not searched — =LfL10n= is process-wide and loads before mods mount
+  - closed: Translation packs inside mods and bundles are searched: the mod host attaches VFS overlays and reloads =LfL10n= (=refresh_translations=).
+- U10.1 / U10.5: region and world tabs have no relief hatching or lettered region names; names only for the selection — art/ink work
+  - closed: Region names are lettered on the region and world tabs (=lf-map-ink.c=); relief hatching stays art work.
+- U10.5: keypad and Pause defaults need a rebind on keyboards without them — every letter/digit/F-key is taken
+  - closed: Every keypad/Pause default gains a RightShift+ alternative (key chords generalised in =LfInput=, =lf-config.c=) for keyboards without them.
+- U8.3 / U8.9: only Lua =/run= code is preempted by the macro budget; Python, PyGObject, Gjs, crispy C run to completion; Lua functions defined outside a task run JITed — needs per-backend preemption
+  - closed: Python macros are preempted by the macro budget (the harness checks it between statements through a trace hook), alongside Lua.
+- U9.1 / U9.7: Overhauls picker changes apply at the next start — no live reload
+  - closed: The Overhauls picker reloads pack lists live (=lf-ui-overhauls-window.c=).
+- U9.6 / U9.7: option labels with the restart star and enum nicks stay English; DFU's other =Internal_*= collections loaded but unused; theme font ASCII only; no RTL or complex shaping; quests keep their text after a language switch; =TEXT_xx.RSC= and TextMeshPro fonts not read — l10n scope
+  - closed: Option labels and enum nicks are marked for translation; quests are re-texted after a language switch (=lf-quest-library.c=).
+- U8.3 / U8.9 (second pass): Lua functions defined outside a task run JITed; Gjs and crispy C have no interrupt point
+  - closed (Lua), partly (Gjs, crispy C): the macro runtime's Lua state runs without the JIT from its creation, and =lf.spawn= turns the JIT off for any other state (a mod's) the first time it starts a task, so a function from outside the task is interpreted and preempted (=/macro/runner/outside-task=, which fails without the change).  Gjs and crispy C get a cooperative interrupt point, =lf_macro_runner_should_yield()= / =lf.macro.should_yield()= (true once the frame's budget is spent); a forced one stays out (reason in (d) and [[file:../ui/macros.org][ui/macros.org]]).
+- U8.6: loading screenshots random per screen; thumbnails of the frame after the save
+  - closed: the loading screen shows the loaded save's own thumbnail, else the newest screenshot (=lf_screenshots_pick_for()=, =LfSaveGame::loaded=); a thumbnail waits for a settled world frame (three world frames after a change of space, never the loading screen), [[file:../frontend/screenshots.org][frontend/screenshots.org]].
+- U9.1 / U9.7: Overhauls picker reloads the file lists live, but textures already on screen keep their old pixels until their window or scene is rebuilt
+  - closed: =lf_assets_reload_textures()= (picker and =lf.overhauls.apply()=) decodes every uploaded texture again and replaces its pixels on the GPU in place (another size: the old texture gets the new pixels scaled, a new one serves later uploads); the asset generation makes the classic UI skin, the weapon view and the spell hands drop their decoded art.  Models, sounds and music follow at their next load.
+- U9.5 / U9.7: quests' world updates are not yet wired to pick a variant
+  - closed: the session quest world hands Daggerfall Unity's =WorldUpdate= line to =lf_world_data_apply_world_update()= (all six forms); =block ... at L in region R= and =building ... at L in region R= choose for one location (=FILE@R-L=, applied by the location builder through =lf_world_data_resolve_rmb_at()=); saved in =world-variants= (v1, unreleased, no conversion).
+- U10.1 / U10.5: the classic travel map's extras (ports filter, identify flashing) not mirrored
+  - closed: the map window has a Ports narrowing (=LF_MAP_PLACE_PORTS=, appended flag; port towns from each town's MAPS.BSA record, read lazily) and the identify crosshair flashing four times on the player at opening and on a clicked place (=lf_ui_map_window_get_identify()=), [[file:../map/map-window.org][map/map-window.org]].
+- U10.1: the quick start leaves Privateer's Hold's dungeons undiscovered
+  - closed (classic rules kept): with =travel.discover-on-approach= on, the discovery also runs inside a dungeon or building from where that location lies on the map, so a new game in Privateer's Hold puts the Hold on the map at once and its neighbours as the player nears them (real data: none within 3 km of the Hold, checked with a 300-tick headless run); off (default) the classic rule stands ([[file:../travel/realtime.org][travel/realtime.org]]).
+- Verification pass: the straight-line fast path of =lf_exterior_path_plan()= cast no side rays and walked a slit narrower than the capsule (=/exterior-path/slit=), fixed; regression tests for the focus no-op keeping the path (=/quest-guidance/tracking=), the monotonic corner index (=lf_exterior_path_next_corner()=, =/exterior-path/next-corner=) and the S.03 court gate (=/quest-guidance/objectives/court-gate=); the HUD layout only registers the achievement toast (no hard offset; default regions and priorities are the modern UI's); =make gir= failed on two first-pass headers (=lf_map_ink_paint_region_names()= is =(skip)=, =lf_save_game_get_migrator()= returns a =gpointer= typed =GObject.Object=, the migrator callback is =(skip)=); =crux.walk()= no longer loops a flight that does not land in its use's region or leaves the player off the walk grid (at most three flights to one use, then the carry).
 
 ** Batch 1 integration (=v0.14.1=)
 
