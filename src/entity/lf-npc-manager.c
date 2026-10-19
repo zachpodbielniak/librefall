@@ -2323,8 +2323,10 @@ lf_npc_manager_spawn_guards(
  * of the player): guards among the townsfolk within @radius of the
  * monster are converted where they stand, the rest come from walkable
  * tiles 12.8 m .. @radius (at most 51.2 m) from it, out of the
- * player's view where possible.  Outside in a town only; the city
- * watch's cap of five counts every guard about.
+ * player's view where possible.  Outside in a town, or (G9) inside one
+ * of its shops, taverns or houses, where they come in at the way in as
+ * the crime response does; the city watch's cap of five counts every
+ * guard about.
  */
 guint
 lf_npc_manager_spawn_defenders_private(
@@ -2360,6 +2362,43 @@ lf_npc_manager_spawn_defenders_private(
 		return 0;
 	}
 	lf_session_get_player_position(session, player);
+
+	/* --- G9: inside a town's building, at the way in --- */
+	if (lf_world_get_space(world) == LF_SPACE_INTERIOR) {
+		LfArrivalPoint arrival;
+		LfBuildingKey key;
+		gint type;
+
+		if (!lf_world_get_interior(world, &key, &type) ||
+		    !(lf_npc_building_is_shop(type) || type == LF_BUILDING_TYPE_TAVERN ||
+		      (type >= LF_BUILDING_TYPE_HOUSE1 && type <= LF_BUILDING_TYPE_HOUSE6)) ||
+		    !lf_world_get_arrival(world, &arrival)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "the town watch does not come into this building");
+			return 0;
+		}
+		about = count_guards(entities);
+		if (about >= LF_NPC_MAX_ACTIVE_GUARDS)
+			return 0;
+		count = MIN(count, LF_NPC_MAX_ACTIVE_GUARDS - about);
+		lf_entity_get_position(monster, center);
+		spawned = 0;
+		for (i = 0; i < count; i++) {
+			gfloat at[3];
+
+			/* side by side at the door, half a metre apart */
+			at[0] = arrival.position[0] + ((gfloat)i - (gfloat)(count - 1) * 0.5f) * 0.5f;
+			at[1] = arrival.position[1];
+			at[2] = arrival.position[2];
+			guard = spawn_guard(entities, at, lf_entity_yaw_towards(at, center), monster, TRUE, error);
+			if (guard == NULL)
+				return spawned;
+			if (out != NULL)
+				g_ptr_array_add(out, guard);
+			spawned++;
+		}
+		return spawned;
+	}
+
 	if (lf_world_get_space(world) != LF_SPACE_EXTERIOR || self->navigation == NULL ||
 	    !in_town_range(self, player)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "no town watch outside a town");

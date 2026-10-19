@@ -2747,6 +2747,8 @@ track_foe(
 	key = g_new(gint64, 1);
 	*key = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
 	g_hash_table_insert(self->spawned, key, record);
+	/* G9: the town watch leaves a quest's foe to the player */
+	lf_enemy_set_quest_foe(enemy, TRUE);
 	foe_spawned(self, enemy, uid, foe);
 }
 

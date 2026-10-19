@@ -169,6 +169,31 @@ lf_enemy_set_defender(
 );
 
 /**
+ * lf_enemy_is_quest_foe:
+ * @self: an #LfEnemy
+ *
+ * A foe a quest spawned (G9): the player's business, never the town
+ * watch's (lf_enemy_is_watch_foe() is %FALSE for it).  Set by the quest
+ * world when it spawns one and by the town watch as it meets one; not
+ * saved (the quest world's own record says it again after a load).
+ *
+ * Returns: %TRUE for a quest's foe
+ */
+gboolean
+lf_enemy_is_quest_foe(LfEnemy *self);
+
+/**
+ * lf_enemy_set_quest_foe:
+ * @self: an #LfEnemy
+ * @quest_foe: whether a quest spawned it
+ */
+void
+lf_enemy_set_quest_foe(
+	LfEnemy  *self,
+	gboolean  quest_foe
+);
+
+/**
  * lf_enemy_is_watch_foe:
  * @self: an #LfEnemy
  * @other: another #LfEnemy

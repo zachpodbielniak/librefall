@@ -48,6 +48,7 @@ struct _LfEnemy {
 	guint64            summoner;     /* the champion that called it, 0 none */
 	gchar             *kind_name;    /* the catalog's name, before any special name */
 	gboolean           defender;     /* a town watch defender (U12.4) */
+	gboolean           quest_foe;    /* G9: a quest spawned it (not saved) */
 	gboolean           hidden;       /* M19: not drawn (lf_enemy_set_drawn()) */
 	gdouble            power_clocks[LF_ENEMY_CLOCK_COUNT]; /* champion power cycles (saved) */
 	gboolean           powers_started; /* the clocks were seeded */
@@ -390,6 +391,24 @@ lf_enemy_set_defender(
 	self->defender = defender;
 }
 
+gboolean
+lf_enemy_is_quest_foe(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+
+	return self->quest_foe;
+}
+
+void
+lf_enemy_set_quest_foe(
+	LfEnemy  *self,
+	gboolean  quest_foe
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	self->quest_foe = quest_foe ? TRUE : FALSE;
+}
+
 /*
  * lf_enemy_is_watch_foe:
  * Exactly one of the two is a defender; the other is a living hostile
@@ -409,7 +428,8 @@ lf_enemy_is_watch_foe(
 	if (self->defender == other->defender)
 		return FALSE;
 	monster = self->defender ? other : self;
-	if (lf_entity_is_dead(LF_ENTITY(monster)) || !monster->hostile)
+	/* G9: a quest's foe is the player's to fight */
+	if (lf_entity_is_dead(LF_ENTITY(monster)) || !monster->hostile || monster->quest_foe)
 		return FALSE;
 	team = lf_entity_get_team(LF_ENTITY(monster));
 	return team != LF_MOBILE_TEAM_CITY_WATCH && team != LF_MOBILE_TEAM_PLAYER_ALLY;

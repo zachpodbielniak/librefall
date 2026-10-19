@@ -624,6 +624,147 @@ test_dismiss(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 }
 
+/* the session's sound requests: the last clip */
+static void
+on_sound(
+	LfSession *session,
+	gint       clip,
+	gboolean   positional,
+	gdouble    x,
+	gdouble    y,
+	gdouble    z,
+	gdouble    volume,
+	gpointer   user_data
+){
+	(void)session;
+	(void)positional;
+	(void)x;
+	(void)y;
+	(void)z;
+	(void)volume;
+	if (clip == lf_sound_clip_from_name(LF_TOWN_WATCH_CALL_SOUND))
+		(*(guint *)user_data)++;
+}
+
+/* G9: the guards' "Halt!" with every call; a quest's foe is left to the
+ * player (no call, no defender takes it on, a defender after one lets it
+ * be) */
+static void
+test_sound_and_quest_foes(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) guards = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEntity *quarry;
+	LfEntity *rat;
+	guint halts;
+	guint i;
+
+	(void)data;
+	g_assert_cmpint(lf_sound_clip_from_name(LF_TOWN_WATCH_CALL_SOUND), !=, LF_SOUND_CLIP_NONE);
+	halts = 0;
+	g_signal_connect(f->session, "sound", G_CALLBACK(on_sound), &halts);
+	enable(f);
+	go_to_town(f);
+
+	/* --- a quest's foe near the player: no threat, no call --- */
+	quarry = spawn_rat(f, 6.0f);
+	g_assert_true(lf_town_watch_is_threat(watch(f), quarry));
+	lf_enemy_set_quest_foe(LF_ENEMY(quarry), TRUE);
+	g_assert_true(lf_enemy_is_quest_foe(LF_ENEMY(quarry)));
+	g_assert_false(lf_town_watch_is_threat(watch(f), quarry));
+	answer(f);
+	answer(f);
+	g_assert_cmpuint(lf_town_watch_get_defender_count(watch(f)), ==, 0);
+	g_assert_cmpuint(lf_town_watch_call(watch(f), quarry, &error), ==, 0);
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpuint(halts, ==, 0);
+
+	/* --- an ordinary rat: the guards come calling "Halt!" --- */
+	rat = spawn_rat(f, 8.0f);
+	answer(f);
+	guards = defenders(f);
+	g_assert_cmpuint(guards->len, >=, 2);
+	g_assert_cmpuint(halts, ==, 1);
+	for (i = 0; i < guards->len; i++) {
+		LfEnemy *guard;
+
+		guard = LF_ENEMY(g_ptr_array_index(guards, i));
+		/* the enemy AI's watch rule: the rat yes, the quest's foe never */
+		g_assert_true(lf_enemy_is_watch_foe(guard, LF_ENEMY(rat)));
+		g_assert_false(lf_enemy_is_watch_foe(guard, LF_ENEMY(quarry)));
+		g_assert_false(lf_enemy_is_watch_foe(LF_ENEMY(quarry), guard));
+	}
+
+	/* --- a defender set on the quest's foe lets it be at the next tick
+	 * (and goes for the rat) --- */
+	lf_enemy_ai_set_target(lf_enemy_get_ai(LF_ENEMY(g_ptr_array_index(guards, 0))), quarry);
+	lf_town_watch_update(watch(f), 0.1);
+	g_assert_true(lf_enemy_ai_get_target(lf_enemy_get_ai(LF_ENEMY(g_ptr_array_index(guards, 0)))) == rat);
+}
+
+/* G9: with ai.town-watch-indoors the watch comes into the town's shops,
+ * taverns and houses, at the door; without it, indoors is the player's */
+static void
+test_indoors(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) guards = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfLocation) town = NULL;
+	LfArrivalPoint arrival;
+	LfWorld *world;
+	LfEntity *rat;
+	guint r;
+	guint l;
+	guint i;
+
+	(void)data;
+	enable(f);
+	go_to_town(f);
+	world = lf_session_get_world(f->session);
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), NULL, LF_TS_TOWN_NAME, &r, &l, &error));
+	town = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_world_enter_building(world, town, 0, 0, 1, -1, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_INTERIOR);
+	g_assert_true(lf_world_get_arrival(world, &arrival));
+	lf_session_teleport_player(f->session, arrival.position);
+
+	/* --- off indoors: the monster is the player's --- */
+	g_object_set(lf_session_get_config(f->session), "ai-town-watch-indoors", FALSE, NULL);
+	rat = spawn_rat(f, 3.0f);
+	g_assert_false(lf_town_watch_is_threat(watch(f), rat));
+	answer(f);
+	g_assert_cmpuint(lf_town_watch_get_defender_count(watch(f)), ==, 0);
+
+	/* --- on (the default): they come in at the door --- */
+	g_object_set(lf_session_get_config(f->session), "ai-town-watch-indoors", TRUE, NULL);
+	g_assert_true(lf_town_watch_is_threat(watch(f), rat));
+	answer(f);
+	guards = defenders(f);
+	g_assert_cmpuint(guards->len, >=, 2);
+	g_assert_cmpuint(guards->len, <=, 4);
+	g_assert_cmpuint(f->called, ==, 1);
+	for (i = 0; i < guards->len; i++) {
+		gfloat feet[3];
+
+		lf_entity_get_position(LF_ENTITY(g_ptr_array_index(guards, i)), feet);
+		g_assert_cmpfloat(distance3(feet, arrival.position), <=, 2.0f);
+		g_assert_true(lf_enemy_ai_get_target(lf_enemy_get_ai(LF_ENEMY(g_ptr_array_index(guards, i)))) == rat);
+	}
+
+	/* --- the rat dies: they leave after the quiet time, as outside --- */
+	lf_entity_die(rat, NULL);
+	lf_town_watch_update(watch(f), 5.0);
+	lf_town_watch_update(watch(f), 5.5);
+	g_assert_cmpuint(lf_town_watch_get_defender_count(watch(f)), ==, 0);
+}
+
 static void
 test_save(
 	Fixture       *f,
@@ -731,6 +872,9 @@ main(
 	g_test_add("/town-watch/crime", Fixture, NULL, fixture_setup, test_crime, fixture_teardown);
 	g_test_add("/town-watch/dismiss", Fixture, NULL, fixture_setup, test_dismiss, fixture_teardown);
 	g_test_add("/town-watch/save", Fixture, NULL, fixture_setup, test_save, fixture_teardown);
+	g_test_add("/town-watch/sound-and-quest-foes", Fixture, NULL, fixture_setup, test_sound_and_quest_foes,
+	           fixture_teardown);
+	g_test_add("/town-watch/indoors", Fixture, NULL, fixture_setup, test_indoors, fixture_teardown);
 	g_test_add_func("/town-watch/script", test_script);
 	return g_test_run();
 }
