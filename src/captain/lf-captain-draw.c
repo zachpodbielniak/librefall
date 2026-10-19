@@ -707,6 +707,7 @@ lf_captain_draw(
 
 		contract = (LfSeaContract *)g_ptr_array_index(self->contracts, i);
 		if (contract->state != LF_SEA_CONTRACT_ACTIVE || contract->kind != LF_SEA_CONTRACT_ESCORT ||
+		    lf_captain_escort_at_sea(self, contract) ||
 		    hypot(contract->escort_x - px, contract->escort_z - pz) / UNITS > NEAR_DRAW)
 			continue;
 		merchant = lf_ship_new(lf_sea_get_table(self->sea), LF_SHIP_CLASS_COG, "Merchantman");

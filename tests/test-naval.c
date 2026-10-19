@@ -1658,6 +1658,284 @@ test_session_off(
 	g_assert_cmpuint(t->engaged, ==, 0);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit (M15 .. M17)                                          */
+/* ------------------------------------------------------------------ */
+
+/* a ship of @klass at (@x_m, @z_m) metres, heading @heading, @speed m/s */
+static LfShip *
+loose_ship(
+	LfShipClass klass,
+	gdouble     x_m,
+	gdouble     z_m,
+	gdouble     heading,
+	gdouble     speed
+){
+	LfShip *ship;
+
+	ship = lf_ship_new(table(), klass, "Test");
+	ship->state = LF_SHIP_STATE_SAILING;
+	ship->world_x = x_m * 40.0;
+	ship->world_z = z_m * 40.0;
+	ship->heading = heading;
+	ship->speed = speed;
+	return ship;
+}
+
+/* hulls touch and part; a bow driven in is a ram (lf_naval_collide()) */
+static void
+test_ram_law(void)
+{
+	g_autoptr(LfShip) a = NULL;
+	g_autoptr(LfShip) b = NULL;
+	g_autoptr(LfShip) carrack = NULL;
+	g_autoptr(LfShip) boat = NULL;
+	LfNavalContact contact;
+	const LfShipType *type;
+	gdouble hull_a;
+	gdouble hull_b;
+
+	/* --- far apart: nothing --- */
+	a = loose_ship(LF_SHIP_CLASS_SLOOP, 0.0, 0.0, 0.0, 6.0);
+	b = loose_ship(LF_SHIP_CLASS_SLOOP, 0.0, -200.0, 90.0, 0.0);
+	g_assert_false(lf_naval_collide(table(), a, b, &contact));
+	g_assert_false(contact.touching);
+
+	/* --- a's bow into b's side at 6 m/s: a ram --- */
+	type = lf_ship_table_get_ship_type(table(), LF_SHIP_CLASS_SLOOP);
+	/* heading 0 sails towards -Z: b lies across a's bow, her middle at
+	 * the bow's point less a metre */
+	b->world_z = -(type->length * 0.5 - 1.0) * 40.0;
+	hull_a = a->hull;
+	hull_b = b->hull;
+	g_assert_true(lf_naval_collide(table(), a, b, &contact));
+	g_assert_true(contact.touching);
+	g_assert_cmpint(contact.rammer, ==, 0);
+	g_assert_cmpfloat_with_epsilon(contact.closing, 6.0, 1e-6);
+	/* equal masses: 3 x 36 x 2 x 0.5 to her, a quarter of it to the stem */
+	g_assert_cmpfloat_with_epsilon(contact.loss[1], LF_NAVAL_RAM_DAMAGE * 36.0, 1e-6);
+	g_assert_cmpfloat_with_epsilon(contact.loss[0], contact.loss[1] * 0.25, 1e-6);
+	g_assert_cmpfloat_with_epsilon(b->hull, hull_b - contact.loss[1], 1e-6);
+	g_assert_cmpfloat_with_epsilon(a->hull, hull_a - contact.loss[0], 1e-6);
+	g_assert_cmpfloat(a->speed, <, 6.0 * 0.25);
+	/* parted: they touch no more */
+	g_assert_false(lf_naval_collide(table(), a, b, &contact));
+
+	/* --- slow: a bump, no damage, still parted --- */
+	a->world_x = 0.0;
+	a->world_z = 0.0;
+	a->speed = 0.5;
+	b->world_z = -(type->length * 0.5 - 1.0) * 40.0;
+	b->world_x = 0.0;
+	hull_b = b->hull;
+	g_assert_true(lf_naval_collide(table(), a, b, &contact));
+	g_assert_cmpint(contact.rammer, ==, -1);
+	g_assert_cmpfloat(b->hull, ==, hull_b);
+	g_assert_false(lf_naval_collide(table(), a, b, &contact));
+
+	/* --- a carrack runs a rowboat down --- */
+	carrack = loose_ship(LF_SHIP_CLASS_CARRACK, 0.0, 0.0, 0.0, 6.0);
+	boat = loose_ship(LF_SHIP_CLASS_ROWBOAT, 0.0, 0.0, 90.0, 0.0);
+	boat->world_z = -(lf_ship_table_get_ship_type(table(), LF_SHIP_CLASS_CARRACK)->length * 0.5 - 0.5) * 40.0;
+	g_assert_true(lf_naval_collide(table(), carrack, boat, &contact));
+	g_assert_cmpint(contact.rammer, ==, 0);
+	g_assert_true(contact.sank[1]);
+	g_assert_false(contact.sank[0]);
+	g_assert_cmpint(boat->state, ==, LF_SHIP_STATE_WRECKED);
+	/* a wreck touches nothing */
+	g_assert_false(lf_naval_collide(table(), carrack, boat, &contact));
+
+	/* --- the voyage numbers of a lane merchant --- */
+	{
+		g_autoptr(LfSeaLane) lane = NULL;
+		gdouble period;
+		guint64 v0;
+
+		lane = lf_sea_lane_new("Midport", 100, 202, "Eastwick", 112, 202);
+		period = 2.0 * lf_sea_lane_get_length(lane) / 4.5;
+		v0 = lf_sea_lane_get_voyage(lane, 7, 0, 1000.0);
+		g_assert_cmpuint(lf_sea_lane_get_voyage(lane, 7, 0, 1000.0), ==, v0);
+		g_assert_cmpuint(lf_sea_lane_get_voyage(lane, 7, 0, 1000.0 + period), ==, v0 + 1);
+		g_assert_cmpuint(lf_sea_lane_get_voyage(lane, 7, 0, 1000.0 + 3.0 * period), ==, v0 + 3);
+	}
+}
+
+/* rams at sea: the player's ship and a merchant */
+static void
+test_session_ram(
+	Na            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfNavalShip *trader;
+	const LfShipType *type;
+	LfShip *helm;
+	gdouble hull;
+	gdouble x;
+	gdouble z;
+	guint id;
+
+	(void)data;
+	helm = at_helm(t, LF_SHIP_CLASS_CARAVEL, 10, 0.0);
+	type = lf_ship_table_get_ship_type(table(), LF_SHIP_CLASS_CARAVEL);
+	/* --- a merchant drives her bow into the player's anchored ship --- */
+	off_ship(helm, 90.0, type->beam * 0.5 + 6.0, &x, &z);
+	id = lf_naval_spawn_ship(t->naval, LF_NAVAL_FACTION_MERCHANT, LF_SHIP_CLASS_COG, x, z, 270.0, &error);
+	g_assert_no_error(error);
+	trader = lf_naval_find_ship(t->naval, id);
+	hull = helm->hull;
+	trader->ship->speed = 5.0;
+	ticks(t, 120);
+	g_assert_cmpfloat(helm->hull, <, hull);
+	/* parted: her bow is out of the hull again */
+	g_assert_cmpfloat(metres(trader->ship, helm), >, type->beam * 0.5);
+	/* the merchant did not mean it: no infamy for the player */
+	g_assert_false(lf_naval_is_infamous(t->naval));
+
+	/* --- the player rams her back: an attack on a merchant --- */
+	(void)lf_naval_remove_ship(t->naval, id);
+	g_assert_true(lf_sea_set_anchor(t->sea, FALSE));
+	off_ship(helm, helm->heading, type->length * 0.5 + 3.0, &x, &z);
+	id = lf_naval_spawn_ship(t->naval, LF_NAVAL_FACTION_MERCHANT, LF_SHIP_CLASS_COG, x, z, 90.0, &error);
+	g_assert_no_error(error);
+	trader = lf_naval_find_ship(t->naval, id);
+	hull = trader->ship->hull;
+	helm->speed = 6.0;
+	ticks(t, 30);
+	g_assert_cmpfloat(trader->ship->hull, <, hull);
+	g_assert_true(lf_naval_is_infamous(t->naval));
+	g_assert_cmpint(trader->state, ==, LF_NAVAL_STATE_FLEEING);
+}
+
+/* a lane merchant sunk stays gone for the rest of her voyage */
+static void
+test_session_lost_merchant(
+	Na            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfSeaLane) lane = NULL;
+	g_autoptr(GPtrArray) ships = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) lost = NULL;
+	LfNavalShip *merchant;
+	LfWorldTime *clock;
+	LfShip *helm;
+	gdouble lane_clock;
+	gdouble x;
+	gdouble z;
+	gdouble heading;
+	guint i;
+
+	(void)data;
+	g_object_set(lf_session_get_config(t->session), "sea-lanes", TRUE, NULL);
+	helm = at_helm(t, LF_SHIP_CLASS_SLOOP, 2, 0.0);
+	lane = lf_sea_lane_new("Midport", LF_TS_TOWN_X - 6, LF_TS_TOWN_Y + 2, "Eastwick", LF_TS_TOWN_X + 6,
+	                       LF_TS_TOWN_Y + 2);
+	lf_naval_add_lane(t->naval, lane);
+	clock = lf_session_get_world_time(t->session);
+	lane_clock = (gdouble)lf_world_time_to_seconds(clock) / lf_world_time_get_time_scale(clock);
+	g_assert_true(lf_sea_lane_get_merchant(lane, lf_session_get_seed(t->session), 0, lane_clock, &x, &z, &heading));
+	helm->world_x = x;
+	helm->world_z = z - 200.0 * 40.0;
+	ticks(t, 180);
+	ships = lf_naval_get_ships(t->naval);
+	merchant = NULL;
+	for (i = 0; i < ships->len; i++)
+		if (g_strcmp0(((LfNavalShip *)g_ptr_array_index(ships, i))->lane, lane->id) == 0)
+			merchant = (LfNavalShip *)g_ptr_array_index(ships, i);
+	g_assert_nonnull(merchant);
+	/* --- she goes down; once she is under, she is not seen again --- */
+	merchant->state = LF_NAVAL_STATE_SUNK;
+	merchant->ship->state = LF_SHIP_STATE_WRECKED;
+	merchant->tack_time = 31.0;
+	ticks(t, 360);
+	g_clear_pointer(&ships, g_ptr_array_unref);
+	ships = lf_naval_get_ships(t->naval);
+	for (i = 0; i < ships->len; i++) {
+		LfNavalShip *ns;
+
+		ns = (LfNavalShip *)g_ptr_array_index(ships, i);
+		g_assert_false(g_strcmp0(ns->lane, lane->id) == 0 && ns->merchant == 0);
+	}
+	/* --- remembered in the save --- */
+	state = g_variant_ref_sink(lf_naval_save_state(t->naval));
+	lost = g_variant_lookup_value(state, "lost", G_VARIANT_TYPE("as"));
+	g_assert_nonnull(lost);
+	g_assert_cmpuint(g_variant_n_children(lost), ==, 1);
+	g_assert_true(g_str_has_prefix(g_variant_get_string(g_variant_get_child_value(lost, 0), NULL), lane->id));
+	/* --- and after a load --- */
+	lf_naval_reset(t->naval);
+	g_assert_true(lf_naval_restore_state(t->naval, state, NULL));
+	ticks(t, 180);
+	g_clear_pointer(&ships, g_ptr_array_unref);
+	ships = lf_naval_get_ships(t->naval);
+	for (i = 0; i < ships->len; i++) {
+		LfNavalShip *ns;
+
+		ns = (LfNavalShip *)g_ptr_array_index(ships, i);
+		g_assert_false(g_strcmp0(ns->lane, lane->id) == 0 && ns->merchant == 0);
+	}
+}
+
+/* Daggerfall's passage ambushed on its way: cut there, the rest after */
+static void
+test_session_passage_cut(
+	Na            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) ships = NULL;
+	LfWorldTime *clock;
+	gint64 before;
+	gint64 cut;
+	guint id;
+	guint i;
+	gint at_x;
+	gint at_y;
+
+	(void)data;
+	g_object_set(lf_session_get_config(t->session), "sea-ambushes", TRUE, "sea-ambush-chance", 1.0, NULL);
+	/* --- the passage asked for: the ambush is rolled and cuts it --- */
+	event = lf_hook_event_new(LF_HOOK_TRAVEL_REQUEST);
+	lf_hook_event_set_string(event, "transport", "ship");
+	lf_hook_event_set_string(event, "mode", "fast");
+	lf_hook_event_set_int(event, "from-x", LF_TS_TOWN_X - 8);
+	lf_hook_event_set_int(event, "from-y", LF_TS_TOWN_Y + 1);
+	lf_hook_event_set_int(event, "map-x", LF_TS_TOWN_X + 3);
+	lf_hook_event_set_int(event, "map-y", LF_TS_TOWN_Y + 3);
+	lf_hook_event_set_int(event, "minutes", 900);
+	lf_hook_event_set_int(event, "interrupt-minutes", -1);
+	lf_hook_bus_emit(lf_session_get_hooks(t->session), event);
+	cut = lf_hook_event_get_int(event, "interrupt-minutes", -1);
+	g_assert_cmpint(cut, >=, (gint64)(900 * 0.35) - 1);
+	g_assert_cmpint(cut, <=, (gint64)(900 * 0.65) + 1);
+
+	/* --- where it was cut: the cog, the attackers; the rest still to pass --- */
+	g_assert_true(lf_naval_interrupt_crossing_at(t->naval, LF_TS_TOWN_X - 3, LF_TS_TOWN_Y + 2, LF_TS_TOWN_X + 3,
+	                                             LF_TS_TOWN_Y + 3, 900 - (gint)cut, &error));
+	g_assert_no_error(error);
+	id = lf_naval_get_passage(t->naval, NULL, NULL);
+	g_assert_cmpuint(id, >, 0);
+	g_assert_true(lf_travel_get_player_pixel(t->session, &at_x, &at_y));
+	/* the first deep water on from where it was cut, short of the end */
+	g_assert_cmpint(at_x, >=, LF_TS_TOWN_X - 3);
+	g_assert_cmpint(at_x, <=, LF_TS_TOWN_X);
+	ships = lf_naval_get_ships(t->naval);
+	g_assert_cmpuint(ships->len, >=, 1);
+	for (i = 0; i < ships->len; i++)
+		(void)lf_naval_remove_ship(t->naval, ((LfNavalShip *)g_ptr_array_index(ships, i))->id);
+	clock = lf_session_get_world_time(t->session);
+	before = lf_world_time_to_seconds(clock);
+	ticks(t, 60 * 9);
+	g_assert_cmpuint(lf_naval_get_passage(t->naval, NULL, NULL), ==, 0);
+	/* the voyage's rest passed on the way to port */
+	g_assert_cmpint(lf_world_time_to_seconds(clock) - before, >=, (900 - cut) * 60);
+	g_assert_true(lf_travel_get_player_pixel(t->session, &at_x, &at_y));
+	g_assert_cmpint(at_x, ==, LF_TS_TOWN_X + 3);
+	g_assert_cmpint(at_y, ==, LF_TS_TOWN_Y + 3);
+}
+
 int
 main(
 	int    argc,
@@ -1679,5 +1957,9 @@ main(
 	g_test_add("/naval/session/save", Na, NULL, na_setup, test_session_save, na_teardown);
 	g_test_add("/naval/session/off", Na, NULL, na_setup_off, test_session_off, na_teardown);
 	g_test_add("/naval/session/captain", Na, NULL, na_setup, test_session_captain, na_teardown);
+	g_test_add_func("/naval/ram-law", test_ram_law);
+	g_test_add("/naval/session/ram", Na, NULL, na_setup, test_session_ram, na_teardown);
+	g_test_add("/naval/session/lost-merchant", Na, NULL, na_setup, test_session_lost_merchant, na_teardown);
+	g_test_add("/naval/session/passage-cut", Na, NULL, na_setup, test_session_passage_cut, na_teardown);
 	return g_test_run();
 }

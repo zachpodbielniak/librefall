@@ -29,6 +29,8 @@
 /* the escorted merchantman's speed (m/s) and her arrival reach */
 #define ESCORT_SPEED       (3.0)
 #define ESCORT_ARRIVAL     (40.0)
+/* the gaps unit: how near the player must be for her to be put to sea */
+#define ESCORT_SPAWN       (1200.0)
 /* map pixels a voyage's destination may lie from its origin */
 #define DESTINATION_SPAN   (40)
 /* finished contracts kept for the log */
@@ -733,6 +735,116 @@ lf_captain_accept_contract(
 }
 
 /* the contract ends: paid or failed; its consignment comes off */
+/*
+ * escort_ship:
+ * The gaps unit: the naval ship that is the escorted merchantman of
+ * @contract (her lane tag LF_NAVAL_ESCORT_PREFIX + the contract's id), or
+ * NULL (naval combat off, or she is not at sea near the player).
+ */
+static LfNavalShip *
+escort_ship(
+	LfCaptain     *self,
+	LfSeaContract *contract
+){
+	g_autofree gchar *tag = NULL;
+	g_autoptr(GPtrArray) ships = NULL;
+	LfNaval *naval;
+	guint i;
+
+	naval = self->session != NULL ? lf_naval_get_for_session(self->session) : NULL;
+	if (naval == NULL || !lf_naval_is_enabled(naval) || contract->kind != LF_SEA_CONTRACT_ESCORT)
+		return NULL;
+	tag = g_strconcat(LF_NAVAL_ESCORT_PREFIX, contract->id, NULL);
+	ships = lf_naval_get_ships(naval);
+	for (i = 0; ships != NULL && i < ships->len; i++) {
+		LfNavalShip *ns;
+
+		ns = (LfNavalShip *)g_ptr_array_index(ships, i);
+		if (g_strcmp0(ns->lane, tag) == 0)
+			return ns;
+	}
+	return NULL;
+}
+
+gboolean
+lf_captain_escort_at_sea(
+	LfCaptain     *self,
+	LfSeaContract *contract
+){
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
+	g_return_val_if_fail(contract != NULL, FALSE);
+	return escort_ship(self, contract) != NULL;
+}
+
+/*
+ * escort_step:
+ * The gaps unit (U15.3's merchantman sailed a straight line and could not
+ * be attacked): with naval combat on she is a real merchant of the sea,
+ * spawned where the contract keeps her once the player is near: she sails
+ * for her harbour with the wind (lf_naval_set_course()) while the player
+ * keeps her company and waits at anchor when left behind; pirates and
+ * privateers go for her, shots and rams hurt her, and when she goes down
+ * the contract fails.  The contract keeps her place (escort-x, -z), so a
+ * save or a long absence puts her back where she was.  Until she can be
+ * spawned (the quay head is shallow) she makes her way as before.
+ * Returns TRUE when it changed the contract.
+ */
+static gboolean
+escort_step(
+	LfCaptain     *self,
+	LfSeaContract *contract,
+	gboolean       have_point,
+	gdouble        rx,
+	gdouble        rz,
+	gboolean      *out_done
+){
+	LfNavalShip *ns;
+	LfNaval *naval;
+	gdouble left;
+	gboolean near;
+
+	*out_done = FALSE;
+	naval = lf_naval_get_for_session(self->session);
+	ns = escort_ship(self, contract);
+	near = have_point && metres(rx, rz, contract->escort_x, contract->escort_z) <= LF_CAPTAIN_ESCORT_REACH;
+	if (ns == NULL && have_point && metres(rx, rz, contract->escort_x, contract->escort_z) <= ESCORT_SPAWN) {
+		g_autoptr(GError) error = NULL;
+		gdouble heading;
+		guint id;
+
+		heading = atan2(contract->destination_x - contract->escort_x,
+		                -(contract->destination_z - contract->escort_z)) * 180.0 / G_PI;
+		id = lf_naval_spawn_ship(naval, LF_NAVAL_FACTION_MERCHANT, LF_SHIP_CLASS_COG, contract->escort_x,
+		                         contract->escort_z, heading, &error);
+		ns = id != 0 ? lf_naval_find_ship(naval, id) : NULL;
+		if (ns != NULL) {
+			g_free(ns->lane);
+			ns->lane = g_strconcat(LF_NAVAL_ESCORT_PREFIX, contract->id, NULL);
+		}
+	}
+	if (ns == NULL)
+		return FALSE;
+	if (ns->state == LF_NAVAL_STATE_SUNK || ns->ship->state == LF_SHIP_STATE_WRECKED) {
+		lf_captain_say(self, "The merchantman in your charge goes down.");
+		lf_naval_clear_course(naval, ns->id);
+		g_free(ns->lane);
+		ns->lane = NULL;
+		*out_done = TRUE;
+		return TRUE;
+	}
+	contract->escort_x = ns->ship->world_x;
+	contract->escort_z = ns->ship->world_z;
+	left = metres(contract->escort_x, contract->escort_z, contract->destination_x, contract->destination_z);
+	if (left <= ESCORT_ARRIVAL) {
+		lf_sea_contract_set_arrived(contract);
+		lf_captain_say(self, "The merchantman reaches her harbour safely.");
+		(void)lf_naval_remove_ship(naval, ns->id);
+		return TRUE;
+	}
+	(void)lf_naval_set_course(naval, ns->id, contract->destination_x, contract->destination_z, !near);
+	return FALSE;
+}
+
 static void
 finish(
 	LfCaptain     *self,
@@ -740,6 +852,12 @@ finish(
 	gboolean       paid
 ){
 	g_autofree gchar *line = NULL;
+	LfNavalShip *escort;
+
+	/* the gaps unit: an escort ended either way takes her off the sea */
+	escort = escort_ship(self, contract);
+	if (escort != NULL)
+		(void)lf_naval_remove_ship(lf_naval_get_for_session(self->session), escort->id);
 
 	if (contract->kind == LF_SEA_CONTRACT_DELIVER && contract->ship != 0)
 		unload(lf_sea_find_ship(self->sea, contract->ship), lf_sea_contract_get_mass(contract));
@@ -875,7 +993,19 @@ lf_captain_update_contracts(LfCaptain *self)
 			case LF_SEA_CONTRACT_ESCORT: {
 				gdouble left;
 				gdouble step;
+				gboolean lost;
 
+				/* the gaps unit: a real merchant of the sea with naval combat on */
+				if (escort_step(self, contract, have_point, rx, rz, &lost)) {
+					changed = TRUE;
+					if (lost) {
+						finish(self, contract, FALSE);
+						continue;
+					}
+					break;
+				}
+				if (escort_ship(self, contract) != NULL)
+					break;
 				if (!have_point || metres(rx, rz, contract->escort_x, contract->escort_z) > LF_CAPTAIN_ESCORT_REACH)
 					break;
 				/* she sails on while the player keeps her company */

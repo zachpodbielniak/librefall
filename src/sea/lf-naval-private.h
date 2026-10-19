@@ -69,6 +69,13 @@ struct _LfNaval {
 	guint        passage;          /* the passage ship's fleet id */
 	gint         passage_to[2];
 	gdouble      passage_quiet;    /* seconds without a hostile near */
+	/* the gaps unit: the ambush cuts the voyage on the way */
+	gint         crossing_minutes; /* the voyage's minutes asked for */
+	gint         crossing_cut;     /* the minute the ambush falls, -1 none */
+	gint         passage_minutes;  /* the voyage's minutes still to pass (saved) */
+	GHashTable  *lost;             /* "LANE:K:VOYAGE": lane merchants sunk or taken (saved) */
+	/* the gaps unit: courses the captain sets (ship id -> Course*; runtime) */
+	GHashTable  *courses;
 
 	/* the helm's keys */
 	gboolean     crouch_held;

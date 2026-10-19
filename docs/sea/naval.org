@@ -87,15 +87,25 @@ With =sea.living-crews=, at each turn of the day (=lf_naval_pay_wages()=) every 
 
 *Traffic*: a lane carries one merchant for every 8 km (one to four).  =lf_sea_lane_get_merchant()= places each: there and back at 4.5 m/s on the lane clock (the game's seconds over its time scale), from a point hashed from the seed, the lane and the merchant: the same arguments always give the same place.  Every 2 s the merchants within 1500 m of the player whose water is deep enough come into being (a cog, caravel, sloop or carrack, hashed), and a lane's merchant 2500 m off goes.
 
+*Lost merchants* (the gaps unit): a lane's merchant runs a voyage (there and back, =lf_sea_lane_get_voyage()=: whole periods since the lane clock began, with her hashed start).  One sunk (once she is under) or taken as a prize is remembered by lane, merchant and voyage (=LANE:K:VOYAGE=, the section's =lost=, at most 256) and does not come into being again until her next voyage, though the player sail away and back.  The schedule itself is the whole bay's: every merchant is always somewhere on her lane by the clock, seen or not.
+
 *The map*: the world and region tabs ink the known lanes as dashed blue strokes (=LF_MAP_INK_SEA_LANE=) while =sea.lanes= is on.
 
 * Ambushes on crossings
 
 With =sea.combat= and =sea.ambushes= (=sea.ambush-chance=, 0.15 by default):
 
-- *Daggerfall's ship travel*: a passage that arrives (not interrupted on land) rolls the chance once (=lf_naval_roll_ambush()=, deterministic from the seed, the crossing's ends and the day).  An ambush falls as the ship nears port: the first open water walking back from the crossing's end (a sea pixel with a point 4 m deep) is where the player stands at the helm of a passage cog (her hands aboard), and =lf_naval_ambush()= closes in.  Once no hostile ship is within 1500 m (sunk, taken, outrun) for 8 s, the passage goes on to its port and the cog is gone; if she sinks, the passage is lost.
+- *Daggerfall's ship travel*: the gaps unit rolls the chance when the passage is asked for (=travel-request=; =lf_naval_roll_ambush()=, deterministic from the seed, the crossing's ends and the day) and, when it falls, cuts the voyage on its way: the hook's =interrupt-minutes= is a minute between 35 and 65 % of the voyage (hashed from the same key), so the journey stops there with only that part of the time passed and the fare as booked (=LfTravel=, no land encounter).  Where it stopped, the first open water on towards the crossing's end (a sea pixel with a point 4 m deep) is where the player stands at the helm of a passage cog (her hands aboard), and =lf_naval_ambush()= closes in (=lf_naval_interrupt_crossing_at()=).  Once no hostile ship is within 1500 m (sunk, taken, outrun) for 8 s, the voyage's minutes still to pass go by (the section's =passage-minutes=) and the passage goes on to its port; the cog is gone; if she sinks, the passage is lost.  (U15.2 rolled the ambush after the whole voyage had passed and put the cog near its end: =lf_naval_interrupt_crossing()= still does that for a caller who asks.)
 - *A sea lane sailed at the helm*: every minute within 1500 m of a lane rolls a twentieth of the chance.
 - =lf_naval_ambush()=: one or two pirates (one in four a privateer), each the size of the player's ship or one smaller or larger, 350 to 500 m off, closing (=naval-engaged=, reason =ambush=).
+
+* Ramming and collisions
+
+The gaps unit (U15.2 let ships pass through each other): with =sea.combat= every naval ship meets the player's ships under way or at anchor, and the other naval ships, hull to hull (=lf_naval_collide()=; the hulls are their types' length by beam round their positions and headings: a bow, a stern or a middle inside the other hull touches).  Touching hulls are parted along the line between them.  A bow driven into the other hull at 1.5 m/s and more (=LF_NAVAL_RAM_SPEED=; the closing speed is the rammer's along her heading less the other's share of it) is a ram: the rammed ship loses =LF_NAVAL_RAM_DAMAGE= (3) hull points per (m/s)² times twice the rammer's share of their masses (a stouter hull less, as a bolt), the rammer a quarter of that (her stem takes it); the rammer loses most of her way, the rammed some.  A ram at full sail (6 m/s) between equals takes 108 hull points; a carrack runs a rowboat down.  A bump without a ram costs both some way and no hull.
+
+- The player's ram on a naval ship is an attack: Captain's Sea's objectives hear it, a merchant flees and the navy and merchants call the player infamous; a ship it sinks is sunk by the player (=ship-sunk=, =by-player=).
+- A naval ship's ram on the player's ship ("The X rams you!") may sink her; the hands' morale drops.
+- Naval ships ramming each other only hurt each other.
 
 * Hooks
 
@@ -117,11 +127,11 @@ The HUD's second line at the helm shows each broadside's reload, the hands and t
 
 * The save section
 
-Section =naval=, version 1 (=LF_SAVE_VERSION_NAVAL=, [[file:../save/conversion.org][save/conversion.org]]): =ships= (=aa{sv}=: each one's id, =lf_ship_save_state()= record, faction, state, morale, rigging, reloads, cargo's worth, lane and merchant, tack), =fleet= (=aa{sv}=: a fleet id's rigging, reloads and =crew= roster), =prizes= (=au=), the boarding (=boarding=, =boarding-fleet=, =fighters-wanted=, =fighters-after=, =spawned=, =fighters= =at=), =prize=, =passage= and =passage-to=, =next-id=, =names=, =rng=, =infamous=, =last-day=.  =lf_naval_restore_state()= checks every ship before anything changes; a broken section costs the fights and the crews' names, never the character.  Saves without it have no AI ships and give the fleet fresh hands.  U15.1's =sea= section is unchanged (version 1): crews' names live here, keyed by fleet id.
+Section =naval=, version 2 (=LF_SAVE_VERSION_NAVAL=, [[file:../save/conversion.org][save/conversion.org]]; version 1 is U15.2's, the gaps unit's step 1 -> 2 adds =passage-minutes= 0 and =lost= []): =ships= (=aa{sv}=: each one's id, =lf_ship_save_state()= record, faction, state, morale, rigging, reloads, cargo's worth, lane and merchant, tack), =fleet= (=aa{sv}=: a fleet id's rigging, reloads and =crew= roster), =prizes= (=au=), the boarding (=boarding=, =boarding-fleet=, =fighters-wanted=, =fighters-after=, =spawned=, =fighters= =at=), =prize=, =passage= and =passage-to=, =next-id=, =names=, =rng=, =infamous=, =last-day=; version 2: =passage-minutes= (=i=: the cut voyage's minutes still to pass) and =lost= (=as=: the lane merchants sunk or taken, =LANE:K:VOYAGE=).  =lf_naval_restore_state()= checks every ship before anything changes; a broken section costs the fights and the crews' names, never the character.  Saves without it have no AI ships and give the fleet fresh hands.  U15.1's =sea= section is unchanged (version 1): crews' names live here, keyed by fleet id.
 
 * What is left
 
-- Ramming: ships pass through each other; only grapples join them.
+- Closed by the gaps unit: ramming and collisions, a lost lane merchant replaced on her voyage, the passage ambushed after the trip, the escorted merchantman (a real merchant of the sea now, [[file:captain.org][captain.org]]).
 - The player's own hands do not stand on the boarded deck as entities (their part is the melee's numbers); the deck is the ship's hold, not a model of her deck (U15.3's detailed ships and walkable decks).
-- Merchants spawn and despawn around the player rather than sailing the whole bay unseen; a merchant sunk can be replaced by her lane's next one once out of sight.
+- Merchants come into being as objects only around the player (their places are the whole bay's schedule, so nothing changes for one unseen); the AI does not seek to ram (rams happen when courses cross).
 - Letters of marque, contracts and trade goods are U15.3's (Captain's Sea); since U15.4 =LfNaval= is Captain's Sea's objective source (=LfSeaObjectiveSource=: the player's first hit on a ship and every sinking; [[file:captain.org][captain.org]], "Objective sources"), so its sinkings count for hunts and its attacks are judged by the letters of marque.

@@ -296,6 +296,7 @@ typedef struct {
 	LfTravel  *travel;     /* borrowed */
 	guint      requests;
 	gboolean   deny;
+	gint       cut;      /* the gaps unit: "interrupt-minutes" to set, 0 none */
 	gchar     *destination;
 	gchar     *transport;
 	gint       minutes;
@@ -318,6 +319,9 @@ on_travel_request(
 	g_assert_cmpstr(lf_hook_event_get_string(event, "mode"), ==, "fast");
 	if (t->deny)
 		lf_hook_event_vote(event, LF_HOOK_DECISION_DENY);
+	g_assert_cmpint(lf_hook_event_get_int(event, "interrupt-minutes", 0), ==, -1);
+	if (t->cut > 0)
+		lf_hook_event_set_int(event, "interrupt-minutes", t->cut);
 	return FALSE;
 }
 
@@ -636,6 +640,44 @@ test_discovery_state(void)
 	g_assert_true(lf_travel_get_owns_ship(other));
 }
 
+/* the gaps unit: a travel-request handler cuts the journey on its way */
+static void
+test_session_cut(
+	Trip          *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfTravelPlan plan;
+	LfTravelResult result;
+	LfWorldTime *clock;
+	gint64 before;
+
+	(void)data;
+	clock = lf_session_get_world_time(t->session);
+	g_assert_true(lf_travel_plan(t->travel, t->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, NULL, &plan, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(plan.minutes, ==, 104);
+	t->cut = 30;
+	before = lf_world_time_to_seconds(clock);
+	g_assert_true(lf_travel_execute(t->travel, t->session, &plan, &result, &error));
+	g_assert_no_error(error);
+	/* interrupted on the way: the handler's minute (on the path's grid),
+	 * charged as booked, no arrival at the town */
+	g_assert_true(result.interrupted);
+	g_assert_false(result.at_location);
+	g_assert_cmpint(result.minutes, <=, 30);
+	g_assert_cmpint(result.minutes, <, plan.minutes);
+	g_assert_cmpint(result.gold_paid, ==, plan.total_cost);
+	g_assert_cmpint(lf_world_time_to_seconds(clock) - before, >=, (gint64)result.minutes * 60);
+	g_assert_cmpint(lf_world_time_to_seconds(clock) - before, <, (gint64)plan.minutes * 60);
+	/* a cut past the end is no cut */
+	t->cut = 1000;
+	g_assert_true(lf_travel_plan(t->travel, t->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, NULL, &plan, &error));
+	g_assert_true(lf_travel_execute(t->travel, t->session, &plan, &result, &error));
+	g_assert_no_error(error);
+	g_assert_false(result.interrupted);
+}
+
 gint
 main(
 	gint    argc,
@@ -650,6 +692,7 @@ main(
 	g_test_add_func("/travel/discovery-state", test_discovery_state);
 	g_test_add("/travel/session/travel", Trip, NULL, trip_setup, test_session_travel,
 	           trip_teardown);
+	g_test_add("/travel/session/cut", Trip, NULL, trip_setup, test_session_cut, trip_teardown);
 	g_test_add("/travel/session/morning", Trip, NULL, trip_setup, test_session_morning,
 	           trip_teardown);
 	g_test_add("/travel/session/refusals", Trip, NULL, trip_setup, test_session_refusals,

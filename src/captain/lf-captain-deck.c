@@ -667,20 +667,45 @@ lf_captain_get_deck_transform(
 	LfTransform *out
 ){
 	LfTransform turn;
+	LfTransform roll;
+	LfShipTable *table;
 	LfShip *ship;
+	LfWind wind;
 	gfloat at[3];
 	gfloat sea_y;
+	gdouble bob;
+	gdouble heel;
 
 	g_return_val_if_fail(LF_IS_CAPTAIN(self), FALSE);
 	g_return_val_if_fail(out != NULL, FALSE);
 
 	ship = self->sea != NULL ? lf_sea_find_ship(self->sea, id) : NULL;
-	if (ship == NULL || !lf_sea_get_sea_level(self->sea, &sea_y) ||
-	    !lf_sea_world_to_engine(self->sea, ship->world_x, ship->world_z,
-	                            sea_y + (gfloat)lf_ship_get_freeboard(lf_sea_get_table(self->sea), ship), at))
+	table = self->sea != NULL ? lf_sea_get_table(self->sea) : NULL;
+	if (ship == NULL || table == NULL || !lf_sea_get_sea_level(self->sea, &sea_y))
 		return FALSE;
-	/* the sea's frame: the yaw turns local +Z (her bow) to (sin, 0, cos) */
+	/* the gaps unit: the deck rides the swell and leans as the drawn ship
+	 * does (push_ship(): her bob at the session's time and her heel); the
+	 * motor's moving platform carries a walker with it */
+	lf_sea_get_wind(self->sea, &wind);
+	bob = 0.0;
+	heel = 0.0;
+	if (ship->state != LF_SHIP_STATE_WRECKED && ship->state != LF_SHIP_STATE_BERTHED) {
+		bob = lf_ship_get_bob(table, ship, &wind,
+		                      self->session != NULL ? lf_session_get_time(self->session) : 0.0);
+		heel = lf_ship_get_heel(table, ship, &wind);
+		if (!isfinite(bob))
+			bob = 0.0;
+		if (!isfinite(heel))
+			heel = 0.0;
+	}
+	if (!lf_sea_world_to_engine(self->sea, ship->world_x, ship->world_z,
+	                            sea_y + (gfloat)(lf_ship_get_freeboard(table, ship) + bob), at))
+		return FALSE;
+	/* the sea's frame: the yaw turns local +Z (her bow) to (sin, 0, cos),
+	 * after her roll about her keel (local Z) */
 	lf_transform_rotation(1, (gfloat)ship->heading, &turn);
+	lf_transform_rotation(2, (gfloat)heel, &roll);
+	lf_transform_multiply(&turn, &roll, &turn);
 	lf_transform_identity(out);
 	out->m[12] = at[0];
 	out->m[13] = at[1];
@@ -714,21 +739,18 @@ to_deck_frame(
 	gfloat       *local
 ){
 	LfTransform transform;
-	LfShip *ship;
 	gfloat d[3];
-	gfloat rad;
+	guint i;
 
 	if (!lf_captain_get_deck_transform(self, id, &transform))
 		return FALSE;
-	ship = lf_sea_find_ship(self->sea, id);
-	/* the inverse of a turn and a shift: shift back, turn back */
+	/* the inverse of a turn (her yaw and roll, orthonormal) and a shift:
+	 * shift back, then the transposed turn */
 	d[0] = feet[0] - transform.m[12];
 	d[1] = feet[1] - transform.m[13];
 	d[2] = feet[2] - transform.m[14];
-	rad = (gfloat)(ship->heading * G_PI / 180.0);
-	local[0] = cosf(rad) * d[0] - sinf(rad) * d[2];
-	local[1] = d[1];
-	local[2] = sinf(rad) * d[0] + cosf(rad) * d[2];
+	for (i = 0; i < 3; i++)
+		local[i] = transform.m[i * 4] * d[0] + transform.m[i * 4 + 1] * d[1] + transform.m[i * 4 + 2] * d[2];
 	return TRUE;
 }
 

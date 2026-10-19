@@ -163,6 +163,14 @@ lf_captain_deck_free(gpointer data);
 void
 lf_captain_forget_ship_models(LfCaptain *self);
 
+/* the gaps unit: whether the escorted merchantman of @contract sails as
+ * a naval ship (drawn by the sea, not by the captain) */
+gboolean
+lf_captain_escort_at_sea(
+	LfCaptain     *self,
+	LfSeaContract *contract
+);
+
 G_END_DECLS
 
 #endif /* LF_CAPTAIN_PRIVATE_H */
