@@ -41,6 +41,18 @@ lf_tg_cube_glb(
 	gboolean      with_image
 );
 
+/*
+ * lf_tg_rigged_glb:
+ *
+ * Gaps G8.  A 2 x 2 m quad standing on the origin with one morph target
+ * (its top-left corner moves up a metre), a one-second clip "wave" that
+ * drives the target's weight from 0 to 1, and a material whose base
+ * colour, metallic-roughness and normal textures are one embedded 2x2 PNG,
+ * with a KHR_texture_transform that shifts the base colour's U by 0.5.
+ */
+GBytes *
+lf_tg_rigged_glb(void);
+
 /* writes @bytes to @dir/@name (creating @dir), asserting success */
 void
 lf_tg_write(

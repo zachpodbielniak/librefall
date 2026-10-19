@@ -11,8 +11,15 @@
 #define LF_MESH_PRIVATE_H
 
 #include "librefall.h"
+#include "world/lf-mesh-rig-private.h"
 
 G_BEGIN_DECLS
+
+/* the material maps a submesh can carry (gaps G8) */
+#define LF_MESH_MAP_NORMAL   (0)
+#define LF_MESH_MAP_METALLIC (1)   /* metallic in red, smoothness in alpha */
+#define LF_MESH_MAP_HEIGHT   (2)
+#define LF_MESH_MAP_COUNT    (3)
 
 LfMesh *
 lf_mesh_new(
@@ -68,6 +75,32 @@ lf_mesh_set_replacement(
 	const gchar     *source,
 	LfMeshCollision  collision
 );
+
+/* gaps G8: a submesh's normal, metallic-gloss or height image (referenced); NULL clears */
+void
+lf_mesh_set_submesh_map(
+	LfMesh   *self,
+	guint     submesh,
+	guint     kind,
+	GrlImage *image
+);
+
+GrlImage *
+lf_mesh_get_submesh_map(
+	LfMesh *self,
+	guint   submesh,
+	guint   kind
+);
+
+/* gaps G8: the moving glTF behind a rest-pose mesh; the mesh owns @rig */
+void
+lf_mesh_set_rig(
+	LfMesh    *self,
+	LfMeshRig *rig
+);
+
+LfMeshRig *
+lf_mesh_get_rig(LfMesh *self);
 
 G_END_DECLS
 

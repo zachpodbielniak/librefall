@@ -293,6 +293,22 @@ lf_lighting_get_torch_intensity(LfLighting *self);
 gboolean
 lf_lighting_is_shadow_pass(void);
 
+/*
+ * gaps G8: lf_lighting_get_pass_renderer:
+ * The shadow renderer of the open pass (NULL outside one), for casters
+ * that bring their own program (the billboard batches).
+ */
+LrgShadowRenderer *
+lf_lighting_get_pass_renderer(void);
+
+/*
+ * lf_lighting_get_billboard_shadows:
+ * video.billboard-shadows as of the last shadow pass: billboards cast
+ * into the passes and receive the sun's shadows.
+ */
+gboolean
+lf_lighting_get_billboard_shadows(void);
+
 void
 lf_lighting_scene_add_window(
 	LfScene      *scene,

@@ -52,7 +52,7 @@ The easiest way to model a replacement in the right frame is to start from the o
 
 Billboard replacements stand on the flat's base point (the bottom centre of the billboard), so the model's origin should be at its foot.  Added models are placed by their origin.
 
-Front faces are glTF's counter-clockwise triangles; a mirroring node or sidecar scale reverses the winding so faces stay the right way out.  Node transforms of the scene are applied, skins, morph targets and animations are ignored (the bind pose is drawn), and point and line primitives are skipped.  Draco and meshopt compression and sparse accessors are not supported (the model falls back, see Failures).
+Front faces are glTF's counter-clockwise triangles; a mirroring node or sidecar scale reverses the winding so faces stay the right way out.  Node transforms of the scene are applied; skins, morph targets and animations move (below; the rest pose is what collision and the batch use), and point and line primitives are skipped.  Draco and meshopt compression and sparse accessors are not supported (the model falls back, see Failures).
 
 * Sidecar
 
@@ -84,7 +84,7 @@ Each glTF material is drawn in one of two ways:
 | named after a Daggerfall texture: =TEXTURE.210 [Index=3]= (Daggerfall Unity's material name), =TEXTURE.210_3= or =TEXTURE.210/3=, any case, an exporter's =.001= suffix allowed | that record, through the whole texture pipeline: texture packs (=textures/TEXTURE.210/3-0.png=), the =asset-texture= hook, climate and season swaps outside and the dungeon texture tables inside, window glow at night | 0 .. 1 spans the original record |
 | anything else | its base colour texture (embedded in the GLB, a =data:= URI or a PNG or JPEG next to the =.gltf=) times its base colour factor; no texture is the plain base colour | 0 .. 1 spans the image |
 
-Materials with =alphaMode= =MASK= or =BLEND= are point sampled, like billboards; others use the surface filter (=video.texture-filter=).  Metallic, roughness, normal, occlusion and emissive maps, =KHR_texture_transform= and vertex colours (=COLOR_0=) are not used.  A Daggerfall texture the data lacks is an error (the model falls back).
+Materials with =alphaMode= =MASK= or =BLEND= are point sampled, like billboards; others use the surface filter (=video.texture-filter=).  The normal map and the metallic-roughness map (converted to the lit shader's metallic-gloss slot) are drawn through the material slots of the lit shader, the occlusion map darkens a copy of the base colour (same size only), and =KHR_texture_transform= of the base colour texture moves the UVs; emissive maps, the normal map's scale factor and vertex colours (=COLOR_0=) are not used.  A Daggerfall texture the data lacks is an error (the model falls back).
 
 Using Daggerfall texture names keeps a replacement in style with its surroundings and makes it follow the seasons; using its own images lets a model bring art the base game does not have.
 
@@ -140,3 +140,9 @@ Files in =data/models/= need no script at all.
 - =tests/test-m9-models.c=: the conversion (units, axes, normals, winding, radius), Daggerfall-texture and image materials and their batch materials, a synthetic RDB block whose model 1000 is a cube (the batch draws 12 triangles, collision is the cube's 2 m box where the quad lay), an RMB building replaced with its door kept, sidecars (scale, rotation, offset, =collision= =none= and =original=, a mirror, broken sidecars), billboard replacements (index, base, collision, moving, hiding, the DFU name), named models (overlay, registration, bad and unknown names), malformed files falling back with a warning; the GLB cubes come from =tests/fixtures/lf-test-gltf.c=.
 - libregnum's =tests/test-gltf-geometry.c= covers the reader.
 - =tests/window/m9-models.lua= shows a replaced model, a billboard turned into a model and an added model in Privateer's Hold.
+
+* Moving models (gaps G8)
+
+A glTF with skins, animations or morph targets is converted as always (its rest pose is the =LfMesh= collision and the batch use) and also gets an =LfMeshRig= (=src/world/lf-mesh-rig-private.h=) holding libregnum's =LrgGltfGeometry=, the sidecar's placement and how each material is drawn.  A scene prop whose mesh has a rig (=lf.models.place()=, a billboard's 3D replacement) is drawn by the rig instead of the static batch: =lf_scene_update()= advances the prop's own clock, the first clip loops (a file with morph targets and no clip shows its default weights), and =lrg_gltf_geometry_pose()= / =get_posed()= give the triangles, which go through the sidecar's placement into a batch rebuilt when the clock moves (once per frame however many shadow passes draw it).  The lit shader, the fog and the shadow passes see the posed triangles like any model.  Collision stays the rest pose (a door-sized animation does not push the player).
+
+The glTF side is documented in libregnum (=docs/modules/graphics/gltf-geometry.org=): joints, weights, inverse bind matrices, linear, step and cubic spline samplers, rotations spherical, morph targets with the mesh's and the node's default weights.

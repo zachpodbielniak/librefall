@@ -26,6 +26,15 @@
 	((guint64)(archive) << 40 | (guint64)(record) << 24 | \
 	 (guint64)(frame) << 1 | (guint64)((cutout) ? 1 : 0))
 
+/* texture_value_free: the texture cache's value destroy; material maps cache a
+ * miss as NULL */
+static void
+texture_value_free(gpointer data)
+{
+	if (data != NULL)
+		g_object_unref(data);
+}
+
 struct _LfAssets {
 	GObject       parent_instance;
 
@@ -113,7 +122,7 @@ lf_assets_init(LfAssets *self)
 	self->meshes = g_hash_table_new_full(g_direct_hash, g_direct_equal,
 	                                     NULL, (GDestroyNotify)lf_mesh_unref);
 	self->textures = g_hash_table_new_full(g_int64_hash, g_int64_equal,
-	                                       g_free, g_object_unref);
+	                                       g_free, texture_value_free);
 	self->billboard_scales = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 	self->broken = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	/* DFU MaterialReader: MainFilterMode Point, MipMaps true */
@@ -741,6 +750,48 @@ lf_assets_get_window_emission(
 	grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
 	lrg_texture_set_sampling(texture, (LrgTextureSampling)self->sampling);
 
+	stored_key = g_new(guint64, 1);
+	*stored_key = key;
+	g_hash_table_insert(self->textures, stored_key, texture);
+	return texture;
+}
+
+GrlTexture *
+lf_assets_get_material_map(
+	LfAssets         *self,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map
+){
+	g_autofree gchar *path = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	GrlTexture *texture;
+	const gchar *owner;
+	guint64 key;
+	guint64 *stored_key;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+	g_return_val_if_fail(map == LF_DFU_TEXTURE_MAP_NORMAL || map == LF_DFU_TEXTURE_MAP_HEIGHT ||
+	                     map == LF_DFU_TEXTURE_MAP_METALLIC_GLOSS, NULL);
+
+	/* a miss is cached too (a NULL under the key), the probe walks the VFS */
+	key = ((guint64)(map + 1) << 56) | TEXTURE_KEY(archive, record, frame, FALSE);
+	if (g_hash_table_lookup_extended(self->textures, &key, NULL, (gpointer *)&texture))
+		return texture;
+
+	owner = NULL;
+	path = lf_dfu_find_texture(self->vfs, archive, record, frame, map, &owner);
+	if (path != NULL)
+		image = load_replacement_once(self, path, owner);
+	texture = NULL;
+	if (image != NULL) {
+		texture = grl_texture_new_from_image(image);
+		if (texture != NULL) {
+			grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_BILINEAR);
+			grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
+		}
+	}
 	stored_key = g_new(guint64, 1);
 	*stored_key = key;
 	g_hash_table_insert(self->textures, stored_key, texture);

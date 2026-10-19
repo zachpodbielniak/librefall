@@ -89,6 +89,8 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.render-scale= | =1= | 0.25 .. 1 | Draw the 3D view at this fraction of the window's resolution and scale it up smoothly; the HUD and windows stay sharp; =video.retro-mode= wins when it is on (M8; [[file:../frontend/graphics.org][frontend/graphics.org]]) |
 | =video.shadows= | =off= | off, low, medium, high, ultra | 3D shadows: off (classic), low (the sun, one cascade), medium (two cascades and the torch), high (three cascades, two shadowed lights: the torch and a spell or a key light), ultra (four cascades, four shadowed lights, softer edges) (M14; [[file:../world/shadows.org][world/shadows.org]]) |
 | =video.shadow-distance= | =80= | 10 .. 1000 | How far from the eye the sun's and moon's shadows reach, in metres (low: half of it, ultra: one and a half) |
+| =video.sharpen= | =0= | 0 .. 1 | The contrast-adaptive sharpening pass over the 3D view (off at 0): it pays back the softness of =video.render-scale= below 1 and leaves flat areas and full-range edges alone |
+| =video.billboard-shadows= | =true= | boolean | Trees, flats and actors cast and receive the sun's shadows and the clouds' shadows when =video.shadows= is on (the quads stand upright facing the light) |
 | =video.spell-shadows= | =true= | boolean | Spell lights (Light, missiles, impacts, the casting hand) cast shadows when =video.shadows= has shadowed lights |
 | =video.volumetric-air= | =false= | boolean | Light in the air: dust that the torch and the braziers shine through in dungeons, sun shafts behind buildings at dawn and dusk; shafts need =video.shadows= |
 | =video.volumetric-density= | =1= | 0 .. 4 | How thick the volumetric air is, as a multiple of librefall's own |

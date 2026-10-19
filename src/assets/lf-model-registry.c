@@ -19,6 +19,7 @@
 #include "librefall.h"
 #include "assets/lf-model-registry-private.h"
 #include "formats/lf-mesh-private.h"
+#include "world/lf-mesh-rig-private.h"
 
 #include <libregnum.h>
 #include <yaml-glib.h>
@@ -389,7 +390,93 @@ typedef struct {
 	guint    width;
 	guint    height;
 	guint    submesh;
+	gchar   *key;           /* the image material's key, NULL for a Daggerfall texture */
+	GrlImage *image;        /* its base colour image (not referenced) */
+	guint8   color[4];
+	gboolean cutout;
+	gfloat   uv[6];         /* KHR_texture_transform: u' = m0 u + m1 v + m2, v' = m3 u + m4 v + m5 */
 } Material;
+
+/*
+ * map_image:
+ * The glTF image @index (cached in @images by index), NULL when it
+ * cannot be decoded (the slot is then skipped with a debug line).
+ */
+static GrlImage *
+map_image(
+	LrgGltfGeometry *geometry,
+	GHashTable      *images,
+	gint             index,
+	const gchar     *path
+){
+	g_autoptr(GError) error = NULL;
+	GrlImage *image;
+
+	if (index < 0)
+		return NULL;
+	image = (GrlImage *)g_hash_table_lookup(images, GINT_TO_POINTER(index));
+	if (image != NULL)
+		return image;
+	image = lrg_gltf_geometry_load_image(geometry, (guint)index, &error);
+	if (image == NULL) {
+		g_debug("models: %s: image %d: %s", path, index, error->message);
+		return NULL;
+	}
+	g_hash_table_insert(images, GINT_TO_POINTER(index), image);
+	return image;
+}
+
+/*
+ * metallic_gloss_image:
+ * glTF's metallic-roughness texture (green roughness, blue metallic) as
+ * the lit shader reads metallic maps (Unity's MetallicGloss: metallic in
+ * red, smoothness in alpha), the factors multiplied in.  A new image.
+ */
+static GrlImage *
+metallic_gloss_image(
+	GrlImage *source,
+	gfloat    metallic,
+	gfloat    roughness
+){
+	g_autoptr(GrlImage) copy = NULL;
+	guint8 *pixels;
+	gint width;
+	gint height;
+	gsize n;
+	gsize i;
+	gsize size;
+	GrlImage *out;
+
+	copy = grl_image_copy(source);
+	width = grl_image_get_width(copy);
+	height = grl_image_get_height(copy);
+	n = (gsize)width * (gsize)height;
+	pixels = (guint8 *)g_malloc(n * 4);
+	{
+		const guint8 *src;
+
+		size = 0;
+		src = grl_image_get_pixels(copy, &size);
+		if (src == NULL || size < n * 4) {
+			g_free(pixels);
+			return NULL;
+		}
+		for (i = 0; i < n; i++) {
+			gfloat rough;
+			gfloat metal;
+
+			rough = CLAMP((gfloat)src[i * 4 + 1] / 255.0f * roughness, 0.0f, 1.0f);
+			metal = CLAMP((gfloat)src[i * 4 + 2] / 255.0f * metallic, 0.0f, 1.0f);
+			pixels[i * 4 + 0] = (guint8)(metal * 255.0f + 0.5f);
+			pixels[i * 4 + 1] = 0;
+			pixels[i * 4 + 2] = 0;
+			pixels[i * 4 + 3] = (guint8)((1.0f - rough) * 255.0f + 0.5f);
+		}
+	}
+	out = grl_image_new_from_pixels(width, height, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+	g_free(pixels);
+	return out;
+}
 
 static guint8
 color_byte(gfloat v)
@@ -419,6 +506,9 @@ resolve_material(
 	if (m->resolved)
 		return TRUE;
 	m->resolved = TRUE;
+	m->uv[0] = m->uv[4] = 1.0f;
+	if (index >= 0)
+		(void)lrg_gltf_geometry_get_material_uv_transform(geometry, (guint)index, m->uv);
 
 	name = index >= 0 ? lrg_gltf_geometry_get_material_name(geometry, (guint)index) : NULL;
 	if (parse_df_texture(name, &m->archive, &m->record)) {
@@ -461,11 +551,81 @@ resolve_material(
 	cutout = index >= 0 &&
 	         lrg_gltf_geometry_get_material_alpha_mode(geometry, (guint)index, NULL) !=
 	         LRG_GLTF_ALPHA_MODE_OPAQUE;
+	/* the occlusion map darkens a copy of the base colour (same size only) */
+	if (index >= 0 && image_index >= 0) {
+		gfloat strength;
+		gint slot;
+		GrlImage *occlusion;
+
+		slot = lrg_gltf_geometry_get_material_occlusion_image(geometry, (guint)index, &strength);
+		occlusion = map_image(geometry, images, slot, path);
+		if (occlusion != NULL && grl_image_get_width(occlusion) == grl_image_get_width(image) &&
+		    grl_image_get_height(occlusion) == grl_image_get_height(image)) {
+			GrlImage *baked;
+			guint8 *dst;
+			const guint8 *occ;
+			gsize size_dst;
+			gsize size_occ;
+			gsize q;
+
+			baked = grl_image_copy(image);
+			size_dst = 0;
+			size_occ = 0;
+			dst = grl_image_get_pixels(baked, &size_dst);
+			occ = grl_image_get_pixels(occlusion, &size_occ);
+			if (dst != NULL && occ != NULL && size_occ >= size_dst) {
+				for (q = 0; q < size_dst / 4; q++) {
+					gfloat a;
+
+					a = 1.0f - strength * (1.0f - (gfloat)occ[q * 4] / 255.0f);
+					dst[q * 4 + 0] = (guint8)((gfloat)dst[q * 4 + 0] * a);
+					dst[q * 4 + 1] = (guint8)((gfloat)dst[q * 4 + 1] * a);
+					dst[q * 4 + 2] = (guint8)((gfloat)dst[q * 4 + 2] * a);
+				}
+				/* kept by the table under a key of its own; the submesh draws it */
+				g_hash_table_insert(images, GINT_TO_POINTER(-1000 - index), baked);
+				image = baked;
+			} else {
+				g_object_unref(baked);
+			}
+		}
+	}
+
 	key = g_strdup_printf("%s#%d", path, index);
 	m->df = FALSE;
 	m->width = 1;
 	m->height = 1;
 	m->submesh = lf_mesh_submesh_for_image(mesh, key, image, color, cutout);
+	m->key = g_strdup(key);
+	m->image = image;
+	memcpy(m->color, color, sizeof(color));
+	m->cutout = cutout;
+
+	/* the other PBR slots (gaps G8): the normal map and the metallic-roughness
+	 * map (as metallic-gloss) go to the lit shader's material slots; the
+	 * occlusion map darkens a copy of the base colour.  Emissive maps are
+	 * not drawn (the lit shader's emission is the windows' glow). */
+	if (index >= 0) {
+		GrlImage *map;
+		gfloat metallic;
+		gfloat roughness;
+		gint slot;
+
+		slot = lrg_gltf_geometry_get_material_normal_image(geometry, (guint)index, NULL);
+		map = map_image(geometry, images, slot, path);
+		if (map != NULL)
+			lf_mesh_set_submesh_map(mesh, m->submesh, LF_MESH_MAP_NORMAL, map);
+		slot = lrg_gltf_geometry_get_material_metallic_image(geometry, (guint)index, &metallic,
+		                                                     &roughness);
+		map = map_image(geometry, images, slot, path);
+		if (map != NULL) {
+			g_autoptr(GrlImage) gloss = NULL;
+
+			gloss = metallic_gloss_image(map, metallic, roughness);
+			if (gloss != NULL)
+				lf_mesh_set_submesh_map(mesh, m->submesh, LF_MESH_MAP_METALLIC, gloss);
+		}
+	}
 	return TRUE;
 }
 
@@ -513,6 +673,19 @@ engine_to_df(
 	df[0] = engine[0] * DF_UNITS_PER_ENGINE;
 	df[1] = -engine[1] * DF_UNITS_PER_ENGINE;
 	df[2] = -engine[2] * DF_UNITS_PER_ENGINE;
+}
+
+static void
+materials_free(
+	Material *materials,
+	guint     n_materials,
+	Material *none
+){
+	guint i;
+
+	for (i = 0; i < n_materials; i++)
+		g_free(materials[i].key);
+	g_free(none->key);
 }
 
 LfMesh *
@@ -569,8 +742,10 @@ lf_model_registry_load_file(
 		indices = lrg_gltf_geometry_get_indices(geometry, p, &n_indices);
 		material = lrg_gltf_geometry_get_primitive_material(geometry, p);
 		m = material >= 0 ? &materials[material] : &none;
-		if (!resolve_material(self, mesh, geometry, path, material, m, images, error))
+		if (!resolve_material(self, mesh, geometry, path, material, m, images, error)) {
+			materials_free(materials, n_materials, &none);
 			return NULL;
+		}
 
 		/* every triangle becomes a three-point face; glTF's
 		 * counter-clockwise front faces stay front faces because the
@@ -627,8 +802,19 @@ lf_model_registry_load_file(
 				face[k].nx = n[0];
 				face[k].ny = -n[1];
 				face[k].nz = -n[2];
-				face[k].u = uvs != NULL ? uvs[corner[k] * 2] * (gfloat)m->width : 0.0f;
-				face[k].v = uvs != NULL ? uvs[corner[k] * 2 + 1] * (gfloat)m->height : 0.0f;
+				if (uvs != NULL) {
+					gfloat tu;
+					gfloat tv;
+
+					/* KHR_texture_transform of the base colour texture */
+					tu = m->uv[0] * uvs[corner[k] * 2] + m->uv[1] * uvs[corner[k] * 2 + 1] + m->uv[2];
+					tv = m->uv[3] * uvs[corner[k] * 2] + m->uv[4] * uvs[corner[k] * 2 + 1] + m->uv[5];
+					face[k].u = tu * (gfloat)m->width;
+					face[k].v = tv * (gfloat)m->height;
+				} else {
+					face[k].u = 0.0f;
+					face[k].v = 0.0f;
+				}
 			}
 			lf_mesh_add_face(mesh, m->submesh, face, 3);
 		}
@@ -637,8 +823,42 @@ lf_model_registry_load_file(
 	if (lf_mesh_get_triangle_count(mesh) == 0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "%s: every triangle of the model is degenerate", path);
+		materials_free(materials, n_materials, &none);
 		return NULL;
 	}
+
+	/* gaps G8: a model with skins, clips or morph targets also gets its rig;
+	 * the mesh above is its rest pose (collision, the batch's fallback) */
+	if (lrg_gltf_geometry_is_animated(geometry)) {
+		LfMeshRig *rig;
+		guint i;
+
+		rig = lf_mesh_rig_new(geometry, n_materials);
+		memcpy(rig->matrix, placement.matrix, sizeof(rig->matrix));
+		memcpy(rig->offset, placement.offset, sizeof(rig->offset));
+		memcpy(rig->normal, placement.normal, sizeof(rig->normal));
+		rig->mirrored = placement.mirrored;
+		for (i = 0; i <= n_materials; i++) {
+			const Material *src;
+			LfRigMaterial *dst;
+
+			src = i < n_materials ? &materials[i] : &none;
+			dst = &rig->materials[i];
+			dst->resolved = src->resolved;
+			dst->df = src->df;
+			dst->archive = src->archive;
+			dst->record = src->record;
+			dst->key = g_strdup(src->key);
+			if (src->image != NULL)
+				dst->image = (GrlImage *)g_object_ref(src->image);
+			memcpy(dst->color, src->color, sizeof(dst->color));
+			if (dst->df)
+				memset(dst->color, 0xff, sizeof(dst->color));
+			dst->cutout = src->cutout;
+		}
+		lf_mesh_set_rig(mesh, rig);
+	}
+	materials_free(materials, n_materials, &none);
 	lf_mesh_set_replacement(mesh, original, path, placement.collision);
 	return g_steal_pointer(&mesh);
 }

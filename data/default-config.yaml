@@ -106,6 +106,10 @@ video:
   dither: false
   # Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14)
   aspect-correct: false
+  # Trees, flats and actors cast and receive the sun's shadows and the clouds' shadows (with video.shadows on; the quads stand upright facing the light) (gaps G8)
+  billboard-shadows: true
+  # Strength of the contrast-adaptive sharpening pass over the 3D view, 0 (off) to 1; it pays back the softness of video.render-scale below 1 and leaves flat areas and full-range edges alone (gaps G8) [0 .. 1]
+  sharpen: 0
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]

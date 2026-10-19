@@ -20,6 +20,7 @@ typedef struct {
 	gchar    *material;  /* its key, nullable */
 	guint8    color[4];  /* base colour, white for ARCH3D submeshes */
 	gboolean  cutout;
+	GrlImage *maps[LF_MESH_MAP_COUNT];  /* normal, metallic-gloss, height (G8), nullable */
 } Submesh;
 
 struct _LfMesh {
@@ -33,6 +34,7 @@ struct _LfMesh {
 	LfMesh          *original;   /* the ARCH3D model a replacement stands for, nullable */
 	gchar           *source;     /* the replacement file, nullable */
 	LfMeshCollision  collision;
+	LfMeshRig       *rig;        /* the moving glTF behind a rest-pose mesh, nullable (G8) */
 };
 
 G_DEFINE_BOXED_TYPE(LfMesh, lf_mesh, lf_mesh_ref, lf_mesh_unref)
@@ -46,12 +48,15 @@ static void
 submesh_clear(gpointer data)
 {
 	Submesh *s;
+	guint i;
 
 	s = (Submesh *)data;
 	g_array_unref(s->points);
 	g_array_unref(s->faces);
 	g_clear_object(&s->image);
 	g_free(s->material);
+	for (i = 0; i < LF_MESH_MAP_COUNT; i++)
+		g_clear_object(&s->maps[i]);
 }
 
 LfMesh *
@@ -87,6 +92,7 @@ lf_mesh_unref(LfMesh *self)
 		return;
 	g_array_unref(self->submeshes);
 	g_clear_pointer(&self->original, lf_mesh_unref);
+	g_clear_pointer(&self->rig, lf_mesh_rig_unref);
 	g_free(self->source);
 	g_free(self);
 }
@@ -469,4 +475,58 @@ lf_mesh_get_collision_mesh(LfMesh *self)
 	default:
 		return self;
 	}
+}
+
+/* --- gaps G8: material maps and the rig of a moving glTF --- */
+
+void
+lf_mesh_set_submesh_map(
+	LfMesh   *self,
+	guint     submesh,
+	guint     kind,
+	GrlImage *image
+){
+	Submesh *s;
+
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(kind < LF_MESH_MAP_COUNT);
+	g_return_if_fail(submesh < self->submeshes->len);
+
+	s = &g_array_index(self->submeshes, Submesh, submesh);
+	g_clear_object(&s->maps[kind]);
+	if (image != NULL)
+		s->maps[kind] = (GrlImage *)g_object_ref(image);
+}
+
+GrlImage *
+lf_mesh_get_submesh_map(
+	LfMesh *self,
+	guint   submesh,
+	guint   kind
+){
+	g_return_val_if_fail(self != NULL, NULL);
+	g_return_val_if_fail(kind < LF_MESH_MAP_COUNT, NULL);
+
+	if (submesh >= self->submeshes->len)
+		return NULL;
+	return g_array_index(self->submeshes, Submesh, submesh).maps[kind];
+}
+
+void
+lf_mesh_set_rig(
+	LfMesh    *self,
+	LfMeshRig *rig
+){
+	g_return_if_fail(self != NULL);
+
+	g_clear_pointer(&self->rig, lf_mesh_rig_unref);
+	self->rig = rig;
+}
+
+LfMeshRig *
+lf_mesh_get_rig(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	return self->rig;
 }

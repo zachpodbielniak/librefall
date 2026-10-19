@@ -26,12 +26,13 @@ Paths are relative to a pack's directory or a mod's =data/=; every component mat
 | texture frame | =Textures/nnn_r-f.png= | =TextureReplacement.GetName()= | world models, terrain tiles, billboards ("flats"), the classic UI's =texture:= sources |
 | texture frame (also accepted) | =Textures/TEXTURE.nnn_r-f.png=, =textures/TEXTURE.nnn/r-f.png= | (the latter is librefall's own layout before M9) | as above |
 | emission map | =Textures/nnn_r-f_Emission.png= | =TextureMap.Emission= | the night glow of exterior window textures, in place of the palette 0xFF window mask |
-| other maps | =_Normal=, =_Height=, =_MetallicGloss=, =_Mask= | =TextureMap= | not drawn yet: the renderer has no normal, height or PBR slots and paperdoll dyes are not replaced (=LfDfuTextureMap= names them) |
+| normal, height and metallic-gloss maps | =Textures/nnn_r-f_Normal.png=, =_Height.png=, =_MetallicGloss.png= | =TextureMap= | world model textures: the lit shader draws them through its material slots (gaps G8: =lf_assets_get_material_map()=, =LrgStaticBatch='s per-material normal, metallic and height maps; see libregnum's light-set page): a tangent-space normal map perturbs the lighting, a height map shifts the texture coordinates (parallax), a metallic-gloss map (metallic in red, smoothness in alpha) dims the diffuse and adds a highlight of the sun and the lights.  Terrain tiles and billboards do not use them |
+| mask map | =_Mask= | =TextureMap= | not drawn: paperdoll dyes are not replaced (=LfDfuTextureMap= names it) |
 | billboard sidecar | =Textures/nnn_r-0.xml= | =TextureReplacement.SetBillboardScale()= / =XMLManager= | =<scaleX>= and =<scaleY>= multiply the billboard's world size |
 | UI image | =Textures/Img/NAME.IMG.png= | =TryImportImage()= | every classic window, the HUD, the paper doll background |
 | CIF / RCI record | =Textures/CifRci/FILE.CIF_r-f.png= | =GetNameCifRci()= | UI pieces drawn from CIF/RCI sources, the first-person weapons and the spell-casting hands |
 | weapon metal | =Textures/CifRci/WEAPONnn.CIF_r-f_Iron.png= | =GetNameCifRci(..., MetalTypes)= | the weapon's frame for one metal (=Iron= .. =Daedric=); as in DFU a weapon with a metal looks only for its own file |
-| sound clip | =Sound/ClipName.wav=, =Sound/ClipName.ogg=, =sound/n.wav= | =SoundReplacement.TryImportSound()= | every DAGGER.SND clip; =ClipName= is DFU's =SoundClips= member (=SpookyHigh=, =ArrowShoot=, =ArenaFootstep1=), =n= the clip index |
+| sound clip | =Sound/ClipName.wav=, =Sound/ClipName.ogg=, =Sound/ClipName.mp3=, =sound/n.wav= | =SoundReplacement.TryImportSound()= | every DAGGER.SND clip; =ClipName= is DFU's =SoundClips= member (=SpookyHigh=, =ArrowShoot=, =ArenaFootstep1=), =n= the clip index |
 | song | =Sound/song_name.ogg= | =TryImportSong()= | streamed instead of the MIDI.BSA song (=name= is the song's file name in lower case without =.HMI=: =16.HMI= is =song_16=, =FDAY___D.HMI= is =song_fday___d=) |
 | song as MIDI | =Sound/song_name.mid= | =TryImportMidiSong()= | a Standard MIDI File played by the synthesizer with the SoundFont |
 | font | =Fonts/FONTnnnn.FNT= | (DFU's =Fonts/= directory) | a classic bitmap font replacing ARENA2's |
@@ -61,7 +62,7 @@ A billboard sidecar is any root element with child elements; =scaleX= and =scale
 
 ** Audio formats
 
-- Sound clips: PCM WAV (any rate, 8 or 16 bit, mono or stereo) or Ogg Vorbis.  An =.ogg= clip is checked by its Ogg pages (=lf_ogg_vorbis_probe()=) and decoded once to a 16-bit PCM WAV image (=lf_ogg_vorbis_to_wav()=, libregnum's =LrgWaveData= over raylib's stb_vorbis); the sound library caches it like any clip.
+- Sound clips: PCM WAV (any rate, 8 or 16 bit, mono or stereo), Ogg Vorbis or MPEG audio (=.mp3=, Immersive Footsteps' clips).  An =.mp3= clip is probed by its frame headers (=lf_mp3_probe()=: an ID3v2 tag skipped, rate, channels and length) and decoded once to a 16-bit PCM WAV image (=lf_mp3_to_wav()=, libregnum's =LrgWaveData= over raylib's raudio and its dr_mp3, public domain or MIT-0, unmodified: no second decoder is vendored; MPEG patents have expired).  An =.ogg= clip is checked by its Ogg pages (=lf_ogg_vorbis_probe()=) and decoded once to a 16-bit PCM WAV image (=lf_ogg_vorbis_to_wav()=, libregnum's =LrgWaveData= over raylib's stb_vorbis); the sound library caches it like any clip.
 - Songs: an =.ogg= is validated the same way and streamed through libregnum's =LrgMusicTrack= with a crossfade from the song before it; without an audio device the player times it from the file's length (the last granule position over the sample rate) so song ends are still reported.  A replacement loops when the original MIDI.BSA song has loop markers, plays once when it does not, and loops when MIDI.BSA has no such song.  A =.mid= replacement must be a Standard MIDI File; it plays through the synthesizer like a converted HMI song.
 - The music player needs a SoundFont even when every song is an =.ogg= (it is created with the synthesizer).
 

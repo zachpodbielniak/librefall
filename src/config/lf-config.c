@@ -657,6 +657,9 @@ enum {
 	PROP_PHOTO_COLLISION,
 	PROP_PHOTO_GRID,
 	PROP_PHOTO_TIMER,
+	/* gaps G8: rendering */
+	PROP_VIDEO_BILLBOARD_SHADOWS,
+	PROP_VIDEO_SHARPEN,
 
 	N_PROPS
 };
@@ -6249,6 +6252,27 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_PHOTO_TIMER] = g_param_spec_double("photo-timer", NULL,
 		"Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21)",
 		0.0, 60.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-billboard-shadows:
+	 *
+	 * Trees, flats and actors in the shadow maps.
+	 */
+	properties[PROP_VIDEO_BILLBOARD_SHADOWS] = g_param_spec_boolean("video-billboard-shadows", NULL,
+		"Trees, flats and actors cast and receive the sun's shadows and the clouds' shadows "
+		"(with video.shadows on; the quads stand upright facing the light) (gaps G8)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sharpen:
+	 *
+	 * The contrast-adaptive sharpening pass.
+	 */
+	properties[PROP_VIDEO_SHARPEN] = g_param_spec_double("video-sharpen", NULL,
+		"Strength of the contrast-adaptive sharpening pass over the 3D view, 0 (off) to 1; it "
+		"pays back the softness of video.render-scale below 1 and leaves flat areas and "
+		"full-range edges alone (gaps G8)",
+		0.0, 1.0, 0.0, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

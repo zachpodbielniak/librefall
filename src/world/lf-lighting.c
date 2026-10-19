@@ -201,6 +201,10 @@ static GrlShader *draw_shader = NULL;
 /* M14: TRUE between lf_lighting_begin_shadow_pass() and its end */
 static gboolean in_shadow_pass = FALSE;
 
+/* gaps G8: the renderer of the open pass, and video.billboard-shadows */
+static LrgShadowRenderer *pass_renderer = NULL;
+static gboolean billboard_shadows_on = TRUE;
+
 /* =========================================================================
  * Table
  * ========================================================================= */
@@ -470,6 +474,18 @@ gboolean
 lf_lighting_is_shadow_pass(void)
 {
 	return in_shadow_pass;
+}
+
+LrgShadowRenderer *
+lf_lighting_get_pass_renderer(void)
+{
+	return in_shadow_pass ? pass_renderer : NULL;
+}
+
+gboolean
+lf_lighting_get_billboard_shadows(void)
+{
+	return billboard_shadows_on;
 }
 
 /* --- M14 (U14.1): the windows of interiors --- */
@@ -1878,6 +1894,8 @@ lf_lighting_begin_shadow_pass(
 	if (!lrg_shadow_renderer_begin_pass(self->shadows, pass))
 		return FALSE;
 	draw_shader = lrg_shadow_renderer_get_caster_shader(self->shadows);
+	pass_renderer = self->shadows;
+	g_object_get(self->config, "video-billboard-shadows", &billboard_shadows_on, NULL);
 	in_shadow_pass = TRUE;
 	self->shadow_pass = TRUE;
 	return TRUE;
@@ -1902,6 +1920,7 @@ lf_lighting_end_shadow_pass(LfLighting *self)
 		return;
 	lrg_shadow_renderer_end_pass(self->shadows);
 	draw_shader = NULL;
+	pass_renderer = NULL;
 	in_shadow_pass = FALSE;
 	self->shadow_pass = FALSE;
 }

@@ -145,6 +145,7 @@ current_haze(LfGame *game)
 
 /* the post passes, in their order */
 typedef enum {
+	PASS_SHARPEN,   /* gaps G8: first, before any grade changes the contrast */
 	PASS_HAZE,
 	PASS_GRADE,
 	PASS_PALETTE,
@@ -154,6 +155,7 @@ typedef enum {
 
 /* the effects and the intermediate targets; GPU data, freed with the window */
 typedef struct {
+	LrgSharpen          *sharpen;
 	LrgColorblindFilter *colour_blind;
 	LrgPalettize        *palettize;
 	LfPalette           *palette;   /* the one the effect holds, nullable */
@@ -170,6 +172,7 @@ a11y_view_free(gpointer data)
 	A11yView *view;
 
 	view = (A11yView *)data;
+	g_clear_object(&view->sharpen);
 	g_clear_object(&view->colour_blind);
 	g_clear_object(&view->palettize);
 	g_clear_pointer(&view->palette, lf_palette_unref);
@@ -190,6 +193,12 @@ a11y_view(LfGame *game)
 	}
 	return view;
 }
+
+static LrgSharpen *
+current_sharpen(
+	LfGame   *game,
+	A11yView *view
+);
 
 gboolean
 lf_game_look_view_frame(
@@ -216,6 +225,7 @@ lf_game_look_view_frame(
 	/* a grade or a filter needs the view in a texture of the window's size */
 	if (!target && width > 0 && height > 0 &&
 	    (current_grade(game) != NULL || current_haze(game) != NULL ||
+	     current_sharpen(game, a11y_view(game)) != NULL ||
 	     lf_a11y_view_needs_target(game->config))) {
 		out->target_width = width;
 		out->target_height = height;
@@ -305,6 +315,24 @@ current_palettize(
 	return lf_a11y_configure_palettize(game->config, NULL, view->palettize) ? view->palettize : NULL;
 }
 
+/* gaps G8: video.sharpen, the pass NULL when it is 0 */
+static LrgSharpen *
+current_sharpen(
+	LfGame   *game,
+	A11yView *view
+){
+	gdouble strength;
+
+	strength = 0.0;
+	g_object_get(game->config, "video-sharpen", &strength, NULL);
+	if (strength <= 0.0)
+		return NULL;
+	if (view->sharpen == NULL)
+		view->sharpen = lrg_sharpen_new();
+	lrg_sharpen_set_sharpness(view->sharpen, (gfloat)strength);
+	return view->sharpen;
+}
+
 /* a11y.colour-blind: the filter, NULL when off */
 static LrgColorblindFilter *
 current_colour_blind(
@@ -334,6 +362,9 @@ draw_pass(
 ){
 	/* each draws plainly itself when its shader is missing */
 	switch (kind) {
+	case PASS_SHARPEN:
+		(void)lrg_sharpen_draw_texture(view->sharpen, texture, source, dest);
+		break;
 	case PASS_HAZE:
 		/* M14 (U14.3): the heat shimmer, before the grade */
 		lrg_heat_haze_draw_texture(current_haze(game), texture, source, dest);
@@ -397,9 +428,10 @@ lf_game_look_draw_view_into(
 	const GrlRectangle *dest,
 	GrlRenderTexture   *final_target
 ){
-	static const gchar * const names[5] = { "haze", "grade", "palettize", "colour-blind", "finish" };
+	static const gchar * const names[6] = { "sharpen", "haze", "grade", "palettize",
+	                                        "colour-blind", "finish" };
 	A11yView *view;
-	PassKind kinds[5];
+	PassKind kinds[6];
 	GrlTexture *from;
 	GrlRectangle src;
 	GrlRectangle full;
@@ -410,6 +442,8 @@ lf_game_look_draw_view_into(
 
 	view = a11y_view(game);
 	n = 0;
+	if (current_sharpen(game, view) != NULL)
+		kinds[n++] = PASS_SHARPEN;
 	if (current_haze(game) != NULL)
 		kinds[n++] = PASS_HAZE;
 	if (current_grade(game) != NULL)

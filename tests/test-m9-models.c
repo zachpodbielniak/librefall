@@ -21,6 +21,7 @@
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-blocks.h"
 #include "fixtures/lf-test-gltf.h"
+#include "formats/lf-mesh-private.h"
 
 #define EPS (1e-3f)
 #define S   (LF_WORLD_SCALE)
@@ -590,6 +591,91 @@ test_flat_replacement(
 	g_assert_nonnull(lf_assets_get_flat_model(f->assets, 504, 1));
 }
 
+/*
+ * gaps G8: a glTF with a morph target, a clip, PBR textures and a texture
+ * transform: the mesh stands in its rest pose with the normal and
+ * metallic-gloss maps on its submesh and the U shifted, and carries a rig
+ * that poses the clip.
+ */
+static void
+test_rigged_model(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) glb = NULL;
+	LfModelRegistry *registry;
+	LfMeshRig *rig;
+	LfMesh *mesh;
+	const LfMeshPoint *pts;
+	GrlImage *map;
+	gfloat posed[12];
+	guint n_points;
+
+	(void)data;
+	glb = lf_tg_rigged_glb();
+	lf_tg_write(f->models, "rigged.glb", glb);
+	registry = lf_assets_get_model_registry(f->assets);
+	mesh = lf_model_registry_lookup(registry, "rigged", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(mesh);
+
+	/* the rest pose: weight 0, a 2 m quad (80 DF units wide) */
+	g_assert_cmpuint(lf_mesh_get_submesh_count(mesh), ==, 1);
+	pts = lf_mesh_get_submesh_points(mesh, 0, &n_points);
+	g_assert_cmpuint(n_points, ==, 6);
+	g_assert_cmpfloat_with_epsilon(pts[0].x, -40.0f, EPS);
+
+	/* KHR_texture_transform: U shifted by half a texture */
+	g_assert_cmpfloat_with_epsilon(pts[0].u, 0.5f, EPS);
+	g_assert_cmpfloat_with_epsilon(pts[1].u, 1.5f, EPS);
+
+	/* the normal map and the metallic-gloss map (metallic in red, smoothness in alpha) */
+	map = lf_mesh_get_submesh_map(mesh, 0, LF_MESH_MAP_NORMAL);
+	g_assert_nonnull(map);
+	map = lf_mesh_get_submesh_map(mesh, 0, LF_MESH_MAP_METALLIC);
+	g_assert_nonnull(map);
+	{
+		const guint8 *px;
+		gsize size;
+
+		size = 0;
+		px = grl_image_get_pixels(map, &size);
+		g_assert_cmpuint(size, ==, 16);
+		/* pixel 2 was (0,0,255): metallic 1 x 255 -> red 255; roughness 0 x 0.5 -> alpha 255 */
+		g_assert_cmpuint(px[8], ==, 255);
+		g_assert_cmpuint(px[11], ==, 255);
+		/* pixel 0 was (255,0,0): green 0 roughness, blue 0 metallic */
+		g_assert_cmpuint(px[0], ==, 0);
+	}
+	g_assert_null(lf_mesh_get_submesh_map(mesh, 0, LF_MESH_MAP_HEIGHT));
+
+	/* the rig poses the clip: the target's weight rises to 1 */
+	rig = lf_mesh_get_rig(mesh);
+	g_assert_nonnull(rig);
+	g_assert_cmpint(rig->clip, ==, 0);
+	g_assert_cmpfloat_with_epsilon(rig->duration, 1.0, 1e-6);
+	lrg_gltf_geometry_pose(rig->geometry, rig->clip, 1.0, FALSE);
+	g_assert_true(lrg_gltf_geometry_get_posed(rig->geometry, 0, posed, NULL));
+	g_assert_cmpfloat_with_epsilon(posed[10], 3.0f, EPS);   /* top-left: 2 + 1 */
+	g_assert_cmpfloat_with_epsilon(posed[7], 2.0f, EPS);    /* top-right unmoved */
+	lrg_gltf_geometry_pose(rig->geometry, rig->clip, 0.0, FALSE);
+	g_assert_true(lrg_gltf_geometry_get_posed(rig->geometry, 0, posed, NULL));
+	g_assert_cmpfloat_with_epsilon(posed[10], 2.0f, EPS);
+
+	/* a static model has none */
+	{
+		g_autoptr(GBytes) cube = lf_tg_cube_glb(1.0f, NULL, NULL, FALSE);
+		LfMesh *plain;
+
+		lf_tg_write(f->models, "plain.glb", cube);
+		plain = lf_model_registry_lookup(registry, "plain", &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(plain);
+		g_assert_null(lf_mesh_get_rig(plain));
+	}
+}
+
 /* added models by name: overlay files, registrations, bad names */
 static void
 test_named_models(
@@ -751,6 +837,8 @@ main(
 	g_test_add("/m9-models/flat-replacement", Fixture, NULL, fixture_setup,
 	           test_flat_replacement, fixture_teardown);
 	g_test_add("/m9-models/named-models", Fixture, NULL, fixture_setup, test_named_models,
+	           fixture_teardown);
+	g_test_add("/m9-models/rigged", Fixture, NULL, fixture_setup, test_rigged_model,
 	           fixture_teardown);
 	g_test_add("/m9-models/malformed-fallback", Fixture, NULL, fixture_setup,
 	           test_malformed_fallback, fixture_teardown);
