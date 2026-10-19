@@ -1,0 +1,41 @@
+#+title: The sea serpent
+#+description: The serpent's fight, the harpoon, the offline event on M15's sea and the realm's (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent sea-serpent m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* The fight
+
+=LfSerpentFight= (=src/bigcontent/lf-serpent-fight.h=) is one serpent's state machine, free of sessions, ships and networks:
+
+| Phase | When | Does |
+|-------+------+------|
+| =rising= | the first 2.5 seconds | breaks the surface; cannot strike or be struck |
+| =surfaced= | above two thirds of its health | strikes every =strike-seconds= |
+| =thrashing= | below two thirds | strikes a quarter sooner |
+| =enraged= | below a third | strikes at half the interval, a third more hull, a second target with each strike |
+| =slain=, =gone= | no health left; its time ran out | nothing |
+
+A strike hits the nearest target within =reach= metres (a second one when enraged); with nobody in reach the timer waits, so a ship that sails in is struck an interval after it arrived; a long pause owes no volley (at most eight strikes in one update).  =lf_serpent_fight_damage()= refuses what is past the reach, while it rises or after it is over, takes at most the health left, and records who dealt it; =lf_serpent_fight_get_contributions()= lists the taggers, the most damage first, with their share and whether they took at least 1 % of the serpent's health (those are paid).  The serpent's health is scaled by the ships in reach ([[file:scaling.org][scaling.org]]).  The state saves as an =a{sv}= and refuses every wrong one.
+
+* Offline
+
+=bigcontent.enabled= and =bigcontent.serpents= with =sea.enabled= (M15's sea, [[file:../sea/00_index.org][sea/]]).  While the player holds a ship's helm in deep water a serpent may rise: per serpent, windows of =interval-hours= drawn from the game's seed (only the window the player sails in counts; windows that passed ashore are lost).  It rises 40 metres ahead and 28 to starboard of the ship (=lf_big_content_summon_serpent()= raises one by hand), strikes the helm's ship's hull (=strike-hull= points, never below one: a serpent does not sink a ship alone) and is struck with harpoons: the player's (the unbound action =harpoon=, =/content harpoon=, =lf.bigcontent.harpoon()=: 30 + 3 x level damage times the attack-damage effects, every 1.2 seconds, at a serpent in reach and risen) and the crew's (3 damage a second a hand while it is in reach).  The kill pays gold by the level, a gear piece, a sigil of the Tidecaller's Sign by chance, points and counts as a clear.  A serpent whose =lifetime-minutes= of game time pass dives and is gone.  Drawn procedurally over the water (a chain of spheres, green, amber, then red) with its name and health on the HUD.
+
+* On a realm
+
+[[file:server.org][server.org]]: the realm schedules a window per serpent on its clock; when one opens, the sea room of =content-sea-pixels= with the most ships (at least the serpent's minimum) gets it, scaled for the ships.  Every sailor in the room sends =/content harpoon= (the realm decides the damage by the character's level and ledger, a cooldown of 1.2 s, the reach by the authoritative positions); the serpent strikes the nearest sailor each time and tells the client ("serpent-strike" with the hull points: the client takes them off its ship as offline, never below one).  When it falls everyone who took at least 1 % of its health is paid (gold by their level and the loot scale of the taggers, a sigil by chance, points, renown); the dive after its lifetime on the realm clock pays nobody.
+
+It hunts: offline, a ship that sails out of its reach is followed at 9 metres a second (faster than any sail) until it is within 60 % of the reach again (not while it rises); on a realm it swims after the nearest sailor of its room the same way when nobody is in its reach.  A serpent is outrun only by its own time (it dives after =lifetime-minutes=) or by leaving the deep water ashore.
+
+The realm tells the sailors of the room where its serpent is every second (=serpent-state=: position in the room's frame, health, phase); each client draws it there exactly like the offline one (the room's pixel scene origin plus the position, at the sea level), with its name and health on the HUD, and takes it away when it is slain or dives or after five seconds without word ([[file:server.org][server.org]], "The client").  Its rising, its death and the realm's other news go to the herald.
+
+* Left
+
+A realm serpent rises beside the sailors' average position in the room's frame, so only the players of that exterior room see it.  No cannons (M15's naval combat is a separate branch): the harpoon and the crew are the weapons.
+
+* Tests
+
+=tests/test-serpent-fight.c= (the rise, damage and its refusals, the phases, the strikes' pace, arrival and pauses, expiry, who is paid, group scaling, the saved state and its refusals), =tests/test-big-content-sea.c= (the serpent under a ship at the helm: the harpoon, the strikes, the crew, the kill, the dive, the scheduler, saving), =tests/test-server-content.c= (the realm's serpent).

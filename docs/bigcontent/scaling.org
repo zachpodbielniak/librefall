@@ -1,0 +1,31 @@
+#+title: Scaling
+#+description: How foes, loot and keepers scale to a level and a group (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent scaling m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* The rule
+
+=lf_group_scale_compute(party_size, level, &scale)= (=src/bigcontent/lf-group-scale.h=) gives four multipliers.  The level part is the Oblivion gates' rule for a party of one (=lf_gates_scale()=: 4 % more health for each level past the first, 3 % more damage every two levels).  Each player past the first adds, up to the fifth player, 60 % to the health, 10 % to the damage, 35 % to the number of foes and 25 % to the loot, and 45 %, 6 %, 20 % and 15 % for every player after that, so a raid does not meet foes that cannot be hurt.  A party of one is the content as designed; a party size of 0 counts as 1 and one past 40 as 40.
+
+| Players | Health | Damage | Foes | Loot |
+|---------+--------+--------+------+------|
+| 1 | 1.00 | 1.00 | 1.00 | 1.00 |
+| 3 | 2.20 | 1.20 | 1.70 | 1.50 |
+| 5 | 3.40 | 1.40 | 2.40 | 2.00 |
+| 10 | 5.65 | 1.70 | 3.40 | 2.75 |
+
+(Each row times the level part.)  =lf_group_scale_foe_count(base, scale)= rounds the foes of a room, never below the base, at most 256; =lf_group_scale_tier_bonus()= raises the guaranteed gear piece by one tier from five players and two from ten.
+
+* Where it is used
+
+- the realm's wing plans ([[file:server.org][server.org]]): every foe's health and damage, clones of the other foes for the extra number, the keeper's own multipliers on top, the keeper's gold by the loot scale and its pieces by the tier bonus (a piece more from five players, another from ten);
+- the offline game: the plane's foes and the keeper by =bigcontent.party-size= (the foes' number is the map's), the rewards by the same size;
+- the sea serpent's health by the ships in reach;
+- every reward's gold by the loot scale.
+
+* Tests
+
+=tests/test-content-defs.c=: a party of one is the gates' rule exactly, the table above, the knee after the fifth, monotonic growth to the cap, zero and huge parties, the foe counts and the tier bonus.

@@ -1,0 +1,27 @@
+#+title: Super dungeons
+#+description: Wings grown from Daggerfall's blocks, keepers, group scaling, lockouts, the offline run and the realm's (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent super-dungeons m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A super dungeon is several wings run one after the other.  Each wing is a *custom dungeon* ([[file:../world/custom-dungeons.org][world/custom-dungeons.org]]) grown from the world's own RDB blocks exactly as an Oblivion plane is (=lf_super_wing_make()=: the blocks laid out from a seed, borders closing the open edges, the wing's roster of mobile ids as its enemies), with a *keeper* at the far end: a champion of the wing's kind with several times its health and a name of its own.  The keeper's fall clears the wing and opens the next; the last keeper's fall is the *full clear*: gold (a level's worth by the group's loot scale), a gear piece of the dungeon's tier (on the realm on the last keeper's body for the group's loot rules), a sigil by chance, Firmament points and renown online, a clear counted, and a *lockout* (=lockout-days= of game time) on the full reward: a character may run it again, and gets nothing for the full clear until the lockout ends.
+
+* Offline
+
+=bigcontent.enabled= and =bigcontent.super-dungeons=.  =/content enter ID [WING]= (or =lf.bigcontent.enter_super()=) enters a wing from the street within =LF_BIG_CONTENT_ENTRY_PIXELS= (2) map pixels of the dungeon's =map= (=bigcontent.anywhere= lifts that), or from the wing before it inside a run; the level must reach =min-level=.  A *run* is the dungeon, its serial, a seed, the wings cleared and the lockout it began under; wing =n= needs wings 0 .. n-1 cleared; a run belongs to one dungeon until it is finished or =/content abandon=ed.  A wing's layout and tag (=sd-<run>-<wing>=, space key =dungeon:X,Y:sd-<run>-<wing>=) come from the run's seed: leaving and coming back is the same dungeon with the same dead.  The plane's foes scale to the player's level and =bigcontent.party-size= ([[file:scaling.org][scaling.org]]); the keeper is raised at the keep block's marker with a floor under it.  A wing entered through a load gets its keeper back or raised.  Hooks: =big-content-event= with kinds =wing-entered=, =wing-cleared=, =super-completed=.
+
+* On a realm
+
+[[file:server.org][server.org]]: the group's leader starts a run (=/content start super ID=); every wing is a room =dungeon:X,Y:sd-<run>-<wing>=; the realm plans it (the dungeon's own foes through the session source when the realm has an ARENA2 install, rows of foes of the wing's roster otherwise), scales the foes by the group and multiplies their number, turns the farthest foe into the keeper (its gold on its body, the gear on the last keeper's), and opens the next wing when the keeper falls.  Each human member is paid; bots take part and are not paid; a character under a lockout runs for nothing.
+
+* Left
+
+Offline, a single save inside a wing keeps the layout and the keeper's id; a very old save with a wing from a different catalogue is refused with its run (the section's staging).  Drops from the plane's ordinary foes are the base game's.  The wings do not have a map of their own on the travel map.
+
+* Tests
+
+=tests/test-big-content.c= (the refusals, the wing's tag and key, the keeper stronger than a plain foe, a wing opening the next, the same layout on every visit, the full clear's reward, the lockout and a locked-out run's silence, abandoning, saving mid-run), =tests/test-server-content.c= (solo and group runs over the wire, a real fight to the keeper's fall).

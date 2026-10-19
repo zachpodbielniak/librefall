@@ -309,6 +309,18 @@ Off in a plain run.  With =bots.companions= on ([[file:options.org][options.org]
 - =/companion follow= (the default: they keep their places beside you, the tank ahead, the others behind, and fight what comes near you), =assist= (only what you fight and what attacks the party), =hold= (stay here), =attack= (everything they see), =rest= (stay and recover), =return= (go back with you); add a name to order only that one.
 - Tanks taunt the foes that attack you and keep them busy, healers mend whoever falls below six tenths of their health (with their own spell points), damage companions hit the foe you are fighting, or the weakest one, and archers step back from foes that come close.  When they are badly hurt they drink a healing potion if they carry one, or run; afterwards they rest.  What they pick up from bodies and piles (gold and valuables by default, everything for loot-greedy ones) goes into your inventory.
 - They follow you through doors into dungeons, buildings and back outside, and they are saved with your game.  A companion that falls is gone.
+* Big content (M19)
+
+Off in a plain run.  With =bigcontent.enabled= ([[file:options.org][options.org]], =bigcontent=) the game has *sigils* and the *Firmament*, and three kinds of content that need a good character (or a group): *super dungeons*, *Elite Gates* and the *sea serpent* ([[file:../bigcontent/00_index.org][bigcontent/]]).  =/content= (typed into a macro or the console's macro line) lists and drives it all; while you play on a realm that runs the content, the realm answers it ([[file:../bigcontent/server.org][bigcontent/server.org]]).
+
+- *Super dungeons*: =/content dungeons= lists them, =/content enter ID= takes you into the first wing (near the dungeon's entrance, or from anywhere with =bigcontent.anywhere=), =/content enter ID 1= into the next once the first is cleared.  Each wing is a dungeon of its own with a named keeper at the far end; the keeper's fall opens the next wing, the last one's pays gold, a gear piece, a sigil and Firmament points, and locks the full reward for a week of game time.
+- *Elite Gates*: with =gates.enabled= too, harder Oblivion gates open now and then once you have closed enough ordinary ones; their Daedra are stronger and closing one gives a sigil of the Ember Oath.
+- *The sea serpent*: with =sea.enabled=, a serpent may rise while you sail in deep water.  It strikes your ship's hull (never sinking it); throw harpoons (the =harpoon= action, unbound by default, or =/content harpoon=) and let the crew help.
+- *Sigils*: =/content sigils= shows what you own; =/content attune ID= attunes up to six, and the bonuses of a set grow with the attuned pieces.
+- *The Firmament*: =/content firmament= lists the stars; a point every five levels and from the content above; =/content unlock ID= lights one, =/content refund ID= and =/content respec= take them back (the respec costs gold).
+- *News*: a gate tearing open, a serpent rising or slain and a finished run are announced by the herald at the top of the screen (=ui.quest-herald=), offline and from the realm.
+- *On a realm*: the realm's serpent is drawn where the realm says it is, for everyone sailing that stretch of sea; kills in places the realm runs count for the region's shared world quests by themselves.
+- *Mods* can add super dungeons, gate grades, serpents, sigil sets and stars with a =big-content.yaml= in their data folder ([[file:../bigcontent/catalogue.org][bigcontent/catalogue.org]], "Mods: overlays").
 
 * Saving
 

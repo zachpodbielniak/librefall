@@ -188,6 +188,7 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =quest_describe(uid)= (M7, U7.2) | quest uid | string or =nil= | a run's tasks, timers and bindings |
 | =cinematics()= (M7) | none | the first file of every finished cinematic, comma separated | =LfCinematics= history |
 | =set_skill(skill, value)= (M10) | =LfSkill= nick, 0 .. 100 | the player's permanent skill afterwards | a play script's trained character (=tests/play/m10-parkour.lua= climbs at Climbing and Jumping 100); a bad nick or value raises |
+| =set_level(level)= (M19) | 1 .. 100 | the player's level afterwards | a play script's character high enough for level-gated content (=tests/play/m19-content.lua=: the super dungeons); no level-up rewards are given; out of range raises |
 | =give_gold(amount)= (M7) | gold, 0 .. 1073741823 | the player's new gold | a certification's purse for priced services (=tests/certify/cert-daedra.lua= pays the Daedra summoning, 100000 gold and more); an explicit shortcut, never used by play scripts to skip a game rule |
 | =press_key(name [, frames])= (M7, U7.4) | a key name as =config.yaml= writes it (="V"=, ="F5"=, ="Escape"=, ="MouseLeft"=); polls to hold it, 1 .. 600, default 1 | =true= | windowed only (=src/scripting/lf-script-api-test-input.c=): =lf_input_inject_key()= holds the key in the game's =LfInput=, so the next frames see a real press: the bindings, =input-action=, the game's window routing; unknown names raise |
 | =keys_held()= (M7, U7.4) | none | injected keys still held | windowed only |
@@ -833,6 +834,32 @@ The session's =LfBots=: bot companions (=bots.companions=) and brains on the pla
 | =kills(id)=, =heals(id)=, =taunts(id)=, =looted(id)=, =lines(id)= | integers | what the bot did |
 | =say(id, reason)= | boolean | a line for a chat reason (forced: no pause), through the =bot-chat= hook |
 | =update_us()=, =thinks()= | integers | the last frame's cost and thinks |
+
+** lf.bigcontent (=src/scripting/lf-script-api-bigcontent.c=, M19 U19.4; [[file:../bigcontent/00_index.org][bigcontent/]])
+
+The session's =LfBigContent=: the character's sigils and Firmament stars, super dungeons, Elite Gates and the sea serpent.  Most functions raise with the reason when the option is off or the ledger refuses (a star without its points, a sigil not owned).  Effect kinds are the nicks =attack-damage=, =to-hit=, =armor=, =gold=, =price=, =move-speed=, =spell-cost=, =spell-magnitude=.
+
+| Function | Returns | Notes |
+|----------+---------+-------|
+| =enabled()=, =party_size()= | boolean, integer | =bigcontent.enabled=, =bigcontent.party-size= |
+| =points()=, =points_earned()= | integers | free Firmament points, all earned |
+| =add_points(n [, reason])= | integer | earn points (ignored while off); the free points |
+| =nodes()=, =unlock(id)=, =refund(id)=, =respec()= | string / boolean | lit stars ("a,b"); light, take back one, take back all (the gold) |
+| =sigils()=, =sigil_count(id)= | string ("id:n,id:n"), integer | the sigils owned |
+| =give_sigil(set [, seed])= | string | roll a sigil of the set, the piece the character has fewest of |
+| =attune(id)=, =unattune(id)=, =attuned()=, =set_pieces(set)= | boolean / string / integer | the attuned sigils |
+| =effect(kind)= | integer | the ledger's total of the kind |
+| =lockout(key)=, =clears(key)= | integers | the game second a lockout ends at (0: none), clears counted ("super:ID", "elite:GRADE", "serpent:ID", "shared") |
+| =enter_super(id [, wing])=, =abandon_super()= | boolean | enter a wing (street, or the wing before); forget the run |
+| =super_run()=, =super_cleared()=, =keeper()= | id or =nil=, integer, load id or =nil= | the run, wings cleared, the current keeper's body |
+| =open_elite(grade)=, =elite_grade()=, =elite_next(grade)= | boolean, id or =nil=, integer | open an Elite Gate by hand; the open one's grade; the next window's game second |
+| =summon_serpent(id)=, =serpent()=, =serpent_health()=, =serpent_max_health()=, =serpent_phase()= | boolean, id or =nil=, integers, nick or =nil= | raise a serpent under the ship at the helm; the fight |
+| =serpent_position()= | string or =nil= | the serpent's world position (Daggerfall units, "x,z", as =lf.sea.world()=) |
+| =harpoon()= | integer | the player's harpoon: the damage dealt |
+| =update([seconds])= | =true= | one tick (tests, scripts) |
+| =announcement()= | string or =nil= | the last announcement |
+| =documents()= | integer | the documents the catalogue was read from: 1, plus one for each mod's =big-content.yaml= overlay ([[file:../bigcontent/catalogue.org][bigcontent/catalogue.org]]) |
+| =realm_serpent()= | string or =nil= | online: the name of the realm's sea serpent the game draws (the realm tells its room every second) |
 
 ** lf.mod (=src/scripting/lf-script-api-mod.c=, M8 U8.7; [[file:settings.org][settings.org]])
 
@@ -1726,6 +1753,31 @@ The player's online party or raid group, as the server last described it, and th
 | =answer(accept, [inviter])= | accepts (truthy) or declines the latest (or that inviter's) invitation |
 | =roll(choice, [id])= | rolls ="need"=, ="greed"= or ="pass"= for the oldest open roll (or roll =id=); =false= without one |
 | =frames()= | how many party frames the HUD shows (on a 1280x720 screen) |
+** lf.sea (=src/scripting/lf-script-api-sea.c=, M15 U15.1; [[file:../sea/00_index.org][sea/]])
+
+Ships, the helm, the harbours, the wind and deep water.  The model functions need a session (headless too) and, to own or board a ship or trade, =sea.enabled=; =open=, =window_take= and =window_lines= need the windowed game (=LF_ERROR_UNSUPPORTED= headless).  Types, states, places, services and regions are the enums' nicks; points are Daggerfall world coordinates (X east, Z north, 40 units a metre).  At the helm the player's own movement (=lf.player.move=) steers: forward rows (or sets sail without oars), with run it sets the sails, right puts the helm over.  Refusals raise their sentence.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =sea.enabled= |
+| =types()=, =type(type)= | ="rowboat,sloop,cog,caravel,carrack"=; ="name\tprice\thull\tcargo\tcrew-min\tcrew-max\toars\tsail\tturn\tdepth"= |
+| =list()=, =ship(id)= | owned ids oldest first (="1,2"=); ="type\tname\tstate\thull\tcrew\tcargo\tx\tz\theading\tspeed\tsail\tdraft\tharbour\tberth"= (an unknown id raises) |
+| =add(type [, name])=, =remove(id)= | the new id (owned, placed nowhere yet); =true= |
+| =place(id, x, z, heading)=, =berth(id, harbour, index)= | =true= (at anchor there; tied up there) |
+| =set_crew(id, hands)=, =set_cargo(id, kg)= | =true= (hands clamped to her maximum) |
+| =harbour()=, =harbour_at(map_x, map_y)= | the harbour the player is at, the pixel's harbour id (="100,200"=), or =nil= |
+| =harbour_info(id)= | ="name\tmap_x\tmap_y\tberths\tdepth\theading"= |
+| =place_of(id, place [, index])=, =go_to(id, place [, index])= | ="x,z,heading"=; =true= (the player there: on land, or in the water at a berth) |
+| =board([id])=, =leave()=, =helm()= | =true=; =true=; the ship at the helm, 0 for none |
+| =anchor([down])=, =sail([value])= | the anchor (set when given); the canvas set, 0 .. 1 (set when given) |
+| =wind()=, =set_wind(towards, speed)=, =clear_wind()= | ="towards,speed"=; =true= (a fixed wind for scripts); =true= |
+| =depth([x, z])=, =region([x, z])=, =deep([x, z])= | metres of water, the sea region, deep water (the player's when no point) |
+| =coast(map_x, map_y)=, =shore(map_x, map_y)= | the pixel's place on the coast; its shoreline points (every fourth cell) |
+| =sea_level()=, =world()= | engine Y of the surface (or =nil=); the player's ="x,z"= (or =nil= inside) |
+| =offers(service [, harbour])=, =take(service, index [, harbour])= | ="action\tprice\tavailable\tlabel"= lines joined by ="\n"=; =true= |
+| =lit()=, =lighthouse()= | the lighthouses burn; ="bearing,distance"= of the nearest light or =nil= |
+| =describe()= | the helm's HUD line, or =nil= |
+| =open(service)=, =window_take(index)=, =window_lines()= | the harbour window; a row taken as a click and Take; its lines, =nil= closed |
 
 ** lf.multibox (=src/scripting/lf-script-api-multibox.c=, M16 U16.4; [[file:../online/multiboxing.org][online/multiboxing.org]])
 

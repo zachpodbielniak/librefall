@@ -251,6 +251,8 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SERVER_PLAYER_LEFT:
 	case LF_HOOK_SERVER_ROOM_OPENED:
 	case LF_HOOK_SERVER_ROOM_CLOSED:
+	/* M19 (U19.4): the big content's events */
+	case LF_HOOK_BIG_CONTENT_EVENT:
 	case LF_HOOK_LAST:
 	default:
 		return LF_HOOK_REDUCTION_BROADCAST;

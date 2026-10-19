@@ -175,6 +175,10 @@ G_BEGIN_DECLS
  *   "sigil" (take the sigil stone of the plane the player is in), "towns"
  *   (the damage raided towns carry) (nick "raid"; M19 U19.3, answered by
  *   #LfServerRaids)
+ * @LF_WORLD_ACTION_CONTENT: a big content command in @text ("list",
+ *   "start super ID", "harpoon", "claim ID N REGION", "sigils", ...;
+ *   nick "content"; M19 U19.4, answered by #LfServerContent with
+ *   %LF_WORLD_EVENT_CONTENT events)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -202,7 +206,9 @@ typedef enum {
 	LF_WORLD_ACTION_SHOOT,
 	LF_WORLD_ACTION_CAST,
 	/* M19 (U19.3): world raids */
-	LF_WORLD_ACTION_RAID
+	LF_WORLD_ACTION_RAID,
+	/* M19 (U19.4): the big content */
+	LF_WORLD_ACTION_CONTENT
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -280,6 +286,13 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  * @LF_WORLD_EVENT_TOWN: a raided town's lasting damage: name the town's
  *   room key, text "TOWN|KEY,...|DEAD" (its wrecked buildings' keys and
  *   its dead), number the wrecked buildings (nick "town"; M19 U19.3)
+ * @LF_WORLD_EVENT_CONTENT: the big content speaks (nick "content"; M19
+ *   U19.4): name the kind ("line", "run-enter", "run-wing-cleared",
+ *   "run-complete", "run-ended", "elite-open", "elite-closed",
+ *   "serpent-risen", "serpent-strike", "serpent-hit", "serpent-slain",
+ *   "serpent-gone", "quests", "claim", "quest-completed", "ledger"),
+ *   text its fields ("key=value;..." or a sentence for a "line"), number
+ *   a value of the kind (docs/bigcontent/server.org)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -311,7 +324,9 @@ typedef enum {
 	LF_WORLD_EVENT_MOUNT,
 	LF_WORLD_EVENT_RAID_SITE,
 	LF_WORLD_EVENT_PLANE,
-	LF_WORLD_EVENT_TOWN
+	LF_WORLD_EVENT_TOWN,
+	/* M19 (U19.4): the big content */
+	LF_WORLD_EVENT_CONTENT
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;

@@ -740,6 +740,10 @@ world-bosses:
   party-size: 1
   # Metres a world boss may be drawn from its site before it breaks off and resets there with full health (0 turns the leash off; the player's death resets it too) (M13) [0 .. 5000]
   leash: 150
+  # A region's world boss pays its signature legendary and its mount once per game week: a kill in the same week still drops the body's pieces, nothing more (the single-player form of an online realm's weekly loot lockout) (M19)
+  weekly-lockout: false
+  # Per mille of kills of a region's boss that drop its mount, once per region: a horse in one of the rarest coats named for the boss, added to the player's stable when steeds are on (M19; 0: never) [0 .. 1000]
+  mount-chance: 50
 
 estate:
   # Real estate: the property market of towns, owned and rented properties, tenants, upkeep and furniture (M13)
@@ -934,6 +938,24 @@ bots:
   thinks-per-frame: 8
   # Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17)
   chat: true
+
+bigcontent:
+  # Sigil sets, the Firmament's stars, super dungeons, Elite Gates and the sea serpent: the character's sigils and stars change the formulas, the content runs as the realm runs it for a group of bigcontent.party-size (M19)
+  enabled: false
+  # With bigcontent.enabled, the super dungeons can be entered (/content enter): several wings grown from Daggerfall's dungeon blocks, a keeper at the end of each, a lockout on the full reward (M19)
+  super-dungeons: true
+  # With bigcontent.enabled and gates.enabled, harder Oblivion gates open now and then once enough ordinary gates are closed: stronger Daedra and warden, a sigil of the Ember Oath (M19)
+  elite-gates: true
+  # With bigcontent.enabled and sea.enabled, a sea serpent may rise while you sail in deep water: it strikes the ship's hull and is struck with harpoons (M19)
+  serpents: true
+  # The number of players the big content's foes, serpents and rewards scale for; one offline, the realm uses the group's size (M19) [1 .. 40]
+  party-size: 1
+  # Enter a super dungeon from anywhere in the overworld, not only near its entrance (for scripts and testing)
+  anywhere: false
+  # Every this many character levels earns a Firmament point (0: none from levels); the big content gives more (M19) [0 .. 100]
+  points-per-levels: 5
+  # Gold for each Firmament point spent to take every star back (/content respec); 0 is free (M19) [0 .. 100000]
+  respec-gold: 200
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)

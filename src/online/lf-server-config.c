@@ -197,6 +197,14 @@ enum {
 	PROP_RAIDS_TOWN_WATCH,
 	PROP_RAIDS_REPAIR_HOURS,
 	PROP_RAIDS_PLANE_BLOCKS,
+	PROP_CONTENT_ENABLED,
+	PROP_CONTENT_SUPER_DUNGEONS,
+	PROP_CONTENT_ELITE_GATES,
+	PROP_CONTENT_SERPENTS,
+	PROP_CONTENT_QUESTS,
+	PROP_CONTENT_SEA_PIXELS,
+	PROP_CONTENT_RUN_SECONDS,
+	PROP_CONTENT_CATALOGUE,
 	N_PROPS
 };
 
@@ -701,7 +709,6 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_TRAVEL_ENCOUNTERS] = g_param_spec_boolean("travel-encounters", NULL,
 		"Online fast journeys may be cut short by an ambush (librefall's travel encounters; classic: never) (U17.1)",
 		FALSE, RW_FLAGS);
-
 
 	/* LfServerConfig:bots-enabled (U17.3) */
 	properties[PROP_BOTS_ENABLED] = g_param_spec_boolean("bots-enabled", NULL,
@@ -1410,6 +1417,51 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"ARENA2 (M19 U19.3; 0: the gate is fought at its portal)",
 		0, 8, 5, RW_FLAGS);
 
+	/* LfServerConfig:content-enabled (M19 U19.4) */
+	properties[PROP_CONTENT_ENABLED] = g_param_spec_boolean("content-enabled", NULL,
+		"Whether the realm runs the big content: super dungeons and Elite Gates for groups, the sea serpent "
+		"and the shared world quests of a region (M19 U19.4)",
+		FALSE, RW_FLAGS);
+
+	/* LfServerConfig:content-super-dungeons (M19 U19.4) */
+	properties[PROP_CONTENT_SUPER_DUNGEONS] = g_param_spec_boolean("content-super-dungeons", NULL,
+		"With content-enabled, groups may start super dungeon runs (/content start super ID) (M19 U19.4)",
+		TRUE, RW_FLAGS);
+
+	/* LfServerConfig:content-elite-gates (M19 U19.4) */
+	properties[PROP_CONTENT_ELITE_GATES] = g_param_spec_boolean("content-elite-gates", NULL,
+		"With content-enabled, Elite Gates open on the realm clock for groups to run (M19 U19.4)",
+		TRUE, RW_FLAGS);
+
+	/* LfServerConfig:content-serpents (M19 U19.4) */
+	properties[PROP_CONTENT_SERPENTS] = g_param_spec_boolean("content-serpents", NULL,
+		"With content-enabled, a sea serpent rises on the realm clock in a room of content-sea-pixels where "
+		"enough ships sail (M19 U19.4)",
+		TRUE, RW_FLAGS);
+
+	/* LfServerConfig:content-quests (M19 U19.4) */
+	properties[PROP_CONTENT_QUESTS] = g_param_spec_boolean("content-quests", NULL,
+		"With content-enabled, every region has a shared world quest board rolled from the realm's seed "
+		"that everyone in the region contributes to (M19 U19.4)",
+		TRUE, RW_FLAGS);
+
+	/* LfServerConfig:content-sea-pixels (M19 U19.4) */
+	properties[PROP_CONTENT_SEA_PIXELS] = g_param_spec_string("content-sea-pixels", NULL,
+		"Map pixels of open sea, \"X,Y\" separated by semicolons, whose exterior rooms host the sea serpent "
+		"(M19 U19.4)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:content-run-seconds (M19 U19.4) */
+	properties[PROP_CONTENT_RUN_SECONDS] = g_param_spec_uint("content-run-seconds", NULL,
+		"Real seconds a super dungeon or Elite Gate run may last before it collapses (M19 U19.4)",
+		60, 86400, 5400, RW_FLAGS);
+
+	/* LfServerConfig:content-catalogue (M19 U19.4) */
+	properties[PROP_CONTENT_CATALOGUE] = g_param_spec_string("content-catalogue", NULL,
+		"Big content overlay files (the layout of data/big-content.yaml), separated by semicolons, read in order "
+		"over the built-in catalogue: the realm's own super dungeons, gates, serpents, sigils and stars (M19 U19.4)",
+		"", RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -1782,6 +1834,24 @@ lf_server_config_validate(
 			}
 		}
 	}
+	/* M19 (U19.4): the sea serpent's pixels are exterior rooms */
+	{
+		g_auto(GStrv) pixels = NULL;
+		guint i;
+
+		pixels = lf_server_config_list_content_sea_pixels(self);
+		for (i = 0; pixels[i] != NULL; i++) {
+			g_autofree gchar *key = NULL;
+			LfOnlineSpaceKind kind;
+
+			key = g_strconcat("exterior:", pixels[i], NULL);
+			if (!lf_online_room_key_parse(key, &kind, NULL, NULL) || kind != LF_ONLINE_SPACE_EXTERIOR) {
+				g_set_error(error, LF_ERROR, LF_ERROR_CONFIG,
+				            "content-sea-pixels: \"%s\" is not a map pixel \"X,Y\"", pixels[i]);
+				return FALSE;
+			}
+		}
+	}
 	return TRUE;
 }
 
@@ -1855,6 +1925,50 @@ lf_server_config_find_finder_raid(
 		}
 	}
 	return FALSE;
+}
+
+GStrv
+lf_server_config_list_content_sea_pixels(LfServerConfig *self)
+{
+	g_auto(GStrv) parts = NULL;
+	GStrvBuilder *builder;
+	GStrv out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), NULL);
+
+	builder = g_strv_builder_new();
+	parts = g_strsplit(lf_server_config_get_content_sea_pixels(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_strstrip(parts[i]);
+		if (parts[i][0] != '\0')
+			g_strv_builder_add(builder, parts[i]);
+	}
+	out = g_strv_builder_end(builder);
+	g_strv_builder_unref(builder);
+	return out;
+}
+
+GStrv
+lf_server_config_list_content_catalogue(LfServerConfig *self)
+{
+	g_auto(GStrv) parts = NULL;
+	GStrvBuilder *builder;
+	GStrv out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_CONFIG(self), NULL);
+
+	builder = g_strv_builder_new();
+	parts = g_strsplit(lf_server_config_get_content_catalogue(self), ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_strstrip(parts[i]);
+		if (parts[i][0] != '\0')
+			g_strv_builder_add(builder, parts[i]);
+	}
+	out = g_strv_builder_end(builder);
+	g_strv_builder_unref(builder);
+	return out;
 }
 
 GStrv
@@ -2183,3 +2297,11 @@ UINT_GETTER(lf_server_config_get_raids_mount_chance, PROP_RAIDS_MOUNT_CHANCE)
 UINT_GETTER(lf_server_config_get_raids_town_watch, PROP_RAIDS_TOWN_WATCH)
 UINT_GETTER(lf_server_config_get_raids_repair_hours, PROP_RAIDS_REPAIR_HOURS)
 UINT_GETTER(lf_server_config_get_raids_plane_blocks, PROP_RAIDS_PLANE_BLOCKS)
+BOOL_GETTER(lf_server_config_get_content_enabled, PROP_CONTENT_ENABLED)
+BOOL_GETTER(lf_server_config_get_content_super_dungeons, PROP_CONTENT_SUPER_DUNGEONS)
+BOOL_GETTER(lf_server_config_get_content_elite_gates, PROP_CONTENT_ELITE_GATES)
+BOOL_GETTER(lf_server_config_get_content_serpents, PROP_CONTENT_SERPENTS)
+BOOL_GETTER(lf_server_config_get_content_quests, PROP_CONTENT_QUESTS)
+STRING_GETTER(lf_server_config_get_content_sea_pixels, PROP_CONTENT_SEA_PIXELS)
+UINT_GETTER(lf_server_config_get_content_run_seconds, PROP_CONTENT_RUN_SECONDS)
+STRING_GETTER(lf_server_config_get_content_catalogue, PROP_CONTENT_CATALOGUE)

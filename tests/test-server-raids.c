@@ -863,6 +863,8 @@ test_boss(void)
 	g_assert_no_error(error);
 	id = raid->id;
 	wait_standing(&realm, id);
+	/* both stand near long enough to tag it (a master's blows fell it fast) */
+	run_for(&realm, 1.2);
 	g_assert_true(fight_boss(&realm, id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "locked out of", 1));
 	g_assert_true(wait_heard(&realm, hb->events, "locked out of", 1));

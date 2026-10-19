@@ -112,6 +112,7 @@ struct _LfServer {
 	LfServerFinder   *finder;      /* U19.1 */
 	LfServerPvp      *pvp;         /* U19.2 */
 	LfServerRaids    *raids;       /* M19 U19.3 */
+	LfServerContent  *content;     /* M19 (U19.4) */
 	GHashTable       *by_account;  /* account -> Peer* (borrowed), U17.3 */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
@@ -1187,6 +1188,10 @@ on_message(
 		if (lf_server_raids_handle(self->raids, lf_server_identity_get_account(peer->identity),
 		                           opcode, payload))
 			break;
+		/* M19 (U19.4): the big content's action */
+		if (lf_server_content_handle(self->content, lf_server_identity_get_account(peer->identity),
+		                             opcode, payload))
+			break;
 		/* U17.3: a player's request for bots */
 		if (lf_server_bots_handle(self->bots, lf_server_identity_get_account(peer->identity),
 		                          opcode, payload))
@@ -1357,6 +1362,8 @@ on_tick(
 	lf_server_pvp_tick(self->pvp, step);
 	/* M19: the raids fight over the rooms the world just ran */
 	lf_server_raids_tick(self->raids, step);
+	/* M19 (U19.4): the serpent's strikes, the runs' time */
+	lf_server_content_tick(self->content, step);
 }
 
 /* closes connections whose refusal had its grace, and slow hellos */
@@ -1491,6 +1498,7 @@ lf_server_dispose(GObject *object)
 	g_clear_object(&self->finder);
 	g_clear_object(&self->pvp);
 	g_clear_object(&self->raids);
+	g_clear_object(&self->content);
 	g_clear_object(&self->bots);
 	g_clear_object(&self->groups);
 	g_clear_object(&self->world);
@@ -1716,6 +1724,11 @@ lf_server_new(
 	}
 	/* --- U17.3: the realm's bots (after the realm: they take its seats) --- */
 	self->bots = lf_server_bots_new(self);
+	/* --- M19 (U19.4): the big content (after the world and the bots it follows) --- */
+	self->content = lf_server_content_new(self);
+	/* the realm's own catalogue overlays (content-catalogue): a broken file stops the server */
+	if (!lf_server_content_load_catalogue(self->content, error))
+		return NULL;
 
 	/* --- U19.1: the group finder, as the store kept it --- */
 	self->finder = lf_server_finder_new(self, error);
@@ -1809,6 +1822,8 @@ lf_server_stop(LfServer *self)
 	/* U19.1: the finder is stored first, before its bots and players go */
 	lf_server_finder_stop(self->finder);
 
+	/* M19 (U19.4): the runs end first */
+	lf_server_content_clear(self->content);
 	/* U17.3: the bots leave first: their groups are not stored with them */
 	lf_server_bots_clear(self->bots);
 	/* M19: the raids' foes leave the rooms (what the raids store stays) */
@@ -2360,6 +2375,13 @@ lf_server_get_finder(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
 	return self->finder;
+}
+
+LfServerContent *
+lf_server_get_content(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->content;
 }
 
 LfServerBots *

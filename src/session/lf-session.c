@@ -1825,6 +1825,13 @@ create_m7(LfSession *self)
 	/* M17 (U17.2): bot brains and companions (save section "bots";
 	 * bots.*: nothing runs while off) */
 	lf_bots_attach(self);
+	/* M15 (U15.1): owned ships at the helm, the harbours, deep water
+	 * (save section "sea", sea.*) */
+	lf_sea_attach(self);
+	/* M19 (U19.4): sigils, the Firmament, super dungeons, Elite Gates and
+	 * the sea serpent (save section "bigcontent"; bigcontent.*: nothing
+	 * runs while off); after the gates and the sea it follows */
+	lf_big_content_attach(self);
 }
 
 /*

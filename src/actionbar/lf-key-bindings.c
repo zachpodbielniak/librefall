@@ -156,6 +156,8 @@ static const struct {
 	{ "group-finder", "Group finder", "interface" },
 	/* M19 (U19.2): unbound by default (features: online) */
 	{ "pvp", "PvP window", "interface" },
+	/* M19 (U19.4): unbound by default (bigcontent.serpents) */
+	{ "harpoon", "Throw a harpoon at the sea serpent", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

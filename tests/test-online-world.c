@@ -1255,11 +1255,12 @@ test_character_fixture(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (M17 integration) -> 7 (M18), v1 -> v2 (renown, worn
-	 * items) -> v3 (skills) -> v4 (M18: the materials) */
-	g_assert_cmpuint(steps, ==, 8 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	 * items) -> v3 (skills) -> v4 (M18: the materials) -> v5
+	 * (M19: PvP) -> v6 (M19: the big content) */
+	g_assert_cmpuint(steps, ==, 9 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	document = lrg_save_document_new_from_variant(converted, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 5);
+	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 6);
 	g_assert_cmpuint(lrg_save_document_get_section_version(document, "inventory"), ==, 1);
 	character = lrg_save_document_get_section(document, "character");
 	g_assert_true(g_variant_lookup(character, "name", "&s", &name));

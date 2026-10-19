@@ -49,6 +49,9 @@
  *               pvp-deaths, duels-won, duels-lost, matches-won,
  *               matches-lost, matches-drawn: u) and titles as (v4: zero,
  *               none)
+ *     "character" v6 (M19 U19.4; v4 on its branch) adds content a{sv},
+ *               the big content's ledger (sigils, Firmament, lockouts,
+ *               clears; the empty ledger for a v5 character)
  *     "inventory" v1, "mailbox" v1, "receipts" v1
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
@@ -157,7 +160,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* U16.3 */
 #define GROUPS_SECTION_VERSION     (1)
 /* U17.1 */
-#define CHARACTER_SECTION_VERSION (5)
+#define CHARACTER_SECTION_VERSION (6)
 #define INVENTORY_SECTION_VERSION (1)
 #define MAILBOX_SECTION_VERSION   (1)
 #define MEMORY_SECTION_VERSION    (3)
@@ -737,6 +740,30 @@ season_section_1_to_2(
 	return dict_set(with_deserters, "duel-blocks", g_variant_new_strv(NULL, 0));
 }
 
+/*
+ * character v5 -> v6 (M19 U19.4; v3 -> v4 on its branch): the big
+ * content's standing.  A v5 character has earned no sigils, no Firmament points and has no
+ * lockouts: its "content" is the empty ledger, whose layout is the
+ * ledger's own (lf_content_ledger_save_state()), so nothing else of the
+ * character changes.
+ */
+static GVariant *
+character_section_5_to_6(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(LfContentLedger) ledger = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "character v5 is not a dictionary");
+		return NULL;
+	}
+	ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
+	return dict_set(state, "content", lf_content_ledger_save_state(ledger));
+}
+
 /* ------------------------------------------------------------------ */
 /* Steps: room and world records (U17.1)                              */
 
@@ -1222,6 +1249,9 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_section_step(migrator, "character", 4,
 		         "character: the PvP tally and titles (M19 U19.2)",
 		         character_section_4_to_5, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "character", 5,
+		         "character: the big content's ledger (M19 U19.4)",
+		         character_section_5_to_6, NULL, NULL, &error) &&
 		     add_unchanged_steps(migrator, "character", 4, 0, &error);
 	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);

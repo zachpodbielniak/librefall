@@ -336,6 +336,11 @@ G_BEGIN_DECLS
  *   handler that consumes it takes the player in itself (an M12 delve's
  *   layout), else the classic dungeon is entered (consumable; M19 U19.1,
  *   docs/online/finder.org)
+ * @LF_HOOK_BIG_CONTENT_EVENT: something happened in the big content: a
+ *   sigil found, a Firmament point earned, a super dungeon wing
+ *   entered or cleared, a super dungeon completed, an Elite Gate opened
+ *   or closed, a sea serpent risen, slain or gone (broadcast: fields
+ *   "kind", "id", "number"; M19 U19.4, docs/bigcontent/00_index.org)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -590,6 +595,8 @@ typedef enum {
 	LF_HOOK_BOT_CHAT,
 	/* M19 (U19.1): the group finder */
 	LF_HOOK_FINDER_ENTER,
+	/* M19 (U19.4): the big content */
+	LF_HOOK_BIG_CONTENT_EVENT,
 
 	LF_HOOK_LAST
 } LfHookPoint;

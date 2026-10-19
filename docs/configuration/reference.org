@@ -258,12 +258,14 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =supply.bandage-heal= | integer | =15= | 1 .. 100 | With supply.quick-heal, the percent of the maximum health a bandage restores, plus a tenth of the Medical skill (M11) |
 | =supply.repair-kits= | boolean | =false= |  | A flask of oil used from the inventory or an action bar mends the most worn equipped piece (M11) |
 | =supply.repair-amount= | integer | =25= | 1 .. 100 | With supply.repair-kits, the percent of a piece's maximum condition one kit restores (M11) |
-| =bots.enabled= | boolean | =false= |  | Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17) |
-| =bots.companions= | boolean | =false= |  | Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17) |
-| =bots.max-companions= | integer | =3= | 1 .. 8 | With bots.companions, how many companions the party holds at once (M17) |
-| =bots.difficulty= | enum | =normal= | easy, normal, hard, expert | The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, decision quality) (M17) |
-| =bots.thinks-per-frame= | integer | =8= | 1 .. 256 | At most this many bots decide in one frame; the others wait for the next (M17) |
-| =bots.chat= | boolean | =true= |  | Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17) |
+| =bigcontent.enabled= | boolean | =false= |  | Sigil sets, the Firmament's stars, super dungeons, Elite Gates and the sea serpent: the character's sigils and stars change the formulas, the content runs as the realm runs it for a group of bigcontent.party-size (M19) |
+| =bigcontent.super-dungeons= | boolean | =true= |  | With bigcontent.enabled, the super dungeons can be entered (/content enter): several wings grown from Daggerfall's dungeon blocks, a keeper at the end of each, a lockout on the full reward (M19) |
+| =bigcontent.elite-gates= | boolean | =true= |  | With bigcontent.enabled and gates.enabled, harder Oblivion gates open now and then once enough ordinary gates are closed: stronger Daedra and warden, a sigil of the Ember Oath (M19) |
+| =bigcontent.serpents= | boolean | =true= |  | With bigcontent.enabled and sea.enabled, a sea serpent may rise while you sail in deep water: it strikes the ship's hull and is struck with harpoons (M19) |
+| =bigcontent.party-size= | integer | =1= | 1 .. 40 | The number of players the big content's foes, serpents and rewards scale for; one offline, the realm uses the group's size (M19) |
+| =bigcontent.anywhere= | boolean | =false= |  | Enter a super dungeon from anywhere in the overworld, not only near its entrance (for scripts and testing) |
+| =bigcontent.points-per-levels= | integer | =5= | 0 .. 100 | Every this many character levels earns a Firmament point (0: none from levels); the big content gives more (M19) |
+| =bigcontent.respec-gold= | integer | =200= | 0 .. 100000 | Gold for each Firmament point spent to take every star back (/content respec); 0 is free (M19) |
 | =ai.navigation= | enum | =grid= | grid, navmesh | How enemies, the agent and the quest guidance find their way in dungeons and interiors: grid (the walk grid of floor samples, librefall's since M7) or navmesh (the space voxel-baked into a navigation mesh for the enemies' capsule, with doors, drops and ladders); baked when a space is entered (M12) |
 | =ai.tactics= | boolean | =false= |  | Enemies fight as a group: strike tokens, back off after a blow, wait their turn on a ring, flank, call allies, shooters use cover (M12; implies the enhanced combat AI's motor) |
 | =ai.prop-cover= | boolean | =false= |  | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile (M12) |
@@ -279,6 +281,12 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =hunts.ambush= | boolean | =true= |  | A prey tracked close may ambush the player: it appears behind them and strikes first (M13) |
 | =hunts.map-marks= | boolean | =true= |  | Mark the next sign of a hunt (and the found ones, and the revealed lair) as map pins, the next one chosen so its beacon and compass mark lead there (M13) |
 | =hunts.board-anywhere= | boolean | =false= |  | The hunt board key opens the board anywhere, not only in taverns and guild halls (M13) |
+| =bots.enabled= | boolean | =false= |  | Bot brains (roles, difficulty, personality) that scripts attach to the player's own character or to other actors: lf.bots.attach_player, lf.bots.add (M17) |
+| =bots.companions= | boolean | =false= |  | Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside the player: /companion recruit, lf.bots.spawn (M17) |
+| =bots.max-companions= | integer | =3= | 1 .. 8 | With bots.companions, how many companions the party holds at once (M17) |
+| =bots.difficulty= | enum | =normal= | easy, normal, hard, expert | The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, decision quality) (M17) |
+| =bots.thinks-per-frame= | integer | =8= | 1 .. 256 | At most this many bots decide in one frame; the others wait for the next (M17) |
+| =bots.chat= | boolean | =true= |  | Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17) |
 | =gates.enabled= | boolean | =false= |  | Now and then an Oblivion gate opens near a town of the region the player is in: announced, marked on the map, leading to an Oblivion plane with a sigil keep; taking the sigil stone closes it (M13; false: Daggerfall's world) |
 | =gates.interval-hours= | integer | =72= | 1 .. 8760 | Game hours of one gate window: each window may open one gate at a time drawn from the game's seed (M13) |
 | =gates.chance= | integer | =600= | 0 .. 1000 | Per mille of gate windows that open a gate (M13) |
@@ -297,6 +305,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =world-bosses.signature-chance= | integer | =250= | 0 .. 1000 | Per mille of world boss kills that drop its signature legendary (the first kill of each boss always does) (M13) |
 | =world-bosses.party-size= | integer | =1= | 1 .. 40 | Players a world boss is scaled for (1 offline; online raids set it) (M13) |
 | =world-bosses.leash= | number | =150= | 0 .. 5000 | Metres a world boss may be drawn from its site before it breaks off and resets there with full health (0 turns the leash off; the player's death resets it too) (M13) |
+| =world-bosses.weekly-lockout= | boolean | =false= |  | A region's world boss pays its signature legendary and its mount once per game week: a kill in the same week still drops the body's pieces, nothing more (the single-player form of an online realm's weekly loot lockout) (M19) |
+| =world-bosses.mount-chance= | integer | =50= | 0 .. 1000 | Per mille of kills of a region's boss that drop its mount, once per region: a horse in one of the rarest coats named for the boss, added to the player's stable when steeds are on (M19; 0: never) |
 | =saves.dir= | string | =null= |  | Directory of save games (null: $XDG_DATA_HOME/librefall/saves) |
 | =saves.autosave= | boolean | =true= |  | Keep an automatic save slot ("autosave") |
 | =saves.autosave-on-transition= | boolean | =true= |  | Autosave whenever the player enters or leaves a dungeon or building (needs saves.autosave) |

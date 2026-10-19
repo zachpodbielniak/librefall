@@ -736,6 +736,51 @@ lf_server_world_mail_reward(
 gint64
 lf_server_world_unix_now(LfServerWorld *self);
 
+/* --- M19 (U19.4): what the big content reads and sets --- */
+
+/*
+ * lf_server_world_get_ledger:
+ * The big content's ledger of a playing realm character (a guest's lives
+ * in memory), NULL when @account is not playing.  A change of it saves
+ * the character.
+ */
+LfContentLedger *
+lf_server_world_get_ledger(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/*
+ * lf_server_world_set_content_catalogue:
+ * The catalogue the realm characters' ledgers refer to (the built-in one
+ * until the big content sets the realm's overlaid one); the ledgers of
+ * the characters playing now switch too.
+ */
+void
+lf_server_world_set_content_catalogue(
+	LfServerWorld      *self,
+	LfContentCatalogue *catalogue
+);
+
+/* the server's map (lf_server_world_set_maps()), NULL when it has none */
+LfMapsFile *
+lf_server_world_get_maps(LfServerWorld *self);
+
+/* whether the realm runs foes in the room @key now (the clients defer to it there) */
+gboolean
+lf_server_world_room_runs_foes(
+	LfServerWorld *self,
+	const gchar   *key
+);
+
+/* the mobile id of the foe @id (its plan id) of the running room @key, -1 when unknown */
+gint
+lf_server_world_get_foe_mobile(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_WORLD_PRIVATE_H */

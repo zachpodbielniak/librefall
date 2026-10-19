@@ -722,6 +722,21 @@ Bot brains and companions ([[file:../bots/bots.org][bots/bots.org]]); off in a p
 | =bots.thinks-per-frame= | =8= | 1 .. 256 | At most this many bots decide in one frame; the others wait for the next (M17) |
 | =bots.chat= | =true= | boolean | Bots greet, acknowledge commands and (chatty ones) remark on fights on the message line (M17) |
 
+
+** =bigcontent=
+
+Super dungeons, Elite Gates, the sea serpent, sigil sets and the Firmament ([[file:../bigcontent/00_index.org][bigcontent/]]); off in a plain run.  The three feature switches are inert while =bigcontent.enabled= is off.  With it on, =/content= (typed into a macro or the console's macro line) lists and drives it all ([[file:playing.org][playing.org]], "Big content").
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =bigcontent.enabled= | =false= | boolean | Sigil sets, the Firmament's stars, super dungeons, Elite Gates and the sea serpent: the character's sigils and stars change the formulas, the content runs as the realm runs it for a group of bigcontent.party-size (M19) |
+| =bigcontent.super-dungeons= | =true= | boolean | With bigcontent.enabled, the super dungeons can be entered (/content enter): several wings grown from Daggerfall's dungeon blocks, a keeper at the end of each, a lockout on the full reward (M19) |
+| =bigcontent.elite-gates= | =true= | boolean | With bigcontent.enabled and gates.enabled, harder Oblivion gates open now and then once enough ordinary gates are closed: stronger Daedra and warden, a sigil of the Ember Oath (M19) |
+| =bigcontent.serpents= | =true= | boolean | With bigcontent.enabled and sea.enabled, a sea serpent may rise while you sail in deep water: it strikes the ship's hull and is struck with harpoons (M19) |
+| =bigcontent.party-size= | =1= | 1 .. 40 | The number of players the big content's foes, serpents and rewards scale for; one offline, the realm uses the group's size (M19) |
+| =bigcontent.anywhere= | =false= | boolean | Enter a super dungeon from anywhere in the overworld, not only near its entrance (for scripts and testing) |
+| =bigcontent.points-per-levels= | =5= | 0 .. 100 | Every this many character levels earns a Firmament point (0: none from levels); the big content gives more (M19) |
+| =bigcontent.respec-gold= | =200= | 0 .. 100000 | Gold for each Firmament point spent to take every star back (/content respec); 0 is free (M19) |
 ** =saves=
 
 Where saves go and when the game saves by itself ([[file:saves.org][saves.org]]).

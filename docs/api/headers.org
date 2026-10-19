@@ -895,3 +895,10 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-server-pvp.h= | [[file:../online/pvp.org][online/pvp.org]] |
 | =ui/windows/online/lf-ui-pvp-window.h= | [[file:../manual/online.org][manual/online.org]] |
 | =online/lf-server-raids.h= | [[file:../online/raids.org][online/raids.org]] |
+| =bigcontent/lf-group-scale.h= | [[file:../bigcontent/scaling.org][bigcontent/scaling.org]] |
+| =bigcontent/lf-content-defs.h= | [[file:../bigcontent/catalogue.org][bigcontent/catalogue.org]] |
+| =bigcontent/lf-content-ledger.h= | [[file:../bigcontent/sigils.org][bigcontent/sigils.org]] |
+| =bigcontent/lf-serpent-fight.h= | [[file:../bigcontent/sea-serpent.org][bigcontent/sea-serpent.org]] |
+| =bigcontent/lf-super-wing.h= | [[file:../bigcontent/super-dungeons.org][bigcontent/super-dungeons.org]] |
+| =bigcontent/lf-big-content.h= | [[file:../bigcontent/overview.org][bigcontent/overview.org]] |
+| =bigcontent/lf-server-content.h= | [[file:../bigcontent/server.org][bigcontent/server.org]] |

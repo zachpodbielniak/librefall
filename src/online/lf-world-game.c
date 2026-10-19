@@ -61,6 +61,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* seconds between two polls of the shared quest board of the player's region */
+#define QUEST_POLL_SECONDS (30.0)
+
 /* a local door is the server's when it stands this near */
 #define DOOR_MATCH (0.75f)
 
@@ -121,6 +124,15 @@ struct _LfWorldGame {
 	gint            told_key;    /* the wrecked building last told of */
 	gchar          *puppet_space; /* the session's space the puppets stand in */
 	GHashTable     *allies;      /* guint64* entity -> TRUE: puppets of the town watch */
+	/* M19 (U19.4): the big content on the realm */
+	gboolean        content_remote;  /* /content and the harpoon go to the realm */
+	gboolean        content_synced;  /* the realm's ledger totals were asked for */
+	GHashTable     *quest_board;     /* shared quest id -> template id of the region polled */
+	gint64          quest_poll_us;
+	gint            quest_region;
+	gint64          claim_us;
+	guint           died_id;
+	guint           picked_id;
 };
 
 static LfSession *
@@ -487,6 +499,10 @@ on_event(
 			leave_plane(self);
 		break;
 	case LF_WORLD_EVENT_TOWN:
+	case LF_WORLD_EVENT_CONTENT:
+		/* M19 (U19.4): the big content speaks (lf-content-game.c posts its own lines) */
+		lf_content_game_event(self->session, self->quest_board, name, text, number);
+		break;
 	case LF_WORLD_EVENT_MISSED:
 	case LF_WORLD_EVENT_DOOR:
 	default:
@@ -1648,9 +1664,16 @@ detach(LfWorldGame *self)
 {
 	if (self->session != NULL) {
 		LfMacroRunner *runner;
+		LfBigContent *content;
 
 		drop_puppets(self);
 		drop_proxies(self);
+		/* the big content plays offline again */
+		content = lf_big_content_get_for_session(self->session);
+		if (content != NULL) {
+			lf_big_content_set_remote(content, NULL, NULL, NULL);
+			lf_big_content_set_remote_effects(content, NULL);
+		}
 		runner = lf_macro_runner_get_for_session(self->session);
 		if (runner != NULL)
 			lf_macro_runner_unregister_owner(runner, LF_WORLD_SLASH_OWNER);
@@ -1667,6 +1690,10 @@ detach(LfWorldGame *self)
 		lf_hook_bus_disconnect(self->hooks, self->travel_id);
 		lf_hook_bus_disconnect(self->hooks, self->activate_id);
 		lf_hook_bus_disconnect(self->hooks, self->locked_id);
+		lf_hook_bus_disconnect(self->hooks, self->died_id);
+		lf_hook_bus_disconnect(self->hooks, self->picked_id);
+		self->died_id = 0;
+		self->picked_id = 0;
 		g_clear_object(&self->hooks);
 	}
 	if (self->loot != NULL) {
@@ -1679,12 +1706,18 @@ detach(LfWorldGame *self)
 		g_object_remove_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
 		self->melee = NULL;
 	}
+	self->content_remote = FALSE;
+	self->content_synced = FALSE;
+	g_hash_table_remove_all(self->quest_board);
 	self->deferring = FALSE;
 	self->commands = FALSE;
 	self->travelling = FALSE;
 	self->weather_dirty = TRUE;
 	g_clear_pointer(&self->cleared, g_free);
 }
+
+static gboolean on_content_died(LfHookEvent *event, gpointer user_data);
+static gboolean on_content_picked(LfHookEvent *event, gpointer user_data);
 
 static void
 attach(
@@ -1710,6 +1743,11 @@ attach(
 	                                    LF_HOOK_PRIORITY_DEFAULT);
 	self->travel_id = lf_hook_bus_connect(self->hooks, LF_HOOK_TRAVEL_REQUEST, on_travel_request,
 	                                      self, NULL, LF_HOOK_PRIORITY_DEFAULT);
+	/* M19 (U19.4): kills and pick-ups the shared quests of the region count */
+	self->died_id = lf_hook_bus_connect(self->hooks, LF_HOOK_ENTITY_DIED, on_content_died, self, NULL,
+	                                    LF_HOOK_PRIORITY_DEFAULT);
+	self->picked_id = lf_hook_bus_connect(self->hooks, LF_HOOK_ITEM_PICKED_UP, on_content_picked, self, NULL,
+	                                      LF_HOOK_PRIORITY_DEFAULT);
 	/* early: the realm's doors are worked before anything local runs */
 	self->activate_id = lf_hook_bus_connect(self->hooks, LF_HOOK_ACTIVATE, on_activate, self, NULL,
 	                                        LF_HOOK_PRIORITY_EARLY);
@@ -1727,6 +1765,127 @@ attach(
 		self->miss_id = g_signal_connect(self->melee, "miss", G_CALLBACK(on_melee_miss), self);
 	}
 	self->clock_dirty = TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* The big content                                                    */
+
+/* the /content command of the player's game goes to the realm while it plays there */
+static gboolean
+content_remote(
+	LfBigContent *content,
+	const gchar  *command,
+	gpointer      user_data
+){
+	LfWorldGame *self;
+
+	(void)content;
+	self = (LfWorldGame *)user_data;
+	if (self->client == NULL || lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
+		return FALSE;
+	return lf_online_world_request(self->world, LF_WORLD_ACTION_CONTENT, 0, command, 0);
+}
+
+/* a claim of one for each quest of the board the kill or pick-up fits */
+static void
+claim_quests(
+	LfWorldGame *self,
+	gboolean     kill,
+	gint         mobile,
+	gint         group,
+	gint         index
+){
+	g_autoptr(GPtrArray) quests = NULL;
+	gint64 now;
+	guint i;
+
+	if (self->client == NULL || lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE ||
+	    self->quest_region < 0 || g_hash_table_size(self->quest_board) == 0 || self->deferring)
+		return;
+	/* the realm limits claims to one a second or so: do not flood it */
+	now = g_get_monotonic_time();
+	if (now < self->claim_us)
+		return;
+	quests = lf_content_game_matching_quests(self->quest_board, kill, mobile, group, index);
+	for (i = 0; i < quests->len; i++) {
+		g_autofree gchar *command = NULL;
+
+		command = g_strdup_printf("claim %s 1 %d", (const gchar *)g_ptr_array_index(quests, i), self->quest_region);
+		lf_online_world_request(self->world, LF_WORLD_ACTION_CONTENT, 0, command, 0);
+	}
+	if (quests->len > 0)
+		self->claim_us = now + G_USEC_PER_SEC * 3 / 2;
+}
+
+static gboolean
+on_content_died(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+	GObject *subject;
+
+	self = (LfWorldGame *)user_data;
+	/* in a room whose foes the realm runs, the realm counted the kill when
+	 * it fell (and refuses a claim of it): only the game's own foes are claimed */
+	if (self->deferring)
+		return FALSE;
+	subject = (GObject *)lf_hook_event_get_subject(event);
+	if (subject != NULL && LF_IS_ENEMY(subject) && lf_enemy_is_hostile(LF_ENEMY(subject)))
+		claim_quests(self, TRUE, lf_enemy_get_mobile_id(LF_ENEMY(subject)), -1, -1);
+	return FALSE;
+}
+
+static gboolean
+on_content_picked(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+	gint group;
+
+	self = (LfWorldGame *)user_data;
+	if (!lf_enum_from_nick(LF_TYPE_ITEM_GROUP, lf_hook_event_get_string(event, "group"), &group))
+		return FALSE;
+	claim_quests(self, FALSE, -1, group, (gint)lf_hook_event_get_int(event, "group-index", -1));
+	return FALSE;
+}
+
+/* every frame online: the remote, the ledger's totals once, the board of the region */
+static void
+update_content(
+	LfWorldGame *self,
+	LfSession   *session
+){
+	LfBigContent *content;
+	gint64 now;
+	gint region;
+
+	content = lf_big_content_get_for_session(session);
+	if (content == NULL || !lf_big_content_is_enabled(content))
+		return;
+	if (!self->content_remote) {
+		lf_big_content_set_remote(content, content_remote, self, NULL);
+		self->content_remote = TRUE;
+	}
+	if (!self->content_synced) {
+		/* the realm's ledger is the character's: its totals are the effects */
+		if (lf_online_world_request(self->world, LF_WORLD_ACTION_CONTENT, 0, "ledger", 0))
+			self->content_synced = TRUE;
+	}
+	now = g_get_monotonic_time();
+	if (now < self->quest_poll_us)
+		return;
+	self->quest_poll_us = now + (gint64)(QUEST_POLL_SECONDS * G_USEC_PER_SEC);
+	region = lf_content_game_region(session);
+	g_hash_table_remove_all(self->quest_board);
+	self->quest_region = region;
+	if (region >= 0) {
+		g_autofree gchar *command = NULL;
+
+		command = g_strdup_printf("quests %d", region);
+		lf_online_world_request(self->world, LF_WORLD_ACTION_CONTENT, 0, command, 0);
+	}
 }
 
 void
@@ -1755,8 +1914,20 @@ lf_world_game_update(
 		self->travelling = FALSE;
 		self->weather_dirty = TRUE;
 		drop_proxies(self);
+		/* offline again: the local ledger's effects, and a fresh ledger on the next join */
+		if (self->content_synced) {
+			LfBigContent *content;
+
+			content = lf_big_content_get_for_session(session);
+			if (content != NULL)
+				lf_big_content_set_remote_effects(content, NULL);
+			self->content_synced = FALSE;
+		}
+		g_hash_table_remove_all(self->quest_board);
+		self->quest_poll_us = 0;
 		return;
 	}
+	update_content(self, session);
 
 	/* the realm's sky */
 	if (self->clock_dirty && lf_online_world_has_clock(self->world) &&
@@ -2279,6 +2450,8 @@ lf_world_game_new(LfOnlineClient *client)
 	g_object_add_weak_pointer(G_OBJECT(client), (gpointer *)&self->client);
 	self->world = (LfOnlineWorld *)g_object_ref(lf_online_world_get_for_client(client));
 	self->puppets = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
+	self->quest_board = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	self->quest_region = -1;
 	self->echoes = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->proxies = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	self->proxy_items = g_hash_table_new(g_direct_hash, g_direct_equal);
@@ -2312,6 +2485,7 @@ lf_world_game_free(LfWorldGame *self)
 		g_object_remove_weak_pointer(G_OBJECT(self->client), (gpointer *)&self->client);
 	g_hash_table_unref(self->puppets);
 	g_hash_table_unref(self->echoes);
+	g_hash_table_unref(self->quest_board);
 	g_hash_table_unref(self->proxies);
 	g_hash_table_unref(self->proxy_items);
 	g_hash_table_unref(self->allies);

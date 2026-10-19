@@ -34,14 +34,14 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_STOP_TRAVEL, "stop-travel"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_PICK, "pick"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BASH, "bash"),
-
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_HEAL, "heal"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_TAUNT, "taunt"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_BOTS, "bots"),
 
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SHOOT, "shoot"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CAST, "cast"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_RAID, "raid"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_RAID, "raid"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -71,7 +71,8 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_MOUNT, "mount"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_RAID_SITE, "raid-site"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_PLANE, "plane"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TOWN, "town"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TOWN, "town"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CONTENT, "content"))
 
 G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
@@ -342,6 +343,9 @@ lf_world_validate_payload(
 			return text[0] == '\0' && target != 0;
 		if (action == LF_WORLD_ACTION_RAID)
 			return text_ok(text, 64);
+		/* M19 (U19.4): a command of the big content, a number for a claim's count */
+		if (action == LF_WORLD_ACTION_CONTENT)
+			return number <= 1000000 && text[0] != '\0' && text_ok(text, 160);
 		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
@@ -396,7 +400,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_TOWN && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_CONTENT && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;
@@ -953,6 +957,7 @@ on_message(
 		case LF_WORLD_EVENT_CLOUD:
 		case LF_WORLD_EVENT_SHOT:
 		case LF_WORLD_EVENT_SPELL:
+		case LF_WORLD_EVENT_CONTENT:
 		default:
 			break;
 		}

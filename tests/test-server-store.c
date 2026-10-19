@@ -1489,8 +1489,9 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (the M17 integration: U17.1 wrote format 3), then
-	 * character 1 -> 2 -> 3 -> 4 (M18: the materials) */
-	g_assert_cmpuint(steps, ==, 8 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	 * character 1 -> 2 -> 3 -> 4 (M18: the materials) -> 5 (M19: PvP) -> 6
+	 * (M19: the big content) */
+	g_assert_cmpuint(steps, ==, 9 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	{
 		g_autoptr(LrgSaveDocument) moved = NULL;
 
@@ -1499,7 +1500,7 @@ test_world_records(void)
 		g_assert_cmpuint(lrg_save_document_get_format_version(moved), ==, LF_SERVER_STATE_FORMAT);
 	}
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 5);
+	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "honor", "u", &number));
 	g_assert_cmpuint(number, ==, 0);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -1514,18 +1515,99 @@ test_world_records(void)
 	g_assert_cmpuint(g_variant_n_children(equipped), ==, 0);
 	inventory = section(converted, "inventory", &version);
 	g_assert_cmpuint(version, ==, 1);
+	/* the ledger the fourth version adds: empty, and one the ledger accepts */
+	{
+		g_autoptr(LfContentLedger) ledger = NULL;
+		g_autoptr(GVariant) content = NULL;
+
+		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(content);
+		ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
+		g_assert_true(lf_content_ledger_restore_state(ledger, content, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_content_ledger_get_points_earned(ledger), ==, 0);
+		g_assert_cmpuint(lf_content_ledger_list_sigils(ledger)->len, ==, 0);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* a character of the format 3 at version 3 (U17.1's skills, the big content's ledger is
+	 * missing): every document step from format 3 and the section steps v3 -> v6 (M18's
+	 * materials, U19.2's PvP tally, U19.4's ledger), every other field as it was, the
+	 * skills untouched */
+	stored = load_fixture("v3/character-v3-brann.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 3 + 3);
+	g_clear_pointer(&character, g_variant_unref);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 6);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Brann");
+	g_assert_true(g_variant_lookup(character, "level", "u", &number));
+	g_assert_cmpuint(number, ==, 12);
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 4321);
+	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
+	g_assert_cmpint(renown, ==, 31);
+	g_clear_pointer(&equipped, g_variant_unref);
+	equipped = g_variant_lookup_value(character, "equipped", G_VARIANT_TYPE("at"));
+	g_assert_nonnull(equipped);
+	g_assert_cmpuint(g_variant_n_children(equipped), ==, 1);
+	{
+		g_autoptr(GVariant) content = NULL;
+		g_autoptr(GVariant) items = NULL;
+
+		g_autoptr(GVariant) skills = NULL;
+		const guint8 *values;
+		gsize n;
+
+		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(content);
+		g_assert_true(g_variant_is_of_type(content, G_VARIANT_TYPE_VARDICT));
+		skills = g_variant_lookup_value(character, "skills", G_VARIANT_TYPE_BYTESTRING);
+		g_assert_nonnull(skills);
+		values = (const guint8 *)g_variant_get_fixed_array(skills, &n, 1);
+		g_assert_cmpuint(n, ==, LF_WORLD_SKILLS);
+		g_assert_cmpuint(values[0], ==, 30);
+		g_assert_cmpuint(values[LF_SKILL_LOCKPICKING], ==, 47);
+		g_assert_cmpuint(values[LF_WORLD_SKILLS - 1], ==, 39);
+		g_clear_pointer(&inventory, g_variant_unref);
+		inventory = section(converted, "inventory", &version);
+		items = g_variant_lookup_value(inventory, "items", G_VARIANT_TYPE("a(tsyuay)"));
+		g_assert_cmpuint(g_variant_n_children(items), ==, 2);
+	}
+	/* a record of a newer server is refused */
+	{
+		g_autoptr(GVariant) newer = NULL;
+		g_autoptr(GVariant) refused = NULL;
+
+		newer = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+			"(uint32 3, {'character': <@a{sv} {}>}, {'character': uint32 7})", NULL, NULL, &error));
+		g_assert_no_error(error);
+		refused = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, newer, &steps, &error);
+		g_assert_null(refused);
+		g_assert_error(error, LF_ERROR, LF_ERROR_INCOMPATIBLE);
+		g_clear_error(&error);
+	}
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 	g_clear_pointer(&character, g_variant_unref);
 	g_clear_pointer(&equipped, g_variant_unref);
 
-	/* character v2 -> v3: the skills, everything else kept */
+	/* character v2 -> v3 -> v4: the skills, then the empty ledger, everything else kept */
 	stored = load_fixture("v3/character-v2-ilse.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 7 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	g_assert_cmpuint(steps, ==, 8 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 5);
+	g_assert_cmpuint(version, ==, 6);
+	{
+		g_autoptr(GVariant) content = NULL;
+
+		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(content);
+	}
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Ilse");
 	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
@@ -1553,14 +1635,14 @@ test_world_records(void)
 	g_clear_pointer(&equipped, g_variant_unref);
 
 	/* U19.2: a format 3 character of section v3 takes every document step
-	 * from format 3, M18's materials (v3 -> v4) and the PvP step (v4 ->
-	 * v5), every v3 field kept */
+	 * from format 3, M18's materials (v3 -> v4), the PvP step (v4 -> v5)
+	 * and the big content's ledger (v5 -> v6), every v3 field kept */
 	stored = load_fixture("v3/character-v3-brannoc.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 3 + 2);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 3 + 3);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 5);
+	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Brannoc");
 	g_assert_true(g_variant_lookup(character, "level", "u", &number));
@@ -1597,14 +1679,49 @@ test_world_records(void)
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 
+	/* M19 integration: a v5 character (M18's materials, U19.2's PvP tally,
+	 * no big content ledger) of format 9 takes U19.4's step alone and keeps
+	 * its materials and tally */
+	stored = load_fixture("v9/character-v5-corvin.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 9 + 1);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 6);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Corvin");
+	g_assert_true(g_variant_lookup(character, "honor", "u", &number));
+	g_assert_cmpuint(number, ==, 140);
+	{
+		g_autoptr(GVariant) materials = NULL;
+		g_autoptr(GVariant) titles = NULL;
+		g_autoptr(GVariant) content = NULL;
+		g_autoptr(LfContentLedger) ledger = NULL;
+		gint64 count;
+
+		materials = g_variant_lookup_value(character, "materials", G_VARIANT_TYPE("a{sx}"));
+		g_assert_true(g_variant_lookup(materials, "m-iron-1", "x", &count));
+		g_assert_cmpint(count, ==, 5);
+		titles = g_variant_lookup_value(character, "titles", G_VARIANT_TYPE_STRING_ARRAY);
+		g_assert_cmpuint(g_variant_n_children(titles), ==, 1);
+		content = g_variant_lookup_value(character, "content", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(content);
+		ledger = lf_content_ledger_new(lf_content_catalogue_get_builtin());
+		g_assert_true(lf_content_ledger_restore_state(ledger, content, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_content_ledger_get_points_earned(ledger), ==, 0);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
 	/* M19 integration: a v4 character (M18's materials, no PvP tally) of
-	 * format 8 takes the PvP step alone and keeps its materials */
+	 * format 8 takes the PvP step and the big content's, keeps its materials */
 	stored = load_fixture("v8/character-v4-maren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 8 + 1);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 8 + 2);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 5);
+	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Maren");
 	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
@@ -1677,13 +1794,14 @@ test_world_records(void)
 	g_clear_pointer(&converted, g_variant_unref);
 
 	/* character v3 -> v4 (M18 integration): no materials, not imported,
-	 * everything else kept; a current-format record, one section step */
+	 * everything else kept; a format 7 record, then M19's v4 -> v5 (the
+	 * PvP tally) and v5 -> v6 (the big content's ledger) */
 	stored = load_fixture("v7/character-v3-oswin.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 2 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	g_assert_cmpuint(steps, ==, 3 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 5);
+	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Oswin");
 	g_assert_true(g_variant_lookup(character, "gold", "u", &number));

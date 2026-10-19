@@ -1,0 +1,18 @@
+#+title: Big content
+#+description: Super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament and the shared world quests of a region, offline and on the realm (M19, U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent index m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+- [[file:overview.org][overview.org]]: what the big content is, how offline and online run the same definitions, the options and where each piece lives
+- [[file:catalogue.org][catalogue.org]]: =data/big-content.yaml=: every section, every field, the checks of the reader, the built-in content
+- [[file:scaling.org][scaling.org]]: how foes, loot and keepers scale to a level and a group
+- [[file:sigils.org][sigils.org]]: sigil sets, attuning, the set bonuses, the effects and the formula hooks they reach, the ledger
+- [[file:firmament.org][firmament.org]]: the Firmament's stars: points, requirements, refunds, the respec, the effects
+- [[file:super-dungeons.org][super-dungeons.org]]: wings grown from Daggerfall's blocks, keepers, lockouts, the offline run and the realm's
+- [[file:elite-gates.org][elite-gates.org]]: Elite Gates over M13's Oblivion gates, offline and on the realm
+- [[file:sea-serpent.org][sea-serpent.org]]: the serpent's fight, the harpoon, the offline event on M15's sea and the realm's
+- [[file:shared-quests.org][shared-quests.org]]: the shared world quest boards of a region, claims, the trust model
+- [[file:server.org][server.org]]: =LfServerContent=: the world action and events, runs, plans, keys, saved state, the client's side, tests

@@ -87,6 +87,37 @@ lf_world_game_register_commands(
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfWorldGame, lf_world_game_free)
 
+/* --- M19 (U19.4): the realm's big content (lf-content-game.c) --- */
+
+/*
+ * lf_content_game_event:
+ * One %LF_WORLD_EVENT_CONTENT event: @board (id -> template id, may be
+ * NULL) collects the shared quests of the region being polled.
+ */
+void
+lf_content_game_event(
+	LfSession   *session,
+	GHashTable  *board,
+	const gchar *name,
+	const gchar *text,
+	gint         number
+);
+
+/* the region the player stands in, -1 when unknown */
+gint
+lf_content_game_region(LfSession *session);
+
+/* the ids of the board's quests a kill (@mobile) or a pick-up (@group,
+ * @index) fits (free the array) */
+GPtrArray *
+lf_content_game_matching_quests(
+	GHashTable  *board,
+	gboolean     kill,
+	gint         mobile,
+	gint         group,
+	gint         index
+);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_GAME_PRIVATE_H */

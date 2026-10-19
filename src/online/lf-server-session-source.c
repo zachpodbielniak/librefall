@@ -80,7 +80,9 @@ plan_items(LfItemCollection *items)
  * that collides with an id already taken, the next free one is used.
  * The objects are walked in the scene's order, so a space plans the same
  * ids every time.  Clients never name objects by these ids: they match
- * the realm's doors by position and stand puppets for its foes.
+ * the realm's doors by position and stand puppets for its foes.  M19
+ * (U19.4): a custom dungeon's (a super dungeon wing's) ids are 64-bit
+ * hashes of the block and the marker and are folded the same way.
  */
 static gboolean
 take_id(
@@ -368,6 +370,7 @@ enter_room(
 ){
 	g_autoptr(GVariant) restored = NULL;
 	LfOnlineSpaceKind kind;
+	LfCustomDungeon *custom;
 	GVariantDict state;
 	gint x;
 	gint y;
@@ -381,30 +384,18 @@ enter_room(
 	if (kind == LF_ONLINE_SPACE_EXTERIOR || g_str_has_prefix(key, "interior:custom:"))
 		return TRUE;
 	/*
-	 * M19 (U19.3): "dungeon:X,Y:TAG" of an online gate's plane the raids
-	 * registered is built from its description; a plane that closed plans
-	 * nothing and stays the players' own.  Other tags (U19.1's finder
-	 * instances and delves, U19.4's wings) are the dungeon at the pixel.
+	 * M19: "dungeon:X,Y:TAG" registered as a custom dungeon (U19.3's
+	 * Oblivion planes, U19.4's super dungeon wings) is built from its
+	 * description; the group finder's tags (U19.1) are the dungeon at the
+	 * pixel (a delve's layout follows in session_source_build_plan());
+	 * any other tag nobody registered (a plane that closed, a wing of a
+	 * run that ended) plans nothing and stays the players' own.
 	 */
+	custom = NULL;
 	if (kind == LF_ONLINE_SPACE_DUNGEON && lf_online_room_key_get_instance(key) != NULL) {
-		LfCustomDungeon *custom;
-
 		custom = (LfCustomDungeon *)g_hash_table_lookup(self->customs, key);
-		if (custom == NULL && g_str_has_prefix(lf_online_room_key_get_instance(key), "plane-"))
+		if (custom == NULL && !lf_finder_tag_is_finder(lf_online_room_key_get_instance(key)))
 			return TRUE;
-		if (custom != NULL) {
-			g_variant_dict_init(&state, NULL);
-			g_variant_dict_insert(&state, "space", "s", "dungeon");
-			g_variant_dict_insert(&state, "map-x", "i", (gint32)x);
-			g_variant_dict_insert(&state, "map-y", "i", (gint32)y);
-			g_variant_dict_insert_value(&state, "custom-dungeon", lf_custom_dungeon_to_variant(custom));
-			g_variant_dict_insert(&state, "has-return", "b", FALSE);
-			restored = g_variant_ref_sink(g_variant_dict_end(&state));
-			if (!lf_world_restore_state(lf_session_get_world(self->session), restored, error))
-				return FALSE;
-			*entered = TRUE;
-			return TRUE;
-		}
 	}
 
 	g_variant_dict_init(&state, NULL);
@@ -429,6 +420,8 @@ enter_room(
 		g_variant_dict_insert(&state, "block-y", "i", (gint32)by);
 		g_variant_dict_insert(&state, "record", "i", (gint32)record);
 	}
+	if (custom != NULL)
+		g_variant_dict_insert_value(&state, "custom-dungeon", lf_custom_dungeon_to_variant(custom));
 	g_variant_dict_insert(&state, "has-return", "b", FALSE);
 	restored = g_variant_ref_sink(g_variant_dict_end(&state));
 	if (!lf_world_restore_state(lf_session_get_world(self->session), restored, error))
@@ -672,8 +665,8 @@ lf_server_session_source_estate_init(LfServerEstateAuthorityInterface *iface)
 static void
 lf_server_session_source_dispose(GObject *object)
 {
-	g_clear_object(&LF_SERVER_SESSION_SOURCE(object)->session);
 	g_clear_pointer(&LF_SERVER_SESSION_SOURCE(object)->customs, g_hash_table_unref);
+	g_clear_object(&LF_SERVER_SESSION_SOURCE(object)->session);
 	G_OBJECT_CLASS(lf_server_session_source_parent_class)->dispose(object);
 }
 
@@ -688,6 +681,49 @@ lf_server_session_source_init(LfServerSessionSource *self)
 {
 	self->customs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                      (GDestroyNotify)lf_custom_dungeon_unref);
+}
+
+LfMapsFile *
+lf_server_session_source_get_maps(LfServerSessionSource *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_SESSION_SOURCE(self), NULL);
+	return lf_world_get_maps(lf_session_get_world(self->session));
+}
+
+GVariant *
+lf_server_session_source_roll_item(
+	LfServerSessionSource *self,
+	gint                   tier,
+	gint                   level,
+	guint64                seed
+){
+	g_autoptr(LfItem) item = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfItemCollection) one = NULL;
+	LfItemTemplateTable *templates;
+	LfItemGroup group;
+	LfGear *gear;
+	gint count;
+
+	g_return_val_if_fail(LF_IS_SERVER_SESSION_SOURCE(self), NULL);
+
+	templates = lf_session_get_item_templates(self->session);
+	if (templates == NULL)
+		return NULL;
+	random = lf_random_new(seed);
+	group = lf_random_range(random, 0, 2) == 0 ? LF_ITEM_GROUP_WEAPONS : LF_ITEM_GROUP_ARMOR;
+	count = (gint)lf_item_template_table_get_group_count(templates, group);
+	if (count <= 0)
+		return NULL;
+	item = lf_item_new(templates, group, lf_random_range(random, 0, count), NULL);
+	if (item == NULL)
+		return NULL;
+	gear = lf_gear_get_for_session(self->session);
+	if (gear != NULL && lf_gear_is_eligible(gear, item))
+		lf_gear_apply_tier(gear, item, (LfItemTier)tier, MAX(level, 1), random);
+	one = lf_item_collection_new();
+	lf_item_collection_add(one, item);
+	return plan_items(one);
 }
 
 LfServerSessionSource *

@@ -1,0 +1,29 @@
+#+title: The Firmament
+#+description: The star tree: points, stars, requirements, refunds, the respec and the effects of lit stars (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent firmament m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+The Firmament is a tree of stars in four constellations (the Blade, the Shield, the Lamp, the Road): each star costs one to three points, may require other stars, and has the same kinds of effects as a set's bonus ([[file:sigils.org][sigils.org]]).  Points are earned, not bought:
+
+- a point every =bigcontent.points-per-levels= (5) levels;
+- a point for each super dungeon wing's keeper, and the full clear's points ([[file:super-dungeons.org][super-dungeons.org]]);
+- Elite Gates and sea serpents' rewards ([[file:elite-gates.org][elite-gates.org]], [[file:sea-serpent.org][sea-serpent.org]]);
+- on a realm, a point every fifth shared quest the player contributed to ([[file:shared-quests.org][shared-quests.org]]);
+- scripts: =lf.bigcontent.add_points()=.
+
+* Stars
+
+=lf_content_ledger_unlock_node()= lights a star: refused when it is lit already, when a star it requires is not lit, or when the free points do not cover its cost.  =lf_content_ledger_refund_node()= takes one back, only when no lit star requires it.  =lf_content_ledger_respec()= takes every star back; the game charges =bigcontent.respec-gold= (200) per point spent (refused when the gold is short), the realm charges 2 renown per point (refused when renown is short).  Points earned stay earned.
+
+* Where to look
+
+=/content firmament= lists every star with its cost, effects and whether it is lit; =/content unlock ID=, =/content refund ID=, =/content respec=; =lf.bigcontent.points()=, =points_earned()=, =nodes()=, =unlock()=, =refund()=, =respec()=.
+
+* Tests
+
+=tests/test-content-defs.c= (points, requirements, refunds, respec, the cap of 10 000 points), =tests/test-big-content.c= (points from levels and the options, unlocking through the game's message, the respec's gold), =tests/test-server-content.c= (the realm's commands and the renown paid).

@@ -76,6 +76,34 @@ LfSession *
 lf_server_session_source_get_session(LfServerSessionSource *self);
 
 /**
+ * lf_server_session_source_roll_item:
+ * @self: an #LfServerSessionSource
+ * @tier: the gear tier (#LfItemTier, uncommon .. legendary)
+ * @level: the item level
+ * @seed: the roll's seed
+ * M19 (U19.4): one weapon or armour piece of the tier rolled by the
+ * session's gear rules, as a plan's item list.
+ * Returns: (transfer full) (nullable): an "a(syuay)" with the item (the
+ *   floating plan form), %NULL when the session has no item templates
+ */
+GVariant *
+lf_server_session_source_roll_item(
+	LfServerSessionSource *self,
+	gint                   tier,
+	gint                   level,
+	guint64                seed
+);
+
+/**
+ * lf_server_session_source_get_maps:
+ * @self: an #LfServerSessionSource
+ * Returns: (transfer none) (nullable) (skip): the maps of the source's
+ *   install (for the realm's region lookups)
+ */
+LfMapsFile *
+lf_server_session_source_get_maps(LfServerSessionSource *self);
+
+/**
  * lf_server_session_source_plan_session:
  * @session: a session in a space
  * Reads the plan of the session's current space (the living enemies,

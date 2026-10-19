@@ -59,6 +59,9 @@ typedef struct {
 	gulong     gates_id;
 	GWeakRef   bosses;
 	gulong     bosses_id;
+	/* M19 (U19.4): the big content's (gates of the Elite grades, serpents, keepers) */
+	GWeakRef   content;
+	gulong     content_id;
 	/* the view */
 	gboolean   view_valid;
 	gfloat     eye[3];
@@ -104,7 +107,12 @@ guidance_state_free(gpointer data)
 	{
 		g_autoptr(GObject) gates = NULL;
 		g_autoptr(GObject) bosses = NULL;
+		g_autoptr(GObject) content = NULL;
 
+		content = (GObject *)g_weak_ref_get(&state->content);
+		if (content != NULL && state->content_id != 0)
+			g_signal_handler_disconnect(content, state->content_id);
+		g_weak_ref_clear(&state->content);
 		gates = (GObject *)g_weak_ref_get(&state->gates);
 		if (gates != NULL && state->gates_id != 0)
 			g_signal_handler_disconnect(gates, state->gates_id);
@@ -206,7 +214,7 @@ on_herald(
 	g_queue_push_tail(state->heralds, g_strdup(text));
 }
 
-/* M13 (U13.4): an Oblivion gate's or a world boss's announcement */
+/* M13 (U13.4): an Oblivion gate's or a world boss's announcement (M19: the big content's too) */
 static void
 on_event_announce(
 	GObject     *source,
@@ -752,6 +760,12 @@ lf_ui_guidance_update(
 		state->bosses_id = g_signal_connect(lf_world_bosses_get_for_session(session), "announce",
 		                                    G_CALLBACK(on_event_announce), ui);
 	}
+	/* M19 (U19.4): the big content's news, offline and from the realm */
+	if (session != NULL && state->content_id == 0 && lf_big_content_get_for_session(session) != NULL) {
+		g_weak_ref_set(&state->content, lf_big_content_get_for_session(session));
+		state->content_id = g_signal_connect(lf_big_content_get_for_session(session), "announce",
+		                                     G_CALLBACK(on_event_announce), ui);
+	}
 
 	/* the herald and the questions run with or without the guidance */
 	update_herald(ui, state, delta);
@@ -863,6 +877,7 @@ lf_ui_guidance_install(
 	g_weak_ref_init(&state->guidance, NULL);
 	g_weak_ref_init(&state->gates, NULL);
 	g_weak_ref_init(&state->bosses, NULL);
+	g_weak_ref_init(&state->content, NULL);
 	state->tracker_lines = g_ptr_array_new_with_free_func(g_free);
 	state->heralds = g_queue_new();
 	state->asks = g_array_new(FALSE, FALSE, sizeof(Ask));

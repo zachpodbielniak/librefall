@@ -2160,6 +2160,8 @@ lf_ui_windows_handle_action(
 
 	/* M13 (U13.9): the activities of the place (Enter) */
 	if (lf_ui_activities_handle_action(ui, action))
+	/* M15 (U15.1): the helm, the anchor, the sails (unbound by default) */
+	if (lf_ui_sea_handle_action(ui, action))
 		return TRUE;
 
 	/* M15 (U15.1): the helm, the anchor, the sails (unbound by default) */

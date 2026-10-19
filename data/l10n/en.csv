@@ -1,10 +1,42 @@
 Key,Value
+An %s tears open near %s.,An %s tears open near %s.
+The %s is closed: the sigil is yours.,The %s is closed: the sigil is yours.
+The %s collapses; its sigil is lost.,The %s collapses; its sigil is lost.
+%s rises from the deep water off your starboard bow!,%s rises from the deep water off your starboard bow!
+%s is slain!,%s is slain!
+%s dives and is gone.,%s dives and is gone.
+The serpent strikes the %s: %d hull left.,The serpent strikes the %s: %d hull left.
+You enter %s: %s.,You enter %s: %s.
+%s falls: %s is cleared.,%s falls: %s is cleared.
+"%s is cleared, but you have run it this week: no reward.","%s is cleared, but you have run it this week: no reward."
+You find a sigil: %s (%s).,You find a sigil: %s (%s).
+The Firmament grants %u point(s) (%s).,The Firmament grants %u point(s) (%s).
+A star of the Firmament lights: %s.,A star of the Firmament lights: %s.
+The stars go dark: %u point(s) are yours to spend again.,The stars go dark: %u point(s) are yours to spend again.
+Reward: %d gold%s%s.,Reward: %d gold%s%s.
+"Big content: %u kind(s) of sigil, %u attuned; the Firmament has %u free point(s) of %u.","Big content: %u kind(s) of sigil, %u attuned; the Firmament has %u free point(s) of %u."
+"Super dungeon under way: %s, %u wing(s) cleared.","Super dungeon under way: %s, %u wing(s) cleared."
+An Elite Gate stands open (%s).,An Elite Gate stands open (%s).
+%s is up: %u of %u health.,%s is up: %u of %u health.
+%s: %u of %u attuned.,%s: %u of %u attuned.
+The Firmament: %u free point(s).,The Firmament: %u free point(s).
+"%s [%s]: level %d, %u wing(s)%s.","%s [%s]: level %d, %u wing(s)%s."
+", locked out",", locked out"
+Big content is off (bigcontent.enabled).,Big content is off (bigcontent.enabled).
+Attuned %s.,Attuned %s.
+%s is no longer attuned.,%s is no longer attuned.
+%s is not attuned.,%s is not attuned.
+The star %s goes dark and its points are yours again.,The star %s goes dark and its points are yours again.
+The run is abandoned.,The run is abandoned.
+No run to abandon.,No run to abandon.
+/content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon],/content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon]
 Your companion reached level %d.,Your companion reached level %d.
 Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
 ", a key",", a key"
 ", a cache",", a cache"
 "Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper.","Delve: %s, tier %d%s. Slay %u of its %u foes to draw out its keeper."
 " (bountiful)"," (bountiful)"
+"Group delve: %s, tier %d, %u strong.","Group delve: %s, tier %d, %u strong."
 The delve's keeper stirs.,The delve's keeper stirs.
 Delve complete (tier %d): %s.,Delve complete (tier %d): %s.
 Your companion is down.,Your companion is down.
@@ -76,9 +108,53 @@ We have nothing to trade.,We have nothing to trade.
 A traveller bound for %s greets you.,A traveller bound for %s greets you.
 %s is asleep.,%s is asleep.
 Someone,Someone
+The realm sent you into a run this game cannot enter.,The realm sent you into a run this game cannot enter.
+You cannot follow the run: %s,You cannot follow the run: %s
+The run is over (%s).,The run is over (%s).
+The run is complete: the last keeper has fallen.,The run is complete: the last keeper has fallen.
+An Elite Gate opens: the %s (level %d and above).,An Elite Gate opens: the %s (level %d and above).
+An Elite Gate has closed.,An Elite Gate has closed.
+%s rises from the water beside you!,%s rises from the water beside you!
+A serpent,A serpent
+%s strikes your ship: %d hull lost.,%s strikes your ship: %d hull lost.
+%s strikes at you: %d.,%s strikes at you: %d.
+Your harpoon strikes the serpent for %d.,Your harpoon strikes the serpent for %d.
+%s is slain.,%s is slain.
 /%s - online chat (docs/manual/chat.org),/%s - online chat (docs/manual/chat.org)
 "%s: %s, %u near, %d ms","%s: %s, %u near, %d ms"
 "%s: %s, %u near","%s: %s, %u near"
+Back in the queue for %s (%u waiting).,Back in the queue for %s (%u waiting).
+Queued for %s (%u waiting).,Queued for %s (%u waiting).
+Out of the queue for %s (%s).,Out of the queue for %s (%s).
+Out of the queue for %s: %s.,Out of the queue for %s: %s.
+A group for %s is found: /finder accept or /finder decline within %u seconds.,A group for %s is found: /finder accept or /finder decline within %u seconds.
+%s declined the group for %s: you are back in the queue.,%s declined the group for %s: you are back in the queue.
+"The group for %s is ready, led by %s: /finder enter.","The group for %s is ready, led by %s: /finder enter."
+%s: %u foes slain.,%s: %u foes slain.
+%s is done: %u gold each.,%s is done: %u gold each.
+%s takes a seat as %s.,%s takes a seat as %s.
+%s left the group for %s (%s).,%s left the group for %s (%s).
+The instance of %s closed.,The instance of %s closed.
+Group finder: %s,Group finder: %s
+%s now offers: %s.,%s now offers: %s.
+%s shares the quest %s: /finder take %s.,%s shares the quest %s: /finder take %s.
+%s took the quest %s.,%s took the quest %s.
+no game is running,no game is running
+you are in no instance,you are in no instance
+"there is no dungeon at %d,%d","there is no dungeon at %d,%d"
+You leave the instance.,You leave the instance.
+no quests run in this game,no quests run in this game
+You are not online.,You are not online.
+You are nowhere yet.,You are nowhere yet.
+"A place is x,y or here.","A place is x,y or here."
+"/finder queue dungeon|delve|raid [x,y|here] [TIER] [tank healer damage]","/finder queue dungeon|delve|raid [x,y|here] [TIER] [tank healer damage]"
+Delve tiers are 1 .. %d.,Delve tiers are 1 .. %d.
+"Roles are tank, healer and damage.","Roles are tank, healer and damage."
+/finder roles tank|healer|damage ...,/finder roles tank|healer|damage ...
+/finder share|take QUEST,/finder share|take QUEST
+%s offers %s.,%s offers %s.
+Nobody offered you a quest.,Nobody offered you a quest.
+"/finder [queue KIND [x,y|here] [TIER] [ROLE ...] | leave | accept | decline | roles ROLE ... | enter | quit | status | share QUEST | take QUEST | quests]","/finder [queue KIND [x,y|here] [TIER] [ROLE ...] | leave | accept | decline | roles ROLE ... | enter | quit | status | share QUEST | take QUEST | quests]"
 Following %s.,Following %s.
 You lost the one you followed.,You lost the one you followed.
 The one you followed left your group.,The one you followed left your group.
@@ -97,7 +173,6 @@ You do not carry that.,You do not carry that.
 Take it off first.,Take it off first.
 Gold goes into the purse.,Gold goes into the purse.
 Quest items cannot be traded.,Quest items cannot be traded.
-You are not online.,You are not online.
 There is no open trade.,There is no open trade.
 You do not carry that much gold.,You do not carry that much gold.
 "[Admin] ","[Admin] "
@@ -199,6 +274,44 @@ You receive %s.,You receive %s.
 %s receives %s (%s %u).,%s receives %s (%s %u).
 %s receives %s.,%s receives %s.
 %s's kill counts for your quest.,%s's kill counts for your quest.
+%s takes the flag of side %d.,%s takes the flag of side %d.
+%s drops the flag of side %d.,%s drops the flag of side %d.
+The flag of side %d is home again.,The flag of side %d is home again.
+%s captures a flag for side %d!,%s captures a flag for side %d!
+%s takes a well for side %d.,%s takes a well for side %d.
+%s breaks a gate of the keep!,%s breaks a gate of the keep!
+%s takes the keep's banner!,%s takes the keep's banner!
+You challenge %s to a duel.,You challenge %s to a duel.
+%s challenges you to a duel (/duel accept or /duel decline).,%s challenges you to a duel (/duel accept or /duel decline).
+No duel with %s (%s).,No duel with %s (%s).
+The duel with %s begins in %d seconds.,The duel with %s begins in %d seconds.
+You won the duel against %s.,You won the duel against %s.
+You lost the duel against %s.,You lost the duel against %s.
+The duel with %s is a draw.,The duel with %s is a draw.
+You wait for %s.,You wait for %s.
+You no longer wait (%s).,You no longer wait (%s).
+A match waits for you: %s.,A match waits for you: %s.
+The fight begins in %d seconds.,The fight begins in %d seconds.
+Fight!,Fight!
+Victory (%s).,Victory (%s).
+Defeat (%s).,Defeat (%s).
+A draw (%s).,A draw (%s).
+%s falls to %s.,%s falls to %s.
+Your %s rating changes by %+d.,Your %s rating changes by %+d.
+You gain %d honour.,You gain %d honour.
+Arena season %d begins.,Arena season %d begins.
+You deserted: no queue for %d seconds.,You deserted: no queue for %d seconds.
+You are protected for %d seconds.,You are protected for %d seconds.
+You are no longer protected.,You are no longer protected.
+%s left the match (%s).,%s left the match (%s).
+You enter the wild zone: other players may attack you.,You enter the wild zone: other players may attack you.
+You leave the wild zone.,You leave the wild zone.
+You cannot reach the match: %s,You cannot reach the match: %s
+You are not playing on a realm.,You are not playing on a realm.
+/duel NAME | accept [NAME] | decline [NAME] | forfeit | block | allow,/duel NAME | accept [NAME] | decline [NAME] | forfeit | block | allow
+/pvp queue arena-2v2|arena-3v3|arena-5v5|capture-the-flag|resource-control|siege [party],/pvp queue arena-2v2|arena-3v3|arena-5v5|capture-the-flag|resource-control|siege [party]
+/pvp ratings [arena-2v2|arena-3v3|arena-5v5],/pvp ratings [arena-2v2|arena-3v3|arena-5v5]
+The Field of Honour,The Field of Honour
 No player called %s is online.,No player called %s is online.
 Several players are called %s.,Several players are called %s.
 Guests cannot keep a friend list.,Guests cannot keep a friend list.
@@ -265,6 +378,14 @@ Banned.,Banned.
 Guests have no role.,Guests have no role.
 %s is now %s.,%s is now %s.
 You cannot reach %s: %s,You cannot reach %s: %s
+"%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it.","%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it."
+"%s is yours, but your stable cannot take it: %s","%s is yours, but your stable cannot take it: %s"
+%s joins your stable.,%s joins your stable.
+The gate's plane cannot be built here: %s,The gate's plane cannot be built here: %s
+The gate's plane belongs to another town.,The gate's plane belongs to another town.
+The gate's plane cannot be entered: %s,The gate's plane cannot be entered: %s
+You step through the gate into its Oblivion plane.,You step through the gate into its Oblivion plane.
+The plane fades: you stand in the street again.,The plane fades: you stand in the street again.
 %s's arrow hits you for %d.,%s's arrow hits you for %d.
 %s's spell hurts you for %d.,%s's spell hurts you for %d.
 %s hits you for %d.,%s hits you for %d.
@@ -273,7 +394,6 @@ That was your last arrow.,That was your last arrow.
 The spell is resisted.,The spell is resisted.
 The spell misses.,The spell misses.
 You slay %s.,You slay %s.
-%s falls to %s.,%s falls to %s.
 %s has slain you; you lose %d gold. You will stand again shortly.,%s has slain you; you lose %d gold. You will stand again shortly.
 %s has slain you. You will stand again shortly.,%s has slain you. You will stand again shortly.
 You stand again.,You stand again.
@@ -285,6 +405,7 @@ A letter from %s: %s,A letter from %s: %s
 The realm stirs: %s.,The realm stirs: %s.
 %s is now your realm character (%d items).,%s is now your realm character (%d items).
 Your letter to %s is on its way.,Your letter to %s is on its way.
+%s takes the party to %s; the journey takes %d seconds (stay near; moving leaves the party's journey).,%s takes the party to %s; the journey takes %d seconds (stay near; moving leaves the party's journey).
 You set out for %s; the journey takes %d seconds (the realm's time does not skip).,You set out for %s; the journey takes %d seconds (the realm's time does not skip).
 Your journey is off (%s).,Your journey is off (%s).
 Your journey to %s is cut short.,Your journey to %s is cut short.
@@ -294,6 +415,7 @@ Cloud save %s deleted.,Cloud save %s deleted.
 Cloud save %s stored on the realm.,Cloud save %s stored on the realm.
 You receive %u gold.,You receive %u gold.
 You are already waiting for a journey.,You are already waiting for a journey.
+This building was wrecked by raiders; the town is rebuilding it.,This building was wrecked by raiders; the town is rebuilding it.
 no free save name for %s,no free save name for %s
 Cloud save %s could not be written: %s,Cloud save %s could not be written: %s
 Cloud save %s is your save %s now: load it to play it.,Cloud save %s is your save %s now: load it to play it.
@@ -307,6 +429,7 @@ nothing to loot here,nothing to loot here
 /loot first,/loot first
 /cloud [list | save SLOT | load SLOT | delete SLOT],/cloud [list | save SLOT | load SLOT | delete SLOT]
 no save %s,no save %s
+/raids [list | status | lockouts | enter | sigil | towns],/raids [list | status | lockouts | enter | sigil | towns]
 /bots fill 1 .. %d,/bots fill 1 .. %d
 /bots [fill [N] [tank|healer|damage ...] | dismiss | list],/bots [fill [N] [tank|healer|damage ...] | dismiss | list]
 Detect-Enemy,Detect-Enemy
@@ -436,6 +559,54 @@ Delves,Delves
 Tier -,Tier -
 Tier +,Tier +
 There is no delve board here.,There is no delve board here.
+tank,tank
+healer,healer
+damage,damage
+Delve,Delve
+Raid,Raid
+Random dungeon,Random dungeon
+Dungeon,Dungeon
+Online play is off (features: online).,Online play is off (features: online).
+Not connected: the group finder is the realm's.,Not connected: the group finder is the realm's.
+"Queued for %s: %lld s so far, %u waiting.","Queued for %s: %lld s so far, %u waiting."
+A group for %s: you are its %s. Accept within %u s.,A group for %s: you are its %s. Accept within %u s.
+"%s: done, %u foes slain. Quit when you are ready.","%s: done, %u foes slain. Quit when you are ready."
+"%s, as %s: %u of %u foes slain.","%s, as %s: %u of %u foes slain."
+"%s, as %s: the instance is ready.","%s, as %s: the instance is ready."
+"Not queued: choose an activity and your roles, then Queue.","Not queued: choose an activity and your roles, then Queue."
+", bot",", bot"
+Tier %u,Tier %u
+"(choose: x,y Name)","(choose: x,y Name)"
+Tank,Tank
+Healer,Healer
+Damage,Damage
+%s declined: back in the queue.,%s declined: back in the queue.
+Out of the queue: %s.,Out of the queue: %s.
+Out of the queue (%s).,Out of the queue (%s).
+The instance closed.,The instance closed.
+"Type the map pixel as x,y and a name.","Type the map pixel as x,y and a name."
+That is no place on the map.,That is no place on the map.
+Offer at least one role.,Offer at least one role.
+"The place: x,y Name","The place: x,y Name"
+Choose the place first.,Choose the place first.
+Title,Title
+Group finder,Group finder
+KindLabel,KindLabel
+Activity,Activity
+Kind,Kind
+Tier,Tier
+WhereLabel,WhereLabel
+Where,Where
+Here,Here
+RolesLabel,RolesLabel
+Roles,Roles
+Queue,Queue
+Leave,Leave
+Leave queue,Leave queue
+Accept,Accept
+Decline,Decline
+Quit,Quit
+Quit instance,Quit instance
 " v"," v"
 Yes,Yes
 No,No
@@ -495,7 +666,6 @@ Reset all,Reset all
 Text -,Text -
 Text +,Text +
 Done,Done
-Title,Title
 HUD layout,HUD layout
 Loot,Loot
 %s take  %s all%s,%s take  %s all%s
@@ -815,10 +985,7 @@ More,More
 Offer item,Offer item
 Gold,Gold
 Agree,Agree
-Accept,Accept
-Decline,Decline
 Gold from your purse to give,Gold from your purse to give
-Online play is off (features: online).,Online play is off (features: online).
 Connecting to %s...,Connecting to %s...
 Logging in...,Logging in...
 Online in %s as %s (guest).,Online in %s as %s (guest).
@@ -862,6 +1029,52 @@ Guest,Guest
 Disconnect,Disconnect
 Players,Players
 Realty,Realty
+gathering,gathering
+about to begin,about to begin
+fighting,fighting
+over,over
+Not queued.,Not queued.
+No match.,No match.
+No duel.,No duel.
+Waiting for %s (%u s).,Waiting for %s (%u s).
+"Match %s: %s, %u s left.","Match %s: %s, %u s left."
+Score %u : %u (you are side %u).,Score %u : %u (you are side %u).
+You challenged %s.,You challenged %s.
+%s challenges you.,%s challenges you.
+Duel with %s.,Duel with %s.
+You are in the wild zone.,You are in the wild zone.
+No match yet.,No match yet.
+"%s: %u : %u, still fought.","%s: %u : %u, still fought."
+"%s: %u : %u, a draw.","%s: %u : %u, a draw."
+"%s: %u : %u, side %u won.","%s: %u : %u, side %u won."
+Name           Side  K/D   Damage Heal  Obj Honour Rating,Name           Side  K/D   Damage Heal  Obj Honour Rating
+No ratings yet.,No ratings yet.
+"%s, ends %s.","%s, ends %s."
+"%s: rating %u, %u games.","%s: rating %u, %u games."
+"Honour %u, kills %u, deaths %u, duels %u won %u lost.","Honour %u, kills %u, deaths %u, duels %u won %u lost."
+"Matches %u won, %u lost, %u drawn.","Matches %u won, %u lost, %u drawn."
+Titles: %s.,Titles: %s.
+Party: on,Party: on
+Party: off,Party: off
+Queues take your whole party (you lead it).,Queues take your whole party (you lead it).
+Queues take you alone.,Queues take you alone.
+Scoreboard,Scoreboard
+Arena ratings,Arena ratings
+Player against player,Player against player
+Queue2v2,Queue2v2
+Arena 2v2,Arena 2v2
+Queue3v3,Queue3v3
+Arena 3v3,Arena 3v3
+Queue5v5,Queue5v5
+Arena 5v5,Arena 5v5
+QueueFlags,QueueFlags
+Flags,Flags
+QueueWells,QueueWells
+Wells,Wells
+QueueSiege,QueueSiege
+Siege,Siege
+Desert,Desert
+Ratings,Ratings
 "a dungeon at %d,%d","a dungeon at %d,%d"
 "outside at %d,%d","outside at %d,%d"
 " (admin)"," (admin)"

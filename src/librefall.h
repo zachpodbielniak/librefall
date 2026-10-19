@@ -747,6 +747,16 @@
 /* M19 (U19.3): world raids */
 #include "online/lf-server-raids.h"
 
+/* M19 (U19.4): big content: sigils, the Firmament, super dungeons, Elite
+ * Gates, the sea serpent */
+#include "bigcontent/lf-group-scale.h"
+#include "bigcontent/lf-content-defs.h"
+#include "bigcontent/lf-content-ledger.h"
+#include "bigcontent/lf-serpent-fight.h"
+#include "bigcontent/lf-super-wing.h"
+#include "bigcontent/lf-big-content.h"
+#include "bigcontent/lf-server-content.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

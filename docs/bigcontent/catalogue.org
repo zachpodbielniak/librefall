@@ -1,0 +1,56 @@
+#+title: The big content catalogue
+#+description: data/big-content.yaml: sigil sets, super dungeons, Elite Gates, sea serpents, the Firmament and the shared quests' rules; the reader's checks (M19 U19.4)
+#+authors: Zach Podbielniak
+#+categories: librefall bigcontent catalogue m19
+#+created: 2026-10-18T14:00:00-04:00
+#+updated: 2026-10-18T14:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=data/big-content.yaml= is built into the library (=rules.mk= makes =lf_big_content_catalogue= of it) and read by =lf_content_catalogue_parse()=.  It holds our own names and text only: mobile ids, region and map numbers are numbers, no Bethesda text or data.  A mod or a test may parse another document; the reader stages the whole document and returns nothing when any part is wrong, so a bad file adds nothing.  =lf_content_catalogue_get_builtin()= is the base the game and the realm run; mods extend it (below).
+
+* Sections
+
+=version: 1= first.  Every list entry has a unique =id= (1 .. 48 letters, digits, =-=, =_=).
+
+| Section | Fields |
+|---------+--------|
+| =sigil-sets= | =id=, =name=, =text=, =pieces= (2 .. 8: =id=, =name=, =slot=; one piece per slot, ids unique), =bonuses= (each =pieces= 2 .. the set's pieces, ascending, with =effects=: =kind=, =amount=) |
+| =super-dungeons= | =id=, =name=, =text=, =map= =[x, y]= (the pixel of the location the wings are entered from), =min-level=, =group= =[min, max]=, =lockout-days=, =wing-points=, =reward=, =wings= (1 .. 8: =name=, =blocks= 2 .. 12, =roster= mobile ids, =keeper=, =keeper-mobile=, =keeper-health= 1 .. 100 times, =keeper-damage= 0.5 .. 10 times, =foes-extra= 0 .. 8) |
+| =elite-gates= | =id=, =name=, =text=, =min-level=, =closed-gates=, =blocks=, =health= 1 .. 10 and =damage= 1 .. 5 (extra multipliers), =warden-mobile=, =group=, =interval-hours=, =chance= (per mille), =lifetime-hours=, =map=, =reward= |
+| =sea-serpents= | =id=, =name=, =text=, =health=, =strike-hull=, =strike-seconds=, =reach= (metres), =group= (the minimum), =interval-hours=, =chance=, =lifetime-minutes=, =reward= |
+| =firmament= | =constellations= (=id=, =name=, =text=, =nodes=: =id=, =name=, =cost= 1 .. 20, =requires= node ids, =effects=) |
+| =shared-quests= | =goal-factor=, =min-share=, =claim-cap=, =claim-seconds=, =gold-factor= (percent), =renown=, =points-every= |
+
+A =reward= has =gold-per-level=, =tier= (a gear tier nick, uncommon .. legendary), =sigil-set= (must exist), =sigil-chance= (per mille), =points= (Firmament points) and =renown= (online).
+
+Effect kinds: =attack-damage= (percent), =to-hit= (points), =armor= (points of armour), =gold= (percent), =price= (percent better), =move-speed= (percent), =spell-cost= (percent cheaper), =spell-magnitude= (percent); amounts -100 .. 1000, never 0.
+
+* What the reader refuses
+
+All =LF_ERROR_INVALID_DATA= naming the entry: a document that is no mapping or has another version, a missing, repeated or malformed id, a number out of its range or not a number, a map pixel off the 1000 x 500 map, a group whose minimum is above its maximum, a super dungeon without wings or past 8, a wing without a keeper, a keeper mobile or a roster, an unknown effect kind or a zero amount, a bonus that asks for fewer than two or more pieces than its set has or does not ask for more than the one before, two pieces in a slot, a reward naming a set that does not exist or a tier below uncommon, a star requiring an unknown star, itself or (through others) itself, a list that is no list.
+
+* Mods: overlays
+
+A mod extends the catalogue with a =big-content.yaml= in its data overlay (=LF_BIG_CONTENT_OVERLAY_FILE=, the same layout, =version: 1=, any sections).  =lf_content_catalogue_parse_overlay()= reads the base's documents again and the overlay after them into one staging catalogue:
+
+- an entry with an id the base (or a lower mod) has replaces it where it stood: a super dungeon, an Elite Gate grade, a serpent, a sigil set with all its pieces and bonuses, a constellation with all its stars, a single star (it may move to another constellation);
+- an entry with a new id is added after the others;
+- the =shared-quests= keys the overlay names replace the base's, the others stay;
+- nothing can be removed; an id twice in one document is still an error;
+- the whole is checked again: a star that requires one an overlay took away, a reward naming a set that is gone, two sets sharing a piece id are errors, and the overlay adds nothing.
+
+Offline, =LfBigContent= reads every mod's file in the mod load order (=lf_vfs_find_override_all()=, the lowest mod first) when it attaches, at each new game and before its save section loads (=lf_big_content_refresh_catalogue()=), only when the files or their contents changed; a file that does not parse is a warning and the built-in catalogue plays.  The ledger keeps ids a mod that left defined (they have no effect until it comes back: =lf_content_ledger_set_catalogue()=).  On a realm the =content-catalogue= key names the overlay files ([[file:server.org][server.org]]).  =lf.bigcontent.documents()= counts the documents read.
+
+* The built-in content
+
+Every =map= is the pixel of a real dungeon of the classic map (as numbers only), so the realm's session source can grow the wings and planes from that location's blocks (the real-data smoke =tests/arena2/test-arena2-online-content.c=): the Drowned Reliquary and the Ember Gate by Daggerfall, the Ashen Vault by Sentinel, the Hollow of Seven Doors and the Void Gate by Wayrest; an Elite Gate grade without =map= takes the pixel by Daggerfall.  Three super dungeons: the Drowned Reliquary (three wings, level 6, groups of one to five, sigils of the Warden's Vigil), the Ashen Vault (four wings, level 12, groups of two to five, the Ember Oath) and the Hollow of Seven Doors (three wings, level 9, a lockout of five days, the Wayfarer's Lot at 70 %).  Two Elite Gate grades: the Ember Gate (level 8, two ordinary gates closed first, health 2.2 and damage 1.4 times the gates' own) and the Void Gate (level 16, five gates, 3.4 and 1.9, groups of three to ten).  Two serpents: the Tide Wyrm (2400 health, one ship) and the Abyssal Leviathan (9000, two ships).  Four sigil sets (the Warden's Vigil, the Ember Oath, the Tidecaller's Sign, the Wayfarer's Lot) and four constellations (the Blade, the Shield, the Lamp, the Road) of 18 stars.
+
+* API
+
+=LfContentCatalogue= is a reference counted boxed type; =lf_content_catalogue_get_super_dungeon_count()= / =_get_super_dungeon()= / =_find_super_dungeon()= and the same for Elite Gates (=_elite_gate=), serpents (=_serpent=), sigil sets (=_sigil_set=, =_find_sigil_piece()=), constellations and nodes, =lf_content_catalogue_get_shared_rules()=, =lf_content_effect_describe()= (one line of text for an effect).  The records are plain structs owned by the catalogue (=LfSuperDungeonDef=, =LfSuperWing=, =LfEliteGateDef=, =LfSerpentDef=, =LfSigilSet=, =LfSigilPiece=, =LfSigilBonus=, =LfFirmamentNode=, =LfFirmamentConstellation=, =LfContentReward=, =LfContentEffect=, =LfSharedQuestRules=) and skipped by GIR.
+
+* Tests
+
+=tests/test-content-defs.c=: the built-in catalogue's content, every refusal above, the effect descriptions, overlays (replacing and adding entries of every kind, a constellation's stars going with it, the shared rules, refusals: a broken overlay, an orphaned requirement, a shared piece id, the base unchanged; files in order and a missing file).  =tests/test-big-content.c=: a mod's overlay in the session's VFS read at attach and at a new game, a broken one leaving the built-in catalogue.

@@ -20,7 +20,7 @@
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
-	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "saves", "mods", "debug",
+	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", NULL
 };
 
@@ -320,6 +320,16 @@ enum {
 	PROP_SUPPLY_BANDAGE_HEAL,
 	PROP_SUPPLY_REPAIR_KITS,
 	PROP_SUPPLY_REPAIR_AMOUNT,
+
+	/* bigcontent: (M19 U19.4, sigils, the Firmament, super dungeons, Elite Gates, the sea serpent) */
+	PROP_BIGCONTENT_ENABLED,
+	PROP_BIGCONTENT_SUPER_DUNGEONS,
+	PROP_BIGCONTENT_ELITE_GATES,
+	PROP_BIGCONTENT_SERPENTS,
+	PROP_BIGCONTENT_PARTY_SIZE,
+	PROP_BIGCONTENT_ANYWHERE,
+	PROP_BIGCONTENT_POINTS_PER_LEVELS,
+	PROP_BIGCONTENT_RESPEC_GOLD,
 
 	/* ai: (M12) */
 	PROP_AI_NAVIGATION,
@@ -4115,6 +4125,86 @@ lf_config_class_init(LfConfigClass *klass)
 		"the rarest coats named for the boss, added to the player's stable when steeds are on "
 		"(M19; 0: never)",
 		0, 1000, 50, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-enabled:
+	 *
+	 * The big content: sigil sets, the Firmament, super dungeons, Elite Gates and the sea serpent
+	 * (M19, U19.4).
+	 */
+	properties[PROP_BIGCONTENT_ENABLED] = g_param_spec_boolean("bigcontent-enabled", NULL,
+		"Sigil sets, the Firmament's stars, super dungeons, Elite Gates and the sea serpent: the "
+		"character's sigils and stars change the formulas, the content runs as the realm runs it "
+		"for a group of bigcontent.party-size (M19)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-super-dungeons:
+	 *
+	 * Super dungeons, with bigcontent.enabled.
+	 */
+	properties[PROP_BIGCONTENT_SUPER_DUNGEONS] = g_param_spec_boolean("bigcontent-super-dungeons", NULL,
+		"With bigcontent.enabled, the super dungeons can be entered (/content enter): several wings "
+		"grown from Daggerfall's dungeon blocks, a keeper at the end of each, a lockout on the full "
+		"reward (M19)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-elite-gates:
+	 *
+	 * Elite Gates, with bigcontent.enabled and gates.enabled.
+	 */
+	properties[PROP_BIGCONTENT_ELITE_GATES] = g_param_spec_boolean("bigcontent-elite-gates", NULL,
+		"With bigcontent.enabled and gates.enabled, harder Oblivion gates open now and then once enough "
+		"ordinary gates are closed: stronger Daedra and warden, a sigil of the Ember Oath (M19)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-serpents:
+	 *
+	 * The sea serpent, with bigcontent.enabled and sea.enabled.
+	 */
+	properties[PROP_BIGCONTENT_SERPENTS] = g_param_spec_boolean("bigcontent-serpents", NULL,
+		"With bigcontent.enabled and sea.enabled, a sea serpent may rise while you sail in deep water: "
+		"it strikes the ship's hull and is struck with harpoons (M19)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-party-size:
+	 *
+	 * The players the big content scales for.
+	 */
+	properties[PROP_BIGCONTENT_PARTY_SIZE] = g_param_spec_int("bigcontent-party-size", NULL,
+		"The number of players the big content's foes, serpents and rewards scale for; one offline, "
+		"the realm uses the group's size (M19)",
+		1, 40, 1, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-anywhere:
+	 *
+	 * Super dungeons from anywhere.
+	 */
+	properties[PROP_BIGCONTENT_ANYWHERE] = g_param_spec_boolean("bigcontent-anywhere", NULL,
+		"Enter a super dungeon from anywhere in the overworld, not only near its entrance (for scripts "
+		"and testing)", FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-points-per-levels:
+	 *
+	 * Levels per Firmament point.
+	 */
+	properties[PROP_BIGCONTENT_POINTS_PER_LEVELS] = g_param_spec_int("bigcontent-points-per-levels", NULL,
+		"Every this many character levels earns a Firmament point (0: none from levels); the big content "
+		"gives more (M19)", 0, 100, 5, RW_FLAGS);
+
+	/**
+	 * LfConfig:bigcontent-respec-gold:
+	 *
+	 * Gold per point to take the stars back.
+	 */
+	properties[PROP_BIGCONTENT_RESPEC_GOLD] = g_param_spec_int("bigcontent-respec-gold", NULL,
+		"Gold for each Firmament point spent to take every star back (/content respec); 0 is free (M19)",
+		0, 100000, 200, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

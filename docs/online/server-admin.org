@@ -121,6 +121,14 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =bots-difficulty= | =normal= | how well the bots play: =easy=, =normal=, =hard= or =expert= (reaction, aim, decisions; U17.3) |
 | =bots-loot= | =none= | what bots take from piles and bodies: =none=, =gold=, =valuables= or =all= (they always pass on a group's rolls; U17.3) |
 | =bots-fill-period= | =600= | game seconds between two checks that bring crews back to =bots-rooms= (the realm event =bots-fill=; U17.3) |
+| =content-enabled= | =false= | whether the realm runs the big content: super dungeon and Elite Gate runs for groups, the sea serpent and the shared world quests of a region (M19 U19.4, [[file:../bigcontent/server.org][bigcontent/server.org]]) |
+| =content-super-dungeons= | =true= | with =content-enabled=, groups may start super dungeon runs (=/content start super ID=) |
+| =content-elite-gates= | =true= | with =content-enabled=, Elite Gates open on the realm clock for groups to run |
+| =content-serpents= | =true= | with =content-enabled=, a sea serpent rises on the realm clock in a room of =content-sea-pixels= where enough ships sail |
+| =content-quests= | =true= | with =content-enabled=, every region has a shared world quest board everyone in it contributes to |
+| =content-sea-pixels= | empty | map pixels of open sea, =X,Y= separated by semicolons, whose exterior rooms host the sea serpent |
+| =content-run-seconds= | =5400= | real seconds a super dungeon or Elite Gate run may last before it collapses (60 .. 86400) |
+| =content-catalogue= | empty | big content overlay files (the layout of =data/big-content.yaml=, [[file:../bigcontent/catalogue.org][bigcontent/catalogue.org]]), separated by semicolons, read in order over the built-in catalogue when the server starts: the realm's own super dungeons, Elite Gate grades, serpents, sigil sets and stars; a file that cannot be read or does not parse stops the server with its error |
 | =bots-thinks-per-tick= | =64= | the most bot decisions per realm tick (50 ms): the bots' share of the server's time (U17.3) |
 | =room-navigation= | =true= | bake the walk and sight mesh of rooms whose plan carries geometry (=arena2= rooms do): foes path round walls and through doors, shots and spells need a clear line ([[file:combat.org][combat.org]]; U17.5) |
 | =foe-ranged= | =true= | foes with Daggerfall's ranged combat shoot arrows and spellcasting foes cast their spells (U17.5) |
