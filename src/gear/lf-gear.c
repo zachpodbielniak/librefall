@@ -2255,8 +2255,17 @@ on_generated(
 			source = LF_GEAR_SOURCE_BOSS;
 		/* M11 (U11.2): an elite's or a champion's body rolls as a boss's */
 		if (g_strcmp0(lf_hook_event_get_string(event, "rank"), "elite") == 0 ||
-		    g_strcmp0(lf_hook_event_get_string(event, "rank"), "champion") == 0)
+		    g_strcmp0(lf_hook_event_get_string(event, "rank"), "champion") == 0) {
 			source = LF_GEAR_SOURCE_BOSS;
+			/*
+			 * a theme that rolls no tiers (beasts carry no gear) would
+			 * leave the special body's extra pieces (LfFoes' drop, added
+			 * just before) untiered: such a body rolls as a boss without
+			 * the theme, so its pieces roll like any elite's
+			 */
+			if (theme != NULL && !theme->tiers)
+				theme = NULL;
+		}
 	} else {
 		source = LF_GEAR_SOURCE_TREASURE;
 		dungeon_type = lf_hook_event_get_int(event, "dungeon-type", -1);

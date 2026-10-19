@@ -402,6 +402,14 @@ Guests have no role.,Guests have no role.
 %s is now %s.,%s is now %s.
 A friend request waits for you (/friends).,A friend request waits for you (/friends).
 %u friend requests wait for you (/friends).,%u friend requests wait for you (/friends).
+Another player holds the name %s on this realm: you are %s here.,Another player holds the name %s on this realm: you are %s here.
+%s has found you again.,%s has found you again.
+%s is slain: the feud is over.,%s is slain: the feud is over.
+You offer %s a resurrection.,You offer %s a resurrection.
+%s declines your offer.,%s declines your offer.
+The sickness of the grave leaves you.,The sickness of the grave leaves you.
+You cannot go back in: %s,You cannot go back in: %s
+You pass back into the place where your body lies.,You pass back into the place where your body lies.
 You cannot reach %s: %s,You cannot reach %s: %s
 "%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it.","%s is yours, but steeds are off in this game: turn on steeds.enabled to keep it."
 "%s is yours, but your stable cannot take it: %s","%s is yours, but your stable cannot take it: %s"
@@ -420,6 +428,8 @@ The spell is resisted.,The spell is resisted.
 The spell misses.,The spell misses.
 Your realm skill %s rises to %d.,Your realm skill %s rises to %d.
 You slay %s.,You slay %s.
+%s has slain you; you lose %d gold.,%s has slain you; you lose %d gold.
+%s has slain you.,%s has slain you.
 %s has slain you; you lose %d gold. You will stand again shortly.,%s has slain you; you lose %d gold. You will stand again shortly.
 %s has slain you. You will stand again shortly.,%s has slain you. You will stand again shortly.
 You stand again.,You stand again.
@@ -439,6 +449,8 @@ You reach %s.,You reach %s.
 %s sets out for %s.,%s sets out for %s.
 Cloud save %s deleted.,Cloud save %s deleted.
 Cloud save %s stored on the realm.,Cloud save %s stored on the realm.
+You were seen: %s.,You were seen: %s.
+You see %s commit %s.,You see %s commit %s.
 You receive %u gold.,You receive %u gold.
 You are already waiting for a journey.,You are already waiting for a journey.
 This building was wrecked by raiders; the town is rebuilding it.,This building was wrecked by raiders; the town is rebuilding it.
@@ -459,6 +471,7 @@ no save %s,no save %s
 /bots fill 1 .. %d,/bots fill 1 .. %d
 "/bots fill: %s is not a role (tank, healer, damage)","/bots fill: %s is not a role (tank, healer, damage)"
 /bots [fill [N] [tank|healer|damage ...] | dismiss | list],/bots [fill [N] [tank|healer|damage ...] | dismiss | list]
+/spirit [raise | rejoin | state],/spirit [raise | rejoin | state]
 %s is badly hurt and will not go on.,%s is badly hurt and will not go on.
 Hidden Helm,Hidden Helm
 Hidden Pauldrons,Hidden Pauldrons

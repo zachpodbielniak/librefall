@@ -2232,11 +2232,11 @@ test_character_spirit(void)
 	guint version;
 	guint steps;
 
-	/* --- before the section: no step, no death --- */
+	/* --- before the section: only the document steps since format 9 (none for the section), no death --- */
 	old = load_fixture("v9/character-v6-sela.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, old, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 9);
 	character = section(converted, "character", &version);
 	g_assert_cmpuint(version, ==, 6);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
@@ -2250,7 +2250,7 @@ test_character_spirit(void)
 	ghost = load_fixture("v9/character-v6-wren-ghost.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, ghost, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 0);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 9);
 	spirit = section(converted, "spirit", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_true(g_variant_lookup(spirit, "state", "&s", &text));

@@ -1022,6 +1022,18 @@ test_loot(
 	g_assert_cmpint(lf_item_collection_count_gold(lf_container_get_items(lf_enemy_get_corpse(champion))), >=,
 	                40 * lf_entity_get_level(LF_ENTITY(champion)));
 
+	/* --- with the creature themes: a beast elite's extra pieces still
+	 * roll (the beast theme rolls no tiers on a plain body) --- */
+	g_object_set(f->world.config, "loot-creature-themes", TRUE, NULL);
+	spy.rolls = 0;
+	spy.boss = 0;
+	elite = spawn_at(f, 0, 8.0f);
+	g_assert_true(lf_foes_promote(f->foes, elite, LF_FOE_RANK_ELITE, 0));
+	lf_entity_die(LF_ENTITY(elite), player(f));
+	g_assert_cmpuint(spy.rolls, >, 0);
+	g_assert_cmpuint(spy.boss, ==, spy.rolls);
+	g_assert_cmpint(best_tier(elite), ==, LF_ITEM_TIER_EPIC);
+
 	lf_hook_bus_disconnect(f->world.hooks, handler);
 	g_free(spy.force);
 	(void)plain_pieces;
