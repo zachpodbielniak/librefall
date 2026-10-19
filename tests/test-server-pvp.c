@@ -45,6 +45,7 @@
 
 #include <librefall.h>
 #include "online/lf-server-world-private.h"
+#include "online/lf-server-pvp-private.h"
 #include <libregnum.h>
 
 #include <math.h>
@@ -1264,6 +1265,74 @@ battleground(
 	return room;
 }
 
+/* a hall floor of x0 .. x1, z0 .. z1 at y 0 as a plan's geometry (little-endian float32) */
+static GVariant *
+floor_geometry(
+	gfloat x0,
+	gfloat z0,
+	gfloat x1,
+	gfloat z1
+){
+	const gfloat tris[18] = { x0, 0.0f, z0, x1, 0.0f, z0, x1, 0.0f, z1,
+	                          x0, 0.0f, z0, x1, 0.0f, z1, x0, 0.0f, z1 };
+	guint32 *data;
+	guint i;
+
+	data = g_new(guint32, 18);
+	for (i = 0; i < 18; i++) {
+		union {
+			gfloat  f;
+			guint32 u;
+		} bits;
+
+		bits.f = tris[i];
+		data[i] = GUINT32_TO_LE(bits.u);
+	}
+	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, data, 18 * sizeof(guint32), TRUE, g_free, data);
+}
+
+/*
+ * The gaps unit G5: a realm without world data keeps a map's fixed
+ * offsets; against the walk mesh of the hall's plan a point just off the
+ * floor is moved onto it and one well outside is refused (put at the
+ * arrival).
+ */
+static void
+test_fixed_points(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfServerPlanSource) plans = NULL;
+	g_autofree gchar *key = NULL;
+	LfOnlineClient *players[2];
+	LfOnlineClient *sides[2];
+	GVariantDict plan;
+	gdouble at[3];
+	Realm realm;
+
+	realm_setup(&realm);
+	realm_start(&realm);
+	/* the hall: a floor from -10.5 to 10.5 (the bases stand at 12, the flags at 13) */
+	plans = lf_server_plan_source_new();
+	key = lf_pvp_room_key("capture-the-flag", 1);
+	g_variant_dict_init(&plan, NULL);
+	g_variant_dict_insert_value(&plan, "geometry", floor_geometry(-10.5f, -6.0f, 10.5f, 6.0f));
+	g_assert_true(lf_server_plan_source_set_plan(plans, key, g_variant_dict_end(&plan), &error));
+	g_assert_no_error(error);
+	lf_server_world_set_room_source(lf_server_get_world(realm.server), LF_SERVER_ROOM_SOURCE(plans));
+	battleground(&realm, "capture-the-flag", players, sides);
+	g_assert_cmpstr(lf_server_pvp_get_match_room(lf_server_get_pvp(realm.server), "ann"), ==, key);
+	/* four points and two bases checked: every one moved or refused */
+	g_assert_cmpuint(lf_server_pvp_get_points_checked(lf_server_get_pvp(realm.server)), ==, 6);
+	/* side 0's base (-12): onto the floor's edge */
+	g_assert_true(lf_server_pvp_get_match_point(lf_server_get_pvp(realm.server), "ann", 0, at));
+	g_assert_cmpfloat(at[0], >, -10.6);
+	g_assert_cmpfloat(at[0], <, -9.0);
+	/* side 0's flag (-13): 2.5 off the floor, refused: at the arrival */
+	g_assert_true(lf_server_pvp_get_match_point(lf_server_get_pvp(realm.server), "ann", 2, at));
+	g_assert_cmpfloat(fabs(at[0]), <, 0.01);
+	realm_teardown(&realm);
+}
+
 static void
 test_capture_the_flag(void)
 {
@@ -1953,6 +2022,7 @@ main(
 	g_test_add_func("/online/pvp/siege", test_siege);
 	g_test_add_func("/online/pvp/siege-held", test_siege_held);
 	g_test_add_func("/online/pvp/bots", test_bots);
+	g_test_add_func("/online/pvp/fixed-points", test_fixed_points);
 	g_test_add_func("/online/pvp/bot-groups", test_bot_groups);
 	g_test_add_func("/online/pvp/seasons", test_seasons);
 	g_test_add_func("/online/pvp/character-v3", test_character_fixture);

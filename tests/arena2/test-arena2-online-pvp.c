@@ -101,6 +101,64 @@ test_layouts(void)
 	}
 }
 
+/*
+ * The gaps unit G5: the points a realm with ARENA2 lays out stand on the
+ * hall's real floor in the open: head room over each (no table or shelf
+ * over a base, the M21 integration's overhead rule) and its bases
+ * apart, on every map.
+ */
+static void
+test_points_open(void)
+{
+	g_autoptr(LfServerSessionSource) source = NULL;
+	g_autoptr(GError) error = NULL;
+	LfSession *session;
+	guint i;
+
+	if (arena2 == NULL) {
+		g_test_skip("no Daggerfall data (set LIBREFALL_ARENA2 or install it)");
+		return;
+	}
+	source = lf_server_session_source_new_for_arena2(arena2, &error);
+	g_assert_no_error(error);
+	session = lf_server_session_source_get_session(source);
+	for (i = 0; i < G_N_ELEMENTS(maps); i++) {
+		g_autofree gchar *key = NULL;
+		LfPvpMapLayout layout;
+		LfCollisionWorld *collision;
+		LfWorld *world;
+		gdouble arrival[3];
+		guint p;
+		guint t;
+
+		g_assert_true(lf_pvp_map_layout(session, maps[i], &layout, arrival, &error));
+		g_assert_no_error(error);
+		g_assert_true(layout.walkable);
+		world = lf_session_get_world(session);
+		key = g_strdup_printf("pvp:%s:1", maps[i]);
+		g_assert_true(lf_world_enter_custom_interior(world, key, &error));
+		g_assert_no_error(error);
+		collision = lf_world_get_collision(world);
+		g_assert_nonnull(collision);
+		for (p = 0; p < layout.n_points + LF_PVP_TEAMS; p++) {
+			static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+			LfCollisionHit hit;
+			const gdouble *offset;
+			gfloat from[3];
+			gfloat room;
+
+			offset = p < layout.n_points ? layout.points[p].at : layout.spawn[p - layout.n_points];
+			for (t = 0; t < 3; t++)
+				from[t] = (gfloat)(arrival[t] + offset[t]);
+			from[1] += 0.1f;
+			room = lf_collision_world_raycast(collision, from, up, 20.0f, &hit) ? hit.distance : 20.0f;
+			g_printerr("# %s point %u: %.1f m of head room\n", maps[i], p, room);
+			g_assert_cmpfloat(room, >=, 2.0f);
+		}
+		(void)lf_world_exit_interior(world, NULL);
+	}
+}
+
 /* ------------------------------------------------------------------ */
 /* The smoke run                                                      */
 
@@ -558,6 +616,7 @@ main(
 
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 	g_test_add_func("/arena2/online-pvp/layouts", test_layouts);
+	g_test_add_func("/arena2/online-pvp/points-open", test_points_open);
 	g_test_add_func("/arena2/online-pvp/smoke", test_smoke);
 	return g_test_run();
 }

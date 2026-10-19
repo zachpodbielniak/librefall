@@ -97,6 +97,7 @@ typedef struct {
 	gdouble      spawn[LF_PVP_TEAMS][3];
 	MapPoint     points[8];
 	guint        n_points;
+	gboolean     floor_laid;  /* the gaps unit G5: laid out on the hall's real floor */
 } PvpMap;
 
 /*
@@ -108,27 +109,27 @@ static const PvpMap maps[] = {
 	{ "arena", "The Pit",
 	  { { -6.0, 0.0, 0.0 }, { 6.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -6.0, 0.0, 0.0 } },
-	    { LF_PVP_OBJECTIVE_BASE, 1, { 6.0, 0.0, 0.0 } } }, 2 },
+	    { LF_PVP_OBJECTIVE_BASE, 1, { 6.0, 0.0, 0.0 } } }, 2, FALSE },
 	{ "capture-the-flag", "Two Banners",
 	  { { -12.0, 0.0, 0.0 }, { 12.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_BASE, 1, { 12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_FLAG, 0, { -13.0, 0.0, 0.0 } },
-	    { LF_PVP_OBJECTIVE_FLAG, 1, { 13.0, 0.0, 0.0 } } }, 4 },
+	    { LF_PVP_OBJECTIVE_FLAG, 1, { 13.0, 0.0, 0.0 } } }, 4, FALSE },
 	{ "resource-control", "The Three Wells",
 	  { { -12.0, 0.0, 0.0 }, { 12.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_BASE, 1, { 12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, -7.0 } },
 	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, 0.0 } },
-	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, 7.0 } } }, 5 },
+	    { LF_PVP_OBJECTIVE_NODE, -1, { 0.0, 0.0, 7.0 } } }, 5, FALSE },
 	{ "iliac-siege", "The Iliac Bay Siege",
 	  { { -12.0, 0.0, 0.0 }, { 10.0, 0.0, 0.0 } },
 	  { { LF_PVP_OBJECTIVE_BASE, 0, { -12.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_BASE, 1, { 10.0, 0.0, 0.0 } },
 	    { LF_PVP_OBJECTIVE_GATE, 1, { -4.0, 0.0, -3.0 } },
 	    { LF_PVP_OBJECTIVE_GATE, 1, { -4.0, 0.0, 3.0 } },
-	    { LF_PVP_OBJECTIVE_BANNER, 1, { 8.0, 0.0, 0.0 } } }, 5 }
+	    { LF_PVP_OBJECTIVE_BANNER, 1, { 8.0, 0.0, 0.0 } } }, 5, FALSE }
 };
 
 static const PvpMap *
@@ -193,6 +194,7 @@ typedef struct {
 	guint         score[LF_PVP_TEAMS];
 	gboolean      anchored;
 	gdouble       anchor[3];
+	gdouble       spawn[LF_PVP_TEAMS][3]; /* the gaps unit G5: the bases' offsets as checked */
 	Objective     objectives[LF_PVP_MAX_OBJECTIVES];
 	guint         n_objectives;
 	gint          winner;     /* -1 undecided, 0 or 1, 2 a draw */
@@ -233,6 +235,7 @@ struct _LfServerPvp {
 	GHashTable       *deserters;   /* account -> gint64* (Unix s; stored) */
 	GHashTable       *blocks;      /* accounts refusing every duel (stored) */
 	GHashTable       *layouts;     /* map nick -> PvpMap* laid out on real floor */
+	guint             points_checked; /* the gaps unit G5: fixed points moved or refused */
 	GHashTable       *matches;     /* guint64* id -> Match* */
 	GPtrArray        *duels;       /* Duel* (challenges too) */
 	guint             season;
@@ -617,6 +620,7 @@ map_for(
 			laid->points[i].team = layout.points[i].team;
 			memcpy(laid->points[i].at, layout.points[i].at, sizeof(laid->points[i].at));
 		}
+		laid->floor_laid = TRUE;
 		g_message("online server: pvp map %s laid out on its hall's floor (%u points)", nick, laid->n_points);
 	} else if (source != NULL && LF_IS_SERVER_SESSION_SOURCE(source)) {
 		g_warning("online server: pvp map %s keeps its fixed points: %s", nick,
@@ -1664,10 +1668,15 @@ match_anchor(
 	Match         *m,
 	const gdouble *at
 ){
+	gdouble checked[(LF_PVP_MAX_OBJECTIVES + LF_PVP_TEAMS) * 3];
+	guint n;
 	guint i;
+	guint t;
+	gint changed;
 
 	m->anchored = TRUE;
 	memcpy(m->anchor, at, sizeof(m->anchor));
+	memcpy(m->spawn, m->map->spawn, sizeof(m->spawn));
 	m->n_objectives = 0;
 	for (i = 0; i < m->map->n_points && m->n_objectives < LF_PVP_MAX_OBJECTIVES; i++) {
 		const MapPoint *point;
@@ -1680,11 +1689,47 @@ match_anchor(
 		o->team = point->team;
 		o->claimer = -1;
 		map_point(m, point->at, o->home);
+	}
+
+	/*
+	 * The gaps unit G5: a map that was not laid out on the hall's real
+	 * floor (a realm without world data) keeps the table's fixed offsets;
+	 * they are checked against the walk mesh of the hall's plan when it
+	 * has one (lf_server_world_check_points()): a point off the floor is
+	 * moved onto it, one in a wall or out of the arrival's reach refused
+	 * (put at the arrival).
+	 */
+	if (!m->map->floor_laid) {
+		n = 0;
+		for (i = 0; i < m->n_objectives; i++, n++)
+			memcpy(&checked[n * 3], m->objectives[i].home, 3 * sizeof(gdouble));
+		for (t = 0; t < LF_PVP_TEAMS; t++, n++)
+			map_point(m, m->spawn[t], &checked[n * 3]);
+		changed = lf_server_world_check_points(world(self), m->room, m->anchor, checked, n);
+		if (changed > 0) {
+			g_message("online server: pvp match %" G_GUINT64_FORMAT ": %d of the map's points moved onto "
+			          "the hall's floor or refused", m->id, changed);
+			self->points_checked += (guint)changed;
+			n = 0;
+			for (i = 0; i < m->n_objectives; i++, n++)
+				memcpy(m->objectives[i].home, &checked[n * 3], 3 * sizeof(gdouble));
+			for (t = 0; t < LF_PVP_TEAMS; t++, n++) {
+				m->spawn[t][0] = checked[n * 3] - m->anchor[0];
+				m->spawn[t][1] = checked[n * 3 + 1] - m->anchor[1];
+				m->spawn[t][2] = checked[n * 3 + 2] - m->anchor[2];
+			}
+		}
+	}
+
+	for (i = 0; i < m->n_objectives; i++) {
+		Objective *o;
+
+		o = &m->objectives[i];
 		memcpy(o->pos, o->home, sizeof(o->pos));
 		if (o->kind == LF_PVP_OBJECTIVE_GATE) {
 			o->health = lf_server_config_get_pvp_gate_health(config(self));
 			o->state = 100;
-			publish_gate(self, m, m->n_objectives - 1);
+			publish_gate(self, m, i);
 		}
 	}
 }
@@ -1704,7 +1749,7 @@ fighter_place(
 		return;
 	/* side by side, a unit apart */
 	g_ptr_array_find(m->fighters, f, &index);
-	memcpy(offset, m->map->spawn[f->team], sizeof(offset));
+	memcpy(offset, m->spawn[f->team], sizeof(offset));
 	offset[2] += (gdouble)(index % LF_PVP_MAX_TEAM) - (gdouble)LF_PVP_MAX_TEAM / 2.0;
 	offset[2] *= 0.5;
 	map_point(m, offset, at);
@@ -1821,7 +1866,7 @@ match_spawn_bots(
 		f = (Fighter *)g_ptr_array_index(m->fighters, i);
 		if (!f->bot || !g_str_has_prefix(f->account, PLACEHOLDER_PREFIX))
 			continue;
-		map_point(m, m->map->spawn[f->team], at);
+		map_point(m, m->spawn[f->team], at);
 		account = lf_server_bots_spawn(lf_server_get_bots(self->server), bot_role(m, f), m->room, at, level,
 		                               &error);
 		if (account == NULL) {
@@ -3109,7 +3154,7 @@ lf_server_pvp_get_respawn(
 	*full = FALSE;
 	m = match_of(self, account, &f);
 	if (m != NULL && m->anchored) {
-		map_point(m, m->map->spawn[f->team], position);
+		map_point(m, m->spawn[f->team], position);
 		*full = TRUE;
 		return TRUE;
 	}
@@ -3704,4 +3749,30 @@ lf_server_pvp_new(
 	g_signal_connect_object(lf_server_get_world(server), "player-harmed", G_CALLBACK(on_player_harmed), self,
 	                        (GConnectFlags)0);
 	return g_steal_pointer(&self);
+}
+
+guint
+lf_server_pvp_get_points_checked(LfServerPvp *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_PVP(self), 0);
+	return self->points_checked;
+}
+
+gboolean
+lf_server_pvp_get_match_point(
+	LfServerPvp *self,
+	const gchar *account,
+	guint        index,
+	gdouble     *out
+){
+	Match *m;
+
+	g_return_val_if_fail(LF_IS_SERVER_PVP(self), FALSE);
+	g_return_val_if_fail(out != NULL, FALSE);
+
+	m = match_of(self, account, NULL);
+	if (m == NULL || !m->anchored || index >= m->n_objectives)
+		return FALSE;
+	memcpy(out, m->objectives[index].home, 3 * sizeof(gdouble));
+	return TRUE;
 }

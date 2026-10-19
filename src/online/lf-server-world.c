@@ -10897,6 +10897,65 @@ lf_server_world_reachable(
 	return lrg_nav_poly_mesh_get_polygon_region(mesh, a) == lrg_nav_poly_mesh_get_polygon_region(mesh, b);
 }
 
+gint
+lf_server_world_check_points(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *anchor,
+	gdouble       *points,
+	guint          n
+){
+	static const gfloat near_box[3] = { 1.0f, 1.5f, 1.0f };
+	static const gfloat search_box[3] = { 2.0f, 2.0f, 2.0f };
+	g_autoptr(GVariant) plan = NULL;
+	g_autoptr(LrgNavLevel) level = NULL;
+	g_autoptr(GError) error = NULL;
+	LrgNavPolyMesh *mesh;
+	gfloat a[3];
+	guint home;
+	guint poly;
+	guint i;
+	gint changed;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), -1);
+	g_return_val_if_fail(key != NULL && anchor != NULL && (points != NULL || n == 0), -1);
+
+	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty, key, &error);
+	if (plan == NULL || g_variant_lookup_value(plan, "geometry", NULL) == NULL)
+		return -1;
+	level = room_level(self, key, plan);
+	if (level == NULL || !lrg_nav_level_is_baked(level))
+		return -1;
+	mesh = lrg_nav_level_get_nav_mesh(level);
+	point_above(anchor, 0.0, a);
+	if (!lrg_nav_poly_mesh_find_nearest(mesh, a, near_box, NULL, &poly))
+		return -1;
+	home = lrg_nav_poly_mesh_get_polygon_region(mesh, poly);
+	changed = 0;
+	for (i = 0; i < n; i++) {
+		gdouble *point;
+		gfloat p[3];
+		gfloat on[3];
+
+		point = &points[i * 3];
+		point_above(point, 0.0, p);
+		if (lrg_nav_poly_mesh_find_nearest(mesh, p, search_box, on, &poly) &&
+		    lrg_nav_poly_mesh_get_polygon_region(mesh, poly) == home) {
+			if (hypot((gdouble)on[0] - point[0], (gdouble)on[2] - point[2]) <= 0.3)
+				continue;
+			/* beside a wall or a table: onto the floor next to it */
+			point[0] = on[0];
+			point[1] = on[1];
+			point[2] = on[2];
+		} else {
+			/* in a wall, or a part of the hall the arrival cannot reach: refused */
+			memcpy(point, anchor, 3 * sizeof(gdouble));
+		}
+		changed++;
+	}
+	return changed;
+}
+
 /* ------------------------------------------------------------------ */
 /* M18: the realm character as the market's authority                 */
 

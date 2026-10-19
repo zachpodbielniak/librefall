@@ -906,6 +906,25 @@ lf_server_world_count_guest_awards(
 	const gchar   *account
 );
 
+/*
+ * lf_server_world_check_points:
+ * The gaps unit G5: checks @n points (three doubles each, in place)
+ * against the walk mesh of the room @key's plan (its "geometry"), the
+ * room running or not: a point must stand on the mesh in the region of
+ * @anchor.  A point off it is moved to the nearest mesh point of that
+ * region within 2 units; one with none is refused and put at @anchor.
+ * Returns the points moved or refused, -1 when the plan has no walk mesh
+ * (nothing to check against).
+ */
+gint
+lf_server_world_check_points(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *anchor,
+	gdouble       *points,
+	guint          n
+);
+
 /* the replicated entity of the door @id of the running room @key, 0 when
  * there is none (tests) */
 guint64
