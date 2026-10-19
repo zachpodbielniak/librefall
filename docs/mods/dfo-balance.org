@@ -26,6 +26,8 @@ A foe's blow (=damage= with source =melee=, =hand-to-hand= or =ranged= and an at
 
 The rest of the arc tunes Daggerfall Online's own ports: the overhaul's sharp-edge and one-striker rules (BAL1, BAL2: librefall's [[file:physical-combat.org][physical-combat]] is its own model), the offline defaults of its elites and AI (BAL4: librefall has its own =foes.*= options), the paid-back blow, curses, loot that wins alone, PvP and Destruction's channels (BAL5 .. BAL9).
 
+The gaps pass (G9) looked at them again and left them: BAL1 .. BAL2, BAL4 and BAL5 .. BAL9 are tunings of Daggerfall Online's own ports (its overhaul, its offline defaults, its curses, loot, PvP and channel rules) and their numbers live in that project's source, which is not at hand to re-derive from; the descriptions of the slices name no rule that could be rebuilt without inventing it.  What the arc's two softcap laws asked for is built as options of librefall's own: the real-use law past 100 (=progression.real-use=) and the tougher dungeons (=foes.tough-dungeons=), see [[file:../entity/mastery.org][entity/mastery.org]] and [[file:../entity/foes.org][entity/foes.org]].
+
 * Tests
 
 =/builtin-mods/dfo-balance=: the Master Skills floor (a skill at 100 changes nothing, at 150 half a veteran, at 200 a whole one, a rat untouched, the setting off back to the place); a blow of 9999 from full health leaves 1 and the next kills; in the synthetic world's dungeon (a ruined castle, tier 6) a class foe spawns with its health times 1 + 2/14 (and as spawned with the rule off), a rat untouched, and its blow carries the veteran's to-hit and damage.

@@ -1194,6 +1194,10 @@ lf_crime_system_pickpocket(
 	/* --- the attempt --- */
 	tally(session, LF_SKILL_PICKPOCKET);
 	chance = lf_crime_pickpocket_chance(lf_entity_get_skill(player, LF_SKILL_PICKPOCKET));
+	/* G9: the Pickpocket master's Light Fingers */
+	if (lf_mastery_get_for_session(session) != NULL)
+		chance = CLAMP(chance + lf_mastery_get_perk_bonus(lf_mastery_get_for_session(session),
+		                                                  LF_SKILL_PICKPOCKET), 0, 100);
 	if (lf_random_success_roll(random, chance)) {
 		if (!lf_random_success_roll(random, 33)) {
 			g_autofree gchar *text = NULL;

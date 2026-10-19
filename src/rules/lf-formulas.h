@@ -1250,6 +1250,27 @@ lf_formulas_is_template_stackable(
 gboolean
 lf_formulas_is_item_stackable(LfItem *item);
 
+/**
+ * lf_formulas_set_stackable_bandages:
+ * @stackable: whether bandages stack
+ *
+ * Roleplay and Realism: Items' stackable bandages (the option
+ * supply.stackable-bandages): lf_formulas_is_item_stackable() answers
+ * %TRUE for the bandage too.  Process wide; the combat feel of a
+ * session sets it from the option.  Pieces already carried as separate
+ * items merge as they are next added.
+ */
+void
+lf_formulas_set_stackable_bandages(gboolean stackable);
+
+/**
+ * lf_formulas_get_stackable_bandages:
+ *
+ * Returns: whether bandages stack (lf_formulas_set_stackable_bandages())
+ */
+gboolean
+lf_formulas_get_stackable_bandages(void);
+
 G_END_DECLS
 
 #endif /* LF_FORMULAS_H */

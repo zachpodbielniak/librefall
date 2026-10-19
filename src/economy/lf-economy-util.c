@@ -656,6 +656,9 @@ lf_economy_shoplifting_chance(
 	player = lf_economy_player(session);
 	chance = 100 - (player != NULL ? lf_entity_get_skill(player, LF_SKILL_PICKPOCKET) : 0);
 	chance += quality + weight_and_items;
+	/* G9: the Pickpocket master's Light Fingers make the shelf safer */
+	if (session != NULL && lf_mastery_get_for_session(session) != NULL)
+		chance -= lf_mastery_get_perk_bonus(lf_mastery_get_for_session(session), LF_SKILL_PICKPOCKET);
 	clamp = lf_economy_table_ints(LF_ECONOMY_SHOPS_TABLE, "shoplifting-chance");
 	lo = clamp->len > 0 ? g_array_index(clamp, gint, 0) : 5;
 	hi = clamp->len > 1 ? g_array_index(clamp, gint, 1) : 95;
@@ -875,10 +878,14 @@ lf_economy_stock_shop(
 	LfMobileGender gender;
 	gint level;
 	guint i;
+	gboolean stock_condition;
 
 	g_return_if_fail(LF_IS_RANDOM(random));
 	g_return_if_fail(LF_IS_ITEM_COLLECTION(stock));
 
+	stock_condition = FALSE;
+	if (session != NULL && lf_session_get_config(session) != NULL)
+		g_object_get(lf_session_get_config(session), "economy-condition-prices", &stock_condition, NULL);
 	lf_item_collection_clear(stock);
 	templates = session != NULL ? lf_session_get_item_templates(session) : NULL;
 	if (templates == NULL)
@@ -890,6 +897,25 @@ lf_economy_stock_shop(
 	    lf_random_success_roll(random, lf_economy_table_int(LF_ECONOMY_SHOPS_TABLE,
 	                                                        "alchemist-recipe-chance", 25)))
 		add_potion_recipe(session, templates, random, stock);
+	/* G9: Roleplay and Realism: Items' alchemists' potions
+	 * (economy.alchemist-potions): ready potions on the shelf, more in
+	 * a better shop */
+	if (building_type == LF_BUILDING_TYPE_ALCHEMIST && session != NULL &&
+	    lf_session_get_config(session) != NULL && lf_session_get_magic(session) != NULL) {
+		gboolean potions;
+
+		potions = FALSE;
+		g_object_get(lf_session_get_config(session), "economy-alchemist-potions", &potions, NULL);
+		for (i = 0; potions && i < (guint)(1 + quality / 5); i++) {
+			g_autoptr(LfItem) potion = NULL;
+			g_autoptr(GError) potion_error = NULL;
+
+			potion = lf_potion_create_random(lf_magic_get_registry(lf_session_get_magic(session)), templates,
+			                                 random, &potion_error);
+			if (potion != NULL)
+				lf_item_collection_add(stock, potion);
+		}
+	}
 	if (building_type == LF_BUILDING_TYPE_GENERAL_STORE) {
 		g_autoptr(GArray) goods = NULL;
 
@@ -961,6 +987,14 @@ lf_economy_stock_shop(
 			if (!lf_random_success_roll(random, stock_chance))
 				continue;
 			item = make_stock_item(session, templates, random, group, (gint)j, level, gender);
+			if (item != NULL && stock_condition && lf_item_get_max_condition(item) > 0) {
+				gint share;
+
+				/* G9: store-quality condition: a poor shop sells worn pieces
+				 * (about half for quality 1), a fine one nearly new */
+				share = MIN(100, 45 + 2 * quality + lf_random_range(random, 0, 11));
+				lf_item_set_condition(item, lf_item_get_max_condition(item) * share / 100);
+			}
 			if (item != NULL)
 				lf_item_collection_add(stock, item);
 		}

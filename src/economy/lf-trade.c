@@ -43,11 +43,26 @@ item_cost(
 ){
 	gint cost;
 	gint stack;
+	gint value;
 
 	stack = MAX(lf_item_get_stack_count(item), 1);
+	value = lf_item_get_value(item);
+	/* G9: Roleplay and Realism: Items' condition based prices
+	 * (economy.condition-prices): a worn piece is worth a quarter plus
+	 * three quarters of its condition's share, bought or sold */
+	if ((mode == LF_TRADE_MODE_BUY || mode == LF_TRADE_MODE_SELL || mode == LF_TRADE_MODE_SELL_MAGIC) &&
+	    lf_item_get_max_condition(item) > 0 && session != NULL && lf_session_get_config(session) != NULL) {
+		gboolean condition_prices;
+
+		condition_prices = FALSE;
+		g_object_get(lf_session_get_config(session), "economy-condition-prices", &condition_prices, NULL);
+		if (condition_prices)
+			value = (gint)((gint64)value * (25 + 75 * (gint64)CLAMP(lf_item_get_condition(item), 0,
+			               lf_item_get_max_condition(item)) / lf_item_get_max_condition(item)) / 100);
+	}
 	switch (mode) {
 	case LF_TRADE_MODE_BUY:
-		cost = lf_economy_calculate_cost(session, lf_item_get_value(item), quality) * stack;
+		cost = lf_economy_calculate_cost(session, value, quality) * stack;
 		if ((holiday == lf_economy_holiday_id("merchants-festival") && guild_faction == 0) ||
 		    (holiday == lf_economy_holiday_id("tales-and-tallow") && guild_faction != 0 &&
 		     guild_faction == lf_economy_table_int(LF_ECONOMY_SHOPS_TABLE, "mages-guild-faction", 40)) ||
@@ -56,9 +71,9 @@ item_cost(
 			cost /= 2;
 		return cost;
 	case LF_TRADE_MODE_SELL:
-		return lf_economy_calculate_cost(session, lf_item_get_value(item), quality) * stack;
+		return lf_economy_calculate_cost(session, value, quality) * stack;
 	case LF_TRADE_MODE_SELL_MAGIC:
-		return lf_economy_calculate_cost(session, lf_item_get_value(item), quality);
+		return lf_economy_calculate_cost(session, value, quality);
 	case LF_TRADE_MODE_REPAIR:
 		return lf_trade_get_repair_cost(session, item, quality, guild_faction);
 	case LF_TRADE_MODE_IDENTIFY:

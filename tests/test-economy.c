@@ -607,6 +607,116 @@ test_bank_accounts(
 	g_assert_cmpint(lf_economy_gold_amount(t->session), ==, 100000000);
 }
 
+/* the potions on a shelf: bottles with a recipe */
+static guint
+count_potions(LfItemCollection *shelf)
+{
+	guint count;
+	guint i;
+
+	count = 0;
+	for (i = 0; i < lf_item_collection_get_count(shelf); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(shelf, i);
+		if (lf_item_get_group(item) == LF_ITEM_GROUP_USELESS_ITEMS1 && lf_item_get_potion_recipe(item) != 0)
+			count += (guint)MAX(lf_item_get_stack_count(item), 1);
+	}
+	return count;
+}
+
+/* G9: Roleplay and Realism's loan size, condition prices and alchemists' potions */
+static void
+test_rr_options(
+	Ec            *t,
+	gconstpointer  data
+){
+	g_autoptr(LfItem) blade = NULL;
+	g_autoptr(LfItemCollection) cheap = NULL;
+	g_autoptr(LfItemCollection) fine = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	LfBank *bank;
+	gint whole;
+	gint worn;
+	gint condition_cheap;
+	gint condition_fine;
+	guint i;
+
+	(void)data;
+	neutral_bargainer(t);
+
+	/* --- the loan per level: the classic rule, then this much --- */
+	bank = lf_economy_get_bank(t->economy);
+	g_assert_cmpint(lf_bank_get_max_loan(bank, t->session, 0), ==,
+	                lf_entity_get_level(LF_ENTITY(t->player)) * 50000);
+	g_object_set(t->world.config, "economy-loan-per-level", 12000, NULL);
+	g_assert_cmpint(lf_bank_get_max_loan(bank, t->session, 0), ==,
+	                lf_entity_get_level(LF_ENTITY(t->player)) * 12000);
+
+	/* --- condition prices: a worn blade is worth less, bought and sold --- */
+	blade = make_item(t, LF_ITEM_GROUP_WEAPONS, 0);
+	g_assert_cmpint(lf_item_get_max_condition(blade), >, 0);
+	whole = lf_trade_get_price(t->session, blade, LF_TRADE_MODE_BUY, 10, 0);
+	g_assert_cmpint(lf_trade_get_price(t->session, blade, LF_TRADE_MODE_SELL, 10, 0), >, 0);
+	lf_item_set_condition(blade, lf_item_get_max_condition(blade) / 2);
+	g_assert_cmpint(lf_trade_get_price(t->session, blade, LF_TRADE_MODE_BUY, 10, 0), ==, whole);
+	g_object_set(t->world.config, "economy-condition-prices", TRUE, NULL);
+	worn = lf_trade_get_price(t->session, blade, LF_TRADE_MODE_BUY, 10, 0);
+	g_assert_cmpint(worn, <, whole);
+	/* a quarter plus three quarters of a half: 62.5 percent, give or take the arithmetic */
+	g_assert_cmpint(worn, >, whole * 55 / 100);
+	g_assert_cmpint(worn, <, whole * 70 / 100);
+	lf_item_set_condition(blade, 0);
+	g_assert_cmpint(lf_trade_get_price(t->session, blade, LF_TRADE_MODE_BUY, 10, 0), <, whole * 30 / 100);
+	lf_item_set_condition(blade, lf_item_get_max_condition(blade));
+	g_assert_cmpint(lf_trade_get_price(t->session, blade, LF_TRADE_MODE_BUY, 10, 0), ==, whole);
+
+	/* a poor shop stocks worn pieces, a fine one nearly new */
+	random = lf_random_new(4242);
+	cheap = lf_item_collection_new();
+	fine = lf_item_collection_new();
+	lf_economy_stock_shop(t->session, random, cheap, LF_BUILDING_TYPE_WEAPON_SMITH, 1);
+	lf_economy_stock_shop(t->session, random, fine, LF_BUILDING_TYPE_WEAPON_SMITH, 20);
+	condition_cheap = 100;
+	condition_fine = 0;
+	for (i = 0; i < lf_item_collection_get_count(cheap); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(cheap, i);
+		if (lf_item_get_max_condition(item) > 0)
+			condition_cheap = MIN(condition_cheap, lf_item_get_condition(item) * 100 / lf_item_get_max_condition(item));
+	}
+	for (i = 0; i < lf_item_collection_get_count(fine); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(fine, i);
+		if (lf_item_get_max_condition(item) > 0)
+			condition_fine = MAX(condition_fine, lf_item_get_condition(item) * 100 / lf_item_get_max_condition(item));
+	}
+	g_assert_cmpint(condition_cheap, <=, 66);
+	g_assert_cmpint(condition_fine, >=, 80);
+	g_object_set(t->world.config, "economy-condition-prices", FALSE, NULL);
+
+	/* --- alchemists keep ready potions --- */
+	{
+		g_autoptr(LfItemCollection) plain = NULL;
+		g_autoptr(LfItemCollection) potions = NULL;
+		guint plain_count;
+		guint with_count;
+
+		plain = lf_item_collection_new();
+		potions = lf_item_collection_new();
+		lf_economy_stock_shop(t->session, random, plain, LF_BUILDING_TYPE_ALCHEMIST, 15);
+		plain_count = count_potions(plain);
+		g_object_set(t->world.config, "economy-alchemist-potions", TRUE, NULL);
+		lf_economy_stock_shop(t->session, random, potions, LF_BUILDING_TYPE_ALCHEMIST, 15);
+		with_count = count_potions(potions);
+		/* 1 + 15 / 5 = 4 ready potions on the shelf */
+		g_assert_cmpuint(plain_count, ==, 0);
+		g_assert_cmpuint(with_count, >=, 4);
+	}
+}
+
 static void
 test_bank_loans(
 	Ec            *t,
@@ -1644,6 +1754,7 @@ main(
 	g_test_add("/economy/shop/steal", Ec, NULL, ec_setup, test_shop_steal, ec_teardown);
 	g_test_add("/economy/bank/accounts", Ec, NULL, ec_setup, test_bank_accounts, ec_teardown);
 	g_test_add("/economy/bank/loans", Ec, NULL, ec_setup, test_bank_loans, ec_teardown);
+	g_test_add("/economy/rr-options", Ec, NULL, ec_setup, test_rr_options, ec_teardown);
 	g_test_add("/economy/bank/house-ship", Ec, NULL, ec_setup, test_bank_house_ship, ec_teardown);
 	g_test_add("/economy/tavern", Ec, NULL, ec_setup, test_tavern, ec_teardown);
 	g_test_add("/economy/training", Ec, NULL, ec_setup, test_training, ec_teardown);
