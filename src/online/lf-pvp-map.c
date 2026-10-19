@@ -30,6 +30,15 @@
  * base); the space is measured up to LAYOUT_OPEN_MAX metres */
 #define LAYOUT_OPEN_SHARE (0.8f)
 #define LAYOUT_OPEN_MAX (20.0f)
+/* M21 integration: the share of the room's usual height over a point that
+ * must be free of furniture, looked at a metre round it too */
+#define LAYOUT_OVERHEAD_SHARE (0.9f)
+#define LAYOUT_OPEN_REACH (1.0f)
+/* M21 integration: a point keeps this much room round it at chest height
+ * (no base squeezed into a corner or against a table), while enough
+ * samples are left */
+#define LAYOUT_CLEARANCE (1.5f)
+#define LAYOUT_CLEARANCE_HEIGHT (1.0f)
 
 /* the blocks each map is laid out from (name prefixes), best first */
 static const struct {
@@ -331,6 +340,43 @@ add_point(
 	p->at[2] = (gdouble)(at[2] - arrival[2]);
 }
 
+/*
+ * nothing_overhead:
+ * M21 integration: whether the space over @at is free up to @height
+ * metres (just under the room's usual ceiling), looked at from above: a
+ * ray cast down from there at @at and four points a metre round it
+ * (an arm's reach: nothing to stand under or against) lands on the floor, not on furniture.  Daggerfall's models
+ * have no faces underneath, so a ray cast up from the floor goes through
+ * a table top or a gallery (v0.13's siege base stood under one); one cast
+ * down meets it.
+ */
+static gboolean
+nothing_overhead(
+	LfCollisionWorld *collision,
+	const gfloat     *at,
+	gfloat            height
+){
+	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	static const gfloat around[5][2] = {
+		{ 0.0f, 0.0f }, { LAYOUT_OPEN_REACH, 0.0f }, { -LAYOUT_OPEN_REACH, 0.0f },
+		{ 0.0f, LAYOUT_OPEN_REACH }, { 0.0f, -LAYOUT_OPEN_REACH }
+	};
+	guint k;
+
+	for (k = 0; k < G_N_ELEMENTS(around); k++) {
+		LfCollisionHit hit;
+		gfloat from[3];
+
+		from[0] = at[0] + around[k][0];
+		from[1] = at[1] + height;
+		from[2] = at[2] + around[k][1];
+		if (lf_collision_world_raycast(collision, from, down, height, &hit) &&
+		    hit.distance < height - 0.4f)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 gboolean
 lf_pvp_map_layout(
 	LfSession       *session,
@@ -436,11 +482,52 @@ lf_pvp_map_layout(
 			median = g_array_index(sorted, gfloat, sorted->len / 2);
 			open = g_array_new(FALSE, FALSE, 3 * sizeof(gfloat));
 			for (i = 0; i < floor->len; i++)
-				if (g_array_index(heights, gfloat, i) >= median * LAYOUT_OPEN_SHARE)
+				if (g_array_index(heights, gfloat, i) >= median * LAYOUT_OPEN_SHARE &&
+				    nothing_overhead(collision, &g_array_index(floor, gfloat, i * 3),
+				                     MAX(median * LAYOUT_OVERHEAD_SHARE, 1.0f)))
 					g_array_append_vals(open, &g_array_index(floor, gfloat, i * 3), 1);
 			if (open->len >= LAYOUT_MIN_SAMPLES) {
 				g_array_unref(floor);
 				floor = g_steal_pointer(&open);
+			}
+		}
+
+		/* M21 integration: and room round it: eight rays at chest height
+		 * reach LAYOUT_CLEARANCE before a wall or a piece of furniture
+		 * (v0.13's siege base stood in a corner facing a tall table) */
+		if (collision != NULL) {
+			g_autoptr(GArray) clear = NULL;
+
+			clear = g_array_new(FALSE, FALSE, 3 * sizeof(gfloat));
+			for (i = 0; i < floor->len; i++) {
+				const gfloat *at;
+				gboolean roomy;
+				guint k;
+
+				at = &g_array_index(floor, gfloat, i * 3);
+				roomy = TRUE;
+				for (k = 0; k < 8 && roomy; k++) {
+					LfCollisionHit hit;
+					gfloat from[3];
+					gfloat dir[3];
+					gdouble angle;
+
+					angle = (gdouble)k * G_PI / 4.0;
+					dir[0] = (gfloat)cos(angle);
+					dir[1] = 0.0f;
+					dir[2] = (gfloat)sin(angle);
+					from[0] = at[0];
+					from[1] = at[1] + LAYOUT_CLEARANCE_HEIGHT;
+					from[2] = at[2];
+					if (lf_collision_world_raycast(collision, from, dir, LAYOUT_CLEARANCE, &hit))
+						roomy = FALSE;
+				}
+				if (roomy)
+					g_array_append_vals(clear, at, 1);
+			}
+			if (clear->len >= LAYOUT_MIN_SAMPLES) {
+				g_array_unref(floor);
+				floor = g_steal_pointer(&clear);
 			}
 		}
 	}
