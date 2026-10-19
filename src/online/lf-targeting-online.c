@@ -12,10 +12,16 @@
  * Realm foes' puppets get their realm ids from the world game's own
  * amendment (lf-world-game.c).  Nothing here decides a blow or a spell:
  * those stay the realm's (U17.5).
+ *
+ * This is the one path a target's realm id travels (the gaps pass,
+ * batch 3): without tab targeting the classic target (the macro runner's,
+ * /target and /assist) is reported here too when it is a realm foe, and
+ * the multibox's own report carries only what has no realm id.
  */
 
 #include "librefall.h"
 #include "online/lf-targeting-online-private.h"
+#include "online/lf-world-game-private.h"
 
 #include <string.h>
 
@@ -310,6 +316,18 @@ report(
 		kind = unit->kind == LF_TARGET_KIND_PEER || unit->id == LF_ENTITY_PLAYER_LOAD_ID
 		       ? LF_ONLINE_UNIT_TARGET_PLAYER : LF_ONLINE_UNIT_TARGET_FOE;
 		id = unit->realm_id;
+	} else if (!lf_targeting_is_enabled(self->targeting) && self->session != NULL) {
+		/* classic targeting: the macro runner's target, a realm foe by its id */
+		LfMacroRunner *runner;
+		LfEntity *target;
+
+		runner = lf_macro_runner_get_for_session(self->session);
+		target = runner != NULL ? lf_macro_runner_get_target(runner) : NULL;
+		if (target != NULL && lf_entity_get_health(target) > 0) {
+			id = lf_world_game_find_entity(self->session, target);
+			if (id != 0)
+				kind = LF_ONLINE_UNIT_TARGET_FOE;
+		}
 	}
 	if (self->since_sent < LF_TARGETING_ONLINE_MIN_SECONDS)
 		return;

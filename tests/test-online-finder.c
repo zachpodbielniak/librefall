@@ -1839,6 +1839,161 @@ test_delve_instance(void)
 	realm_teardown(&realm);
 }
 
+
+/*
+ * The gaps pass (batch 3): the realm's delve keeper on floor the group
+ * reaches, as the offline keeper since the batch 2 integration.  The
+ * plan's walk mesh is a hall (x -10 .. 10) and a ledge across a gap
+ * (x 20 .. 26) the walk cannot cross; the room's strongest foe stands on
+ * the ledge.  The keeper called where the rat fell (on the hall's floor)
+ * stays there; called again with no fallen foe (a room that slept: the
+ * keeper gone), it would stand at the strongest foe on the ledge, and
+ * comes a few metres from Delia instead, on her floor.
+ */
+
+/* the floor x0 .. x1, z -6 .. 6 at y 0, as two triangles (little-endian float32) */
+static void
+add_floor(
+	guint32 *data,
+	gfloat   x0,
+	gfloat   x1
+){
+	const gfloat tris[18] = { x0, 0.0f, -6.0f, x1, 0.0f, -6.0f, x1, 0.0f, 6.0f,
+	                          x0, 0.0f, -6.0f, x1, 0.0f, 6.0f, x0, 0.0f, 6.0f };
+	guint i;
+
+	for (i = 0; i < 18; i++) {
+		union {
+			gfloat  f;
+			guint32 u;
+		} bits;
+
+		bits.f = tris[i];
+		data[i] = GUINT32_TO_LE(bits.u);
+	}
+}
+
+/* where the foe @want of @room stands */
+static void
+foe_position(
+	Realm       *realm,
+	const gchar *room,
+	guint32      want,
+	gdouble     *out
+){
+	g_autoptr(GVariant) snapshot = NULL;
+	g_autoptr(GVariant) foes = NULL;
+	GVariantIter iter;
+	const gchar *name;
+	gboolean alive;
+	guint32 id;
+	guint32 hp;
+	gdouble x;
+	gdouble y;
+	gdouble z;
+
+	snapshot = lf_server_world_describe_room(lf_server_get_world(realm->server), room);
+	g_assert_nonnull(snapshot);
+	foes = g_variant_lookup_value(snapshot, "foes", G_VARIANT_TYPE("a(usbuddd)"));
+	g_variant_iter_init(&iter, foes);
+	while (g_variant_iter_next(&iter, "(u&sbuddd)", &id, &name, &alive, &hp, &x, &y, &z)) {
+		if (id == want) {
+			out[0] = x;
+			out[1] = y;
+			out[2] = z;
+			return;
+		}
+	}
+	g_assert_not_reached();
+}
+
+typedef struct {
+	Realm       *realm;
+	const gchar *room;
+} KeeperBack;
+
+static gboolean
+keeper_back(gpointer data)
+{
+	KeeperBack *k;
+	LfServerFoeView view;
+
+	k = (KeeperBack *)data;
+	step(k->realm);
+	return lf_server_world_find_foe(lf_server_get_world(k->realm->server), k->room, 0x7ffffff0u, &view) &&
+	       view.alive;
+}
+
+static void
+test_delve_keeper_reach(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *instance = NULL;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	GVariantDict plan;
+	GVariantBuilder foes;
+	KeeperBack back;
+	guint32 *geometry;
+	gdouble origin[3] = { 0.0, 0.0, 0.0 };
+	gdouble at[3];
+	Realm realm;
+
+	realm_setup(&realm);
+	/* a frail rat in the hall, a sturdy one on the ledge (the strongest) */
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, 1.0, 4);
+	add_foe(&foes, 11, 23.0, 400);
+	g_variant_dict_init(&plan, NULL);
+	g_variant_dict_insert_value(&plan, "foes", g_variant_builder_end(&foes));
+	g_variant_dict_insert_value(&plan, "spawn", g_variant_new("(ddd)", 0.0, 0.0, 0.0));
+	geometry = g_new(guint32, 36);
+	add_floor(geometry, -10.0f, 10.0f);
+	add_floor(geometry + 18, 20.0f, 26.0f);
+	g_variant_dict_insert_value(&plan, "geometry",
+	                            g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, geometry, 36 * sizeof(guint32),
+	                                                    TRUE, g_free, geometry));
+	g_assert_true(lf_server_plan_source_set_plan(realm.plans, DUNGEON, g_variant_dict_end(&plan), &error));
+	g_assert_no_error(error);
+	/* half the foes is the objective: the hall's rat alone */
+	g_object_set(realm.config, "bots-enabled", TRUE, "finder-fill-after", 0u, "finder-objective-percent", 50u,
+	             NULL);
+	realm_start(&realm);
+	a = join(&realm, LF_ONLINE_MODE_REGISTER, "delia", "Delia");
+	b = join(&realm, LF_ONLINE_MODE_REGISTER, "bram", "Bram");
+	enter(&realm, a, OUTSIDE, 0.0);
+	enter(&realm, b, OUTSIDE, 1.0);
+	g_assert_true(send_queue(a, LF_FINDER_KIND_DELVE, DX, DY, 1, TANK));
+	g_assert_true(send_queue(b, LF_FINDER_KIND_DELVE, DX, DY, 1, HEALER));
+	run_for(&realm, 0.2);
+	step(&realm);
+	g_assert_true(wait_status(&realm, a, LF_FINDER_STATUS_PROPOSED));
+	g_assert_true(send_command(a, LF_FINDER_COMMAND_ACCEPT, 0, NULL));
+	g_assert_true(send_command(b, LF_FINDER_COMMAND_ACCEPT, 0, NULL));
+	g_assert_true(wait_status(&realm, b, LF_FINDER_STATUS_INSTANCE));
+	instance = g_strdup(lf_server_finder_get_instance_room(finder(&realm), "delia"));
+	enter(&realm, a, instance, 0.0);
+	g_assert_true(lf_server_world_is_room_run(lf_server_get_world(realm.server), instance));
+
+	/* --- the hall's rat falls: the keeper comes where it fell, on the hall's floor --- */
+	slay(&realm, a, instance, 10);
+	g_assert_true(foe_alive(&realm, instance, 0x7ffffff0u));
+	foe_position(&realm, instance, 0x7ffffff0u, at);
+	g_assert_cmpfloat(fabs(at[0] - 1.0), <, 0.5);
+
+	/* --- the keeper gone (a room that slept): called again with no fallen
+	 * foe, not on the ledge with the strongest but on Delia's floor --- */
+	lf_server_world_remove_foe(lf_server_get_world(realm.server), instance, 0x7ffffff0u);
+	back.realm = &realm;
+	back.room = instance;
+	g_assert_true(run_until(&realm, keeper_back, &back, 10.0));
+	foe_position(&realm, instance, 0x7ffffff0u, at);
+	g_assert_cmpfloat(at[0], >=, -10.0);
+	g_assert_cmpfloat(at[0], <=, 10.0);
+	g_assert_true(lf_server_world_reachable(lf_server_get_world(realm.server), instance, origin, at));
+	realm_teardown(&realm);
+}
+
 /* ------------------------------------------------------------------ */
 /* The random-dungeon queue                                           */
 
@@ -1908,6 +2063,7 @@ main(
 	g_test_add_func("/online/finder/party-travel", test_party_travel);
 	g_test_add_func("/online/finder/quests", test_quests);
 	g_test_add_func("/online/finder/delve-instance", test_delve_instance);
+	g_test_add_func("/online/finder/delve-keeper-reach", test_delve_keeper_reach);
 	g_test_add_func("/online/finder/random", test_random);
 	return g_test_run();
 }

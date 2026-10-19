@@ -1615,6 +1615,75 @@ find_strongest(
 }
 
 /*
+ * keeper_reachable:
+ * The gaps pass (batch 3): the offline keeper's rule on the realm (the
+ * batch 2 integration's keeper_floor() in lf-delves.c).  @pos (where the
+ * last foe fell, or the strongest foe stands) is checked against the
+ * walk mesh of the room's plan from a member of the instance standing in
+ * the room (else the room's spawn): on the floor of the members' region
+ * it stays (moved onto the floor beside a wall); off it (a ledge, a pit,
+ * a part the members cannot walk to) the keeper comes a few metres from
+ * the member towards it, or at the member's feet when that is no floor of
+ * theirs either.  A plan without a walk mesh leaves @pos as it is.
+ * Returns TRUE when @pos was changed.
+ */
+static gboolean
+keeper_reachable(
+	LfServerFinder *self,
+	Instance       *inst,
+	gdouble        *pos
+){
+	g_autoptr(GPtrArray) members = NULL;
+	LfServerWorld *world;
+	gdouble anchor[3];
+	gdouble toward[3];
+	gdouble dx;
+	gdouble dz;
+	gdouble length;
+	gboolean anchored;
+	gint changed;
+	guint i;
+
+	world = lf_server_get_world(self->server);
+	anchored = FALSE;
+	members = members_of(inst);
+	for (i = 0; i < members->len && !anchored; i++) {
+		const gchar *account;
+
+		account = (const gchar *)g_ptr_array_index(members, i);
+		anchored = g_strcmp0(lf_server_get_player_room(self->server, account), inst->room) == 0 &&
+		           lf_server_get_player_position(self->server, account, anchor);
+	}
+	if (!anchored && !lf_server_world_get_spawn(world, inst->room, anchor))
+		return FALSE;
+
+	/* --- on the members' floor: kept (or onto the floor beside it) --- */
+	{
+		gdouble point[3];
+
+		memcpy(point, pos, sizeof(point));
+		changed = lf_server_world_check_points(world, inst->room, anchor, point, 1);
+		if (changed <= 0)
+			return FALSE;
+		if (point[0] != anchor[0] || point[1] != anchor[1] || point[2] != anchor[2]) {
+			memcpy(pos, point, sizeof(point));
+			return TRUE;
+		}
+	}
+
+	/* --- refused: a few metres from the member, its way --- */
+	dx = pos[0] - anchor[0];
+	dz = pos[2] - anchor[2];
+	length = sqrt(dx * dx + dz * dz);
+	toward[0] = anchor[0] + (length > 1e-3 ? dx / length * 3.0 : 0.0);
+	toward[1] = anchor[1];
+	toward[2] = anchor[2] + (length > 1e-3 ? dz / length * 3.0 : 0.0);
+	(void)lf_server_world_check_points(world, inst->room, anchor, toward, 1);
+	memcpy(pos, toward, sizeof(toward));
+	return TRUE;
+}
+
+/*
  * summon_keeper:
  * M12's rule on the realm: once a finder delve's group slew its
  * objective, the delve's keeper comes where the last foe fell: of the
@@ -1622,8 +1691,9 @@ find_strongest(
  * the party and the week's affixes) and its damage; its body holds the
  * run's pieces (the tier's reward tier and item level, rolled by the
  * realm's own session when it has one) and the tier's gold.  The keeper
- * is transient: a restart calls it again (check_keeper()).  FALSE when
- * the room runs no foe to take the kind from.
+ * is transient: a restart calls it again (check_keeper()).  It stands on
+ * floor the group's walk reaches (keeper_reachable()).  FALSE when the
+ * room runs no foe to take the kind from.
  */
 static gboolean
 summon_keeper(
@@ -1665,6 +1735,10 @@ summon_keeper(
 	health = (guint)CLAMP((gdouble)strongest.max_health * health_scale, 1.0, 100000.0);
 	if (last != 0 && lf_server_world_find_foe(world, inst->room, last, &fell))
 		memcpy(strongest.pos, fell.pos, sizeof(strongest.pos));
+	/* the gaps pass (batch 3): on floor the group's walk reaches */
+	if (keeper_reachable(self, inst, strongest.pos))
+		g_debug("online server: the keeper of %s placed where the group reaches (%.1f %.1f %.1f)",
+		        inst->room, strongest.pos[0], strongest.pos[1], strongest.pos[2]);
 	lf_delve_tier_get((gint)tier, &row);
 
 	/* the gaps unit (G4): the run's pieces are personal (personal_pieces(),

@@ -147,12 +147,12 @@ so attacks whatever the leader targets.  The M16 "assist" input action still cal
 
 | Opcode | Way | Payload |
 |--------+-----+---------|
-| =target-unit= (31) | client | "(yt)": =LfOnlineUnitTargetKind= (none, foe, player) and the realm entity id |
-| =unit-target= (108) | server | "(tyt)": the sender's body id, then the kind and id |
+| =target-unit= (33) | client | "(yt)": =LfOnlineUnitTargetKind= (none, foe, player) and the realm entity id |
+| =unit-target= (109) | server | "(tyt)": the sender's body id, then the kind and id |
 
 The realm also tells each room which player each of its foes fights (=lf_server_relay_foe_targets()= from the server's tick: =unit-target= with the foe as the body, when it changes, at most every 0.25 s, and again every 5 s while it fights, for players who came later), so a realm foe's puppet has a target-of-target (the puppet's own local mind is ignored).
 
-The client sends its target when it changed (at most every 0.25 s) and again every 5 s for players who came into the room later; only realm units go (a puppet's realm id, a player's body).  The server never trusts it: a foe must be one of the sender's running room (=lf_server_world_get_foe()=), a player one in the same room, anything else is dropped; it relays to every other player of the room.  It decides nothing: blows, arrows and spells on puppets stay the realm's (U17.5).
+The client sends its target when it changed (at most every 0.25 s) and again every 5 s for players who came into the room later; only realm units go (a puppet's realm id, a player's body).  With =combat.tab-targeting= off the classic target (the macro runner's: =/target=, =/assist=) goes the same way when it is a realm foe's puppet, so this is the one path a target's realm id travels: the multibox's own =target= report carries only what has no realm id (a foe of the player's own world by name and place, a member by account; [[file:../online/multiboxing.org][online/multiboxing.org]]).  The server never trusts it: a foe must be one of the sender's running room (=lf_server_world_get_foe()=), a player one in the same room, anything else is dropped; it relays to every other player of the room.  It decides nothing: blows, arrows and spells on puppets stay the realm's (U17.5).
 
 A member of the group selected as the target becomes the party target (so M17 casts party spells at its body), and a party target set elsewhere (a party frame, =/target Name=) becomes the target when its body is in the room.
 

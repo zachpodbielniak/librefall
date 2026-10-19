@@ -45,6 +45,7 @@
 #include "fixtures/lf-test-session.h"
 #include "online/lf-world-game-private.h"
 #include "online/lf-server-world-private.h"
+#include "online/lf-server-multibox-private.h"
 
 #define PASSWORD "correct horse battery staple"
 
@@ -2268,6 +2269,133 @@ test_puppet_targeting(
 	g_assert_false(lf_targeting_get_target(targeting, NULL, NULL));
 }
 
+/*
+ * One path for a target's realm id (the gaps pass, batch 3): the
+ * multibox's own target report and tab targeting's target-unit both used
+ * to carry a realm foe's id.  Now, with tab targeting off, the classic
+ * target (the macro runner's) on a realm foe goes out on target-unit by
+ * its id, and the multibox's report says nothing of it (no foe in a
+ * member-target); a member's realm foe heard on unit-target is what
+ * /assist takes, the very puppet.
+ */
+typedef struct {
+	guint64 body;     /* the unit-target heard by bot-mira */
+	guint8  kind;
+	guint64 id;
+	guint   unit_targets;
+	guint   member_foes;  /* member-targets naming a foe, heard by bot-mira */
+} OnePath;
+
+static void
+on_one_path_bot(
+	LfServer    *server,
+	const gchar *account,
+	guint        opcode,
+	GVariant    *payload,
+	gpointer     user_data
+){
+	OnePath *heard;
+
+	(void)server;
+	heard = (OnePath *)user_data;
+	if (g_strcmp0(account, "bot-mira") != 0)
+		return;
+	if (opcode == LF_ONLINE_OPCODE_UNIT_TARGET) {
+		g_variant_get(payload, "(tyt)", &heard->body, &heard->kind, &heard->id);
+		heard->unit_targets++;
+	} else if (opcode == LF_ONLINE_OPCODE_MEMBER_TARGET) {
+		guint8 kind;
+
+		g_variant_get_child(payload, 2, "y", &kind);
+		if (kind == LF_MULTIBOX_TARGET_FOE)
+			heard->member_foes++;
+	}
+}
+
+static void
+test_one_target_path(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) invite = NULL;
+	g_autoptr(GVariant) accept = NULL;
+	g_autoptr(GVariant) told = NULL;
+	g_autoptr(GError) error = NULL;
+	LfMacroRunner *runner;
+	LfMultibox *multibox;
+	LfEnemy *puppet;
+	OnePath heard;
+	gulong handler;
+	gboolean assisted;
+	gfloat feet[3];
+	guint64 foe;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	memset(&heard, 0, sizeof(heard));
+	arrive(f);
+	foe = lf_server_world_get_entity_id(lf_server_get_world(f->server), f->room, 7001);
+	g_assert_cmpuint(foe, !=, 0);
+	run_for(f, 0.3);
+	puppet = lf_world_game_get_puppet(f->game, foe);
+	g_assert_nonnull(puppet);
+	g_object_set(f->world.config, "combat-tab-targeting", FALSE, NULL);
+
+	/* --- Mira, a realm bot, in Brienne's group and room --- */
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_server_add_bot(f->server, "bot-mira", "Mira", f->room, feet[0] + 1.5, feet[1],
+	                                feet[2], 0.0, &error));
+	g_assert_no_error(error);
+	invite = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)LF_PARTY_COMMAND_INVITE, "bot-mira",
+	                                          "", 0u));
+	accept = g_variant_ref_sink(g_variant_new("(yssu)", (guint8)LF_PARTY_COMMAND_ACCEPT, "brienne",
+	                                          "", 0u));
+	g_assert_true(lf_server_groups_handle(lf_server_get_groups(f->server), "brienne",
+	                                      LF_ONLINE_OPCODE_PARTY, invite));
+	g_assert_true(lf_server_groups_handle(lf_server_get_groups(f->server), "bot-mira",
+	                                      LF_ONLINE_OPCODE_PARTY, accept));
+	g_assert_true(run_until(f, mira_seen));
+	handler = g_signal_connect(f->server, "bot-message", G_CALLBACK(on_one_path_bot), &heard);
+
+	/* --- Brienne's classic target, the realm's foe: on target-unit only --- */
+	multibox = lf_multibox_attach(f->session, f->client);
+	g_assert_nonnull(multibox);
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_nonnull(runner);
+	lf_macro_runner_set_target(runner, LF_ENTITY(puppet));
+	for (i = 0; i < 60 && heard.unit_targets == 0; i++) {
+		lf_multibox_update(multibox, 0.1);
+		run_for(f, 0.05);
+	}
+	g_assert_cmpuint(heard.unit_targets, >, 0);
+	g_assert_cmpuint(heard.body, ==, lf_online_client_get_entity_id(f->client));
+	g_assert_cmpint(heard.kind, ==, LF_ONLINE_UNIT_TARGET_FOE);
+	g_assert_cmpuint(heard.id, ==, foe);
+	/* a few more frames: the multibox's own report never names the foe */
+	for (i = 0; i < 10; i++) {
+		lf_multibox_update(multibox, 0.1);
+		run_for(f, 0.02);
+	}
+	g_assert_cmpuint(heard.member_foes, ==, 0);
+
+	/* --- Mira targets the foe by id: Brienne's /assist Mira takes the very puppet --- */
+	lf_macro_runner_set_target(runner, NULL);
+	told = g_variant_ref_sink(g_variant_new("(yt)", (guint8)LF_ONLINE_UNIT_TARGET_FOE, foe));
+	g_assert_cmpuint(lf_server_relay_unit_target(f->server, "bot-mira", told), >, 0);
+	assisted = FALSE;
+	for (i = 0; i < 40 && !assisted; i++) {
+		run_for(f, 0.05);
+		assisted = lf_multibox_assist(multibox, "Mira", NULL);
+	}
+	g_assert_true(assisted);
+	g_assert_true(lf_macro_runner_get_target(runner) == LF_ENTITY(puppet));
+	g_signal_handler_disconnect(f->server, handler);
+}
+
 gint
 main(
 	gint   argc,
@@ -2294,6 +2422,7 @@ main(
 	g_test_add("/online/world-game/party-cast", Fx, NULL, fx_setup, test_party_cast, fx_teardown);
 	g_test_add("/online/world-game/spirit-death", Fx, NULL, fx_setup, test_spirit_death, fx_teardown);
 	g_test_add("/online/world-game/puppet-targeting", Fx, NULL, fx_setup, test_puppet_targeting, fx_teardown);
+	g_test_add("/online/world-game/one-target-path", Fx, NULL, fx_setup, test_one_target_path, fx_teardown);
 	g_test_add("/online/world-game/estate-authority-moves", Fx, NULL, fx_setup, test_estate_authority_moves,
 	           fx_teardown);
 	g_test_add("/online/world-game/bots-command", Fx, NULL, fx_setup, test_bots_command, fx_teardown);

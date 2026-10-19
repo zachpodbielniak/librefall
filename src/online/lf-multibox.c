@@ -23,8 +23,14 @@
  *     members, never fires the hook, so a replay neither echoes nor
  *     stops a member's /follow);
  *   - %LF_ONLINE_OPCODE_TARGET / %LF_ONLINE_OPCODE_MEMBER_TARGET: every
- *     client tells its group what it targets (a foe by name and position
- *     in the room's frame, or a member by account), which /assist reads.
+ *     client tells its group what it targets (a foe of its own world by
+ *     name and position in the room's frame, or a member by account),
+ *     which /assist reads;
+ *   - a foe of a realm-run room goes by its realm id on tab targeting's
+ *     %LF_ONLINE_OPCODE_TARGET_UNIT / %LF_ONLINE_OPCODE_UNIT_TARGET only
+ *     (lf-targeting-online.c sends the classic target too): one path for
+ *     an id on the wire (the gaps pass, batch 3); /assist reads what the
+ *     room heard of the member's body first.
  */
 
 #include "librefall.h"
@@ -74,7 +80,6 @@ typedef struct {
 	gchar                *account;
 	gchar                *room;
 	gdouble               position[3];
-	guint64               entity;    /* the gaps unit: the realm's foe id, 0 */
 } MemberTarget;
 
 struct _LfMultibox {
@@ -117,7 +122,6 @@ struct _LfMultibox {
 	LfMultiboxTargetKind sent_kind;
 	gchar           *sent_name;
 	gchar           *sent_account;
-	gchar           *target_id_text; /* the gaps unit: "#ID" of the realm foe reported */
 	gdouble          sent_position[3];
 	guint            sent_members;
 	gdouble          since_target;
@@ -162,24 +166,8 @@ coord_ok(gdouble value)
 	return isfinite(value) && fabs(value) <= 1.0e7;
 }
 
-/* a kind with exactly the fields it uses */
-/*
- * the gaps unit: a foe target's account field is empty, or "#" and the
- * realm's entity id in decimal (a foe of a realm-run room, M17); 0 when
- * there is none or @text is malformed
- */
-static guint64
-realm_foe_id(const gchar *text)
-{
-	guint64 id;
-
-	if (text == NULL || text[0] != '#' || text[1] == '\0' || strlen(text) > 21 ||
-	    !g_ascii_isdigit(text[1]) ||
-	    !g_ascii_string_to_unsigned(text + 1, 10, 1, G_MAXUINT64, &id, NULL))
-		return 0;
-	return id;
-}
-
+/* a kind with exactly the fields it uses (a foe of a realm-run room goes
+ * by its id on target-unit, not here: a foe's account field is empty) */
 static gboolean
 target_ok(
 	guint8       kind,
@@ -196,7 +184,7 @@ target_ok(
 	case LF_MULTIBOX_TARGET_NONE:
 		return name[0] == '\0' && account[0] == '\0';
 	case LF_MULTIBOX_TARGET_FOE:
-		return name[0] != '\0' && (account[0] == '\0' || realm_foe_id(account) != 0);
+		return name[0] != '\0' && account[0] == '\0';
 	case LF_MULTIBOX_TARGET_MEMBER:
 		return name[0] == '\0' && lf_online_account_is_valid(account);
 	default:
@@ -519,6 +507,33 @@ member_position(
 	return FALSE;
 }
 
+/*
+ * member_body:
+ * The realm's entity id of @member's body among the client's replicated
+ * bodies (the member is in the player's room), 0 when it is not here.
+ */
+static guint64
+member_body(
+	LfMultibox    *self,
+	LfPartyMember *member
+){
+	g_autoptr(GArray) ids = NULL;
+	guint i;
+
+	ids = lf_online_client_list_entities(self->client);
+	for (i = 0; i < ids->len; i++) {
+		g_autofree gchar *name = NULL;
+		LfOnlineEntityKind kind;
+		guint64 id;
+
+		id = g_array_index(ids, guint64, i);
+		if (lf_online_client_get_entity(self->client, id, &kind, &name, NULL, NULL, NULL) &&
+		    kind == LF_ONLINE_ENTITY_PLAYER && g_strcmp0(name, member->display_name) == 0)
+			return id;
+	}
+	return 0;
+}
+
 static LfEntity *
 player_entity(LfMultibox *self)
 {
@@ -823,6 +838,26 @@ lf_multibox_assist(
 		                                   : "/assist: you cannot assist yourself");
 		return FALSE;
 	}
+
+	/* --- a foe of a realm-run room: the very foe, by the id the room
+	 * heard on target-unit (the one path a realm id travels) --- */
+	if (self->tab != NULL && self->session != NULL) {
+		guint64 body;
+		guint64 id;
+		guint8 kind;
+
+		body = member_body(self, member);
+		if (body != 0 && lf_targeting_online_get_unit_target(self->tab, body, &kind, &id) &&
+		    kind == LF_ONLINE_UNIT_TARGET_FOE) {
+			found = lf_world_game_find_body(self->session, id);
+			if (found != NULL && lf_entity_get_health(found) > 0) {
+				if (self->runner != NULL)
+					lf_macro_runner_set_target(self->runner, found);
+				return TRUE;
+			}
+		}
+	}
+
 	t = (MemberTarget *)g_hash_table_lookup(self->targets, member->account);
 	if (t == NULL || t->kind == LF_MULTIBOX_TARGET_NONE) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "/assist: %s has no target", member->display_name);
@@ -847,11 +882,8 @@ lf_multibox_assist(
 		            member->display_name);
 		return FALSE;
 	}
-	/* the gaps unit: in a realm-run room the realm's id names the very foe */
-	found = t->entity != 0 && self->session != NULL ? lf_world_game_find_body(self->session, t->entity) : NULL;
-	if (found != NULL && lf_entity_get_health(found) <= 0)
-		found = NULL;
-	/* no such body here (not replicated yet, a member of an older client): by name and place */
+	/* the one of that name, nearest where the member sees it */
+	found = NULL;
 	at[0] = (gfloat)t->position[0] + origin[0];
 	at[1] = (gfloat)t->position[1] + origin[1];
 	at[2] = (gfloat)t->position[2] + origin[2];
@@ -931,16 +963,14 @@ current_target(
 
 		if (!room_origin(self, current_room(self), origin))
 			return;
+		/* a foe of a realm-run room goes by its id on target-unit
+		 * (lf-targeting-online.c), never here as well */
+		entity = self->session != NULL ? lf_world_game_find_entity(self->session, target) : 0;
+		if (entity != 0)
+			return;
 		lf_entity_get_position(target, where);
 		*kind = LF_MULTIBOX_TARGET_FOE;
 		*name = lf_entity_get_name(target);
-		/* the gaps unit: a realm's foe goes with its id, so /assist finds that very foe */
-		entity = self->session != NULL ? lf_world_game_find_entity(self->session, target) : 0;
-		if (entity != 0) {
-			g_free(self->target_id_text);
-			self->target_id_text = g_strdup_printf("#%" G_GUINT64_FORMAT, entity);
-			*account = self->target_id_text;
-		}
 		position[0] = (gdouble)(where[0] - origin[0]);
 		position[1] = (gdouble)(where[1] - origin[1]);
 		position[2] = (gdouble)(where[2] - origin[2]);
@@ -1019,10 +1049,6 @@ on_message(
 	              &t->position[0], &t->position[1], &t->position[2]);
 	t->kind = (LfMultiboxTargetKind)kind;
 	t->name = g_strdup(name);
-	if (t->kind == LF_MULTIBOX_TARGET_FOE) {
-		t->entity = realm_foe_id(account);
-		account = "";
-	}
 	t->account = g_strdup(account);
 	t->room = g_strdup(room);
 	g_hash_table_replace(self->targets, g_strdup(member), t);
@@ -1717,7 +1743,6 @@ lf_multibox_finalize(GObject *object)
 	g_free(self->stop_reason);
 	g_free(self->sent_name);
 	g_free(self->sent_account);
-	g_free(self->target_id_text);
 	G_OBJECT_CLASS(lf_multibox_parent_class)->finalize(object);
 }
 

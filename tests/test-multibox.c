@@ -719,11 +719,12 @@ test_payloads(void)
 	               g_variant_new("(ysdd)", 1, "Rat", 0.0, 0.0)));
 	g_assert_true(multibox_valid(LF_ONLINE_OPCODE_MEMBER_TARGET,
 	              g_variant_new("(ssyssddd)", "guest-1", room, 1, "Rat", "", 0.0, 0.0, 0.0)));
-	/* the gaps unit: a realm foe's id rides in the account field as "#ID" */
-	g_assert_true(multibox_valid(LF_ONLINE_OPCODE_TARGET,
-	              g_variant_new("(yssddd)", 1, "Rat", "#4294967300", 1.0, 2.0, 3.0)));
-	g_assert_true(multibox_valid(LF_ONLINE_OPCODE_MEMBER_TARGET,
-	              g_variant_new("(ssyssddd)", "guest-1", room, 1, "Rat", "#17", 0.0, 0.0, 0.0)));
+	/* a realm foe's id travels on target-unit only (batch 3): no "#ID" in
+	 * a foe's account field any more */
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
+	               g_variant_new("(yssddd)", 1, "Rat", "#4294967300", 1.0, 2.0, 3.0)));
+	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_MEMBER_TARGET,
+	               g_variant_new("(ssyssddd)", "guest-1", room, 1, "Rat", "#17", 0.0, 0.0, 0.0)));
 	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
 	               g_variant_new("(yssddd)", 1, "Rat", "#", 0.0, 0.0, 0.0)));
 	g_assert_false(multibox_valid(LF_ONLINE_OPCODE_TARGET,
@@ -950,16 +951,6 @@ test_assist(
 	g_assert_true(lf_macro_runner_get_target(runner) == rat);
 	g_assert_null(lf_online_party_get_target(party));
 
-	/* the gaps unit: a realm foe's id that names no body here (no
-	 * realm-run room in this world) falls back to the name and the place */
-	lf_macro_runner_set_target(runner, NULL);
-	g_assert_true(lf_online_client_send(f->leader, LF_ONLINE_OPCODE_TARGET,
-	              g_variant_new("(yssddd)", (guint8)LF_MULTIBOX_TARGET_FOE, lf_entity_get_name(rat), "#999",
-	                            (gdouble)where[0] + 1.0, (gdouble)where[1], (gdouble)where[2] + 0.5)));
-	run_for(f, 0.3);
-	g_assert_true(lf_macro_runner_execute(runner, "/assist Aldric", &error));
-	g_assert_no_error(error);
-	g_assert_true(lf_macro_runner_get_target(runner) == rat);
 
 	/* --- Aldric targets Brienne (a member): her party target follows --- */
 	g_assert_true(lf_online_client_send(f->leader, LF_ONLINE_OPCODE_TARGET,
