@@ -17,6 +17,7 @@ Everything is ported from Daggerfall Unity (MIT; rows in [[file:../licenses.org]
 - [[file:trade.org][trade.org]]: the trade formulas (prices, bargaining, repairs, identification, holidays, regional prices)
 - [[file:shops.org][shops.org]]: =LfShop=: opening hours, stock, buying, selling, repairs, identification, shoplifting
 - [[file:banks.org][banks.org]]: =LfBank=: accounts, letters of credit, loans and defaults, houses, ships
+- [[file:bank-vault.org][bank-vault.org]]: =LfBankVault= (the gaps unit, G4): the banks' item vaults, offline and on a realm, the bank window's vault page
 - [[file:taverns.org][taverns.org]]: rooms and food and drink
 - [[file:training.org][training.org]]: training at guilds and temples
 - [[file:furniture.org][furniture.org]]: shop shelves and private containers of interiors

@@ -37,7 +37,8 @@ typedef enum {
 	TAB_BROWSE,
 	TAB_SELL,
 	TAB_MINE,
-	TAB_MAILBOX
+	TAB_MAILBOX,
+	TAB_ORDERS        /* the gaps unit: the house's buy orders */
 } MwTab;
 
 enum {
@@ -45,6 +46,7 @@ enum {
 	MW_TAB_SELL,
 	MW_TAB_MINE,
 	MW_TAB_MAILBOX,
+	MW_TAB_ORDERS,
 	MW_HOUSE,
 	MW_SEARCH,
 	MW_TIER,
@@ -92,6 +94,11 @@ typedef struct {
 	guint64           loading;      /* the request that fills the rows */
 	gchar            *status;
 	gint64            minimum;      /* a listing being asked: its minimum */
+	/* the gaps unit: bulk listings and buy orders */
+	gboolean          bulk;         /* the next listing sells the stack by the unit */
+	gchar            *want_kind;    /* the kind last selected in Browse ("GROUP:INDEX") */
+	gchar            *want_name;
+	guint             want_units;   /* a buy order being asked: its units */
 	gulong            reply_id;
 	gulong            trade_id;
 } MwState;
@@ -118,6 +125,8 @@ mw_state_free(gpointer data)
 	g_clear_pointer(&state->rows, g_variant_unref);
 	g_clear_pointer(&state->items, g_ptr_array_unref);
 	g_free(state->status);
+	g_free(state->want_kind);
+	g_free(state->want_name);
 	g_free(state);
 }
 
@@ -334,6 +343,7 @@ listing_text(GVariant *listing)
 	gint64 time_left;
 	gboolean mine;
 	gboolean leading;
+	guint32 units;
 	GString *text;
 
 	if (!g_variant_lookup(listing, "name", "&s", &name))
@@ -352,12 +362,21 @@ listing_text(GVariant *listing)
 		mine = FALSE;
 	if (!g_variant_lookup(listing, "leading", "b", &leading))
 		leading = FALSE;
+	if (!g_variant_lookup(listing, "units", "u", &units))
+		units = 0;
 	price = coins_text(value);
 	left = time_text(time_left);
 	text = g_string_new(name);
 	if (g_strcmp0(tier, "none") != 0)
 		g_string_append_printf(text, " [%s]", tier);
-	g_string_append_printf(text, "  %s g", price);
+	/* the gaps unit: a bulk listing shows its units and one unit's price */
+	if (units > 0) {
+		g_autofree gchar *count = g_strdup_printf("%u", units);
+
+		g_string_append_printf(text, LF_TR("  %s left at %s g each"), count, price);
+	} else {
+		g_string_append_printf(text, "  %s g", price);
+	}
 	if (buyout > 0) {
 		g_autofree gchar *amount = coins_text(buyout);
 
@@ -372,6 +391,46 @@ listing_text(GVariant *listing)
 	else if (seller[0] != '\0')
 		g_string_append_printf(text, "  %s", seller);
 	return g_string_free(text, FALSE);
+}
+
+/* the gaps unit: a buy order's row */
+static gchar *
+order_text(GVariant *order)
+{
+	g_autofree gchar *price = NULL;
+	g_autofree gchar *left = NULL;
+	g_autofree gchar *count = NULL;
+	const gchar *name;
+	const gchar *buyer;
+	gint64 unit_price;
+	gint64 time_left;
+	guint32 units;
+	gboolean mine;
+
+	if (!g_variant_lookup(order, "name", "&s", &name))
+		name = "?";
+	if (!g_variant_lookup(order, "buyer-name", "&s", &buyer))
+		buyer = "";
+	if (!g_variant_lookup(order, "unit-price", "x", &unit_price))
+		unit_price = 0;
+	if (!g_variant_lookup(order, "units", "u", &units))
+		units = 0;
+	if (!g_variant_lookup(order, "time-left", "x", &time_left))
+		time_left = 0;
+	if (!g_variant_lookup(order, "mine", "b", &mine))
+		mine = FALSE;
+	price = coins_text(unit_price);
+	left = time_text(time_left);
+	count = g_strdup_printf("%u", units);
+	return g_strdup_printf(LF_TR("Wanted: %s x%s at %s g each  %s  %s"), name, count, price, left,
+	                       mine ? LF_TR("(yours)") : buyer);
+}
+
+/* whether a row's record is a buy order (Orders, Mine) */
+static gboolean
+is_order(GVariant *record)
+{
+	return record != NULL && g_variant_lookup(record, "order", "&s", NULL);
 }
 
 static gchar *
@@ -401,6 +460,10 @@ entry_text(GVariant *entry)
 		return g_strdup_printf(LF_TR("In a trade: %s"), name);
 	case LF_MARKET_DELIVERY_CRAFTED:
 		return g_strdup_printf(LF_TR("Crafted: %s"), name);
+	case LF_MARKET_DELIVERY_BOUGHT:
+		return g_strdup_printf(LF_TR("Bought: %s"), name);
+	case LF_MARKET_DELIVERY_LOOT:
+		return g_strdup_printf(LF_TR("Loot: %s"), name);
 	case LF_MARKET_DELIVERY_SOLD:
 	case LF_MARKET_DELIVERY_OUTBID:
 	default:
@@ -507,6 +570,9 @@ load_tab(LfUiManager *ui)
 	}
 	case TAB_MAILBOX:
 		state->loading = lf_online_market_request(market, LF_MARKET_ACTION_MAILBOX, NULL);
+		break;
+	case TAB_ORDERS:
+		state->loading = lf_online_market_orders(market, house_id(state), NULL, state->page);
 		break;
 	case TAB_SELL:
 	default:
@@ -648,9 +714,10 @@ mw_refresh(LfUiWindows *w)
 		set_button(w, LF_UI_MARKET_WINDOW_NAME "Slot", slot, browse);
 		set_button(w, LF_UI_MARKET_WINDOW_NAME "Sort", sort, browse);
 	}
-	set_button(w, LF_UI_MARKET_WINDOW_NAME "Prev", "<", (browse || state->tab == TAB_SELL) && state->page > 0);
+	set_button(w, LF_UI_MARKET_WINDOW_NAME "Prev", "<",
+	           (browse || state->tab == TAB_SELL || state->tab == TAB_ORDERS) && state->page > 0);
 	set_button(w, LF_UI_MARKET_WINDOW_NAME "Next", ">",
-	           (browse || state->tab == TAB_SELL) && state->page + 1 < state->pages);
+	           (browse || state->tab == TAB_SELL || state->tab == TAB_ORDERS) && state->page + 1 < state->pages);
 
 	/* the rows */
 	for (i = 0; i < LF_UI_MARKET_WINDOW_ROWS; i++) {
@@ -674,7 +741,8 @@ mw_refresh(LfUiWindows *w)
 			g_autoptr(LfItem) item = NULL;
 			gint64 price;
 
-			text = state->tab == TAB_MAILBOX ? entry_text(record) : listing_text(record);
+			text = state->tab == TAB_MAILBOX ? entry_text(record)
+			       : is_order(record) ? order_text(record) : listing_text(record);
 			item = record_item(w->ui, record);
 			if (state->tab == TAB_MAILBOX || !g_variant_lookup(record, "price", "x", &price))
 				price = -1;
@@ -702,8 +770,10 @@ mw_refresh(LfUiWindows *w)
 		gint64 buyout;
 		gboolean has_bid;
 		gboolean mine;
+		guint32 units;
 
 		record = selected_record(state);
+		units = 0;
 		buyout = 0;
 		has_bid = FALSE;
 		mine = FALSE;
@@ -712,11 +782,14 @@ mw_refresh(LfUiWindows *w)
 			(void)g_variant_lookup(record, "has-bid", "b", &has_bid);
 			(void)g_variant_lookup(record, "mine", "b", &mine);
 		}
+		if (record != NULL)
+			(void)g_variant_lookup(record, "units", "u", &units);
 		switch (state->tab) {
 		case TAB_BROWSE:
-			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action0", LF_TR("Bid"), record != NULL && !mine);
-			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action1", LF_TR("Buy out"),
-			           record != NULL && !mine && buyout > 0);
+			/* the gaps unit: a bulk listing is bought by the unit */
+			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action0", LF_TR("Bid"), record != NULL && !mine && units == 0);
+			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action1", units > 0 ? LF_TR("Buy units") : LF_TR("Buy out"),
+			           record != NULL && !mine && (buyout > 0 || units > 0));
 			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action2", LF_TR("Prices"), record != NULL);
 			break;
 		case TAB_SELL:
@@ -727,14 +800,25 @@ mw_refresh(LfUiWindows *w)
 				length = g_strdup_printf(LF_TR("Runs %s"), durations[CLAMP((gint)state->duration, 0, 2)]);
 				set_button(w, LF_UI_MARKET_WINDOW_NAME "Action1", length, TRUE);
 			}
-			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action2", NULL, FALSE);
+			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action2", state->bulk ? LF_TR("By the unit") : LF_TR("As one lot"),
+			           TRUE);
 			break;
 		case TAB_MINE:
-			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action0", LF_TR("Withdraw lot"),
+			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action0",
+			           is_order(record) ? LF_TR("Withdraw order") : LF_TR("Withdraw lot"),
 			           record != NULL && mine && !has_bid);
 			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action1", NULL, FALSE);
 			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action2", NULL, FALSE);
 			break;
+		case TAB_ORDERS: {
+			g_autofree gchar *want = NULL;
+
+			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action0", LF_TR("Sell into"), record != NULL && !mine);
+			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action1", LF_TR("Withdraw order"), record != NULL && mine);
+			want = state->want_name != NULL ? g_strdup_printf(LF_TR("Want %s"), state->want_name) : NULL;
+			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action2", want, want != NULL);
+			break;
+		}
 		case TAB_MAILBOX:
 		default:
 			set_button(w, LF_UI_MARKET_WINDOW_NAME "Action0", LF_TR("Collect"), record != NULL);
@@ -815,7 +899,24 @@ on_market_reply(
 						g_variant_unref(child);
 					}
 				}
+				/* the gaps unit: then the player's buy orders */
+				{
+					g_autoptr(GVariant) orders = NULL;
+
+					orders = g_variant_lookup_value(body, "orders", G_VARIANT_TYPE("aa{sv}"));
+					if (orders != NULL) {
+						g_variant_iter_init(&iter, orders);
+						while ((child = g_variant_iter_next_value(&iter)) != NULL) {
+							g_variant_builder_add_value(&both, child);
+							g_variant_unref(child);
+						}
+					}
+				}
 				state->rows = g_variant_ref_sink(g_variant_builder_end(&both));
+			} else if (action == LF_MARKET_ACTION_ORDERS) {
+				state->rows = g_variant_lookup_value(body, "orders", G_VARIANT_TYPE("aa{sv}"));
+				if (!g_variant_lookup(body, "pages", "u", &state->pages))
+					state->pages = 1;
 			} else if (action == LF_MARKET_ACTION_MAILBOX) {
 				state->rows = g_variant_lookup_value(body, "entries", G_VARIANT_TYPE("aa{sv}"));
 			}
@@ -871,6 +972,7 @@ on_market_reply(
 	case LF_MARKET_ACTION_MAILBOX:
 	case LF_MARKET_ACTION_PURSE:
 	case LF_MARKET_ACTION_RESOLVE:
+	case LF_MARKET_ACTION_ORDERS:
 		/* someone else's request, or the purse: only the line above */
 		mw_refresh_open(ui);
 		return;
@@ -881,10 +983,31 @@ on_market_reply(
 			set_status(ui, text);
 		break;
 	}
+	case LF_MARKET_ACTION_ORDER: {
+		guint32 bought;
+		const gchar *order;
+
+		/* the gaps unit: what the order bought at once, and whether it stands */
+		if (status == LF_MARKET_STATUS_OK && g_variant_lookup(body, "bought", "u", &bought) &&
+		    g_variant_lookup(body, "order", "&s", &order)) {
+			g_autofree gchar *count = g_strdup_printf("%u", bought);
+			g_autofree gchar *text = NULL;
+
+			text = order[0] != '\0'
+			       ? g_strdup_printf(LF_TR("Bought %s at once; the order stands for the rest."), count)
+			       : g_strdup_printf(LF_TR("Bought %s at once; nothing is left to order."), count);
+			set_status(ui, text);
+		} else {
+			set_status(ui, status == LF_MARKET_STATUS_OK ? LF_TR("Done.") : message);
+		}
+		break;
+	}
 	case LF_MARKET_ACTION_SELL:
 	case LF_MARKET_ACTION_BID:
 	case LF_MARKET_ACTION_BUYOUT:
 	case LF_MARKET_ACTION_CANCEL:
+	case LF_MARKET_ACTION_ORDER_CANCEL:
+	case LF_MARKET_ACTION_FILL:
 	case LF_MARKET_ACTION_DEPOSIT:
 	case LF_MARKET_ACTION_WITHDRAW:
 	case LF_MARKET_ACTION_COLLECT:
@@ -998,6 +1121,115 @@ do_list_buyout(
 	load_tab(ui);
 }
 
+/* the gaps unit: a stack listed by the unit */
+static void
+do_list_bulk(
+	LfUiManager *ui,
+	gint64       unit_price
+){
+	g_autoptr(GError) error = NULL;
+	MwState *state;
+	LfItem *item;
+
+	state = mw_state(ui);
+	item = selected_item(state);
+	if (item == NULL)
+		return;
+	if (unit_price <= 0) {
+		set_status(ui, LF_TR("A unit must cost at least 1 gold."));
+		return;
+	}
+	if (lf_online_goods_sell_bulk(lf_ui_market_window_get_goods(ui), item, house_id(state), unit_price,
+	                              state->duration, &error) == 0) {
+		set_status(ui, error->message);
+		return;
+	}
+	set_status(ui, LF_TR("The auctioneer counts the stack..."));
+	load_tab(ui);
+}
+
+static void
+do_buy_units(
+	LfUiManager *ui,
+	gint64       units
+){
+	g_autoptr(GVariant) record = NULL;
+	MwState *state;
+	const gchar *lot;
+
+	state = mw_state(ui);
+	record = selected_record(state);
+	if (record == NULL || !g_variant_lookup(record, "lot", "&s", &lot))
+		return;
+	if (units <= 0 || units > LF_MARKET_MAX_ORDER_UNITS * 10) {
+		set_status(ui, LF_TR("That is no number of units."));
+		return;
+	}
+	if (lf_online_market_buy_units(get_market(ui), house_id(state), lot, (guint)units) == 0)
+		set_status(ui, LF_TR("You are not online."));
+}
+
+static void
+do_order_price(
+	LfUiManager *ui,
+	gint64       unit_price
+){
+	MwState *state;
+
+	state = mw_state(ui);
+	if (state->want_kind == NULL)
+		return;
+	if (unit_price <= 0) {
+		set_status(ui, LF_TR("A unit must cost at least 1 gold."));
+		return;
+	}
+	if (lf_online_market_post_order(get_market(ui), house_id(state), state->want_kind, state->want_name,
+	                                unit_price, state->want_units, state->duration) == 0)
+		set_status(ui, LF_TR("You are not online."));
+}
+
+static void
+do_order_units(
+	LfUiManager *ui,
+	gint64       units
+){
+	MwState *state;
+
+	state = mw_state(ui);
+	if (units <= 0 || units > LF_MARKET_MAX_ORDER_UNITS) {
+		set_status(ui, LF_TR("That is no number of units."));
+		return;
+	}
+	state->want_units = (guint)units;
+	ask_amount(ui, LF_TR("Price of one unit in gold"), 0, do_order_price);
+}
+
+/* the first item of the pack an order takes: its kind, no more units */
+static LfItem *
+item_for_order(
+	LfUiManager *ui,
+	GVariant    *order
+){
+	g_autoptr(GPtrArray) items = NULL;
+	const gchar *kind;
+	guint32 units;
+	guint i;
+
+	if (!g_variant_lookup(order, "kind", "&s", &kind) || !g_variant_lookup(order, "units", "u", &units))
+		return NULL;
+	items = tradable_items(ui);
+	for (i = 0; i < items->len; i++) {
+		g_autofree gchar *item_kind = NULL;
+		LfItem *item;
+
+		item = (LfItem *)g_ptr_array_index(items, i);
+		item_kind = g_strdup_printf("%d:%d", lf_item_get_group(item), lf_item_get_group_index(item));
+		if (g_strcmp0(item_kind, kind) == 0 && (guint)MAX(lf_item_get_stack_count(item), 1) <= units)
+			return (LfItem *)g_object_ref(item);
+	}
+	return NULL;
+}
+
 static void
 do_list_minimum(
 	LfUiManager *ui,
@@ -1069,6 +1301,22 @@ mw_action(
 	market = get_market(w->ui);
 	if (id >= MW_ROW0 && id < MW_ROW0 + LF_UI_MARKET_WINDOW_ROWS) {
 		state->selected = id - MW_ROW0;
+		/* the gaps unit: what a buy order would want, from Browse */
+		if (state->tab == TAB_BROWSE) {
+			g_autoptr(GVariant) chosen = selected_record(state);
+			g_autoptr(GVariant) item = NULL;
+			const gchar *kind;
+			const gchar *name;
+
+			item = chosen != NULL ? g_variant_lookup_value(chosen, "item", G_VARIANT_TYPE_VARDICT) : NULL;
+			if (item != NULL && g_variant_lookup(item, "kind", "&s", &kind) &&
+			    g_variant_lookup(item, "name", "&s", &name)) {
+				g_free(state->want_kind);
+				g_free(state->want_name);
+				state->want_kind = g_strdup(kind);
+				state->want_name = g_strdup(name);
+			}
+		}
 		mw_refresh(w);
 		return;
 	}
@@ -1084,6 +1332,9 @@ mw_action(
 		return;
 	case MW_TAB_MAILBOX:
 		switch_tab(w, TAB_MAILBOX);
+		return;
+	case MW_TAB_ORDERS:
+		switch_tab(w, TAB_ORDERS);
 		return;
 	case MW_HOUSE:
 		state->realm = !state->realm;
@@ -1142,13 +1393,41 @@ mw_action(
 			LfItem *item;
 
 			item = selected_item(state);
-			if (item != NULL)
+			if (item != NULL && state->bulk)
+				ask_amount(w->ui, LF_TR("Price of one unit in gold"), MAX(lf_item_get_value(item), 1),
+				           do_list_bulk);
+			else if (item != NULL)
 				ask_amount(w->ui, LF_TR("Lowest first bid in gold"), MAX(lf_item_get_value(item), 1),
 				           do_list_minimum);
 			return;
 		}
+		case TAB_ORDERS: {
+			g_autoptr(LfItem) item = NULL;
+			g_autoptr(GError) error = NULL;
+			const gchar *order;
+
+			if (record == NULL || !g_variant_lookup(record, "order", "&s", &order))
+				break;
+			item = item_for_order(w->ui, record);
+			if (item == NULL)
+				set_status(w->ui, LF_TR("You carry nothing this order takes."));
+			else if (lf_online_goods_fill(lf_ui_market_window_get_goods(w->ui), item, house_id(state), order,
+			                              &error) == 0)
+				set_status(w->ui, error->message);
+			else
+				load_tab(w->ui);
+			break;
+		}
 		case TAB_MINE:
-			if (record != NULL && g_variant_lookup(record, "lot", "&s", &lot)) {
+			if (record != NULL && is_order(record)) {
+				const gchar *order;
+				const gchar *house;
+
+				(void)g_variant_lookup(record, "order", "&s", &order);
+				if (!g_variant_lookup(record, "house", "&s", &house))
+					house = house_id(state);
+				lf_online_market_cancel_order(market, house, order);
+			} else if (record != NULL && g_variant_lookup(record, "lot", "&s", &lot)) {
 				const gchar *house;
 
 				if (!g_variant_lookup(record, "house", "&s", &house))
@@ -1169,8 +1448,21 @@ mw_action(
 	case MW_ACTION1:
 		g_clear_pointer(&record, g_variant_unref);
 		record = selected_record(state);
-		if (state->tab == TAB_BROWSE && record != NULL && g_variant_lookup(record, "lot", "&s", &lot))
+		if (state->tab == TAB_BROWSE && record != NULL && g_variant_lookup(record, "lot", "&s", &lot)) {
+			guint32 units;
+
+			/* the gaps unit: a bulk listing asks how many */
+			if (g_variant_lookup(record, "units", "u", &units) && units > 0) {
+				ask_amount(w->ui, LF_TR("Units to buy"), units, do_buy_units);
+				return;
+			}
 			lf_online_market_lot_request(market, LF_MARKET_ACTION_BUYOUT, house_id(state), lot);
+		} else if (state->tab == TAB_ORDERS && record != NULL) {
+			const gchar *order;
+
+			if (g_variant_lookup(record, "order", "&s", &order))
+				lf_online_market_cancel_order(market, house_id(state), order);
+		}
 		else if (state->tab == TAB_SELL)
 			state->duration = state->duration >= LF_MARKET_DURATION_LONG ? LF_MARKET_DURATION_SHORT
 			                  : (LfMarketDuration)(state->duration + 1);
@@ -1180,6 +1472,15 @@ mw_action(
 	case MW_ACTION2:
 		g_clear_pointer(&record, g_variant_unref);
 		record = selected_record(state);
+		/* the gaps unit: the Sell tab's bulk switch, the Orders tab's "Want" */
+		if (state->tab == TAB_SELL) {
+			state->bulk = !state->bulk;
+			break;
+		}
+		if (state->tab == TAB_ORDERS && state->want_kind != NULL) {
+			ask_amount(w->ui, LF_TR("Units wanted"), 1, do_order_units);
+			return;
+		}
 		if (state->tab == TAB_BROWSE && record != NULL) {
 			g_autoptr(GVariant) item = NULL;
 			const gchar *kind;
@@ -1327,8 +1628,9 @@ build_market(
 	LfUiWindows  *w,
 	GError      **error
 ){
-	static const gchar *const tabs[] = { LF_N("Browse"), LF_N("Sell"), LF_N("Mine"), LF_N("Mailbox") };
-	static const gchar *const tab_parts[] = { "Browse", "Sell", "Mine", "Mailbox" };
+	static const gchar *const tabs[] = { LF_N("Browse"), LF_N("Sell"), LF_N("Mine"), LF_N("Mailbox"),
+	                                     LF_N("Orders") };
+	static const gchar *const tab_parts[] = { "Browse", "Sell", "Mine", "Mailbox", "Orders" };
 	GError *local = NULL;
 	LfUiFrame *root;
 	LfUiFrame *panel;
@@ -1347,7 +1649,7 @@ build_market(
 	for (i = 0; i < G_N_ELEMENTS(tabs); i++) {
 		g_autofree gchar *name = g_strconcat(LF_UI_MARKET_WINDOW_NAME, tab_parts[i], NULL);
 
-		make_button(w, panel, name, lf_tr(tabs[i]), 8.0f + 54.0f * (gfloat)i, 16.0f, 50.0f, mw_action,
+		make_button(w, panel, name, lf_tr(tabs[i]), 8.0f + 50.0f * (gfloat)i, 16.0f, 47.0f, mw_action,
 		            MW_TAB_BROWSE + (gint)i, &local);
 	}
 	make_button(w, panel, LF_UI_MARKET_WINDOW_NAME "House", "", 262.0f, 16.0f, 50.0f, mw_action, MW_HOUSE,

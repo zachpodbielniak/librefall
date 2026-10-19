@@ -54,13 +54,16 @@ enum {
 	BK_PICK_CANCEL,
 	BK_PICK_UP,
 	BK_PICK_DOWN,
+	BK_VAULT,              /* the gaps unit (G4) */
 	BK_PICK_ROW = 100
 };
 
 /* what a picker picks */
 enum {
 	PICK_HOUSE = 1,
-	PICK_SHIP
+	PICK_SHIP,
+	PICK_VAULT,            /* the gaps unit (G4): the vault ("Put in..." first) */
+	PICK_PACK              /* the gaps unit (G4): what may go into the vault */
 };
 
 typedef struct {
@@ -71,6 +74,14 @@ typedef struct {
 	LfUiMagicPrompt    prompt;
 	LfUiMagicPopup     popup;
 	LfUiMagicPicker    picker;
+	/* the gaps unit (G4): the vault page; the items behind the picker's
+	 * rows (an LfItem, or NULL for a row without one) and, online, the
+	 * realm ids the rows stand for */
+	GPtrArray         *vault_rows;  /* LfItem* or NULL, one per list entry */
+	GArray            *vault_ids;   /* guint64 per list entry (online) */
+	gboolean           vault_put;   /* the vault's first row is "Put in..." */
+	LfOnlineWorld     *world;       /* weak: the realm's, while the page is online */
+	gulong             world_id;
 } BankState;
 
 static void
@@ -79,6 +90,12 @@ bank_state_free(gpointer data)
 	BankState *state;
 
 	state = (BankState *)data;
+	if (state->world != NULL) {
+		g_signal_handler_disconnect(state->world, state->world_id);
+		g_object_remove_weak_pointer(G_OBJECT(state->world), (gpointer *)&state->world);
+	}
+	g_clear_pointer(&state->vault_rows, g_ptr_array_unref);
+	g_clear_pointer(&state->vault_ids, g_array_unref);
 	g_clear_pointer(&state->houses, g_array_unref);
 	lf_ui_magic_prompt_clear(&state->prompt);
 	lf_ui_magic_popup_clear(&state->popup);
@@ -152,6 +169,318 @@ due_text(guint32 due)
 	                       lf_world_time_get_year(clock));
 }
 
+/* ------------------------------------------------------------------ */
+/* The vault (the gaps unit, G4)                                      */
+
+static void bank_refresh(LfUiWindows *w);
+
+/* a row's item, or NULL for a row without one */
+static void
+row_item_free(gpointer data)
+{
+	if (data != NULL)
+		g_object_unref(data);
+}
+
+/* the realm's world when the player plays online with an imported realm
+ * character (the realm's vault), else NULL (the game's own) */
+static LfOnlineWorld *
+vault_world(LfUiWindows *w)
+{
+	g_autoptr(GVariant) character = NULL;
+	LfOnlineClient *client;
+	LfOnlineWorld *world;
+	gboolean imported;
+
+	client = lf_ui_online_window_get_client(w->ui);
+	if (client == NULL || lf_online_client_get_state(client) != LF_ONLINE_STATE_ONLINE)
+		return NULL;
+	world = lf_online_world_get_for_client(client);
+	character = world != NULL ? lf_online_world_get_character(world) : NULL;
+	if (character == NULL)
+		return NULL;
+	g_variant_get_child(character, 9, "b", &imported);
+	return imported ? world : NULL;
+}
+
+/* whether the Vault button shows: the option on, or something in the
+ * region's vault to take out, or the realm's vault online */
+static gboolean
+vault_shown(
+	LfUiWindows *w,
+	BankState   *state
+){
+	g_autoptr(LfSession) session = NULL;
+	LfBankVault *vault;
+
+	if (vault_world(w) != NULL)
+		return TRUE;
+	session = lf_ui_windows_get_session(w);
+	vault = session != NULL ? lf_bank_vault_get_for_session(session) : NULL;
+	return vault != NULL && (lf_bank_vault_is_enabled(vault) ||
+	                         lf_bank_vault_get_count(vault, state->region) > 0);
+}
+
+/* an item rebuilt from a saved state with the session's templates */
+static LfItem *
+item_from_state(
+	LfUiWindows *w,
+	GVariant    *state
+){
+	g_autoptr(LfSession) session = NULL;
+
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL || lf_session_get_item_templates(session) == NULL || state == NULL)
+		return NULL;
+	return lf_item_new_from_state(lf_session_get_item_templates(session), state, NULL);
+}
+
+/* one picker entry with the item (or NULL) and realm id behind it */
+static void
+vault_row(
+	BankState   *state,
+	const gchar *label,
+	LfItem      *item,
+	guint64      id
+){
+	lf_ui_magic_list_add(&state->picker.list, label, FALSE);
+	g_ptr_array_add(state->vault_rows, item != NULL ? g_object_ref(item) : NULL);
+	g_array_append_val(state->vault_ids, id);
+}
+
+static gchar *
+item_label(LfItem *item)
+{
+	g_autofree gchar *name = lf_item_get_name(item);
+
+	return lf_item_get_stack_count(item) > 1 ? g_strdup_printf("%s (%d)", name, lf_item_get_stack_count(item))
+	                                          : g_strdup(name);
+}
+
+/* the region's (or the realm's) vault in the picker */
+static void
+vault_list(
+	LfUiWindows *w,
+	BankState   *state
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *title = NULL;
+	LfOnlineWorld *world;
+	LfBankVault *vault;
+	guint count;
+	guint i;
+
+	session = lf_ui_windows_get_session(w);
+	world = vault_world(w);
+	vault = session != NULL ? lf_bank_vault_get_for_session(session) : NULL;
+	g_ptr_array_set_size(state->vault_rows, 0);
+	g_array_set_size(state->vault_ids, 0);
+	if (world != NULL) {
+		g_autoptr(GVariant) items = lf_online_world_get_vault(world);
+
+		count = items != NULL ? (guint)g_variant_n_children(items) : 0;
+		title = g_strdup_printf("Your vault on the realm (%u of %d)", count, LF_WORLD_VAULT_SLOTS);
+		lf_ui_magic_picker_open(&state->picker, PICK_VAULT, title);
+		state->vault_put = count < LF_WORLD_VAULT_SLOTS;
+		if (state->vault_put)
+			vault_row(state, "Put an item in...", NULL, 0);
+		for (i = 0; i < count; i++) {
+			g_autoptr(GVariant) state_value = NULL;
+			g_autoptr(GVariant) bytes = NULL;
+			g_autoptr(LfItem) item = NULL;
+			const gchar *name;
+			guint64 id;
+
+			g_variant_get_child(items, i, "(t&syu@ay)", &id, &name, NULL, NULL, &bytes);
+			state_value = g_variant_ref_sink(g_variant_new_from_data(G_VARIANT_TYPE_VARDICT,
+				g_variant_get_data(bytes), g_variant_get_size(bytes), FALSE,
+				(GDestroyNotify)g_variant_unref, g_variant_ref(bytes)));
+			item = item_from_state(w, state_value);
+			vault_row(state, name, item, id);
+		}
+		return;
+	}
+	count = vault != NULL ? lf_bank_vault_get_count(vault, state->region) : 0;
+	title = g_strdup_printf("Your vault here (%u of %d)", count, LF_BANK_VAULT_SLOTS);
+	lf_ui_magic_picker_open(&state->picker, PICK_VAULT, title);
+	state->vault_put = vault != NULL && lf_bank_vault_is_enabled(vault) && count < LF_BANK_VAULT_SLOTS;
+	if (state->vault_put)
+		vault_row(state, "Put an item in...", NULL, 0);
+	for (i = 0; i < count; i++) {
+		LfItem *item = lf_bank_vault_get_item(vault, state->region, i);
+		g_autofree gchar *label = item_label(item);
+
+		vault_row(state, label, item, i);
+	}
+}
+
+/* what may go into the vault: the pack's (or the realm character's) items */
+static void
+vault_pack(
+	LfUiWindows *w,
+	BankState   *state
+){
+	g_autoptr(LfSession) session = NULL;
+	LfOnlineWorld *world;
+	LfPlayer *player;
+	guint i;
+
+	session = lf_ui_windows_get_session(w);
+	world = vault_world(w);
+	g_ptr_array_set_size(state->vault_rows, 0);
+	g_array_set_size(state->vault_ids, 0);
+	lf_ui_magic_picker_open(&state->picker, PICK_PACK, "Put which item in the vault?");
+	if (world != NULL) {
+		g_autoptr(GVariant) character = lf_online_world_get_character(world);
+		g_autoptr(GVariant) items = NULL;
+		GVariantIter iter;
+		const gchar *name;
+		guint64 id;
+		gboolean worn;
+
+		items = character != NULL ? g_variant_get_child_value(character, 10) : NULL;
+		if (items == NULL)
+			return;
+		g_variant_iter_init(&iter, items);
+		while (g_variant_iter_next(&iter, "(t&syub)", &id, &name, NULL, NULL, &worn))
+			if (!worn)
+				vault_row(state, name, NULL, id);
+		return;
+	}
+	player = session != NULL ? lf_session_get_player(session) : NULL;
+	for (i = 0; player != NULL && i < lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(player))); i++) {
+		LfItem *item = lf_item_collection_get_item(lf_entity_get_items(LF_ENTITY(player)), i);
+		g_autofree gchar *label = NULL;
+
+		if (item == NULL || lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY ||
+		    lf_equip_table_get_slot(lf_entity_get_equipment(LF_ENTITY(player)), item) != LF_EQUIP_SLOT_NONE)
+			continue;
+		label = item_label(item);
+		vault_row(state, label, item, 0);
+	}
+}
+
+/* the picker's visible rows show their items' tooltips (LF_TOOLTIP_SOURCE_BANK) */
+static void
+vault_bind_rows(
+	LfUiWindows *w,
+	BankState   *state
+){
+	gboolean vault;
+	guint row;
+
+	vault = state->picker.open && (state->picker.purpose == PICK_VAULT || state->picker.purpose == PICK_PACK);
+	for (row = 0; row < LF_UI_MAGIC_PICKER_ROWS; row++) {
+		g_autofree gchar *name = g_strdup_printf("%s%u", state->picker.list.prefix, row);
+		LfUiFrame *frame;
+		LfItem *item;
+		gint index;
+
+		frame = lf_ui_manager_get_frame(w->ui, name);
+		if (frame == NULL)
+			continue;
+		index = vault ? lf_ui_magic_list_row_index(&state->picker.list, (gint)row) : -1;
+		item = index >= 0 && (guint)index < state->vault_rows->len
+		       ? (LfItem *)g_ptr_array_index(state->vault_rows, (guint)index) : NULL;
+		if (item != NULL)
+			lf_ui_item_tooltip_bind(frame, item, LF_TOOLTIP_SOURCE_BANK, NULL, -1);
+		else
+			lf_ui_item_tooltip_unbind(frame);
+	}
+}
+
+/* the realm told the vault (or the character) anew: the page follows */
+static void
+on_world_changed(
+	LfOnlineWorld *world,
+	guint          opcode,
+	gpointer       user_data
+){
+	LfUiWindows *w;
+	BankState *state;
+
+	(void)world;
+	w = (LfUiWindows *)user_data;
+	state = bank_state(w);
+	if (state == NULL || !state->picker.open || !lf_ui_windows_is_open(w->ui, LF_UI_WINDOW_KIND_BANK) ||
+	    (opcode != LF_ONLINE_OPCODE_VAULT && opcode != LF_ONLINE_OPCODE_CHARACTER))
+		return;
+	if (state->picker.purpose == PICK_VAULT)
+		vault_list(w, state);
+	else if (state->picker.purpose == PICK_PACK)
+		vault_pack(w, state);
+	bank_refresh(w);
+}
+
+/* opens the vault page; online, follows the realm's answers */
+static void
+vault_open(
+	LfUiWindows *w,
+	BankState   *state
+){
+	LfOnlineWorld *world;
+
+	world = vault_world(w);
+	if (world != NULL && world != state->world) {
+		if (state->world != NULL) {
+			g_signal_handler_disconnect(state->world, state->world_id);
+			g_object_remove_weak_pointer(G_OBJECT(state->world), (gpointer *)&state->world);
+		}
+		state->world = world;
+		g_object_add_weak_pointer(G_OBJECT(world), (gpointer *)&state->world);
+		state->world_id = g_signal_connect(world, "changed", G_CALLBACK(on_world_changed), w);
+	}
+	if (world != NULL)
+		lf_online_world_request(world, LF_WORLD_ACTION_VAULT_LIST, 0, NULL, 0);
+	vault_list(w, state);
+}
+
+/* a row of the vault page picked */
+static void
+vault_pick(
+	LfUiWindows *w,
+	BankState   *state,
+	gint         purpose,
+	gint         index
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	LfOnlineWorld *world;
+	LfBankVault *vault;
+	LfPlayer *player;
+	guint64 id;
+
+	if (index < 0 || (guint)index >= state->vault_ids->len)
+		return;
+	session = lf_ui_windows_get_session(w);
+	world = vault_world(w);
+	vault = session != NULL ? lf_bank_vault_get_for_session(session) : NULL;
+	player = session != NULL ? lf_session_get_player(session) : NULL;
+	id = g_array_index(state->vault_ids, guint64, (guint)index);
+	if (purpose == PICK_VAULT && index == 0 && state->vault_put) {
+		vault_pack(w, state);
+		return;
+	}
+	if (world != NULL) {
+		/* the realm moves it and tells the vault again */
+		if (!lf_online_world_vault_move(world, purpose == PICK_PACK, id))
+			lf_ui_magic_popup_message(&state->popup, "You are not online.", -1);
+		vault_list(w, state);
+		return;
+	}
+	if (vault == NULL || player == NULL)
+		return;
+	if (purpose == PICK_PACK) {
+		LfItem *item = (LfItem *)g_ptr_array_index(state->vault_rows, (guint)index);
+
+		if (item == NULL || !lf_bank_vault_deposit(vault, state->region, LF_ENTITY(player), item, &error))
+			lf_ui_magic_popup_message(&state->popup, error != NULL ? error->message : "Nothing to put in.", -1);
+	} else if (!lf_bank_vault_withdraw(vault, state->region, (guint)id, LF_ENTITY(player), &error)) {
+		lf_ui_magic_popup_message(&state->popup, error->message, -1);
+	}
+	vault_list(w, state);
+}
+
 /* UpdateLabels */
 static void
 bank_refresh(LfUiWindows *w)
@@ -199,8 +528,12 @@ bank_refresh(LfUiWindows *w)
 	lf_ui_magic_set_button_text(w, "BankWindowExit", classic ? NULL : "Exit");
 	lf_ui_win_set_shown(w, "BankWindowLabels", !classic);
 
+	lf_ui_magic_set_button_text(w, "BankWindowVault", "Vault");
+	lf_ui_win_set_shown(w, "BankWindowVault", vault_shown(w, state));
+
 	lf_ui_magic_prompt_show(w, &state->prompt);
 	lf_ui_magic_picker_show(w, &state->picker);
+	vault_bind_rows(w, state);
 	lf_ui_magic_popup_show(w, &state->popup);
 }
 
@@ -377,6 +710,13 @@ bank_action(
 
 			index = lf_ui_magic_list_row_index(&state->picker.list, id - BK_PICK_ROW);
 			purpose = state->picker.purpose;
+			/* the gaps unit (G4): the vault page stays open */
+			if (purpose == PICK_VAULT || purpose == PICK_PACK) {
+				vault_pick(w, state, purpose, index);
+				if (lf_ui_windows_is_open(w->ui, LF_UI_WINDOW_KIND_BANK))
+					bank_refresh(w);
+				return;
+			}
 			lf_ui_magic_picker_close(&state->picker);
 			if (index >= 0 && purpose == PICK_HOUSE && (guint)index < state->houses->len)
 				transact(w, state, LF_BANK_TRANSACTION_BUY_HOUSE,
@@ -388,7 +728,11 @@ bank_action(
 		} else if (id == BK_PICK_DOWN) {
 			lf_ui_magic_list_scroll(&state->picker.list, 1);
 		} else if (id == BK_PICK_CANCEL) {
-			lf_ui_magic_picker_close(&state->picker);
+			/* back from the items to put in: the vault again */
+			if (state->picker.purpose == PICK_PACK)
+				vault_list(w, state);
+			else
+				lf_ui_magic_picker_close(&state->picker);
 		}
 	} else {
 		switch (id) {
@@ -440,6 +784,10 @@ bank_action(
 				                           lf_bank_get_ship_price(lf_bank_get_ship(bank)) * 85 / 100);
 				ask(state, LF_BANK_TRANSACTION_SELL_SHIP, question);
 			}
+			break;
+		case BK_VAULT:
+			if (vault_shown(w, state))
+				vault_open(w, state);
 			break;
 		case BK_EXIT:
 			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_BANK);
@@ -561,6 +909,8 @@ lf_ui_bank_window_create(
 	state = g_new0(BankState, 1);
 	state->region = -1;
 	state->houses = g_array_new(FALSE, FALSE, sizeof(gint));
+	state->vault_rows = g_ptr_array_new_with_free_func(row_item_free);
+	state->vault_ids = g_array_new(FALSE, FALSE, sizeof(guint64));
 	lf_ui_magic_prompt_init(&state->prompt, "BankWindow", BANK_DIGITS);
 	lf_ui_magic_popup_init(&state->popup, "BankWindow");
 	lf_ui_magic_picker_init(&state->picker, "BankWindowPicker");
@@ -593,6 +943,8 @@ lf_ui_bank_window_create(
 	bank_button(w, art, "BankWindowBuyShip", 120.0f, 130.0f, 45.0f, 8.0f, BK_BUY_SHIP, &local);
 	bank_button(w, art, "BankWindowSellShip", 172.0f, 130.0f, 45.0f, 8.0f, BK_SELL_SHIP, &local);
 	bank_button(w, art, "BankWindowExit", 92.0f, 159.0f, 40.0f, 19.0f, BK_EXIT, &local);
+	/* the gaps unit (G4): the vault page (shown with wallet.bank-vault) */
+	bank_button(w, art, "BankWindowVault", 140.0f, 159.0f, 40.0f, 19.0f, BK_VAULT, &local);
 
 	lf_ui_magic_prompt_build(w, panel, &state->prompt, bank_prompt, bank_action, BK_PROMPT_OK,
 	                         BK_PROMPT_CANCEL, &local);

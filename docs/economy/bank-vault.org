@@ -1,0 +1,50 @@
+#+title: Bank vaults
+#+description: The gaps unit (G4): an item vault at every region's bank, offline (LfBankVault, save section "bank-vault") and on a realm (the realm character's vault through the market's item authority), with the bank window's vault page and its tooltips
+#+authors: Zach Podbielniak
+#+categories: librefall economy banks gaps
+#+created: 2026-10-19T18:00:00-04:00
+#+updated: 2026-10-19T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+Daggerfall's banks keep gold and letters of credit only ([[file:banks.org][banks.org]]).  The gaps unit (G4) adds a vault of items to every region's bank, behind options that default to the classic rule:
+
+| Where | Option | Default | What |
+|-------+--------+---------+------|
+| the game | =wallet.bank-vault= | =false= | every region's bank keeps up to =LF_BANK_VAULT_SLOTS= (40) of the player's items |
+| a realm | =bank-vault= (server) | =false= | every imported realm character keeps up to =LF_WORLD_VAULT_SLOTS= (40) items in its vault on the realm |
+
+What is in a vault can always be taken out, also after its option was turned off: an option never traps an item.
+
+* Offline: =LfBankVault=
+
+=src/economy/lf-bank-vault.h=.  The session attaches one (=lf_bank_vault_attach()=, from =lf_session_new()=; =lf_bank_vault_get_for_session()=), one =LfItemCollection= per region that keeps something.
+
+- =lf_bank_vault_deposit()= moves an item from the owner's pack into the region's vault: refused with the option off or the vault full (=LF_ERROR_NOT_ALLOWED=), for a worn item, gold or a quest item (=LF_ERROR_FAILED=: gold goes into the account, quest items stay with the quest) or one not carried (=LF_ERROR_NOT_FOUND=).
+- =lf_bank_vault_withdraw()= moves the vault's item back into the pack, always allowed.
+- A new game empties every vault; loading a save without the section does too.
+
+** The save section
+
+=bank-vault= v1 (=LF_SAVE_VERSION_BANK_VAULT=, registered with the save migrator's built-in sections; new, so no step): an a{sv} with =regions= a(iav): per region that keeps anything its index and its items' saved states (=lf_item_collection_save_state()=, item states at their current layout, 3).  Regions are written in order, so a save is the same every time.  Restoring checks every region (in range, once, at most 40 items, every item readable with the session's templates) before it replaces anything.  A later item layout converts this section's states the way the other sections holding items do ([[file:../save/conversion.org][save/conversion.org]]).
+
+* On a realm: the realm character's vault
+
+=docs/online/world.org= has the realm character.  Its vault is the character record's =vault= section v1 (items a(tsyuay) as the inventory's, and =done= as: the intents of the last =LF_WORLD_VAULT_DONE= (32) moves; [[file:../online/state.org][online/state.org]]).
+
+- World actions =vault-list=, =vault-put= (the realm item =target=) and =vault-take= (the vault's item =target=), each move with an intent in =text= (=lf_online_world_vault_move()= makes one); the realm answers with the =vault= message (=(a(tsyuay))=, kept by =lf_online_world_get_vault()=).
+- Every move goes through M18's item authority (=LfServerItemAuthority=, the realm characters' =LfServerCharacterAuthority= on the market's rules): a put is the authority's claim (the market's item rules check the item, the realm character gives it up), a take its release (the item back into the realm character).
+- Exactly once: the vault entry (or its removal) and the move's intent are set before the claim or release, whose save writes them with the inventory's change in one store write; an intent the vault remembers is answered with the vault as it is, never carried out again.  A claim the authority refuses moves nothing.
+- Only an imported realm character has a vault; guests have none.  With the server's =bank-vault= off, puts and takes are refused.
+
+* The bank window's vault page
+
+The bank window ([[file:windows.org][windows.org]]) has a *Vault* button, shown while =wallet.bank-vault= is on, while the region's vault keeps anything, or online with an imported realm character (then the page is the realm's vault).  It opens the shared list picker on the vault: the first row *Put an item in...* lists the pack's items that may go in (online, the realm character's unworn items) and picking one puts it in; picking a vault row takes that item out.  The page stays open after a move; *Cancel* on the item list goes back to the vault, on the vault closes it.  Every row is a button, so the pad's focus ring steps through them ([[file:../ui/gamepad-navigation.org][ui/gamepad-navigation.org]]), and a row's item shows its tooltip with =LF_TOOLTIP_SOURCE_BANK= (=ui.item-tooltips=), the item rebuilt from its state with the game's templates.
+
+* Tests
+
+- =tests/test-bank-vault.c=: deposits and withdrawals with every refusal, the save section's round trip (its state, and a real save and load of a new game) and a malformed state, the session's option.
+- =tests/test-economy.c= =/economy/windows=: the Vault button hidden by default; on, *Put an item in...*, the item's row puts it in, the vault row's tooltip, picking it takes it out.
+- =tests/test-online-world.c= =/online/world/vault=: off by default, guests refused, a put and its repeat with the same intent done once, the character record's section, a take.
+- =tests/test-server-store.c= =/online/store/character-vault=: a hand-written record with a =vault= section (=tests/fixtures/server/v9/character-v5-vault.gvariant=) keeps it through the character's steps.

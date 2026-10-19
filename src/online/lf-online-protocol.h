@@ -98,6 +98,14 @@ G_BEGIN_DECLS
 #define LF_ONLINE_MAX_LOOKS (32)
 
 /**
+ * LF_ONLINE_CHAT_MAX_LINKS:
+ *
+ * The gaps unit (G4): the most item links one chat line carries.  A
+ * link is written "[item:N]" in the line's text, N from 1.
+ */
+#define LF_ONLINE_CHAT_MAX_LINKS (3)
+
+/**
  * LF_ONLINE_MAX_LOOK:
  *
  * The longest slot nick or appearance id of a looks message.
@@ -359,6 +367,25 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_UNIT_TARGET: server (tab targeting): what another
  *   player of the room targets, "(tyt)": that player's body entity id,
  *   then the fields of %LF_ONLINE_OPCODE_TARGET_UNIT (nick "unit-target")
+ * @LF_ONLINE_OPCODE_CHAT_LINKED: client (the gaps unit, G4): a chat line
+ *   with item links, "(yssaa{sv})": as #LF_ONLINE_OPCODE_CHAT, then the
+ *   links (at most %LF_ONLINE_CHAT_MAX_LINKS): "state" a{sv} (the item's
+ *   saved state), "name" s; the text names each as "[item:N]" (nick
+ *   "chat-linked")
+ * @LF_ONLINE_OPCODE_CHAT_LINKED_LINE: server (the gaps unit, G4): a chat
+ *   line with the links the server checked, "(ysssxtaa{sv})": as
+ *   #LF_ONLINE_OPCODE_CHAT_LINE, then the links (nick
+ *   "chat-linked-line")
+ * @LF_ONLINE_OPCODE_GUILDS: client (the gaps unit, G4): the offline
+ *   character's guilds to bring over, "(ua(sus))": the layout version
+ *   (%LF_WORLD_GUILDS_VERSION), per guild its name, rank and rank title
+ *   (nick "guilds")
+ * @LF_ONLINE_OPCODE_CARD_GUILDS: server (the gaps unit, G4): the guilds
+ *   of an inspect card's player, "(sa(sus))", sent after
+ *   #LF_ONLINE_OPCODE_CARD (nick "card-guilds")
+ * @LF_ONLINE_OPCODE_VAULT: server (the gaps unit, G4): the realm
+ *   character's bank vault, "(a(tsyuay))": realm id, name, tier, value,
+ *   saved state per item (nick "vault")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -413,6 +440,10 @@ typedef enum {
 	LF_ONLINE_OPCODE_DATAGRAM_STATUS = 32,
 	/* tab targeting: the player's target by the realm's id */
 	LF_ONLINE_OPCODE_TARGET_UNIT = 33,
+	/* the gaps unit (G4): chat item links */
+	LF_ONLINE_OPCODE_CHAT_LINKED = 34,
+	/* the gaps unit (G4): Daggerfall's guilds on the realm character */
+	LF_ONLINE_OPCODE_GUILDS = 35,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -471,7 +502,13 @@ typedef enum {
 	/* the gaps unit: the datagram channel */
 	LF_ONLINE_OPCODE_DATAGRAM_OFFER = 108,
 	/* tab targeting: another player's target by the realm's id */
-	LF_ONLINE_OPCODE_UNIT_TARGET = 109
+	LF_ONLINE_OPCODE_UNIT_TARGET = 109,
+	/* the gaps unit (G4): chat item links */
+	LF_ONLINE_OPCODE_CHAT_LINKED_LINE = 110,
+	/* the gaps unit (G4): an inspect card's guilds */
+	LF_ONLINE_OPCODE_CARD_GUILDS = 111,
+	/* the gaps unit (G4): the realm character's bank vault */
+	LF_ONLINE_OPCODE_VAULT = 112
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

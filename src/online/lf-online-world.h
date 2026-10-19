@@ -43,6 +43,46 @@ G_BEGIN_DECLS
 #define LF_WORLD_IMPORT_ITEMS (64)
 
 /**
+ * LF_WORLD_GUILDS_VERSION:
+ * The gaps unit (G4): the layout of the guilds an offline character
+ * brings over (%LF_ONLINE_OPCODE_GUILDS); a realm takes each layout
+ * version once per account.
+ */
+#define LF_WORLD_GUILDS_VERSION (1)
+
+/**
+ * LF_WORLD_MAX_GUILDS:
+ * The gaps unit (G4): the most guild memberships one import names.
+ */
+#define LF_WORLD_MAX_GUILDS (16)
+
+/**
+ * LF_WORLD_MAX_GUILD_TEXT:
+ * The gaps unit (G4): the longest guild name or rank title, in bytes.
+ */
+#define LF_WORLD_MAX_GUILD_TEXT (64)
+
+/**
+ * LF_WORLD_MAX_GUILD_RANK:
+ * The gaps unit (G4): the highest guild rank (Daggerfall's ten ranks).
+ */
+#define LF_WORLD_MAX_GUILD_RANK (9)
+
+/**
+ * LF_WORLD_VAULT_SLOTS:
+ * The gaps unit (G4): the most items a realm character's bank vault
+ * keeps.
+ */
+#define LF_WORLD_VAULT_SLOTS (40)
+
+/**
+ * LF_WORLD_VAULT_DONE:
+ * The gaps unit (G4): how many of the last vault moves' intents a realm
+ * character remembers (a repeated move is answered, never done twice).
+ */
+#define LF_WORLD_VAULT_DONE (32)
+
+/**
  * LF_WORLD_IMPORT_LIMIT:
  * The largest import message in bytes.
  */
@@ -213,6 +253,12 @@ G_BEGIN_DECLS
  *   "ID|NAME|MOBILE|LEVEL|RANK|AFFIXES|GRADE", checked and bounded by the
  *   realm, which stands it as a foe of that player's alone (nick
  *   "revenant"; the gaps unit G5, appended)
+ * @LF_WORLD_ACTION_VAULT_LIST: ask for the bank vault's contents (the
+ *   gaps unit, G4; nick "vault-list")
+ * @LF_WORLD_ACTION_VAULT_PUT: put the realm item @target into the bank
+ *   vault, @text the move's intent (nick "vault-put")
+ * @LF_WORLD_ACTION_VAULT_TAKE: take the vault's item @target back,
+ *   @text the move's intent (nick "vault-take")
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -246,7 +292,11 @@ typedef enum {
 	/* the gaps unit G5: the realm's WoW style death */
 	LF_WORLD_ACTION_SPIRIT,
 	/* the gaps unit G5: a revenant stands in a realm room */
-	LF_WORLD_ACTION_REVENANT
+	LF_WORLD_ACTION_REVENANT,
+	/* the gaps unit (G4): the bank vault */
+	LF_WORLD_ACTION_VAULT_LIST,
+	LF_WORLD_ACTION_VAULT_PUT,
+	LF_WORLD_ACTION_VAULT_TAKE
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -755,6 +805,82 @@ lf_online_world_build_import(
 	LfSession  *session,
 	GError    **error
 );
+
+/**
+ * lf_online_world_build_guilds:
+ * @session: a session with a player
+ *
+ * The gaps unit (G4): the player's guild memberships for the realm:
+ * per guild its name (the faction's), the rank and the rank's title
+ * (from the user's FALL.EXE; empty without it), at most
+ * %LF_WORLD_MAX_GUILDS.
+ *
+ * Returns: (transfer full): an a(sus)
+ */
+GVariant *
+lf_online_world_build_guilds(LfSession *session);
+
+/**
+ * lf_online_world_import_guilds:
+ * @self: an #LfOnlineWorld
+ * @guilds: (transfer none): an a(sus) (lf_online_world_build_guilds())
+ *
+ * The gaps unit (G4): brings the guilds over to the realm character
+ * (%LF_ONLINE_OPCODE_GUILDS, layout %LF_WORLD_GUILDS_VERSION); the realm
+ * takes them once per account and layout and shows them on name plates
+ * and inspect cards.
+ *
+ * Returns: %FALSE when not online or @guilds is malformed
+ */
+gboolean
+lf_online_world_import_guilds(
+	LfOnlineWorld *self,
+	GVariant      *guilds
+);
+
+/**
+ * lf_online_world_get_card_guilds:
+ * @self: an #LfOnlineWorld
+ *
+ * The gaps unit (G4): the guilds of the last inspect card's player.
+ *
+ * Returns: (transfer full) (nullable): "(sa(sus))": the display name and
+ *   the guilds (name, rank, title), %NULL before a card arrived
+ */
+GVariant *
+lf_online_world_get_card_guilds(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_vault_move:
+ * @self: an #LfOnlineWorld
+ * @put: %TRUE to put the realm item @id into the vault, %FALSE to take
+ *   the vault's item @id out
+ * @id: the item's realm id
+ *
+ * The gaps unit (G4): a move of the realm character's bank vault, with
+ * a fresh intent so the realm carries it out once.
+ *
+ * Returns: %FALSE when not online
+ */
+gboolean
+lf_online_world_vault_move(
+	LfOnlineWorld *self,
+	gboolean       put,
+	guint64        id
+);
+
+/**
+ * lf_online_world_get_vault:
+ * @self: an #LfOnlineWorld
+ *
+ * The gaps unit (G4): the bank vault as last told
+ * (%LF_WORLD_ACTION_VAULT_LIST asks).
+ *
+ * Returns: (transfer full) (nullable): an a(tsyuay): realm id, name,
+ *   tier, value, saved state; %NULL before the realm told it
+ */
+GVariant *
+lf_online_world_get_vault(LfOnlineWorld *self);
 
 /**
  * lf_online_world_get_character:

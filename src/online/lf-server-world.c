@@ -314,6 +314,15 @@ typedef struct {
 	gchar     *risen;        /* the "risen" text of that resurrection */
 	gchar     *spirit_room;  /* runtime: the room whose stones were sent last */
 	gchar     *woke_room;    /* runtime (the gaps unit G5): the room last made sure to run */
+	/* the gaps unit (G4): Daggerfall's guild memberships brought over
+	 * (the "guilds" section): (name, rank, title) per guild, and the
+	 * import's layout version (0: never imported) */
+	GVariant  *guilds;       /* a(sus) */
+	guint      guilds_version;
+	/* the gaps unit (G4): the bank vault (the "vault" section): the items
+	 * kept, and the intents of the last moves (each carried out once) */
+	GPtrArray *vault;        /* Item* */
+	GPtrArray *vault_done;   /* gchar*, oldest first */
 } Character;
 
 typedef struct {
@@ -1054,6 +1063,9 @@ character_free(gpointer data)
 	g_free(c->risen);
 	g_free(c->spirit_room);
 	g_free(c->woke_room);
+	g_clear_pointer(&c->guilds, g_variant_unref);
+	g_ptr_array_unref(c->vault);
+	g_ptr_array_unref(c->vault_done);
 	if (c->ledger != NULL) {
 		g_signal_handlers_disconnect_by_data(c->ledger, c);
 		g_object_unref(c->ledger);
@@ -1086,6 +1098,8 @@ character_new(
 	c->history = g_ptr_array_new_with_free_func((GDestroyNotify)g_variant_unref);
 	c->materials = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	c->titles = g_ptr_array_new_with_free_func(g_free);
+	c->vault = g_ptr_array_new_with_free_func(item_free);
+	c->vault_done = g_ptr_array_new_with_free_func(g_free);
 	c->level = 1;
 	c->health = NEW_HEALTH;
 	c->max_health = NEW_HEALTH;
@@ -1359,6 +1373,82 @@ character_load_progress(
 		memcpy(c->skill_uses, g_variant_get_data(uses), sizeof(c->skill_uses));
 }
 
+/* the gaps unit (G4): the "guilds" section as stored (v1, floating) */
+static GVariant *
+character_guilds(Character *c)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "version", "u", (guint32)c->guilds_version);
+	g_variant_dict_insert_value(&dict, "entries", c->guilds != NULL ? c->guilds
+	                            : g_variant_new_array(G_VARIANT_TYPE("(sus)"), NULL, 0));
+	return g_variant_dict_end(&dict);
+}
+
+/* reads the "guilds" section of a stored character record (new in the
+ * gaps unit: a record without it never imported its guilds) */
+static void
+character_load_guilds(
+	Character *c,
+	GVariant  *record
+){
+	g_autoptr(GVariant) guilds = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	guint32 version;
+
+	guilds = g_variant_lookup_value(record, "guilds", G_VARIANT_TYPE_VARDICT);
+	if (guilds == NULL || !g_variant_lookup(guilds, "version", "u", &version))
+		return;
+	entries = g_variant_lookup_value(guilds, "entries", G_VARIANT_TYPE("a(sus)"));
+	c->guilds_version = version;
+	g_clear_pointer(&c->guilds, g_variant_unref);
+	if (entries != NULL && g_variant_n_children(entries) > 0)
+		c->guilds = g_variant_ref(entries);
+}
+
+/* the gaps unit (G4): the "vault" section as stored (v1, floating) */
+static GVariant *
+character_vault(Character *c)
+{
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert_value(&dict, "items", items_to_variant(c->vault));
+	g_variant_dict_insert_value(&dict, "done",
+	                            g_variant_new_strv((const gchar * const *)c->vault_done->pdata,
+	                                               (gssize)c->vault_done->len));
+	return g_variant_dict_end(&dict);
+}
+
+/* reads the "vault" section (new in the gaps unit: none without it) */
+static void
+character_load_vault(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *record
+){
+	g_autoptr(GVariant) vault = NULL;
+	g_autoptr(GVariant) items = NULL;
+	g_autoptr(GVariant) done = NULL;
+	GVariantIter iter;
+	const gchar *intent;
+
+	vault = g_variant_lookup_value(record, "vault", G_VARIANT_TYPE_VARDICT);
+	if (vault == NULL)
+		return;
+	items = g_variant_lookup_value(vault, "items", G_VARIANT_TYPE("a(tsyuay)"));
+	g_ptr_array_unref(c->vault);
+	c->vault = items_from_variant(self, items);
+	done = g_variant_lookup_value(vault, "done", G_VARIANT_TYPE_STRING_ARRAY);
+	g_ptr_array_set_size(c->vault_done, 0);
+	if (done != NULL) {
+		g_variant_iter_init(&iter, done);
+		while (g_variant_iter_next(&iter, "&s", &intent))
+			g_ptr_array_add(c->vault_done, g_strdup(intent));
+	}
+}
+
 /* the character record's sections as stored (floating) */
 static GVariant *
 character_sections(Character *c)
@@ -1373,6 +1463,8 @@ character_sections(Character *c)
 	g_variant_dict_insert_value(&sections, "inventory", g_variant_dict_end(&inventory));
 	g_variant_dict_insert_value(&sections, "progress", character_progress(c));
 	g_variant_dict_insert_value(&sections, "spirit", character_spirit(c));
+	g_variant_dict_insert_value(&sections, "guilds", character_guilds(c));
+	g_variant_dict_insert_value(&sections, "vault", character_vault(c));
 	return g_variant_dict_end(&sections);
 }
 
@@ -8645,6 +8737,260 @@ handle_import(
 	send_character(self, c);
 }
 
+/*
+ * handle_guilds:
+ * The gaps unit (G4): the offline character's guild memberships and
+ * ranks, imported into the realm character once per layout version
+ * (LF_WORLD_GUILDS_VERSION): a guest has none to keep, a layout no newer
+ * than the one stored is refused, every field is bounded and clean.  The
+ * realm only shows them (plates, inspect cards); it never derives a
+ * guild's privileges from them.
+ */
+static void
+handle_guilds(
+	LfServerWorld *self,
+	Character     *c,
+	GVariant      *payload
+){
+	g_autoptr(GVariant) entries = NULL;
+	g_autofree gchar *body = NULL;
+	g_autoptr(GVariant) receipt = NULL;
+	GVariantIter iter;
+	const gchar *name;
+	const gchar *title;
+	guint32 version;
+	guint32 rank;
+
+	if (c->guest) {
+		refuse(self, c->account, "guests have no realm character: log in with an account");
+		return;
+	}
+	g_variant_get(payload, "(u@a(sus))", &version, &entries);
+	if (version == 0 || version > LF_WORLD_GUILDS_VERSION) {
+		refuse(self, c->account, "the realm does not read guilds of that layout");
+		return;
+	}
+	if (version <= c->guilds_version) {
+		refuse(self, c->account, "your guilds were brought over already");
+		return;
+	}
+	if (g_variant_n_children(entries) > LF_WORLD_MAX_GUILDS) {
+		refuse(self, c->account, "too many guilds");
+		return;
+	}
+	g_variant_iter_init(&iter, entries);
+	while (g_variant_iter_next(&iter, "(&su&s)", &name, &rank, &title)) {
+		if (name[0] == '\0' || !lf_online_text_is_clean(name, LF_WORLD_MAX_GUILD_TEXT) ||
+		    !lf_online_text_is_clean(title, LF_WORLD_MAX_GUILD_TEXT) || rank > LF_WORLD_MAX_GUILD_RANK) {
+			refuse(self, c->account, "a guild is not one the game can make");
+			return;
+		}
+	}
+	g_clear_pointer(&c->guilds, g_variant_unref);
+	if (g_variant_n_children(entries) > 0)
+		c->guilds = g_variant_ref(entries);
+	c->guilds_version = version;
+	body = g_strdup_printf("account=%s;guilds=%u;version=%u", c->account,
+	                       (guint)g_variant_n_children(entries), version);
+	receipt = issue_receipt(self, c, "guilds", body);
+	character_save(self, c);
+	send_receipt(self, c, receipt);
+	send_event(self, c->account, LF_WORLD_EVENT_IMPORTED, 0, "guilds", NULL,
+	           (gint)g_variant_n_children(entries));
+	/* the plates show the new title: the roster entry again, to everyone */
+	if (lf_server_get_social(self->server) != NULL)
+		lf_server_social_refresh_player(lf_server_get_social(self->server), c->account);
+}
+
+gchar *
+lf_server_world_get_guild_title(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+	GVariantIter iter;
+	const gchar *name;
+	const gchar *title;
+	const gchar *best_name;
+	const gchar *best_title;
+	guint32 rank;
+	gint best;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+
+	c = account != NULL ? character_get(self, account) : NULL;
+	if (c == NULL || c->guilds == NULL)
+		return NULL;
+	/* the highest rank shows; the first of equals */
+	best = -1;
+	best_name = NULL;
+	best_title = NULL;
+	g_variant_iter_init(&iter, c->guilds);
+	while (g_variant_iter_next(&iter, "(&su&s)", &name, &rank, &title)) {
+		if ((gint)rank > best) {
+			best = (gint)rank;
+			best_name = name;
+			best_title = title;
+		}
+	}
+	if (best_name == NULL)
+		return NULL;
+	return best_title[0] != '\0' ? g_strdup_printf("%s, %s", best_title, best_name) : g_strdup(best_name);
+}
+
+GVariant *
+lf_server_world_get_guilds(
+	LfServerWorld *self,
+	const gchar   *account
+){
+	Character *c;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), NULL);
+	c = account != NULL ? character_get(self, account) : NULL;
+	return c != NULL && c->guilds != NULL ? g_variant_ref(c->guilds) : NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* The bank vault (the gaps unit, G4)                                 */
+
+/* the vault's contents to its owner: "(a(tsyuay))" */
+static void
+send_vault(
+	LfServerWorld *self,
+	Character     *c
+){
+	lf_server_send_to(self->server, c->account, LF_ONLINE_OPCODE_VAULT,
+	                  g_variant_new("(@a(tsyuay))", items_to_variant(c->vault)));
+}
+
+/* the item's saved state as a dictionary (borrowed bytes, a full reference) */
+static GVariant *
+item_state(Item *item)
+{
+	return g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, item->state, FALSE));
+}
+
+/* remembers an intent carried out (the last LF_WORLD_VAULT_DONE) */
+static void
+vault_done(
+	Character   *c,
+	const gchar *intent
+){
+	g_ptr_array_add(c->vault_done, g_strdup(intent));
+	if (c->vault_done->len > LF_WORLD_VAULT_DONE)
+		g_ptr_array_remove_range(c->vault_done, 0, c->vault_done->len - LF_WORLD_VAULT_DONE);
+}
+
+/*
+ * act_vault:
+ * Puts the realm item @id into the bank vault, or takes the vault's item
+ * @id out, through the market's item authority (M18): a put is the
+ * authority's claim (the rules check the item, the realm character gives
+ * it up), a take its release (the item back into the realm character).
+ * The move and its intent are written in the one save the claim or the
+ * release makes, so a request is carried out once: an intent seen
+ * before is answered with the vault as it is.  Only an imported realm
+ * character has a vault, and only while the realm keeps vaults.
+ */
+static void
+act_vault(
+	LfServerWorld *self,
+	Character     *c,
+	gboolean       put,
+	guint64        id,
+	const gchar   *intent
+){
+	g_autoptr(GError) error = NULL;
+	LfServerItemAuthority *authority;
+	LfServerMarket *market;
+	Item *item;
+	guint i;
+	guint index;
+
+	market = lf_server_get_market(self->server);
+	authority = market != NULL ? lf_server_market_get_authority(market) : NULL;
+	if (!lf_server_config_get_bank_vault(config(self)) || authority == NULL) {
+		refuse(self, c->account, "this realm keeps no bank vaults");
+		return;
+	}
+	if (c->guest || !c->imported) {
+		refuse(self, c->account, "only an imported realm character has a vault");
+		return;
+	}
+	if (intent == NULL || !lf_online_account_is_valid(intent)) {
+		refuse(self, c->account, "a vault move needs its intent");
+		return;
+	}
+	for (i = 0; i < c->vault_done->len; i++) {
+		if (g_strcmp0((const gchar *)g_ptr_array_index(c->vault_done, i), intent) == 0) {
+			send_vault(self, c);
+			return;
+		}
+	}
+	if (put) {
+		g_autoptr(LfMarketItem) claimed = NULL;
+		g_autoptr(GVariant) state = NULL;
+		Item *kept;
+
+		item = items_find(c->items, id, &index);
+		if (item == NULL) {
+			refuse(self, c->account, "you have no such item");
+			return;
+		}
+		if (character_wears(c, id)) {
+			refuse(self, c->account, "take it off first");
+			return;
+		}
+		if (c->vault->len >= LF_WORLD_VAULT_SLOTS) {
+			refuse(self, c->account, "your vault is full");
+			return;
+		}
+		/* the vault entry and the intent first: the claim's save writes them
+		 * together with the item leaving the inventory */
+		kept = item_new(self->next_item++, item->name, item->tier, item->value, item->state);
+		g_ptr_array_add(c->vault, kept);
+		vault_done(c, intent);
+		state = item_state(item);
+		claimed = lf_server_item_authority_claim_item(authority, c->account, state, item->name, "none", &error);
+		if (claimed == NULL || items_find(c->items, id, NULL) != NULL) {
+			/* refused (or the authority did not take it from the realm
+			 * character): nothing moves */
+			g_ptr_array_remove(c->vault, kept);
+			g_ptr_array_remove_index(c->vault_done, c->vault_done->len - 1);
+			if (claimed != NULL)
+				lf_server_item_authority_release_item(authority, c->account, claimed);
+			character_save(self, c);
+			refuse(self, c->account, error != NULL ? error->message : "the vault could not take it");
+			return;
+		}
+	} else {
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(LfMarketItem) back = NULL;
+		Item *taken;
+
+		item = items_find(c->vault, id, &index);
+		if (item == NULL) {
+			refuse(self, c->account, "your vault holds no such item");
+			return;
+		}
+		if (c->items->len >= 256) {
+			refuse(self, c->account, "you carry too much");
+			return;
+		}
+		state = item_state(item);
+		back = lf_market_item_new(state, item->name, 0, 0, (LfItemTier)item->tier, "none", (gint64)item->value);
+		/* out of the vault with its intent, then the release's save writes
+		 * them with the item back in the inventory */
+		taken = (Item *)g_ptr_array_steal_index(c->vault, index);
+		vault_done(c, intent);
+		lf_server_item_authority_release_item(authority, c->account, back);
+		item_free(taken);
+		character_save(self, c);
+		send_character(self, c);
+	}
+	send_vault(self, c);
+}
+
 /* ------------------------------------------------------------------ */
 /* Inspect cards                                                      */
 
@@ -8680,6 +9026,11 @@ act_inspect(
 	                             (guint32)other->level, (gint32)other->renown,
 	                             (guint32)other->kills, (guint32)other->deaths,
 	                             g_variant_builder_end(&gear)));
+	/* the gaps unit (G4): the card's guilds follow it */
+	lf_server_send_to(self->server, c->account, LF_ONLINE_OPCODE_CARD_GUILDS,
+	               g_variant_new("(s@a(sus))", lf_server_get_player_display_name(self->server, other->account),
+	                             other->guilds != NULL ? other->guilds
+	                                                   : g_variant_new_array(G_VARIANT_TYPE("(sus)"), NULL, 0)));
 }
 
 static void
@@ -9252,11 +9603,17 @@ world_handle(
 		return TRUE;
 	}
 	if (opcode != LF_ONLINE_OPCODE_WORLD_ACTION && opcode != LF_ONLINE_OPCODE_IMPORT &&
-	    opcode != LF_ONLINE_OPCODE_MAIL && opcode != LF_ONLINE_OPCODE_CLOUD)
+	    opcode != LF_ONLINE_OPCODE_MAIL && opcode != LF_ONLINE_OPCODE_CLOUD &&
+	    opcode != LF_ONLINE_OPCODE_GUILDS)
 		return FALSE;
 	c = character_get(self, account);
 	if (c == NULL)
 		return TRUE;
+	/* the gaps unit (G4): Daggerfall's guilds brought over */
+	if (opcode == LF_ONLINE_OPCODE_GUILDS) {
+		handle_guilds(self, c, payload);
+		return TRUE;
+	}
 
 	if (opcode == LF_ONLINE_OPCODE_IMPORT) {
 		handle_import(self, c, payload);
@@ -9362,6 +9719,14 @@ world_handle(
 		case LF_WORLD_ACTION_REVENANT:
 			/* the gaps unit G5: the player's revenant stands in the room */
 			act_revenant(self, c, text);
+			break;
+		/* the gaps unit (G4): the bank vault */
+		case LF_WORLD_ACTION_VAULT_LIST:
+			send_vault(self, c);
+			break;
+		case LF_WORLD_ACTION_VAULT_PUT:
+		case LF_WORLD_ACTION_VAULT_TAKE:
+			act_vault(self, c, action == LF_WORLD_ACTION_VAULT_PUT, target, text);
 			break;
 		case LF_WORLD_ACTION_CHARACTER:
 		default:
@@ -9796,6 +10161,8 @@ on_player_joined(
 				g_warning("online server: character %s: %s", account, error->message);
 				g_clear_error(&error);
 			}
+			character_load_guilds(c, record);
+			character_load_vault(self, c, record);
 		} else if (!g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND)) {
 			/* never replace a character the server cannot read */
 			g_warning("online server: character %s: %s", account, error->message);
@@ -9815,7 +10182,12 @@ on_player_joined(
 	/* the gaps unit G5: a death that was running runs on */
 	if (c->spirit != LF_SPIRIT_STATE_ALIVE)
 		spirit_send(self, c, "state", c->spirit_killer, 0);
-	/* the gaps unit G5: a guest back with its token is paid what it earned away */
+	/* the gaps unit (G4): the plates show the imported guild title (the
+	 * roster entry went out before the character was read) */
+	if (c->guilds != NULL && lf_server_get_social(self->server) != NULL)
+		lf_server_social_refresh_player(lf_server_get_social(self->server), account);
+	/* the gaps unit G5: a guest back with its token is paid what it earned
+	 * away (the one guest mailbox: G4's callers hold awards there too) */
 	if (c->guest)
 		guest_awards_deliver(self, account);
 }

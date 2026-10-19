@@ -49,7 +49,11 @@ G_DEFINE_ENUM_TYPE(LfMarketAction, lf_market_action,
 	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_MAILBOX, "mailbox"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_COLLECT, "collect"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_NOTIFY, "notify"),
-	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_RESOLVE, "resolve"))
+	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_RESOLVE, "resolve"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_ORDER, "order"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_ORDER_CANCEL, "order-cancel"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_FILL, "fill"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_ACTION_ORDERS, "orders"))
 
 G_DEFINE_ENUM_TYPE(LfMarketStatus, lf_market_status,
 	G_DEFINE_ENUM_VALUE(LF_MARKET_STATUS_OK, "ok"),
@@ -83,7 +87,10 @@ G_DEFINE_ENUM_TYPE(LfMarketDeliveryKind, lf_market_delivery_kind,
 	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_OUTBID, "outbid"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_TRADE, "trade"),
 	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_ESCROW, "escrow"),
-	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_CRAFTED, "crafted"))
+	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_CRAFTED, "crafted"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_BOUGHT, "bought"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_ORDER_CLOSED, "order-closed"),
+	G_DEFINE_ENUM_VALUE(LF_MARKET_DELIVERY_LOOT, "loot"))
 
 guint
 lf_market_duration_get_seconds(LfMarketDuration duration)
@@ -337,7 +344,7 @@ lf_online_market_request(
 
 	owned = args != NULL ? g_variant_ref_sink(args)
 	                     : g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
-	if (action == LF_MARKET_ACTION_NOTIFY || action > LF_MARKET_ACTION_RESOLVE ||
+	if (action == LF_MARKET_ACTION_NOTIFY || action > LF_MARKET_LAST_ACTION ||
 	    !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT) ||
 	    lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
 		return 0;
@@ -408,6 +415,144 @@ lf_online_market_sell(
 	g_variant_dict_insert(&args, "buyout", "x", buyout);
 	g_variant_dict_insert(&args, "duration", "u", (guint32)duration);
 	return lf_online_market_request(self, LF_MARKET_ACTION_SELL, g_variant_dict_end(&args));
+}
+
+/* the gaps unit: a stack listed by the unit */
+guint64
+lf_online_market_sell_bulk(
+	LfOnlineMarket   *self,
+	const gchar      *house,
+	GVariant         *item_state,
+	const gchar      *name,
+	const gchar      *slot,
+	gint64            unit_price,
+	LfMarketDuration  duration,
+	const gchar      *intent
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_MARKET(self), 0);
+	g_return_val_if_fail(house != NULL && item_state != NULL, 0);
+
+	g_variant_dict_init(&args, NULL);
+	if (intent != NULL)
+		g_variant_dict_insert(&args, "intent", "s", intent);
+	g_variant_dict_insert(&args, "house", "s", house);
+	g_variant_dict_insert_value(&args, "item", item_state);
+	g_variant_dict_insert(&args, "name", "s", name != NULL ? name : "");
+	g_variant_dict_insert(&args, "slot", "s", slot != NULL ? slot : "none");
+	g_variant_dict_insert(&args, "minimum", "x", unit_price);
+	g_variant_dict_insert(&args, "buyout", "x", (gint64)0);
+	g_variant_dict_insert(&args, "duration", "u", (guint32)duration);
+	g_variant_dict_insert(&args, "bulk", "b", TRUE);
+	return lf_online_market_request(self, LF_MARKET_ACTION_SELL, g_variant_dict_end(&args));
+}
+
+guint64
+lf_online_market_buy_units(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *lot,
+	guint           units
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_MARKET(self), 0);
+	g_return_val_if_fail(house != NULL && lot != NULL, 0);
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "house", "s", house);
+	g_variant_dict_insert(&args, "lot", "s", lot);
+	g_variant_dict_insert(&args, "units", "u", (guint32)units);
+	return lf_online_market_request(self, LF_MARKET_ACTION_BUYOUT, g_variant_dict_end(&args));
+}
+
+guint64
+lf_online_market_post_order(
+	LfOnlineMarket   *self,
+	const gchar      *house,
+	const gchar      *kind,
+	const gchar      *name,
+	gint64            unit_price,
+	guint             units,
+	LfMarketDuration  duration
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_MARKET(self), 0);
+	g_return_val_if_fail(house != NULL && kind != NULL, 0);
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "house", "s", house);
+	g_variant_dict_insert(&args, "kind", "s", kind);
+	g_variant_dict_insert(&args, "name", "s", name != NULL ? name : "");
+	g_variant_dict_insert(&args, "unit-price", "x", unit_price);
+	g_variant_dict_insert(&args, "units", "u", (guint32)units);
+	g_variant_dict_insert(&args, "duration", "u", (guint32)duration);
+	return lf_online_market_request(self, LF_MARKET_ACTION_ORDER, g_variant_dict_end(&args));
+}
+
+guint64
+lf_online_market_cancel_order(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *order
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_MARKET(self), 0);
+	g_return_val_if_fail(house != NULL && order != NULL, 0);
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "house", "s", house);
+	g_variant_dict_insert(&args, "order", "s", order);
+	return lf_online_market_request(self, LF_MARKET_ACTION_ORDER_CANCEL, g_variant_dict_end(&args));
+}
+
+guint64
+lf_online_market_fill(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *order,
+	GVariant       *item_state,
+	const gchar    *name,
+	const gchar    *slot,
+	const gchar    *intent
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_MARKET(self), 0);
+	g_return_val_if_fail(house != NULL && order != NULL && item_state != NULL, 0);
+
+	g_variant_dict_init(&args, NULL);
+	if (intent != NULL)
+		g_variant_dict_insert(&args, "intent", "s", intent);
+	g_variant_dict_insert(&args, "house", "s", house);
+	g_variant_dict_insert(&args, "order", "s", order);
+	g_variant_dict_insert_value(&args, "item", item_state);
+	g_variant_dict_insert(&args, "name", "s", name != NULL ? name : "");
+	g_variant_dict_insert(&args, "slot", "s", slot != NULL ? slot : "none");
+	return lf_online_market_request(self, LF_MARKET_ACTION_FILL, g_variant_dict_end(&args));
+}
+
+guint64
+lf_online_market_orders(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *kind,
+	guint           page
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_MARKET(self), 0);
+	g_return_val_if_fail(house != NULL, 0);
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert(&args, "house", "s", house);
+	if (kind != NULL)
+		g_variant_dict_insert(&args, "kind", "s", kind);
+	g_variant_dict_insert(&args, "page", "u", (guint32)page);
+	return lf_online_market_request(self, LF_MARKET_ACTION_ORDERS, g_variant_dict_end(&args));
 }
 
 guint64

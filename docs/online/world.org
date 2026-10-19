@@ -184,6 +184,10 @@ The game writes a fetched save as a new local slot: the slot's own name when it 
 
 =/realm import= sends the session's character once (=lf_online_world_build_import()=: name, class, level, health, maximum health, gold, the attributes, the first 64 items' states).  The server refuses it when the account is a guest, already imported, or the character is not one the game can make: level 1 .. 100, maximum health at most =50 + 30 * level=, health at most the maximum, gold at most a million, every attribute 1 .. 100, every item a well formed state whose own =value= is the value it claims (with the server's own data, =lf_server_world_set_item_templates()=, the item must parse with =lf_item_new_from_state()= and its name and value are the parsed item's).  Anything wrong refuses the whole import; nothing changes.  A good import becomes the realm character (=imported=, the =import= receipt).
 
+*The bank vault* (the gaps unit, G4): with the server's =bank-vault= on, an imported realm character keeps up to 40 items in a vault (the record's =vault= section): world actions =vault-list=, =vault-put=, =vault-take= with an intent, answered by the =vault= message; every move goes through the market's item authority and is carried out once per intent ([[file:../economy/bank-vault.org][economy/bank-vault.org]]).
+
+*Guilds* (the gaps unit, G4): =/realm import= also sends the character's guild memberships, and =/realm guilds= sends them alone (=lf_online_world_build_guilds()=: per guild the faction's name, the rank and the rank's title from the user's FALL.EXE, at most =LF_WORLD_MAX_GUILDS= (16); =lf_online_world_import_guilds()=, message =guilds= with the layout version =LF_WORLD_GUILDS_VERSION= (1)).  The realm takes them once per account and layout (a later layout may be brought once more), refuses guests and anything out of bounds (an empty or unclean name or title, a rank above 9), keeps them in the character record's =guilds= section and issues a =guilds= receipt.  The name plates show the highest rank as the roster's guild tag ("TITLE, GUILD", at most =LF_ONLINE_MAX_GUILD_TAG= (64) bytes), and an inspect card is followed by =card-guilds= (=lf_online_world_get_card_guilds()=), told as a line in the game.  They are shown only: the realm grants nothing for a guild rank.  Test =/online/world/guilds=.
+
 * Renown
 
 Renown is realm-wide and only the server changes it: kills (above), deaths (-5), =lf_server_world_add_renown()= for the event systems; it never falls below zero.  The player hears every change (=renown=), and others see it on the inspect card.
@@ -215,7 +219,8 @@ Slash commands (owner =online-world=; they answer "you are not playing on a real
 | Command | What |
 |---------+------|
 | =/realm= | ask for the realm character |
-| =/realm import= | import this character once |
+| =/realm import= | import this character once (and its guilds) |
+| =/realm guilds= | bring this character's guilds over once (the gaps unit, G4) |
 | =/realm rest= | rest online |
 | =/renown= | your renown |
 | =/inspect Name= | another player's card |

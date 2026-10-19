@@ -585,12 +585,24 @@ roster_entry(
 		flags |= LF_ONLINE_ROSTER_FRIEND;
 	if (room != NULL && viewer_room != NULL && strcmp(room, viewer_room) == 0)
 		flags |= LF_ONLINE_ROSTER_SAME_ROOM;
-	/* the guild tag is M20's slot: empty until guilds exist */
-	return g_variant_new("(ssstyy)", player->display, room != NULL ? room : "", "",
-	                     gone ? (guint64)0 : lf_server_get_player_entity(self->server, player->account),
-	                     (guint8)(gone ? LF_ONLINE_ROLE_PLAYER
-	                                   : lf_server_get_player_role(self->server, player->account)),
-	                     flags);
+	/* the gaps unit (G4): the guild tag is the realm character's highest
+	 * Daggerfall guild title (imported), cut to the wire's limit */
+	{
+		g_autofree gchar *title = NULL;
+		LfServerWorld *world;
+
+		world = lf_server_get_world(self->server);
+		title = world != NULL && !gone ? lf_server_world_get_guild_title(world, player->account) : NULL;
+		if (title != NULL && strlen(title) > LF_ONLINE_MAX_GUILD_TAG)
+			*g_utf8_find_prev_char(title, title + LF_ONLINE_MAX_GUILD_TAG + 1) = '\0';
+		if (title != NULL && !lf_online_text_is_clean(title, LF_ONLINE_MAX_GUILD_TAG))
+			g_clear_pointer(&title, g_free);
+		return g_variant_new("(ssstyy)", player->display, room != NULL ? room : "", title != NULL ? title : "",
+		                     gone ? (guint64)0 : lf_server_get_player_entity(self->server, player->account),
+		                     (guint8)(gone ? LF_ONLINE_ROLE_PLAYER
+		                                   : lf_server_get_player_role(self->server, player->account)),
+		                     flags);
+	}
 }
 
 static void
@@ -633,6 +645,20 @@ broadcast_presence(
 		                                roster_entry(self, viewer, player,
 		                                             kind == LF_ONLINE_PRESENCE_LEFT)));
 	}
+}
+
+void
+lf_server_social_refresh_player(
+	LfServerSocial *self,
+	const gchar    *account
+){
+	Player *player;
+
+	g_return_if_fail(LF_IS_SERVER_SOCIAL(self));
+
+	player = account != NULL ? (Player *)g_hash_table_lookup(self->players, account) : NULL;
+	if (player != NULL)
+		broadcast_presence(self, LF_ONLINE_PRESENCE_CHANGED, player, TRUE);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1450,6 +1476,80 @@ recipients(
 	}
 }
 
+/*
+ * links_match:
+ * The gaps unit (G4): every "[item:N]" of @text names one of @count
+ * links (N from 1), and every link is named.  A line whose text a mod
+ * rewrote is checked again, so a link never points past the list.
+ */
+static gboolean
+links_match(
+	const gchar *text,
+	guint        count
+){
+	gboolean named[LF_ONLINE_CHAT_MAX_LINKS];
+	const gchar *at;
+	guint i;
+
+	memset(named, 0, sizeof(named));
+	for (at = strstr(text, "[item:"); at != NULL; at = strstr(at + 1, "[item:")) {
+		gchar *end;
+		guint64 n;
+
+		n = g_ascii_strtoull(at + 6, &end, 10);
+		if (end == at + 6 || *end != ']' || n == 0 || n > count)
+			return FALSE;
+		named[n - 1] = TRUE;
+	}
+	for (i = 0; i < count; i++)
+		if (!named[i])
+			return FALSE;
+	return TRUE;
+}
+
+/*
+ * links_check:
+ * The gaps unit (G4): the links a client sent, checked as items: every
+ * state passes the market's item rules (bounded fields, no gold stacks,
+ * no quest items), so a link shows an item the game can make.  Returns
+ * the links to deliver (a full reference), NULL with @why when one is
+ * refused.
+ */
+static GVariant *
+links_check(
+	GVariant  *links,
+	gchar    **why
+){
+	GVariantBuilder checked;
+	GVariantIter iter;
+	GVariant *link;
+
+	g_variant_builder_init(&checked, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_iter_init(&iter, links);
+	while ((link = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(GError) error = NULL;
+		GVariantDict dict;
+		const gchar *name;
+
+		state = g_variant_lookup_value(link, "state", G_VARIANT_TYPE_VARDICT);
+		if (state == NULL || !g_variant_lookup(link, "name", "&s", &name) ||
+		    !lf_online_text_is_clean(name, 128) || !lf_server_item_rules_check_state(state, &error)) {
+			*why = g_strdup_printf(LF_TR("That item cannot be linked (%s)."),
+			                       error != NULL ? error->message : LF_TR("malformed"));
+			g_variant_unref(link);
+			g_variant_builder_clear(&checked);
+			return NULL;
+		}
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert_value(&dict, "state", state);
+		g_variant_dict_insert(&dict, "name", "s", name);
+		g_variant_builder_add_value(&checked, g_variant_dict_end(&dict));
+		g_variant_unref(link);
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&checked));
+}
+
 static void
 handle_chat(
 	LfServerSocial      *self,
@@ -1457,6 +1557,7 @@ handle_chat(
 	LfOnlineChatChannel  channel,
 	const gchar         *target,
 	const gchar         *text,
+	GVariant            *links,
 	gint64               now_us
 ){
 	g_autoptr(GPtrArray) list = NULL;
@@ -1524,6 +1625,11 @@ handle_chat(
 		}
 		text = filtered;
 	}
+	/* the gaps unit (G4): the links still match the (maybe rewritten) text */
+	if (links != NULL && !links_match(text, (guint)g_variant_n_children(links))) {
+		refuse(self, sender, LF_TR("Those item links do not match the line."));
+		return;
+	}
 
 	target_field = "";
 	if (offline_account != NULL) {
@@ -1566,9 +1672,13 @@ handle_chat(
 		other = (Player *)g_ptr_array_index(list, i);
 		if (other != sender && ignores(other, sender))
 			continue;
-		if (lf_server_send_to(self->server, other->account, LF_ONLINE_OPCODE_CHAT_LINE,
-		                      g_variant_new("(ysssxt)", (guint8)channel, sender->display,
-		                                    target_field, text, now, entity)))
+		if (links != NULL && g_variant_n_children(links) > 0
+		    ? lf_server_send_to(self->server, other->account, LF_ONLINE_OPCODE_CHAT_LINKED_LINE,
+		                        g_variant_new("(ysssxt@aa{sv})", (guint8)channel, sender->display,
+		                                      target_field, text, now, entity, links))
+		    : lf_server_send_to(self->server, other->account, LF_ONLINE_OPCODE_CHAT_LINE,
+		                        g_variant_new("(ysssxt)", (guint8)channel, sender->display,
+		                                      target_field, text, now, entity)))
 			sent++;
 	}
 	g_signal_emit(self, signals[SIGNAL_CHAT_ROUTED], 0, (gint)channel, sender->account, text, sent);
@@ -2167,7 +2277,7 @@ gboolean
 lf_server_social_handles(guint opcode)
 {
 	return (opcode >= LF_ONLINE_OPCODE_APPEARANCE && opcode <= LF_ONLINE_OPCODE_MODERATE) ||
-	       opcode == LF_ONLINE_OPCODE_LOOKS;
+	       opcode == LF_ONLINE_OPCODE_LOOKS || opcode == LF_ONLINE_OPCODE_CHAT_LINKED;
 }
 
 /*
@@ -2247,7 +2357,25 @@ lf_server_social_handle(
 		const gchar *text;
 
 		g_variant_get(payload, "(y&s&s)", &channel, &target, &text);
-		handle_chat(self, player, (LfOnlineChatChannel)channel, target, text, now_us);
+		handle_chat(self, player, (LfOnlineChatChannel)channel, target, text, NULL, now_us);
+		break;
+	}
+	/* the gaps unit (G4): a line with item links */
+	case LF_ONLINE_OPCODE_CHAT_LINKED: {
+		g_autoptr(GVariant) links = NULL;
+		g_autoptr(GVariant) checked = NULL;
+		g_autofree gchar *why = NULL;
+		guint8 channel;
+		const gchar *target;
+		const gchar *text;
+
+		g_variant_get(payload, "(y&s&s@aa{sv})", &channel, &target, &text, &links);
+		checked = links_check(links, &why);
+		if (checked == NULL) {
+			refuse(self, player, why);
+			return;
+		}
+		handle_chat(self, player, (LfOnlineChatChannel)channel, target, text, checked, now_us);
 		break;
 	}
 	case LF_ONLINE_OPCODE_EMOTE: {

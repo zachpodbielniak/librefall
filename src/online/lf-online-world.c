@@ -43,7 +43,10 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_RAID, "raid"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SPIRIT, "spirit"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_REVENANT, "revenant"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_REVENANT, "revenant"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_VAULT_LIST, "vault-list"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_VAULT_PUT, "vault-put"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_VAULT_TAKE, "vault-take"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -327,6 +330,11 @@ lf_world_validate_payload(
 		guint32 number;
 
 		g_variant_get(payload, "(yt&su)", &action, &target, &text, &number);
+		/* the gaps unit (G4): a vault move names its item and its intent */
+		if (action == LF_WORLD_ACTION_VAULT_LIST)
+			return target == 0 && text[0] == '\0';
+		if (action == LF_WORLD_ACTION_VAULT_PUT || action == LF_WORLD_ACTION_VAULT_TAKE)
+			return target != 0 && lf_online_account_is_valid(text);
 		if (action == LF_WORLD_ACTION_TRAVEL)
 			return (target >> 32) < (guint64)LF_WORLD_MAP_WIDTH &&
 			       (target & 0xffffffffu) < (guint64)LF_WORLD_MAP_HEIGHT &&
@@ -359,6 +367,40 @@ lf_world_validate_payload(
 		if (action == LF_WORLD_ACTION_REVENANT)
 			return text[0] != '\0' && text_ok(text, 160);
 		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
+	}
+	/* the gaps unit (G4): the bank vault, items as an inventory's */
+	case LF_ONLINE_OPCODE_VAULT: {
+		g_autoptr(GVariant) items = NULL;
+
+		g_variant_get(payload, "(@a(tsyuay))", &items);
+		return items_ok(items, LF_WORLD_VAULT_SLOTS, TRUE);
+	}
+	/* the gaps unit (G4): guilds, bounded and clean */
+	case LF_ONLINE_OPCODE_GUILDS:
+	case LF_ONLINE_OPCODE_CARD_GUILDS: {
+		g_autoptr(GVariant) entries = NULL;
+		GVariantIter iter;
+		const gchar *head;
+		const gchar *name;
+		const gchar *title;
+		guint32 rank;
+		gboolean ok;
+
+		if (opcode == LF_ONLINE_OPCODE_GUILDS) {
+			guint32 version;
+
+			g_variant_get(payload, "(u@a(sus))", &version, &entries);
+			ok = version >= 1 && version <= 1000;
+		} else {
+			g_variant_get(payload, "(&s@a(sus))", &head, &entries);
+			ok = text_ok(head, LF_ONLINE_MAX_DISPLAY_NAME);
+		}
+		ok = ok && g_variant_n_children(entries) <= LF_WORLD_MAX_GUILDS;
+		g_variant_iter_init(&iter, entries);
+		while (ok && g_variant_iter_next(&iter, "(&su&s)", &name, &rank, &title))
+			ok = name[0] != '\0' && text_ok(name, LF_WORLD_MAX_GUILD_TEXT) &&
+			     text_ok(title, LF_WORLD_MAX_GUILD_TEXT) && rank <= LF_WORLD_MAX_GUILD_RANK;
+		return ok;
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
 		g_autoptr(GVariant) attributes = NULL;
@@ -751,6 +793,8 @@ struct _LfOnlineWorld {
 	gdouble         scale;
 	GVariant       *character;
 	GVariant       *card;
+	GVariant       *card_guilds;   /* the gaps unit (G4) */
+	GVariant       *vault;         /* the gaps unit (G4): a(tsyuay) */
 	GVariant       *mailbox;
 	GVariant       *contents;
 	guint64         contents_of;
@@ -1050,6 +1094,15 @@ on_message(
 		replace(&self->card, payload);
 		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
 		break;
+	case LF_ONLINE_OPCODE_VAULT:
+		g_clear_pointer(&self->vault, g_variant_unref);
+		self->vault = g_variant_get_child_value(payload, 0);
+		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
+		break;
+	case LF_ONLINE_OPCODE_CARD_GUILDS:
+		replace(&self->card_guilds, payload);
+		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
+		break;
 	case LF_ONLINE_OPCODE_MAILBOX:
 		replace(&self->mailbox, payload);
 		g_signal_emit(self, signals[SIGNAL_CHANGED], 0, opcode);
@@ -1156,6 +1209,8 @@ on_state(
 	g_clear_pointer(&self->cloud_list, g_variant_unref);
 	g_clear_pointer(&self->character, g_variant_unref);
 	g_clear_pointer(&self->card, g_variant_unref);
+	g_clear_pointer(&self->card_guilds, g_variant_unref);
+	g_clear_pointer(&self->vault, g_variant_unref);
 	g_clear_pointer(&self->mailbox, g_variant_unref);
 	g_clear_pointer(&self->contents, g_variant_unref);
 }
@@ -1183,6 +1238,8 @@ lf_online_world_finalize(GObject *object)
 	self = LF_ONLINE_WORLD(object);
 	g_clear_pointer(&self->character, g_variant_unref);
 	g_clear_pointer(&self->card, g_variant_unref);
+	g_clear_pointer(&self->card_guilds, g_variant_unref);
+	g_clear_pointer(&self->vault, g_variant_unref);
 	g_clear_pointer(&self->mailbox, g_variant_unref);
 	g_clear_pointer(&self->contents, g_variant_unref);
 	g_clear_pointer(&self->cloud_list, g_variant_unref);
@@ -1351,6 +1408,99 @@ lf_online_world_import(
 	/* the encoder borrows a full reference (its sink and unref): owned
 	 * stays ours to drop */
 	return lf_online_client_send(self->client, LF_ONLINE_OPCODE_IMPORT, owned);
+}
+
+GVariant *
+lf_online_world_build_guilds(LfSession *session)
+{
+	g_autoptr(GArray) memberships = NULL;
+	GVariantBuilder guilds;
+	LfGuildManager *manager;
+	LfFactionTable *factions;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	g_variant_builder_init(&guilds, G_VARIANT_TYPE("a(sus)"));
+	manager = lf_session_get_guilds(session);
+	factions = lf_session_get_factions(session);
+	memberships = manager != NULL ? lf_guild_manager_get_memberships(manager) : NULL;
+	for (i = 0; memberships != NULL && i < memberships->len && i < LF_WORLD_MAX_GUILDS; i++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *title = NULL;
+		const gchar *faction_name;
+		const gchar *rank_title;
+		LfGuild *guild;
+		gint faction;
+		gint rank;
+
+		faction = g_array_index(memberships, gint, i);
+		guild = lf_guild_manager_get_guild(manager, faction);
+		rank = lf_guild_manager_get_rank(manager, faction);
+		if (guild == NULL || rank < 0)
+			continue;
+		faction_name = factions != NULL ? lf_faction_table_get_name(factions, faction) : NULL;
+		rank_title = lf_guild_get_rank_title(guild, rank);
+		/* bounded and clean as the realm wants them (cut at a character) */
+		name = g_utf8_make_valid(faction_name != NULL && faction_name[0] != '\0'
+		                         ? faction_name : lf_enum_to_nick(LF_TYPE_GUILD_KIND,
+		                                                          (gint)lf_guild_get_kind(guild)), -1);
+		title = g_utf8_make_valid(rank_title != NULL ? rank_title : "", -1);
+		if (strlen(name) > LF_WORLD_MAX_GUILD_TEXT)
+			*g_utf8_find_prev_char(name, name + LF_WORLD_MAX_GUILD_TEXT + 1) = '\0';
+		if (strlen(title) > LF_WORLD_MAX_GUILD_TEXT)
+			*g_utf8_find_prev_char(title, title + LF_WORLD_MAX_GUILD_TEXT + 1) = '\0';
+		g_variant_builder_add(&guilds, "(sus)", name, (guint32)MIN(rank, LF_WORLD_MAX_GUILD_RANK), title);
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&guilds));
+}
+
+gboolean
+lf_online_world_import_guilds(
+	LfOnlineWorld *self,
+	GVariant      *guilds
+){
+	g_autoptr(GVariant) payload = NULL;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+	g_return_val_if_fail(guilds != NULL, FALSE);
+
+	if (!online(self) || !g_variant_is_of_type(guilds, G_VARIANT_TYPE("a(sus)")))
+		return FALSE;
+	payload = g_variant_ref_sink(g_variant_new("(u@a(sus))", (guint32)LF_WORLD_GUILDS_VERSION, guilds));
+	if (!lf_world_validate_payload(LF_ONLINE_OPCODE_GUILDS, payload))
+		return FALSE;
+	return lf_online_client_send(self->client, LF_ONLINE_OPCODE_GUILDS, payload);
+}
+
+gboolean
+lf_online_world_vault_move(
+	LfOnlineWorld *self,
+	gboolean       put,
+	guint64        id
+){
+	g_autofree gchar *intent = NULL;
+
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), FALSE);
+
+	/* an intent per move: a request sent again (a retry) is done once */
+	intent = lf_online_market_new_intent();
+	return lf_online_world_request(self, put ? LF_WORLD_ACTION_VAULT_PUT : LF_WORLD_ACTION_VAULT_TAKE, id,
+	                               intent, 0);
+}
+
+GVariant *
+lf_online_world_get_vault(LfOnlineWorld *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
+	return self->vault != NULL ? g_variant_ref(self->vault) : NULL;
+}
+
+GVariant *
+lf_online_world_get_card_guilds(LfOnlineWorld *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
+	return self->card_guilds != NULL ? g_variant_ref(self->card_guilds) : NULL;
 }
 
 GVariant *

@@ -129,6 +129,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =economy/lf-bank.h= | [[file:../economy/banks.org][economy/banks.org]] |
+| =economy/lf-bank-vault.h= | [[file:../economy/bank-vault.org][economy/bank-vault.org]] |
 | =economy/lf-economy.h= | [[file:../economy/00_index.org][economy/00_index.org]] |
 | =economy/lf-shop.h= | [[file:../economy/shops.org][economy/shops.org]] |
 | =economy/lf-trade.h= | [[file:../economy/trade.org][economy/trade.org]] |

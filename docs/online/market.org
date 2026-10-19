@@ -55,9 +55,20 @@ A house per region (=region-0= .. =region-61=) and the realm-wide house (=realm=
 - *History*: per house and item kind (=GROUP:INDEX=) the last 32 sales (at most 512 kinds a house): price, time and buyer, with the average, low and high.  The reply's =buyers= (as, the gaps unit) runs beside =sales= (a(xx), unchanged for older clients): the buyer's display name per sale, empty for a sale from before buyers were kept.  The market window's Price line ends with the last buyer.
 - *Mine*: the player's lots and the lots they lead on, in every house.
 
+* Bulk listings and buy orders (the gaps unit, G4)
+
+Stackable goods (arrows, ingredients, potions) sell by the unit, and players post standing bids, both on libregnum's ledger (=LrgMmoMarket= stocks, buy orders and item splits, libregnum's =docs/modules/mmo/completion.org=):
+
+- *Bulk listing*: =sell= with =bulk=: =minimum= is the price of one unit, no buy-out, no bids.  The stack is escrowed as a ledger *stock*; =buyout= with =units= buys some: one ledger commit takes the units times the unit price from the buyer, pays the seller less the cut and the house the cut, and splits the stack into the buyer's piece and the rest the stock keeps (ids derived from the lot and the units sold before, so the start finds a sale the ledger made and the server did not finish).  The last units return the deposit (the whole stack's); a stock that runs out or is withdrawn returns the units left and forfeits the deposit.  The history keeps each sale at the unit price.
+- *Buy order* (=order=): a kind, a unit price, up to =LF_MARKET_MAX_ORDER_UNITS= units, a duration.  First what the house sells at or under the unit price is bought at once from the purse (bulk listings by the unit, lots whose buy-out fits, cheapest first, at the seller's price); the rest stands as a ledger buy order with its coins escrowed (=bought= in the reply).  A standing order counts against =market-max-listings=.  =order-cancel= and the sweep at expiry return the coins of the units not bought (an =order-closed= notice).
+- *Selling into orders*: =fill= sells an item into a chosen order (the kind it wants, no more units than it still wants, and a unit price within =market-price-factor= of the item's value, against disguised gold transfers).  A plain listing (=sell=) is first offered to the best order that pays its buy-out (or its minimum without one) for all its units; a bulk listing is split among the orders that pay at least its unit price (best price first, then the oldest), and the rest is listed.  The buyer's item waits as a =bought= delivery; the seller's gold is in the purse at once (a =sold= notice).
+- *Exactly once*: every fill is written into the house record (=orders= section, =fills=) before the ledger's fill, the piece minted under the seller's intent (=resolve= answers a fill as a =sell=); a bulk listing writes all its fills and its rest's listing before the one ledger split.  The start finishes a fill whose piece the buyer owns and returns any other (the piece, or the stack when the split never happened).  The ledger checks every fill against the order's revision, so two sellers racing for the last units cannot both be paid.
+
 * Mailboxes
 
 Everything that comes to a player waits in their mailbox (=LfServerDeliveryQueue=, at most 200 entries; a full mailbox refuses new listings and offers): =won= (an auction won: the item), =returned= (unsold, withdrawn, or back from a trade), =trade= (received in a trade), =sold= and =outbid= (notices: the gold is already in the purse), =escrow= (held by an open trade).  *Collect* burns the entry's item in the ledger (the item leaves the market) and takes the entry; the answer carries the item's state, which the game puts into the pack with a fresh uid.  Logged in, a player hears how many deliveries wait; the server pushes a =notify= for every sale, win, outbid and return.
+
+Since the gaps unit (G4) the mailbox also holds =loot= deliveries: an item a party's loot rule gave a player who had gone offline (=lf_server_market_deliver_award()=), collected like a returned item (and automatically with auto-collect).
 
 * At most once: intents and RESOLVE
 
@@ -112,4 +123,4 @@ The ledger and the server's records (houses, mailboxes, the realm's =market= sec
 
 - An account that never imported its character (and a guest, who cannot trade) still trades from its game's pack: a modified game can list items it does not have; the market conserves what enters it, and the server's checks bound the damage (prices against item values, deposit limits, rate limits).  An imported realm character and the game's pack diverge as the player plays offline rooms: the market only accepts what the realm character holds.
 - The journal (below) restores against the live game: a market action the player never saved afterwards is still undone by loading an older save, as with any change of the pack (the realm's own characters, U17.1, end that).
-- No buy orders, no bulk listings, no fees per search ([[file:../design/gaps.org][gaps.org]] (d)).
+- No fees per search; a buy order wants one item kind (=GROUP:INDEX=), not a tier or material within it.

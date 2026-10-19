@@ -799,6 +799,24 @@ lf_server_world_mail_reward(
 	GError        **error
 );
 
+/*
+ * The gaps unit (G4): the guild title the plates show for a playing
+ * account's realm character (the highest rank: "TITLE, GUILD"), NULL
+ * without guilds.  (transfer full)
+ */
+gchar *
+lf_server_world_get_guild_title(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* the gaps unit (G4): a playing account's guilds, a(sus) (transfer full), NULL without */
+GVariant *
+lf_server_world_get_guilds(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
 /* the world's wall clock in Unix seconds (moved on by lf_server_world_advance()) */
 gint64
 lf_server_world_unix_now(LfServerWorld *self);

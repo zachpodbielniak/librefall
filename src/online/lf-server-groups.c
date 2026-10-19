@@ -31,6 +31,7 @@
 
 #include "librefall.h"
 #include "online/lf-server-groups-private.h"
+#include "online/lf-server-world-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -1081,6 +1082,55 @@ near_members(
 	return out;
 }
 
+/*
+ * keep_for_away:
+ * The gaps unit (G4): a winner who went offline before the award keeps
+ * the item: a registered account gets it in the market's mailbox (a
+ * "loot" delivery, collected like any), a guest in the realm's guest
+ * mailbox (the gaps unit G5's lf_server_world_hold_guest_award(): paid at
+ * its next log-in with its token, gone when the token ends or the server
+ * restarts, as the guest is).
+ */
+static void
+keep_for_away(
+	LfServerGroups *self,
+	const gchar    *account,
+	const gchar    *item,
+	GBytes         *state
+){
+	g_autoptr(GVariant) variant = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *note = NULL;
+	LfServerMarket *market;
+	LfServerWorld *world;
+
+	variant = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, state, FALSE));
+	if (!g_variant_is_normal_form(variant)) {
+		g_message("online server: %s won %s while offline: the item is damaged and lost", account, item);
+		return;
+	}
+	note = g_strdup_printf("Your party's loot: %s", item);
+	if (g_str_has_prefix(account, "guest-")) {
+		GVariantBuilder plan;
+		gint32 value;
+
+		world = lf_server_get_world(self->server);
+		if (!g_variant_lookup(variant, "value", "i", &value))
+			value = 0;
+		g_variant_builder_init(&plan, G_VARIANT_TYPE("a(syuay)"));
+		g_variant_builder_add(&plan, "(syu@ay)", item, (guint8)0, (guint32)MAX(value, 0),
+		                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, state, TRUE));
+		if (world == NULL || !lf_server_world_hold_guest_award(world, account, 0, g_variant_builder_end(&plan), note))
+			g_message("online server: guest %s won %s while offline: no room to keep it", account, item);
+		return;
+	}
+	market = lf_server_get_market(self->server);
+	if (market == NULL ||
+	    lf_server_market_deliver_award(market, account, variant, item, LF_MARKET_DELIVERY_LOOT, note, &error) == 0)
+		g_message("online server: %s won %s while offline and it could not be kept: %s", account, item,
+		          error != NULL ? error->message : "no market");
+}
+
 /* tells who got an item: its state to the winner, the name to the rest */
 static void
 award(
@@ -1117,7 +1167,7 @@ award(
 	                                  winner->display, (guint8)choice, (guint32)value,
 	                                  g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, state,
 	                                                           TRUE))))
-		g_message("online server: %s won %s while offline: the item is lost", winner->account, item);
+		keep_for_away(self, winner->account, item, state);
 	for (i = 0; audience != NULL && i < audience->len; i++) {
 		const gchar *to;
 

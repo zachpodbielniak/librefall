@@ -42,10 +42,11 @@ G_BEGIN_DECLS
 
 /**
  * LF_ONLINE_MAX_GUILD_TAG:
- * The longest guild tag of a roster entry and a name plate, in bytes
- * (the slot M20's guilds fill; empty until then).
+ * The longest guild tag of a roster entry and a name plate, in bytes:
+ * since the gaps unit (G4) the realm character's highest Daggerfall
+ * guild title ("TITLE, GUILD"), cut to it (8 before).
  */
-#define LF_ONLINE_MAX_GUILD_TAG (8)
+#define LF_ONLINE_MAX_GUILD_TAG (64)
 
 /**
  * LF_ONLINE_MAX_REASON:

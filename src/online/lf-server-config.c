@@ -219,6 +219,7 @@ enum {
 	PROP_REALM_LAW,
 	PROP_REALM_LAW_GUARDS,
 	PROP_TOWN_WATCH,
+	PROP_BANK_VAULT,
 	N_PROPS
 };
 
@@ -1550,6 +1551,11 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"(M12's town watch for the realm's ordinary fights; 0: none, the raids' own watch aside)",
 		0, 6, 0, RW_FLAGS);
 
+	/* LfServerConfig:bank-vault (the gaps unit, G4) */
+	properties[PROP_BANK_VAULT] = g_param_spec_boolean("bank-vault", NULL,
+		"Banks keep a vault of items for every imported realm character (Daggerfall's banks keep gold only)",
+		FALSE, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -2405,3 +2411,4 @@ UINT_GETTER(lf_server_config_get_death_spirit_durability_loss, PROP_DEATH_SPIRIT
 BOOL_GETTER(lf_server_config_get_realm_law, PROP_REALM_LAW)
 UINT_GETTER(lf_server_config_get_realm_law_guards, PROP_REALM_LAW_GUARDS)
 UINT_GETTER(lf_server_config_get_town_watch, PROP_TOWN_WATCH)
+BOOL_GETTER(lf_server_config_get_bank_vault, PROP_BANK_VAULT)

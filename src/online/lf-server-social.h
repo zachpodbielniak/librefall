@@ -281,6 +281,20 @@ lf_server_social_get_mute(
 guint64
 lf_server_social_get_dropped(LfServerSocial *self);
 
+/**
+ * lf_server_social_refresh_player:
+ * @self: an #LfServerSocial
+ * @account: a playing account
+ *
+ * The gaps unit (G4): sends the account's roster entry again to every
+ * player and itself (a changed guild title for the name plates).
+ */
+void
+lf_server_social_refresh_player(
+	LfServerSocial *self,
+	const gchar    *account
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_SOCIAL_H */

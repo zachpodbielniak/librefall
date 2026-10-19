@@ -350,7 +350,7 @@ collect_entries(
 		if (g_variant_lookup(entry, "id", "t", &id) && g_variant_lookup(entry, "kind", "u", &kind) &&
 		    kind != LF_MARKET_DELIVERY_ESCROW &&
 		    (everything || kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED ||
-		     kind == LF_MARKET_DELIVERY_CRAFTED))
+		     kind == LF_MARKET_DELIVERY_CRAFTED || kind == LF_MARKET_DELIVERY_LOOT))
 			collect_entry(self, id, item_id);
 		g_variant_unref(entry);
 	}
@@ -727,6 +727,7 @@ on_reply(
 
 	switch ((LfMarketAction)action) {
 	case LF_MARKET_ACTION_SELL:
+	case LF_MARKET_ACTION_FILL:
 		if (pending == NULL)
 			break;
 		if (status != LF_MARKET_STATUS_OK) {
@@ -802,7 +803,8 @@ on_reply(
 		if (g_variant_lookup(body, "text", "&s", &text))
 			say(self, text);
 		if (self->auto_collect && g_variant_lookup(body, "kind", "u", &kind) &&
-		    (kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED))
+		    (kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED ||
+		     kind == LF_MARKET_DELIVERY_LOOT))
 			mailbox_request(self, FALSE);
 		break;
 	}
@@ -1104,6 +1106,78 @@ lf_online_goods_sell(
 	pending->request = request;
 	lf_item_collection_remove(lf_entity_get_items(player(self)), item);
 	return request;
+}
+
+/* the gaps unit: a stack listed by the unit, or an item sold into a buy
+ * order; both pending as a sale (RESOLVE asks for them as one) */
+static guint64
+sell_pending(
+	LfOnlineGoods  *self,
+	LfItem         *item,
+	const gchar    *house,
+	const gchar    *order,
+	gint64          unit_price,
+	LfMarketDuration duration,
+	GError        **error
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autofree gchar *name = NULL;
+	const gchar *slot;
+	Pending *pending;
+	gchar *intent;
+	guint64 request;
+
+	if (!online(self, error) || !lf_online_goods_can_trade(self, item, error))
+		return 0;
+	state = lf_item_save_state(item);
+	name = lf_item_get_name(item);
+	slot = lf_enum_to_nick(LF_TYPE_EQUIP_SLOT, (gint)lf_item_get_equip_slot(item));
+	intent = lf_online_market_new_intent();
+	pending = pending_add(self, LF_MARKET_ACTION_SELL, intent);
+	pending->item = (LfItem *)g_object_ref(item);
+	journal_write(self);
+	request = order != NULL
+	          ? lf_online_market_fill(self->market, house, order, state, name, slot, intent)
+	          : lf_online_market_sell_bulk(self->market, house, state, name, slot, unit_price, duration, intent);
+	if (request == 0) {
+		pending_remove(self, pending);
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "%s", LF_TR("You are not online."));
+		return 0;
+	}
+	pending->request = request;
+	lf_item_collection_remove(lf_entity_get_items(player(self)), item);
+	return request;
+}
+
+guint64
+lf_online_goods_sell_bulk(
+	LfOnlineGoods     *self,
+	LfItem            *item,
+	const gchar       *house,
+	gint64             unit_price,
+	LfMarketDuration   duration,
+	GError           **error
+){
+	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
+	g_return_val_if_fail(LF_IS_ITEM(item), 0);
+	g_return_val_if_fail(house != NULL, 0);
+
+	return sell_pending(self, item, house, NULL, unit_price, duration, error);
+}
+
+guint64
+lf_online_goods_fill(
+	LfOnlineGoods  *self,
+	LfItem         *item,
+	const gchar    *house,
+	const gchar    *order,
+	GError        **error
+){
+	g_return_val_if_fail(LF_IS_ONLINE_GOODS(self), 0);
+	g_return_val_if_fail(LF_IS_ITEM(item), 0);
+	g_return_val_if_fail(house != NULL && order != NULL, 0);
+
+	return sell_pending(self, item, house, order, 0, LF_MARKET_DURATION_SHORT, error);
 }
 
 gboolean

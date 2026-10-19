@@ -537,6 +537,7 @@ The purse's capacity and the weight of gold ([[file:../combat/feel.org][combat/f
 | =wallet.capacity= | =5000= | 100 .. 10000000 | With wallet.enabled, the gold the purse holds (M11) |
 | =wallet.gold-per-kilogram= | =400= | 1 .. 100000 | Gold pieces per kilogram of carried weight (classic 400) (M11) |
 | =wallet.overflow-to-bank= | =true= | boolean | With wallet.enabled, gold above the capacity is deposited in the region's bank (false: dropped at the feet) (M11) |
+| =wallet.bank-vault= | =false= | boolean | Every region's bank keeps a vault of up to 40 items for the player, put in and taken out at the bank's window (Daggerfall's banks keep gold and letters of credit only; what is in a vault can always be taken out, also with this off) (the gaps unit; [[file:../economy/bank-vault.org][economy/bank-vault.org]]) |
 
 ** =supply=
 

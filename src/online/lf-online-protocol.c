@@ -96,7 +96,12 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_DATAGRAM_STATUS, "datagram-status"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_DATAGRAM_OFFER, "datagram-offer"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TARGET_UNIT, "target-unit"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_UNIT_TARGET, "unit-target"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_UNIT_TARGET, "unit-target"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHAT_LINKED, "chat-linked"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHAT_LINKED_LINE, "chat-linked-line"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_GUILDS, "guilds"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CARD_GUILDS, "card-guilds"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_VAULT, "vault"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineUnitTargetKind, lf_online_unit_target_kind,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_UNIT_TARGET_NONE, "none"),
@@ -278,7 +283,15 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_DATAGRAM_OFFER,   "(qssssxy)",          16 * 1024, FALSE },
 	/* tab targeting: the target by the realm's id */
 	{ LF_ONLINE_OPCODE_TARGET_UNIT,    "(yt)",                 64, TRUE },
-	{ LF_ONLINE_OPCODE_UNIT_TARGET,    "(tyt)",                64, FALSE }
+	{ LF_ONLINE_OPCODE_UNIT_TARGET,    "(tyt)",                64, FALSE },
+	/* the gaps unit (G4): chat item links, a line and up to three item states */
+	{ LF_ONLINE_OPCODE_CHAT_LINKED,      "(yssaa{sv})",   1024 + LF_ONLINE_CHAT_MAX_LINKS * MARKET_ITEM_LIMIT, TRUE },
+	{ LF_ONLINE_OPCODE_CHAT_LINKED_LINE, "(ysssxtaa{sv})", 2048 + LF_ONLINE_CHAT_MAX_LINKS * MARKET_ITEM_LIMIT, FALSE },
+	/* the gaps unit (G4): guilds, sixteen of two short strings and a rank */
+	{ LF_ONLINE_OPCODE_GUILDS,      "(ua(sus))",  4096, TRUE },
+	{ LF_ONLINE_OPCODE_CARD_GUILDS, "(sa(sus))",  4096, FALSE },
+	/* the gaps unit (G4): a vault of forty item states */
+	{ LF_ONLINE_OPCODE_VAULT,       "(a(tsyuay))", LF_WORLD_VAULT_SLOTS * LF_PARTY_ITEM_STATE_LIMIT + 4096, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1460,9 +1473,9 @@ lf_online_validate(
 		gboolean ok;
 
 		g_variant_get(payload, "(tu@a{sv})", &request, &action, &args);
-		/* NOTIFY is the server's; RESOLVE comes after it */
+		/* NOTIFY is the server's; RESOLVE and the gaps unit's order actions come after it */
 		ok = request != 0 && action != LF_MARKET_ACTION_NOTIFY &&
-		     action <= LF_MARKET_ACTION_RESOLVE && dict_ok(args, 6);
+		     action <= LF_MARKET_LAST_ACTION && dict_ok(args, 6);
 		g_variant_unref(args);
 		if (!ok)
 			return invalid(error, "bad market request", opcode);
@@ -1503,7 +1516,7 @@ lf_online_validate(
 
 		g_variant_get(payload, "(tuu@a{sv})", &request, &action, &status, &body);
 		(void)request;
-		ok = action <= LF_MARKET_ACTION_RESOLVE && status <= LF_MARKET_STATUS_FAILED &&
+		ok = action <= LF_MARKET_LAST_ACTION && status <= LF_MARKET_STATUS_FAILED &&
 		     dict_ok(body, 8);
 		g_variant_unref(body);
 		if (!ok)
@@ -1565,6 +1578,56 @@ lf_online_validate(
 		return validate_presence(opcode, payload, error);
 	/* M21 integration: the worn looks; the strings are checked here, the
 	 * nicks and ids where they are used (an unknown one draws nothing) */
+	/* the gaps unit (G4): a chat line with item links: the line as the
+	 * plain one, at most LF_ONLINE_CHAT_MAX_LINKS links, each an item
+	 * state (checked as a dictionary here, as an item by its reader) and
+	 * a clean name */
+	case LF_ONLINE_OPCODE_CHAT_LINKED:
+	case LF_ONLINE_OPCODE_CHAT_LINKED_LINE: {
+		g_autoptr(GVariant) line = NULL;
+		g_autoptr(GVariant) links = NULL;
+		GVariantIter iter;
+		GVariant *link;
+		gboolean linked;
+
+		if (opcode == LF_ONLINE_OPCODE_CHAT_LINKED) {
+			guint8 channel;
+			const gchar *target;
+			const gchar *text;
+
+			g_variant_get(payload, "(y&s&s@aa{sv})", &channel, &target, &text, &links);
+			line = g_variant_ref_sink(g_variant_new("(yss)", channel, target, text));
+			if (!lf_online_validate(LF_ONLINE_OPCODE_CHAT, line, error))
+				return FALSE;
+		} else {
+			guint8 channel;
+			const gchar *sender;
+			const gchar *target;
+			const gchar *text;
+			gint64 time;
+			guint64 entity;
+
+			g_variant_get(payload, "(y&s&s&sxt@aa{sv})", &channel, &sender, &target, &text, &time, &entity,
+			              &links);
+			line = g_variant_ref_sink(g_variant_new("(ysssxt)", channel, sender, target, text, time, entity));
+			if (!lf_online_validate(LF_ONLINE_OPCODE_CHAT_LINE, line, error))
+				return FALSE;
+		}
+		linked = g_variant_n_children(links) <= LF_ONLINE_CHAT_MAX_LINKS;
+		g_variant_iter_init(&iter, links);
+		while (linked && (link = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) state = NULL;
+			const gchar *name;
+
+			state = g_variant_lookup_value(link, "state", G_VARIANT_TYPE_VARDICT);
+			linked = state != NULL && dict_ok(state, 4) && g_variant_lookup(link, "name", "&s", &name) &&
+			         string_ok(name, 128);
+			g_variant_unref(link);
+		}
+		if (!linked)
+			return invalid(error, "bad chat links", opcode);
+		return TRUE;
+	}
 	case LF_ONLINE_OPCODE_LOOKS:
 	case LF_ONLINE_OPCODE_PEER_LOOKS: {
 		g_autoptr(GVariant) entries = NULL;
@@ -1659,6 +1722,9 @@ lf_online_validate(
 	case LF_ONLINE_OPCODE_CLOUD_SAVE:
 	case LF_ONLINE_OPCODE_WEATHER:
 	case LF_ONLINE_OPCODE_JOURNEY:
+	case LF_ONLINE_OPCODE_GUILDS:
+	case LF_ONLINE_OPCODE_CARD_GUILDS:
+	case LF_ONLINE_OPCODE_VAULT:
 		/* U17.1: the shared world's content checks */
 		if (!lf_world_validate_payload(opcode, payload))
 			return invalid(error, "bad world message", opcode);

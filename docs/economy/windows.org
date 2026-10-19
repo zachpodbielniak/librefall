@@ -45,7 +45,7 @@ Without the art (no classic skin, no INVE00I0.IMG) the same frames draw a plain 
 
 * Banking window (BankWindow)
 
-=lf_ui_bank_window_open(ui, region)= (-1: the player's region).  BANK00I0.IMG (225x181, centred) with the account, purse, loan and due date labels (=BankWindowAccount=, =...Purse=, =...Loan=, =...Due=) and the buttons at DFU's rectangles: deposit and withdraw gold, deposit and withdraw letters of credit, repay and borrow, buy and sell a house, buy and sell a ship, exit.  Amounts are typed into the prompt (=BankWindowPrompt=); the houses for sale (with their prices) and the two ships are picked from =BankWindowPicker=; selling and depositing letters ask first.  Ships are offered only in port towns.
+=lf_ui_bank_window_open(ui, region)= (-1: the player's region).  BANK00I0.IMG (225x181, centred) with the account, purse, loan and due date labels (=BankWindowAccount=, =...Purse=, =...Loan=, =...Due=) and the buttons at DFU's rectangles: deposit and withdraw gold, deposit and withdraw letters of credit, repay and borrow, buy and sell a house, buy and sell a ship, exit.  Amounts are typed into the prompt (=BankWindowPrompt=); the houses for sale (with their prices) and the two ships are picked from =BankWindowPicker=; selling and depositing letters ask first.  Ships are offered only in port towns.  The gaps unit (G4) adds =BankWindowVault= (beside Exit): the vault page in =BankWindowPicker= with deposit and withdraw, shown with =wallet.bank-vault= or a vault holding anything ([[file:bank-vault.org][bank-vault.org]]).
 
 * Tavern (TavernWindow)
 

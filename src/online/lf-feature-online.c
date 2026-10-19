@@ -1024,6 +1024,54 @@ on_notice(
 		lf_session_post_message_for(session, text, kind == LF_ONLINE_NOTICE_MOTD ? 8.0 : 5.0);
 }
 
+/*
+ * resolve_link:
+ * The gaps unit (G4): "[words]" in a chat line names the first item of
+ * the player's pack called that (case does not matter); its saved state
+ * travels as the line's item link.  Gold is never linked.
+ */
+static GVariant *
+resolve_link(
+	const gchar *name,
+	gpointer     user_data
+){
+	LfFeatureOnline *self;
+	LfSession *session;
+	LfPlayer *player;
+	LfItemCollection *pack;
+	g_autofree gchar *wanted = NULL;
+	guint i;
+
+	self = (LfFeatureOnline *)user_data;
+	session = self->game != NULL ? lf_game_get_session(self->game) : NULL;
+	player = session != NULL ? lf_session_get_player(session) : NULL;
+	if (player == NULL)
+		return NULL;
+	wanted = g_utf8_casefold(name, -1);
+	pack = lf_entity_get_items(LF_ENTITY(player));
+	for (i = 0; i < lf_item_collection_get_count(pack); i++) {
+		g_autofree gchar *item_name = NULL;
+		g_autofree gchar *folded = NULL;
+		g_autoptr(GVariant) state = NULL;
+		LfItem *item;
+		GVariantDict link;
+
+		item = lf_item_collection_get_item(pack, i);
+		if (item == NULL || lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY)
+			continue;
+		item_name = lf_item_get_name(item);
+		folded = g_utf8_casefold(item_name, -1);
+		if (g_strcmp0(folded, wanted) != 0)
+			continue;
+		state = lf_item_save_state(item);
+		g_variant_dict_init(&link, NULL);
+		g_variant_dict_insert_value(&link, "state", state);
+		g_variant_dict_insert(&link, "name", "s", item_name);
+		return g_variant_ref_sink(g_variant_dict_end(&link));
+	}
+	return NULL;
+}
+
 static gboolean
 online_activate(
 	LfFeature  *feature,
@@ -1058,6 +1106,7 @@ online_activate(
 	self->notice_id = g_signal_connect(self->client, "notice", G_CALLBACK(on_notice), self);
 	self->line_id = g_signal_connect(lf_online_client_get_presence(self->client), "chat-line",
 	                                 G_CALLBACK(on_chat_line), self);
+	lf_online_presence_set_link_resolver(lf_online_client_get_presence(self->client), resolve_link, self, NULL);
 	if (self->peers == NULL)
 		self->peers = lf_online_peers_new();
 	self->party = lf_party_game_new(game, self->client);

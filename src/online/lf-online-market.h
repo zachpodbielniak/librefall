@@ -43,6 +43,21 @@ G_BEGIN_DECLS
 #define LF_MARKET_MAX_REGIONS (62)
 
 /**
+ * LF_MARKET_MAX_ORDER_UNITS:
+ *
+ * The most units one buy order wants (the gaps unit).
+ */
+#define LF_MARKET_MAX_ORDER_UNITS (1000)
+
+/**
+ * LF_MARKET_LAST_ACTION:
+ *
+ * The last #LfMarketAction value; requests and replies above it are
+ * refused.
+ */
+#define LF_MARKET_LAST_ACTION (LF_MARKET_ACTION_ORDERS)
+
+/**
  * LF_MARKET_MAX_PAGE_SIZE:
  * The most listings one browse page carries.
  */
@@ -153,6 +168,33 @@ GType lf_trade_state_get_type(void) G_GNUC_CONST;
  *   trade offer is resolved as %LF_MARKET_ACTION_SELL); body "resolved"
  *   aa{sv}: "action" u, "intent" s, "applied" b, and for an applied
  *   collect "entry" a{sv} with the item (nick "resolve")
+ * @LF_MARKET_ACTION_ORDER: post a buy order (the gaps unit): args "house"
+ *   s, "kind" s ("GROUP:INDEX"), "name" s, "unit-price" x, "units" u (1
+ *   .. %LF_MARKET_MAX_ORDER_UNITS), "duration" u (#LfMarketDuration);
+ *   listings of the kind at or under the unit price are bought at once
+ *   from the purse, the rest stands with its coins escrowed; body
+ *   "order" s ("" when nothing is left to stand), "bought" u (units
+ *   bought at once), "coins" x (nick "order")
+ * @LF_MARKET_ACTION_ORDER_CANCEL: withdraw an own buy order: args
+ *   "house" s, "order" s; the coins of the units not bought go back
+ *   (nick "order-cancel")
+ * @LF_MARKET_ACTION_FILL: sell into a buy order: args "house" s,
+ *   "order" s, "item" a{sv}, "name" s, "slot" s, "intent" s; the item's
+ *   units (its stack) must fit the units still wanted; body "order" s,
+ *   "units" u, "coins" x; resolved as %LF_MARKET_ACTION_SELL (nick
+ *   "fill")
+ * @LF_MARKET_ACTION_ORDERS: a house's standing buy orders: args "house"
+ *   s, optional "kind" s, "page" u; body "orders" aa{sv} ("order" s,
+ *   "house" s, "kind" s, "name" s, "unit-price" x, "units" u (still
+ *   wanted), "expiry" x, "time-left" x, "buyer-name" s, "mine" b),
+ *   "total" u, "pages" u (nick "orders")
+ *
+ * A bulk listing (the gaps unit) is a %LF_MARKET_ACTION_SELL with
+ * "bulk" b set: "minimum" is the price of one unit, "buyout" must be 0,
+ * the item's stack is sold by the unit (%LF_MARKET_ACTION_BUYOUT with
+ * "units" u buys some of it) and standing buy orders at or over the
+ * unit price are filled first.  Listings in replies carry "units" u
+ * (0 for an auction lot, the units left for a bulk listing).
  *
  * What a market request asks for; the reply echoes it.
  *
@@ -178,7 +220,11 @@ typedef enum {
 	LF_MARKET_ACTION_MAILBOX,
 	LF_MARKET_ACTION_COLLECT,
 	LF_MARKET_ACTION_NOTIFY,
-	LF_MARKET_ACTION_RESOLVE
+	LF_MARKET_ACTION_RESOLVE,
+	LF_MARKET_ACTION_ORDER,
+	LF_MARKET_ACTION_ORDER_CANCEL,
+	LF_MARKET_ACTION_FILL,
+	LF_MARKET_ACTION_ORDERS
 } LfMarketAction;
 
 GType lf_market_action_get_type(void) G_GNUC_CONST;
@@ -295,6 +341,14 @@ lf_market_duration_get_deposit_factor(LfMarketDuration duration);
  * @LF_MARKET_DELIVERY_ESCROW: an item held by an open trade (never
  *   collectable; it becomes "returned" or "trade" when the trade ends)
  *   (nick "escrow")
+ * @LF_MARKET_DELIVERY_CRAFTED: a crafted item waits (nick "crafted")
+ * @LF_MARKET_DELIVERY_BOUGHT: an item bought through a buy order waits
+ *   (the gaps unit; nick "bought")
+ * @LF_MARKET_DELIVERY_ORDER_CLOSED: a buy order closed (expired or
+ *   withdrawn): the coins of the units not bought are back in the purse
+ *   (the gaps unit; nick "order-closed")
+ * @LF_MARKET_DELIVERY_LOOT: an item a party's loot rule gave the player
+ *   while away (the gaps unit, G4; nick "loot")
  *
  * What a mailbox entry (or a pushed notice) is.
  */
@@ -305,7 +359,10 @@ typedef enum {
 	LF_MARKET_DELIVERY_OUTBID,
 	LF_MARKET_DELIVERY_TRADE,
 	LF_MARKET_DELIVERY_ESCROW,
-	LF_MARKET_DELIVERY_CRAFTED
+	LF_MARKET_DELIVERY_CRAFTED,
+	LF_MARKET_DELIVERY_BOUGHT,
+	LF_MARKET_DELIVERY_ORDER_CLOSED,
+	LF_MARKET_DELIVERY_LOOT
 } LfMarketDeliveryKind;
 
 GType lf_market_delivery_kind_get_type(void) G_GNUC_CONST;
@@ -525,6 +582,131 @@ guint64
 lf_online_market_resolve(
 	LfOnlineMarket *self,
 	GVariant       *pending
+);
+
+/**
+ * lf_online_market_sell_bulk:
+ * @self: an #LfOnlineMarket
+ * @house: the house id
+ * @item_state: (transfer none): the stack's state (lf_item_save_state())
+ * @name: the name shown in listings
+ * @slot: the item's equip slot nick
+ * @unit_price: the price of one unit of the stack
+ * @duration: how long the listing runs
+ * @intent: (nullable): the request's intent id, as for lf_online_market_sell()
+ *
+ * Lists a stack by the unit (the gaps unit): %LF_MARKET_ACTION_SELL with
+ * "bulk".
+ *
+ * Returns: the request id, or 0
+ */
+guint64
+lf_online_market_sell_bulk(
+	LfOnlineMarket   *self,
+	const gchar      *house,
+	GVariant         *item_state,
+	const gchar      *name,
+	const gchar      *slot,
+	gint64            unit_price,
+	LfMarketDuration  duration,
+	const gchar      *intent
+);
+
+/**
+ * lf_online_market_buy_units:
+ * @self: an #LfOnlineMarket
+ * @house: the house id
+ * @lot: a bulk listing's id
+ * @units: how many units to buy
+ *
+ * Returns: the request id, or 0
+ */
+guint64
+lf_online_market_buy_units(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *lot,
+	guint           units
+);
+
+/**
+ * lf_online_market_post_order:
+ * @self: an #LfOnlineMarket
+ * @house: the house id
+ * @kind: the item kind wanted ("GROUP:INDEX")
+ * @name: the name shown in the orders list
+ * @unit_price: the price paid per unit
+ * @units: how many units are wanted
+ * @duration: how long the order stands
+ *
+ * Posts a buy order (%LF_MARKET_ACTION_ORDER).
+ *
+ * Returns: the request id, or 0
+ */
+guint64
+lf_online_market_post_order(
+	LfOnlineMarket   *self,
+	const gchar      *house,
+	const gchar      *kind,
+	const gchar      *name,
+	gint64            unit_price,
+	guint             units,
+	LfMarketDuration  duration
+);
+
+/**
+ * lf_online_market_cancel_order:
+ * @self: an #LfOnlineMarket
+ * @house: the house id
+ * @order: the buy order's id
+ *
+ * Returns: the request id, or 0
+ */
+guint64
+lf_online_market_cancel_order(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *order
+);
+
+/**
+ * lf_online_market_fill:
+ * @self: an #LfOnlineMarket
+ * @house: the house id
+ * @order: the buy order's id
+ * @item_state: (transfer none): the item sold into it
+ * @name: the item's name
+ * @slot: the item's equip slot nick
+ * @intent: (nullable): the request's intent id, as for lf_online_market_sell()
+ *
+ * Returns: the request id, or 0
+ */
+guint64
+lf_online_market_fill(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *order,
+	GVariant       *item_state,
+	const gchar    *name,
+	const gchar    *slot,
+	const gchar    *intent
+);
+
+/**
+ * lf_online_market_orders:
+ * @self: an #LfOnlineMarket
+ * @house: the house id
+ * @kind: (nullable): only orders for this kind
+ * @page: the page, from 0
+ *
+ * Returns: the request id, or 0
+ */
+guint64
+lf_online_market_orders(
+	LfOnlineMarket *self,
+	const gchar    *house,
+	const gchar    *kind,
+	guint           page
 );
 
 /**

@@ -71,7 +71,7 @@ Placement (=lrg_tooltip_place_pair()=): side by side, main first, tops level, ri
 | Auction house (M18, online) | Browse's lots (with the current bid as "Current Bid"), Mine, the Mailbox's letters, the Sell tab's candidates: the item is built from the listing's item state | =market= |
 | Player trade (M18, online) | both sides' offered items and the pack's items while picking one | =trade= |
 
-The auction house and the player trade were bound by the M21 integration (test =/online/goods/market-window=).  Not present in this version: a bank window with items (the bank deals in gold and letters of credit only) and chat item links (the M16 chat carries text only).  =LF_TOOLTIP_SOURCE_BANK= and =LF_TOOLTIP_SOURCE_LINK= are reserved so a later window binds its items the same way: =lf_ui_item_tooltip_bind(frame, item, source, label, price)=.
+The auction house and the player trade were bound by the M21 integration (test =/online/goods/market-window=).  The gaps unit (G4) bound the last two sources: the bank window's vault page binds its rows with =LF_TOOLTIP_SOURCE_BANK= ([[file:../economy/bank-vault.org][economy/bank-vault.org]]), and chat item links their spans in the chat window with =LF_TOOLTIP_SOURCE_LINK= ([[file:../online/presence.org][online/presence.org]]), both through =lf_ui_item_tooltip_bind(frame, item, source, label, price)=.
 
 * Rebuilding
 

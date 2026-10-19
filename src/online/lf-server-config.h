@@ -1940,6 +1940,15 @@ lf_server_config_get_realm_law_guards(LfServerConfig *self);
 guint
 lf_server_config_get_town_watch(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_bank_vault:
+ * @self: an #LfServerConfig
+ *
+ * Returns: banks keep a vault of items for every imported realm character (Daggerfall's banks keep gold only; the gaps unit, G4)
+ */
+gboolean
+lf_server_config_get_bank_vault(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

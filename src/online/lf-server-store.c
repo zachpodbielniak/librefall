@@ -64,6 +64,14 @@
  *               offer-until x, sick-until x, sick-attributes u,
  *               risen-serial u, risen s; a record without it holds a
  *               living character
+ *     "guilds" v1 (the gaps unit G4, a new section of the character
+ *               record): version u (the guilds import's layout, 0 for
+ *               none), entries a(sus) (guild, rank, rank title); a
+ *               record without it never imported its guilds
+ *     "vault" v1 (the gaps unit G4, a new section of the character
+ *               record): items a(tsyuay) (the bank vault, as the
+ *               inventory's), done as (the last vault moves' intents);
+ *               a record without it keeps nothing in a vault
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
  *     "memory" v3 (U17.5) adds places a(uddddu): where each living foe
@@ -90,7 +98,12 @@
  *               region i}, "listings" v1 {entries aa{sv}}, "history" v1
  *               {kinds a{sv}: kind -> a(xx) price and time}; v2 (the
  *               gaps unit) a(xxs): price, time and the buyer's name
- *               ("" for a sale the step 1 -> 2 converted)
+ *               ("" for a sale the step 1 -> 2 converted); listings
+ *               v2 (the gaps unit, G4) gives each entry "units" u and
+ *               "sold" u (a bulk listing's units left and sold; v1
+ *               entries are lots: 0 and 0); "orders" v1 (G4, new, no
+ *               step) {entries aa{sv}: the standing buy orders, fills
+ *               aa{sv}: the sales into them in progress}
  *   deliveries record (M18 U18.1, from format 5; U18.1 called it
  *               "mailbox", which M17's mail already was): "mailbox" v1
  *               {next t, entries aa{sv}}, the market's deliveries and
@@ -191,9 +204,11 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* M18 (U18.1) */
 #define MARKET_SECTION_VERSION     (1)
 #define HOUSE_SECTION_VERSION      (1)
-#define LISTINGS_SECTION_VERSION   (1)
+#define LISTINGS_SECTION_VERSION   (2)   /* 2: the gaps unit (G4) */
 #define HISTORY_SECTION_VERSION    (2)
 #define DELIVERIES_SECTION_VERSION (1)
+/* the gaps unit (G4): a house's buy orders (new section: no step) */
+#define HOUSE_ORDERS_SECTION_VERSION (1)
 /* M18 (U18.2) */
 #define CRAFTING_SECTION_VERSION    (1)
 #define PROFESSIONS_SECTION_VERSION (1)
@@ -221,6 +236,10 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define PROGRESS_SECTION_VERSION  (1)
 /* the gaps unit G5: a new section of the character record */
 #define SPIRIT_SECTION_VERSION    (1)
+/* the gaps unit (G4): Daggerfall's guilds of the character record (new: no step) */
+#define GUILDS_SECTION_VERSION    (1)
+/* the gaps unit (G4): the bank vault of the character record (new: no step) */
+#define VAULT_SECTION_VERSION     (1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -1210,6 +1229,48 @@ history_section_1_to_2(
 	return dict_set(state, "kinds", g_variant_builder_end(&converted));
 }
 
+/*
+ * listings v1 -> v2 (the gaps unit, G4): a listing may be a bulk listing
+ * sold by the unit.  Every v1 entry is an auction lot: "units" 0 (not
+ * bulk) and "sold" 0.
+ */
+static GVariant *
+listings_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) entries = NULL;
+	GVariantBuilder converted;
+	GVariantIter iter;
+	GVariant *entry;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "listings v1 is not a dictionary");
+		return NULL;
+	}
+	entries = g_variant_lookup_value(state, "entries", NULL);
+	if (entries == NULL)
+		return g_variant_ref(state);
+	if (!g_variant_is_of_type(entries, G_VARIANT_TYPE("aa{sv}"))) {
+		step_failed(error, "listings v1: its entries are not aa{sv}");
+		return NULL;
+	}
+	g_variant_builder_init(&converted, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_iter_init(&iter, entries);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		GVariantDict dict;
+
+		g_variant_dict_init(&dict, entry);
+		g_variant_dict_insert(&dict, "units", "u", (guint32)0);
+		g_variant_dict_insert(&dict, "sold", "u", (guint32)0);
+		g_variant_builder_add_value(&converted, g_variant_dict_end(&dict));
+		g_variant_unref(entry);
+	}
+	return dict_set(state, "entries", g_variant_builder_end(&converted));
+}
+
 /* a format step of a record kind it did not change */
 static gboolean
 unchanged_document_step(
@@ -1379,6 +1440,8 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "inventory", INVENTORY_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "progress", PROGRESS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "spirit", SPIRIT_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "guilds", GUILDS_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "vault", VAULT_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 3,
 		         "character: format 4 (no change to its sections)",
 		         world_document_3_to_4, (gpointer)"character", NULL, &error) &&
@@ -1455,10 +1518,14 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "house", HOUSE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "listings", LISTINGS_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "history", HISTORY_SECTION_VERSION);
+		lrg_save_migrator_set_section_version(migrator, "orders", HOUSE_ORDERS_SECTION_VERSION);
 		ok = add_unchanged_steps(migrator, "house", kind_first_format(kind), 0, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "history", 1,
 		         "history: the buyer of each sale (the gaps unit)",
-		         history_section_1_to_2, NULL, NULL, &error);
+		         history_section_1_to_2, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "listings", 1,
+		         "listings: units left and sold of a bulk listing (the gaps unit, G4)",
+		         listings_section_1_to_2, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_DELIVERIES) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", DELIVERIES_SECTION_VERSION);
 		ok = add_unchanged_steps(migrator, "deliveries", kind_first_format(kind), 0, &error);
@@ -2616,6 +2683,8 @@ static const SectionInfo character_sections[] = {
 	{ "inventory", INVENTORY_SECTION_VERSION },
 	{ "progress", PROGRESS_SECTION_VERSION },
 	{ "spirit", SPIRIT_SECTION_VERSION },
+	{ "guilds", GUILDS_SECTION_VERSION },
+	{ "vault", VAULT_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo mailbox_sections[] = {
@@ -2650,6 +2719,7 @@ static const SectionInfo house_sections[] = {
 	{ "house", HOUSE_SECTION_VERSION },
 	{ "listings", LISTINGS_SECTION_VERSION },
 	{ "history", HISTORY_SECTION_VERSION },
+	{ "orders", HOUSE_ORDERS_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo deliveries_sections[] = {

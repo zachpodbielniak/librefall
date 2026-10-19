@@ -1058,6 +1058,39 @@ on_changed(
 		fill_proxy((LfWorldGame *)user_data);
 		return;
 	}
+	/* the gaps unit (G4): an inspect card's guilds, told as a line */
+	if (opcode == LF_ONLINE_OPCODE_CARD_GUILDS) {
+		g_autoptr(GVariant) card = lf_online_world_get_card_guilds(world);
+		g_autoptr(GVariant) guilds = NULL;
+		g_autofree gchar *line = NULL;
+		LfWorldGame *self = (LfWorldGame *)user_data;
+		GVariantIter iter;
+		GString *text;
+		const gchar *who;
+		const gchar *name;
+		const gchar *title;
+		guint32 rank;
+
+		if (card == NULL || self->session == NULL)
+			return;
+		g_variant_get(card, "(&s@a(sus))", &who, &guilds);
+		if (g_variant_n_children(guilds) == 0)
+			return;
+		text = g_string_new(NULL);
+		g_variant_iter_init(&iter, guilds);
+		while (g_variant_iter_next(&iter, "(&su&s)", &name, &rank, &title)) {
+			if (text->len > 0)
+				g_string_append(text, "; ");
+			if (title[0] != '\0')
+				g_string_append_printf(text, "%s, %s", title, name);
+			else
+				g_string_append(text, name);
+		}
+		line = g_strdup_printf(LF_TR("%s's guilds: %s"), who, text->str);
+		g_string_free(text, TRUE);
+		lf_session_post_message_for(self->session, line, 6.0);
+		return;
+	}
 	if (opcode != LF_ONLINE_OPCODE_CHARACTER)
 		return;
 	character = lf_online_world_get_character(world);
@@ -3060,7 +3093,26 @@ cmd_world(
 			if (payload == NULL)
 				return session != NULL ? FALSE : not_online(error);
 			/* a full reference: the import takes its own */
-			return lf_online_world_import(world, payload) || not_online(error);
+			if (!lf_online_world_import(world, payload))
+				return not_online(error);
+			/* the gaps unit (G4): the guilds come along (once per layout) */
+			{
+				g_autoptr(GVariant) guilds = lf_online_world_build_guilds(session);
+
+				lf_online_world_import_guilds(world, guilds);
+			}
+			return TRUE;
+		}
+		/* the gaps unit (G4): the guilds alone (a character imported before) */
+		if (g_strcmp0(words[0], "guilds") == 0) {
+			g_autoptr(GVariant) guilds = NULL;
+			LfSession *session;
+
+			session = lf_macro_runner_get_session(runner);
+			if (session == NULL)
+				return not_online(error);
+			guilds = lf_online_world_build_guilds(session);
+			return lf_online_world_import_guilds(world, guilds) || not_online(error);
 		}
 		if (g_strcmp0(words[0], "rest") == 0)
 			return lf_online_world_request(world, LF_WORLD_ACTION_REST, 0, NULL, 0);

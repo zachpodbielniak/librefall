@@ -176,6 +176,36 @@ lf_server_market_get_purse(
 );
 
 /**
+ * lf_server_market_deliver_award:
+ * @self: an #LfServerMarket
+ * @account: a registered account (not a guest)
+ * @state: (transfer none): the item's saved state (an a{sv})
+ * @name: the item's name
+ * @kind: the delivery's kind (%LF_MARKET_DELIVERY_LOOT for a party's
+ *   loot)
+ * @note: the line the mailbox shows
+ * @error: return location for a #GError
+ *
+ * The gaps unit (G4): puts an item the realm gave a player who is away
+ * (a party's loot award) into their mailbox: checked by the market's
+ * item rules, minted to the account as a market item and delivered, so
+ * it is collected like any delivery (and enters the realm character's
+ * inventory once imported).
+ *
+ * Returns: the mailbox entry's id, 0 with @error
+ */
+guint64
+lf_server_market_deliver_award(
+	LfServerMarket        *self,
+	const gchar           *account,
+	GVariant              *state,
+	const gchar           *name,
+	LfMarketDeliveryKind   kind,
+	const gchar           *note,
+	GError               **error
+);
+
+/**
  * lf_server_market_get_house_balance:
  * @self: an #LfServerMarket
  * @house: a house id

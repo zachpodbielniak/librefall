@@ -214,6 +214,34 @@ lf_market_item_get_value(LfMarketItem *self);
 const gchar *
 lf_market_item_get_kind(LfMarketItem *self);
 
+/**
+ * lf_market_item_get_units:
+ * @self: an #LfMarketItem
+ *
+ * The gaps unit: how many units the item holds, its state's "stack".
+ *
+ * Returns: the units, at least 1
+ */
+guint
+lf_market_item_get_units(LfMarketItem *self);
+
+/**
+ * lf_market_item_new_part:
+ * @self: an #LfMarketItem holding more than @units
+ * @units: the units of the part, at least 1
+ *
+ * The gaps unit: a part of a stack, for a bulk listing's sale or a buy
+ * order's fill: the same item with its state's "stack" set to @units and
+ * no market id.
+ *
+ * Returns: (transfer full): the part
+ */
+LfMarketItem *
+lf_market_item_new_part(
+	LfMarketItem *self,
+	guint         units
+);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfMarketItem, lf_market_item_unref)
 
 /* ------------------------------------------------------------------ */
