@@ -18,11 +18,13 @@
  *
  * A call runs lrg_command_registry_invoke() with the origin "mcp".  A
  * completed call answers with its result as JSON text (or isError and
- * the message); a pending one (an async command: a walk, a fight, a
- * rest) answers {"pending": true, "call": "cN"} at once, and its outcome
- * becomes a "command-completed" event (lf_mcp_server_track_call()): MCP's
- * tools/call is answered synchronously by mcp-glib, and the game must
- * keep ticking while the command runs.
+ * the message).  Every command is an mcp-glib deferred tool
+ * (mcp_server_add_deferred_tool()): one that takes game time (an async
+ * walk, fight, rest, travel) keeps the request open while the game ticks
+ * and answers it when it ends, with a progress heartbeat each second when
+ * the client gave a progress token; the client cancelling the request
+ * cancels the command.  Its outcome is also a "command-completed" event
+ * on the events stream (lf_mcp_server_track_call()).
  *
  * Two tools belong to the MCP layer itself, for clients that do not
  * surface resources or notifications to the model (most agent hosts do
@@ -308,9 +310,9 @@ command_tool(
 	if (lrg_command_get_example(command) != NULL && *lrg_command_get_example(command) != '\0')
 		g_string_append_printf(text, "\n\nAs a librefallctl line: %s", lrg_command_get_example(command));
 	if ((flags & LRG_COMMAND_FLAG_ASYNC) != 0)
-		g_string_append(text, "\n\nTakes game time: the call answers {\"pending\": true, \"call\": ID} "
-		                      "at once and the outcome arrives as a \"command-completed\" event with that "
-		                      "call id (the \"events\" tool, kinds [\"command-completed\"]).");
+		g_string_append(text, "\n\nTakes game time: the call answers when the command ends (a walk on "
+		                      "arrival, a fight when no foe is left), with progress notifications every "
+		                      "second when asked for; what happens meanwhile streams through \"events\".");
 	tool = mcp_tool_new(name, text->str);
 	if (lrg_command_get_group(command) != NULL)
 		mcp_tool_set_title(tool, lrg_command_get_name(command));
@@ -339,33 +341,13 @@ node_text(JsonNode *node)
 	return json_generator_to_data(generator, NULL);
 }
 
+/* a finished command call as a tool result: its result, or the error with
+ * its kind and JSON-RPC code (isError) */
 static McpToolResult *
-call_command(
-	LfMcpServer *self,
-	const gchar *command_name,
-	JsonObject  *arguments
-){
-	g_autoptr(LrgCommandCall) call = NULL;
-	g_autoptr(JsonObject) empty = NULL;
+command_result(LrgCommandCall *call)
+{
 	McpToolResult *result;
 
-	if (arguments == NULL)
-		arguments = empty = json_object_new();
-	call = lrg_command_registry_invoke(lf_mcp_server_get_registry(self), command_name, arguments, "mcp");
-
-	/* --- still running: answered now, the outcome is an event --- */
-	if (!lrg_command_call_is_done(call)) {
-		g_autofree gchar *id = NULL;
-		g_autofree gchar *text = NULL;
-
-		id = lf_mcp_server_track_call(self, call);
-		text = g_strdup_printf("{\"pending\":true,\"call\":\"%s\",\"command\":\"%s\","
-		                       "\"since\":%" G_GUINT64_FORMAT "}", id, command_name,
-		                       lf_mcp_server_get_next_seq(self) - 1);
-		return result_text(text, FALSE);
-	}
-
-	/* --- done: the result, or the error with its JSON-RPC code --- */
 	if (lrg_command_call_get_error(call) != NULL) {
 		g_autofree gchar *text = NULL;
 		const GError *error;
@@ -389,6 +371,143 @@ call_command(
 	return result;
 }
 
+/*
+ * Pending:
+ * A command still running for an MCP tools/call: the game's call and the
+ * MCP call it answers.  The MCP request stays open (mcp-glib's deferred
+ * tools) until the command completes; meanwhile a heartbeat sends
+ * progress once a second when the client asked for it, and the client
+ * cancelling the request cancels the command.
+ */
+typedef struct {
+	McpToolCall    *mcp;         /* strong */
+	LrgCommandCall *call;        /* strong */
+	gchar          *command;
+	gulong          completed_handler;
+	gulong          cancelled_handler;
+	guint           heartbeat;
+	gint64          started_us;
+} Pending;
+
+static void
+pending_free(Pending *pending)
+{
+	if (pending->completed_handler != 0)
+		g_signal_handler_disconnect(pending->call, pending->completed_handler);
+	if (pending->cancelled_handler != 0)
+		g_signal_handler_disconnect(pending->mcp, pending->cancelled_handler);
+	if (pending->heartbeat != 0)
+		g_source_remove(pending->heartbeat);
+	g_object_unref(pending->mcp);
+	g_object_unref(pending->call);
+	g_free(pending->command);
+	g_free(pending);
+}
+
+/* the command ended: the MCP request is answered with its outcome */
+static void
+on_command_completed(
+	LrgCommandCall *call,
+	gpointer        user_data
+){
+	Pending *pending;
+	g_autoptr(McpToolResult) result = NULL;
+
+	pending = (Pending *)user_data;
+	result = command_result(call);
+	mcp_tool_call_return_result(pending->mcp, result);
+	pending_free(pending);
+}
+
+/* the client cancelled the request (or went away): the command stops */
+static void
+on_mcp_cancelled(
+	McpToolCall *mcp,
+	gpointer     user_data
+){
+	Pending *pending;
+	LrgCommandCall *call;
+
+	(void)mcp;
+	pending = (Pending *)user_data;
+	call = g_object_ref(pending->call);
+	pending_free(pending);
+	lrg_command_call_cancel(call);
+	g_object_unref(call);
+}
+
+/* still running: progress = real seconds so far, no total */
+static gboolean
+on_heartbeat(gpointer user_data)
+{
+	Pending *pending;
+	g_autofree gchar *message = NULL;
+	gdouble seconds;
+
+	pending = (Pending *)user_data;
+	seconds = (gdouble)(g_get_monotonic_time() - pending->started_us) / G_USEC_PER_SEC;
+	message = g_strdup_printf("%s: still running (%.0f s)", pending->command, seconds);
+	mcp_tool_call_send_progress(pending->mcp, seconds, 0.0, message);
+	return G_SOURCE_CONTINUE;
+}
+
+/*
+ * on_command_tool:
+ * Every registry command is a deferred tool: the command runs through
+ * lrg_command_registry_invoke() with the origin "mcp"; one that completes
+ * at once is answered at once, one that takes game time (an async walk,
+ * fight, rest, travel) answers the same request when it ends.  The
+ * outcome is also recorded as a "command-completed" event for the
+ * events stream (lf_mcp_server_track_call()).
+ */
+static void
+on_command_tool(
+	McpServer   *server,
+	McpToolCall *mcp,
+	gpointer     user_data
+){
+	LfMcpServer *self;
+	g_autoptr(GHashTable) map = NULL;
+	g_autoptr(LrgCommandCall) call = NULL;
+	g_autoptr(JsonObject) empty = NULL;
+	JsonObject *arguments;
+	const gchar *command;
+	Pending *pending;
+
+	(void)server;
+	self = LF_MCP_SERVER(user_data);
+	map = tool_map(self, NULL);
+	command = (const gchar *)g_hash_table_lookup(map, mcp_tool_call_get_name(mcp));
+	if (command == NULL || lf_mcp_server_get_registry(self) == NULL) {
+		g_autoptr(McpToolResult) gone = result_text("no such command any more (tools/list again)", TRUE);
+
+		mcp_tool_call_return_result(mcp, gone);
+		return;
+	}
+	arguments = mcp_tool_call_get_arguments(mcp);
+	if (arguments == NULL)
+		arguments = empty = json_object_new();
+	call = lrg_command_registry_invoke(lf_mcp_server_get_registry(self), command, arguments, "mcp");
+	if (lrg_command_call_is_done(call)) {
+		g_autoptr(McpToolResult) result = command_result(call);
+
+		mcp_tool_call_return_result(mcp, result);
+		return;
+	}
+
+	/* --- still running: the request stays open until it ends --- */
+	g_free(lf_mcp_server_track_call(self, call));
+	pending = g_new0(Pending, 1);
+	pending->mcp = g_object_ref(mcp);
+	pending->call = g_object_ref(call);
+	pending->command = g_strdup(command);
+	pending->started_us = g_get_monotonic_time();
+	pending->completed_handler = g_signal_connect(call, "completed", G_CALLBACK(on_command_completed), pending);
+	pending->cancelled_handler = g_signal_connect(mcp, "cancelled", G_CALLBACK(on_mcp_cancelled), pending);
+	if (mcp_tool_call_has_progress_token(mcp))
+		pending->heartbeat = g_timeout_add_seconds(1, on_heartbeat, pending);
+}
+
 static McpToolResult *
 on_tool(
 	McpServer   *server,
@@ -397,8 +516,6 @@ on_tool(
 	gpointer     user_data
 ){
 	LfMcpServer *self;
-	g_autoptr(GHashTable) map = NULL;
-	const gchar *command;
 
 	(void)server;
 	self = LF_MCP_SERVER(user_data);
@@ -406,11 +523,7 @@ on_tool(
 		return call_resource(self, arguments);
 	if (g_str_equal(name, "events"))
 		return call_events(self, arguments);
-	map = tool_map(self, NULL);
-	command = (const gchar *)g_hash_table_lookup(map, name);
-	if (command == NULL)
-		return result_text("no such command any more (tools/list again)", TRUE);
-	return call_command(self, command, arguments);
+	return result_text("unknown tool", TRUE);
 }
 
 /* ------------------------------------------------------------------ */
@@ -444,7 +557,7 @@ add_command_tools(
 		if (command == NULL)
 			continue;
 		tool = command_tool(command, name);
-		mcp_server_add_tool(client, tool, on_tool, self, NULL);
+		mcp_server_add_deferred_tool(client, tool, on_command_tool, self, NULL);
 	}
 	g_ptr_array_add(order, NULL);
 	g_object_set_data_full(G_OBJECT(client), TOOL_MAP_KEY, g_ptr_array_free(g_steal_pointer(&order), FALSE),

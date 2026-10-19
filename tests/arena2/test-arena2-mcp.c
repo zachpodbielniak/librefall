@@ -10,9 +10,9 @@
  * on the game's standard input and output, the way an MCP host starts a
  * game itself.  The client plays the opening in Privateer's Hold through
  * the tools generated from the command registry: the character resource,
- * the foes nearby, a walk towards the nearest (approach, a pending call
- * whose outcome arrives as a command-completed event), an attack until it
- * dies (the game fast-forwarded with time-scale), looting the bodies
+ * the foes nearby, a walk towards the nearest (approach: the tools/call
+ * stays open until the walk ends), an attack answered when the foe is
+ * dead (the game fast-forwarded with time-scale), looting the bodies
  * around, the events the fight produced, a save, and quit: the game ends
  * with status 0 and the slot is written.  Skipped without game data.
  */
@@ -85,12 +85,14 @@ program(const gchar *name)
 	return g_build_filename(out, name, NULL);
 }
 
-/* a tool call's first text block, parsed; asserts the call worked */
+/* a tool call's first text block, parsed (NULL when it is not JSON);
+ * @is_error tells whether the call failed (NULL: it must not) */
 static JsonNode *
-tool(
+tool_full(
 	Play        *play,
 	const gchar *name,
-	JsonObject  *arguments
+	JsonObject  *arguments,
+	gboolean    *is_error
 ){
 	g_autoptr(GError) error = NULL;
 	g_autoptr(McpToolResult) result = NULL;
@@ -107,50 +109,23 @@ tool(
 	first = json_array_get_object_element(mcp_tool_result_get_content(result), 0);
 	text = json_object_get_string_member(first, "text");
 	g_test_message("%s -> %.200s", name, text);
-	g_assert_false(mcp_tool_result_get_is_error(result));
+	if (is_error != NULL)
+		*is_error = mcp_tool_result_get_is_error(result);
+	else
+		g_assert_false(mcp_tool_result_get_is_error(result));
 	parser = json_parser_new();
-	g_assert_true(json_parser_load_from_data(parser, text, -1, &error));
+	if (!json_parser_load_from_data(parser, text, -1, NULL))
+		return NULL;
 	return json_node_copy(json_parser_get_root(parser));
 }
 
-/*
- * finish:
- * A command that takes game time answers {"pending": true, "call": ID};
- * this waits for its command-completed event and returns the event's data
- * (ok, result or error).  A command that completed at once is returned
- * as such.
- */
-static JsonObject *
-finish(
-	Play     *play,
-	JsonNode *answer
+static JsonNode *
+tool(
+	Play        *play,
+	const gchar *name,
+	JsonObject  *arguments
 ){
-	JsonObject *object;
-	const gchar *id;
-	gint64 deadline;
-	guint i;
-
-	object = json_node_get_object(answer);
-	if (!json_object_has_member(object, "pending"))
-		return json_object_ref(object);
-	id = json_object_get_string_member(object, "call");
-	deadline = g_get_monotonic_time() + WAIT_US;
-	while (g_get_monotonic_time() < deadline) {
-		for (i = 0; i < play->events->len; i++) {
-			JsonObject *event;
-			JsonObject *data;
-
-			event = json_node_get_object((JsonNode *)g_ptr_array_index(play->events, i));
-			if (g_strcmp0(json_object_get_string_member(event, "event"), "command-completed") != 0)
-				continue;
-			data = json_object_get_object_member(event, "data");
-			if (g_strcmp0(json_object_get_string_member(data, "call"), id) == 0)
-				return json_object_ref(data);
-		}
-		g_main_context_iteration(NULL, TRUE);
-	}
-	g_assert_not_reached();
-	return NULL;
+	return tool_full(play, name, arguments, NULL);
 }
 
 static void
@@ -167,8 +142,8 @@ test_play_over_mcp(void)
 	g_autoptr(JsonNode) nearby = NULL;
 	g_autoptr(JsonNode) answer = NULL;
 	g_autoptr(JsonObject) params = NULL;
-	g_autoptr(JsonObject) outcome = NULL;
 	g_autofree gchar *foe = NULL;
+	gboolean failed;
 	JsonArray *units;
 	Play play;
 	Wait wait = { NULL };
@@ -248,30 +223,24 @@ test_play_over_mcp(void)
 		               json_object_get_double_member(chosen, "distance"));
 	}
 
-	/* --- walk to it: a pending call, its outcome an event (a walk that
-	 * gives up at a closed door is fine: the attack walks on) --- */
+	/* --- walk to it: the call answers on arrival (a walk that gives up
+	 * at a closed door is fine: the attack walks on) --- */
 	params = json_object_new();
 	json_object_set_string_member(params, "what", foe);
 	json_object_set_double_member(params, "timeout", 120.0);
-	answer = tool(&play, "approach", params);
+	answer = tool_full(&play, "approach", params, &failed);
 	g_clear_pointer(&params, json_object_unref);
-	g_assert_true(json_object_get_boolean_member(json_node_get_object(answer), "pending"));
-	outcome = finish(&play, answer);
-	g_test_message("approach: ok=%d", json_object_get_boolean_member(outcome, "ok"));
+	g_test_message("approach: %s", failed ? "gave up" : "arrived");
 	g_clear_pointer(&answer, json_node_unref);
-	g_clear_pointer(&outcome, json_object_unref);
 
-	/* --- attack it to death --- */
+	/* --- attack it to death: the call answers when it is dead --- */
 	params = json_object_new();
 	json_object_set_string_member(params, "target", foe);
 	json_object_set_double_member(params, "timeout", 600.0);
 	answer = tool(&play, "attack", params);
 	g_clear_pointer(&params, json_object_unref);
-	outcome = finish(&play, answer);
-	g_assert_true(json_object_get_boolean_member(outcome, "ok"));
-	g_assert_true(json_object_get_boolean_member(json_object_get_object_member(outcome, "result"), "killed"));
+	g_assert_true(json_object_get_boolean_member(json_node_get_object(answer), "killed"));
 	g_clear_pointer(&answer, json_node_unref);
-	g_clear_pointer(&outcome, json_object_unref);
 
 	/* the kill came as an event: combat, entity-died, killed by the player */
 	killed_event = FALSE;
@@ -294,12 +263,9 @@ test_play_over_mcp(void)
 	json_object_set_double_member(params, "radius", 20.0);
 	answer = tool(&play, "loot-all", params);
 	g_clear_pointer(&params, json_object_unref);
-	outcome = finish(&play, answer);
-	g_assert_true(json_object_get_boolean_member(outcome, "ok"));
 	g_test_message("looted %" G_GINT64_FORMAT " stacks",
-	               json_object_get_int_member(json_object_get_object_member(outcome, "result"), "looted"));
+	               json_object_get_int_member(json_node_get_object(answer), "looted"));
 	g_clear_pointer(&answer, json_node_unref);
-	g_clear_pointer(&outcome, json_object_unref);
 
 	/* --- save, then quit: the game ends well, the slot is there --- */
 	params = json_object_new();

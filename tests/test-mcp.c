@@ -464,7 +464,7 @@ test_tools_list(
 			g_assert_nonnull(strstr(mcp_tool_get_description(tool), "test.echo hello"));
 		}
 		if (g_str_equal(name, "walk-to"))
-			g_assert_nonnull(strstr(mcp_tool_get_description(tool), "command-completed"));
+			g_assert_nonnull(strstr(mcp_tool_get_description(tool), "answers when the command ends"));
 	}
 	g_list_free_full(tools, g_object_unref);
 }
@@ -527,67 +527,122 @@ test_tools_call(
 	}
 }
 
-static gboolean
-has_completed_event(gpointer data)
-{
-	Fx *f;
-	guint i;
-
-	f = (Fx *)data;
-	for (i = 0; i < f->logs->len; i++) {
-		JsonObject *event;
-
-		event = json_node_get_object((JsonNode *)g_ptr_array_index(f->logs, i));
-		if (g_strcmp0(json_object_get_string_member(event, "event"), "command-completed") == 0)
-			return TRUE;
-	}
-	return FALSE;
+static void
+on_client_progress(
+	McpClient   *client,
+	const gchar *token,
+	gdouble      progress,
+	gdouble      total,
+	const gchar *message,
+	gpointer     user_data
+){
+	(void)client;
+	(void)progress;
+	(void)total;
+	g_assert_cmpstr(token, ==, "walk");
+	g_assert_nonnull(strstr(message, "walk-to"));
+	(*(guint *)user_data)++;
 }
 
-/* an async command answers at once; its outcome is an event */
+/* an async command keeps the request open and answers when it ends,
+ * with progress while it runs; the outcome is an event too */
 static void
 test_tools_async(
 	Fx            *f,
 	gconstpointer  data
 ){
-	g_autoptr(McpToolResult) started = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(McpToolResult) answered = NULL;
 	g_autoptr(McpToolResult) completed = NULL;
-	g_autoptr(JsonNode) pending = NULL;
+	g_autoptr(JsonNode) arrived = NULL;
 	g_autoptr(JsonNode) page = NULL;
-	g_autofree gchar *query = NULL;
+	g_autoptr(JsonParser) parser = NULL;
 	JsonObject *result;
+	JsonObject *arguments;
 	JsonArray *events;
-	JsonObject *event;
 	JsonObject *outcome;
+	guint progress;
+	gulong handler;
+	Wait wait = { NULL };
+	gint64 deadline;
 
 	(void)data;
-	started = call_tool(f, "walk-to", "{\"x\":12.5}");
-	g_assert_false(mcp_tool_result_get_is_error(started));
-	pending = result_json(started);
-	g_assert_true(json_object_get_boolean_member(json_node_get_object(pending), "pending"));
-	g_assert_cmpstr(json_object_get_string_member(json_node_get_object(pending), "command"), ==, "walk-to");
+	progress = 0;
+	handler = g_signal_connect(f->client, "progress", G_CALLBACK(on_client_progress), &progress);
+	parser = json_parser_new();
+	g_assert_true(json_parser_load_from_data(parser, "{\"x\":12.5}", -1, NULL));
+	arguments = json_node_get_object(json_parser_get_root(parser));
+	mcp_client_call_tool_with_progress_async(f->client, "walk-to", arguments, "walk", NULL, on_done, &wait);
+
+	/* --- the walk runs: no answer yet, a heartbeat each second --- */
+	deadline = g_get_monotonic_time() + 3 * G_USEC_PER_SEC / 2;
+	while (g_get_monotonic_time() < deadline)
+		g_main_context_iteration(NULL, FALSE);
+	g_assert_null(wait.result);
 	g_assert_nonnull(f->walking);
 	g_assert_false(lrg_command_call_is_done(f->walking));
 	g_assert_cmpfloat(lrg_command_call_get_double(f->walking, "x", 0.0), ==, 12.5);
 	g_assert_cmpstr(lrg_command_call_get_origin(f->walking), ==, "mcp");
+	g_assert_cmpuint(progress, >=, 1);
 
-	/* the game finishes the walk: a notification, and the events tool has it */
+	/* --- the game finishes the walk: the same request is answered --- */
 	result = json_object_new();
 	json_object_set_boolean_member(result, "arrived", TRUE);
 	lrg_command_call_return_object(f->walking, result);
-	g_assert_true(spin_until(has_completed_event, f));
-	query = g_strdup_printf("{\"since\":%" G_GINT64_FORMAT ",\"kinds\":[\"command-completed\"]}",
-	                        json_object_get_int_member(json_node_get_object(pending), "since"));
-	completed = call_tool(f, "events", query);
+	wait_for(&wait);
+	answered = mcp_client_call_tool_finish(f->client, wait.result, &error);
+	g_object_unref(wait.result);
+	g_assert_no_error(error);
+	g_assert_false(mcp_tool_result_get_is_error(answered));
+	arrived = result_json(answered);
+	g_assert_true(json_object_get_boolean_member(json_node_get_object(arrived), "arrived"));
+	g_signal_handler_disconnect(f->client, handler);
+
+	/* --- and the events stream has its outcome --- */
+	completed = call_tool(f, "events", "{\"kinds\":[\"command-completed\"]}");
 	page = result_json(completed);
 	events = json_object_get_array_member(json_node_get_object(page), "events");
 	g_assert_cmpuint(json_array_get_length(events), ==, 1);
-	event = json_array_get_object_element(events, 0);
-	outcome = json_object_get_object_member(event, "data");
-	g_assert_cmpstr(json_object_get_string_member(outcome, "call"), ==,
-	                json_object_get_string_member(json_node_get_object(pending), "call"));
+	outcome = json_object_get_object_member(json_array_get_object_element(events, 0), "data");
+	g_assert_cmpstr(json_object_get_string_member(outcome, "command"), ==, "walk-to");
 	g_assert_true(json_object_get_boolean_member(outcome, "ok"));
-	g_assert_true(json_object_get_boolean_member(json_object_get_object_member(outcome, "result"), "arrived"));
+}
+
+/* the client going away cancels the command it was waiting for */
+static void
+test_tools_async_cancel(
+	Fx            *f,
+	gconstpointer  data
+){
+	Wait wait = { NULL };
+	gint64 deadline;
+
+	(void)data;
+	mcp_client_call_tool_async(f->client, "walk-to", NULL, NULL, on_done, &wait);
+	/* x is required: refused at once */
+	wait_for(&wait);
+	g_object_unref(wait.result);
+	wait.result = NULL;
+	{
+		g_autoptr(JsonParser) parser = json_parser_new();
+
+		g_assert_true(json_parser_load_from_data(parser, "{\"x\":3}", -1, NULL));
+		mcp_client_call_tool_async(f->client, "walk-to", json_node_get_object(json_parser_get_root(parser)),
+		                           NULL, on_done, &wait);
+		deadline = g_get_monotonic_time() + G_USEC_PER_SEC / 5;
+		while (g_get_monotonic_time() < deadline)
+			g_main_context_iteration(NULL, FALSE);
+	}
+	g_assert_nonnull(f->walking);
+	g_assert_false(lrg_command_call_is_done(f->walking));
+	g_io_stream_close(G_IO_STREAM(f->connection), NULL, NULL);
+	deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+	while (!lrg_command_call_is_cancelled(f->walking) && g_get_monotonic_time() < deadline)
+		g_main_context_iteration(NULL, FALSE);
+	g_assert_true(lrg_command_call_is_cancelled(f->walking));
+	while (wait.result == NULL && g_get_monotonic_time() < deadline)
+		g_main_context_iteration(NULL, FALSE);
+	g_clear_object(&wait.result);
 }
 
 /* the game's own registry (U22.1's control layer): every listed command
@@ -1178,6 +1233,7 @@ main(
 	g_test_add("/mcp/tools/list", Fx, NULL, fx_setup, test_tools_list, fx_teardown);
 	g_test_add("/mcp/tools/call", Fx, NULL, fx_setup, test_tools_call, fx_teardown);
 	g_test_add("/mcp/tools/async", Fx, NULL, fx_setup, test_tools_async, fx_teardown);
+	g_test_add("/mcp/tools/async-cancel", Fx, NULL, fx_setup, test_tools_async_cancel, fx_teardown);
 	g_test_add("/mcp/tools/registry-live", Fx, NULL, fx_setup, test_registry_live, fx_teardown);
 	g_test_add("/mcp/tools/game-registry", Fx, NULL, fx_setup, test_game_registry, fx_teardown);
 	g_test_add("/mcp/resources", Fx, NULL, fx_setup, test_resources, fx_teardown);
