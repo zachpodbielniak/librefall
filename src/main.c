@@ -210,7 +210,7 @@ static GOptionEntry entries[] = {
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
 	  "Print license information and exit", NULL },
 	{ "multibox", 0, 0, G_OPTION_ARG_INT, &opt_multibox,
-	  "Start N (2 .. 8) clients of your own side by side: profiles BASE-1 .. BASE-N (BASE: "
+	  "Start N (2 .. 10) clients of your own side by side: profiles BASE-1 .. BASE-N (BASE: "
 	  "--profile, else box), one local broadcast group led by the first; the other options "
 	  "go to every client", "N" },
 	{ "modern-ui", 0, 0, G_OPTION_ARG_NONE, &opt_modern_ui,

@@ -787,6 +787,13 @@
 /* tab targeting: the target, the focus, auto-attack (combat.tab-targeting) */
 #include "combat/lf-targeting.h"
 
+/* M22 (U22.3): multibox layouts on gowl, the box controller and channel */
+#include "multibox/lf-box-layout.h"
+#include "multibox/lf-gowl-client.h"
+#include "multibox/lf-box-placer.h"
+#include "multibox/lf-box-controller.h"
+#include "multibox/lf-box-client.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

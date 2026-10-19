@@ -60,7 +60,7 @@ G_BEGIN_DECLS
  * LF_MULTIBOX_MAX_CLIENTS:
  * The most clients `--multibox` starts.
  */
-#define LF_MULTIBOX_MAX_CLIENTS (8)
+#define LF_MULTIBOX_MAX_CLIENTS (10)
 
 /**
  * LF_MULTIBOX_FOLLOW_RANGE:

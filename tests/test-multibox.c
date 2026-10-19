@@ -589,7 +589,7 @@ test_launch_flag(void)
 	g_assert_no_error(error);
 	status = lf_ts_run_librefall(root, args, NULL, &err);
 	g_assert_cmpint(status, ==, 1);
-	g_assert_nonnull(strstr(err, "--multibox takes 2 .. 8 clients"));
+	g_assert_nonnull(strstr(err, "--multibox takes 2 .. 10 clients"));
 	g_rmdir(root);
 }
 
