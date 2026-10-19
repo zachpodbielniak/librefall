@@ -49,6 +49,7 @@ typedef struct {
 	LfOnlineClient     *client;
 	LfFinderGame       *game;
 	GPtrArray          *entered;   /* fields the finder-enter handler saw */
+	const gchar        *want_room; /* in_room()'s room (borrowed) */
 } Fx;
 
 typedef gboolean (*Condition) (Fx *f);
@@ -249,6 +250,24 @@ in_instance(Fx *f)
 	return status(f) == LF_FINDER_STATUS_INSTANCE;
 }
 
+/* the whole group is in the view: the player and the four bots */
+static gboolean
+five_members(Fx *f)
+{
+	GVariant *members;
+
+	/* transfer none */
+	members = lf_online_finder_get_members(lf_finder_game_get_finder(f->game));
+	return members != NULL && g_variant_n_children(members) == 5;
+}
+
+/* the server has the player in f->want_room */
+static gboolean
+in_room(Fx *f)
+{
+	return g_strcmp0(lf_server_get_player_room(f->server, "gwendolyn"), f->want_room) == 0;
+}
+
 static gboolean
 idle(Fx *f)
 {
@@ -380,9 +399,10 @@ test_instance(
 	g_assert_true(run_until(f, proposed));
 	g_assert_true(lf_ui_finder_window_click(f->ui, "Accept"));
 	g_assert_true(run_until(f, in_instance));
-	run_for(f, 0.2);
-	/* four bots took the other seats; the player heals or deals damage */
-	g_assert_cmpuint(g_variant_n_children(lf_online_finder_get_members(view)), ==, 5);
+	/* four bots took the other seats (the condition, not a wait: the
+	 * members may come in a later state than the instance); the player
+	 * heals or deals damage */
+	g_assert_true(run_until(f, five_members));
 	g_assert_cmpint(lf_online_finder_get_role(view), !=, LF_BOT_ROLE_TANK);
 	g_assert_cmpuint(lf_online_finder_get_instance(view, &view_room), !=, 0);
 	room = g_strdup(view_room);
@@ -417,7 +437,8 @@ test_instance(
 	mapped = lf_finder_game_room_key(f->game, here_key);
 	g_assert_cmpstr(mapped, ==, room);
 	g_assert_true(lf_online_client_enter(f->client, mapped, 0.0, 0.0, 0.0, 0.0));
-	run_for(f, 0.3);
+	f->want_room = mapped;
+	g_assert_true(run_until(f, in_room));
 	g_assert_cmpstr(lf_server_get_player_room(f->server, "gwendolyn"), ==, mapped);
 	/* entering again is no journey */
 	g_assert_true(lf_finder_game_enter(f->game, &error));
@@ -505,7 +526,8 @@ test_delve(
 	mapped = lf_finder_game_room_key(f->game, here_key);
 	g_assert_cmpstr(mapped, ==, room);
 	g_assert_true(lf_online_client_enter(f->client, mapped, 0.0, 0.0, 0.0, 0.0));
-	run_for(f, 0.3);
+	f->want_room = room;
+	g_assert_true(run_until(f, in_room));
 	g_assert_cmpstr(lf_server_get_player_room(f->server, "gwendolyn"), ==, room);
 	/* entering again is no new run */
 	g_assert_true(lf_finder_game_enter(f->game, &error));
