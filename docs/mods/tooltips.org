@@ -21,7 +21,7 @@ A handler runs after every built-in section, once per tooltip built; the tooltip
 
 * The hook
 
-=item-tooltip= (broadcast).  Fields: =item= (the uid), =name=, =tier= (nick), =group= (nick), =source= (=inventory=, =paper-doll=, =loot=, =shop-buy=, =shop-sell=, =bank=, =action-bar=, =link=, =other=), =comparison= (bool: this is the worn item shown beside the hovered one), =compared= (bool: the main tooltip carries comparison deltas), =value= (gold, one item), =weight= (kg of the stack), =stack=, =equip-slot= (nick, =none= when it cannot be worn), =identified=, =lines= (how many lines there are now).  Priorities order handlers as for any hook: a lower priority runs first.
+=item-tooltip= (broadcast).  Fields: =item= (the uid), =name=, =tier= (nick), =group= (nick), =source= (=inventory=, =paper-doll=, =loot=, =shop-buy=, =shop-sell=, =bank=, =action-bar=, =link=, =market=, =trade=, =other=), =comparison= (bool: this is the worn item shown beside the hovered one), =compared= (bool: the main tooltip carries comparison deltas), =value= (gold, one item), =weight= (kg of the stack), =stack=, =equip-slot= (nick, =none= when it cannot be worn), =identified=, =lines= (how many lines there are now).  Priorities order handlers as for any hook: a lower priority runs first.
 
 * Lines and ids
 

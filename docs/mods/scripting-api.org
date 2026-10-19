@@ -1944,7 +1944,7 @@ The lines and sections of the WoW style item tooltips.  The line functions edit 
 
 | Function | Returns |
 |----------+---------|
-| =item()=, =source()=, =is_comparison()= | the item's uid; =inventory=, =paper-doll=, =loot=, =shop-buy=, =shop-sell=, =bank=, =action-bar=, =link= or =other=; whether this is the worn item's tooltip |
+| =item()=, =source()=, =is_comparison()= | the item's uid; =inventory=, =paper-doll=, =loot=, =shop-buy=, =shop-sell=, =bank=, =action-bar=, =link=, =market=, =trade= or =other=; whether this is the worn item's tooltip |
 | =count()=, =find(id)= | the number of lines; the first line's index with the id, 0 for none |
 | =add_line(text [, color [, id]])=, =add_double_line(left, right [, left_color [, right_color [, id]]])=, =add_wrapped_line(text [, color [, id]])= | the new line's index |
 | =add_separator([id])=, =add_spacer([id])= | the new line's index |
