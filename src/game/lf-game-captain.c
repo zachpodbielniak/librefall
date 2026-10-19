@@ -48,6 +48,11 @@ lf_game_draw_ui_captain(
 	line = captain != NULL ? lf_captain_describe_objective(captain) : NULL;
 	if (line == NULL)
 		return;
+	/* the HUD layout's "captain-line" in the banner band */
+	if (game->ui != NULL) {
+		(void)lf_ui_hud_pieces_draw_line(game->ui, "captain-line", line, 3.0f, 0, 0xECDCAAFFu);
+		return;
+	}
 	x = MAX(10, (width - grl_measure_text(line, 12)) / 2);
 	grl_draw_text(line, x + 1, 41, 12, &shadow);
 	grl_draw_text(line, x, 40, 12, &ink);

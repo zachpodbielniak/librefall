@@ -50,6 +50,17 @@ lf_game_draw_ui_sea(
 		return;
 	sea = lf_sea_get_for_session(game->session);
 	line = sea != NULL ? lf_sea_describe_helm(sea) : NULL;
+	/* HUD layout pieces "helm-line" and "naval-line" in the banner band */
+	if (game->ui != NULL) {
+		(void)lf_ui_hud_pieces_draw_line(game->ui, "helm-line", line, 3.5f, 0, 0xE6ECF0FFu);
+		if (lf_naval_get_for_session(game->session) != NULL) {
+			g_autofree gchar *naval = NULL;
+
+			naval = lf_naval_describe(lf_naval_get_for_session(game->session));
+			(void)lf_ui_hud_pieces_draw_line(game->ui, "naval-line", naval, 3.5f, 0, 0xF0C8A0FFu);
+		}
+		return;
+	}
 	if (line != NULL) {
 		x = MAX(10, (width - grl_measure_text(line, 14)) / 2);
 		grl_draw_text(line, x + 1, 23, 14, &shadow);

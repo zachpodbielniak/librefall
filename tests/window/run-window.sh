@@ -14,7 +14,9 @@
 # lf.test.screenshot writes into the working directory, so the game runs
 # there); the game starts with START (e.g. "--new-game --quick-start"),
 # or with the flags of the script's "-- window-start: FLAGS" header line
-# when it has one (empty: the intro and the title); the run goes through
+# when it has one (empty: the intro and the title), on a private display of
+# the size its "-- window-size: WxH" line names (else run-display.sh's
+# WINDOW_SIZE); the run goes through
 # tests/window/run-display.sh MODE and is killed after TIMEOUT seconds.
 # Each run on a private display (headless, xvfb) has its own compositor,
 # so several scripts can run at once; see run-display.sh.
@@ -89,6 +91,13 @@ main () {
 		start="$(sed -n 's/^-- window-start:[[:space:]]*//p' "${script}" | head -n 1)"
 	fi
 	read -r -a start_flags <<< "${start}"
+	# the private display's size, when the header names one ("-- window-size:
+	# WxH", a little taller than the window for its title bar)
+	if grep -q '^-- window-size:' "${script}"
+	then
+		WINDOW_SIZE="$(sed -n 's/^-- window-size:[[:space:]]*//p' "${script}" | head -n 1)"
+		export WINDOW_SIZE
+	fi
 
 	cd "${shots}" || exit 1
 	"${SELF_DIR}/run-display.sh" "${mode}" timeout "${timeout_s}" "$@" \

@@ -87,5 +87,20 @@ lf_game_draw_ui_uifx(
 ){
 	if (game->fp_widgets == NULL || !shown)
 		return;
+	/* the condition bars are the HUD layout's "condition" piece */
+	if (game->ui != NULL) {
+		gfloat scale;
+		gfloat need_w;
+		gfloat need_h;
+		gint x;
+		gint y;
+
+		scale = lf_ui_manager_get_canvas_scale(game->ui);
+		if (lf_fp_widgets_measure_bars(game->fp_widgets, scale, &need_w, &need_h) &&
+		    lf_ui_hud_pieces_claim_pixels(game->ui, "condition", (gint)need_w, (gint)need_h, 0, &x, &y, NULL))
+			lf_fp_widgets_place_bars(game->fp_widgets, TRUE, (gfloat)x, (gfloat)y, scale);
+		else
+			lf_fp_widgets_place_bars(game->fp_widgets, TRUE, 0.0f, 0.0f, 0.0f);
+	}
 	lf_fp_widgets_draw(game->fp_widgets, width, height, bottom_offset);
 }

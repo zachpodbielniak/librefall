@@ -44,7 +44,7 @@ G_BEGIN_DECLS
  *
  * The most pieces the editor shows.
  */
-#define LF_UI_HUD_LAYOUT_WINDOW_BOXES (24)
+#define LF_UI_HUD_LAYOUT_WINDOW_BOXES (64)
 
 /**
  * LF_UI_HUD_LAYOUT_WINDOW_TEXT_STEP:

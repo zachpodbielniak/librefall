@@ -278,6 +278,21 @@ hud_draw(
 	                       lf_enum_to_nick(LF_TYPE_CAMERA_MODE,
 	                                       (gint)lf_camera_rig_get_mode(lf_game_get_rig(game))),
 	                       lf_scene_get_flat_count(lf_game_get_scene(game)));
+	/* a HUD layout piece ("debug-line", lowest priority: it gives way
+	 * first), sized by the canvas and the HUD text size */
+	if (lf_game_get_ui(game) != NULL) {
+		gint size;
+		gint x;
+		gint y;
+
+		size = MAX(10, (gint)(3.5f * lf_ui_hud_pieces_get_text_pixels(lf_game_get_ui(game))));
+		if (!lf_ui_hud_pieces_claim_pixels(lf_game_get_ui(game), "debug-line",
+		                                   grl_measure_text(line, size), size * 2 + 4, 0, &x, &y, NULL))
+			return FALSE;
+		grl_draw_text(line, x, y, size, text);
+		grl_draw_fps(x, y + size + 4);
+		return FALSE;
+	}
 	grl_draw_text(line, 12, 12, 18, text);
 	grl_draw_fps(12, 36);
 	return FALSE;

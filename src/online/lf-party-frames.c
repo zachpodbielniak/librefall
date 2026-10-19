@@ -26,6 +26,24 @@
 #define RAID_HEIGHT  (30)
 #define RAID_GAP     (3)
 
+/* the HUD layout's place for the frames (lf_party_frames_set_placement()) */
+#define PLACEMENT_KEY "lf-party-frames-placement"
+
+typedef struct {
+	gint   x;
+	gint   y;
+	gfloat scale;
+	gint   max_height;
+} Placement;
+
+static gint
+scaled(
+	gint   value,
+	gfloat scale
+){
+	return MAX(1, (gint)((gfloat)value * scale + 0.5f));
+}
+
 static void
 frame_clear(gpointer data)
 {
@@ -46,7 +64,11 @@ lf_party_frames_layout(
 	const gchar *self_account;
 	GArray *frames;
 	guint rows[LF_RAID_MAX_MEMBERS / LF_RAID_SUBGROUP_SIZE + 1];
+	const Placement *placement;
+	gfloat scale;
+	gint left;
 	gint top;
+	gint raid_top;
 	guint shown;
 	guint i;
 
@@ -60,7 +82,11 @@ lf_party_frames_layout(
 	self_account = client != NULL ? lf_online_client_get_account(client) : NULL;
 	members = lf_online_party_get_members(party);
 	memset(rows, 0, sizeof(rows));
-	top = MAX(screen_height / 4, 40);
+	placement = (const Placement *)g_object_get_data(G_OBJECT(party), PLACEMENT_KEY);
+	scale = placement != NULL ? placement->scale : 1.0f;
+	left = placement != NULL ? placement->x : PARTY_X;
+	top = placement != NULL ? placement->y : MAX(screen_height / 4, 40);
+	raid_top = placement != NULL ? placement->y : MAX(screen_height / 5, 40);
 	shown = 0;
 
 	for (i = 0; i < members->len; i++) {
@@ -71,7 +97,6 @@ lf_party_frames_layout(
 		if (g_strcmp0(member->account, self_account) == 0)
 			continue;
 		memset(&frame, 0, sizeof(frame));
-		frame.member = lf_party_member_ref(member);
 		if (lf_online_party_get_kind(party) == LF_PARTY_KIND_RAID) {
 			guint column;
 
@@ -79,20 +104,23 @@ lf_party_frames_layout(
 			column = member->subgroup >= 1 && member->subgroup < G_N_ELEMENTS(rows)
 			         ? member->subgroup - 1 : G_N_ELEMENTS(rows) - 1;
 			frame.compact = TRUE;
-			frame.width = RAID_WIDTH;
-			frame.height = RAID_HEIGHT;
-			frame.x = PARTY_X + (gint)column * (RAID_WIDTH + RAID_GAP);
-			frame.y = MAX(screen_height / 5, 40) + (gint)rows[column] * (RAID_HEIGHT + RAID_GAP);
+			frame.width = scaled(RAID_WIDTH, scale);
+			frame.height = scaled(RAID_HEIGHT, scale);
+			frame.x = left + (gint)column * (frame.width + scaled(RAID_GAP, scale));
+			frame.y = raid_top + (gint)rows[column] * (frame.height + scaled(RAID_GAP, scale));
 			rows[column]++;
 		} else {
-			frame.width = PARTY_WIDTH;
-			frame.height = PARTY_HEIGHT;
-			frame.x = PARTY_X;
-			frame.y = top + (gint)shown * (PARTY_HEIGHT + PARTY_GAP);
+			frame.width = scaled(PARTY_WIDTH, scale);
+			frame.height = scaled(PARTY_HEIGHT, scale);
+			frame.x = left;
+			frame.y = top + (gint)shown * (frame.height + scaled(PARTY_GAP, scale));
 		}
-		/* never past the screen's right edge */
+		/* never past the screen's right edge, nor past the layout's height */
 		if (frame.x + frame.width > screen_width)
 			frame.x = MAX(0, screen_width - frame.width);
+		if (placement != NULL && frame.y + frame.height > placement->y + placement->max_height)
+			continue;
+		frame.member = lf_party_member_ref(member);
 		g_array_append_val(frames, frame);
 		shown++;
 	}
@@ -219,6 +247,7 @@ lf_party_frames_draw(
 	g_autoptr(GrlColor) target = NULL;
 	g_autoptr(GrlColor) yes = NULL;
 	g_autoptr(GrlColor) no = NULL;
+	gfloat k;
 	guint i;
 
 	g_return_if_fail(LF_IS_ONLINE_PARTY(party));
@@ -226,6 +255,8 @@ lf_party_frames_draw(
 	frames = lf_party_frames_layout(party, screen_width, screen_height);
 	if (frames->len == 0)
 		return;
+	k = g_object_get_data(G_OBJECT(party), PLACEMENT_KEY) != NULL
+	    ? ((const Placement *)g_object_get_data(G_OBJECT(party), PLACEMENT_KEY))->scale : 1.0f;
 	shade = grl_color_new(0, 0, 0, 150);
 	back = grl_color_new(40, 40, 40, 200);
 	health = grl_color_new(200, 50, 40, 255);
@@ -250,27 +281,28 @@ lf_party_frames_draw(
 		name_colour = !m->online ? grey
 		              : g_strcmp0(lf_online_party_get_leader(party), m->account) == 0 ? leader : text;
 		if (frame->compact) {
-			grl_draw_text(m->display_name, frame->x + 4, frame->y + 3, 12, name_colour);
-			draw_bar(frame->x + 4, frame->y + 18, frame->width - 8, 8, m->health, m->max_health,
-			         m->online ? health : grey, back);
+			grl_draw_text(m->display_name, frame->x + scaled(4, k), frame->y + scaled(3, k), scaled(12, k),
+			              name_colour);
+			draw_bar(frame->x + scaled(4, k), frame->y + scaled(18, k), frame->width - scaled(8, k),
+			         scaled(8, k), m->health, m->max_health, m->online ? health : grey, back);
 		} else {
 			g_autofree gchar *zone = NULL;
 
 			line = g_strdup_printf(LF_TR("%s  (level %u)"), m->display_name, m->level);
-			grl_draw_text(line, frame->x + 6, frame->y + 4, 14, name_colour);
-			draw_bar(frame->x + 6, frame->y + 21, frame->width - 12, 8, m->health, m->max_health,
-			         m->online ? health : grey, back);
-			draw_bar(frame->x + 6, frame->y + 31, frame->width - 12, 5, m->magicka, m->max_magicka,
-			         m->online ? magicka : grey, back);
-			draw_bar(frame->x + 6, frame->y + 38, frame->width - 12, 5, m->fatigue, m->max_fatigue,
-			         m->online ? fatigue : grey, back);
+			grl_draw_text(line, frame->x + scaled(6, k), frame->y + scaled(4, k), scaled(14, k), name_colour);
+			draw_bar(frame->x + scaled(6, k), frame->y + scaled(21, k), frame->width - scaled(12, k),
+			         scaled(8, k), m->health, m->max_health, m->online ? health : grey, back);
+			draw_bar(frame->x + scaled(6, k), frame->y + scaled(31, k), frame->width - scaled(12, k),
+			         scaled(5, k), m->magicka, m->max_magicka, m->online ? magicka : grey, back);
+			draw_bar(frame->x + scaled(6, k), frame->y + scaled(38, k), frame->width - scaled(12, k),
+			         scaled(5, k), m->fatigue, m->max_fatigue, m->online ? fatigue : grey, back);
 			zone = lf_party_frames_describe_zone(m, room);
-			grl_draw_text(zone, frame->x + 6, frame->y + 45, 11, grey);
+			grl_draw_text(zone, frame->x + scaled(6, k), frame->y + scaled(45, k), scaled(11, k), grey);
 		}
 		/* the ready check's answers */
 		if (lf_online_party_get_ready_check(party) != 0 && m->ready != LF_PARTY_READY_UNKNOWN)
-			grl_draw_rectangle(frame->x + frame->width - 10, frame->y + 4, 6, 6,
-			                   m->ready == LF_PARTY_READY_YES ? yes : no);
+			grl_draw_rectangle(frame->x + frame->width - scaled(10, k), frame->y + scaled(4, k), scaled(6, k),
+			                   scaled(6, k), m->ready == LF_PARTY_READY_YES ? yes : no);
 		if (g_strcmp0(lf_online_party_get_target(party), m->account) == 0)
 			grl_draw_rectangle_lines(frame->x - 1, frame->y - 1, frame->width + 2, frame->height + 2,
 			                         target);
@@ -307,4 +339,89 @@ lf_party_member_map_marker(
 		lf_map_marker_set_position(marker, space, at);
 	}
 	return marker;
+}
+
+void
+lf_party_frames_set_placement(
+	LfOnlineParty *party,
+	gint           x,
+	gint           y,
+	gfloat         scale,
+	gint           max_height
+){
+	Placement *placement;
+
+	g_return_if_fail(LF_IS_ONLINE_PARTY(party));
+
+	if (!(scale > 0.0f)) {
+		g_object_set_data(G_OBJECT(party), PLACEMENT_KEY, NULL);
+		return;
+	}
+	placement = g_new0(Placement, 1);
+	placement->x = x;
+	placement->y = y;
+	placement->scale = scale;
+	placement->max_height = MAX(max_height, 0);
+	g_object_set_data_full(G_OBJECT(party), PLACEMENT_KEY, placement, g_free);
+}
+
+void
+lf_party_frames_measure(
+	LfOnlineParty *party,
+	gfloat         scale,
+	gint          *width,
+	gint          *height,
+	gint          *min_height
+){
+	g_autoptr(GPtrArray) members = NULL;
+	LfOnlineClient *client;
+	const gchar *self_account;
+	guint rows[LF_RAID_MAX_MEMBERS / LF_RAID_SUBGROUP_SIZE + 1];
+	guint columns;
+	guint deepest;
+	guint count;
+	guint i;
+
+	g_return_if_fail(LF_IS_ONLINE_PARTY(party));
+
+	*width = 0;
+	*height = 0;
+	*min_height = 0;
+	if (!lf_online_party_in_group(party))
+		return;
+	client = lf_online_party_get_client(party);
+	self_account = client != NULL ? lf_online_client_get_account(client) : NULL;
+	members = lf_online_party_get_members(party);
+	memset(rows, 0, sizeof(rows));
+	count = 0;
+	for (i = 0; i < members->len; i++) {
+		LfPartyMember *member;
+		guint column;
+
+		member = (LfPartyMember *)g_ptr_array_index(members, i);
+		if (g_strcmp0(member->account, self_account) == 0)
+			continue;
+		column = member->subgroup >= 1 && member->subgroup < G_N_ELEMENTS(rows)
+		         ? member->subgroup - 1 : G_N_ELEMENTS(rows) - 1;
+		rows[column]++;
+		count++;
+	}
+	if (count == 0)
+		return;
+	if (lf_online_party_get_kind(party) == LF_PARTY_KIND_RAID) {
+		columns = 0;
+		deepest = 0;
+		for (i = 0; i < G_N_ELEMENTS(rows); i++) {
+			if (rows[i] > 0)
+				columns = i + 1;
+			deepest = MAX(deepest, rows[i]);
+		}
+		*width = (gint)columns * (scaled(RAID_WIDTH, scale) + scaled(RAID_GAP, scale));
+		*height = (gint)deepest * (scaled(RAID_HEIGHT, scale) + scaled(RAID_GAP, scale));
+		*min_height = scaled(RAID_HEIGHT, scale);
+	} else {
+		*width = scaled(PARTY_WIDTH, scale);
+		*height = (gint)count * (scaled(PARTY_HEIGHT, scale) + scaled(PARTY_GAP, scale)) - scaled(PARTY_GAP, scale);
+		*min_height = scaled(PARTY_HEIGHT, scale);
+	}
 }

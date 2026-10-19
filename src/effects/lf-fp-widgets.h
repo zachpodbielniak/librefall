@@ -307,6 +307,43 @@ lf_fp_widgets_draw(
 	gfloat       bottom_offset
 );
 
+/**
+ * lf_fp_widgets_measure_bars:
+ * @self: an #LfFpWidgets
+ * @scale: pixels per unit of the 320x200 design
+ * @width: (out): the condition bars' width, pixels
+ * @height: (out): their height
+ *
+ * Returns: %TRUE when a bar shows
+ */
+gboolean
+lf_fp_widgets_measure_bars(
+	LfFpWidgets *self,
+	gfloat       scale,
+	gfloat      *width,
+	gfloat      *height
+);
+
+/**
+ * lf_fp_widgets_place_bars:
+ * @self: an #LfFpWidgets
+ * @placed: %TRUE to use this place, %FALSE for the classic one beside
+ *   the weapon
+ * @x: the bars' left edge, pixels
+ * @y: their top edge
+ * @scale: pixels per design unit; 0 hides the bars (no room)
+ *
+ * The HUD layout's place for the condition bars ("condition").
+ */
+void
+lf_fp_widgets_place_bars(
+	LfFpWidgets *self,
+	gboolean     placed,
+	gfloat       x,
+	gfloat       y,
+	gfloat       scale
+);
+
 G_END_DECLS
 
 #endif /* LF_FP_WIDGETS_H */

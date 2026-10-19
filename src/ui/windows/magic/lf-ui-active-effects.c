@@ -146,16 +146,24 @@ place_icon(
 	gboolean     self
 ){
 	LfUiFrame *icon;
+	LfUiFrame *holder;
 	gfloat x;
 	gfloat y;
 	gfloat row;
 
 	icon = lf_ui_win_getf(w, LF_TYPE_UI_TEXTURE, "%s%u", "HudActiveEffectsIcon", pool);
-	if (icon == NULL)
+	holder = lf_ui_win_get(w, self ? "HudActiveEffectsSelf" : "HudActiveEffectsOthers", LF_TYPE_UI_FRAME);
+	if (icon == NULL || holder == NULL)
 		return;
+	/* the icon belongs to its row set's holder, which the HUD layout
+	 * places (the player's own effects and the others' are two pieces) */
+	if (lf_ui_frame_get_parent(icon) != holder) {
+		lf_ui_frame_set_parent(icon, holder);
+		lf_ui_frame_clear_all_points(icon);
+	}
 	row = (gfloat)(n / AE_COLUMNS);
-	x = AE_SELF_X + AE_STEP * (gfloat)(n % AE_COLUMNS);
-	y = self ? AE_SELF_Y + AE_STEP * row : AE_OTHER_Y - AE_STEP * row;
+	x = AE_STEP * (gfloat)(n % AE_COLUMNS);
+	y = self ? AE_STEP * row : -AE_STEP * row;
 
 	/* refreshes run every UI update: re-anchor only on a move, so the
 	 * layout is not invalidated each frame */
@@ -353,6 +361,7 @@ lf_ui_active_effects_create(
 	LfUiWindows *w;
 	LfUiFrame *parent;
 	LfUiFrame *frame;
+	LfUiFrame *holder;
 	EffectsState *state;
 	guint i;
 
@@ -377,16 +386,33 @@ lf_ui_active_effects_create(
 	lf_ui_frame_set_size(frame, LF_UI_WIN_NATIVE_W, LF_UI_WIN_NATIVE_H);
 	lf_ui_frame_set_mouse_enabled(frame, FALSE);
 
+	/* the two row sets' holders, the HUD layout's "effects" and
+	 * "effects-others" pieces: classic places (27, 16) and (27, 177) of
+	 * the 320x200 canvas, the bottom one kept to the bottom edge */
+	holder = lf_ui_win_make(w, "Frame", "HudActiveEffectsSelf", frame, &local);
+	if (holder != NULL) {
+		lf_ui_frame_set_size(holder, AE_SIZE, AE_SIZE);
+		lf_ui_frame_set_point(holder, LF_UI_POINT_TOP_LEFT, NULL, LF_UI_POINT_TOP_LEFT, AE_SELF_X, AE_SELF_Y);
+		lf_ui_frame_set_mouse_enabled(holder, FALSE);
+	}
+	holder = local == NULL ? lf_ui_win_make(w, "Frame", "HudActiveEffectsOthers", frame, &local) : NULL;
+	if (holder != NULL) {
+		lf_ui_frame_set_size(holder, AE_SIZE, AE_SIZE);
+		lf_ui_frame_set_point(holder, LF_UI_POINT_BOTTOM_LEFT, parent, LF_UI_POINT_BOTTOM_LEFT, AE_SELF_X,
+		                      -(LF_UI_WIN_NATIVE_H - AE_OTHER_Y - AE_SIZE));
+		lf_ui_frame_set_mouse_enabled(holder, FALSE);
+	}
+
 	/* the icon pool, hidden until a bundle needs it */
-	for (i = 0; i < AE_POOL; i++) {
+	for (i = 0; i < AE_POOL && local == NULL; i++) {
 		g_autofree gchar *name = NULL;
 		LfUiFrame *icon;
 
 		name = g_strdup_printf("HudActiveEffectsIcon%u", i);
-		icon = lf_ui_win_make(w, "Texture", name, frame, &local);
+		icon = lf_ui_win_make(w, "Texture", name, lf_ui_manager_get_frame(ui, "HudActiveEffectsSelf"), &local);
 		if (icon == NULL)
 			break;
-		lf_ui_win_place(icon, AE_SELF_X, AE_SELF_Y, AE_SIZE, AE_SIZE);
+		lf_ui_win_place(icon, 0.0f, 0.0f, AE_SIZE, AE_SIZE);
 		lf_ui_frame_hide(icon);
 	}
 	if (local != NULL) {

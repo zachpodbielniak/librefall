@@ -1017,18 +1017,43 @@ test_active_effects(
 	g_assert_true(shown(t, "HudActiveEffectsIcon0"));
 	g_assert_cmpstr(source_of(t, "HudActiveEffectsIcon0"), ==, "classic:ICON00I0.IMG#144,0,16,16");
 	g_assert_cmpstr(lf_ui_active_effects_get_icon_name(t->ui, 0), ==, "Glow");
-	lf_ui_frame_get_point(frame_of(t, "HudActiveEffectsIcon0"), 0, &point, NULL, NULL, &x, &y);
+	/* the modern UI pass: icons sit in their row set's holder (a HUD
+	 * layout piece), which keeps the classic place (27, 16) */
+	g_assert_true(lf_ui_frame_get_parent(frame_of(t, "HudActiveEffectsIcon0")) ==
+	              frame_of(t, "HudActiveEffectsSelf"));
+	lf_ui_frame_get_point(frame_of(t, "HudActiveEffectsSelf"), 0, &point, NULL, NULL, &x, &y);
 	g_assert_cmpfloat(x, ==, 27.0f);
 	g_assert_cmpfloat(y, ==, 16.0f);
+	lf_ui_frame_get_point(frame_of(t, "HudActiveEffectsIcon0"), 0, &point, NULL, NULL, &x, &y);
+	g_assert_cmpfloat(x, ==, 0.0f);
+	g_assert_cmpfloat(y, ==, 0.0f);
 	g_assert_cmpuint(lf_ui_active_effects_get_icon_count(t->ui, TRUE), ==, 1);
 
 	/* somebody else's: the bottom row */
 	other_bundle = assign_glow(t, "Curse", 3, NULL, 5);
 	g_assert_nonnull(other_bundle);
 	g_assert_true(shown(t, "HudActiveEffectsIcon1"));
+	g_assert_true(lf_ui_frame_get_parent(frame_of(t, "HudActiveEffectsIcon1")) ==
+	              frame_of(t, "HudActiveEffectsOthers"));
 	lf_ui_frame_get_point(frame_of(t, "HudActiveEffectsIcon1"), 0, &point, NULL, NULL, &x, &y);
-	g_assert_cmpfloat(x, ==, 27.0f);
-	g_assert_cmpfloat(y, ==, 177.0f);
+	g_assert_cmpfloat(x, ==, 0.0f);
+	g_assert_cmpfloat(y, ==, 0.0f);
+	{
+		LfUiRect r;
+		LfUiRect vitals;
+
+		/* the bottom rows at the bottom left, clear of the vitals (the
+		 * HUD layout stacks them; Daggerfall Unity's (27, 177) lay over
+		 * the vitals' third bar) */
+		lf_ui_manager_layout(t->ui, 320, 200);
+		g_assert_true(lf_ui_frame_get_rect(frame_of(t, "HudActiveEffectsIcon1"), &r));
+		g_assert_cmpfloat(r.x, <, 40.0f);
+		g_assert_cmpfloat(r.y, >, 100.0f);
+		if (lf_ui_manager_get_frame(t->ui, LF_UI_HUD_VITALS_NAME) != NULL &&
+		    lf_ui_frame_get_rect(frame_of(t, LF_UI_HUD_VITALS_NAME), &vitals))
+			g_assert_true(r.y + r.height <= vitals.y + 0.01f || r.x >= vitals.x + vitals.width - 0.01f ||
+			              r.y >= vitals.y + vitals.height - 0.01f);
+	}
 	g_assert_cmpuint(lf_ui_active_effects_get_icon_count(t->ui, FALSE), ==, 1);
 
 	/* thirteen of the player's own spells wrap to a second row */
@@ -1036,10 +1061,10 @@ test_active_effects(
 		g_assert_nonnull(assign_glow(t, "More", (gint)i, LF_ENTITY(t->player), 5));
 	g_assert_cmpuint(lf_ui_active_effects_get_icon_count(t->ui, TRUE), ==, 13);
 	lf_ui_frame_get_point(frame_of(t, "HudActiveEffectsIcon13"), 0, &point, NULL, NULL, &x, &y);
-	g_assert_cmpfloat(x, ==, 27.0f);
-	g_assert_cmpfloat(y, ==, 40.0f);
+	g_assert_cmpfloat(x, ==, 0.0f);
+	g_assert_cmpfloat(y, ==, 24.0f);
 	lf_ui_frame_get_point(frame_of(t, "HudActiveEffectsIcon12"), 0, &point, NULL, NULL, &x, &y);
-	g_assert_cmpfloat(x, ==, 27.0f + 24.0f * 11.0f);
+	g_assert_cmpfloat(x, ==, 24.0f * 11.0f);
 
 	/* a bundle running out blinks while the game runs */
 	lf_effect_set_rounds_remaining(lf_live_bundle_get_effect(self_bundle, 0), 1);

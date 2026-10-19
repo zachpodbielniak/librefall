@@ -175,6 +175,46 @@ lf_party_member_map_marker(
 	const gchar   *space
 );
 
+/**
+ * lf_party_frames_set_placement:
+ * @party: the player's group view
+ * @x: the frames' left edge, pixels
+ * @y: their top edge, pixels
+ * @scale: their size against the base design (0 drops the placement:
+ *   the left edge from a quarter of the height down, as before)
+ * @max_height: pixels below @y they may fill; frames past it are left out
+ *
+ * Where the HUD layout put the frames ("party-frames"): the layout, the
+ * hit test and the drawing use it from now on.
+ */
+void
+lf_party_frames_set_placement(
+	LfOnlineParty *party,
+	gint           x,
+	gint           y,
+	gfloat         scale,
+	gint           max_height
+);
+
+/**
+ * lf_party_frames_measure:
+ * @party: the player's group view
+ * @scale: the size against the base design
+ * @width: (out): what the frames need, pixels
+ * @height: (out): what they need, pixels
+ * @min_height: (out): one frame's height (fewer frames when space is short)
+ *
+ * All zero outside a group.
+ */
+void
+lf_party_frames_measure(
+	LfOnlineParty *party,
+	gfloat         scale,
+	gint          *width,
+	gint          *height,
+	gint          *min_height
+);
+
 G_END_DECLS
 
 #endif /* LF_PARTY_FRAMES_H */

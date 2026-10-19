@@ -24,6 +24,9 @@
  *   edit([open]) -> bool             opens (or closes) the layout editor
  *   drag(id, dx, dy) -> bool         an editor drag of the piece's box
  *   text_scale([value]) -> number    ui.hud-text-scale (sets it with a value)
+ *   laid_out() -> string             the pieces the last HUD layout pass
+ *                                    placed, comma separated (window)
+ *   dropped() -> string              the shown pieces it dropped for room
  * Pieces:
  *   look() -> nil                    looks along the crosshair now
  *   tooltip() -> string | nil        the world tooltip's title
@@ -465,6 +468,68 @@ host_hud_rect(
 	                       (gint)(rect.width + 0.5f), (gint)(rect.height + 0.5f));
 	lf_script_return_string(return_value, text);
 	return TRUE;
+}
+
+/* the pieces of the last layout pass that pass @laid (laid out, or dropped) */
+static gboolean
+list_pieces(
+	gpointer       user_data,
+	const gchar   *what,
+	gboolean       laid,
+	guint          n_args,
+	GValue        *return_value,
+	GError       **error
+){
+	g_auto(GStrv) ids = NULL;
+	g_autoptr(GPtrArray) picked = NULL;
+	g_autofree gchar *joined = NULL;
+	LfUiManager *ui;
+	LfHud *hud;
+	guint i;
+
+	hud = require_hud(user_data, what, n_args, 0, 0, error);
+	ui = hud != NULL ? require_ui(user_data, what, error) : NULL;
+	if (ui == NULL)
+		return FALSE;
+	ids = lf_hud_layout_get_pieces(lf_hud_get_layout(hud));
+	picked = g_ptr_array_new();
+	for (i = 0; ids[i] != NULL; i++) {
+		if (laid ? lf_ui_hud_pieces_is_laid_out(ui, ids[i])
+		         : lf_hud_layout_is_dropped(lf_hud_get_layout(hud), ids[i]))
+			g_ptr_array_add(picked, ids[i]);
+	}
+	g_ptr_array_add(picked, NULL);
+	joined = g_strjoinv(",", (gchar **)picked->pdata);
+	lf_script_return_string(return_value, joined);
+	return TRUE;
+}
+
+static gboolean
+host_hud_laid_out(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	(void)args;
+	return list_pieces(user_data, "lf.hud.laid_out", TRUE, n_args, return_value, error);
+}
+
+static gboolean
+host_hud_dropped(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	(void)scripting;
+	(void)args;
+	return list_pieces(user_data, "lf.hud.dropped", FALSE, n_args, return_value, error);
 }
 
 static gboolean
@@ -1093,5 +1158,8 @@ const LfHostFunction lf_script_api_hud_functions[] = {
 	{ "lf_hud_wheel_step", host_hud_wheel_step },
 	{ "lf_hud_wheel_selected", host_hud_wheel_selected },
 	{ "lf_hud_wheel_close", host_hud_wheel_close },
+	/* the modern UI pass: the HUD layout's regions */
+	{ "lf_hud_laid_out", host_hud_laid_out },
+	{ "lf_hud_dropped", host_hud_dropped },
 	{ NULL, NULL }
 };

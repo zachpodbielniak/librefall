@@ -62,6 +62,7 @@ struct _LfUiManager {
 
 enum {
 	SIGNAL_SKIN_CHANGED,
+	SIGNAL_LAID_OUT,
 	N_SIGNALS
 };
 
@@ -268,6 +269,10 @@ lf_ui_manager_class_init(LfUiManagerClass *klass)
 	signals[SIGNAL_SKIN_CHANGED] = g_signal_new("skin-changed",
 		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
 		G_TYPE_NONE, 1, LF_TYPE_UI_SKIN);
+	/* LfUiManager::laid-out (documented in lf-ui-manager.h) */
+	signals[SIGNAL_LAID_OUT] = g_signal_new("laid-out",
+		G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+		G_TYPE_NONE, 0);
 }
 
 static void
@@ -845,6 +850,26 @@ lf_ui_manager_layout(
 	}
 	if (!(self->canvas_scale > 0.0f))
 		self->canvas_scale = 1.0f;
+
+	for (i = 0; i < self->frames->len; i++)
+		lf_ui_frame_invalidate_layout((LfUiFrame *)g_ptr_array_index(self->frames, i));
+	canvas.x = 0.0f;
+	canvas.y = 0.0f;
+	canvas.width = self->canvas_width;
+	canvas.height = self->canvas_height;
+	lf_ui_frame_set_root_rect(self->root, &canvas);
+	for (i = 0; i < self->frames->len; i++)
+		lf_ui_frame_resolve((LfUiFrame *)g_ptr_array_index(self->frames, i));
+	g_signal_emit(self, signals[SIGNAL_LAID_OUT], 0);
+}
+
+void
+lf_ui_manager_resolve(LfUiManager *self)
+{
+	LfUiRect canvas;
+	guint i;
+
+	g_return_if_fail(LF_IS_UI_MANAGER(self));
 
 	for (i = 0; i < self->frames->len; i++)
 		lf_ui_frame_invalidate_layout((LfUiFrame *)g_ptr_array_index(self->frames, i));

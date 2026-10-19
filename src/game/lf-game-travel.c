@@ -262,6 +262,11 @@ draw_strip(
 	}
 	back.r = 20; back.g = 16; back.b = 10; back.a = 170;
 	ink.r = 240; ink.g = 220; ink.b = 170; ink.a = 255;
+	/* the HUD layout's "journey" at the head of the banner band */
+	if (game->ui != NULL) {
+		(void)lf_ui_hud_pieces_draw_line(game->ui, "journey", text, 3.5f, 0x14100AAAu, 0xF0DCAAFFu);
+		return;
+	}
 	/* centred, clear of the developer overlay at the top left */
 	grl_draw_rectangle(0, 0, width, 22, &back);
 	grl_draw_text(text, MAX(10, (width - grl_measure_text(text, 14)) / 2), 4, 14, &ink);

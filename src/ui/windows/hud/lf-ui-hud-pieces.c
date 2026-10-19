@@ -53,24 +53,24 @@
 #define NUMBER_MARGIN      (4.0f)
 #define NUMBER_SCALE       (1.5f)   /* numbers read at a glance: larger than text */
 
-/* one layout piece's frame bookkeeping */
+/* one layout piece's bookkeeping */
 typedef struct {
-	gboolean   captured;      /* own anchors saved */
-	GArray    *anchors;       /* Anchor, the module's own */
-	gfloat     applied[2];    /* the shift in effect */
-	gboolean   hid;           /* we hid the frame (the layout's hidden flag) */
 	gboolean   rect_valid;
-	LfUiRect   rect;          /* where the piece is (unshifted: + applied) */
+	LfUiRect   rect;          /* where the piece is, or was last laid out */
+	gboolean   hid;           /* we hid the frame (the layout's hidden flag) */
+	gboolean   faded;         /* we set its alpha to 0: dropped for room */
+	gfloat     alpha;         /* its alpha before */
+	gboolean   has_extent;    /* last measured size (the editor's preview) */
+	gfloat     extent[3];     /* width, height, least height */
+	gfloat     applied[2];    /* the shift we gave its anchors, in effect */
+	gfloat     anchor[2];     /* its first anchor's offset after that shift */
 } Piece;
 
-/* a saved anchor (relative frames by name: they may be replaced) */
+/* a piece drawn outside the frames (lf_ui_hud_pieces_claim()) */
 typedef struct {
-	LfUiPoint  point;
-	gchar     *relative;
-	LfUiPoint  relative_point;
-	gfloat     x;
-	gfloat     y;
-} Anchor;
+	guint64    stamp;         /* the layout pass of the last claim */
+	gfloat     extent[3];     /* width, height, least height (canvas units) */
+} Slot;
 
 typedef struct {
 	GWeakRef    session;
@@ -81,13 +81,14 @@ typedef struct {
 	gfloat      fovy;
 	gfloat      flash;
 	guint       numbers_shown;
+	GHashTable *slots;        /* id -> Slot * */
+	guint64     pass;         /* layout passes so far */
+	gboolean    preview;      /* every piece with a size laid out */
+	gulong      laid_out_id;
+	gboolean    in_pass;
+	guint       loot_rows;    /* the plaque's rows the layout leaves room for (0: all) */
+	gfloat      loot_size[3]; /* its width, full height and least height (2 rows) */
 } PiecesState;
-
-static void
-anchor_clear(gpointer data)
-{
-	g_free(((Anchor *)data)->relative);
-}
 
 static void
 piece_free(gpointer data)
@@ -95,8 +96,6 @@ piece_free(gpointer data)
 	Piece *piece;
 
 	piece = (Piece *)data;
-	if (piece->anchors != NULL)
-		g_array_unref(piece->anchors);
 	g_free(piece);
 }
 
@@ -108,6 +107,7 @@ pieces_state_free(gpointer data)
 	state = (PiecesState *)data;
 	g_weak_ref_clear(&state->session);
 	g_hash_table_unref(state->pieces);
+	g_hash_table_unref(state->slots);
 	g_free(state);
 }
 
@@ -395,8 +395,10 @@ update_quick_loot(
 	LfUiFrame *select;
 	LfKeyBindings *keys;
 	const LfWorldTooltip *tooltip;
+	PiecesState *state;
 	guint first;
 	guint count;
+	guint rows;
 	guint i;
 	gint selected;
 	gfloat width;
@@ -422,9 +424,15 @@ update_quick_loot(
 	place_line(part(ui, "HudQuickLootTitle", LF_TYPE_UI_FRAME), 3.0f, 2.0f, width - 6.0f, scale);
 	y = 2.0f + LINE_H * scale + 1.0f;
 
-	/* --- the rows around the selection --- */
+	/* --- the rows around the selection: as many as the HUD layout
+	 * leaves room for (all, or at least two), the selection kept in --- */
 	first = lf_quick_loot_get_first_row(loot);
 	selected = lf_quick_loot_get_selected(loot);
+	state = pieces_state(ui);
+	rows = state != NULL && state->loot_rows > 0 ? CLAMP(state->loot_rows, 2u, (guint)LF_QUICK_LOOT_ROWS)
+	                                              : (guint)LF_QUICK_LOOT_ROWS;
+	if (selected >= 0 && (guint)selected >= first + rows)
+		first = (guint)selected - rows + 1u;
 	select = part(ui, "HudQuickLootSelect", LF_TYPE_UI_TEXTURE);
 	set_shown(select, FALSE);
 	for (i = 0; i < LF_QUICK_LOOT_ROWS; i++) {
@@ -436,7 +444,7 @@ update_quick_loot(
 		index = first + i;
 		if (row == NULL)
 			continue;
-		if (index >= count) {
+		if (index >= count || i >= rows) {
 			set_text(row, NULL, scale);
 			continue;
 		}
@@ -479,6 +487,16 @@ update_quick_loot(
 	set_text(part(ui, "HudQuickLootHint", LF_TYPE_UI_FONT_STRING), hint, scale);
 	place_line(part(ui, "HudQuickLootHint", LF_TYPE_UI_FRAME), 3.0f, y + 1.0f, width - 6.0f, scale);
 	y += LINE_H * scale + 3.0f;
+	/* what the layout is asked for: every row, or two at least */
+	if (state != NULL) {
+		gfloat lines;
+
+		lines = (gfloat)MIN(count, (guint)LF_QUICK_LOOT_ROWS);
+		state->loot_size[0] = width;
+		state->loot_size[1] = y + (lines - (gfloat)MIN(MIN(count - first, count), rows)) * LINE_H * scale;
+		state->loot_size[2] = MIN(state->loot_size[1], 2.0f + LINE_H * scale + 1.0f + 2.0f * LINE_H * scale +
+		                                                LINE_H * scale + 4.0f);
+	}
 	lf_ui_frame_set_size(root, width, y);
 	if (part(ui, "HudQuickLootBack", LF_TYPE_UI_TEXTURE) != NULL)
 		lf_ui_win_place(part(ui, "HudQuickLootBack", LF_TYPE_UI_FRAME), 0.0f, 0.0f, width, y);
@@ -767,72 +785,236 @@ update_wheel(
 
 /* --- the layout --- */
 
-/* the union rectangle of the shown action bars, or the frame's own */
+/* the classic skin keeps Daggerfall's places; modern and plus are an MMO's */
+static LfHudArrangement
+arrangement_for(LfUiManager *ui)
+{
+	gint skin;
+
+	skin = LF_UI_SKIN_KIND_CLASSIC;
+	if (lf_ui_manager_get_config(ui) != NULL)
+		g_object_get(lf_ui_manager_get_config(ui), "ui-skin", &skin, NULL);
+	return skin == LF_UI_SKIN_KIND_CLASSIC ? LF_HUD_ARRANGEMENT_CLASSIC : LF_HUD_ARRANGEMENT_MODERN;
+}
+
+/* grows @acc (valid or not yet) by @r */
+static void
+rect_union(
+	LfUiRect       *acc,
+	gboolean       *valid,
+	const LfUiRect *r
+){
+	gfloat right;
+	gfloat bottom;
+
+	if (!*valid) {
+		*acc = *r;
+		*valid = TRUE;
+		return;
+	}
+	right = MAX(acc->x + acc->width, r->x + r->width);
+	bottom = MAX(acc->y + acc->height, r->y + r->height);
+	acc->x = MIN(acc->x, r->x);
+	acc->y = MIN(acc->y, r->y);
+	acc->width = right - acc->x;
+	acc->height = bottom - acc->y;
+}
+
+/* what @frame and its shown descendants draw (plain frames draw nothing) */
+static void
+content_walk(
+	LfUiFrame *frame,
+	LfUiRect  *acc,
+	gboolean  *valid
+){
+	LfUiRect rect;
+	guint n;
+	guint i;
+
+	if (!lf_ui_frame_is_shown(frame))
+		return;
+	if ((LF_IS_UI_TEXTURE(frame) || LF_IS_UI_FONT_STRING(frame) || LF_IS_UI_BUTTON(frame)) &&
+	    lf_ui_frame_get_rect(frame, &rect) && rect.width > 0.0f && rect.height > 0.0f) {
+		if (!LF_IS_UI_FONT_STRING(frame) || lf_ui_font_string_get_text(LF_UI_FONT_STRING(frame)) != NULL)
+			rect_union(acc, valid, &rect);
+	}
+	n = lf_ui_frame_get_child_count(frame);
+	for (i = 0; i < n; i++)
+		content_walk(lf_ui_frame_get_child(frame, i), acc, valid);
+}
+
+/*
+ * piece_content:
+ * The rectangle a shown piece covers: the action bars' union, else
+ * whatever its frame tree draws.  FALSE for a hidden or empty piece.
+ */
 static gboolean
-frame_rect(
+piece_content(
 	LfUiManager *ui,
 	const gchar *id,
 	LfUiFrame   *frame,
 	LfUiRect    *out
 ){
+	gboolean valid;
+
+	if (!lf_ui_frame_is_visible(frame))
+		return FALSE;
 	if (g_strcmp0(id, "action-bars") == 0)
 		return lf_ui_action_bars_get_bounds(ui, out);
-	return lf_ui_frame_get_rect(frame, out) && out->width > 0.0f && out->height > 0.0f;
+	valid = FALSE;
+	content_walk(frame, out, &valid);
+	return valid && out->width > 0.0f && out->height > 0.0f;
 }
 
-/* saves the module's own anchors once */
+/*
+ * shift_in_effect:
+ * Whether the shift this pass gave @frame's anchors is still there (its
+ * module did not place it again since); forgets it otherwise.
+ */
 static void
-capture(
+shift_in_effect(
 	Piece     *piece,
 	LfUiFrame *frame
+){
+	gfloat x;
+	gfloat y;
+
+	if (piece->applied[0] == 0.0f && piece->applied[1] == 0.0f)
+		return;
+	if (lf_ui_frame_get_point_count(frame) > 0) {
+		lf_ui_frame_get_point(frame, 0, NULL, NULL, NULL, &x, &y);
+		if (fabsf(x - piece->anchor[0]) < 0.01f && fabsf(y - piece->anchor[1]) < 0.01f)
+			return;
+	}
+	piece->applied[0] = 0.0f;
+	piece->applied[1] = 0.0f;
+}
+
+/* moves every anchor of @frame by (@dx, @dy) */
+static void
+shift_anchors(
+	LfUiFrame *frame,
+	gfloat     dx,
+	gfloat     dy
 ){
 	guint n;
 	guint i;
 
-	if (piece->captured)
-		return;
-	piece->anchors = g_array_new(FALSE, TRUE, sizeof(Anchor));
-	g_array_set_clear_func(piece->anchors, anchor_clear);
 	n = lf_ui_frame_get_point_count(frame);
 	for (i = 0; i < n; i++) {
-		Anchor a;
 		LfUiFrame *relative;
+		LfUiPoint point;
+		LfUiPoint relative_point;
+		gfloat x;
+		gfloat y;
 
-		memset(&a, 0, sizeof(a));
 		relative = NULL;
-		lf_ui_frame_get_point(frame, i, &a.point, &relative, &a.relative_point, &a.x, &a.y);
-		a.relative = relative != NULL ? g_strdup(lf_ui_frame_get_name(relative)) : NULL;
-		g_array_append_val(piece->anchors, a);
+		lf_ui_frame_get_point(frame, i, &point, &relative, &relative_point, &x, &y);
+		lf_ui_frame_set_point(frame, point, relative, relative_point, x + dx, y + dy);
 	}
-	piece->captured = TRUE;
 }
 
-/* the module's anchors moved by (@dx, @dy) */
+/* a piece dropped for room is faded out (its module keeps showing it,
+ * so its own updates run); it comes back with the alpha it had */
 static void
-reanchor(
-	LfUiManager *ui,
-	Piece       *piece,
-	LfUiFrame   *frame,
-	gfloat       dx,
-	gfloat       dy
+set_faded(
+	Piece     *piece,
+	LfUiFrame *frame,
+	gboolean   faded
+){
+	if (frame == NULL || piece->faded == faded)
+		return;
+	if (faded) {
+		piece->alpha = lf_ui_frame_get_alpha(frame);
+		lf_ui_frame_set_alpha(frame, 0.0f);
+	} else if (lf_ui_frame_get_alpha(frame) <= 0.0f) {
+		lf_ui_frame_set_alpha(frame, piece->alpha);
+	}
+	piece->faded = faded;
+}
+
+/*
+ * measure:
+ * Hands every piece's extent to the layout: a raw piece's last claim
+ * (fresh: claimed this pass or the one before), a frame piece's drawn
+ * rectangle.  In preview (the editor, tests) a piece not shown now
+ * takes its last measured size.
+ */
+static void
+measure(
+	LfUiManager      *ui,
+	PiecesState      *state,
+	LfHudLayout      *layout,
+	LfHudArrangement  arrangement,
+	gchar           **ids
 ){
 	guint i;
 
-	lf_ui_frame_clear_all_points(frame);
-	for (i = 0; i < piece->anchors->len; i++) {
-		const Anchor *a;
-		LfUiFrame *relative;
+	lf_hud_layout_clear_extents(layout);
+	for (i = 0; ids[i] != NULL; i++) {
+		LfUiFrame *frame;
+		Piece *piece;
+		Slot *slot;
+		LfUiRect rect;
 
-		a = &g_array_index(piece->anchors, Anchor, i);
-		relative = a->relative != NULL ? lf_ui_manager_get_frame(ui, a->relative) : NULL;
-		if (a->relative != NULL && relative == NULL)
+		piece = piece_for(state, ids[i]);
+		if (lf_hud_layout_get_region(layout, ids[i], arrangement) == LF_HUD_REGION_OVERLAY)
 			continue;
-		lf_ui_frame_set_point(frame, a->point, relative, a->relative_point, a->x + dx, a->y + dy);
+		slot = (Slot *)g_hash_table_lookup(state->slots, ids[i]);
+		frame = lf_ui_manager_get_frame(ui, lf_hud_layout_get_frame_name(layout, ids[i]));
+		if (slot != NULL && frame == NULL) {
+			if (slot->stamp + 4u > state->pass || state->preview)
+				lf_hud_layout_set_extent(layout, ids[i], TRUE, slot->extent[0], slot->extent[1],
+				                         slot->extent[2]);
+			continue;
+		}
+		if (frame == NULL)
+			continue;
+		if (piece_content(ui, ids[i], frame, &rect)) {
+			piece->has_extent = TRUE;
+			piece->extent[0] = rect.width;
+			piece->extent[1] = rect.height;
+			piece->extent[2] = rect.height;
+			/* the plaque asks for all its rows and can do with two */
+			if (g_strcmp0(ids[i], "quick-loot") == 0 && state->loot_size[1] > 0.0f) {
+				piece->extent[0] = state->loot_size[0];
+				piece->extent[1] = state->loot_size[1];
+				piece->extent[2] = state->loot_size[2];
+				lf_hud_layout_set_extent(layout, ids[i], TRUE, piece->extent[0], piece->extent[1],
+				                         piece->extent[2]);
+				continue;
+			}
+			/* a piece its module keeps in place: where the module has it
+			 * (less any shift a placement of the player's gave it, so a
+			 * reset brings it back); the others keep clear */
+			if (lf_hud_layout_get_region(layout, ids[i], arrangement) == LF_HUD_REGION_NONE &&
+			    !lf_hud_layout_is_placed(layout, ids[i])) {
+				if (g_strcmp0(ids[i], "action-bars") != 0)
+					shift_in_effect(piece, frame);
+				lf_hud_layout_set_extent_at(layout, ids[i], TRUE, rect.x - piece->applied[0],
+				                            rect.y - piece->applied[1], rect.width, rect.height);
+			}
+			else
+				lf_hud_layout_set_extent(layout, ids[i], TRUE, rect.width, rect.height, rect.height);
+		} else if (state->preview && piece->has_extent) {
+			lf_hud_layout_set_extent(layout, ids[i], TRUE, piece->extent[0], piece->extent[1],
+			                         piece->extent[2]);
+		}
 	}
-	piece->applied[0] = dx;
-	piece->applied[1] = dy;
 }
 
+/*
+ * apply_layout:
+ * The HUD layout's pass, run when the manager has laid out every frame
+ * (LfUiManager::laid-out, so after every module's update): measure the
+ * pieces, solve the regions (lf_hud_layout_solve()), move each shown
+ * piece by the difference between where it drew and where it belongs
+ * (its own anchors shifted; the action bars by their offset), fade the
+ * ones dropped for room, then resolve again when anything moved.  The
+ * mode wheel, an overlay, keeps its anchor.  The editor's boxes are the
+ * solved rectangles (in the editor every piece known is laid out, as a
+ * preview).
+ */
 static void
 apply_layout(
 	LfUiManager *ui,
@@ -840,7 +1022,10 @@ apply_layout(
 	LfHud       *hud
 ){
 	g_auto(GStrv) ids = NULL;
+	LfHudArrangement arrangement;
 	LfHudLayout *layout;
+	gboolean moved;
+	gboolean editing;
 	gfloat canvas_w;
 	gfloat canvas_h;
 	guint i;
@@ -852,73 +1037,87 @@ apply_layout(
 	lf_ui_manager_get_canvas_size(ui, &canvas_w, &canvas_h);
 	if (!(canvas_w > 0.0f) || !(canvas_h > 0.0f))
 		return;
+	state->pass++;
+	arrangement = arrangement_for(ui);
+	editing = lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_HUD_LAYOUT);
+	{
+		gboolean saved;
+
+		saved = state->preview;
+		state->preview = saved || editing;
+		measure(ui, state, layout, arrangement, ids);
+		state->preview = saved;
+	}
+	lf_hud_layout_solve(layout, arrangement, canvas_w, canvas_h);
+	/* the plaque's rows for its next update: what fits the height it got */
+	{
+		gfloat h;
+		gfloat text_scale;
+
+		text_scale = lf_ui_hud_pieces_get_text_pixels(ui) / MAX(lf_ui_manager_get_canvas_scale(ui), 0.01f);
+		state->loot_rows = 0;
+		if (lf_hud_layout_get_solved(layout, "quick-loot", NULL, NULL, NULL, &h) &&
+		    state->loot_size[1] > 0.0f && h < state->loot_size[1] - 0.01f)
+			state->loot_rows = (guint)MAX(2.0f, floorf((h - 2.0f - 1.0f - 4.0f) / (LINE_H * text_scale)) - 2.0f);
+	}
+
+	moved = FALSE;
 	for (i = 0; ids[i] != NULL; i++) {
 		LfUiFrame *frame;
 		Piece *piece;
-		gint anchor;
 		LfUiRect rect;
-		gfloat width;
-		gfloat height;
-		gfloat left;
-		gfloat top;
 		gfloat x;
 		gfloat y;
+		gfloat width;
+		gfloat height;
 
 		frame = lf_ui_manager_get_frame(ui, lf_hud_layout_get_frame_name(layout, ids[i]));
-		if (frame == NULL)
-			continue;
 		piece = piece_for(state, ids[i]);
-		lf_hud_layout_get_position(layout, ids[i], &anchor, &x, &y);
 
-		if (lf_hud_layout_is_placed(layout, ids[i])) {
-			/* --- placed by the layout --- */
-			lf_ui_frame_get_size(frame, &width, &height);
-			lf_ui_frame_clear_all_points(frame);
-			lf_ui_frame_set_point(frame, (LfUiPoint)anchor, NULL, (LfUiPoint)anchor, x, y);
-			lrg_hud_layout_resolve((LrgHudAnchor)anchor, x, y, width, height, canvas_w, canvas_h, &left, &top);
-			piece->rect.x = left;
-			piece->rect.y = top;
+		if (lf_hud_layout_get_solved(layout, ids[i], &x, &y, &width, &height)) {
+			piece->rect.x = x;
+			piece->rect.y = y;
 			piece->rect.width = width;
 			piece->rect.height = height;
-			piece->rect_valid = width > 0.0f && height > 0.0f;
-		} else if (frame_rect(ui, ids[i], frame, &rect)) {
-			gfloat base[2];
-			gfloat shift[2];
+			piece->rect_valid = TRUE;
+			if (!lf_hud_layout_is_modified(layout, ids[i]))
+				lf_hud_layout_learn_default(layout, ids[i], x, y, width, height, canvas_w, canvas_h);
+			set_faded(piece, frame, FALSE);
+			if (frame != NULL && piece_content(ui, ids[i], frame, &rect) &&
+			    (fabsf(x - rect.x) > 0.01f || fabsf(y - rect.y) > 0.01f)) {
+				if (g_strcmp0(ids[i], "action-bars") == 0) {
+					gfloat dx;
+					gfloat dy;
 
-			/* --- placed by its module: learn where, move by the difference --- */
-			if (g_strcmp0(ids[i], "action-bars") == 0)
-				lf_ui_action_bars_get_offset(ui, &piece->applied[0], &piece->applied[1]);
-			base[0] = rect.x - piece->applied[0];
-			base[1] = rect.y - piece->applied[1];
-			lf_hud_layout_learn_default(layout, ids[i], base[0], base[1], rect.width, rect.height,
-			                            canvas_w, canvas_h);
-			shift[0] = 0.0f;
-			shift[1] = 0.0f;
-			if (lf_hud_layout_is_modified(layout, ids[i])) {
-				lf_hud_layout_get_position(layout, ids[i], &anchor, &x, &y);
-				lrg_hud_layout_resolve((LrgHudAnchor)anchor, x, y, rect.width, rect.height, canvas_w, canvas_h, &left, &top);
-				shift[0] = left - base[0];
-				shift[1] = top - base[1];
+					lf_ui_action_bars_get_offset(ui, &dx, &dy);
+					lf_ui_action_bars_set_offset(ui, dx + x - rect.x, dy + y - rect.y);
+				} else {
+					/* the shift in effect, kept to find the module's own place */
+					shift_in_effect(piece, frame);
+					shift_anchors(frame, x - rect.x, y - rect.y);
+					piece->applied[0] += x - rect.x;
+					piece->applied[1] += y - rect.y;
+					if (lf_ui_frame_get_point_count(frame) > 0)
+						lf_ui_frame_get_point(frame, 0, NULL, NULL, NULL, &piece->anchor[0], &piece->anchor[1]);
+				}
+				moved = TRUE;
 			}
-			if (g_strcmp0(ids[i], "action-bars") == 0) {
-				lf_ui_action_bars_set_offset(ui, shift[0], shift[1]);
-				piece->applied[0] = shift[0];
-				piece->applied[1] = shift[1];
-			} else if (fabsf(shift[0] - piece->applied[0]) > 0.01f ||
-			           fabsf(shift[1] - piece->applied[1]) > 0.01f) {
-				capture(piece, frame);
-				reanchor(ui, piece, frame, shift[0], shift[1]);
-			}
-			piece->rect.x = base[0] + shift[0];
-			piece->rect.y = base[1] + shift[1];
-			piece->rect.width = rect.width;
-			piece->rect.height = rect.height;
+		} else if (lf_hud_layout_is_dropped(layout, ids[i]) && !editing) {
+			set_faded(piece, frame, TRUE);
+		} else if (lf_hud_layout_get_region(layout, ids[i], arrangement) == LF_HUD_REGION_OVERLAY &&
+		           frame != NULL && lf_ui_frame_get_rect(frame, &rect)) {
+			piece->rect = rect;
 			piece->rect_valid = TRUE;
 		}
 
-		/* --- hidden after the module showed it --- */
+		/* --- hidden by the player, after the module showed it --- */
+		if (frame == NULL)
+			continue;
 		if (lf_hud_layout_get_hidden(layout, ids[i])) {
-			lf_ui_frame_hide(frame);
+			if (lf_ui_frame_is_shown(frame)) {
+				lf_ui_frame_hide(frame);
+				moved = TRUE;
+			}
 			piece->hid = TRUE;
 		} else if (piece->hid) {
 			/* the layout's own pieces show themselves in their update */
@@ -926,6 +1125,65 @@ apply_layout(
 				lf_ui_frame_show(frame);
 			piece->hid = FALSE;
 		}
+	}
+	if (moved)
+		lf_ui_manager_resolve(ui);
+}
+
+/* LfUiManager::laid-out: the HUD layout's pass */
+static void
+on_laid_out(
+	LfUiManager *ui,
+	gpointer     user_data
+){
+	g_autoptr(LfSession) session = NULL;
+	PiecesState *state;
+
+	(void)user_data;
+	state = pieces_state(ui);
+	if (state == NULL || state->in_pass)
+		return;
+	session = (LfSession *)g_weak_ref_get(&state->session);
+	if (session == NULL)
+		return;
+	state->in_pass = TRUE;
+	apply_layout(ui, state, lf_hud_get_for_session(session));
+	state->in_pass = FALSE;
+}
+
+/* the layout's own pieces without an anchor yet get their default one;
+ * the mode wheel (an overlay) is placed by its anchor every frame */
+static void
+anchor_placed(
+	LfUiManager *ui,
+	LfHud       *hud
+){
+	g_auto(GStrv) ids = NULL;
+	LfHudLayout *layout;
+	guint i;
+
+	if (hud == NULL)
+		return;
+	layout = lf_hud_get_layout(hud);
+	ids = lf_hud_layout_get_pieces(layout);
+	for (i = 0; ids[i] != NULL; i++) {
+		LfUiFrame *frame;
+		gint anchor;
+		gfloat x;
+		gfloat y;
+
+		if (!lf_hud_layout_is_placed(layout, ids[i]))
+			continue;
+		frame = lf_ui_manager_get_frame(ui, lf_hud_layout_get_frame_name(layout, ids[i]));
+		if (frame == NULL)
+			continue;
+		if (lf_ui_frame_get_point_count(frame) > 0 &&
+		    lf_hud_layout_get_region(layout, ids[i], arrangement_for(ui)) != LF_HUD_REGION_OVERLAY &&
+		    lf_hud_layout_get_region(layout, ids[i], arrangement_for(ui)) != LF_HUD_REGION_NONE)
+			continue;
+		lf_hud_layout_get_position(layout, ids[i], &anchor, &x, &y);
+		lf_ui_frame_clear_all_points(frame);
+		lf_ui_frame_set_point(frame, (LfUiPoint)anchor, NULL, (LfUiPoint)anchor, x, y);
 	}
 }
 
@@ -963,7 +1221,7 @@ lf_ui_hud_pieces_update(
 	update_numbers(ui, state, hud, free_view, scale);
 	update_flash(ui, state, hud);
 	update_wheel(ui, hud, scale);
-	apply_layout(ui, state, hud);
+	anchor_placed(ui, hud);
 	return TRUE;
 }
 
@@ -1047,6 +1305,7 @@ lf_ui_hud_pieces_install(
 	state = g_new0(PiecesState, 1);
 	g_weak_ref_init(&state->session, session);
 	state->pieces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, piece_free);
+	state->slots = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	g_object_set_data_full(G_OBJECT(ui), PIECES_STATE_KEY, state, pieces_state_free);
 
 	root = make(w, LF_N("Frame"), LF_UI_HUD_PIECES_NAME, NULL, &local);
@@ -1184,6 +1443,8 @@ lf_ui_hud_pieces_install(
 		return FALSE;
 	}
 	lf_ui_frame_set_script(root, LF_UI_SCRIPT_ON_UPDATE, on_update, ui, NULL);
+	/* the HUD layout's pass runs once the manager laid every frame out */
+	state->laid_out_id = g_signal_connect(ui, "laid-out", G_CALLBACK(on_laid_out), NULL);
 	return TRUE;
 }
 
@@ -1248,4 +1509,165 @@ lf_ui_hud_pieces_get_hit_numbers_shown(LfUiManager *ui)
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 0);
 	state = pieces_state(ui);
 	return state != NULL ? state->numbers_shown : 0;
+}
+
+gboolean
+lf_ui_hud_pieces_claim(
+	LfUiManager *ui,
+	const gchar *piece_id,
+	gfloat       width,
+	gfloat       height,
+	gfloat       min_height,
+	LfUiRect    *out
+){
+	PiecesState *state;
+	Slot *slot;
+	Piece *piece;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+	g_return_val_if_fail(piece_id != NULL, FALSE);
+
+	state = pieces_state(ui);
+	if (state == NULL || !(width > 0.0f) || !(height > 0.0f))
+		return FALSE;
+	slot = (Slot *)g_hash_table_lookup(state->slots, piece_id);
+	if (slot == NULL) {
+		slot = g_new0(Slot, 1);
+		g_hash_table_insert(state->slots, g_strdup(piece_id), slot);
+	}
+	slot->stamp = state->pass;
+	slot->extent[0] = width;
+	slot->extent[1] = height;
+	slot->extent[2] = min_height > 0.0f ? MIN(min_height, height) : height;
+	piece = (Piece *)g_hash_table_lookup(state->pieces, piece_id);
+	/* laid out by the last pass, at this size or shrunk */
+	{
+		g_autoptr(LfSession) session = NULL;
+		LfHud *hud;
+
+		session = (LfSession *)g_weak_ref_get(&state->session);
+		hud = session != NULL ? lf_hud_get_for_session(session) : NULL;
+		if (hud == NULL || piece == NULL || !piece->rect_valid ||
+		    !lf_hud_layout_get_solved(lf_hud_get_layout(hud), piece_id, NULL, NULL, NULL, NULL))
+			return FALSE;
+	}
+	if (out != NULL)
+		*out = piece->rect;
+	return TRUE;
+}
+
+void
+lf_ui_hud_pieces_set_preview(
+	LfUiManager *ui,
+	gboolean     preview
+){
+	PiecesState *state;
+
+	g_return_if_fail(LF_IS_UI_MANAGER(ui));
+	state = pieces_state(ui);
+	if (state != NULL)
+		state->preview = preview != FALSE;
+}
+
+gboolean
+lf_ui_hud_pieces_is_laid_out(
+	LfUiManager *ui,
+	const gchar *piece_id
+){
+	g_autoptr(LfSession) session = NULL;
+	PiecesState *state;
+	LfHud *hud;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+	state = pieces_state(ui);
+	if (state == NULL)
+		return FALSE;
+	session = (LfSession *)g_weak_ref_get(&state->session);
+	hud = session != NULL ? lf_hud_get_for_session(session) : NULL;
+	return hud != NULL && lf_hud_layout_get_solved(lf_hud_get_layout(hud), piece_id, NULL, NULL, NULL, NULL);
+}
+
+gfloat
+lf_ui_hud_pieces_get_text_pixels(LfUiManager *ui)
+{
+	gdouble text_scale;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 1.0f);
+
+	text_scale = 1.0;
+	if (lf_ui_manager_get_config(ui) != NULL)
+		g_object_get(lf_ui_manager_get_config(ui), "ui-hud-text-scale", &text_scale, NULL);
+	return lf_ui_manager_get_canvas_scale(ui) * (gfloat)text_scale;
+}
+
+gboolean
+lf_ui_hud_pieces_claim_pixels(
+	LfUiManager *ui,
+	const gchar *piece_id,
+	gint         width,
+	gint         height,
+	gint         min_height,
+	gint        *x,
+	gint        *y,
+	gint        *out_height
+){
+	LfUiRect rect;
+	gfloat scale;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	scale = lf_ui_manager_get_canvas_scale(ui);
+	if (!(scale > 0.0f) ||
+	    !lf_ui_hud_pieces_claim(ui, piece_id, (gfloat)width / scale, (gfloat)height / scale,
+	                            (gfloat)MAX(min_height, 0) / scale, &rect))
+		return FALSE;
+	if (x != NULL)
+		*x = (gint)floorf(rect.x * scale + 0.5f);
+	if (y != NULL)
+		*y = (gint)floorf(rect.y * scale + 0.5f);
+	if (out_height != NULL)
+		*out_height = MIN(height, (gint)floorf(rect.height * scale + 0.5f));
+	return TRUE;
+}
+
+gboolean
+lf_ui_hud_pieces_draw_line(
+	LfUiManager    *ui,
+	const gchar    *piece_id,
+	const gchar    *text,
+	gfloat          size,
+	guint32         back,
+	guint32         ink
+){
+	GrlColor shadow = { 0, 0, 0, 200 };
+	GrlColor back_colour;
+	GrlColor ink_colour;
+	gint font;
+	gint pad;
+	gint text_w;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	back_colour.r = (guint8)(back >> 24);
+	back_colour.g = (guint8)(back >> 16);
+	back_colour.b = (guint8)(back >> 8);
+	back_colour.a = (guint8)back;
+	ink_colour.r = (guint8)(ink >> 24);
+	ink_colour.g = (guint8)(ink >> 16);
+	ink_colour.b = (guint8)(ink >> 8);
+	ink_colour.a = (guint8)ink;
+	if (text == NULL || *text == '\0')
+		return FALSE;
+	font = MAX(10, (gint)(size * lf_ui_hud_pieces_get_text_pixels(ui) + 0.5f));
+	pad = MAX(2, font / 4);
+	text_w = grl_measure_text(text, font);
+	if (!lf_ui_hud_pieces_claim_pixels(ui, piece_id, text_w + 2 * pad, font + 2 * pad, 0, &x, &y, NULL))
+		return FALSE;
+	if (back != 0)
+		grl_draw_rectangle(x, y, text_w + 2 * pad, font + 2 * pad, &back_colour);
+	grl_draw_text(text, x + pad + 1, y + pad + 1, font, &shadow);
+	grl_draw_text(text, x + pad, y + pad, font, &ink_colour);
+	return TRUE;
 }

@@ -862,7 +862,10 @@ test_layout(
 
 	/* learning where a piece places itself is no change of the player's */
 	g_assert_true(lf_hud_layout_learn_default(layout, "compass", 250.0f, 180.0f, 69.0f, 17.0f, 320.0f, 200.0f));
-	g_assert_false(lf_hud_layout_learn_default(layout, "target-frame", 0.0f, 0.0f, 9.0f, 9.0f, 320.0f, 200.0f));
+	/* the modern UI pass: every piece learns where the regions put it */
+	g_assert_true(lf_hud_layout_learn_default(layout, "target-frame", 0.0f, 0.0f, 9.0f, 9.0f, 320.0f, 200.0f));
+	g_assert_false(lf_hud_layout_learn_default(layout, "no-such-piece", 0.0f, 0.0f, 9.0f, 9.0f, 320.0f, 200.0f));
+	g_assert_false(lf_hud_layout_is_modified(layout, "target-frame"));
 	g_assert_true(lf_hud_layout_get_position(layout, "compass", &anchor, &x, &y));
 	g_assert_cmpint(anchor, ==, LRG_HUD_ANCHOR_BOTTOM_RIGHT);
 	g_assert_false(lf_hud_layout_is_modified(layout, "compass"));

@@ -83,6 +83,7 @@ typedef enum {
 #define OPT_PRESET      (1u << 4)   /* M8 (U8.6): the graphics presets over the video options */
 #define OPT_USE_PAD     (1u << 5)   /* M21 (U21.1): the "Use controller" action row */
 #define OPT_PAD_FAMILY  (1u << 6)   /* M21 (U21.1): auto, or one of the controller families */
+#define OPT_MODERN_UI   (1u << 7)   /* the modern UI preset (lf_config_apply_modern_ui()) */
 
 typedef struct {
 	const gchar *key;     /* dotted LfConfig key */
@@ -107,6 +108,8 @@ static const OptRow video_rows[] = {
 	{ "ui.crosshair", LF_N("Crosshair"), 0.0, 0 },
 	/* M14 (U14.5): the skin switches live */
 	{ "ui.skin", LF_N("Interface skin"), 0.0, 0 },
+	/* the modern UI preset: the plus skin, the modern HUD and the rest */
+	{ "ui.modern-hud", LF_N("Modern UI"), 0.0, OPT_MODERN_UI },
 	/* M7 parity (U7.3) */
 	{ "ui.large-hud", LF_N("Large HUD"), 0.0, 0 },
 	{ "ui.tooltips", LF_N("Tooltips"), 0.0, 0 },
@@ -444,6 +447,8 @@ row_value_text(
 	}
 	if ((row->flags & OPT_PRESET) != 0)
 		return g_strdup(lf_graphics_preset_get_label(lf_graphics_preset_detect(config)));
+	if ((row->flags & OPT_MODERN_UI) != 0)
+		return g_strdup(lf_config_is_modern_ui(config) ? LF_N("On") : LF_N("Off"));
 	if ((row->flags & OPT_USE_PAD) != 0) {
 		g_autofree gchar *profile = NULL;
 
@@ -597,6 +602,14 @@ step_row(
 		return step_soundfont(config, direction);
 	if ((row->flags & OPT_PAD_FAMILY) != 0)
 		return step_pad_family(config, direction);
+	/* the modern UI: on sets the whole preset, off puts it back to classic */
+	if ((row->flags & OPT_MODERN_UI) != 0) {
+		if (lf_config_is_modern_ui(config)) {
+			lf_config_clear_modern_ui(config);
+			return TRUE;
+		}
+		return lf_config_apply_modern_ui(config, NULL);
+	}
 	if ((row->flags & OPT_PRESET) != 0) {
 		gint preset;
 
@@ -1220,6 +1233,19 @@ options_action(
 
 				for (k = 0; k < G_N_ELEMENTS(preset_keys); k++)
 					g_hash_table_add(st->edited_keys, g_strdup(preset_keys[k]));
+			}
+			/* the modern UI preset persists every option it sets */
+			if ((rows[index].flags & OPT_MODERN_UI) != 0) {
+				const gchar * const *settings;
+				guint k;
+
+				settings = lf_config_get_modern_ui_settings();
+				for (k = 0; settings[k] != NULL; k++) {
+					const gchar *equals;
+
+					equals = strchr(settings[k], '=');
+					g_hash_table_add(st->edited_keys, g_strndup(settings[k], (gsize)(equals - settings[k])));
+				}
 			}
 			commit(st, config, NULL);
 		}

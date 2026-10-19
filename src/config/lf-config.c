@@ -7167,6 +7167,126 @@ lf_config_get_modern_hud_pieces(void)
 	return modern_hud_pieces;
 }
 
+/* the modern UI: "section.key=value", applied in order */
+static const gchar * const modern_ui_settings[] = {
+	"ui.skin=plus",
+	"ui.modern-hud=true",
+	"ui.modern-talk-style=true",
+	"ui.item-tooltips=true",
+	"ui.enhanced-item-lists=true",
+	"ui.map-window=unified",
+	"ui.shop-quality=hud",
+	NULL
+};
+
+const gchar * const *
+lf_config_get_modern_ui_settings(void)
+{
+	return modern_ui_settings;
+}
+
+/*
+ * lf_config_apply_modern_ui:
+ * Every setting through lf_config_set_from_string(), as -s would; the
+ * first failure stops (a schema change caught by the tests).
+ */
+gboolean
+lf_config_apply_modern_ui(
+	LfConfig  *self,
+	GError   **error
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	for (i = 0; modern_ui_settings[i] != NULL; i++) {
+		g_auto(GStrv) kv = NULL;
+
+		kv = g_strsplit(modern_ui_settings[i], "=", 2);
+		if (!lf_config_set_from_string(self, kv[0], kv[1], error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* the property of a "section.key=value" setting, or NULL */
+static GParamSpec *
+modern_ui_pspec(
+	LfConfig    *self,
+	const gchar *setting,
+	gchar      **out_value
+){
+	g_auto(GStrv) kv = NULL;
+	g_autofree gchar *name = NULL;
+
+	kv = g_strsplit(setting, "=", 2);
+	name = g_strdelimit(g_strdup(kv[0]), ".", '-');
+	*out_value = g_strdup(kv[1]);
+	return g_object_class_find_property(G_OBJECT_GET_CLASS(self), name);
+}
+
+/*
+ * lf_config_is_modern_ui:
+ * Compares through a scratch configuration: each setting applied to it
+ * and read back, so "true" and an enum's nick compare as values.
+ */
+gboolean
+lf_config_is_modern_ui(LfConfig *self)
+{
+	g_autoptr(LfConfig) scratch = NULL;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_CONFIG(self), FALSE);
+
+	scratch = lf_config_new();
+	if (!lf_config_apply_modern_ui(scratch, NULL))
+		return FALSE;
+	for (i = 0; modern_ui_settings[i] != NULL; i++) {
+		g_autofree gchar *value = NULL;
+		GValue mine = G_VALUE_INIT;
+		GValue preset = G_VALUE_INIT;
+		GParamSpec *pspec;
+		gboolean same;
+
+		pspec = modern_ui_pspec(self, modern_ui_settings[i], &value);
+		if (pspec == NULL)
+			return FALSE;
+		g_value_init(&mine, pspec->value_type);
+		g_value_init(&preset, pspec->value_type);
+		g_object_get_property(G_OBJECT(self), pspec->name, &mine);
+		g_object_get_property(G_OBJECT(scratch), pspec->name, &preset);
+		same = g_param_values_cmp(pspec, &mine, &preset) == 0;
+		g_value_unset(&mine);
+		g_value_unset(&preset);
+		if (!same)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+void
+lf_config_clear_modern_ui(LfConfig *self)
+{
+	guint i;
+
+	g_return_if_fail(LF_IS_CONFIG(self));
+
+	for (i = 0; modern_ui_settings[i] != NULL; i++) {
+		g_autofree gchar *value = NULL;
+		GValue initial = G_VALUE_INIT;
+		GParamSpec *pspec;
+
+		pspec = modern_ui_pspec(self, modern_ui_settings[i], &value);
+		if (pspec == NULL)
+			continue;
+		g_value_init(&initial, pspec->value_type);
+		g_param_value_set_default(pspec, &initial);
+		g_object_set_property(G_OBJECT(self), pspec->name, &initial);
+		g_value_unset(&initial);
+	}
+}
+
 void
 lf_config_set_camera_mode(
 	LfConfig     *self,

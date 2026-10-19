@@ -96,6 +96,8 @@ static gboolean   opt_version = FALSE;
 static gboolean   opt_license = FALSE;
 /* M16 (U16.4): start N clients of one's own side by side */
 static gint       opt_multibox = 0;
+/* the modern UI for this run (lf_config_apply_modern_ui()), not saved */
+static gboolean   opt_modern_ui = FALSE;
 
 static GOptionEntry entries[] = {
 	{ "config", 'c', 0, G_OPTION_ARG_FILENAME, &opt_config,
@@ -210,6 +212,10 @@ static GOptionEntry entries[] = {
 	  "Start N (2 .. 8) clients of your own side by side: profiles BASE-1 .. BASE-N (BASE: "
 	  "--profile, else box), one local broadcast group led by the first; the other options "
 	  "go to every client", "N" },
+	{ "modern-ui", 0, 0, G_OPTION_ARG_NONE, &opt_modern_ui,
+	  "Use the modern UI for this run, without saving it: ui.skin=plus, ui.modern-hud, "
+	  "ui.modern-talk-style, ui.item-tooltips, ui.enhanced-item-lists, ui.map-window=unified, "
+	  "ui.shop-quality=hud (-s options still override)", NULL },
 	{ NULL }
 };
 
@@ -260,6 +266,7 @@ static const gchar help_description[] =
 	"Examples:\n"
 	"  librefall\n"
 	"  librefall --new-game --quick-start\n"
+	"  librefall --modern-ui --new-game -s ui.hud-text-scale=1.25\n"
 	"  librefall --vr --new-game -s vr.turn=smooth -s vr.seated=true\n"
 	"  librefall --vr --no-window --frames 0      (is the headset ready?)\n"
 	"  librefall --sandbox --new-game\n"
@@ -552,6 +559,15 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "saves-dir", opt_saves_dir, NULL);
 	if (opt_perf_log != NULL)
 		g_object_set(config, "debug-perf-log", opt_perf_log, NULL);
+	/* the modern UI preset, before -s so single options still override */
+	if (opt_modern_ui) {
+		g_autoptr(GError) error = NULL;
+
+		if (!lf_config_apply_modern_ui(config, &error)) {
+			g_printerr("librefall: --modern-ui: %s\n", error->message);
+			return FALSE;
+		}
+	}
 
 	for (i = 0; opt_set != NULL && opt_set[i] != NULL; i++) {
 		g_auto(GStrv) kv = NULL;
