@@ -1266,6 +1266,10 @@ raid_end(
 	announce_site(self, raid, NULL, FALSE);
 	if (raid->plane_room != NULL && self->source != NULL)
 		lf_server_session_source_remove_custom_dungeon(self->source, raid->plane_room);
+	/* M19 integration: a plane's key is never entered again (until the
+	 * raid ids wrap), so its room memory is dropped, never kept */
+	if (raid->plane_room != NULL)
+		lf_server_world_forget_room(self->world, raid->plane_room);
 	if (raid->site->kind == LF_RAID_SITE_BOSS) {
 		Region *region;
 

@@ -60,7 +60,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 
 - U8.1: server state of the online milestones to use =LrgSaveDocument= / =LrgSaveMigrator= once =LrgMmoStore= lands — resolved by M16 U16.1 / U16.6 (=LF_SERVER_STATE_FORMAT= document steps in =src/online/lf-server-store.c=, =v0.10.0=)
 - U8.2: following the waypoint from Brisienna's letter to Castle Daggerfall without the map — resolved by U8.9's exit script =tests/play/m8-waypoint.lua= (=v0.2.1=; stops inside the castle, see (d))
-- U8.2: sharing a quest waits for the online milestones — resolved (planned) by =feat/m19-finder= (shared quests in =test-online-finder=) and =feat/m19-content= (region-shared world quests); not on master
+- U8.2: sharing a quest waits for the online milestones — resolved by M19 (=v0.13.0=): U19.1's shared quests in a finder group (=test-online-finder=) and U19.4's region-shared world quests
 - U8.3: profiles of the account's macros wait for U8.6 — resolved by U8.6 (=lf_profile_build_config_path()= for =LF_USER_MACRO_FILE_NAME= in =src/macro/lf-macro-runner.c=, =v0.2.0=)
 - U8.4: the HUD layout is the account's until profiles give each profile its own file — resolved by U8.6 (=src/hud/lf-hud.c= uses the active profile's config path, =v0.2.0=)
 - U8.5: the achievements file is one per user until profiles — resolved by U8.6 (=lf_profile_build_data_path()= in =src/achievement/lf-achievements.c=, =v0.2.0=)
@@ -105,7 +105,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U12.2: =tests/certify= with tactics on is the integrator's run — resolved by U12.6 (certify with the enhanced AI on passed)
 - U12.3: U11.5's death-penalty respawn not merged on the branch — resolved by U12.6 merge (=v0.6.0=)
 - U12.5: the tactics' =combat= section and U11.5's to be reconciled — resolved by U12.6 (one =combat= section)
-- U12.5: groups (M19) are only the party size's scaling — resolved (planned) by =feat/m19-finder= (finder delves of up to five with the group's size and server-scaled foes); not on master
+- U12.5: groups (M19) are only the party size's scaling — resolved by M19 (=v0.13.0=): U19.1's finder delves of up to five with the group's size, server-scaled foes and (U19.5) the week's affixes on them
 - U12.6: the certification's crux solver is slow on the mesh — partly resolved by =feat/test-speed-2= merged in M15 U15.4 (=LrgNavPolyMeshCache=, the bake cache; main quest with the navmesh 724 .. 825 s)
 
 ** M13 ([[file:m13-contract.org][m13-contract.org]])
@@ -119,7 +119,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U13.2: the mount reward is an id the steeds do not honour — resolved by U13.11 (=lf_steed_new_rare()=, pending mounts saved)
 - U13.4: no town watch fights the raiders — resolved by U13.10 seams (3)/(4) (watch adds its roster to =raid-defend=; gate Daedra are ordinary monsters to the watch)
 - U13.4: world bosses have no leash — resolved by U13.11 (=world-bosses.leash=)
-- U13.4: the M19 raid form only has its API — resolved (planned) by =feat/m19-raids= (gates as world raids in their planes, world bosses with tags, weekly lockouts, mounts, town raids) and =feat/m19-finder= (raid queue); not on master
+- U13.4: the M19 raid form only has its API — resolved by M19 (=v0.13.0=): U19.3's gates as world raids in their planes, world bosses with tags, weekly lockouts, mounts, town raids (on M13's =LfTownDamageBook= since U19.5) and U19.1's raid queue
 - U13.5: placed furniture has no collision, no move mode, no activation in the world — resolved by U13.11 (solid furniture, =furniture-move= KP9, chests open their storage)
 - U13.5: U13.1's stock sources registered at integration — resolved by U13.10 seam (2) (=lf-professions-stock.c=)
 - U13.5: M11 links as plain text — resolved by U13.10 (contract merged)
@@ -169,10 +169,10 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 ** M17 ([[file:m17-contract.org][m17-contract.org]])
 
 - U17.1: foes walk straight lines with no room geometry and fight in melee only — resolved by U17.5 (=LrgNavLevel= paths, sight, doors; classic bows and spells for foes; =v0.11.0=); the mobiles' extra attacks (unverified)
-- U17.1: only the traveller travels (group travel is M19's) — resolved (planned) by =feat/m19-finder= (=party_travel()=: the leader's near members ride along); not on master
+- U17.1: only the traveller travels (group travel is M19's) — resolved by M19 (=v0.13.0=): U19.1's =party_travel()= (the leader's near members ride along)
 - U17.2: server bots and the server's =LfActor= are U17.3 — resolved by U17.3
 - U17.3: bots walk straight and fight in melee (no geometry, ranged, offensive spells) — resolved by U17.5 (bots trained and armed by role, walking paths, opening doors, bows and the healer's bolt); potions on the server (unverified)
-- U17.3: a fill-in follows its leader into another room instantly — resolved (planned) by =feat/m19-finder= (fill-ins follow through doors and on the leader's journey); not on master
+- U17.3: a fill-in follows its leader into another room instantly — resolved by M19 (=v0.13.0=): U19.1's fill-ins follow through doors and on the leader's journey
 - U17.3: no play script — resolved by U17.4 (=tests/play/m17-bots.lua= in =make test-play=; still no window script)
 - U17.x: no titles on the realm — partly resolved by M19 U19.2 (=feat/m19-pvp=, merged on master after this branch's base): PvP titles in character v4's =titles=; Daggerfall's guild and renown titles stay open (see (d))
 - M16 U16.3: shared quest progress is QBN kill credit only — partly resolved by M19 U19.1 (=feat/m19-finder=: shared quests in a group) and U19.4 (=feat/m19-content=: region-shared world quests with server-observed kills in realm-run rooms), both merged on master after this branch's base; pick-ups and other objectives stay trust-based (U19.4's own Left)
@@ -265,7 +265,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U11.1: no resistance affix kind — the effect manager has no direct resistance modifier
 - U11.2 / U11.6: champions' power clocks not saved (a reload restarts their cycles) — still "not saved" in =src/foes/lf-foes.c=
 - U11.2: the teleporter's blink has no ground probe; fire aura/shield have no particles or sounds; summons have no shared aggro; Meaner Monsters' rows apply at spawn; its corpse sprites not carried — scope
-- U11.2: special foes only promoted from fresh spawns, never per dungeon (no Elite Dungeons) — =feat/m19-content='s Elite Gates are gates, not dungeons
+- U11.2: special foes only promoted from fresh spawns, never per dungeon (no Elite Dungeons) — M19 U19.4's Elite Gates are gates, not dungeons
 - U11.3 / U11.6: no combat wear per blow, so R&R's =equipDamage= is not ported — a rule change of its own
 - U11.3: most of R&R and R&R Items not ported (ship ports, expulsion, enemy appearance, purification potion, light douse, loan size, NPC variants, riding, refined training, Master Armorer quests, loot-table rewrite, condition prices, kits, spells, weapon balance, stackable bandages, alchemists' potions); custom pieces draw their base's pictures, shops never stock them; the bandage tallies no Medical use; the bed opens rest only in a windowed game; Unleveled Loot reads the current dungeon; negative-fatigue quirk; bow draw time approximated — porting scope (dfo-gap rows 159, 161 partial)
 - U11.3 / U11.6: DFO's balance ports BAL3, FULL-GUARD and the Master Skills floor only; BAL1/2/4..9 not ported — dfo-gap row 161
@@ -292,7 +292,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U12.3: the automatic lair claim tested only on synthetic summaries — needs a claimable dungeon in the test world
 - U12.3: nothing replicated online — no online revenants
 - U12.4 / U12.6: the watch has no HUD message or sound, defends streets only, does not tell quest foes apart — scope
-- U12.4: online only the local player's monsters bring defenders — =feat/m19-raids= adds a server town watch for raids only (seam)
+- U12.4: online only the local player's monsters bring defenders — M19 U19.3 adds a server town watch for raids only (seam)
 - U12.5 / U12.6: the delve board is a key and a window (no board model in towns, no world-data entrances) — needs placement
 - U12.5 / U12.6: the delve companion walks straight at the player — not on the walk grid / navigator, nor on M17's =LfActor= (no actor use in =src/delves/=)
 - U12.5: rewards go straight into the pack (no chest); the objective counts walk-grid-reachable foes only; the keeper is a promoted foe, no hand-made bosses; =set_best_tier()= lets scripts skip tiers; a save inside a delve restarts the run — design / scope
@@ -306,7 +306,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U13.2: rescues at a wilderness camp, not in dungeons; the herald does not announce world quests (only gates' and bosses' in =lf-ui-guidance.c=) — scope
 - U13.3 / U13.10 / U13.11: hunts happen in the wilderness only; a nightmare death is undone by a reload; the board is a key (no popup or object); rumours at the board only; torment minions wait; vendor armour random slot — "not gaps of the roadmap's text" (U13.11)
 - U13.4 / U13.10 / U13.11: the plane uses the town's climate textures, red from the grade only — art
-- U13.4: the compass shows no gate or boss mark offline — =feat/m19-raids= adds =HudCompassRaidMark= for online raids only
+- U13.4: the compass shows no gate or boss mark offline — M19 U19.3 adds =HudCompassRaidMark= for online raids only
 - U13.5 / U13.10 / U13.11: NPC staff do not stand in their business — M18 U18.3 lists placing staff NPCs in shared interiors as an M17 seam, not done
 - U13.5: the furniture catalog's model ids beyond the bed and chest not checked against the data — data check
 - U13.6 / U13.10: caravans and parties walk pixel centres off the painted bends; bodies do not collide or path; only the caravan trades; its purse does not cap; sleepers lie hidden; tavern patrons stand; no watch roles placed in towns — scope

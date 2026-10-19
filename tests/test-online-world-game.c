@@ -1464,6 +1464,17 @@ test_plane(
 	g_assert_true(lf_online_client_enter(f->client, f->room, feet[0] - origin[0], feet[1] - origin[1],
 	                                     feet[2] - origin[2], 0.0));
 	g_assert_true(run_until(f, in_room));
+	/* the plane's room memory is not kept in the store (M19 integration) */
+	{
+		g_autoptr(GVariant) memory = NULL;
+		g_autoptr(GError) error = NULL;
+
+		lf_server_world_save_rooms(lf_server_get_world(f->server));
+		memory = lf_server_store_load_record(lf_server_get_store(f->server), LF_SERVER_RECORD_ROOM,
+		                                     raid->plane_room, &error);
+		g_assert_null(memory);
+		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	}
 
 	/* a wrecked building's doors stay shut while the realm says so */
 	lf_server_world_notify(lf_server_get_world(f->server), "brienne", LF_WORLD_EVENT_TOWN, 0, f->room,

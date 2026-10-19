@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall online raids m19
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-18T16:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-19T12:00:00-04:00
+#+version: 0.2.0
 
 * Overview
 
@@ -172,14 +172,21 @@ All off or neutral by default; see [[file:server-admin.org][server-admin.org]] f
 - world quests shared by a region (U19.4) can use =LrgMmoTagBoard= the same way, and =lf_server_world_mail_reward()= for players away;
 - =LfServerRaids::won= and =::mount= are what achievements (U19.5) listen to.
 
+* Done in the M19 integration
+
+- A gate's plane is a realm room like any other: it is entered through the world's =enter_room()= with the plane's custom dungeon registered in the one registry of custom dungeons (=lf_server_session_source_add_custom_dungeon()=), and its foes walk master's walk mesh (=foe_walk()=: the warden, the waves and the plane's Daedra path to the player instead of walking straight).
+- The plane's room memory is dropped when the raid ends (=lf_server_world_forget_room()=): no record is left in the store for a plane, and a stopping realm does not write one.
+- Town raids keep their lasting damage in M13's =LfTownDamageBook= (one book for the offline game and the realm; =town_changed()=); a stored town is checked by the realm's own rules (a name, once, bounded, damage with a repair time) before the book takes it.
+- The weekly lockouts of the world bosses offline (=world-bosses.weekly-lockout=) and of the realm share =LrgMmoLockout='s state shape.
+
 * What is left
 
-- the foes of the server are the world's: straight-line walkers with melee only; a boss's company, the waves and the watch are the same kind of foe (no pathing in the plane: the warden walks straight at the player);
+- a boss's company, the waves and the watch are the realm's ordinary foes (melee, U17.1's simulation with master's pathing); no ranged or spell foes in a raid;
 - the plane's Daedra are Daggerfall's plan values: only the warden scales with the players (offline the plane's Daedra scale with =gates.party-size=); the plane is not tinted red online (=lf_gates_apply_look()= follows the offline gate only);
-- a room memory record is left in the store for each plane that was entered (its key is never used again until the raid ids wrap);
 - a guest who left is paid nothing (no character, no mailbox);
 - exterior rooms show puppets only; no loot window, a raid's rewards are granted to the character directly;
-- a site's height outside is read from the terrain once (the first raid there, with the realm's data); without the data an administrator's height is used as given.
+- a site's height outside is read from the terrain once (the first raid there, with the realm's data); without the data an administrator's height is used as given;
+- the tests' guests fight with master skills (100) so a classic body's misses do not decide a phase in time.
 
 * Tests
 
