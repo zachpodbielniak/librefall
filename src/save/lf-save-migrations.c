@@ -519,6 +519,123 @@ entities_4_to_5(
 }
 
 /*
+ * G9 gaps (U12.3's later arc): revenants 1 -> 2.
+ *
+ * Each record of the feud ledger gained "habit" (the LfRevenantHabit
+ * nick it learned of the player) and "weakness-known" (b).  A revenant of
+ * an older save learned nothing yet and hides its weakness still: the
+ * step writes "none" and false.  A version 1 record that already holds
+ * either (no such save was ever written) or a record that is not a
+ * dictionary is refused.
+ */
+static GVariant *
+revenants_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) records = NULL;
+	GVariantBuilder out;
+	GVariantDict dict;
+	gsize i;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	records = g_variant_dict_lookup_value(&dict, "records", G_VARIANT_TYPE("av"));
+	if (records == NULL) {
+		g_variant_dict_clear(&dict);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a ledger without its \"records\" (av)");
+		return NULL;
+	}
+	g_variant_builder_init(&out, G_VARIANT_TYPE("av"));
+	for (i = 0; i < g_variant_n_children(records); i++) {
+		g_autoptr(GVariant) boxed = NULL;
+		g_autoptr(GVariant) record = NULL;
+		g_autoptr(GVariant) habit = NULL;
+		g_autoptr(GVariant) known = NULL;
+		GVariantDict converted;
+
+		boxed = g_variant_get_child_value(records, i);
+		record = g_variant_get_variant(boxed);
+		if (!g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT)) {
+			g_variant_builder_clear(&out);
+			g_variant_dict_clear(&dict);
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "revenant record %" G_GSIZE_FORMAT
+			            " is not an a{sv}", i);
+			return NULL;
+		}
+		habit = g_variant_lookup_value(record, "habit", NULL);
+		known = g_variant_lookup_value(record, "weakness-known", NULL);
+		if (habit != NULL || known != NULL) {
+			g_variant_builder_clear(&out);
+			g_variant_dict_clear(&dict);
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "revenant record %" G_GSIZE_FORMAT
+			            " of version 1 already holds the arc's fields", i);
+			return NULL;
+		}
+		g_variant_dict_init(&converted, record);
+		g_variant_dict_insert_value(&converted, "habit", g_variant_new_string("none"));
+		g_variant_dict_insert_value(&converted, "weakness-known", g_variant_new_boolean(FALSE));
+		g_variant_builder_add(&out, "v", g_variant_dict_end(&converted));
+	}
+	g_variant_dict_insert_value(&dict, "records", g_variant_builder_end(&out));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
+ * G9 gaps (U12.5): delves 1 -> 2.
+ *
+ * A run record gained "resume" (b) and, when true, what a resume needs
+ * (the layout's seed, the counts, the keeper, the companion, the
+ * player's feet and yaw).  A run saved by an older release had none of
+ * it and restarted at the entrance: the step writes "resume" false so
+ * it still does.  A save without a run is copied as it is; a version 1
+ * run that already holds "resume", or a "run" that is not a dictionary,
+ * is refused.
+ */
+static GVariant *
+delves_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) run = NULL;
+	g_autoptr(GVariant) any = NULL;
+	GVariantDict dict;
+	GVariantDict converted;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	any = g_variant_lookup_value(state, "run", NULL);
+	if (any == NULL)
+		return g_variant_ref(state);
+	if (!g_variant_is_of_type(any, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "the delve run is %s, not an a{sv}",
+		            g_variant_get_type_string(any));
+		return NULL;
+	}
+	run = g_variant_lookup_value(any, "resume", NULL);
+	if (run != NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a version 1 delve run already holds \"resume\"");
+		return NULL;
+	}
+	g_variant_dict_init(&converted, any);
+	g_variant_dict_insert_value(&converted, "resume", g_variant_new_boolean(FALSE));
+	g_variant_dict_init(&dict, state);
+	g_variant_dict_insert_value(&dict, "run", g_variant_dict_end(&converted));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+/*
  * M11 (U11.4): player 2 -> 3.
  *
  * The player's entity state (the section's "entity" dictionary) gained
@@ -801,6 +918,10 @@ static const SectionStep section_steps[] = {
 	/* the gaps unit G9 (combat and foes) */
 	{ "entities", 4, "every champion gains its saved power clocks, seeded (combat gaps, G9)",
 	  entities_4_to_5, "a{sv}" },
+	{ LF_REVENANTS_SAVE_SECTION, 1, "every revenant learned no habit yet and hides its weakness (combat gaps, G9)",
+	  revenants_1_to_2, "a{sv}" },
+	{ LF_DELVES_SAVE_SECTION, 1, "a delve run saved inside restarts at its entrance, as it did (combat gaps, G9)",
+	  delves_1_to_2, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

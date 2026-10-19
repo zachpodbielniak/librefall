@@ -79,8 +79,8 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */
-#define LF_SAVE_VERSION_REVENANTS      (1)   /* foes/lf-revenants.c (U12.3) */
-#define LF_SAVE_VERSION_DELVES         (1)   /* delves/lf-delves.c (U12.5) */
+#define LF_SAVE_VERSION_REVENANTS      (2)   /* foes/lf-revenants.c (U12.3); 2: each record's learned "habit" and "weakness-known" (G9) */
+#define LF_SAVE_VERSION_DELVES         (2)   /* delves/lf-delves.c (U12.5); 2: a run saved inside resumes ("resume" and its fields, G9) */
 #define LF_SAVE_VERSION_PROFESSIONS    (1)   /* professions/lf-professions.c (U13.1) */
 #define LF_SAVE_VERSION_WORLD_QUESTS   (2)   /* worldquests/lf-world-quests.c (U13.2; 2: pending rare mounts, U13.11) */
 #define LF_SAVE_VERSION_TRANSMOG       (1)   /* transmog/lf-transmog.c (U21.2) */

@@ -669,6 +669,13 @@ enum {
 	PROP_FOES_TOUGH_DUNGEONS,
 	PROP_LOOT_BEAM_WIDTH,
 	PROP_COMBAT_ENEMY_TECHNIQUES,
+	PROP_FOES_REVENANT_ARC,
+	PROP_AI_TOWN_WATCH_INDOORS,
+	PROP_DELVES_REWARD_CHEST,
+	PROP_DELVES_HAND_MADE_KEEPERS,
+	PROP_DELVES_GRANT_TIERS,
+	PROP_DELVES_BOARD_OBJECT,
+	PROP_TRAVEL_SHIP_PORTS,
 
 	N_PROPS
 };
@@ -6368,6 +6375,69 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_COMBAT_ENEMY_TECHNIQUES] = g_param_spec_boolean("combat-enemy-techniques", NULL,
 		"Enemy weapon techniques: with combat.telegraphs, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon (a power attack, lunge, sweep or stun bash), with a longer tell and the technique's weight in damage and poise (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-arc:
+	 *
+	 * The feud's later arc (with foes.revenants): a revenant learns the way the player fought it and meets it better, hides a weakness, makes a last stand under a quarter of its health and strikes a signature blow (G9)
+	 */
+	properties[PROP_FOES_REVENANT_ARC] = g_param_spec_boolean("foes-revenant-arc", NULL,
+		"The feud's later arc (with foes.revenants): a revenant learns the way the player fought it and meets it better, hides a weakness, makes a last stand under a quarter of its health and strikes a signature blow (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-town-watch-indoors:
+	 *
+	 * With ai.town-watch: the watch also answers monsters inside the town's shops, taverns and houses, coming in at the door (G9)
+	 */
+	properties[PROP_AI_TOWN_WATCH_INDOORS] = g_param_spec_boolean("ai-town-watch-indoors", NULL,
+		"With ai.town-watch: the watch also answers monsters inside the town's shops, taverns and houses, coming in at the door (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-reward-chest:
+	 *
+	 * A completed delve's rewards (its pieces and gold) lie in a reward chest where the keeper fell, not in the pack (G9)
+	 */
+	properties[PROP_DELVES_REWARD_CHEST] = g_param_spec_boolean("delves-reward-chest", NULL,
+		"A completed delve's rewards (its pieces and gold) lie in a reward chest where the keeper fell, not in the pack (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-hand-made-keepers:
+	 *
+	 * Each kind of dungeon has its own hand-made delve keeper (a name, powers, weight, and minions it calls at half health) instead of a promoted foe of the delve (G9)
+	 */
+	properties[PROP_DELVES_HAND_MADE_KEEPERS] = g_param_spec_boolean("delves-hand-made-keepers", NULL,
+		"Each kind of dungeon has its own hand-made delve keeper (a name, powers, weight, and minions it calls at half health) instead of a promoted foe of the delve (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-grant-tiers:
+	 *
+	 * Scripts may raise the best delve tier past the tiers completed (lf.delves.set_best_tier); off, a grant is refused (G9)
+	 */
+	properties[PROP_DELVES_GRANT_TIERS] = g_param_spec_boolean("delves-grant-tiers", NULL,
+		"Scripts may raise the best delve tier past the tiers completed (lf.delves.set_best_tier); off, a grant is refused (G9)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:delves-board-object:
+	 *
+	 * With delves.enabled: a delve board stands beside a town's first bulletin board and a delve stone beside a dungeon's entrance; activating either opens the delve window (G9)
+	 */
+	properties[PROP_DELVES_BOARD_OBJECT] = g_param_spec_boolean("delves-board-object", NULL,
+		"With delves.enabled: a delve board stands beside a town's first bulletin board and a delve stone beside a dungeon's entrance; activating either opens the delve window (G9)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-ship-ports:
+	 *
+	 * Roleplay and Realism's ship ports: a ship, hired or owned, sails only from a port town to a port town (G9)
+	 */
+	properties[PROP_TRAVEL_SHIP_PORTS] = g_param_spec_boolean("travel-ship-ports", NULL,
+		"Roleplay and Realism's ship ports: a ship, hired or owned, sails only from a port town to a port town (G9)",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

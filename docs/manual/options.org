@@ -199,6 +199,7 @@ Fast travel ([[file:playing.org][playing.org]]).  Classic Daggerfall and Daggerf
 |-----+---------+--------+---------|
 | =travel.random-encounters= | =false= | boolean | Fast travel may be interrupted by an ambush on the way (librefall's rule; classic and Daggerfall Unity never interrupt a trip) |
 | =travel.ship-passage= | =true= | boolean | A player without a ship may pay for passage between port towns |
+| =travel.ship-ports= | =false= | boolean | Roleplay and Realism: a ship, hired or owned, sails only from a port town to a port town (G9) |
 | =travel.roads= | =false= | boolean | Roads between cities and hamlets and tracks to villages, generated from the map (cached) and drawn into the terrain (M10; [[file:../travel/roads.org][travel/roads.org]]) |
 | =travel.realtime= | =false= | boolean | Trips from the travel map over land are walked or ridden through the world at up to =travel.max-rate= times speed instead of passing in a fade (M10; [[file:../travel/realtime.org][travel/realtime.org]]) |
 | =travel.max-rate= | =100= | number 1 .. 100 | Highest time compression of a real-time journey: roads run at this, open ground at 60% of it |
@@ -458,7 +459,8 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.revenant-return-chance= | =250= | 0 .. 1000 | Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) a due revenant joins; in its own lair it always stands (M12) |
 | =foes.revenant-flee-chance= | =50= | 0 .. 1000 | Per mille of foes that break and run when your blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) |
 | =foes.revenant-lairs= | =true= | boolean | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
-| =foes.revenant-bands= | =true= | boolean | A returning revenant brings followers of its own kind, one a grade past the first, three at most (M12) |
+| =foes.revenant-bands= | =true= | boolean | A returning revenant brings followers of its own kind, one a grade past the first, three at most; when it falls (beaten, killed or fled) its band breaks and runs (M12, G9) |
+| =foes.revenant-arc= | =true= | boolean | With =foes.revenants=: a revenant learns the way you fought it and meets it better, hides a weakness, makes a last stand under a quarter of its health and strikes a signature blow (G9) |
 | =foes.elite-dungeons= | =false= | boolean | Elite Dungeons: a share of the dungeons are marked (a stable draw per dungeon and game); in a marked dungeon half the eligible foes spawn as elites and a fifth as champions, whatever =foes.elites= and =foes.champions= say (G9) |
 | =foes.elite-dungeon-chance= | =100= | 0 .. 1000 | Per mille of the dungeons Elite Dungeons marks (G9) |
 | =foes.tough-dungeons= | =false= | boolean | Tougher dungeons past 100: foes spawned in a dungeon have more health and hit harder as the best skill of the character climbs from 100 to 200, up to double health and a half more damage (G9) |
@@ -553,6 +555,7 @@ How the enemies think (M12).  =navigation= picks the navigator every walker in d
 | =ai.tactics= | =false= | boolean | Enemies fight as a group: at most two strike at once while the rest wait their turn on a ring around you, they back off after a blow, flank, call their allies, and archers and casters shoot from cover (implies the enhanced combat AI's motor) (M12) |
 | =ai.prop-cover= | =false= | boolean | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile, yours too (M12) |
 | =ai.town-watch= | =false= | boolean | The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes) |
+| =ai.town-watch-indoors= | =true= | boolean | With =ai.town-watch=: the watch also comes into the town's shops, taverns and houses (at the door) for a monster inside (G9) |
 
 ** =delves=
 
@@ -566,6 +569,10 @@ Delves (M12, [[file:../delves/delves.org][delves/delves.org]]): short runs throu
 | =delves.size= | =2= | 1 .. 4 | With delves.enabled, the interior blocks of a delve, closed by border blocks (M12) |
 | =delves.objective= | =60= | 10 .. 100 | With delves.enabled, the percent of a delve's foes to slay before its keeper comes (M12) |
 | =delves.affixes= | =true= | boolean | With delves.enabled, the week's affixes change delves from tier 4 (one) and tier 8 (two) (M12) |
+| =delves.reward-chest= | =true= | boolean | A completed delve's pieces and gold lie in a reward chest where the keeper fell (off: straight into the pack) (G9) |
+| =delves.hand-made-keepers= | =true= | boolean | Each kind of dungeon has its own named delve keeper with its own powers, which calls for aid at half health (off: a promoted foe of the delve) (G9) |
+| =delves.grant-tiers= | =false= | boolean | Scripts may raise the best delve tier past the tiers you completed (G9) |
+| =delves.board-object= | =true= | boolean | A delve board stands beside a town's bulletin board and a delve stone at a delve dungeon's way in; activating either opens the delve window (G9) |
 
 ** =professions=
 
