@@ -173,8 +173,8 @@ wall_room(void)
 	return tris;
 }
 
-/* a plan: a rat at (x, z) (damage 0: none), the geometry (NULL: none),
- * the start at (1, 0, 1) */
+/* a plan: a rat at (x, z) (damage 0: none), the geometry (NULL: none;
+ * taken: the plan frees it), the start at (1, 0, 1) */
 static GVariant *
 plan_of(
 	gdouble  rat_x,
@@ -204,8 +204,10 @@ plan_of(
 	}
 	g_variant_dict_init(&plan, NULL);
 	g_variant_dict_insert_value(&plan, "foes", g_variant_builder_end(&foes));
-	if (tris != NULL)
+	if (tris != NULL) {
 		g_variant_dict_insert_value(&plan, "geometry", geometry_of(tris));
+		g_array_unref(tris);
+	}
 	g_variant_dict_insert_value(&plan, "spawn", g_variant_new("(ddd)", 1.0, 0.0, 1.0));
 	return g_variant_dict_end(&plan);
 }

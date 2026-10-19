@@ -1652,7 +1652,7 @@ send_datagram_state(
 	if (peer->datagram == NULL || !peer->datagram_up ||
 	    lf_datagram_end_get_state(peer->datagram) != LF_DATAGRAM_UP)
 		return FALSE;
-	frame = lf_online_encode(LF_ONLINE_OPCODE_STATE, peer->out_sequence + 1, g_variant_ref(state), &error);
+	frame = lf_online_encode(LF_ONLINE_OPCODE_STATE, peer->out_sequence + 1, state, &error);
 	if (frame == NULL)
 		return FALSE;
 	if (g_bytes_get_size(frame) > LF_ONLINE_DATAGRAM_MAX) {
@@ -1785,8 +1785,9 @@ send_state(
 	                                         g_variant_new_maybe(G_VARIANT_TYPE("(ta(ttddday)at)"),
 	                                                             send_page ? page : NULL)));
 	/* the gaps unit: over the datagram channel when it is up and the state fits */
+	/* "state" is not floating: the senders sink (ref) and drop their own ref */
 	if (!send_datagram_state(self, peer, state))
-		send_message(self, peer, LF_ONLINE_OPCODE_STATE, g_variant_ref(state));
+		send_message(self, peer, LF_ONLINE_OPCODE_STATE, state);
 	peer->sent_ack = peer->last_input;
 	peer->last_state_us = now;
 }

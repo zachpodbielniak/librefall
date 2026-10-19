@@ -540,7 +540,11 @@ host_revenants_kill(
 		return FALSE;
 	if (!lf_revenants_kill(revenants, lf_revenant_get_id(revenant), &trophy, error))
 		return FALSE;
-	lf_script_return_string(return_value, trophy != NULL ? lf_item_get_name(trophy) : NULL);
+	if (trophy != NULL) {
+		g_autofree gchar *name = lf_item_get_name(trophy);   /* (transfer full) */
+
+		lf_script_return_string(return_value, name);
+	}
 	return TRUE;
 }
 

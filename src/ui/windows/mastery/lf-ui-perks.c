@@ -139,14 +139,18 @@ refresh(LfUiWindows *w)
 		         lf_mastery_get_perk_points(mastery)));
 
 	/* --- the four arcane perks --- */
-	for (i = 0; i < LF_ARCANE_PERK_COUNT; i++)
+	for (i = 0; i < LF_ARCANE_PERK_COUNT; i++) {
+		g_autofree gchar *needs = NULL;
+
+		if (lf_arcane_perk_get_required_spent((LfArcanePerk)i) > 0)
+			needs = g_strdup_printf(LF_TR("  (needs %d spent)"),
+			                        lf_arcane_perk_get_required_spent((LfArcanePerk)i));
 		set_line(state, LINE_PERKS + i, g_strdup_printf("%s %d/%d%s",
 		         lf_enum_to_nick(LF_TYPE_ARCANE_PERK, (gint)i),
 		         lf_mastery_get_perk_rank(mastery, (LfArcanePerk)i),
 		         lf_arcane_perk_get_max_rank((LfArcanePerk)i),
-		         lf_arcane_perk_get_required_spent((LfArcanePerk)i) > 0
-		         ? g_strdup_printf(LF_TR("  (needs %d spent)"), lf_arcane_perk_get_required_spent((LfArcanePerk)i))
-		         : ""));
+		         needs != NULL ? needs : ""));
+	}
 
 	/* --- the signature spell --- */
 	if (lf_mastery_get_signature(mastery) == NULL)

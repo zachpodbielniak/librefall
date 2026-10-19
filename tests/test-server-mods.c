@@ -1178,6 +1178,7 @@ test_rule_facts(void)
 {
 	Realm realm;
 	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GVariant) fields = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(GBytes) frame = NULL;
 
@@ -1185,9 +1186,10 @@ test_rule_facts(void)
 		return;
 	write_mod(&realm, "facts", "1.0.0", "  {}\n", facts_lua);
 	realm_start(&realm, "facts", NULL);
-	g_assert_true(lf_server_mods_evaluate_rule(realm_mods(&realm), "formula-gold",
-	              g_variant_new_parsed("{'value': <int64 10>, 'attacker': <{'level': <int64 7>, "
-	                                   "'name': <'Rat'>}>}"), &value, &error));
+	/* the fields are (transfer none): sunk and dropped here */
+	fields = g_variant_ref_sink(g_variant_new_parsed("{'value': <int64 10>, 'attacker': <{'level': <int64 7>, "
+	                                                 "'name': <'Rat'>}>}"));
+	g_assert_true(lf_server_mods_evaluate_rule(realm_mods(&realm), "formula-gold", fields, &value, &error));
 	g_assert_no_error(error);
 	g_assert_cmpint(g_variant_get_int64(value), ==, 703);
 
@@ -1230,11 +1232,11 @@ test_hook_budget(void)
 	realm_start(&realm, "slow-rule,facts", settings);
 	for (i = 0; i < 2; i++) {
 		g_autoptr(GVariant) value = NULL;
+		g_autoptr(GVariant) fields = NULL;
 
-		lf_server_mods_evaluate_rule(realm_mods(&realm), "formula-gold",
-		                             g_variant_new_parsed("{'value': <int64 10>, 'attacker': "
-		                                                  "<{'level': <int64 1>, 'name': <'Rat'>}>}"),
-		                             &value, NULL);
+		fields = g_variant_ref_sink(g_variant_new_parsed("{'value': <int64 10>, 'attacker': "
+		                                                 "<{'level': <int64 1>, 'name': <'Rat'>}>}"));
+		lf_server_mods_evaluate_rule(realm_mods(&realm), "formula-gold", fields, &value, NULL);
 	}
 	g_assert_cmpuint(lf_server_mods_get_hook_overruns(realm_mods(&realm)), >=, 2);
 	g_assert_cmpint(lf_server_mods_get_state(realm_mods(&realm), "slow-rule", &reason), ==,

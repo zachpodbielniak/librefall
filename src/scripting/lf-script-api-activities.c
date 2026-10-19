@@ -337,9 +337,10 @@ HOST(host_items)
 	out = g_string_new(NULL);
 	for (i = 0; i < items->len; i++) {
 		const LfWorldItem *w = (const LfWorldItem *)g_ptr_array_index(items, i);
+		g_autofree gchar *name = lf_item_get_name(w->item);   /* (transfer full) */
 
 		g_string_append_printf(out, "%s%u|%s|%.2f|%.2f|%.2f", out->len > 0 ? "\n" : "", w->id,
-		                       lf_item_get_name(w->item), w->position[0], w->position[1], w->position[2]);
+		                       name, w->position[0], w->position[1], w->position[2]);
 	}
 	lf_script_return_string(return_value, out->str);
 	g_string_free(out, TRUE);

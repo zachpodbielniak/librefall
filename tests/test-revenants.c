@@ -1261,6 +1261,7 @@ test_arc_rules(void)
 	memset(seen, 0, sizeof(seen));
 	for (seed = 0; seed < 60; seed++) {
 		g_autoptr(LfRevenant) one = NULL;
+		g_autoptr(GVariant) record = NULL;
 
 		g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
 		g_variant_builder_add(&b, "{sv}", "id", g_variant_new_uint32(1));
@@ -1292,7 +1293,9 @@ test_arc_rules(void)
 			g_variant_builder_add(&b, "{sv}", "weakness-known", g_variant_new_string("yes"));
 		if (seed == 3)
 			g_variant_builder_add(&b, "{sv}", "habit", g_variant_new_int32(2));
-		one = lf_revenant_new_from_state(g_variant_builder_end(&b), NULL);
+		/* the record is (transfer none): sink it so the refused ones are freed too */
+		record = g_variant_ref_sink(g_variant_builder_end(&b));
+		one = lf_revenant_new_from_state(record, NULL);
 		if (seed >= 1 && seed <= 3) {
 			g_assert_null(one);
 			continue;

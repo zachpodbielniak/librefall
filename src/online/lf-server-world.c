@@ -11108,6 +11108,7 @@ lf_server_world_check_points(
 	static const gfloat near_box[3] = { 1.0f, 1.5f, 1.0f };
 	static const gfloat search_box[3] = { 2.0f, 2.0f, 2.0f };
 	g_autoptr(GVariant) plan = NULL;
+	g_autoptr(GVariant) geometry = NULL;   /* only asked whether it is there */
 	g_autoptr(LrgNavLevel) level = NULL;
 	g_autoptr(GError) error = NULL;
 	LrgNavPolyMesh *mesh;
@@ -11121,7 +11122,10 @@ lf_server_world_check_points(
 	g_return_val_if_fail(key != NULL && anchor != NULL && (points != NULL || n == 0), -1);
 
 	plan = lf_server_room_source_build_plan(self->source != NULL ? self->source : self->empty, key, &error);
-	if (plan == NULL || g_variant_lookup_value(plan, "geometry", NULL) == NULL)
+	if (plan == NULL)
+		return -1;
+	geometry = g_variant_lookup_value(plan, "geometry", NULL);
+	if (geometry == NULL)
 		return -1;
 	level = room_level(self, key, plan);
 	if (level == NULL || !lrg_nav_level_is_baked(level))

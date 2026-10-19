@@ -43,7 +43,7 @@ wear_piece(
 
 	if (item == NULL || amount <= 0 || lf_item_get_max_condition(item) <= 0)
 		return NULL;
-	name = g_strdup(lf_item_get_name(item));
+	name = lf_item_get_name(item);
 	broke = lf_item_get_condition(item) - amount <= 0;
 	lf_effects_c_lower_condition(item, amount, owner);
 	if (broke && LF_IS_PLAYER(owner))

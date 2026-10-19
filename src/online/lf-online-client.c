@@ -215,21 +215,17 @@ close_connection(LfOnlineClient *self)
 	lf_online_client_unbind_rules(self);
 	self->rule_waiting = 0;
 	g_clear_pointer(&self->rule_answer, g_variant_unref);
-	/* the gaps unit: the rules' answers belong to the connection */
-	if (self->rule_cache != NULL) {
-		g_hash_table_remove_all(self->rule_cache);
-		g_hash_table_remove_all(self->rule_async);
-		g_hash_table_remove_all(self->rule_asking);
-	}
+	/* the gaps unit: the rules' answers belong to the connection (the
+	 * tables live as long as the client; a close empties them) */
+	g_hash_table_remove_all(self->rule_cache);
+	g_hash_table_remove_all(self->rule_async);
+	g_hash_table_remove_all(self->rule_asking);
 	/* the gaps unit: so does the datagram channel */
 	g_clear_pointer(&self->datagram, lf_datagram_end_free);
 	self->datagram_reported = FALSE;
 	self->datagram_states = 0;
 	self->datagram_in_sequence = 0;
 	self->datagram_handshake_ms = -1;
-	self->rule_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, rule_cached_free);
-	self->rule_async = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
-	self->rule_asking = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
 static void
@@ -1451,6 +1447,9 @@ lf_online_client_init(LfOnlineClient *self)
 	self->rule_timeout_ms = LF_ONLINE_RULE_TIMEOUT_MS;
 	self->presence = lf_online_presence_new(self);
 	self->datagram_handshake_ms = -1;
+	self->rule_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, rule_cached_free);
+	self->rule_async = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->rule_asking = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }
 
 LfOnlinePresence *

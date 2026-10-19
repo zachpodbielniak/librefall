@@ -312,12 +312,14 @@ fill_cargo(
 		g_array_append_val(state->hold_ids, steed->id);
 		for (j = 0; cargo != NULL && j < lf_item_collection_get_count(cargo); j++) {
 			g_autofree gchar *line = NULL;
+			g_autofree gchar *name = NULL;
 			LfItem *item;
 
 			item = lf_item_collection_get_item(cargo, j);
+			name = lf_item_get_name(item);   /* (transfer full) */
 			line = lf_item_get_stack_count(item) > 1 ?
-			       g_strdup_printf("   %s x %d", lf_item_get_name(item), lf_item_get_stack_count(item)) :
-			       g_strdup_printf("   %s", lf_item_get_name(item));
+			       g_strdup_printf("   %s x %d", name, lf_item_get_stack_count(item)) :
+			       g_strdup_printf("   %s", name);
 			lf_ui_magic_list_add(&state->hold_list, line, TRUE);
 			g_array_append_val(state->hold_ids, steed->id);
 		}

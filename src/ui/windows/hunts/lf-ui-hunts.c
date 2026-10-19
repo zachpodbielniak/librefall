@@ -305,8 +305,9 @@ board_action(
 
 			if (lf_hunts_vendor_buy(hunts, row, &item, &error)) {
 				g_autofree gchar *text = NULL;
+				g_autofree gchar *name = item != NULL ? lf_item_get_name(item) : NULL;
 
-				text = item != NULL ? g_strdup_printf(LF_TR("Bought %s."), lf_item_get_name(item))
+				text = item != NULL ? g_strdup_printf(LF_TR("Bought %s."), name)
 				                    : g_strdup(LF_N("The lure draws out a new sign of your prey."));
 				say(w, text);
 			} else {

@@ -653,11 +653,13 @@ ACTION_HOST(lf_script_player_buy)
 	for (i = 0; stock != NULL && i < lf_item_collection_get_count(stock) && basket->len < (guint)count; i++) {
 		LfItem *item;
 		g_autofree gchar *uid = NULL;
+		g_autofree gchar *name = NULL;
 
 		item = lf_item_collection_get_item(stock, i);
 		uid = g_strdup_printf("%" G_GUINT64_FORMAT, lf_item_get_uid(item));
+		name = lf_item_get_name(item);   /* (transfer full) */
 		if (g_strcmp0(uid, what[0] == '#' ? what + 1 : what) == 0 ||
-		    (lf_item_get_name(item) != NULL && g_ascii_strcasecmp(lf_item_get_name(item), what) == 0))
+		    (name != NULL && g_ascii_strcasecmp(name, what) == 0))
 			g_ptr_array_add(basket, item);
 	}
 	if (basket->len == 0) {
