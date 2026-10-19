@@ -172,9 +172,12 @@ lf_water_renderer_draw(
  * region at its surface, a vertex every
  * %LF_WATER_RENDERER_SHADED_SPACING (at most 200 cells a side), with a
  * shore factor rising to 1 within %LF_WATER_RENDERER_FOAM_WIDTH of the
- * region's edge (foam where the water meets the walls).
+ * region's edge (foam where the water meets the walls).  The sea's
+ * surface region (level %LF_SEA_SURFACE_LEVEL, M15's deep water) is left
+ * out: with the shader the world look draws the open sea
+ * (lf_world_look_draw()), with its waves and the shore's foam.
  *
- * Returns: %TRUE when every region became a patch
+ * Returns: %TRUE when every region became a patch (the sea's is none)
  */
 gboolean
 lf_water_renderer_build_shaded(

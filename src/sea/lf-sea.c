@@ -81,6 +81,8 @@ enum {
 
 static guint signals[N_SIGNALS];
 
+static void drop_quays(LfSea *self);
+
 static void
 lf_sea_dispose(GObject *object)
 {
@@ -116,6 +118,8 @@ lf_sea_finalize(GObject *object)
 	LfSea *self;
 
 	self = LF_SEA(object);
+	drop_quays(self);
+	g_clear_pointer(&self->quays, g_hash_table_unref);
 	g_clear_pointer(&self->ships, g_ptr_array_unref);
 	g_clear_pointer(&self->harbours, g_hash_table_unref);
 	g_clear_pointer(&self->no_harbour, g_hash_table_unref);
@@ -164,11 +168,30 @@ lf_sea_init(LfSea *self)
 	self->harbours = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
 	                                       (GDestroyNotify)lf_harbour_unref);
 	self->no_harbour = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->quays = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_object_unref);
 }
 
 /* ================================================================== */
 /* Small helpers                                                      */
 /* ================================================================== */
+
+/* the gaps unit: takes every quay out of the collision world */
+static void
+drop_quays(LfSea *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	if (self->quays == NULL)
+		return;
+	if (self->quay_world != NULL) {
+		g_hash_table_iter_init(&iter, self->quays);
+		while (g_hash_table_iter_next(&iter, NULL, &value))
+			(void)lf_collision_world_remove_object(self->quay_world, LF_SCENE_OBJECT(value));
+	}
+	g_hash_table_remove_all(self->quays);
+	g_clear_object(&self->quay_world);
+}
 
 gboolean
 lf_sea_config_bool(
@@ -460,8 +483,17 @@ lf_sea_get_wind(
 		speed = lf_atmosphere_get_wind(lf_atmosphere_get_for_session(self->session),
 		                               (gint64)(lf_world_time_to_classic(clock) / 1440u), &wx, &wz, NULL);
 		if (isfinite(speed) && (wx != 0.0f || wz != 0.0f)) {
-			out->speed = MAX((gdouble)speed, 0.0);
-			out->towards = fmod(atan2((gdouble)wx, (gdouble)wz) * 180.0 / G_PI + 360.0, 360.0);
+			gdouble gust;
+			gdouble veer;
+
+			/* the gaps unit: the day's wind gusts over minutes (it was
+			 * steady through the day), the sea's own field's gusts */
+			gust = lf_wind_get_gust((guint)lf_world_time_get_day_of_year(clock),
+			                        (gdouble)lf_world_time_get_hour(clock) +
+			                        (gdouble)lf_world_time_get_minute(clock) / 60.0 +
+			                        (gdouble)lf_world_time_get_second(clock) / 3600.0, &veer);
+			out->speed = MAX((gdouble)speed * gust, 0.0);
+			out->towards = fmod(atan2((gdouble)wx, (gdouble)wz) * 180.0 / G_PI + veer + 720.0, 360.0);
 			return;
 		}
 	}
@@ -1754,6 +1786,164 @@ lay_surface(LfSea *self)
 /* The hooks                                                          */
 /* ================================================================== */
 
+/*
+ * quay_transform:
+ * Where a harbour's quay stands in the engine: at its foot, its deck at
+ * the drawn height (lf-sea-draw.c: 1.4 m above the sea, or 0.3 m above
+ * the shore where that is higher), turned to the harbour's heading
+ * (+Z out along the quay).
+ */
+static gboolean
+quay_transform(
+	LfSea       *self,
+	LfHarbour   *harbour,
+	gfloat       sea_y,
+	LfTransform *out,
+	gfloat      *out_length
+){
+	LfTransform turn;
+	gfloat foot[3];
+	gfloat head[3];
+	gfloat dx;
+	gfloat dz;
+
+	if (!lf_sea_world_to_engine(self, harbour->quay[0], harbour->quay[1], 0.0f, foot) ||
+	    !lf_sea_world_to_engine(self, harbour->quay[2], harbour->quay[3], 0.0f, head))
+		return FALSE;
+	dx = head[0] - foot[0];
+	dz = head[2] - foot[2];
+	*out_length = sqrtf(dx * dx + dz * dz);
+	lf_transform_rotation(1, (gfloat)harbour->heading, &turn);
+	lf_transform_identity(out);
+	out->m[12] = foot[0];
+	out->m[13] = MAX(sea_y + 1.4f, lf_sea_ground_engine_y(self, harbour->quay[0], harbour->quay[1]) + 0.3f);
+	out->m[14] = foot[2];
+	lf_transform_multiply(out, &turn, out);
+	return TRUE;
+}
+
+/* an axis-aligned slab's twelve triangles */
+static void
+quay_box(
+	LfCollisionGeometry *geometry,
+	gfloat               x0,
+	gfloat               y0,
+	gfloat               z0,
+	gfloat               x1,
+	gfloat               y1,
+	gfloat               z1
+){
+	static const guint faces[6][4] = {
+		{ 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 }, { 4, 5, 7, 6 }, { 0, 2, 3, 1 }
+	};
+	gfloat c[8][3];
+	guint i;
+
+	for (i = 0; i < 8; i++) {
+		c[i][0] = (i & 1u) != 0 ? x1 : x0;
+		c[i][1] = (i & 2u) != 0 ? y1 : y0;
+		c[i][2] = (i & 4u) != 0 ? z1 : z0;
+	}
+	for (i = 0; i < 6; i++) {
+		lf_collision_geometry_append_triangle(geometry, c[faces[i][0]], c[faces[i][1]], c[faces[i][2]],
+		                                      LF_COLLISION_TAG_STATIC);
+		lf_collision_geometry_append_triangle(geometry, c[faces[i][0]], c[faces[i][2]], c[faces[i][3]],
+		                                      LF_COLLISION_TAG_STATIC);
+	}
+}
+
+/*
+ * keep_quays:
+ * The gaps unit (U15.1's quay had no collision: one boarded from its
+ * foot by Activate or swam to a berth): the quays of the harbours near
+ * the player stand in the exterior's collision world as static objects,
+ * shaped as they are drawn (a 4 m plank deck 0.3 m thick from the shore
+ * out, a 12 m head the berths lie along), so a walker walks out on one.
+ * Quays out of reach, and every quay when the player goes inside or
+ * the harbours are off, are taken out.
+ */
+static void
+keep_quays(LfSea *self)
+{
+	g_autoptr(GPtrArray) near = NULL;
+	g_autoptr(GList) keys = NULL;
+	LfCollisionWorld *collision;
+	LfWorld *world;
+	GList *l;
+	gdouble px;
+	gdouble pz;
+	gfloat sea_y;
+	guint i;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	collision = world != NULL ? lf_world_get_collision(world) : NULL;
+	if (!lf_sea_is_enabled(self) || !lf_sea_config_bool(self, "sea-harbours") || collision == NULL ||
+	    lf_world_get_space(world) != LF_SPACE_EXTERIOR || lf_sea_plan(self) == NULL ||
+	    !lf_sea_get_player_world(self, &px, &pz) || !lf_sea_get_sea_level(self, &sea_y)) {
+		drop_quays(self);
+		return;
+	}
+	if (collision != self->quay_world) {
+		drop_quays(self);
+		self->quay_world = g_object_ref(collision);
+	}
+	near = lf_sea_get_harbours_near(self, px, pz);
+	for (i = 0; i < near->len; i++) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(LfCollisionGeometry) geometry = NULL;
+		LfHarbour *harbour;
+		LfSceneObject *object;
+		LfTransform transform;
+		gfloat length;
+
+		harbour = (LfHarbour *)g_ptr_array_index(near, i);
+		if (!quay_transform(self, harbour, sea_y, &transform, &length) || length < 1.0f)
+			continue;
+		object = (LfSceneObject *)g_hash_table_lookup(self->quays, harbour);
+		if (object != NULL) {
+			lf_scene_object_set_transform(object, &transform);
+			lf_collision_world_update_object(self->quay_world, object);
+			continue;
+		}
+		geometry = lf_collision_geometry_new();
+		quay_box(geometry, -2.0f, -0.15f, 0.0f, 2.0f, 0.15f, length);
+		quay_box(geometry, -6.0f, -0.15f, length - 12.0f, 6.0f, 0.15f, length);
+		object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, LF_SEA_QUAY_LOAD_ID + self->next_quay++,
+		                             &transform);
+		lf_scene_object_set_collision(object, geometry);
+		if (!lf_collision_world_add_object(self->quay_world, object, &error)) {
+			g_debug("sea: the quay of %s: %s", harbour->name, error->message);
+			g_object_unref(object);
+			continue;
+		}
+		g_hash_table_replace(self->quays, harbour, object);
+	}
+	/* quays out of reach go */
+	keys = g_hash_table_get_keys(self->quays);
+	for (l = keys; l != NULL; l = l->next) {
+		gboolean kept;
+
+		kept = FALSE;
+		for (i = 0; i < near->len && !kept; i++)
+			kept = g_ptr_array_index(near, i) == l->data;
+		if (!kept) {
+			(void)lf_collision_world_remove_object(self->quay_world,
+			                                       LF_SCENE_OBJECT(g_hash_table_lookup(self->quays, l->data)));
+			g_hash_table_remove(self->quays, l->data);
+		}
+	}
+}
+
+LfSceneObject *
+lf_sea_get_quay(
+	LfSea     *self,
+	LfHarbour *harbour
+){
+	g_return_val_if_fail(LF_IS_SEA(self), NULL);
+
+	return harbour != NULL ? (LfSceneObject *)g_hash_table_lookup(self->quays, harbour) : NULL;
+}
+
 static gboolean
 on_pre_update(
 	LfHookEvent *event,
@@ -1768,6 +1958,7 @@ on_pre_update(
 	if (lf_sea_is_enabled(self))
 		apply_seabed(self);
 	lay_surface(self);
+	keep_quays(self);
 	return FALSE;
 }
 

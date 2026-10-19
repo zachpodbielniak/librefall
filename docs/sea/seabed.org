@@ -34,7 +34,7 @@ With =sea.enabled= and =sea.deep-water= (on by default, inert while sailing is o
 
 With deep water the sea lays its surface into the player's water (=LfMovement='s =LfWater=, [[file:../physics/water.org][physics/water.org]]): one region at the sea level, 2400 m each way around the player (laid again when the player nears its edge or the floating origin moves), with the classic level =LF_SEA_SURFACE_LEVEL= that marks it as the sea.  The player then swims and dives as in a dungeon's water, down to the seabed; the underwater tint and the water renderer's translucent surface (the animated water tile) come with it.  Outside there is no other water, so the sea's region is the whole of it; inside it is gone with the space.
 
-M14's water shader (U14.x, not on master when U15.1 landed) draws the water through =LfWaterRenderer=; it tells the sea from a dungeon's water by =LF_SEA_SURFACE_LEVEL= and replaces the water tile there.  Nothing in U15.1 depends on it.
+M14's water shader (=video.water= =shader=) draws the open sea itself (the world look's =LrgWaterSurface= patches wherever the terrain has water tiles, with waves and the shore's foam, at the same ocean level: [[file:../look/world-look.org][look/world-look.org]]).  Since the gaps unit =LfWaterRenderer= leaves the sea's surface region (=LF_SEA_SURFACE_LEVEL=) out of its shaded build (=lf_water_renderer_build_shaded()=), so with the shader the sea is the world look's and not a pool with foam round the player's square; with the classic look the region still wears the animated water tile.  Swimming, diving and the underwater tint use the region either way.
 
 * What is left
 

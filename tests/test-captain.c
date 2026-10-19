@@ -2690,6 +2690,57 @@ test_session_deck_swell(
 	g_assert_cmpfloat_with_epsilon(later.m[5], 1.0f, 1e-6);
 }
 
+/* the gaps unit: a mast is a post on the deck, not air */
+static void
+test_session_masts(
+	Ca            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autoptr(LfSceneObject) object = NULL;
+	const LfShipType *type;
+	LfCollisionGeometry *geometry;
+	LfCollisionMove move;
+	LfTransform identity;
+	gfloat feet[3];
+	gfloat z;
+
+	(void)data;
+	type = lf_ship_table_get_ship_type(lf_sea_get_table(t->sea), LF_SHIP_CLASS_CARAVEL);
+	geometry = lf_captain_get_deck_geometry(t->captain, LF_SHIP_CLASS_CARAVEL);
+	g_assert_nonnull(geometry);
+	lf_transform_identity(&identity);
+	object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, 78, &identity);
+	lf_scene_object_set_collision(object, geometry);
+	world = lf_collision_world_new();
+	g_assert_true(lf_collision_world_add_object(world, object, &error));
+	g_assert_no_error(error);
+	/* --- along her keel into the main mast: stopped short of it, above
+	 * the step's height (the post reaches the mast's height) --- */
+	z = (gfloat)lf_ship_type_get_mast_z(type, 0);
+	feet[0] = 0.0f;
+	feet[1] = 0.02f;
+	feet[2] = z + 3.0f;
+	walk(world, feet, 0.0f, -6.0f, &move);
+	g_assert_true(move.hit_wall);
+	g_assert_cmpfloat(move.position[2], >, z);
+	/* the posts reach the masts' height (the model alone is a deck and
+	 * its bulwarks, a few metres at most) */
+	{
+		gfloat lo[3];
+		gfloat hi[3];
+
+		lf_collision_geometry_get_bounds(geometry, lo, hi);
+		g_assert_cmpfloat(hi[1], >=, (gfloat)lf_ship_type_get_mast_height(type, 0) - 0.01f);
+	}
+	/* --- beside the mast the way is clear --- */
+	feet[0] = (gfloat)type->beam * 0.3f;
+	feet[2] = z + 3.0f;
+	walk(world, feet, 0.0f, -6.0f, &move);
+	g_assert_cmpfloat(move.position[2], <, z);
+}
+
 int
 main(
 	int    argc,
@@ -2709,6 +2760,7 @@ main(
 	           ca_teardown);
 	g_test_add("/captain/session/escort-at-sea", Ca, NULL, ca_setup, test_session_escort_at_sea, ca_teardown);
 	g_test_add("/captain/session/deck-swell", Ca, NULL, ca_setup, test_session_deck_swell, ca_teardown);
+	g_test_add("/captain/session/masts", Ca, NULL, ca_setup, test_session_masts, ca_teardown);
 	g_test_add("/captain/session/marque", Ca, NULL, ca_setup, test_session_marque, ca_teardown);
 	g_test_add("/captain/session/charts", Ca, NULL, ca_setup, test_session_charts, ca_teardown);
 	g_test_add("/captain/session/trade", Ca, NULL, ca_setup, test_session_trade, ca_teardown);

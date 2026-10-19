@@ -91,6 +91,7 @@ struct _LfCaptain {
 	/* detailed ships: the models and the walkable decks */
 	LfMesh              *ship_models[LF_CAPTAIN_SHIP_CLASSES];     /* owned, resolved once */
 	LfCollisionGeometry *deck_geometry[LF_CAPTAIN_SHIP_CLASSES];   /* owned, from the models */
+	gboolean             builtin_model[LF_CAPTAIN_SHIP_CLASSES];   /* the gaps unit: ours, not a mod's */
 	GHashTable          *decks;        /* ship id -> LfCaptainDeck * */
 	LfCollisionWorld    *deck_world;   /* owned: the collision world the decks are in */
 	guint                deck_ship;    /* the deck the player stands on (not at her helm) */

@@ -237,9 +237,8 @@ mast_of(
 	gfloat           *z,
 	gfloat           *height
 ){
-	*z = m == 0 ? 0.02f * (gfloat)type->length : m == 1 ? 0.28f * (gfloat)type->length :
-	     -0.3f * (gfloat)type->length;
-	*height = (gfloat)type->length * (m == 0 ? 0.8f : 0.6f) * (type->length > 15.0 ? 0.9f : 1.0f);
+	*z = (gfloat)lf_ship_type_get_mast_z(type, m);
+	*height = (gfloat)lf_ship_type_get_mast_height(type, m);
 }
 
 /* a lantern: lit glass by night, dark by day */

@@ -469,7 +469,7 @@ lf_captain_build_ship_model(
 		gfloat z;
 		gfloat base;
 
-		z = i == 0 ? 0.02f * plan.length : i == 1 ? 0.28f * plan.length : -0.3f * plan.length;
+		z = (gfloat)lf_ship_type_get_mast_z(type, i);
 		base = plan.quarterdeck && z <= plan.quarter_fore && z >= plan.quarter_aft ? QUARTER_HEIGHT : 0.0f;
 		lo[0] = -0.3f;
 		lo[1] = base;
@@ -604,6 +604,7 @@ lf_captain_get_ship_model(
 	mesh = assets != NULL ? lf_assets_get_named_model(assets, name, &error) : NULL;
 	if (mesh != NULL) {
 		self->ship_models[klass] = lf_mesh_ref(mesh);
+		self->builtin_model[klass] = FALSE;
 		return mesh;
 	}
 	if (error != NULL && !g_error_matches(error, LF_ERROR, LF_ERROR_NOT_FOUND))
@@ -611,6 +612,7 @@ lf_captain_get_ship_model(
 
 	/* --- else ours --- */
 	self->ship_models[klass] = lf_captain_build_ship_model(lf_sea_get_table(self->sea), klass);
+	self->builtin_model[klass] = self->ship_models[klass] != NULL;
 	return self->ship_models[klass];
 }
 
@@ -622,6 +624,68 @@ lf_captain_forget_ship_models(LfCaptain *self)
 	for (i = 0; i < LF_CAPTAIN_SHIP_CLASSES; i++) {
 		g_clear_pointer(&self->ship_models[i], lf_mesh_unref);
 		g_clear_object(&self->deck_geometry[i]);
+	}
+}
+
+/* an axis-aligned box's twelve triangles, in the deck's frame */
+static void
+append_box(
+	LfCollisionGeometry *geometry,
+	const gfloat        *lo,
+	const gfloat        *hi
+){
+	static const guint faces[6][4] = {
+		{ 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 }, { 4, 5, 7, 6 }, { 0, 2, 3, 1 }
+	};
+	gfloat c[8][3];
+	guint i;
+
+	for (i = 0; i < 8; i++) {
+		c[i][0] = (i & 1u) != 0 ? hi[0] : lo[0];
+		c[i][1] = (i & 2u) != 0 ? hi[1] : lo[1];
+		c[i][2] = (i & 4u) != 0 ? hi[2] : lo[2];
+	}
+	for (i = 0; i < 6; i++) {
+		lf_collision_geometry_append_triangle(geometry, c[faces[i][0]], c[faces[i][1]], c[faces[i][2]],
+		                                      LF_COLLISION_TAG_STATIC);
+		lf_collision_geometry_append_triangle(geometry, c[faces[i][0]], c[faces[i][2]], c[faces[i][3]],
+		                                      LF_COLLISION_TAG_STATIC);
+	}
+}
+
+/*
+ * append_masts:
+ * The gaps unit (U15.3's masts did not collide, only their steps): a
+ * square post round each mast of @type where the sea draws it
+ * (lf-sea-draw.c: the main mast amidships, a foremast ahead, a mizzen
+ * abaft; its base's radius; up to its height above the deck), so a
+ * walker on the deck goes round a mast, not through it.
+ */
+static void
+append_masts(
+	LfCollisionGeometry *geometry,
+	const LfShipType    *type,
+	LfShipClass          klass
+){
+	guint m;
+
+	if (type == NULL || klass == LF_SHIP_CLASS_ROWBOAT)
+		return;
+	for (m = 0; m < type->masts; m++) {
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat z;
+		gfloat r;
+
+		z = (gfloat)lf_ship_type_get_mast_z(type, m);
+		r = 0.18f + (gfloat)type->beam * 0.02f;
+		lo[0] = -r;
+		lo[1] = 0.0f;
+		lo[2] = z - r;
+		hi[0] = r;
+		hi[1] = (gfloat)lf_ship_type_get_mast_height(type, m);
+		hi[2] = z + r;
+		append_box(geometry, lo, hi);
 	}
 }
 
@@ -642,8 +706,25 @@ deck_geometry(
 	self->deck_geometry[klass] = lf_collision_geometry_new();
 	/* the sidecar's collision decides (a mod's "none" has no deck) */
 	lf_collision_geometry_append_mesh(self->deck_geometry[klass], mesh, NULL, LF_COLLISION_TAG_STATIC);
+	/* the gaps unit: our model's masts are the sea's (drawn over their
+	 * steps); their collision is a post round each, its whole height */
+	if (self->builtin_model[klass] &&
+	    lf_collision_geometry_get_triangle_count(self->deck_geometry[klass]) > 0)
+		append_masts(self->deck_geometry[klass], lf_ship_table_get_ship_type(lf_sea_get_table(self->sea), klass),
+		             klass);
 	return lf_collision_geometry_get_triangle_count(self->deck_geometry[klass]) > 0 ?
 	       self->deck_geometry[klass] : NULL;
+}
+
+LfCollisionGeometry *
+lf_captain_get_deck_geometry(
+	LfCaptain   *self,
+	LfShipClass  klass
+){
+	g_return_val_if_fail(LF_IS_CAPTAIN(self), NULL);
+	g_return_val_if_fail((guint)klass < LF_CAPTAIN_SHIP_CLASSES, NULL);
+
+	return deck_geometry(self, klass);
 }
 
 /* ================================================================== */

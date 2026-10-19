@@ -614,9 +614,48 @@ lf_wind_sample(
 
 	/* --- gusts over minutes: two incommensurate swings --- */
 	minutes = hours * 60.0;
-	gust = 1.0 + 0.12 * sin(minutes * 0.21 + (gdouble)(day % 97u)) + 0.08 * sin(minutes * 0.47 + 1.7);
+	(void)minutes;
+	gust = lf_wind_get_gust(day, hours, NULL);
 	out->speed = (today_speed + (next_speed - today_speed) * blend) * gust * weather_factor(weather);
 	out->speed = MAX(out->speed, 0.0);
+}
+
+gdouble
+lf_ship_type_get_mast_z(
+	const LfShipType *type,
+	guint             mast
+){
+	g_return_val_if_fail(type != NULL, 0.0);
+
+	return mast == 0 ? 0.02 * type->length : mast == 1 ? 0.28 * type->length : -0.3 * type->length;
+}
+
+gdouble
+lf_ship_type_get_mast_height(
+	const LfShipType *type,
+	guint             mast
+){
+	g_return_val_if_fail(type != NULL, 0.0);
+
+	return type->length * (mast == 0 ? 0.8 : 0.6) * (type->length > 15.0 ? 0.9 : 1.0);
+}
+
+gdouble
+lf_wind_get_gust(
+	guint    day,
+	gdouble  hours,
+	gdouble *out_veer
+){
+	gdouble minutes;
+
+	if (!isfinite(hours))
+		hours = 0.0;
+	minutes = hours * 60.0;
+	/* two incommensurate swings over minutes (U15.1's seeded field) */
+	if (out_veer != NULL)
+		*out_veer = 6.0 * sin(minutes * 0.33 + (gdouble)(day % 89u) * 0.7) +
+		            3.0 * sin(minutes * 0.71 + 0.4);
+	return 1.0 + 0.12 * sin(minutes * 0.21 + (gdouble)(day % 97u)) + 0.08 * sin(minutes * 0.47 + 1.7);
 }
 
 gdouble

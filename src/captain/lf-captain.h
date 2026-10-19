@@ -1147,6 +1147,23 @@ lf_captain_get_ship_model(
 );
 
 /**
+ * lf_captain_get_deck_geometry:
+ * @self: the captain
+ * @klass: a ship class
+ *
+ * The collision triangles a ship of @klass puts into the world (in her
+ * deck's frame): her model's, and with the built-in model a post round
+ * each mast to its height (the gaps unit: the masts collide).
+ *
+ * Returns: (transfer none) (nullable): the triangles, %NULL for none
+ */
+LfCollisionGeometry *
+lf_captain_get_deck_geometry(
+	LfCaptain   *self,
+	LfShipClass  klass
+);
+
+/**
  * lf_captain_get_deck_transform:
  * @self: the captain
  * @ship: a ship's id

@@ -229,9 +229,8 @@ draw_rig(
 		gfloat drop;
 
 		/* the main mast amidships, a foremast ahead, a mizzen abaft */
-		z = m == 0 ? 0.02f * (gfloat)type->length : m == 1 ? 0.28f * (gfloat)type->length :
-		    -0.3f * (gfloat)type->length;
-		height = (gfloat)type->length * (m == 0 ? 0.8f : 0.6f) * (type->length > 15.0 ? 0.9f : 1.0f);
+		z = (gfloat)lf_ship_type_get_mast_z(type, m);
+		height = (gfloat)lf_ship_type_get_mast_height(type, m);
 		cylinder(0.0f, freeboard, z, 0.12f + (gfloat)type->beam * 0.012f, 0.18f + (gfloat)type->beam * 0.02f,
 		         height, &wood);
 		yard = (gfloat)type->beam * (type->rig == LF_SHIP_RIG_SQUARE ? 0.85f : 0.7f);

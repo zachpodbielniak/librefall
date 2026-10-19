@@ -167,6 +167,6 @@ The section =captain=, version 1 (=LF_SAVE_VERSION_CAPTAIN=, [[file:../save/conv
 
 - The harbourmasters stand in their own huts: Daggerfall's people do not talk about contracts.
 - Naval combat's ships are models when drawn but have no walkable decks (the deck fight is U15.2's hold); a privateer is judged as a pirate, not by her kingdom.
-- Masts do not collide (their steps do); the quay has no collision, so one boards from a quay by Activate, not by walking on.  (The decks ride the swell since the gaps unit.)
+- Closed by the gaps unit: the decks ride the swell; the built-in model's masts collide (a post round each to its height where the sea draws it, =lf_ship_type_get_mast_z()= / =_get_mast_height()=, =lf_captain_get_deck_geometry()=; a mod's model collides as its sidecar says); the quay is walked on ([[file:harbours.org][harbours.org]]).
 - U15.2's deck fight is still laid out in the ship's hold (its own custom interior), not on these decks.
 - With =sea.combat= off the escorted merchantman still makes her way as a drawn cog on a straight line (nothing at sea could attack her then).

@@ -59,6 +59,14 @@ G_BEGIN_DECLS
 #define LF_SEA_DOCK_REACH (30.0)
 
 /**
+ * LF_SEA_QUAY_LOAD_ID:
+ *
+ * The load ids of the quays' collision objects (the gaps unit: a quay
+ * is walked on): this base plus a counter.
+ */
+#define LF_SEA_QUAY_LOAD_ID (G_GUINT64_CONSTANT(0x9a40000000000000))
+
+/**
  * LF_SEA_SURFACE_LEVEL:
  *
  * The classic level the sea's surface region carries in the player's
@@ -380,6 +388,23 @@ lf_sea_get_harbours_near(
 	LfSea   *self,
 	gdouble  world_x,
 	gdouble  world_z
+);
+
+/**
+ * lf_sea_get_quay:
+ * @self: the sea
+ * @harbour: a harbour
+ *
+ * The gaps unit: the quay's object in the exterior's collision world
+ * while the harbour is near the player (sea.harbours, outside): its
+ * plank deck and head as they are drawn, at the quay's foot and heading.
+ *
+ * Returns: (transfer none) (nullable): the quay's collision object
+ */
+LfSceneObject *
+lf_sea_get_quay(
+	LfSea     *self,
+	LfHarbour *harbour
 );
 
 /**
