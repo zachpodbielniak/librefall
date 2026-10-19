@@ -41,6 +41,12 @@ G_BEGIN_DECLS
  */
 #define LF_SERVER_CRAFTING_SPOT_SLACK (1.5)
 
+/**
+ * LF_SERVER_CRAFTING_MAX_STATIONS:
+ * The most stations one room may describe or have placed (the gaps unit).
+ */
+#define LF_SERVER_CRAFTING_MAX_STATIONS (256)
+
 #define LF_TYPE_SERVER_CRAFTING_WORLD (lf_server_crafting_world_get_type())
 G_DECLARE_INTERFACE(LfServerCraftingWorld, lf_server_crafting_world, LF, SERVER_CRAFTING_WORLD, GObject)
 
@@ -73,7 +79,10 @@ struct _LfServerCraftingWorldInterface {
  *   (stations are the buildings' that hold them);
  * - "spots" a(ddd) (optional): the gather spots in the room's frame; a
  *   room without them is not checked spot by spot (an exterior: the game
- *   places its herbs around the player).
+ *   places its herbs around the player);
+ * - "stations" a(sddd) (optional, the gaps unit): crafting stations that
+ *   stand in the room besides its building's (a mod's, placed by a
+ *   script): the station's id and where it stands in the room's frame.
  *
  * Returns: (transfer full) (nullable): the description, or %NULL for a
  *   room the world does not know (without @error: the server checks

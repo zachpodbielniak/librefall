@@ -11,6 +11,7 @@
 #include "librefall.h"
 
 #include <math.h>
+#include <string.h>
 
 G_DEFINE_INTERFACE(LfServerCraftingWorld, lf_server_crafting_world, G_TYPE_OBJECT)
 
@@ -46,6 +47,7 @@ lf_server_crafting_description_check(
 	GError   **error
 ){
 	g_autoptr(GVariant) spots = NULL;
+	g_autoptr(GVariant) stations = NULL;
 	const gchar *place;
 	gint32 building;
 
@@ -79,6 +81,30 @@ lf_server_crafting_description_check(
 		while (g_variant_iter_next(&iter, "(ddd)", &x, &y, &z)) {
 			if (!isfinite(x) || !isfinite(y) || !isfinite(z)) {
 				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a room's spot is not finite");
+				return FALSE;
+			}
+		}
+	}
+	/* the gaps unit: stations standing in the room (a mod's, placed by a
+	 * script), "stations" a(sddd): the station's id and where it stands */
+	stations = g_variant_lookup_value(description, "stations", NULL);
+	if (stations != NULL) {
+		GVariantIter iter;
+		const gchar *id;
+		gdouble x;
+		gdouble y;
+		gdouble z;
+
+		if (!g_variant_is_of_type(stations, G_VARIANT_TYPE("a(sddd)")) ||
+		    g_variant_n_children(stations) > LF_SERVER_CRAFTING_MAX_STATIONS) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a room's stations are at most %d (sddd)",
+			            LF_SERVER_CRAFTING_MAX_STATIONS);
+			return FALSE;
+		}
+		g_variant_iter_init(&iter, stations);
+		while (g_variant_iter_next(&iter, "(&sddd)", &id, &x, &y, &z)) {
+			if (id[0] == '\0' || strlen(id) > 64 || !isfinite(x) || !isfinite(y) || !isfinite(z)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "a room's station is malformed");
 				return FALSE;
 			}
 		}

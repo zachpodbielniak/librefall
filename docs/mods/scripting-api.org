@@ -1764,6 +1764,8 @@ What a server-side mod reaches inside =librefall-server=: the server is found th
 | =state_step(from, fn)= | a version, a function name | =true= | =fn(text)= converts the state from =from= to =from + 1= (the server-side =lf.save.register_step=) |
 | =state_get()= | none | string or nil | the stored state, converted by the steps on the first read; raises when the stored version is newer than the mod's or a step is missing |
 | =state_set(text)= | UTF-8 text up to 16 MiB | =true= | written at the next save (every minute, a suspension, the stop); raises when the stored state is newer |
+| =place_station(room, station, x, y, z)= | a room key, a station of the professions table, where it stands in the room's frame | =true= | the gaps unit: a crafting station on the realm (=lf_server_crafting_place_station()=); raises for an unknown station or a bad room |
+| =clear_stations(room)= | a room key | how many were placed there | takes the room's placed stations away |
 
 The server's hook points (=server-player-joined=, =server-player-left=, =server-room-opened=, =server-room-closed=, =server-chat=, =server-command=) and the formula hooks (the realm's rules) are connected with =lf.on()= as usual ([[file:../hooks/reference.org][hooks/reference.org]]).
 

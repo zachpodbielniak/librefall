@@ -238,6 +238,48 @@ lf_server_crafting_writ_recipe(
 LfServerCrafting *
 lf_server_get_crafting(LfServer *server);
 
+/**
+ * lf_server_crafting_place_station:
+ * @self: an #LfServerCrafting
+ * @room: a room key
+ * @station: a station of the professions table (an anvil, a forge ...)
+ * @position: (array fixed-size=3): where it stands, the room's frame
+ * @error: return location for a #GError
+ *
+ * The gaps unit (M18 knew no stations scripts place): a station stands in
+ * @room on the realm, as a server mod puts one there
+ * (lf.server.place_station()).  A craft needing it is allowed within reach
+ * of it in a room the crafting world describes, as in a building that
+ * holds it.  Runtime only: a mod places its stations again at start.
+ *
+ * Returns: %TRUE when placed; %LF_ERROR_NOT_FOUND for an unknown
+ *   station, %LF_ERROR_INVALID_DATA for a bad room or place,
+ *   %LF_ERROR_NOT_ALLOWED past %LF_SERVER_CRAFTING_MAX_STATIONS
+ */
+gboolean
+lf_server_crafting_place_station(
+	LfServerCrafting  *self,
+	const gchar       *room,
+	const gchar       *station,
+	const gdouble     *position,
+	GError           **error
+);
+
+/**
+ * lf_server_crafting_clear_stations:
+ * @self: an #LfServerCrafting
+ * @room: a room key
+ *
+ * Takes the stations placed in @room away.
+ *
+ * Returns: how many there were
+ */
+guint
+lf_server_crafting_clear_stations(
+	LfServerCrafting *self,
+	const gchar      *room
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CRAFTING_H */
