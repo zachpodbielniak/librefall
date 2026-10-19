@@ -222,7 +222,7 @@ lf_sound_library_get_clip_for_id(
 	return lf_snd_file_get_record_index(self->snd, id);
 }
 
-/* the loose file of a named clip: Sound/<name>.wav, then .ogg */
+/* the loose file of a named clip: Sound/<name>.wav, then .ogg, then .mp3 */
 static gchar *
 find_named_file(
 	LfSoundLibrary  *self,
@@ -231,13 +231,16 @@ find_named_file(
 ){
 	g_autofree gchar *wav = NULL;
 	g_autofree gchar *ogg = NULL;
-	const gchar *candidates[3];
+	g_autofree gchar *mp3 = NULL;
+	const gchar *candidates[4];
 
 	wav = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.wav", name);
 	ogg = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.ogg", name);
+	mp3 = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.mp3", name);
 	candidates[0] = wav;
 	candidates[1] = ogg;
-	candidates[2] = NULL;
+	candidates[2] = mp3;
+	candidates[3] = NULL;
 	return lf_vfs_find_override_first(self->vfs, candidates, out_owner, NULL);
 }
 
@@ -443,6 +446,21 @@ load_override(
 
 		ogg = g_bytes_new_take(contents, length);
 		converted = lf_ogg_vorbis_to_wav(ogg, &error);
+		if (converted == NULL) {
+			g_warning("sound: replacement %s (from %s): %s; using the original",
+			          path, owner != NULL ? owner : "?", error->message);
+			return NULL;
+		}
+		g_debug("sound: clip %d from %s (%s)", clip, path, owner != NULL ? owner : "?");
+		return converted;
+	}
+	/* an MPEG audio clip (Immersive Footsteps') likewise, gaps G8 */
+	if (g_str_has_suffix(path, ".mp3") || g_str_has_suffix(path, ".MP3")) {
+		g_autoptr(GBytes) mpeg = NULL;
+		GBytes *converted;
+
+		mpeg = g_bytes_new_take(contents, length);
+		converted = lf_mp3_to_wav(mpeg, &error);
 		if (converted == NULL) {
 			g_warning("sound: replacement %s (from %s): %s; using the original",
 			          path, owner != NULL ? owner : "?", error->message);

@@ -381,6 +381,222 @@ make_wav(
 	return g_byte_array_free_to_bytes(b);
 }
 
+/*
+ * The ADPCM codecs of FSB5 banks (gaps G8), decoded to 16-bit PCM.  Each
+ * channel is interleaved with the others at the codec's block size: 8
+ * bytes (14 samples) for GC ADPCM, 36 bytes (65 samples) for IMA, 16 bytes
+ * (28 samples) for the PlayStation formats.  The decoders return the
+ * samples of every channel interleaved, ready for make_wav().
+ */
+
+/* a signed nibble */
+static gint
+nibble_signed(guint v)
+{
+	return v >= 8 ? (gint)v - 16 : (gint)v;
+}
+
+static gint16
+clamp16(gint v)
+{
+	return (gint16)CLAMP(v, -32768, 32767);
+}
+
+/*
+ * decode_gcadpcm:
+ * Nintendo DSP ADPCM: 8-byte frames of a header (the high nibble picks a
+ * coefficient pair of the channel's 16, the low one is the scale
+ * exponent) and 14 samples; @coefs is 16 big-endian s16 per channel.
+ */
+static GBytes *
+decode_gcadpcm(
+	const guint8 *data,
+	gsize         length,
+	guint         channels,
+	const guint8 *coefs
+){
+	GByteArray *out;
+	gsize frames;
+	gsize f;
+	gint hist1[8] = { 0 };
+	gint hist2[8] = { 0 };
+	guint c;
+
+	frames = length / (8 * channels);
+	out = g_byte_array_sized_new((guint)(frames * 14 * channels * 2));
+	for (f = 0; f < frames; f++) {
+		gint16 block[8][14];
+
+		for (c = 0; c < channels; c++) {
+			const guint8 *frame;
+			const guint8 *k;
+			gint c1;
+			gint c2;
+			gint scale;
+			guint i;
+
+			frame = data + (f * channels + c) * 8;
+			k = coefs + c * 32 + ((frame[0] >> 4) & 7) * 4;
+			c1 = (gint16)((guint16)k[0] << 8 | k[1]);
+			c2 = (gint16)((guint16)k[2] << 8 | k[3]);
+			scale = 1 << (frame[0] & 15);
+			for (i = 0; i < 14; i++) {
+				guint byte;
+				gint nib;
+				gint v;
+
+				byte = frame[1 + i / 2];
+				nib = nibble_signed((i & 1) ? (byte & 15) : (byte >> 4));
+				v = (((nib * scale) << 11) + 1024 + c1 * hist1[c] + c2 * hist2[c]) >> 11;
+				block[c][i] = clamp16(v);
+				hist2[c] = hist1[c];
+				hist1[c] = block[c][i];
+			}
+		}
+		{
+			guint i;
+
+			for (i = 0; i < 14; i++)
+				for (c = 0; c < channels; c++)
+					put_u16(out, (guint16)block[c][i]);
+		}
+	}
+	return g_byte_array_free_to_bytes(out);
+}
+
+/*
+ * decode_ima:
+ * FMOD's IMA ADPCM: a 36-byte block per channel, in turn: a 16-bit first
+ * sample, the step index and 32 bytes of 4-bit codes (low nibble first),
+ * 65 samples a block.
+ */
+static GBytes *
+decode_ima(
+	const guint8 *data,
+	gsize         length,
+	guint         channels
+){
+	static const gint8 index_adjust[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+	static const guint16 steps[89] = {
+		7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55,
+		60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+		337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411,
+		1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+		5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500,
+		20350, 22385, 24623, 27086, 29794, 32767
+	};
+	GByteArray *out;
+	gsize blocks;
+	gsize b;
+	guint c;
+
+	blocks = length / (36 * channels);
+	out = g_byte_array_sized_new((guint)(blocks * 65 * channels * 2));
+	for (b = 0; b < blocks; b++) {
+		gint16 block[8][65];
+
+		for (c = 0; c < channels; c++) {
+			const guint8 *p;
+			gint predictor;
+			gint index;
+			guint i;
+
+			p = data + (b * channels + c) * 36;
+			predictor = (gint16)((guint16)p[0] | (guint16)p[1] << 8);
+			index = CLAMP((gint)p[2], 0, 88);
+			block[c][0] = (gint16)predictor;
+			for (i = 0; i < 64; i++) {
+				guint code;
+				gint step;
+				gint diff;
+
+				code = (i & 1) ? (guint)(p[4 + i / 2] >> 4) : (guint)(p[4 + i / 2] & 15);
+				step = steps[index];
+				diff = step >> 3;
+				if (code & 4)
+					diff += step;
+				if (code & 2)
+					diff += step >> 1;
+				if (code & 1)
+					diff += step >> 2;
+				predictor = (code & 8) ? predictor - diff : predictor + diff;
+				predictor = clamp16(predictor);
+				index = CLAMP(index + index_adjust[code & 7], 0, 88);
+				block[c][1 + i] = (gint16)predictor;
+			}
+		}
+		{
+			guint i;
+
+			for (i = 0; i < 65; i++)
+				for (c = 0; c < channels; c++)
+					put_u16(out, (guint16)block[c][i]);
+		}
+	}
+	return g_byte_array_free_to_bytes(out);
+}
+
+/*
+ * decode_vag:
+ * PlayStation ADPCM (VAG and HEVAG): 16-byte frames of a shift and
+ * predictor byte, a flag byte and 28 samples; an end flag (1) stops the
+ * channel's frame, and the predictor picks one of five filters.
+ */
+static GBytes *
+decode_vag(
+	const guint8 *data,
+	gsize         length,
+	guint         channels
+){
+	static const gint filters[5][2] = {
+		{ 0, 0 }, { 60, 0 }, { 115, -52 }, { 98, -55 }, { 122, -60 }
+	};
+	GByteArray *out;
+	gsize frames;
+	gsize f;
+	gint hist1[8] = { 0 };
+	gint hist2[8] = { 0 };
+	guint c;
+
+	frames = length / (16 * channels);
+	out = g_byte_array_sized_new((guint)(frames * 28 * channels * 2));
+	for (f = 0; f < frames; f++) {
+		gint16 block[8][28];
+
+		for (c = 0; c < channels; c++) {
+			const guint8 *frame;
+			guint predictor;
+			guint shift;
+			guint i;
+
+			frame = data + (f * channels + c) * 16;
+			predictor = MIN((guint)(frame[0] >> 4), 4u);
+			shift = frame[0] & 15;
+			for (i = 0; i < 28; i++) {
+				guint byte;
+				gint nib;
+				gint v;
+
+				byte = frame[2 + i / 2];
+				nib = (gint16)(((i & 1) ? (byte >> 4) : (byte & 15)) << 12);
+				v = (nib >> (shift > 12 ? 9 : shift)) +
+				    ((hist1[c] * filters[predictor][0] + hist2[c] * filters[predictor][1] + 32) >> 6);
+				block[c][i] = clamp16(v);
+				hist2[c] = hist1[c];
+				hist1[c] = block[c][i];
+			}
+		}
+		{
+			guint i;
+
+			for (i = 0; i < 28; i++)
+				for (c = 0; c < channels; c++)
+					put_u16(out, (guint16)block[c][i]);
+		}
+	}
+	return g_byte_array_free_to_bytes(out);
+}
+
 GBytes *
 lf_fsb5_extract(
 	const guint8  *data,
@@ -409,7 +625,9 @@ lf_fsb5_extract(
 	guint64 offset;
 	guint64 end;
 	gboolean more;
+	const guint8 *dsp_coefs;
 
+	dsp_coefs = NULL;
 	if (out_extension != NULL)
 		*out_extension = NULL;
 	if (out_codec != NULL)
@@ -466,6 +684,8 @@ lf_fsb5_extract(
 			channels = lf_unity_reader_u8(&r);
 		else if (type == 2 && size >= 4)
 			rate = lf_unity_reader_u32(&r);
+		else if (type == 6 && size >= 32 && at + size <= length)
+			dsp_coefs = data + at;     /* GC ADPCM: 16 big-endian s16 per channel */
 		(void)lf_unity_reader_seek(&r, at);
 		(void)lf_unity_reader_skip(&r, size);
 	}
@@ -509,6 +729,39 @@ lf_fsb5_extract(
 		if (out_extension != NULL)
 			*out_extension = "mp3";
 		return g_bytes_new(data + data_start + offset, (gsize)(end - offset));
+	case LF_FSB5_GCADPCM: {
+		g_autoptr(GBytes) pcm = NULL;
+
+		if (channels > 8 || dsp_coefs == NULL || dsp_coefs + 32 * channels > data + length) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "GC ADPCM AudioClip without its coefficient chunk for %u channels", channels);
+			return NULL;
+		}
+		pcm = decode_gcadpcm(data + data_start + offset, (gsize)(end - offset), channels,
+		                     dsp_coefs);
+		if (out_extension != NULL)
+			*out_extension = "wav";
+		return make_wav((const guint8 *)g_bytes_get_data(pcm, NULL), g_bytes_get_size(pcm),
+		                channels, rate, 16, FALSE);
+	}
+	case LF_FSB5_IMAADPCM:
+	case LF_FSB5_VAG:
+	case LF_FSB5_HEVAG: {
+		g_autoptr(GBytes) pcm = NULL;
+
+		if (channels > 8) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "ADPCM AudioClip with %u channels", channels);
+			return NULL;
+		}
+		pcm = codec == LF_FSB5_IMAADPCM
+		      ? decode_ima(data + data_start + offset, (gsize)(end - offset), channels)
+		      : decode_vag(data + data_start + offset, (gsize)(end - offset), channels);
+		if (out_extension != NULL)
+			*out_extension = "wav";
+		return make_wav((const guint8 *)g_bytes_get_data(pcm, NULL), g_bytes_get_size(pcm),
+		                channels, rate, 16, FALSE);
+	}
 	case LF_FSB5_VORBIS:
 		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
 		            "Vorbis AudioClip: FMOD strips the Vorbis setup header (only its CRC "

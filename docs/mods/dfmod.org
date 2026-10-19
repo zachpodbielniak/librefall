@@ -94,7 +94,7 @@ Translation packs are not read from bundles or mod overlays: =LfL10n= is process
 
 * Limits
 
-- Vorbis AudioClips (Unity's default import for sounds) cannot be rebuilt: FMOD's FSB5 container keeps only a CRC of the Vorbis setup header, and rebuilding it needs FMOD's table of setup headers, which librefall does not have.  ADPCM and console codecs are not extracted either.  Such clips are listed with the reason; the player can use the mod's loose-file release.
+- Vorbis AudioClips (Unity's default import for sounds) cannot be rebuilt (the table of stock setup headers is FMOD's own data; nothing in the bank reconstructs it): FMOD's FSB5 container keeps only a CRC of the Vorbis setup header, and rebuilding it needs FMOD's table of setup headers, which librefall does not have.  GC ADPCM, IMA ADPCM and the PlayStation VAG / HEVAG clips (console AudioClips) are rebuilt as 16-bit PCM WAV since the gaps pass ([[file:../formats/dfmod.org][formats/dfmod.org]]); XMA, CELT, ATRAC9 and xWMA need their platform decoders and are not.  Such clips are listed with the reason; the player can use the mod's loose-file release.
 - Crunch-compressed textures (DXT1Crunched, DXT5Crunched) are listed, not decoded.
 - Meshes, prefabs and materials are not read from bundles (model replacement is U9.3's, from glTF / loose files).
 - C# code is never compiled or run; behaviour from script mods comes from librefall's own mods.

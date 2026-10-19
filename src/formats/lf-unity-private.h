@@ -342,7 +342,10 @@ lf_dxt_decode(
 #define LF_FSB5_PCM24    (3)
 #define LF_FSB5_PCM32    (4)
 #define LF_FSB5_PCMFLOAT (5)
+#define LF_FSB5_GCADPCM  (6)
 #define LF_FSB5_IMAADPCM (7)
+#define LF_FSB5_VAG      (8)
+#define LF_FSB5_HEVAG    (9)
 #define LF_FSB5_MPEG     (11)
 #define LF_FSB5_VORBIS   (15)
 
@@ -354,9 +357,12 @@ lf_fsb5_codec_name(guint32 mode);
  * lf_fsb5_extract:
  * Extracts the first sample of an FSB5 bank: PCM8 / PCM16 / PCM24 /
  * PCM32 / PCM float become a PCM WAV file (@out_extension "wav"), MPEG
- * the raw MP3 frames ("mp3").  Vorbis needs the setup header FMOD strips
- * (only a CRC of it is stored) and fails with LF_ERROR_UNSUPPORTED, as
- * do the ADPCM and console codecs.  Malformed banks fail with
+ * the raw MP3 frames ("mp3"); GC ADPCM, IMA ADPCM and the PlayStation VAG
+ * and HEVAG become 16-bit PCM WAV (gaps G8; any channel count up to 8,
+ * the bank's rate).  Vorbis needs the setup header FMOD strips (only a
+ * CRC of it is stored, the table of stock headers is FMOD's) and fails
+ * with LF_ERROR_UNSUPPORTED, as do XMA, CELT, ATRAC9 and xWMA, which need
+ * their platform decoders.  Malformed banks fail with
  * LF_ERROR_INVALID_DATA.  @out_codec receives the bank's codec.
  */
 GBytes *

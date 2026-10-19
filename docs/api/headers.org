@@ -77,6 +77,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =audio/lf-music.h= | [[file:../audio/music.org][audio/music.org]] |
 | =audio/lf-music-player.h= | [[file:../audio/music.org][audio/music.org]] |
 | =audio/lf-ogg.h= | [[file:../mods/loose-files.org][mods/loose-files.org]] |
+| =audio/lf-mp3.h= | [[file:../mods/loose-files.org][mods/loose-files.org]] |
 | =audio/lf-sfx.h= | [[file:../audio/sound-effects.org][audio/sound-effects.org]] |
 | =audio/lf-sound-events.h= | [[file:../audio/sound-events.org][audio/sound-events.org]] |
 | =audio/lf-sound-beds.h= | [[file:../audio/sound-beds.org][audio/sound-beds.org]] |
