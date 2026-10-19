@@ -26,11 +26,28 @@ lf.config_set("combat.tab-targeting", true)
 
 local first = nil
 
+-- two-argument arctangent (LuaJIT's math.atan takes one)
+local atan2 = math.atan2 or math.atan
+
+-- keeps the view on the target (or @unit) so the shot shows it and its ring
+local function face_target(unit)
+	local id = lf.target.id(unit)
+	if id == "" then
+		return
+	end
+	local dx = lf.entity.x(id) - lf.player.x()
+	local dz = lf.entity.z(id) - lf.player.z()
+	local dy = (lf.entity.y(id) + 0.4) - (lf.player.y() + 1.6)
+	lf.player.look(math.deg(atan2(dx, dz)), math.deg(atan2(dy, math.sqrt(dx * dx + dz * dz))))
+end
+
 local steps = {
 	{ name = "01-tab", wait = 30, act = function()
 		lf.test.assert(lf.target.enabled(), "tab targeting is on")
 	end, ready = function()
 		return lf.target.next()
+	end, each = function()
+		face_target()
 	end, check = function()
 		first = lf.target.id()
 		lf.test.assert(first ~= "", "a target")
@@ -40,6 +57,8 @@ local steps = {
 	{ name = "02-focus", wait = 30, act = function()
 		lf.test.assert(lf.target.focus(), "the target became the focus")
 		lf.target.next()
+	end, each = function()
+		face_target()
 	end, check = function()
 		lf.test.assert(lf.target.describe("focus") ~= "", "the focus stays")
 		lf.test.assert_eq(lf.target.id("focus"), first, "the focus is the first target")
@@ -48,6 +67,8 @@ local steps = {
 	{ name = "03-attack", wait = 20, act = function()
 		lf.player.ready_weapon(true)
 		lf.test.assert(lf.target.start_attack(), "auto-attack on")
+	end, each = function()
+		face_target()
 	end, check = function()
 		lf.target.stop_attack()
 	end },
@@ -109,6 +130,9 @@ local function advance()
 		phase = "wait"
 		frames = 0
 	elseif phase == "wait" then
+		if step.each then
+			step.each()
+		end
 		if frames >= step.wait then
 			lf.test.screenshot(step.name .. ".png")
 			phase = "shot"

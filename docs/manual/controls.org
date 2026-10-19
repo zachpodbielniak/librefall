@@ -62,7 +62,7 @@ With =combat.tab-targeting= (or =--tab-targeting=; [[file:../combat/targeting.or
 | =focus-target= | first side mouse button (=MouseSide=) | your target becomes your focus; pressed on your focus, the focus goes |
 | =target-focus= | none | your focus becomes your target |
 
-*Which keys move.*  Every letter, digit and function key already has an action and the binding catalogue has no keyboard chords, so the option takes keys only while it is on, and says what it moved (the message line and =lf.target.key_notes()=):
+*Which keys move.*  Every letter, digit and function key already has an action and the binding catalogue has no keyboard chords, so the option takes keys only while it is on, and says what it moved (on the message line when it is turned on in play, and in =lf.target.key_notes()=):
 
 - Tab is the mode wheel's (=interaction-wheel=): while the option is on Tab is =target-next= and the mode wheel moves to keypad 0 (=KP0=, free).  The modifiers stay what they are: Shift+Tab and Control+Tab read the Run and Sneak keys held with Tab.
 - The right mouse button and the first side button (=MouseSide=) were free.

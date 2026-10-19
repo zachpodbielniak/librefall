@@ -2217,7 +2217,18 @@ on_option(
 	(void)config;
 	(void)pspec;
 	self = LF_TARGETING(user_data);
-	lf_targeting_apply_keys(self, lf_targeting_is_enabled(self));
+	/* the keys move; what they displaced goes to the message line */
+	if (lf_targeting_apply_keys(self, lf_targeting_is_enabled(self)) && lf_targeting_is_enabled(self)) {
+		guint i;
+
+		for (i = 0; self->keys != NULL && i < self->keys->notes->len; i++) {
+			g_autofree gchar *line = NULL;
+
+			line = g_strdup_printf(LF_TR("Tab targeting keys: %s"),
+			                       (const gchar *)g_ptr_array_index(self->keys->notes, i));
+			post(self, line);
+		}
+	}
 	if (!lf_targeting_is_enabled(self)) {
 		lf_targeting_clear_target(self);
 		lf_targeting_clear_focus(self);

@@ -844,6 +844,41 @@ test_keys(
 	g_assert_false(lf_targeting_apply_keys(f->targeting, FALSE));
 }
 
+/* the "Use controller" preset (U21.1), then the option: the stick clicks */
+static void
+test_pad_preset(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) camera = NULL;
+	LfConfig *config;
+
+	(void)data;
+	config = f->world.config;
+	g_object_set(config, "combat-tab-targeting", FALSE, NULL);
+	g_assert_true(lf_controller_apply_preset(config, LF_CONTROLLER_FAMILY_DUALSENSE, FALSE, &error));
+	g_assert_no_error(error);
+	camera = lf_controller_preset_get_keys(LF_CONTROLLER_FAMILY_DUALSENSE, "toggle-camera");
+	g_assert_nonnull(camera);
+	g_assert_cmpstr(camera[0], ==, "PadRightStick");
+	g_assert_true(has_key(config, "toggle-camera", "PadRightStick"));
+
+	g_object_set(config, "combat-tab-targeting", TRUE, NULL);
+	g_assert_true(has_key(config, "target-next", "Tab"));
+	g_assert_true(has_key(config, "target-next", "PadRightStick"));
+	g_assert_true(has_key(config, "toggle-camera", "PadRB+PadRightStick"));
+	g_assert_true(has_key(config, "target-previous", "PadLB+PadRightStick"));
+	g_assert_true(has_key(config, "auto-attack", "PadRB+PadLeftStick"));
+	g_assert_true(has_key(config, "focus-target", "PadLB+PadLeftStick"));
+	/* the chords are no preset chord's: nothing else holds them */
+	g_assert_false(has_key(config, "action-bar-1-1", "PadRB+PadLeftStick"));
+
+	g_object_set(config, "combat-tab-targeting", FALSE, NULL);
+	g_assert_true(has_key(config, "toggle-camera", "PadRightStick"));
+	g_assert_null(lf_config_get_binding(config, "target-previous"));
+}
+
 /* ------------------------------------------------------------------ */
 
 int
@@ -861,5 +896,6 @@ main(
 	g_test_add("/targeting/aim", Fx, NULL, fx_setup, test_aim, fx_teardown);
 	g_test_add("/targeting/macros", Fx, NULL, fx_setup, test_macros, fx_teardown);
 	g_test_add("/targeting/keys", Fx, NULL, fx_setup, test_keys, fx_teardown);
+	g_test_add("/targeting/pad-preset", Fx, NULL, fx_setup, test_pad_preset, fx_teardown);
 	return g_test_run();
 }
