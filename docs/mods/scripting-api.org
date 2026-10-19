@@ -1814,6 +1814,7 @@ Online professions and crafting orders through the session's =LfOnlineCrafting= 
 | =click(part)= | whether a shown button of the notice board was clicked (="Board"=, ="Mine"=, ="Writs"=, ="Crafter"=, ="Materials"=, ="Row0"=, ="Action0"=, ...) |
 | =row(i)= | the text of row =i= of the notice board, "" |
 | =status()= | the notice board's status line, "" |
+| =import()= | the request id of the once-only import of the session's professions and materials bag into the realm (M18 integration; [[file:../online/crafting.org][crafting.org]], "Importing the crafts"), 0 offline or without professions |
 
 ** lf.realty (=src/scripting/lf-script-api-realty.c=, M18 U18.3; [[file:../online/estate.org][online/estate.org]])
 

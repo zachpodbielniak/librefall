@@ -106,6 +106,11 @@ G_BEGIN_DECLS
  * @LF_CRAFT_ACTION_RESOLVE: after a lost connection or a stopped game:
  *   args "pending" a(us) (action, intent); body "resolved" aa{sv}
  *   ("action" u, "intent" s, "applied" b, "text" s) (nick "resolve")
+ * @LF_CRAFT_ACTION_IMPORT: the game's professions and materials bag,
+ *   once per account, into the realm (M18 integration): args
+ *   "professions" a{sv} (lf_professions_save_state()); body as
+ *   %LF_CRAFT_ACTION_STATE's, "text" naming the materials received
+ *   (nick "import")
  *
  * What a craft request asks for; the reply echoes it.  Requests that
  * change realm goods carry an "intent": a client-chosen id of 1 .. 32
@@ -132,7 +137,8 @@ typedef enum {
 	LF_CRAFT_ACTION_WRITS,
 	LF_CRAFT_ACTION_WRIT,
 	LF_CRAFT_ACTION_NOTIFY,
-	LF_CRAFT_ACTION_RESOLVE
+	LF_CRAFT_ACTION_RESOLVE,
+	LF_CRAFT_ACTION_IMPORT
 } LfCraftAction;
 
 GType lf_craft_action_get_type(void) G_GNUC_CONST;
@@ -422,6 +428,24 @@ lf_online_crafting_post(
  */
 guint
 lf_online_crafting_get_pending_count(LfOnlineCrafting *self);
+
+/**
+ * lf_online_crafting_import:
+ * @self: an #LfOnlineCrafting
+ * @professions: the game's professions (the session's)
+ *
+ * Sends the game's professions (skills, ranks, recipes, specialisations)
+ * and its materials bag to the realm, once per account: the realm
+ * checks every field and refuses the whole import on any lie, a guest
+ * or a second import (docs/online/crafting.org, "Importing the crafts").
+ *
+ * Returns: the request id, 0 when not sent
+ */
+guint64
+lf_online_crafting_import(
+	LfOnlineCrafting *self,
+	LfProfessions    *professions
+);
 
 /**
  * lf_online_crafting_get_state:

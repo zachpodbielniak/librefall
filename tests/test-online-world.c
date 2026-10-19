@@ -1254,11 +1254,12 @@ test_character_fixture(void)
 	g_assert_no_error(error);
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	/* format 3 -> 4 (M17 integration), v1 -> v2 (renown, worn items) -> v3 (skills) */
-	g_assert_cmpuint(steps, ==, 6);
+	/* format 3 -> 4 (M17 integration) -> 7 (M18), v1 -> v2 (renown, worn
+	 * items) -> v3 (skills) -> v4 (M18: the materials) */
+	g_assert_cmpuint(steps, ==, 7);
 	document = lrg_save_document_new_from_variant(converted, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 3);
+	g_assert_cmpuint(lrg_save_document_get_section_version(document, "character"), ==, 4);
 	g_assert_cmpuint(lrg_save_document_get_section_version(document, "inventory"), ==, 1);
 	character = lrg_save_document_get_section(document, "character");
 	g_assert_true(g_variant_lookup(character, "name", "&s", &name));

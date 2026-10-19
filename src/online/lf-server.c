@@ -1639,6 +1639,15 @@ lf_server_new(
 	self->estate = lf_server_estate_new(self, error);
 	if (self->estate == NULL)
 		return NULL;
+	/* --- M18 integration: M17's realm characters are the market's (and
+	 * crafting's) item authority, over the market's own rules --- */
+	{
+		g_autoptr(LfServerCharacterAuthority) authority = NULL;
+
+		authority = lf_server_character_authority_new(self->world,
+		                                              lf_server_market_get_authority(self->market));
+		lf_server_market_set_authority(self->market, LF_SERVER_ITEM_AUTHORITY(authority));
+	}
 
 	g_signal_connect_object(self->realm, "tick", G_CALLBACK(on_tick), self, (GConnectFlags)0);
 	g_signal_connect_object(self->realm, "session-ended", G_CALLBACK(on_session_ended), self,

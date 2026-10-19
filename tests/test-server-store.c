@@ -22,7 +22,8 @@
  *     back in the current format with the old bytes kept as
  *     "<key>.v<N>", and read again without converting;
  *   - a new realm record is created, the stats section kept across saves;
- *   - U17.1's records: the character fixtures (v1: two steps, v2: one),
+ *   - U17.1's records: the character fixtures (v1: three section steps,
+ *     v2: two, M18's v3: one),
  *     the room memory v1 (two steps) and v2 (one, U17.5) and the world
  *     clock v1 (one step) fixtures, the
  *     cloud fixture's step (inline saves kept), a newer cloud section
@@ -1488,8 +1489,8 @@ test_world_records(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (the M17 integration: U17.1 wrote format 3), then
-	 * character 1 -> 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 6);
+	 * character 1 -> 2 -> 3 -> 4 (M18: the materials) */
+	g_assert_cmpuint(steps, ==, 7);
 	{
 		g_autoptr(LrgSaveDocument) moved = NULL;
 
@@ -1498,7 +1499,7 @@ test_world_records(void)
 		g_assert_cmpuint(lrg_save_document_get_format_version(moved), ==, LF_SERVER_STATE_FORMAT);
 	}
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 3);
+	g_assert_cmpuint(version, ==, 4);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Tamsin");
 	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
@@ -1520,9 +1521,9 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v2-ilse.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 5);
+	g_assert_cmpuint(steps, ==, 6);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 3);
+	g_assert_cmpuint(version, ==, 4);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Ilse");
 	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
@@ -1544,6 +1545,46 @@ test_world_records(void)
 		for (i = 0; i < n; i++)
 			g_assert_cmpuint(values[i], ==, LF_SERVER_CHARACTER_DEFAULT_SKILL);
 	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+	g_clear_pointer(&character, g_variant_unref);
+	g_clear_pointer(&equipped, g_variant_unref);
+
+	/* character v3 -> v4 (M18 integration): no materials, not imported,
+	 * everything else kept; a current-format record, one section step */
+	stored = load_fixture("v7/character-v3-oswin.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 4);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Oswin");
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 450);
+	{
+		g_autoptr(GVariant) skills = NULL;
+		g_autoptr(GVariant) materials = NULL;
+		gboolean imported;
+		const guint8 *values;
+		gsize n;
+
+		skills = g_variant_lookup_value(character, "skills", G_VARIANT_TYPE_BYTESTRING);
+		values = (const guint8 *)g_variant_get_fixed_array(skills, &n, 1);
+		g_assert_cmpuint(n, ==, LF_WORLD_SKILLS);
+		g_assert_cmpuint(values[0], ==, 20);
+		g_assert_cmpuint(values[34], ==, 54);
+		materials = g_variant_lookup_value(character, "materials", G_VARIANT_TYPE("a{sx}"));
+		g_assert_nonnull(materials);
+		g_assert_cmpuint(g_variant_n_children(materials), ==, 0);
+		g_assert_true(g_variant_lookup(character, "crafts-imported", "b", &imported));
+		g_assert_false(imported);
+		g_assert_true(g_variant_lookup(character, "imported", "b", &imported));
+		g_assert_true(imported);
+	}
+	g_clear_pointer(&inventory, g_variant_unref);
+	inventory = section(converted, "inventory", &version);
+	g_assert_cmpuint(version, ==, 1);
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 

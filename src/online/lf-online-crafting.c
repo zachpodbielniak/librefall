@@ -45,7 +45,8 @@ G_DEFINE_ENUM_TYPE(LfCraftAction, lf_craft_action,
 	G_DEFINE_ENUM_VALUE(LF_CRAFT_ACTION_WRITS, "writs"),
 	G_DEFINE_ENUM_VALUE(LF_CRAFT_ACTION_WRIT, "writ"),
 	G_DEFINE_ENUM_VALUE(LF_CRAFT_ACTION_NOTIFY, "notify"),
-	G_DEFINE_ENUM_VALUE(LF_CRAFT_ACTION_RESOLVE, "resolve"))
+	G_DEFINE_ENUM_VALUE(LF_CRAFT_ACTION_RESOLVE, "resolve"),
+	G_DEFINE_ENUM_VALUE(LF_CRAFT_ACTION_IMPORT, "import"))
 
 /* the ticket layout of a product ticket (an item state with "product") */
 #define TICKET_VERSION (1)
@@ -777,7 +778,7 @@ lf_online_crafting_request(
 
 	owned = args != NULL ? g_variant_ref_sink(args)
 	                     : g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
-	if (action == LF_CRAFT_ACTION_NOTIFY || action > LF_CRAFT_ACTION_RESOLVE ||
+	if (action == LF_CRAFT_ACTION_NOTIFY || action > LF_CRAFT_ACTION_IMPORT ||
 	    !g_variant_is_of_type(owned, G_VARIANT_TYPE_VARDICT) ||
 	    lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
 		return 0;
@@ -786,6 +787,21 @@ lf_online_crafting_request(
 	                           g_variant_new("(tu@a{sv})", request, (guint32)action, owned)))
 		return 0;
 	return request;
+}
+
+guint64
+lf_online_crafting_import(
+	LfOnlineCrafting *self,
+	LfProfessions    *professions
+){
+	GVariantDict args;
+
+	g_return_val_if_fail(LF_IS_ONLINE_CRAFTING(self), 0);
+	g_return_val_if_fail(LF_IS_PROFESSIONS(professions), 0);
+
+	g_variant_dict_init(&args, NULL);
+	g_variant_dict_insert_value(&args, "professions", lf_professions_save_state(professions));
+	return lf_online_crafting_request(self, LF_CRAFT_ACTION_IMPORT, g_variant_dict_end(&args));
 }
 
 gchar *

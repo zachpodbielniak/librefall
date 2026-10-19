@@ -1544,7 +1544,7 @@ test_wire_and_helpers(void)
 	REFUSED(LF_ONLINE_OPCODE_CRAFT, "(uint64 1, uint32 18, @a{sv} {})");
 	REFUSED(LF_ONLINE_OPCODE_CRAFT, "(uint64 1, uint32 99, @a{sv} {})");
 	REFUSED(LF_ONLINE_OPCODE_CRAFT, "(uint64 1, uint32 0, {'bad key!': <1>})");
-	REFUSED(LF_ONLINE_OPCODE_CRAFT_REPLY, "(uint64 1, uint32 20, uint32 0, @a{sv} {})");
+	REFUSED(LF_ONLINE_OPCODE_CRAFT_REPLY, "(uint64 1, uint32 21, uint32 0, @a{sv} {})");
 	REFUSED(LF_ONLINE_OPCODE_CRAFT_REPLY, "(uint64 1, uint32 0, uint32 11, @a{sv} {})");
 #undef REFUSED
 

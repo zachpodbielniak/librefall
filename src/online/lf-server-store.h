@@ -55,9 +55,10 @@ G_BEGIN_DECLS
  *   own text, at the version the mod declares) and "meta" (the mod's
  *   version, when it was saved) (nick "mod"; M16 U16.5)
  * @LF_SERVER_RECORD_CHARACTER: a realm character, the cloud save of an
- *   account (U17.1): sections "character" (v3: name, class, level,
+ *   account (U17.1): sections "character" (v4: name, class, level,
  *   vitals, gold, attributes, renown, kills, deaths, skills, worn
- *   items, the receipts) and "inventory" (v1: the items) (nick "character")
+ *   items, the receipts; M18: the materials and the crafts import) and
+ *   "inventory" (v1: the items) (nick "character")
  * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
  *   "mailbox" (v1) (nick "mailbox")
  * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):

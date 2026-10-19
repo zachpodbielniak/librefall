@@ -42,6 +42,9 @@
  *               kills and deaths) and equipped at
  *     "character" v3 adds skills ay (35, CHARACTER_DEFAULT_SKILL each
  *               for a v2 character)
+ *     "character" v4 (M18 integration) adds materials a{sx} (the realm
+ *               character's materials by crafting resource) and
+ *               crafts-imported b (v3: none, FALSE)
  *     "inventory" v1, "mailbox" v1, "receipts" v1
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
@@ -128,7 +131,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* U16.3 */
 #define GROUPS_SECTION_VERSION     (1)
 /* U17.1 */
-#define CHARACTER_SECTION_VERSION (3)
+#define CHARACTER_SECTION_VERSION (4)
 #define INVENTORY_SECTION_VERSION (1)
 #define MAILBOX_SECTION_VERSION   (1)
 #define MEMORY_SECTION_VERSION    (3)
@@ -622,6 +625,25 @@ character_section_2_to_3(
 	                                                           LF_WORLD_SKILLS, 1));
 }
 
+/* character v3 -> v4 (M18 integration): the realm character's materials,
+ * none, and its crafts not yet imported */
+static GVariant *
+character_section_3_to_4(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) with_materials = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "character v3 is not a dictionary");
+		return NULL;
+	}
+	with_materials = dict_set(state, "materials", g_variant_new_array(G_VARIANT_TYPE("{sx}"), NULL, 0));
+	return dict_set(with_materials, "crafts-imported", g_variant_new_boolean(FALSE));
+}
+
 /* ------------------------------------------------------------------ */
 /* Steps: room and world records (U17.1)                              */
 
@@ -1063,6 +1085,9 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_section_step(migrator, "character", 2,
 		         "character: the skills",
 		         character_section_2_to_3, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "character", 3,
+		         "character: the realm materials and the crafts import (M18)",
+		         character_section_3_to_4, NULL, NULL, &error) &&
 		     add_unchanged_steps(migrator, "character", 4, 0, &error);
 	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
