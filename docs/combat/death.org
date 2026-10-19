@@ -35,7 +35,7 @@ Enemies hit the player through =lf_entity_damage()= at their billboard's attack 
 
 ** Never in a hardcore game
 
-=death.mode spirit= never applies with =activities.permadeath= (the family line's permadeath, the only hardcore option the game has): =lf_spirit_is_enabled()= is false there, no corpse is noted, no stones are lit, nothing can be released or offered, and the death is the permadeath one.  A future hardcore option must be added to that one check.
+=death.mode spirit= never applies with =activities.permadeath= (the family line's permadeath, the only hardcore option the game has): =lf_spirit_is_enabled()= is false there, no corpse is noted, no stones are lit, nothing can be released or offered, and the death is the permadeath one.  A future hardcore option must be added to that one check.  Online, a realm that runs the death (the gaps unit G5, =death-spirit=) decides it for every character: its WoW style death applies with =activities.permadeath= too, and the family line records no death for it (the realm raises the character again).
 
 ** The states
 
@@ -133,6 +133,8 @@ Three hook points ([[file:../hooks/reference.org][hooks/reference.org]]): =spiri
 
 ** Online seam (M17)
 
+*Built by the gaps unit G5* (server key =death-spirit=, [[file:../online/world.org][online/world.org]], "Spirit death"): the realm runs all of the list below itself, and the game's =LfSpirit= follows the realm (=lf_spirit_set_realm()=, whatever =death.mode= says) while it is online: the realm's =died= opens the death screen, the release, the healer, the stones, the corpse and the offers are asked of the realm, the ghost is put where the realm's signed =spirit-release= receipt says, the rising takes the realm's numbers from its signed =spirit-resurrect= receipt, the room's stones are the realm's, and a group finder instance stays open while a member's corpse lies in it (=/spirit rejoin= after a log-in).  Without =death-spirit= a realm keeps M17's timed respawn, as below.
+
 M17's online death (signed receipts, the server's authority over a character's state) is not changed by this: =death.mode spirit= is a client side presentation of the same death.  Nothing here writes the character's gold, items or stats except the durability loss and the timed sickness, which a server would have to apply itself.  For an online death a server would need to: (1) learn the death through its own =player-died= receipt (killer and place, as today); (2) decide the release itself and answer with the spirit healer or stone (the closest-by-path choice needs the instance's navigation mesh, which the instance server has), as a signed "release" receipt carrying the place; (3) own the corpse position and the resurrection grant (corpse radius, healer proximity, offers from other players' casts as signed offers); (4) apply the sickness timer and the durability loss as signed state changes; and (5) refuse every action of a ghost the client would also refuse (it accepts no attack, spell, use or activation from a ghost but the sights and doorways).
 
 *What M19 needs for online instances and raids*: the instance server keeps the instance while a member's corpse lies in it (the =lf_spirit_holds_space()= rule, server side), lets the ghost's client enter it again through the portal (the role =lf_delves_reenter()= plays offline: a server message that re-joins the member to the running instance at its entrance), lights its entrance and boss stones (=lf_spirit_add_stone()= on the client once the server names them, or a server-sent stone list), and decides the release's stone with the instance's navigation mesh.  Until then a corpse in an online instance is out of reach once its ghost has left: the ghost rises at its healer.
@@ -141,4 +143,4 @@ M17's online death (signed receipts, the server's authority over a character's s
 
 - The healer and the stones are drawn as billboards of the player's data (no 3D model, no animation: the healer's figure is its first frame); a mod can replace the textures as any flat's.
 - Outdoors the run back is the player's own: there is no path finding for the ghost; the banner, the pin and the compass point the straight way (the play script steers round obstacles itself).
-- M19's online instances: see above.
+- M19's online instances: built by the gaps unit G5 (above); a raid's Oblivion plane or a super dungeon's wing keeps its own lifetime (the gate or the run), not the corpse's.

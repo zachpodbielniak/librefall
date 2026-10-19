@@ -79,4 +79,4 @@ Nothing of the watch's own is saved.  The defenders are enemies of the active sp
 
 - No message or sound announces the watch yet (the HUD could show it; =watch-called= is there for a mod).
 - Interiors: the watch defends the streets only; monsters inside buildings are the player's.
-- Online (M19): only the local player's monsters bring defenders.
+- Online (M19): only the local player's monsters bring defenders in the game's own rooms; the gaps unit G5's server key =town-watch= brings the realm's watch to a realm-run room of a town whose foes fight a player ([[file:../online/world.org][online/world.org]], "Ranks, the fire aura, the town watch and revenants"): the realm's rooms are dungeons and buildings until server-run exteriors (the gaps unit G1), so it defends a town's buildings there (and its streets once they are the realm's).

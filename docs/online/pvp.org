@@ -187,5 +187,5 @@ The script module ([[file:../mods/scripting-api.org][scripting-api.org]]): =prev
 * What is left
 
 - A realm without world data keeps the fixed offsets: in a real hall such a point may stand in a wall.  =librefall-server= with its =arena2= key uses the real floor.
-- The healer heals its bot group, never the side's people (they are in their own groups); bots do not dodge or kite; they see no gates, so the match strikes gates for them.
+- (Closed by the gaps unit G5: a side's bot groups look after the side's players too, =lf_server_bots_set_allies()=: the healer heals them; =/online/pvp/bots=.)  Bots do not dodge or kite; they see no gates, so the match strikes gates for them.
 - The halls are the largest interiors of the named blocks, which are a few rooms rather than one great hall.

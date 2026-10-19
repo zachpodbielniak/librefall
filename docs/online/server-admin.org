@@ -235,6 +235,17 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =raids-repair-hours= | =24= | game hours a raided town takes to rebuild one wrecked building or replace one of its dead |
 | =raids-plane-blocks= | =5= | dungeon blocks of a gate's Oblivion plane with the realm's own =arena2= (0: the gate is fought at its portal) |
 | =foe-tactics= | =false= | foes fight with Daggerfall Unity's enhanced combat moves: they size a player up by level and fall back for a while, and sidestep around their target ([[file:combat.org][combat.org]]; the gaps unit) |
+| =death-spirit= | =false= | a realm death is WoW style and run by the server: the corpse stays, the released ghost stands at the stone nearest by path (dungeons) or the spirit healer nearest the corpse's map pixel, and rises at its corpse, a stone or healer (sickness and wear) or by another player's offer ([[file:world.org][world.org]], "Spirit death"; the gaps unit G5); off: the timed respawn |
+| =death-spirit-corpse-radius= | =30.0= | how near its corpse a ghost rises there, and how near the body another player offers a resurrection |
+| =death-spirit-healer-reach= | =12.0= | how near a resurrection stone a ghost rises there (a spirit healer: anywhere in its map pixel) |
+| =death-spirit-offer-seconds= | =60= | seconds an offered resurrection stands (0: until declined) |
+| =death-spirit-health= | =50= | percent of the health and spell points a resurrected player rises with |
+| =death-spirit-sickness-seconds= | =300= | real seconds the resurrection sickness lasts after rising at a stone or healer (0: none) |
+| =death-spirit-sickness-attributes= | =10= | points every attribute of the realm character loses while the sickness lasts |
+| =death-spirit-durability-loss= | =10= | percent of its maximum condition every worn realm item loses at a stone's or healer's resurrection (at least 1, never broken; 0: none) |
+| =realm-law= | =false= | picking or bashing a locked door of a realm-run building is (attempted) breaking and entering when another player or a guard of the town watch sees it: the criminal's game counts the crime and the city watch comes for the criminal ([[file:world.org][world.org]], "Keys and the realm's law"; the gaps unit G5) |
+| =realm-law-guards= | =3= | guards of the city watch the realm's law sends into the room for a criminal (0: none) |
+| =town-watch= | =0= | guards of the town watch that come into a realm-run room of a town when its foes fight a player there, fight them and leave when it is quiet (M12's town watch for the realm's ordinary fights; 0: none; the raids keep their own =raids-town-watch=) ([[file:world.org][world.org]]; the gaps unit G5) |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.
 
