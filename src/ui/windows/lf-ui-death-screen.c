@@ -124,8 +124,14 @@ lf_ui_death_screen_advance(LfUiWindows *w)
 
 	/* --- M21 (U21.6): death.mode spirit: the click releases the spirit --- */
 	if (death_spirit(w) != NULL) {
-		if (lf_spirit_release(death_spirit(w), &error)) {
-			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+		LfSpirit *spirit;
+
+		spirit = death_spirit(w);
+		if (lf_spirit_release(spirit, &error)) {
+			/* the gaps unit G5: online the realm answers later; the
+			 * prompt stays until the ghost stands (death_on_update) */
+			if (lf_spirit_get_state(spirit) != LF_SPIRIT_STATE_DEAD)
+				lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
 			return;
 		}
 		/* a hook refused or the place cannot be entered: stay at the prompt */
@@ -239,9 +245,11 @@ death_on_button(
 	if (spirit == NULL || !w->death_ready || session == NULL)
 		return;
 	if (id == DEATH_ID_ACCEPT) {
-		if (lf_spirit_accept_offer(spirit, &error))
-			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
-		else
+		if (lf_spirit_accept_offer(spirit, &error)) {
+			/* the gaps unit G5: a realm's answer closes it later */
+			if (lf_spirit_get_state(spirit) != LF_SPIRIT_STATE_DEAD)
+				lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_DEATH);
+		} else
 			lf_session_post_message(session, error->message);
 		return;
 	}

@@ -206,6 +206,18 @@ enum {
 	PROP_CONTENT_RUN_SECONDS,
 	PROP_CONTENT_CATALOGUE,
 	PROP_FOE_TACTICS,
+	/* the gaps unit G5: the realm's WoW style death */
+	PROP_DEATH_SPIRIT,
+	PROP_DEATH_SPIRIT_CORPSE_RADIUS,
+	PROP_DEATH_SPIRIT_HEALER_REACH,
+	PROP_DEATH_SPIRIT_OFFER_SECONDS,
+	PROP_DEATH_SPIRIT_HEALTH,
+	PROP_DEATH_SPIRIT_SICKNESS_SECONDS,
+	PROP_DEATH_SPIRIT_SICKNESS_ATTRIBUTES,
+	PROP_DEATH_SPIRIT_DURABILITY_LOSS,
+	PROP_REALM_LAW,
+	PROP_REALM_LAW_GUARDS,
+	PROP_TOWN_WATCH,
 	N_PROPS
 };
 
@@ -1468,6 +1480,69 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Foes fight with Daggerfall Unity's enhanced combat moves on the server: they size a player up and fall back for a while, and sidestep around their target",
 		FALSE, RW_FLAGS);
 
+	/* LfServerConfig:death-spirit (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT] = g_param_spec_boolean("death-spirit", NULL,
+		"A realm death is WoW style and run by the server: the corpse stays, the released ghost stands at the "
+		"stone nearest by path (dungeons) or the spirit healer nearest the corpse's map pixel, and rises at its "
+		"corpse, at the healer (sickness and wear) or by another player's offer; off: the timed respawn",
+		FALSE, RW_FLAGS);
+
+	/* LfServerConfig:death-spirit-corpse-radius (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT_CORPSE_RADIUS] = g_param_spec_double("death-spirit-corpse-radius", NULL,
+		"How near its corpse a ghost rises there, and how near the corpse another player offers a resurrection, "
+		"in world units",
+		1.0, 1000.0, 30.0, RW_FLAGS);
+
+	/* LfServerConfig:death-spirit-healer-reach (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT_HEALER_REACH] = g_param_spec_double("death-spirit-healer-reach", NULL,
+		"How near a resurrection stone a ghost rises there, in world units (a spirit healer: anywhere in its "
+		"map pixel)",
+		1.0, 1000.0, 12.0, RW_FLAGS);
+
+	/* LfServerConfig:death-spirit-offer-seconds (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT_OFFER_SECONDS] = g_param_spec_uint("death-spirit-offer-seconds", NULL,
+		"Seconds another player's offer of a resurrection stands (0: until declined or the death ends)",
+		0, 86400, 60, RW_FLAGS);
+
+	/* LfServerConfig:death-spirit-health (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT_HEALTH] = g_param_spec_uint("death-spirit-health", NULL,
+		"Percent of the health and spell points a resurrected player rises with",
+		1, 100, 50, RW_FLAGS);
+
+	/* LfServerConfig:death-spirit-sickness-seconds (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT_SICKNESS_SECONDS] = g_param_spec_uint("death-spirit-sickness-seconds", NULL,
+		"Real seconds the resurrection sickness lasts after rising at a healer or stone (0: none)",
+		0, 86400, 300, RW_FLAGS);
+
+	/* LfServerConfig:death-spirit-sickness-attributes (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT_SICKNESS_ATTRIBUTES] = g_param_spec_uint("death-spirit-sickness-attributes", NULL,
+		"Points every attribute of the realm character loses while the resurrection sickness lasts",
+		0, 50, 10, RW_FLAGS);
+
+	/* LfServerConfig:death-spirit-durability-loss (the gaps unit G5) */
+	properties[PROP_DEATH_SPIRIT_DURABILITY_LOSS] = g_param_spec_uint("death-spirit-durability-loss", NULL,
+		"Percent of its maximum condition every worn realm item loses at a healer's or stone's resurrection "
+		"(at least 1, never broken; 0: none)",
+		0, 100, 10, RW_FLAGS);
+
+	/* LfServerConfig:realm-law (the gaps unit G5) */
+	properties[PROP_REALM_LAW] = g_param_spec_boolean("realm-law", NULL,
+		"Picking or bashing a locked door of a realm-run building is (attempted) breaking and entering when "
+		"another player or a guard of the town watch sees it: the criminal's game counts the crime and the "
+		"realm's city watch comes for the criminal; off: the realm's doors know no law",
+		FALSE, RW_FLAGS);
+
+	/* LfServerConfig:realm-law-guards (the gaps unit G5) */
+	properties[PROP_REALM_LAW_GUARDS] = g_param_spec_uint("realm-law-guards", NULL,
+		"Guards of the city watch the realm's law sends into the room for a criminal (0: none)",
+		0, 6, 3, RW_FLAGS);
+
+	/* LfServerConfig:town-watch (the gaps unit G5) */
+	properties[PROP_TOWN_WATCH] = g_param_spec_uint("town-watch", NULL,
+		"Guards of the town watch that come into a realm-run room of a town when its foes fight a player there "
+		"(M12's town watch for the realm's ordinary fights; 0: none, the raids' own watch aside)",
+		0, 6, 0, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -2312,3 +2387,14 @@ STRING_GETTER(lf_server_config_get_content_sea_pixels, PROP_CONTENT_SEA_PIXELS)
 UINT_GETTER(lf_server_config_get_content_run_seconds, PROP_CONTENT_RUN_SECONDS)
 STRING_GETTER(lf_server_config_get_content_catalogue, PROP_CONTENT_CATALOGUE)
 BOOL_GETTER(lf_server_config_get_foe_tactics, PROP_FOE_TACTICS)
+BOOL_GETTER(lf_server_config_get_death_spirit, PROP_DEATH_SPIRIT)
+DOUBLE_GETTER(lf_server_config_get_death_spirit_corpse_radius, PROP_DEATH_SPIRIT_CORPSE_RADIUS)
+DOUBLE_GETTER(lf_server_config_get_death_spirit_healer_reach, PROP_DEATH_SPIRIT_HEALER_REACH)
+UINT_GETTER(lf_server_config_get_death_spirit_offer_seconds, PROP_DEATH_SPIRIT_OFFER_SECONDS)
+UINT_GETTER(lf_server_config_get_death_spirit_health, PROP_DEATH_SPIRIT_HEALTH)
+UINT_GETTER(lf_server_config_get_death_spirit_sickness_seconds, PROP_DEATH_SPIRIT_SICKNESS_SECONDS)
+UINT_GETTER(lf_server_config_get_death_spirit_sickness_attributes, PROP_DEATH_SPIRIT_SICKNESS_ATTRIBUTES)
+UINT_GETTER(lf_server_config_get_death_spirit_durability_loss, PROP_DEATH_SPIRIT_DURABILITY_LOSS)
+BOOL_GETTER(lf_server_config_get_realm_law, PROP_REALM_LAW)
+UINT_GETTER(lf_server_config_get_realm_law_guards, PROP_REALM_LAW_GUARDS)
+UINT_GETTER(lf_server_config_get_town_watch, PROP_TOWN_WATCH)

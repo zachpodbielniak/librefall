@@ -1837,6 +1837,109 @@ lf_server_config_list_content_catalogue(LfServerConfig *self);
 gboolean
 lf_server_config_get_foe_tactics(LfServerConfig *self);
 
+/**
+ * lf_server_config_get_death_spirit:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether a realm death is WoW style and run by the server (release, ghost, stones and spirit healers, resurrection; the gaps unit G5)
+ */
+gboolean
+lf_server_config_get_death_spirit(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_spirit_corpse_radius:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how near its corpse a ghost rises there and another player offers a resurrection (the gaps unit G5)
+ */
+gdouble
+lf_server_config_get_death_spirit_corpse_radius(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_spirit_healer_reach:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how near a resurrection stone a ghost rises there (the gaps unit G5)
+ */
+gdouble
+lf_server_config_get_death_spirit_healer_reach(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_spirit_offer_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds an offered resurrection stands, 0 until declined (the gaps unit G5)
+ */
+guint
+lf_server_config_get_death_spirit_offer_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_spirit_health:
+ * @self: an #LfServerConfig
+ *
+ * Returns: percent of the health and spell points a resurrected player rises with (the gaps unit G5)
+ */
+guint
+lf_server_config_get_death_spirit_health(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_spirit_sickness_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: real seconds the resurrection sickness lasts (the gaps unit G5)
+ */
+guint
+lf_server_config_get_death_spirit_sickness_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_spirit_sickness_attributes:
+ * @self: an #LfServerConfig
+ *
+ * Returns: points every attribute loses while the sickness lasts (the gaps unit G5)
+ */
+guint
+lf_server_config_get_death_spirit_sickness_attributes(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_spirit_durability_loss:
+ * @self: an #LfServerConfig
+ *
+ * Returns: percent of its maximum condition every worn realm item loses at a healer's resurrection (the gaps unit G5)
+ */
+guint
+lf_server_config_get_death_spirit_durability_loss(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_realm_law:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether picking or bashing a locked door of a realm-run
+ *   building seen by another player or the town watch is a crime (the
+ *   gaps unit G5)
+ */
+gboolean
+lf_server_config_get_realm_law(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_realm_law_guards:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the guards of the city watch the realm's law sends for a
+ *   criminal (the gaps unit G5)
+ */
+guint
+lf_server_config_get_realm_law_guards(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_town_watch:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the guards of the town watch that defend a realm-run room of a
+ *   town whose foes fight a player (the gaps unit G5; 0: none)
+ */
+guint
+lf_server_config_get_town_watch(LfServerConfig *self);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_CONFIG_H */

@@ -348,6 +348,41 @@ lf_revenants_release(
 );
 
 /**
+ * lf_revenants_realm_stood:
+ * @self: an #LfRevenants
+ * @id: a living, biding revenant
+ *
+ * The gaps unit G5: online the realm stands the revenant in its room (a
+ * foe of the realm's, which every player there sees): it is out, its
+ * return counted, with no foe of the game's own.
+ *
+ * Returns: %TRUE when it was biding
+ */
+gboolean
+lf_revenants_realm_stood(
+	LfRevenants *self,
+	guint        id
+);
+
+/**
+ * lf_revenants_realm_ended:
+ * @self: an #LfRevenants
+ * @id: a revenant out on the realm
+ * @slain: the realm's foe fell (the feud ends, slain); %FALSE: it left
+ *   the room (it bides again, due no sooner than %LF_REVENANT_LOST_SECONDS)
+ *
+ * The gaps unit G5: what became of the revenant the realm stood.
+ *
+ * Returns: %TRUE when it was out
+ */
+gboolean
+lf_revenants_realm_ended(
+	LfRevenants *self,
+	guint        id,
+	gboolean     slain
+);
+
+/**
  * lf_revenants_count_band:
  * @self: an #LfRevenants
  * @id: a revenant

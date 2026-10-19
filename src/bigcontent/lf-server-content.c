@@ -119,6 +119,7 @@ struct _LfServerContent {
 	LfWorldQuests       *quests;
 	GHashTable          *shared;         /* id -> SharedQuest */
 	GHashTable          *claim_ready;    /* account -> gint64 (monotonic µs) */
+	GHashTable          *claim_at;       /* the gaps unit G5: account -> ClaimSpot* (the last accepted claim's place) */
 	GVariant            *refused;        /* a stored section it refused: written back as stored */
 	gboolean             stopping;       /* the realm stops: players leaving keep their runs */
 };
@@ -1639,6 +1640,50 @@ pay_serpent(LfServerContent *self)
 	g_signal_emit(self, signals[SIGNAL_SERPENT_SLAIN], 0, def->id);
 }
 
+/*
+ * harpoon_frame:
+ * The gaps unit G5: where a harpoon may be thrown from: the serpent's own
+ * room, or one of the eight exterior rooms round its pixel (the sea it
+ * reaches into, where its watchers see it).  @offset turns a position of
+ * that room into the serpent's room frame: an exterior room's frame is
+ * its pixel's scene origin, the pixel's place (LF_TERRAIN_SIZE a pixel)
+ * plus the anchor of the location standing in it; open sea has no
+ * location and no anchor, so the neighbour's offset is whole pixels.  A
+ * neighbour whose pixel holds a location (on the server's map) has an
+ * anchor the realm cannot see: refused, as before.
+ */
+static gboolean
+harpoon_frame(
+	LfServerContent *self,
+	const gchar     *room,
+	gdouble         *offset
+){
+	LfOnlineSpaceKind kind;
+	LfMapsFile *maps;
+	gint px;
+	gint py;
+	gint sx;
+	gint sy;
+
+	offset[0] = 0.0;
+	offset[1] = 0.0;
+	offset[2] = 0.0;
+	if (room == NULL || self->serpent_room == NULL)
+		return FALSE;
+	if (g_strcmp0(room, self->serpent_room) == 0)
+		return TRUE;
+	if (!lf_online_room_key_parse(room, &kind, &px, &py) || kind != LF_ONLINE_SPACE_EXTERIOR ||
+	    !lf_online_room_key_parse(self->serpent_room, &kind, &sx, &sy) || kind != LF_ONLINE_SPACE_EXTERIOR ||
+	    ABS(px - sx) > 1 || ABS(py - sy) > 1)
+		return FALSE;
+	maps = lf_server_world_get_maps(self->world);
+	if (maps != NULL && lf_maps_file_find_location_at_map_pixel(maps, px, py, NULL, NULL, NULL))
+		return FALSE;
+	offset[0] = (gdouble)(px - sx) * (gdouble)LF_TERRAIN_SIZE;
+	offset[2] = (gdouble)(py - sy) * (gdouble)LF_TERRAIN_SIZE;
+	return TRUE;
+}
+
 static gboolean
 act_harpoon(
 	LfServerContent *self,
@@ -1646,6 +1691,7 @@ act_harpoon(
 ){
 	LfContentLedger *ledger;
 	gdouble position[3];
+	gdouble offset[3];
 	gdouble sx;
 	gdouble sz;
 	gdouble damage;
@@ -1654,7 +1700,7 @@ act_harpoon(
 	guint dealt;
 
 	if (self->serpent == NULL || lf_serpent_fight_is_over(self->serpent) ||
-	    g_strcmp0(lf_server_get_player_room(self->server, account), self->serpent_room) != 0) {
+	    !harpoon_frame(self, lf_server_get_player_room(self->server, account), offset)) {
 		send_line(self, account, "There is no serpent here to harpoon.");
 		return TRUE;
 	}
@@ -1668,6 +1714,9 @@ act_harpoon(
 		send_line(self, account, "You are nowhere.");
 		return TRUE;
 	}
+	/* a deck in a neighbouring pixel: into the serpent's frame */
+	position[0] += offset[0];
+	position[2] += offset[2];
 	lf_serpent_fight_get_position(self->serpent, &sx, &sz);
 	ledger = lf_server_world_get_ledger(self->world, account);
 	damage = 30.0 + 3.0 * (gdouble)level_of(self, account);
@@ -2114,6 +2163,72 @@ credit_observed_kill(
 	}
 }
 
+/* the gaps unit G5: how far a player moves between two trusted claims */
+#define CLAIM_MOVE (2.0)
+
+typedef struct {
+	gchar   *room;
+	gdouble  pos[3];
+} ClaimSpot;
+
+static void
+claim_spot_free(gpointer data)
+{
+	ClaimSpot *spot;
+
+	spot = (ClaimSpot *)data;
+	g_free(spot->room);
+	g_free(spot);
+}
+
+/* FALSE with @error when the realm sees the claim cannot be (dead, resting, not moved) */
+static gboolean
+claim_seen(
+	LfServerContent  *self,
+	const gchar      *account,
+	const gchar      *room,
+	GError          **error
+){
+	LfServerVitals vitals;
+	ClaimSpot *last;
+	gdouble at[3];
+
+	if (lf_server_world_get_vitals(self->world, account, &vitals)) {
+		if (vitals.dead) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "the dead claim nothing");
+			return FALSE;
+		}
+		if (vitals.resting) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "nothing is slain or found while resting");
+			return FALSE;
+		}
+	}
+	last = (ClaimSpot *)g_hash_table_lookup(self->claim_at, account);
+	if (last != NULL && g_strcmp0(last->room, room) == 0 &&
+	    lf_server_get_player_position(self->server, account, at) &&
+	    sqrt((at[0] - last->pos[0]) * (at[0] - last->pos[0]) + (at[2] - last->pos[2]) * (at[2] - last->pos[2])) <
+	    CLAIM_MOVE) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "you have not moved since your last claim");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+static void
+claim_remember(
+	LfServerContent *self,
+	const gchar     *account,
+	const gchar     *room
+){
+	ClaimSpot *spot;
+
+	spot = g_new0(ClaimSpot, 1);
+	spot->room = g_strdup(room != NULL ? room : "");
+	if (!lf_server_get_player_position(self->server, account, spot->pos))
+		memset(spot->pos, 0, sizeof(spot->pos));
+	g_hash_table_replace(self->claim_at, g_strdup(account), spot);
+}
+
 gboolean
 lf_server_content_claim(
 	LfServerContent  *self,
@@ -2196,9 +2311,20 @@ lf_server_content_claim(
 		            "the realm counts the kills of this place itself; nothing to claim");
 		return FALSE;
 	}
+	/*
+	 * The gaps unit G5: what else the realm sees of a claim it trusts (a
+	 * kill of the game's own encounters, a pick-up outside the rooms it
+	 * runs): the dead (and ghosts) slay and find nothing, nor does a
+	 * player resting, and a claim needs the player to have moved since
+	 * its last accepted one (another room, or CLAIM_MOVE units away):
+	 * standing still is no hunt.
+	 */
+	if (!claim_seen(self, account, room, error))
+		return FALSE;
 	/* a claim that would pass the goal is cut to what the quest and the player's own share can still take */
 	g_hash_table_insert(self->claim_ready, g_strdup(account),
 	                    GSIZE_TO_POINTER((gsize)(now_us + (gint64)(rules->claim_seconds * G_USEC_PER_SEC))));
+	claim_remember(self, account, room);
 	(void)give_to_quest(self, account, quest, count, FALSE);
 	return TRUE;
 }
@@ -2554,6 +2680,7 @@ on_player_left(
 	self = LF_SERVER_CONTENT(user_data);
 	g_hash_table_remove(self->harpoon_ready, account);
 	g_hash_table_remove(self->claim_ready, account);
+	g_hash_table_remove(self->claim_at, account);
 	/* the realm stops: the runs are kept as they are for its restart */
 	if (self->stopping)
 		return;
@@ -2690,6 +2817,7 @@ lf_server_content_finalize(GObject *object)
 	g_clear_pointer(&self->shared, g_hash_table_unref);
 	g_clear_pointer(&self->harpoon_ready, g_hash_table_unref);
 	g_clear_pointer(&self->claim_ready, g_hash_table_unref);
+	g_clear_pointer(&self->claim_at, g_hash_table_unref);
 	g_clear_pointer(&self->serpent_room, g_free);
 	g_clear_pointer(&self->catalogue, lf_content_catalogue_unref);
 	g_clear_pointer(&self->refused, g_variant_unref);
@@ -2720,6 +2848,7 @@ lf_server_content_init(LfServerContent *self)
 	self->shared = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, shared_free);
 	self->harpoon_ready = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->claim_ready = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->claim_at = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, claim_spot_free);
 }
 
 LfContentCatalogue *

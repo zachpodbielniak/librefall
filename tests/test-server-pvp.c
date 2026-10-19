@@ -1507,6 +1507,11 @@ test_bots(void)
 	for (i = 0; i < 60 && count_prefix(heard_of(a)->world, "hit:") == 0; i++)
 		advance(&realm, 0.5);
 	g_assert_cmpuint(count_prefix(heard_of(a)->world, "hit:"), >, 0);
+	/* the gaps unit G5: her side's bots are a group whose healer looks
+	 * after Ann too (not its bots alone) */
+	for (i = 0; i < 120 && count_prefix(heard_of(a)->world, "healed:") == 0; i++)
+		advance(&realm, 0.5);
+	g_assert_cmpuint(count_prefix(heard_of(a)->world, "healed:"), >, 0);
 	g_strfreev(mates);
 	g_strfreev(rivals);
 

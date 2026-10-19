@@ -1676,6 +1676,61 @@ require_kneeling(
 	return revenant;
 }
 
+/* the gaps unit G5: the revenant the realm stands */
+static LfRevenant *
+find_id(
+	LfRevenants *self,
+	guint        id
+){
+	guint i;
+
+	for (i = 0; i < self->records->len; i++)
+		if (((LfRevenant *)g_ptr_array_index(self->records, i))->id == id)
+			return (LfRevenant *)g_ptr_array_index(self->records, i);
+	return NULL;
+}
+
+gboolean
+lf_revenants_realm_stood(
+	LfRevenants *self,
+	guint        id
+){
+	LfRevenant *revenant;
+
+	g_return_val_if_fail(LF_IS_REVENANTS(self), FALSE);
+
+	revenant = find_id(self, id);
+	if (revenant == NULL || revenant->state != LF_REVENANT_STATE_BIDING)
+		return FALSE;
+	revenant->state = LF_REVENANT_STATE_OUT;
+	revenant->returns++;
+	touch(self, revenant);
+	return TRUE;
+}
+
+gboolean
+lf_revenants_realm_ended(
+	LfRevenants *self,
+	guint        id,
+	gboolean     slain
+){
+	LfRevenant *revenant;
+
+	g_return_val_if_fail(LF_IS_REVENANTS(self), FALSE);
+
+	revenant = find_id(self, id);
+	if (revenant == NULL || revenant->state != LF_REVENANT_STATE_OUT)
+		return FALSE;
+	if (slain) {
+		end_feud(self, revenant, NULL, LF_REVENANT_END_SLAIN, NULL);
+		return TRUE;
+	}
+	revenant->state = LF_REVENANT_STATE_BIDING;
+	revenant->due = MAX(revenant->due, now_of(self) + LF_REVENANT_LOST_SECONDS);
+	touch(self, revenant);
+	return TRUE;
+}
+
 gboolean
 lf_revenants_kill(
 	LfRevenants  *self,

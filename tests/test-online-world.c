@@ -48,6 +48,8 @@
 #include <string.h>
 #include <glib/gstdio.h>
 
+#include "online/lf-server-world-private.h"
+
 #define PASSWORD "correct horse battery staple"
 #define ROOM "dungeon:101,200"
 #define OTHER_ROOM "dungeon:5,5"
@@ -2493,6 +2495,120 @@ test_room_fixture(void)
 	realm_teardown(&realm);
 }
 
+/* plants the hand-written record @fixture (tests/fixtures/server/) as @account's character */
+static void
+plant_character(
+	Realm       *realm,
+	const gchar *account,
+	const gchar *fixture
+){
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *key = NULL;
+	g_autoptr(GVariant) stored = NULL;
+	g_autoptr(GVariant) normal = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LrgMmoStore) raw = NULL;
+	g_autoptr(GBytes) old = NULL;
+	GVariantBuilder changes;
+	guint64 revision;
+
+	path = g_build_filename(LF_DEV_PROJECT_DIR, "tests", "fixtures", "server", fixture, NULL);
+	g_assert_true(g_file_get_contents(path, &text, NULL, &error));
+	stored = g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE), text, NULL, NULL, &error);
+	g_assert_no_error(error);
+	normal = g_variant_get_normal_form(stored);
+	raw = lrg_mmo_store_new(realm->store, &error);
+	g_assert_no_error(error);
+	key = g_strdup_printf("librefall/character/%s", account);
+	revision = 0;
+	old = lrg_mmo_store_read(raw, key, &revision, NULL);
+	g_variant_builder_init(&changes, G_VARIANT_TYPE("a(stay)"));
+	g_variant_builder_add(&changes, "(st@ay)", key, revision,
+	                      g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE, g_variant_get_data(normal),
+	                                                g_variant_get_size(normal), 1));
+	g_assert_true(commit_changes(raw, &changes, &error));
+	g_assert_no_error(error);
+}
+
+static gchar *
+spirit_state_of(
+	Realm       *realm,
+	const gchar *account
+){
+	g_autoptr(GVariant) spirit = NULL;
+	const gchar *state;
+
+	spirit = lf_server_world_get_spirit(server_world(realm), account);
+	g_assert_nonnull(spirit);
+	g_assert_true(g_variant_lookup(spirit, "state", "&s", &state));
+	return g_strdup(state);
+}
+
+/*
+ * The gaps unit G5: a ghost's death kept in the stored record (the
+ * hand-written v9 fixture with its "spirit" v1 section) runs on after a
+ * log-in over TLS: told again, the ghost's rules, risen at its corpse;
+ * the record before the section logs in alive.
+ */
+static void
+test_spirit_store(void)
+{
+	Realm realm;
+	LfOnlineClient *w;
+	LfOnlineClient *s;
+	Heard *hw;
+	g_autofree gchar *state = NULL;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	w = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "wren", "Wren");
+	s = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "sela", "Sela");
+	lf_online_client_disconnect(w);
+	lf_online_client_disconnect(s);
+	run_for(&realm, 0.3);
+	lf_server_stop(realm.server);
+	g_clear_object(&realm.server);
+	plant_character(&realm, "wren", "v9/character-v6-wren-ghost.gvariant");
+	plant_character(&realm, "sela", "v9/character-v6-sela.gvariant");
+	g_object_set(realm.config, "death-spirit", TRUE, NULL);
+	server_start(&realm);
+
+	/* --- the layout before the section: alive --- */
+	s = realm_join(&realm, LF_ONLINE_MODE_LOGIN, "sela", "Sela");
+	g_assert_true(run_until(&realm, has_character, s, 5.0));
+	state = spirit_state_of(&realm, "sela");
+	g_assert_cmpstr(state, ==, "alive");
+	g_clear_pointer(&state, g_free);
+	g_assert_cmpuint(count_prefix(heard_of(s)->events, "spirit:"), ==, 0);
+
+	/* --- the ghost: told again at log-in --- */
+	w = realm_join(&realm, LF_ONLINE_MODE_LOGIN, "wren", "Wren");
+	hw = heard_of(w);
+	g_assert_true(wait_heard(&realm, hw->events, "spirit:Rat:state;serial=3;state=ghost;killer=Rat;"
+	                         "corpse-room=" ROOM ";corpse=4.000,0.000,0.000;home-room=" ROOM, 1));
+	state = spirit_state_of(&realm, "wren");
+	g_assert_cmpstr(state, ==, "ghost");
+	g_clear_pointer(&state, g_free);
+
+	/* --- the ghost's rules over the wire --- */
+	enter(&realm, w, ROOM, 40.0);
+	lf_online_world_request(world_of(w), LF_WORLD_ACTION_REST, 0, NULL, 0);
+	g_assert_true(wait_heard(&realm, hw->events, "refused::a ghost touches nothing", 1));
+	lf_online_world_request(world_of(w), LF_WORLD_ACTION_SPIRIT, 0, "corpse", 3);
+	g_assert_true(wait_heard(&realm, hw->events, "refused::your corpse is too far away", 1));
+	lf_online_world_request(world_of(w), LF_WORLD_ACTION_SPIRIT, 0, "corpse", 2);
+	/* a step of an older death is refused */
+	g_assert_true(wait_heard(&realm, hw->events, "refused::that death is over", 1));
+	enter(&realm, w, OTHER_ROOM, 0.0);
+	enter(&realm, w, ROOM, 3.0);
+	lf_online_world_request(world_of(w), LF_WORLD_ACTION_SPIRIT, 0, "corpse", 3);
+	g_assert_true(wait_heard(&realm, hw->events, "spirit:corpse:risen;serial=3;state=alive;how=corpse", 1));
+	state = spirit_state_of(&realm, "wren");
+	g_assert_cmpstr(state, ==, "alive");
+	realm_teardown(&realm);
+}
+
 gint
 main(
 	gint   argc,
@@ -2524,5 +2640,6 @@ main(
 	g_test_add_func("/online/world/weather", test_weather);
 	g_test_add_func("/online/world/cloud-large", test_cloud_large);
 	g_test_add_func("/online/world/room-fixture", test_room_fixture);
+	g_test_add_func("/online/world/spirit-store", test_spirit_store);
 	return g_test_run();
 }

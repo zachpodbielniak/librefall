@@ -1849,16 +1849,21 @@ match_spawn_bots(
 
 		for (t = 0; t < LF_PVP_TEAMS; t++) {
 			g_autoptr(GPtrArray) side = NULL;
+			g_autoptr(GPtrArray) humans = NULL;
 			guint start;
 
 			side = g_ptr_array_new();
+			humans = g_ptr_array_new();
 			for (i = 0; i < m->fighters->len; i++) {
 				Fighter *f;
 
 				f = (Fighter *)g_ptr_array_index(m->fighters, i);
 				if (f->bot && !f->left && f->team == t && lf_server_account_is_bot(f->account))
 					g_ptr_array_add(side, f->account);
+				else if (!f->bot && !f->left && f->team == t)
+					g_ptr_array_add(humans, f->account);
 			}
+			g_ptr_array_add(humans, NULL);
 			for (start = 0; start < side->len;) {
 				g_autoptr(GPtrArray) group = NULL;
 				guint position;
@@ -1877,6 +1882,10 @@ match_spawn_bots(
 				                               (const gchar * const *)group->pdata))
 					g_debug("online server: pvp match %" G_GUINT64_FORMAT ": side %u's bots are no group",
 					        m->id, t);
+				/* the gaps unit G5: the group's healer looks after the side's players too */
+				lf_server_bots_set_allies(lf_server_get_bots(self->server),
+				                          (const gchar *)g_ptr_array_index(group, 0),
+				                          (const gchar * const *)humans->pdata);
 			}
 		}
 	}

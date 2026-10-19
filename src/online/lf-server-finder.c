@@ -32,8 +32,10 @@
  *              leaves the group frees the seat, which a bot backfills
  *              while the quest is not done; empty instances close after
  *              finder-instance-empty-seconds, any after
- *              finder-instance-lifetime; completing the quest pays every
- *              member online (gold with a signed receipt, renown)
+ *              finder-instance-lifetime (the gaps unit G5: not empty
+ *              while a member's corpse lies inside); completing the quest
+ *              pays every member online (gold with a signed receipt,
+ *              renown)
  *   restarts   the finder record keeps the tickets (with their ages: they
  *              wait parked until all their players are back, at most
  *              finder-offline-seconds), the instances without their bots
@@ -2332,8 +2334,18 @@ check_instances(LfServerFinder *self)
 				break;
 		}
 		if (g_hash_table_lookup(self->instances, &id) != NULL) {
+			const gchar *dead;
+
 			backfill(self, inst);
 			check_keeper(self, inst);
+			/* the gaps unit G5: a member's corpse lies inside: the
+			 * instance stays open for the ghost's run back (its empty
+			 * time starts again; its lifetime still ends it) */
+			if (lf_server_world_holds_corpse(lf_server_get_world(self->server), inst->room, &dead) &&
+			    g_hash_table_contains(inst->role, dead) &&
+			    !lrg_mmo_instances_is_inside(self->table, dead) &&
+			    lrg_mmo_instances_enter(self->table, inst->id, dead, NULL))
+				lrg_mmo_instances_leave(self->table, dead, now_us(self));
 		}
 	}
 

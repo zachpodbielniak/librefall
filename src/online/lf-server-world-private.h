@@ -90,6 +90,11 @@ typedef struct {
 	gdouble      pos[3];
 	gdouble      yaw;
 	const gchar *target;       /* the account it fights, NULL */
+	/* the gaps unit G5: its blow (a gate plane's Daedra scale with the raid) */
+	guint        damage_min;
+	guint        damage_max;
+	guint        rank;         /* its LfFoeRank, its LfFoeAffix bits */
+	guint        affixes;
 } LfServerFoeView;
 
 typedef struct {
@@ -328,6 +333,8 @@ typedef struct {
 	guint64 retreats;        /* foes that fell back hurt */
 	guint64 landed_shots;    /* shots and casts the game's own flight had landed */
 	guint64 flights;         /* steps flying foes flew straight off the walk mesh */
+	/* the gaps unit G5 */
+	guint64 crimes;          /* crimes the realm's law saw (realm-law) */
 } LfServerCombatStats;
 
 void
@@ -841,6 +848,52 @@ lf_server_world_foe_cast(
 	guint32        foe_id,
 	const gchar   *account,
 	const gchar   *spell
+);
+
+/* --- the gaps unit G5: the realm's WoW style death --- */
+
+/* the "spirit" section (v1) of the playing realm character @account (a
+ * full reference), NULL when it does not play */
+GVariant *
+lf_server_world_get_spirit(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* whether the corpse of a playing (dead or ghost) character lies in the
+ * room @key; the first such account in *@out_account (borrowed) */
+gboolean
+lf_server_world_holds_corpse(
+	LfServerWorld  *self,
+	const gchar    *key,
+	const gchar   **out_account
+);
+
+/* lights a resurrection stone at @position in the running dungeon room
+ * @key (a boss's, a test's) and tells its players; FALSE when the room
+ * does not run, is no dungeon or holds its most stones */
+gboolean
+lf_server_world_add_stone(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *position
+);
+
+/* the replicated entity of the door @id of the running room @key, 0 when
+ * there is none (tests) */
+guint64
+lf_server_world_get_door_entity(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+);
+
+/* the stones of the running dungeon room @key (three doubles each, a
+ * new array), NULL when it does not run or is no dungeon */
+GArray *
+lf_server_world_get_stones(
+	LfServerWorld *self,
+	const gchar   *key
 );
 
 G_END_DECLS

@@ -964,6 +964,164 @@ lf_spirit_restore_state(
 	GError   **error
 );
 
+/* --- the gaps unit G5: a realm that runs the death (online) --- */
+
+/**
+ * LfSpiritRealmFunc:
+ * @spirit: the #LfSpirit
+ * @request: the step asked of the realm: "release", "corpse", "healer",
+ *   "accept" or "decline"
+ * @user_data: the data given to lf_spirit_set_realm()
+ *
+ * Sends a step of the death to the realm that runs it.  The realm
+ * answers later through lf_spirit_realm_released() and
+ * lf_spirit_realm_risen().
+ *
+ * Returns: %TRUE when the request was sent
+ */
+typedef gboolean (*LfSpiritRealmFunc)(LfSpirit    *spirit,
+                                      const gchar *request,
+                                      gpointer     user_data);
+
+/**
+ * lf_spirit_set_realm:
+ * @self: an #LfSpirit
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   where the steps go, %NULL to leave the realm
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ *
+ * Online, a realm with death-spirit runs the death: while @func is set,
+ * the spirit is enabled whatever death.mode says, the release and every
+ * resurrection (the death screen, the healer, the stones, the corpse,
+ * the spirit action, scripts) are asked of the realm instead of done
+ * here, the realm's stones replace the walk's checkpoints, and the save
+ * holds no death (the realm's record does).  Leaving the realm ends a
+ * death that was running: offline the character lives.
+ */
+void
+lf_spirit_set_realm(
+	LfSpirit          *self,
+	LfSpiritRealmFunc  func,
+	gpointer           user_data,
+	GDestroyNotify     destroy
+);
+
+/**
+ * lf_spirit_is_realm:
+ * @self: an #LfSpirit
+ *
+ * Returns: %TRUE while a realm runs the death (lf_spirit_set_realm())
+ */
+gboolean
+lf_spirit_is_realm(LfSpirit *self);
+
+/**
+ * lf_spirit_realm_died:
+ * @self: an #LfSpirit
+ * @killer: (nullable): who killed the player
+ *
+ * The realm says the player died: the local player falls (the death
+ * screen with its release prompt) and the corpse is where it stands.
+ * Repeated (a log-in during the death) it only names the killer.
+ *
+ * Returns: %FALSE without a realm or a player
+ */
+gboolean
+lf_spirit_realm_died(
+	LfSpirit    *self,
+	const gchar *killer
+);
+
+/**
+ * lf_spirit_realm_released:
+ * @self: an #LfSpirit
+ * @stone: whether the realm chose a resurrection stone
+ * @name: (nullable): the stone's or the healer's name
+ * @map_x: the healer's map pixel (-1 for a stone or a room's start)
+ * @map_y: its Y
+ * @position: (nullable) (array fixed-size=3): the engine position the
+ *   realm put the ghost at (a stone, a room's start), %NULL for a healer
+ *   (the ghost goes to the arrival of its map pixel)
+ * @move: whether the player is moved there (%FALSE when a ghost logs in
+ *   again: it stands where it is)
+ * @error: return location for a #GError
+ *
+ * The realm released the spirit: the player is a ghost (once; a repeat
+ * only sets the home again).
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_spirit_realm_released(
+	LfSpirit      *self,
+	gboolean       stone,
+	const gchar   *name,
+	gint           map_x,
+	gint           map_y,
+	const gfloat  *position,
+	gboolean       move,
+	GError       **error
+);
+
+/**
+ * lf_spirit_realm_risen:
+ * @self: an #LfSpirit
+ * @how: how the realm raised the player
+ * @health_pct: the percent of health, fatigue and magicka
+ * @durability_pct: the wear the realm applied (the local gear wears as
+ *   much)
+ * @debuff_seconds: the sickness's seconds
+ * @debuff_attributes: the attribute points the sickness takes
+ * @position: (nullable) (array fixed-size=3): where the player rises
+ *   (the corpse), %NULL where it stands
+ * @error: return location for a #GError
+ *
+ * The realm raised the player with its own numbers (the spirit-resurrect
+ * hook is not asked: the realm decided).
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_spirit_realm_risen(
+	LfSpirit      *self,
+	LfSpiritHow    how,
+	gint           health_pct,
+	gint           durability_pct,
+	gint           debuff_seconds,
+	gint           debuff_attributes,
+	const gfloat  *position,
+	GError       **error
+);
+
+/**
+ * lf_spirit_realm_offer_ended:
+ * @self: an #LfSpirit
+ *
+ * The realm says the offered resurrection is gone (declined, lapsed):
+ * it is forgotten here without asking the realm again.
+ */
+void
+lf_spirit_realm_offer_ended(LfSpirit *self);
+
+/**
+ * lf_spirit_realm_set_stones: (skip)
+ * @self: an #LfSpirit
+ * @space: (nullable): the space key, %NULL for the active space
+ * @positions: (nullable): engine positions, three floats each, the
+ *   entrance stone first
+ * @n_stones: how many stones
+ *
+ * The stones the realm lit in a room replace the space's stones.
+ */
+void
+lf_spirit_realm_set_stones(
+	LfSpirit     *self,
+	const gchar  *space,
+	const gfloat *positions,
+	guint         n_stones
+);
+
 G_END_DECLS
 
 #endif /* LF_SPIRIT_H */

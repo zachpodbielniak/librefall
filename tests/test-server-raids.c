@@ -368,15 +368,9 @@ realm_join(
 	                                       display, NULL));
 	g_assert_true(run_until(realm, settled, client, 30.0));
 	g_assert_cmpint(lf_online_client_get_state(client), ==, LF_ONLINE_STATE_ONLINE);
-	/* since M17's classic combat a guest's fists rarely hit a raid boss's
-	 * classic body: the tests' fighters are masters of every skill */
-	if (mode == LF_ONLINE_MODE_GUEST) {
-		guint8 skills[LF_WORLD_SKILLS];
-
-		memset(skills, 100, sizeof(skills));
-		lf_server_world_equip_guest(lf_server_get_world(realm->server), lf_online_client_get_account(client),
-		                            -1, 0, skills);
-	}
+	/* the gaps unit G5: the tests' fighters have a new realm character's
+	 * ordinary skills; the fights try longer instead (the realm's dice
+	 * are seeded) */
 	return client;
 }
 
@@ -462,7 +456,7 @@ fight_boss(
 	fight.fighters = fighters;
 	fight.raid = raid;
 	fight.last_us = 0;
-	return run_until(realm, raid_over, &fight, 30.0);
+	return run_until(realm, raid_over, &fight, 120.0);
 }
 
 typedef struct {
@@ -863,7 +857,7 @@ test_boss(void)
 	g_assert_no_error(error);
 	id = raid->id;
 	wait_standing(&realm, id);
-	/* both stand near long enough to tag it (a master's blows fell it fast) */
+	/* both stand near long enough to tag it */
 	run_for(&realm, 1.2);
 	g_assert_true(fight_boss(&realm, id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "locked out of", 1));
@@ -883,7 +877,7 @@ test_boss(void)
 	g_assert_no_error(error);
 	id = raid->id;
 	wait_standing(&realm, id);
-	/* both tag it by standing near first (a master's blows fell it fast) */
+	/* both tag it by standing near first */
 	run_for(&realm, 1.2);
 	g_assert_true(fight_boss(&realm, id, fighters));
 	g_assert_true(wait_heard(&realm, ha->events, "paid you", 2));
@@ -933,7 +927,7 @@ test_tagging(void)
 	wait_standing(&realm, raid->id);
 
 	/* only b's presence is long enough (1 s of range) while a fights (a
-	 * master's blows may fell it in less: b stands there a moment first) */
+	 * a blow may fell it in less: b stands there a moment first) */
 	run_for(&realm, 1.2);
 	fighters = fighters_of(a, NULL, NULL);
 	g_assert_true(fight_boss(&realm, raid->id, fighters));
@@ -1216,7 +1210,7 @@ test_leash(void)
 	{
 		guint i;
 
-		for (i = 0; i < 12 && room_foe_health(&realm, ROOM, boss_id(raid->id)) == 228; i++) {
+		for (i = 0; i < 400 && room_foe_health(&realm, ROOM, boss_id(raid->id)) == 228; i++) {
 			lf_online_world_request(world_of(a), LF_WORLD_ACTION_ATTACK, boss, NULL, 0);
 			run_for(&realm, 0.08);
 		}
@@ -1293,8 +1287,8 @@ test_leash_in_room(void)
 	wait_standing(&realm, raid->id);
 	boss = lf_server_raids_get_boss_entity(raids, raid->id);
 	run_for(&realm, 0.8);
-	/* until it is hurt (a master's blows may fell it: stop at the first) */
-	for (i = 0; i < 10 && room_foe_health(&realm, ROOM, boss_id(raid->id)) == 120; i++) {
+	/* until it is hurt (stop at the first blow that lands) */
+	for (i = 0; i < 400 && room_foe_health(&realm, ROOM, boss_id(raid->id)) == 120; i++) {
 		lf_online_world_request(world_of(a), LF_WORLD_ACTION_ATTACK, boss, NULL, 0);
 		run_for(&realm, 0.08);
 	}

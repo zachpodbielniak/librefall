@@ -119,6 +119,7 @@ struct _LfServerBots {
 	GHashTable  *bodies;     /* account -> LfServerBody* (players mirrored) */
 	GHashTable  *people;     /* account -> LfServerActor* (players, not driven) */
 	GHashTable  *parties;    /* leader account -> LfServerBotParty* */
+	GHashTable  *allies;     /* the gaps unit G5: leader account -> GStrv of players its party looks after */
 	GHashTable  *mirrors;    /* room key -> Mirror* */
 	GPtrArray   *pending;    /* Pending*: answers to give next tick */
 	guint        next_id;
@@ -653,6 +654,18 @@ refresh_parties(LfServerBots *self)
 				if (g_strcmp0(members[j], leader) == 0)
 					leader_actor = actor;
 			}
+			/* the gaps unit G5: the players the party looks after (a PvP side's) */
+			{
+				const gchar * const *allies;
+
+				allies = (const gchar * const *)g_hash_table_lookup(self->allies, leader);
+				for (j = 0; allies != NULL && allies[j] != NULL; j++) {
+					if (g_strv_contains((const gchar * const *)members, allies[j]) ||
+					    lf_server_get_player_room(self->server, allies[j]) == NULL)
+						continue;
+					g_ptr_array_add(actors, member_actor(self, allies[j]));
+				}
+			}
 			lf_server_bot_party_set_members(party, leader_actor, actors);
 			/* the focus: the leader's last foe, alive in the leader's room */
 			focus = NULL;
@@ -873,6 +886,8 @@ lf_server_bots_remove(
 	bot = bot_get(self, account);
 	if (bot == NULL)
 		return FALSE;
+	/* the gaps unit G5: the players it looked after go with it */
+	g_hash_table_remove(self->allies, account);
 	remove_bot(self, bot, "removed");
 	return TRUE;
 }
@@ -925,6 +940,22 @@ lf_server_bots_form_group(
 	}
 	refresh_parties(self);
 	return TRUE;
+}
+
+void
+lf_server_bots_set_allies(
+	LfServerBots        *self,
+	const gchar         *leader,
+	const gchar * const *accounts
+){
+	g_return_if_fail(LF_IS_SERVER_BOTS(self));
+	g_return_if_fail(leader != NULL);
+
+	if (accounts == NULL || accounts[0] == NULL)
+		g_hash_table_remove(self->allies, leader);
+	else
+		g_hash_table_replace(self->allies, g_strdup(leader), g_strdupv((gchar **)accounts));
+	refresh_parties(self);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2250,6 +2281,7 @@ lf_server_bots_finalize(GObject *object)
 	g_ptr_array_unref(self->order);
 	g_hash_table_unref(self->bots);
 	g_hash_table_unref(self->parties);
+	g_hash_table_unref(self->allies);
 	g_hash_table_unref(self->people);
 	g_hash_table_unref(self->mirrors);
 	g_hash_table_unref(self->bodies);
@@ -2285,6 +2317,7 @@ lf_server_bots_init(LfServerBots *self)
 	self->bodies = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->people = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
 	self->parties = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->allies = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
 	self->mirrors = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, mirror_free);
 	self->pending = g_ptr_array_new_with_free_func(pending_free);
 }

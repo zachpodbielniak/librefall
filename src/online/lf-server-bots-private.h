@@ -106,6 +106,20 @@ lf_server_bots_get_instance(
 	const gchar  *account
 );
 
+/*
+ * lf_server_bots_set_allies:
+ * The gaps unit G5: the players the party led by the bot @leader looks
+ * after beside its own members (a PvP side's players): they join the
+ * party the brains see (its healer heals them, its focus may be theirs).
+ * NULL or an empty list clears it; the list goes with the leader.
+ */
+void
+lf_server_bots_set_allies(
+	LfServerBots        *self,
+	const gchar         *leader,
+	const gchar * const *accounts
+);
+
 G_END_DECLS
 
 #endif /* LF_SERVER_BOTS_PRIVATE_H */

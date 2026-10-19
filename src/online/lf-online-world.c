@@ -41,7 +41,9 @@ G_DEFINE_ENUM_TYPE(LfWorldAction, lf_world_action,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SHOOT, "shoot"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CAST, "cast"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_RAID, "raid"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_CONTENT, "content"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_SPIRIT, "spirit"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_ACTION_REVENANT, "revenant"))
 
 G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_HIT, "hit"),
@@ -73,7 +75,10 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_PLANE, "plane"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TOWN, "town"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CONTENT, "content"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SKILL, "skill"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SKILL, "skill"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SPIRIT, "spirit"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CRIME, "crime"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_REVENANT, "revenant"))
 
 G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
@@ -347,6 +352,12 @@ lf_world_validate_payload(
 		/* M19 (U19.4): a command of the big content, a number for a claim's count */
 		if (action == LF_WORLD_ACTION_CONTENT)
 			return number <= 1000000 && text[0] != '\0' && text_ok(text, 160);
+		/* the gaps unit G5: a step of the realm's spirit death */
+		if (action == LF_WORLD_ACTION_SPIRIT)
+			return lf_world_spirit_request_is_valid(text);
+		/* the gaps unit G5: a revenant's record; the server parses it again */
+		if (action == LF_WORLD_ACTION_REVENANT)
+			return text[0] != '\0' && text_ok(text, 160);
 		return action <= LF_WORLD_ACTION_TAUNT && text_ok(text, LF_ONLINE_MAX_DISPLAY_NAME * 2);
 	}
 	case LF_ONLINE_OPCODE_IMPORT: {
@@ -401,7 +412,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_SKILL && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_REVENANT && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;
@@ -695,6 +706,37 @@ lf_world_receipt_get_field(
 	return NULL;
 }
 
+gchar *
+lf_world_text_get_field(
+	const gchar *text,
+	const gchar *field
+){
+	g_auto(GStrv) pairs = NULL;
+	gsize length;
+	guint i;
+
+	g_return_val_if_fail(field != NULL, NULL);
+
+	if (text == NULL)
+		return NULL;
+	pairs = g_strsplit(text, ";", -1);
+	length = strlen(field);
+	for (i = 0; pairs[i] != NULL; i++)
+		if (strncmp(pairs[i], field, length) == 0 && pairs[i][length] == '=')
+			return g_strdup(pairs[i] + length + 1);
+	return NULL;
+}
+
+gboolean
+lf_world_spirit_request_is_valid(const gchar *text)
+{
+	static const gchar *const requests[] = {
+		"release", "corpse", "healer", "accept", "decline", "offer", "rejoin", "state", NULL
+	};
+
+	return text != NULL && g_strv_contains(requests, text);
+}
+
 /* ------------------------------------------------------------------ */
 /* LfOnlineWorld                                                      */
 
@@ -960,6 +1002,9 @@ on_message(
 		case LF_WORLD_EVENT_SPELL:
 		case LF_WORLD_EVENT_CONTENT:
 		case LF_WORLD_EVENT_SKILL:
+		case LF_WORLD_EVENT_SPIRIT:
+		case LF_WORLD_EVENT_CRIME:
+		case LF_WORLD_EVENT_REVENANT:
 		default:
 			break;
 		}

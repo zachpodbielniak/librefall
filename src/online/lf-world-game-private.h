@@ -12,6 +12,7 @@
 #define LF_WORLD_GAME_PRIVATE_H
 
 #include "librefall.h"
+#include "online/lf-finder-game-private.h"
 
 G_BEGIN_DECLS
 
@@ -25,6 +26,14 @@ lf_world_game_new(LfOnlineClient *client);
 
 void
 lf_world_game_free(LfWorldGame *self);
+
+/* the gaps unit G5: the finder's side of the game (weak; NULL for none),
+ * which takes a ghost back into the instance its corpse lies in */
+void
+lf_world_game_set_finder(
+	LfWorldGame  *self,
+	LfFinderGame *finder
+);
 
 /*
  * lf_world_game_update:

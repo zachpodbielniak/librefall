@@ -919,6 +919,36 @@ inflict_raid_damage(
 	post(self, text);
 }
 
+guint
+lf_living_fold_town_damage(
+	LfLiving    *self,
+	const gchar *town,
+	const gint  *keys,
+	guint        n_keys,
+	guint        casualties
+){
+	guint64 period;
+	guint known;
+	guint missing;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_LIVING(self), 0);
+	g_return_val_if_fail(town != NULL, 0);
+	g_return_val_if_fail(keys != NULL || n_keys == 0, 0);
+
+	period = (guint64)MAX(config_int(self, "living-repair-days", 3), 1) * 86400u;
+	known = lf_town_damage_book_get_casualties(self->damage, town);
+	/* nothing new: the book (and its repair clock) is left alone */
+	for (i = 0, missing = 0; i < n_keys; i++)
+		if (!lf_town_damage_book_is_wrecked(self->damage, town, keys[i]))
+			missing++;
+	if (missing == 0 && casualties <= known)
+		return 0;
+	/* the book skips keys already wrecked; only the missing dead are added */
+	return lf_town_damage_book_add(self->damage, town, keys, n_keys, casualties > known ? casualties - known : 0u,
+	                               self->clock + period);
+}
+
 gint *
 lf_living_get_wrecked_buildings(
 	LfLiving    *self,
