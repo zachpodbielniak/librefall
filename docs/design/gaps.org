@@ -1,10 +1,10 @@
-#+title: Gaps backlog M8 .. M18
-#+description: One backlog of every open item the M8 .. M17 contracts (and M18's leftovers) left: fixed by the gaps unit (M15 .. M17, M18 leftovers), resolved by a later milestone, unverifiable without hardware, or still open with a reason; with the seams of the in-flight M18/M19/M21 branches
+#+title: Gaps backlog M8 .. M19
+#+description: One backlog of every open item the M8 .. M17 contracts (and M18's and M19's leftovers) left: fixed by the gaps unit (M15 .. M17, M18 leftovers), resolved by a later milestone, unverifiable without hardware, or still open with a reason; with the seams of the in-flight M18/M19/M21 branches
 #+authors: Zach Podbielniak
 #+categories: librefall design gaps
 #+created: 2026-10-18T23:00:00-04:00
-#+updated: 2026-10-19T00:46:08-04:00
-#+version: 0.2.0
+#+updated: 2026-10-19T12:00:00-04:00
+#+version: 0.3.0
 
 Source of truth: =trees/gaps-m15-m17= at master =a01bb0fc= (=v0.11.1=), its =docs/design/m8-contract.org= .. =m17-contract.org=, =packaging.org= and =dfo-gap.org=; checked against =src/= where a later contract did not say.  In-flight branches read only through =git show= / =git diff a01bb0fc..<branch>=; M18 from master =f77575af= (U18.1 .. U18.3 merged, no U18.4 integration section yet).  "(unverified)" marks a classification the docs do not settle and a grep could not either.
 
@@ -391,6 +391,19 @@ Only the items not on the gaps unit's list.
 - U17.5: real-data numbers vary between runs (smoke asserts floors) — test design
 - U17.5 / U17.4: no window or play script for server combat — server-side, covered headless
 
+** M19 ([[file:m19-contract.org][m19-contract.org]])
+
+What the M19 units and their integration left (=v0.13.2=), each with what it would take.
+
+- U19.1: delve affixes that change how a foe looks or fights (champions, the fire aura, darkness) are the game's only — the realm scales a finder delve's foes and applies the stat affixes, the others need foe kinds in the room plan and the clients' puppets to draw them.
+- U19.1: the keeper's pieces drop in the keeper's body, not in each member's bag — personal loot needs a loot function per member (as U19.3's raids have).
+- U19.1: a guest away at completion loses the gold (no mailbox), and a guest run's members are lost on a restart (their accounts do not outlive the session); a registered member's ticket and instance are kept.
+- U19.2: a realm without world data keeps the halls' fixed map offsets (a point may stand in a wall; =librefall-server= with =arena2= uses the real floor); the bots' healer heals its bot group only, bots do not dodge or kite and see no gates (the match strikes gates for them); the halls are the largest interiors of the named blocks, not one great hall.
+- U19.3: a raid's foes are the realm's ordinary melee foes (no ranged or spell foes); the plane's Daedra are unscaled and the plane untinted online; a guest who left before the kill is paid nothing (no mailbox); exterior raids show puppets, no loot window.
+- U19.3: town events do not fill an offline player's own book — the realm's town damage reaches the players online; a game that was away reads it at its next log-in from the realm, never from its save.
+- U19.4: the harpoon strikes the realm's serpent from the serpent's own room only (the eight rooms round it see it); kills of each game's own encounters and pick-ups outside realm-run rooms stay trust-based; a wing's foes fight in melee (U17.1's simulation with master's pathing).
+- Tests: the raids tests' guests fight with master skills (100) so a classic body's misses do not decide a phase in the time a test has.
+
 ** The gaps unit's list: still open
 
 Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not close, each with what it would take.
@@ -414,12 +427,9 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 - U18.2 =feat/m18-crafting=: =claim_materials= / =release_materials= on realm characters (U17.1 seam); crafted goods to U18.3 shops.  Left: server cannot see nodes or stations, takes the timing grade on the client's word; offline skills never uploaded; potions need the receiving game's magic; no window script; orders posted by typing the recipe id (no picker); no material buy orders; =test-action-bars= =key-bindings= failed on the branch (pre-existing).
 - U18.3 =feat/m18-estate=: seams (a) =LfServerEstateAuthority= on U17.1's =LfServerSessionSource= world data, (b) the warden's wagons on realm characters, (c) renumbering; mentions placing staff NPCs and furniture in shared interiors (would touch M13's "NPC staff not in their business").  Left: authority structural only; the warden guards access not cargo; inbox notes best effort; a re-run business may repeat a week's notice.
 
-** M19 (branches, all based on pre-M17-integration masters; =m19-contract.org= exists only on them)
+** M19 (merged: =v0.13.0= .. =v0.13.2=, U19.5)
 
-- =feat/m19-finder= (U19.1): resolves M17 "group travel is M19's" and U17.3 "fill-in follows instantly" (=party_travel()=), M12 U12.5 "groups only scaling" (finder delves up to five, server-scaled foes), M8 "sharing a quest" (shared quests); also =lf_server_world_save_rooms()= (running rooms' memory written at stop).  Left: delve weekly affixes not on server foes, keeper/rewards per game; no weekly lockouts; a guest away loses gold; instance memory records never deleted; member roles fixed at queue time; no exterior instances (room key grammar); no window/play script.
-- =feat/m19-pvp= (U19.2): uses U17.5's harm guard and =player-harmed=; seam to U16.2 peer bodies (rival puppets look like warriors until then).  Left: melee only between players (no ranged/offensive spell action on the realm); sides of more than five bots ungrouped; gates struck for bots; fixed map offsets without world data; duplicate =lf_server_get_player_entity_id()= to drop at integration.
-- =feat/m19-raids= (U19.3): resolves M13 "raid form API only" (gates as world raids in M13's planes, world bosses, weekly lockouts, rare mounts, town raids with lasting damage reusing U13.11's =wreckable()=); partly M12 U12.4 online watch (server town watch for raids) and M13 U13.4 compass mark (=HudCompassRaidMark=, online only); pays the dead and the away by realm mail.  Left: straight-line foes in the plane (no pathing), the plane's Daedra unscaled/untinted online, a memory record per plane, a guest that left unpaid, town damage table duplicated until =feat/m13-gaps= is seen (it is on master now), =03-sigil= shot black, no ASAN/certify.
-- =feat/m19-content= (U19.4): sigil sets, Firmament, super dungeons, Elite Gates (over M13 gates; not M11's Elite Dungeons), the sea serpent on M15's sea, region-shared world quests with server-observed kills in realm-run rooms (touches the gaps unit's "shared quest progress kill credit only").  Left: realm serpent only for players of one exterior room; kills outside realm rooms and pick-ups trust-based; runs not resumed after a restart; wing foes walk straight in melee; window script teleports to the keeper; no ASAN/full runs.
+The four units and this gaps branch were merged by U19.5 ([[file:m19-contract.org][m19-contract.org]], "U19.5 integration"); what they resolved is marked in (b) above, and what M19 left is listed in (d), "M19".
 
 ** M21 (branches; =m21-contract.org= exists only on them)
 

@@ -118,7 +118,7 @@ cd /tmp/shots && tests/window/run-display.sh headless timeout 400 build/release/
 	--script tests/window/m19-raids.lua
 #+end_src
 
-The site is Daggerfall's pixel (=207,213=), its portal 24 m inside the middle of the town's south edge (the realm sets it on the terrain).  Add =--set foe-aggro-radius=0= to the server so the realm's foes leave the scripted player alone (its god mode is local: the realm decides deaths), and =--set max-speed=100000=; the script glides half a metre a frame because a local teleport in a realm room is taken back by the online correction.  On 2026-10-18 =03-sigil= came out black (the glide stopped 2.8 m from the stone).
+The site is Daggerfall's pixel (=207,213=), its portal 24 m inside the middle of the town's south edge (the realm sets it on the terrain).  Add =--set foe-aggro-radius=0= to the server so the realm's foes leave the scripted player alone (its god mode is local: the realm decides deaths), and =--set max-speed=100000=; the script glides half a metre a frame because a local teleport in a realm room is taken back by the online correction.  On 2026-10-18 =03-sigil= came out black (the glide stopped 2.8 m from the stone); since the M19 integration (=v0.13.2=, the plane a realm room) all three steps show what they name.
 
 =make tests= compiles every script here (=/script-play/play/scripts-compile=) so a syntax error is caught without data or display.
 

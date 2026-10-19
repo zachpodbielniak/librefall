@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design roadmap dfo
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-18T22:00:00-04:00
-#+version: 1.2.0
+#+updated: 2026-10-19T12:00:00-04:00
+#+version: 1.3.0
 
 * Overview
 
@@ -14,6 +14,7 @@ Only DFO's additions are listed; base-game features librefall already has (fast 
 
 ** Summary
 
+- Milestone 19 (=v0.13.0=, group content) delivered the online rows marked =done (=v0.13.0= ...)=: the group finder (role queues for dungeons, delves of up to five and raids, bots as fill-ins, party travel, shared quests, instances), PvP (duels, the wild zone, rated arenas, three battlegrounds), world raids (gates in their planes, world bosses with tags, weekly lockouts and mounts, town raids) and the big content (super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament, region-shared world quests) ([[file:m19-contract.org][m19-contract.org]]).  The gaps unit for M15 .. M17 and M18's leftovers was merged with it ([[file:gaps.org][gaps.org]]).
 - Milestone 18 (=v0.12.0=, economy and homes) delivered the online rows marked =done (=v0.12.0= ...)= and =partial (=v0.12.0= ...)=: player trade and the auction houses, online professions with crafting orders and the notice board, online real estate, businesses and shares between players, the wagon warden ([[file:m18-contract.org][m18-contract.org]]).
 - Milestone 17 (=v0.11.0=, shared world and bots) delivered the online rows marked =done (=v0.11.0= ...)= and =partial (=v0.11.0= ...)=: server-run rooms (foes, doors, loot, dungeon memory, respawns) with room geometry and classic combat at range, the realm clock and weather, online waits and journeys, online death and signed receipts, cloud saves, realm characters, renown, inspect cards and mail; bot brains with offline companions and server bots that fill parties and rooms ([[file:m17-contract.org][m17-contract.org]]).
 - Milestone 15 (=v0.9.0=, the sea) delivered the rows marked =done (U15.n ...)=: real-time sailing from rowboat to carrack, deep water with a seabed and its deep-sea fish, quays, berths, shipyards, crew halls and lighthouses; naval combat with boarding and prizes, living crews, sea lanes and ambushes on crossings; Captain's Sea (contracts, letters of marque, charts, trade goods) fed by the naval fights, sailing cabins, detailed ships with walkable decks, ocean holes to drowned dungeons and the Eltheric Ocean ([[file:m15-contract.org][m15-contract.org]]).  The M13 gaps unit (U13.11, released with it) closed M13's partial rows: meals with buffs, furniture moved in the world, world-quest mounts as steeds, the world bosses' leash, raid damage, escorts on roads.
@@ -264,7 +265,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | Detailed ships | =Detailed-Ships= | done (U15.3: models of our own through U9.3's model registry (a mod's =models/ship-NICK.glb= replaces them), walkable decks carried by the motor's moving platform, details by distance; [[file:../sea/captain.org][sea/captain.org]]) | with credit | wdr | S | 15 |
 | Ocean holes to drowned dungeons | =Ocean-Holes= | done (U15.3, [[file:../sea/ocean.org][sea/ocean.org]]) | re-derive | deep waters | M | 15 |
 | Eltheric Ocean past the map edge | =Eltheric-Ocean= | done (U15.3, [[file:../sea/ocean.org][sea/ocean.org]]; no terrain under the open water) | MIT | lrg | L | 15 |
-| Sea serpent world event | =Sea-Serpent= | done (U19.4: =LfSerpentFight= on M15's sea offline, the realm's serpent for the ships of a sea room, drawn on every client of that room; [[file:../bigcontent/sea-serpent.org][bigcontent/sea-serpent.org]]) | MIT | server, ships | L | 19 |
+| Sea serpent world event | =Sea-Serpent= | done (=v0.13.0=, U19.4: =LfSerpentFight= on M15's sea offline, the realm's serpent for the ships of a sea room, seen from the eight rooms round it; [[file:../bigcontent/sea-serpent.org][bigcontent/sea-serpent.org]]) | MIT | server, ships | L | 19 |
 
 ** Online
 
@@ -290,10 +291,10 @@ DFO: WebSocket JSON frames to a Cloudflare Worker relay; one Durable Object per 
 | Market, auctions, Marks currency | =marketLaw.js= | done (=v0.12.0=, U18.1: an auction house per region and a realm-wide one, lots, bids, buyouts, deposits, cuts, history, search and filters, the realm purse in gold; no Marks currency) | market | M | 18 |
 | Online professions, writs, notice board | =Professions-Arc= | done (=v0.12.0=, U18.2 and its integration: realm professions and materials, server-rolled gathers checked against the server's gather spots and stations, crafting orders and writs on the notice board with a recipe picker, the once-only import of the game's crafts; [[file:../online/crafting.org][online/crafting.org]]) | market | L | 18 |
 | Player housing anywhere, home votes, rent | HOME1, HOME-VOTE | partial (=v0.12.0=, U18.3: the realm's buildings claimed, bought, sold and let between players, checked against the server's towns; businesses with staff, shares; no home votes, no furniture in shared interiors) | rooms, market | L | 18 |
-| Party travel, shared quests, instances | QUEST-PARTY, =Instances= | missing | rooms, parties | M | 19 |
-| Duels, wild PvP zone, arena ladder | DUEL1, =Wild-Zone=, =Arena= | missing | referee, =LrgMmoMatchmaker= / =Season= | L | 19 |
-| World bosses: Oblivion gates, town raids, super dungeons, Elite Gates | =World-Bosses=, =Elite-Gates= | partial: super dungeons and Elite Gates done (U19.4: wings as realm rooms with group scaling, Elite Gates over M13's gates offline and on the realm clock; [[file:../bigcontent/super-dungeons.org][bigcontent/super-dungeons.org]], [[file:../bigcontent/elite-gates.org][elite-gates.org]]); world raids, world bosses and town raids are U19.3 | rooms, instances | L | 19 |
-| Sigil sets, Firmament star tree | =Sigil-Sets=, =Firmament= | done (U19.4: four sigil sets with attuned bonuses and a tree of 18 stars in four constellations, a section of the save and of the realm character, their effects through the formula hooks; [[file:../bigcontent/sigils.org][bigcontent/sigils.org]], [[file:../bigcontent/firmament.org][firmament.org]]) | realm | L | 19 |
+| Party travel, shared quests, instances | QUEST-PARTY, =Instances= | done (=v0.13.0=, U19.1 and its integration: the group finder with role queues for dungeons, delves of up to five (the week's affixes and the keeper on the realm) and raids, bots as fill-ins, party travel, shared quests, a room per group on =LrgMmoInstances= forgotten when it closes; [[file:../online/finder.org][online/finder.org]]) | rooms, parties | M | 19 |
+| Duels, wild PvP zone, arena ladder | DUEL1, =Wild-Zone=, =Arena= | done (=v0.13.0=, U19.2 and its integration: duels, the wild zone, arenas 2v2 .. 5v5 with rated seasons on =LrgMmoSeason=, capture the flag, resource control and an Iliac Bay siege on =LrgMmoMatchmaker=, bots in queues; melee, arrows and spells between players through the realm's harm guard; [[file:../online/pvp.org][online/pvp.org]]) | referee, =LrgMmoMatchmaker= / =Season= | L | 19 |
+| World bosses: Oblivion gates, town raids, super dungeons, Elite Gates | =World-Bosses=, =Elite-Gates= | done (=v0.13.0=, U19.3 and U19.4: gates as world raids in their planes (realm rooms with pathing), world bosses with tags, a weekly loot lockout and rare mounts, town raids with lasting damage in M13's book; super dungeons' wings as realm rooms with group scaling, resumed after a restart, Elite Gates over M13's gates; [[file:../online/raids.org][online/raids.org]], [[file:../bigcontent/super-dungeons.org][bigcontent/super-dungeons.org]], [[file:../bigcontent/elite-gates.org][elite-gates.org]]) | rooms, instances | L | 19 |
+| Sigil sets, Firmament star tree | =Sigil-Sets=, =Firmament= | done (=v0.13.0=, U19.4: four sigil sets with attuned bonuses and a tree of 18 stars in four constellations, a section of the save and of the realm character, their effects through the formula hooks; [[file:../bigcontent/sigils.org][bigcontent/sigils.org]], [[file:../bigcontent/firmament.org][firmament.org]]) | realm | L | 19 |
 | Player guilds, Chapters (NPC guilds held online) | =Guild-Overhaul=, =Chapters-Arc= | missing | social | L | 20 |
 | Seats, kingdoms, sieges, crowns | =Seats-Arc= | missing | guilds, referee | L | 20 |
 | Legacy and weddings online, tavern tables online | =Legacy-Arc=, =Tavern-Cards= | missing | realm | M | 20 |
@@ -334,7 +335,7 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | DFO's map and travel system | map tabs, held map, travel view, roads, autopilot | 10: done (=v0.4.0=, [[file:m10-contract.org][m10-contract.org]]) |
 | Parkour, jumping and better climbing (DFO =Parkour-Arc=) | motor, first-person poses (landed in U10.4, [[file:../physics/parkour.org][physics/parkour.org]]); third-person animations | 10: done (=v0.4.0=), 14 (third-person) |
 | Gear tiers in WoW's colours | loot | 11: done (=v0.5.0=, [[file:m11-contract.org][m11-contract.org]]) |
-| Delves with tiers, like WoW's | dungeons, companion | 12 (solo): done (=v0.6.0=, [[file:../delves/delves.org][delves/delves.org]]), 19 (groups) |
+| Delves with tiers, like WoW's | dungeons, companion | 12 (solo): done (=v0.6.0=, [[file:../delves/delves.org][delves/delves.org]]), 19 (groups of up to five through the finder): done (=v0.13.0=, [[file:../online/finder.org][online/finder.org]]) |
 | World quests on a timer, rolling, varied rewards | quest templates, map | 13 (offline): done (=v0.7.0=, [[file:../quests/world-quests.org][quests/world-quests.org]]), 19 (shared) |
 | Hunts like retail WoW's prey system | quest, AI | 13: done (=v0.7.0=, [[file:../entity/hunts.org][entity/hunts.org]]) |
 | Professions: mining, skinning, herbalism and the crafts | libregnum =src/profession/= | 13: done (=v0.7.0=, [[file:../professions/professions.org][professions/professions.org]]) |
@@ -342,12 +343,12 @@ Requested on 2026-10-17 on top of the gap analysis; most follow World of Warcraf
 | Real estate: buy, sell for profit, rent | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/estate.org][economy/estate.org]]), 18 (between players): done (=v0.12.0=, [[file:../online/estate.org][online/estate.org]]) |
 | Businesses of several types | economy | 13 (offline): done (=v0.7.0=, [[file:../economy/business.org][economy/business.org]]), 18 (player businesses with staff on the realm): done (=v0.12.0=) |
 | Investments for gold | bank | 13: done (=v0.7.0=, [[file:../economy/investments.org][economy/investments.org]]), 18 (shares between players): done (=v0.12.0=) |
-| Oblivion gates and a world raid event | world events | 13 (solo): done (=v0.7.0=, [[file:../events/gates.org][events/gates.org]]), 19 (raid) |
-| World bosses like Mists of Pandaria's | world events | 13 (solo): done (=v0.7.0=, [[file:../events/world-bosses.org][events/world-bosses.org]]), 19 |
+| Oblivion gates and a world raid event | world events | 13 (solo): done (=v0.7.0=, [[file:../events/gates.org][events/gates.org]]), 19 (raid): done (=v0.13.0=, [[file:../online/raids.org][online/raids.org]]) |
+| World bosses like Mists of Pandaria's | world events | 13 (solo): done (=v0.7.0=, [[file:../events/world-bosses.org][events/world-bosses.org]]), 19 (tags, weekly lockout, mounts): done (=v0.13.0=, [[file:../online/raids.org][online/raids.org]]) |
 | VR behind =--vr= | libregnum =src/vr/= (OpenXR) | 14: done (=v0.8.0=, [[file:../vr/00_index.org][vr/]]; the stereo GL path not yet run on a headset: no OpenXR runtime on the build hosts) |
 | Grouping and parties online | social | 16: done (=v0.10.0=, [[file:../online/parties.org][online/parties.org]]) |
 | Multiboxing macros (=/follow=, =/assist=) and profiles | client, macros | 16: done (=v0.10.0=, [[file:../online/multiboxing.org][online/multiboxing.org]]) |
 | Server-side mods | server mod host | 16: done (=v0.10.0=, [[file:../online/server-mods.org][online/server-mods.org]]) |
 | Bots filling in for human players | server, player-scripting API | 17 (bots): done (=v0.11.0=, U17.2 brains and offline companions, [[file:../bots/bots.org][bots/bots.org]]; U17.3 server bots that fill parties, crews and empty realms and leave when people come, [[file:../online/bots.org][online/bots.org]]; U17.5 bots at range), 19 (queues) |
 | Auction house | =LrgMmoMarket= | 18: done (=v0.12.0=, [[file:../online/market.org][online/market.org]]) |
-| PvP arenas and battlegrounds | =LrgMmoMatchmaker=, =LrgMmoSeason= | 19 |
+| PvP arenas and battlegrounds | =LrgMmoMatchmaker=, =LrgMmoSeason= | 19: done (=v0.13.0=, [[file:../online/pvp.org][online/pvp.org]]) |

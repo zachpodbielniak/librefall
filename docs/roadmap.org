@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-18T22:00:00-04:00
-#+version: 0.10.0
+#+updated: 2026-10-19T12:00:00-04:00
+#+version: 0.11.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -492,6 +492,18 @@ Done (=v0.12.0=, with the integration's follow-up in =v0.12.1=).  Every item of 
 | U18.2 | Online professions and crafting orders on M13's professions: realm materials, server-rolled gathers and crafts, the notice board, writs, product tickets ([[file:online/crafting.org][online/crafting.org]]) | done |
 | U18.3 | Online real estate between players, businesses with staff, shares and dividends, the wagon warden on =LrgMmoHoldings= ([[file:online/estate.org][online/estate.org]]) | done |
 | U18.4 | Integration: the merges with the opcodes numbered after M17's and the formats 5 .. 7, realm characters as the item authority with their materials and the crafts import, gather spots and stations from the server's world, the recipe picker, the estate's building authority on the server's session, wagon cargo held by the realm, the warden's Park from M10's wagons, lease deposit and term, every target, =v0.12.0= .. =v0.12.1= | done |
+
+** Milestone 19: online: group content (v0.13.0)
+
+Done (=v0.13.0=, with the integration's follow-ups in =v0.13.1= and =v0.13.2=).  Every item of the M19 row above is reachable on a realm (=librefall-server=; the game with =features: online: true=: the finder window and =/finder=, =/pvp= and the PvP window, =/raids=, =/content=) and, for the big content and the world bosses' weekly lockout and mounts, offline (=bigcontent.*=, =world-bosses.weekly-lockout=, off by default), documented ([[file:online/finder.org][online/finder.org]], [[file:online/pvp.org][online/pvp.org]], [[file:online/raids.org][online/raids.org]], [[file:bigcontent/00_index.org][bigcontent/]]) and covered by hermetic realm tests and the real-data =test-arena2-online-*= binaries.  Server state converts like saves (=LF_SERVER_STATE_FORMAT= 9: the finder's record kind at 8, PvP's at 9; the realm character's section v6 with U19.2's PvP tally and U19.4's ledger; the world record's =raids= v2 and =bigcontent= v1 sections).  The gaps unit for M15 .. M17 and M18's leftovers was merged in the same integration ([[file:design/gaps.org][design/gaps.org]]).  The exit checks pass: the realm tests, every target and the certification with the online feature, =online.professions=, the sandbox, the bots, the big content and the weekly lockout on ([[file:design/m19-contract.org][design/m19-contract.org]], "U19.5 integration").  Not done: delve affixes that change a foe's look or way of fighting on the realm, personal keeper loot, a guest run's members after a restart, ranged and spell foes in raids, the plane's Daedra scaled and tinted online, the harpoon from rooms round the serpent's (listed in [[file:design/gaps.org][design/gaps.org]], (d) "M19").
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U19.1 | The group finder: role queues for dungeons, delves (up to five) and raids on =LrgMmoMatchmaker=, bots as fill-ins, party travel, shared quests, instances on =LrgMmoInstances= ([[file:online/finder.org][online/finder.org]]) | done |
+| U19.2 | PvP: duels, the wild zone, rated arenas on =LrgMmoSeason=, capture the flag, resource control and the Iliac Bay siege, bots in queues ([[file:online/pvp.org][online/pvp.org]]) | done |
+| U19.3 | World raids: Oblivion gates in their planes, world bosses with tags, weekly lockouts and rare mounts, town raids with lasting damage ([[file:online/raids.org][online/raids.org]]) | done |
+| U19.4 | Big content: super dungeons, Elite Gates, the sea serpent, sigil sets, the Firmament, region-shared world quests ([[file:bigcontent/00_index.org][bigcontent/]]) | done |
+| U19.5 | Integration: the merges with opcodes, world actions and events numbered after M18's and the formats 8 .. 9, PvP through the harm guard with arrows and spells, the finder's delve affixes and keeper, planes as realm rooms with pathing, raids on M13's town damage book, the big content's runs resumed after a restart and its catalogue from server mods, the serpent seen from neighbouring rooms, instance and plane memories forgotten, the gaps unit's merge, every target, =v0.13.0= .. =v0.13.2= | done |
 
 ** Lane: tooling (micro releases at any time)
 
