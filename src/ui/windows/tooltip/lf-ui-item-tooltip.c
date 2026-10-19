@@ -104,7 +104,28 @@ draw_text(
 	lf_ui_skin_draw_text(target->skin, NULL, text, &rect, LF_UI_JUSTIFY_LEFT, rgba);
 }
 
-/* the "coin" icon: a small gold disc made of two fills; other icons are left out */
+/* a disc of @radius round (@cx, @cy) as one fill per pixel row */
+static void
+draw_disc(
+	gfloat   cx,
+	gfloat   cy,
+	gfloat   radius,
+	guint32  color,
+	gpointer user_data
+){
+	gfloat dy;
+
+	for (dy = -radius + 0.5f; dy < radius; dy += 1.0f) {
+		gfloat half;
+
+		half = sqrtf(MAX(radius * radius - dy * dy, 0.0f));
+		draw_fill(cx - half, cy + dy - 0.5f, half * 2.0f, 1.0f, color, user_data);
+	}
+}
+
+/* the "coin" icon: a small gold disc with a dark rim (the M21
+ * integration's window check found the two square fills read as a
+ * yellow box); other icons are left out */
 static void
 draw_icon(
 	const gchar *icon,
@@ -113,10 +134,13 @@ draw_icon(
 	gfloat       size,
 	gpointer     user_data
 ){
+	gfloat radius;
+
 	if (g_strcmp0(icon, "coin") != 0)
 		return;
-	draw_fill(x + 1.0f, y + 1.0f, size - 2.0f, size - 2.0f, 0xB8860BFFu, user_data);
-	draw_fill(x + 2.0f, y + 2.0f, size - 4.0f, size - 4.0f, 0xFFD700FFu, user_data);
+	radius = MAX(size * 0.5f - 1.0f, 1.0f);
+	draw_disc(x + size * 0.5f, y + size * 0.5f, radius, 0xB8860BFFu, user_data);
+	draw_disc(x + size * 0.5f, y + size * 0.5f, MAX(radius - 1.0f, 0.5f), 0xFFD700FFu, user_data);
 }
 
 static void
