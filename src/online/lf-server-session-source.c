@@ -89,6 +89,110 @@ take_id(
 	return TRUE;
 }
 
+/* appends the nine floats of a triangle to @soup as little-endian float32 */
+static void
+soup_add(
+	GByteArray   *soup,
+	const gfloat *v
+){
+	guint i;
+
+	for (i = 0; i < 9; i++) {
+		union {
+			gfloat  f;
+			guint32 u;
+		} bits;
+
+		bits.f = v[i];
+		bits.u = GUINT32_TO_LE(bits.u);
+		g_byte_array_append(soup, (const guint8 *)&bits.u, 4);
+	}
+}
+
+/* @object's collision triangles at its start (closed) transform into
+ * @soup (when given) and their bounds into @min / @max; FALSE without any */
+static gboolean
+object_triangles(
+	LfSceneObject *object,
+	GByteArray    *soup,
+	gfloat        *min,
+	gfloat        *max
+){
+	LfCollisionGeometry *collision;
+	LfTransform transform;
+	const gfloat *vertices;
+	guint n_floats;
+	guint t;
+	guint k;
+
+	collision = lf_scene_object_get_collision(object);
+	vertices = collision != NULL ? lf_collision_geometry_get_vertices(collision, &n_floats) : NULL;
+	if (vertices == NULL || n_floats < 9)
+		return FALSE;
+	lf_scene_object_get_start_transform(object, &transform);
+	for (k = 0; k < 3; k++) {
+		min[k] = G_MAXFLOAT;
+		max[k] = -G_MAXFLOAT;
+	}
+	for (t = 0; t + 9u <= n_floats; t += 9u) {
+		gfloat world[9];
+
+		lf_transform_apply(&transform, vertices + t, world);
+		lf_transform_apply(&transform, vertices + t + 3, world + 3);
+		lf_transform_apply(&transform, vertices + t + 6, world + 6);
+		for (k = 0; k < 9; k++) {
+			min[k % 3] = MIN(min[k % 3], world[k]);
+			max[k % 3] = MAX(max[k % 3], world[k]);
+		}
+		if (soup != NULL)
+			soup_add(soup, world);
+	}
+	return TRUE;
+}
+
+/*
+ * plan_geometry:
+ * U17.5: the space's walls and floors for the server's walk and sight
+ * mesh: the static collision triangles (water planes left out: nobody
+ * walks on them and they hide nothing) and every movable model that is
+ * not a door at its start transform; doors are their boxes (plan_session
+ * gives each door its "box").  Little-endian float32, nine per triangle.
+ */
+static GVariant *
+plan_geometry(LfScene *scene)
+{
+	g_autoptr(GByteArray) soup = NULL;
+	LfCollisionGeometry *geometry;
+	const gfloat *vertices;
+	const guint32 *tags;
+	guint n_floats;
+	guint n_tags;
+	guint t;
+	guint i;
+
+	soup = g_byte_array_new();
+	geometry = lf_scene_get_collision_geometry(scene);
+	vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
+	tags = lf_collision_geometry_get_tags(geometry, &n_tags);
+	for (t = 0; vertices != NULL && t + 9u <= n_floats; t += 9u) {
+		if (tags != NULL && t / 9u < n_tags && tags[t / 9u] == LF_COLLISION_TAG_WATER)
+			continue;
+		soup_add(soup, vertices + t);
+	}
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object;
+		gfloat min[3];
+		gfloat max[3];
+
+		object = lf_scene_get_object(scene, i);
+		if (object == NULL || lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR)
+			continue;
+		object_triangles(object, soup, min, max);
+	}
+	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, g_memdup2(soup->data, soup->len),
+	                               soup->len, TRUE, g_free, NULL);
+}
+
 static void
 add_position(
 	GVariantDict *dict,
@@ -182,6 +286,16 @@ lf_server_session_source_plan_session(LfSession *session)
 		                                ? MAX(lf_action_system_get_door_lock(actions, object), 0) : 0));
 		g_variant_dict_insert(&door, "locked", "b",
 		                      actions != NULL && lf_action_system_get_door_lock(actions, object) > 0);
+		/* U17.5: the doorway the closed door fills, for the walk and sight mesh */
+		{
+			gfloat min[3];
+			gfloat max[3];
+
+			if (object_triangles(object, NULL, min, max))
+				g_variant_dict_insert(&door, "box", "(dddddd)", (gdouble)min[0], (gdouble)min[1],
+				                      (gdouble)min[2], (gdouble)max[0], (gdouble)max[1],
+				                      (gdouble)max[2]);
+		}
 		g_variant_builder_add_value(&doors, g_variant_dict_end(&door));
 	}
 
@@ -213,6 +327,9 @@ lf_server_session_source_plan_session(LfSession *session)
 	g_variant_dict_insert_value(&plan, "foes", g_variant_builder_end(&foes));
 	g_variant_dict_insert_value(&plan, "doors", g_variant_builder_end(&doors));
 	g_variant_dict_insert_value(&plan, "containers", g_variant_builder_end(&containers));
+	/* U17.5: walls and floors for the realm's walk and sight mesh */
+	if (scene != NULL)
+		g_variant_dict_insert_value(&plan, "geometry", plan_geometry(scene));
 	/* the dead stand again where the space's arrival puts a player */
 	lf_session_get_player_position(session, start);
 	g_variant_dict_insert_value(&plan, "spawn",

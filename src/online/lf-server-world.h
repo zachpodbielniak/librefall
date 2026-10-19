@@ -44,6 +44,7 @@
 #include "online/lf-server-room-source.h"
 #include "items/lf-item-template-table.h"
 #include "formats/lf-maps-file.h"
+#include "online/lf-online-world.h"
 
 G_BEGIN_DECLS
 
@@ -85,8 +86,109 @@ G_BEGIN_DECLS
  */
 #define LF_SERVER_WORLD_TAUNT_SECONDS (3.0)
 
+/**
+ * LfServerHarm:
+ * @LF_SERVER_HARM_REFUSED: the attack on the player is refused (nick
+ *   "refused")
+ * @LF_SERVER_HARM_LETHAL: it may hurt and kill (a wild zone, a match)
+ *   (nick "lethal")
+ * @LF_SERVER_HARM_YIELD: it may hurt, but the last point of health stays
+ *   (a duel: the loser yields) (nick "yield")
+ * What an #LfServerHarmFunc allows of one player's shot, spell or blow
+ * against another (M17 U17.5).
+ */
+typedef enum {
+	LF_SERVER_HARM_REFUSED,
+	LF_SERVER_HARM_LETHAL,
+	LF_SERVER_HARM_YIELD
+} LfServerHarm;
+
+GType lf_server_harm_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_SERVER_HARM (lf_server_harm_get_type())
+
 #define LF_TYPE_SERVER_WORLD (lf_server_world_get_type())
 G_DECLARE_FINAL_TYPE(LfServerWorld, lf_server_world, LF, SERVER_WORLD, GObject)
+
+/**
+ * LfServerHarmFunc:
+ * @world: the #LfServerWorld
+ * @attacker: the account that shoots, casts or strikes
+ * @victim: the account it aims at
+ * @action: %LF_WORLD_ACTION_SHOOT, %LF_WORLD_ACTION_CAST or
+ *   %LF_WORLD_ACTION_ATTACK
+ * @user_data: data given to lf_server_world_set_harm_func()
+ * The PvP guard (M19 U19.2's duels, wild zone and matches): whether, and
+ * how far, @attacker may harm @victim now.
+ * Returns: what is allowed
+ */
+typedef LfServerHarm (*LfServerHarmFunc)(LfServerWorld *world,
+                                         const gchar   *attacker,
+                                         const gchar   *victim,
+                                         LfWorldAction  action,
+                                         gpointer       user_data);
+
+/**
+ * lf_server_world_set_harm_func:
+ * @self: an #LfServerWorld
+ * @func: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   the guard, %NULL for none (every attack on a player is refused: the
+ *   realm has no PvP)
+ * @user_data: data for @func
+ * @destroy: (nullable): frees @user_data
+ * Sets the guard of shots, spells (and, through the same world action
+ * API, blows) aimed at players (M17 U17.5).  An allowed harm hurts with
+ * the classic rules; #LfServerWorld::player-harmed tells the guard's
+ * owner what happened.
+ */
+void
+lf_server_world_set_harm_func(
+	LfServerWorld    *self,
+	LfServerHarmFunc  func,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+);
+
+/**
+ * lf_server_world_set_enemies:
+ * @self: an #LfServerWorld
+ * @catalog: (nullable): the enemy definitions (the server's session's);
+ *   %NULL for the built-in tables (no careers from CLASS*.CFG)
+ * The classic definitions of the rooms' foes (U17.5): a foe whose
+ * mobile id the catalog knows fights with Daggerfall's formulas (to-hit,
+ * damage, armour, up to three attacks of a monster), shoots when it has
+ * ranged combat and casts its spells; one it does not know keeps the
+ * plan's dice.  Rooms already running keep their bodies.
+ */
+void
+lf_server_world_set_enemies(
+	LfServerWorld  *self,
+	LfEnemyCatalog *catalog
+);
+
+/**
+ * lf_server_world_get_enemies:
+ * @self: an #LfServerWorld
+ * Returns: (transfer none): the enemy definitions in use (the built-in
+ *   ones until set)
+ */
+LfEnemyCatalog *
+lf_server_world_get_enemies(LfServerWorld *self);
+
+/**
+ * lf_server_world_set_magic:
+ * @self: an #LfServerWorld
+ * @magic: (nullable): a magic system with SPELLS.STD (the server's
+ *   session's); %NULL: spellcasting foes have no spells and players'
+ *   spells resolve in the built-in effect registry
+ * The standard spells spellcasting foes are given
+ * (lf_enemy_spells_assign()) and the effect registry spells are priced
+ * and run in (U17.5).
+ */
+void
+lf_server_world_set_magic(
+	LfServerWorld *self,
+	LfMagic       *magic
+);
 
 /**
  * lf_server_world_set_room_source:
@@ -417,6 +519,19 @@ lf_server_world_give_gold(
  * @account: the account
  * @room: the room key
  * A player died in a server-run room.
+ */
+
+/**
+ * LfServerWorld::player-harmed:
+ * @world: the #LfServerWorld
+ * @attacker: the account that harmed
+ * @victim: the account harmed
+ * @action: the #LfWorldAction (shoot, cast or attack)
+ * @damage: the health it took
+ * @down: whether the victim fell (died for a lethal harm, was left on
+ *   one point for a yield)
+ * A player's shot or spell (U17.5) hurt another player, as the harm
+ * guard (lf_server_world_set_harm_func()) allowed.
  */
 
 G_END_DECLS

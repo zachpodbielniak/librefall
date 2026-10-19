@@ -29,6 +29,7 @@
  */
 
 #include "librefall.h"
+#include "online/lf-server-combat-private.h"
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-bots-private.h"
 
@@ -41,6 +42,12 @@
 
 /* the bots' work is logged this often while bots play (seconds) */
 #define REPORT_EVERY (60.0)
+
+/* the arrows an archer bot comes with, and the bots' weapons: DFU's
+ * Weapons.Longsword and Long_Bow template indices (U17.5) */
+#define BOT_ARROWS (60)
+#define BOT_LONGSWORD (120)
+#define BOT_LONG_BOW (130)
 
 /* the ids of mirrored player bodies (never a replicated entity id) */
 #define PLAYER_BODY_BASE (G_GUINT64_CONSTANT(1) << 62)
@@ -58,6 +65,8 @@ typedef struct {
 	gchar            *crew;       /* a crew's room; NULL for a fill-in */
 	guint             id;
 	LfBotRole         role;
+	gboolean          archer;   /* U17.5: armed with a bow and arrows */
+	guint64           hunted;   /* U17.5: the foe a crew leader hunts (kept until it falls) */
 	LfServerActor    *actor;
 	LfBot            *bot;
 	gint              behaviour;  /* the last seen (deaths, kills) */
@@ -685,6 +694,45 @@ shape_bot(
 	}
 	lf_server_world_shape_guest(lf_server_get_world(self->server), bot->account, class_name, level,
 	                            health, magicka, attributes);
+	/* U17.5: the classic rules fight with skills and weapons: a bot is
+	 * trained for its role (20 + 5 per level in what it does, the
+	 * realm's default in the rest) and armed when the realm reads items: a tank a longsword, a
+	 * damage dealer a long bow and arrows, a healer its spells */
+	{
+		guint8 skills[LF_WORLD_SKILLS];
+		guint8 trained;
+		gint weapon;
+
+		trained = (guint8)MIN(20u + 5u * level, 100u);
+		memset(skills, LF_SERVER_CHARACTER_DEFAULT_SKILL, sizeof(skills));
+		skills[LF_SKILL_DODGING] = trained;
+		weapon = -1;
+		switch (bot->role) {
+		case LF_BOT_ROLE_TANK:
+			skills[LF_SKILL_LONG_BLADE] = trained;
+			skills[LF_SKILL_CRITICAL_STRIKE] = trained;
+			weapon = BOT_LONGSWORD;
+			break;
+		case LF_BOT_ROLE_HEALER:
+			skills[LF_SKILL_RESTORATION] = trained;
+			skills[LF_SKILL_DESTRUCTION] = trained;
+			skills[LF_SKILL_HAND_TO_HAND] = trained;
+			break;
+		case LF_BOT_ROLE_DAMAGE:
+		default:
+			skills[LF_SKILL_ARCHERY] = trained;
+			skills[LF_SKILL_CRITICAL_STRIKE] = trained;
+			weapon = BOT_LONG_BOW;
+			break;
+		}
+		lf_server_world_equip_guest(lf_server_get_world(self->server), bot->account, -1, 0, skills);
+		bot->archer = weapon == BOT_LONG_BOW &&
+		              lf_server_world_equip_guest(lf_server_get_world(self->server), bot->account,
+		                                          weapon, BOT_ARROWS, NULL);
+		if (weapon == BOT_LONGSWORD)
+			lf_server_world_equip_guest(lf_server_get_world(self->server), bot->account, weapon, 0,
+			                            NULL);
+	}
 }
 
 /*
@@ -737,6 +785,13 @@ spawn_bot(
 	shape_bot(self, bot, CLAMP(level, 1u, 100u));
 
 	bot->actor = lf_server_actor_new(self->server, bot->account, player_body(self, bot->account), TRUE);
+	/* U17.5: archers shoot, healers cast the realm's bolt with what their
+	 * heals do not need; tanks hold the line in melee */
+	if (role == LF_BOT_ROLE_DAMAGE && bot->archer)
+		lf_server_actor_set_ranged(bot->actor, TRUE, NULL, 0);
+	else if (role == LF_BOT_ROLE_HEALER)
+		lf_server_actor_set_ranged(bot->actor, FALSE, LF_SERVER_COMBAT_BOT_SPELL,
+		                           2 * LF_SERVER_WORLD_HEAL_COST);
 	bot->bot = lf_bot_new(LF_ACTOR(bot->actor), NULL, role, g_str_hash(bot->account) ^ (guint64)id);
 	lf_bot_set_id(bot->bot, id);
 	if (lf_enum_from_nick(LF_TYPE_BOT_DIFFICULTY, lf_server_config_get_bots_difficulty(config(self)),
@@ -1048,7 +1103,10 @@ lf_server_bots_fill_rooms(LfServerBots *self)
 	return added;
 }
 
-/* a crew leader's hunt: its hold point at the nearest living foe */
+/* a crew leader's hunt: its hold point at the nearest living foe it can
+ * walk to (U17.5: the room's walk mesh; storeys count), kept on that foe
+ * until it falls or cannot be reached, so the crew does not turn back and
+ * forth between two foes */
 static void
 hunt(
 	LfServerBots *self,
@@ -1060,26 +1118,44 @@ hunt(
 	gfloat feet[3];
 	gfloat best_at[3];
 	gfloat best;
+	guint64 best_id;
+	gdouble a[3];
 
 	mirror = (Mirror *)g_hash_table_lookup(self->mirrors, bot->crew);
 	if (mirror == NULL || lf_bot_get_command(bot->bot) != LF_BOT_COMMAND_HOLD ||
 	    !lf_actor_get_position(LF_ACTOR(bot->actor), feet))
 		return;
+	a[0] = feet[0];
+	a[1] = feet[1];
+	a[2] = feet[2];
 	best = G_MAXFLOAT;
+	best_id = 0;
 	g_hash_table_iter_init(&iter, mirror->foes);
 	while (g_hash_table_iter_next(&iter, NULL, &value)) {
 		gfloat at[3];
+		gdouble b[3];
 		gfloat d;
 
 		if (lf_entity_is_dead(LF_ENTITY(value)))
 			continue;
 		lf_entity_get_position(LF_ENTITY(value), at);
-		d = (at[0] - feet[0]) * (at[0] - feet[0]) + (at[2] - feet[2]) * (at[2] - feet[2]);
+		b[0] = at[0];
+		b[1] = at[1];
+		b[2] = at[2];
+		if (!lf_server_world_reachable(lf_server_get_world(self->server), bot->crew, a, b))
+			continue;
+		d = (at[0] - feet[0]) * (at[0] - feet[0]) + (at[1] - feet[1]) * (at[1] - feet[1]) +
+		    (at[2] - feet[2]) * (at[2] - feet[2]);
+		/* the foe hunted already wins while it stands */
+		if (lf_server_body_get_entity_id(LF_SERVER_BODY(value)) == bot->hunted)
+			d = -1.0f;
 		if (d < best) {
 			best = d;
+			best_id = lf_server_body_get_entity_id(LF_SERVER_BODY(value));
 			memcpy(best_at, at, sizeof(best_at));
 		}
 	}
+	bot->hunted = best_id;
 	/* no foe left: the crew holds where it is */
 	lf_bot_set_hold_point(bot->bot, best < G_MAXFLOAT ? best_at : feet);
 }

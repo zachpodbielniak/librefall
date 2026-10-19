@@ -543,6 +543,11 @@ main(
 		lf_server_world_set_item_templates(lf_server_get_world(server),
 		                                   lf_session_get_item_templates(
 		                                       lf_server_session_source_get_session(source)));
+		/* U17.5: the foes' classic definitions and their spells */
+		lf_server_world_set_enemies(lf_server_get_world(server),
+		                            lf_session_get_enemies(lf_server_session_source_get_session(source)));
+		lf_server_world_set_magic(lf_server_get_world(server),
+		                          lf_session_get_magic(lf_server_session_source_get_session(source)));
 		/* the map: the server plans, prices and decides online journeys */
 		lf_server_world_set_maps(lf_server_get_world(server),
 		                         lf_world_get_maps(lf_session_get_world(

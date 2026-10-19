@@ -23,7 +23,8 @@
  *     "<key>.v<N>", and read again without converting;
  *   - a new realm record is created, the stats section kept across saves;
  *   - U17.1's records: the character fixtures (v1: two steps, v2: one),
- *     the room memory v1 and world clock v1 fixtures (one step each), the
+ *     the room memory v1 (two steps) and v2 (one, U17.5) and the world
+ *     clock v1 (one step) fixtures, the
  *     cloud fixture's step (inline saves kept), a newer cloud section
  *     refused;
  *   - the server configuration: YAML, --set, ranges, unknown keys,
@@ -926,11 +927,12 @@ test_world_records(void)
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);
 
-	/* memory v1 -> v2: each door keeps its state and takes the plan's lock */
+	/* memory v1 -> v2 -> v3: each door keeps its state and takes the
+	 * plan's lock; no foe has a remembered place (U17.5) */
 	stored = load_fixture("v3/room-v1-crypt.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1);
+	g_assert_cmpuint(steps, ==, 2);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -940,7 +942,14 @@ test_world_records(void)
 		guint32 lock;
 
 		memory = section(converted, "memory", &version);
-		g_assert_cmpuint(version, ==, 2);
+		g_assert_cmpuint(version, ==, 3);
+		{
+			g_autoptr(GVariant) places = NULL;
+
+			places = g_variant_lookup_value(memory, "places", G_VARIANT_TYPE("a(uddddu)"));
+			g_assert_nonnull(places);
+			g_assert_cmpuint(g_variant_n_children(places), ==, 0);
+		}
 		doors = g_variant_lookup_value(memory, "doors", G_VARIANT_TYPE("a(ubu)"));
 		g_assert_nonnull(doors);
 		g_assert_cmpuint(g_variant_n_children(doors), ==, 2);
@@ -954,6 +963,59 @@ test_world_records(void)
 		g_assert_cmpuint(lock, ==, LF_SERVER_MEMORY_PLAN_LOCK);
 		foes = g_variant_lookup_value(memory, "foes", NULL);
 		g_assert_cmpuint(g_variant_n_children(foes), ==, 1);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* memory v2 -> v3 (U17.5): one step; foes, doors with their locks and
+	 * containers kept field by field, the places empty */
+	stored = load_fixture("v3/room-v2-hold.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, 1);
+	{
+		g_autoptr(GVariant) memory = NULL;
+		g_autoptr(GVariant) doors = NULL;
+		g_autoptr(GVariant) foes = NULL;
+		g_autoptr(GVariant) places = NULL;
+		g_autoptr(GVariant) items = NULL;
+		const gchar *key;
+		guint32 id;
+		gboolean open;
+		gboolean alive;
+		guint32 lock;
+		guint32 health;
+		guint32 gold;
+		gint64 respawn;
+
+		memory = section(converted, "memory", &version);
+		g_assert_cmpuint(version, ==, 3);
+		g_assert_true(g_variant_lookup(memory, "key", "&s", &key));
+		g_assert_cmpstr(key, ==, "dungeon:109,158");
+		places = g_variant_lookup_value(memory, "places", G_VARIANT_TYPE("a(uddddu)"));
+		g_assert_nonnull(places);
+		g_assert_cmpuint(g_variant_n_children(places), ==, 0);
+		foes = g_variant_lookup_value(memory, "foes", G_VARIANT_TYPE("a(ubuxua(tsyuay))"));
+		g_assert_cmpuint(g_variant_n_children(foes), ==, 2);
+		g_variant_get_child(foes, 0, "(ubuxu@a(tsyuay))", &id, &alive, &health, &respawn, &gold, &items);
+		g_assert_cmpuint(id, ==, 10);
+		g_assert_true(alive);
+		g_assert_cmpuint(health, ==, 9);
+		g_clear_pointer(&items, g_variant_unref);
+		g_variant_get_child(foes, 1, "(ubuxu@a(tsyuay))", &id, &alive, &health, &respawn, &gold, &items);
+		g_assert_cmpuint(id, ==, 11);
+		g_assert_false(alive);
+		g_assert_cmpuint(gold, ==, 4);
+		doors = g_variant_lookup_value(memory, "doors", G_VARIANT_TYPE("a(ubu)"));
+		g_assert_cmpuint(g_variant_n_children(doors), ==, 2);
+		g_variant_get_child(doors, 0, "(ubu)", &id, &open, &lock);
+		g_assert_cmpuint(id, ==, 20);
+		g_assert_true(open);
+		g_assert_cmpuint(lock, ==, 0);
+		g_variant_get_child(doors, 1, "(ubu)", &id, &open, &lock);
+		g_assert_cmpuint(id, ==, 21);
+		g_assert_false(open);
+		g_assert_cmpuint(lock, ==, 3);
 	}
 	g_clear_pointer(&stored, g_variant_unref);
 	g_clear_pointer(&converted, g_variant_unref);

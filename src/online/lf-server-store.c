@@ -45,6 +45,9 @@
  *     "inventory" v1, "mailbox" v1, "receipts" v1
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
+ *     "memory" v3 (U17.5) adds places a(uddddu): where each living foe
+ *               stood (id, x y z, yaw) and its spell points (v2: empty,
+ *               every foe at its plan's place with full spell points)
  *     "clock" v2: weather-day x and weather ay (the realm's climate
  *               weathers; v1 had none: -1 and empty)
  *   cloud records (U17.1)
@@ -94,7 +97,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define CHARACTER_SECTION_VERSION (3)
 #define INVENTORY_SECTION_VERSION (1)
 #define MAILBOX_SECTION_VERSION   (1)
-#define MEMORY_SECTION_VERSION    (2)
+#define MEMORY_SECTION_VERSION    (3)
 #define CLOCK_SECTION_VERSION     (2)
 #define RECEIPTS_SECTION_VERSION  (1)
 #define CLOUD_SECTION_VERSION     (2)
@@ -583,6 +586,32 @@ memory_section_1_to_2(
 }
 
 /*
+ * memory v2 -> v3 (U17.5): the living foes' places and spell points.
+ * v2 put every foe back at its plan's place when the room woke: an empty
+ * "places" says exactly that.
+ */
+static GVariant *
+memory_section_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) doors = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "memory v2 is not a dictionary");
+		return NULL;
+	}
+	doors = g_variant_lookup_value(state, "doors", NULL);
+	if (doors != NULL && !g_variant_is_of_type(doors, G_VARIANT_TYPE("a(ubu)"))) {
+		step_failed(error, "memory v2 doors are not a(ubu)");
+		return NULL;
+	}
+	return dict_set(state, "places", g_variant_new_array(G_VARIANT_TYPE("(uddddu)"), NULL, 0));
+}
+
+/*
  * clock v1 -> v2: the realm's weather (M17).  v1 kept none: the day is
  * -1 and the slots empty, so the server rolls the current day's weather
  * when it starts.
@@ -719,7 +748,10 @@ build_migrator(LfServerRecordKind kind)
 		         world_document_3_to_4, (gpointer)"memory", NULL, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "memory", 1,
 		         "memory: the doors' lock levels",
-		         memory_section_1_to_2, NULL, NULL, &error);
+		         memory_section_1_to_2, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "memory", 2,
+		         "memory: the foes' places and spell points",
+		         memory_section_2_to_3, NULL, NULL, &error);
 	} else if (kind == LF_SERVER_RECORD_WORLD) {
 		lrg_save_migrator_set_section_version(migrator, "clock", CLOCK_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "receipts", RECEIPTS_SECTION_VERSION);

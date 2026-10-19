@@ -289,6 +289,19 @@ entity_flat_distance(
 	return flat_distance(feet, point);
 }
 
+/* how far a hold point is: flat, unless it lies on another storey (M17
+ * U17.5: a server room's hold point may be under the bot's floor) */
+static gfloat
+hold_distance(
+	const gfloat *a,
+	const gfloat *b
+){
+	gfloat dy;
+
+	dy = fabsf(a[1] - b[1]);
+	return flat_distance(a, b) + (dy > 2.0f ? dy : 0.0f);
+}
+
 void
 lf_bot_difficulty_get_skill(
 	LfBotDifficulty  difficulty,
@@ -640,9 +653,13 @@ allowed_foes(
 			ok = foe == focus || (fights != NULL && is_friend(self, fights));
 			break;
 		case LF_BOT_COMMAND_HOLD:
-		case LF_BOT_COMMAND_REST:
-			ok = self->has_hold && entity_flat_distance(foe, self->hold_point) <= HOLD_RADIUS;
+		case LF_BOT_COMMAND_REST: {
+			gfloat at[3];
+
+			lf_entity_get_position(foe, at);
+			ok = self->has_hold && hold_distance(at, self->hold_point) <= HOLD_RADIUS;
 			break;
+		}
 		case LF_BOT_COMMAND_RETURN:
 			ok = FALSE;
 			break;
@@ -1193,7 +1210,7 @@ think_calm(
 
 	/* --- hold, or follow the leader --- */
 	if (self->command == LF_BOT_COMMAND_HOLD || self->command == LF_BOT_COMMAND_REST) {
-		if (self->has_hold && flat_distance(feet, self->hold_point) > 1.0f) {
+		if (self->has_hold && hold_distance(feet, self->hold_point) > 1.0f) {
 			walk(self, self->hold_point, 0.75f, FALSE);
 			set_behaviour(self, LF_BOT_BEHAVIOUR_FOLLOW);
 		} else {

@@ -90,6 +90,10 @@ enum {
 	PROP_BOTS_LOOT,
 	PROP_BOTS_FILL_PERIOD,
 	PROP_BOTS_THINKS_PER_TICK,
+	PROP_ROOM_NAVIGATION,
+	PROP_FOE_RANGED,
+	PROP_SHOOT_RANGE,
+	PROP_SPELL_RANGE,
 	N_PROPS
 };
 
@@ -646,6 +650,26 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"The most bot decisions per realm tick (50 ms): the bots' share of the server's time (U17.3)",
 		1, 100000, 64, RW_FLAGS);
 
+	/* LfServerConfig:room-navigation (U17.5) */
+	properties[PROP_ROOM_NAVIGATION] = g_param_spec_boolean("room-navigation", NULL,
+		"Bake the walk and sight mesh of rooms whose plan carries geometry: foes path round walls and through doors, shots and spells need a clear line (U17.5)",
+		TRUE, RW_FLAGS);
+
+	/* LfServerConfig:foe-ranged (U17.5) */
+	properties[PROP_FOE_RANGED] = g_param_spec_boolean("foe-ranged", NULL,
+		"Foes with Daggerfall's ranged combat shoot arrows and spellcasting foes cast their spells (U17.5)",
+		TRUE, RW_FLAGS);
+
+	/* LfServerConfig:shoot-range (U17.5) */
+	properties[PROP_SHOOT_RANGE] = g_param_spec_double("shoot-range", NULL,
+		"The longest shot of a player's bow, world units (U17.5)",
+		1.0, 1000.0, 51.2, RW_FLAGS);
+
+	/* LfServerConfig:spell-range (U17.5) */
+	properties[PROP_SPELL_RANGE] = g_param_spec_double("spell-range", NULL,
+		"The longest reach of a spell cast at range, world units (U17.5)",
+		1.0, 1000.0, 51.2, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -1150,3 +1174,7 @@ STRING_GETTER(lf_server_config_get_bots_difficulty, PROP_BOTS_DIFFICULTY)
 STRING_GETTER(lf_server_config_get_bots_loot, PROP_BOTS_LOOT)
 UINT_GETTER(lf_server_config_get_bots_fill_period, PROP_BOTS_FILL_PERIOD)
 UINT_GETTER(lf_server_config_get_bots_thinks_per_tick, PROP_BOTS_THINKS_PER_TICK)
+BOOL_GETTER(lf_server_config_get_room_navigation, PROP_ROOM_NAVIGATION)
+BOOL_GETTER(lf_server_config_get_foe_ranged, PROP_FOE_RANGED)
+DOUBLE_GETTER(lf_server_config_get_shoot_range, PROP_SHOOT_RANGE)
+DOUBLE_GETTER(lf_server_config_get_spell_range, PROP_SPELL_RANGE)

@@ -294,6 +294,55 @@ guint
 lf_server_actor_get_refusals(LfServerActor *self);
 
 /**
+ * lf_server_actor_set_ranged:
+ * @self: an #LfServerActor
+ * @bow: shoot the engaged foe with the realm character's worn bow while it
+ *   has arrows (world action shoot)
+ * @spell: (nullable): a spell (lf_world_spell_to_text()) to cast at the
+ *   engaged foe at range while the spell points last beyond @reserve
+ * @reserve: spell points the spell never spends (a healer's heals)
+ *
+ * How a driven bot fights at range (M17 U17.5): with a bow or a spell it
+ * stands and shoots or casts once the foe is within shoot-range or
+ * spell-range and in sight, instead of walking into melee; out of
+ * arrows or spell points it closes in as before.
+ */
+void
+lf_server_actor_set_ranged(
+	LfServerActor *self,
+	gboolean       bow,
+	const gchar   *spell,
+	guint          reserve
+);
+
+/**
+ * lf_server_actor_get_shots:
+ * @self: an #LfServerActor
+ *
+ * Returns: the arrows the bot loosed (accepted by the world)
+ */
+guint
+lf_server_actor_get_shots(LfServerActor *self);
+
+/**
+ * lf_server_actor_get_casts:
+ * @self: an #LfServerActor
+ *
+ * Returns: the offensive spells the bot cast (accepted by the world)
+ */
+guint
+lf_server_actor_get_casts(LfServerActor *self);
+
+/**
+ * lf_server_actor_get_path_count:
+ * @self: an #LfServerActor
+ *
+ * Returns: the paths the bot walked on its room's walk mesh (U17.5)
+ */
+guint
+lf_server_actor_get_path_count(LfServerActor *self);
+
+/**
  * lf_server_actor_note_refusal:
  * @self: an #LfServerActor
  * @why: (nullable): the world's reason

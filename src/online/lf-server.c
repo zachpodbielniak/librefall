@@ -2406,3 +2406,39 @@ lf_server_get_player_yaw(
 	*out_yaw = peer->yaw;
 	return TRUE;
 }
+
+guint64
+lf_server_get_player_entity_id(
+	LfServer    *self,
+	const gchar *account
+){
+	Peer *peer;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), 0);
+
+	peer = account != NULL ? find_account(self, account) : NULL;
+	return peer != NULL && peer->identity != NULL ? peer->entity_id : 0;
+}
+
+const gchar *
+lf_server_find_player_by_entity(
+	LfServer *self,
+	guint64   entity
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+
+	if (entity == 0)
+		return NULL;
+	g_hash_table_iter_init(&iter, self->peers);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		Peer *peer;
+
+		peer = (Peer *)value;
+		if (peer->identity != NULL && peer->close_at_us == 0 && peer->entity_id == entity)
+			return lf_server_identity_get_account(peer->identity);
+	}
+	return NULL;
+}

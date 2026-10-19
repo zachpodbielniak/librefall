@@ -200,6 +200,23 @@ struct _LfServerActor {
 	guint          whiffs;
 	guint          refusals;
 	gchar         *last_refusal;
+
+	/* U17.5: fighting at range, walking on the room's walk mesh */
+	gboolean       bow;
+	gchar         *spell;
+	guint          reserve;
+	gint64         next_shot_us;
+	gint64         next_cast_us;
+	guint          shots;
+	guint          casts;
+	gfloat        *path;
+	guint          path_n;
+	guint          path_i;
+	gdouble        path_goal[3];
+	gint64         path_at_us;
+	gboolean       path_failed;
+	guint          paths;
+	gint64         next_door_us;
 };
 
 static void lf_server_actor_actor_init(LfActorInterface *iface);
@@ -269,6 +286,19 @@ flat(
 	const gdouble *b
 ){
 	return sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]));
+}
+
+/* how far a walk goal is: flat, unless it lies on another storey (U17.5:
+ * the room's walk mesh takes a bot up and down stairs) */
+static gdouble
+walk_distance(
+	const gdouble *a,
+	const gdouble *b
+){
+	gdouble dy;
+
+	dy = fabs(a[1] - b[1]);
+	return flat(a, b) + (dy > 2.0 ? dy : 0.0);
 }
 
 /* --- LfActor: names and bodies --- */
@@ -345,6 +375,181 @@ actor_get_engaged(LfActor *actor)
 	return self->engaged != NULL ? LF_ENTITY(self->engaged) : NULL;
 }
 
+/* --- U17.5: paths, doors and ranged fighting --- */
+
+static void
+clear_path(LfServerActor *self)
+{
+	g_clear_pointer(&self->path, g_free);
+	self->path_n = 0;
+	self->path_i = 0;
+}
+
+/*
+ * next_point:
+ * Where the bot walks next on its way to its destination: the
+ * destination itself when the room has no walk mesh or the straight
+ * walk stays on it, else the next point of a path (asked again when the
+ * destination moved a metre or after two seconds).  FALSE when there is
+ * no way (it stands).
+ */
+static gboolean
+next_point(
+	LfServerActor *self,
+	LfServerWorld *world,
+	const gdouble *at,
+	gdouble       *out
+){
+	const gchar *room;
+	gboolean has_level;
+	gint64 now;
+	gdouble moved;
+
+	room = lf_server_get_player_room(self->server, self->account);
+	if (lf_server_world_can_walk(world, room, at, self->destination)) {
+		clear_path(self);
+		memcpy(out, self->destination, sizeof(gdouble) * 3);
+		return TRUE;
+	}
+	now = lf_server_world_now_us(world);
+	moved = sqrt((self->destination[0] - self->path_goal[0]) * (self->destination[0] - self->path_goal[0]) +
+	             (self->destination[2] - self->path_goal[2]) * (self->destination[2] - self->path_goal[2]));
+	/* no way there at the last ask: it waits a second before asking again */
+	if (self->path == NULL && self->path_failed && moved <= 1.0 && now - self->path_at_us < G_USEC_PER_SEC)
+		return FALSE;
+	if (self->path == NULL || self->path_i >= self->path_n ||
+	    (moved > 1.0 && now - self->path_at_us > 500 * 1000) || now - self->path_at_us > 2 * G_USEC_PER_SEC) {
+		clear_path(self);
+		self->path = lf_server_world_find_path(world, room, at, self->destination, &self->path_n,
+		                                       &has_level);
+		memcpy(self->path_goal, self->destination, sizeof(self->path_goal));
+		self->path_at_us = now;
+		self->path_failed = self->path == NULL && has_level;
+		if (self->path == NULL) {
+			if (has_level)
+				return FALSE;
+			memcpy(out, self->destination, sizeof(gdouble) * 3);
+			return TRUE;
+		}
+		self->paths++;
+		self->path_i = 1;
+	}
+	/* the points it already stands on are done */
+	while (self->path_i < self->path_n) {
+		gdouble point[3];
+
+		point[0] = self->path[self->path_i * 3];
+		point[1] = self->path[self->path_i * 3 + 1];
+		point[2] = self->path[self->path_i * 3 + 2];
+		if (flat(at, point) >= 0.15)
+			break;
+		self->path_i++;
+	}
+	if (self->path_i >= self->path_n) {
+		memcpy(out, self->destination, sizeof(gdouble) * 3);
+		return TRUE;
+	}
+	out[0] = self->path[self->path_i * 3];
+	out[1] = self->path[self->path_i * 3 + 1];
+	out[2] = self->path[self->path_i * 3 + 2];
+	return TRUE;
+}
+
+/* a closed door on the next leg within reach: it is opened (used, or
+ * picked and bashed when locked) before the bot walks on; TRUE while
+ * the bot waits at it */
+static gboolean
+open_door_on_way(
+	LfServerActor *self,
+	LfServerWorld *world,
+	const gdouble *at,
+	const gdouble *next
+){
+	gboolean locked;
+	guint64 door;
+	gint64 now;
+
+	door = lf_server_world_door_on_way(world, lf_server_get_player_room(self->server, self->account),
+	                                   at, next, &locked);
+	if (door == 0)
+		return FALSE;
+	now = lf_server_world_now_us(world);
+	if (now < self->next_door_us)
+		return TRUE;
+	self->next_door_us = now + G_USEC_PER_SEC / 2;
+	if (!locked)
+		request(self, LF_WORLD_ACTION_USE, door, NULL, 0);
+	else
+		lf_server_actor_open_door(self, door);
+	/* refused (too far): walk on to it */
+	return !(g_strcmp0(self->last_refusal, "too far away") == 0);
+}
+
+/*
+ * shoot_or_cast:
+ * A bot with a bow and arrows, or a spell and the spell points beyond its
+ * reserve, takes its turn at range: the engaged foe within shoot-range
+ * or spell-range and in sight.  TRUE when it stood to shoot or cast
+ * (whether the world accepted it or not).
+ */
+static gboolean
+shoot_or_cast(
+	LfServerActor *self,
+	LfServerWorld *world,
+	const gdouble *at
+){
+	LfServerConfig *config;
+	LfServerVitals vitals;
+	const gchar *room;
+	gfloat there[3];
+	gdouble foe[3];
+	gdouble d;
+	gint64 now;
+	guint64 target;
+
+	if (!self->bow && self->spell == NULL)
+		return FALSE;
+	config = lf_server_get_config(self->server);
+	room = lf_server_get_player_room(self->server, self->account);
+	lf_entity_get_position(LF_ENTITY(self->engaged), there);
+	foe[0] = there[0];
+	foe[1] = there[1];
+	foe[2] = there[2];
+	d = sqrt((foe[0] - at[0]) * (foe[0] - at[0]) + (foe[1] - at[1]) * (foe[1] - at[1]) +
+	         (foe[2] - at[2]) * (foe[2] - at[2]));
+	if (d <= lf_server_config_get_melee_reach(config) * 0.95 || !lf_server_world_sees(world, room, at, foe))
+		return FALSE;
+	now = lf_server_world_now_us(world);
+	target = lf_server_body_get_entity_id(self->engaged);
+	if (self->bow && d <= lf_server_config_get_shoot_range(config) &&
+	    lf_server_world_count_arrows(world, self->account) > 0) {
+		if (now >= self->next_shot_us) {
+			/* the classic bow cooldown at Speed 50 is 1.33 s */
+			self->next_shot_us = now + (gint64)(1.5 * G_USEC_PER_SEC);
+			if (request(self, LF_WORLD_ACTION_SHOOT, target, NULL, 0))
+				self->shots++;
+		}
+		move_body(self, at, atan2(foe[0] - at[0], foe[2] - at[2]) * 180.0 / G_PI);
+		return TRUE;
+	}
+	if (self->spell != NULL && d <= lf_server_config_get_spell_range(config) &&
+	    lf_server_world_get_vitals(world, self->account, &vitals)) {
+		gint cost;
+
+		cost = lf_server_world_spell_cost(world, self->account, self->spell);
+		if (cost >= 0 && (gint)vitals.magicka >= cost + (gint)self->reserve) {
+			if (now >= self->next_cast_us) {
+				self->next_cast_us = now + 2 * G_USEC_PER_SEC;
+				if (request(self, LF_WORLD_ACTION_CAST, target, self->spell, 0))
+					self->casts++;
+			}
+			move_body(self, at, atan2(foe[0] - at[0], foe[2] - at[2]) * 180.0 / G_PI);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /*
  * actor_tick:
  * The motor of a driven actor: the walk, then a blow when the foe is in
@@ -370,23 +575,40 @@ actor_tick(
 		return;
 	lf_server_get_player_yaw(self->server, self->account, &yaw);
 
-	/* --- the walk --- */
+	/* --- at range: a bow or a spell instead of walking in (U17.5) --- */
+	if (self->engaged != NULL && !lf_entity_is_dead(LF_ENTITY(self->engaged)) &&
+	    shoot_or_cast(self, world, at)) {
+		self->has_destination = FALSE;
+		return;
+	}
+
+	/* --- the walk: straight, or along the room's walk mesh (U17.5) --- */
 	if (self->has_destination) {
 		gdouble d;
 
-		d = flat(at, self->destination);
+		d = walk_distance(at, self->destination);
 		if (d > self->tolerance) {
 			gdouble speed;
 			gdouble step;
+			gdouble next[3];
 			guint i;
 
 			speed = self->run ? LF_SERVER_ACTOR_RUN_SPEED : LF_SERVER_ACTOR_WALK_SPEED;
 			speed = MIN(speed, lf_server_config_get_max_speed(lf_server_get_config(self->server)));
 			step = MIN(speed * delta, d - self->tolerance * 0.5);
-			yaw = atan2(self->destination[0] - at[0], self->destination[2] - at[2]) * 180.0 / G_PI;
-			for (i = 0; i < 3; i++)
-				at[i] += (self->destination[i] - at[i]) * step / d;
-			move_body(self, at, yaw);
+			if (next_point(self, world, at, next) && !open_door_on_way(self, world, at, next)) {
+				gdouble leg;
+
+				leg = sqrt((next[0] - at[0]) * (next[0] - at[0]) + (next[1] - at[1]) * (next[1] - at[1]) +
+				           (next[2] - at[2]) * (next[2] - at[2]));
+				if (leg > 1e-6) {
+					step = MIN(step, leg);
+					yaw = atan2(next[0] - at[0], next[2] - at[2]) * 180.0 / G_PI;
+					for (i = 0; i < 3; i++)
+						at[i] += (next[i] - at[i]) * step / leg;
+					move_body(self, at, yaw);
+				}
+			}
 		}
 	}
 
@@ -467,12 +689,41 @@ static GPtrArray *
 actor_list_bodies(LfActor *actor)
 {
 	LfServerActor *self;
+	GPtrArray *bodies;
+	const gchar *room;
+	gdouble at[3];
+	guint i;
 
 	self = LF_SERVER_ACTOR(actor);
 	if (self->server == NULL)
 		return g_ptr_array_new();
-	return lf_server_bots_list_bodies(lf_server_get_bots(self->server),
-	                                  lf_server_get_player_room(self->server, self->account));
+	room = lf_server_get_player_room(self->server, self->account);
+	bodies = lf_server_bots_list_bodies(lf_server_get_bots(self->server), room);
+	/* U17.5: a bot perceives the foes it sees, and those already fighting
+	 * (the party's noise); a foe behind a wall that fights nobody is not
+	 * there for it */
+	if (!lf_server_get_player_position(self->server, self->account, at))
+		return bodies;
+	for (i = 0; i < bodies->len;) {
+		LfServerBody *body;
+		gfloat there[3];
+		gdouble foe[3];
+
+		body = LF_SERVER_BODY(g_ptr_array_index(bodies, i));
+		if (lf_server_body_get_body_kind(body) == LF_SERVER_BODY_FOE &&
+		    lf_server_body_get_target(body) == NULL) {
+			lf_entity_get_position(LF_ENTITY(body), there);
+			foe[0] = there[0];
+			foe[1] = there[1];
+			foe[2] = there[2];
+			if (!lf_server_world_sees(actor_world(self), room, at, foe)) {
+				g_ptr_array_remove_index_fast(bodies, i);
+				continue;
+			}
+		}
+		i++;
+	}
+	return bodies;
 }
 
 static gboolean
@@ -681,6 +932,8 @@ lf_server_actor_finalize(GObject *object)
 	g_clear_pointer(&self->rand, g_rand_free);
 	g_free(self->account);
 	g_free(self->last_refusal);
+	g_free(self->spell);
+	g_free(self->path);
 	G_OBJECT_CLASS(lf_server_actor_parent_class)->finalize(object);
 }
 
@@ -810,4 +1063,40 @@ lf_server_actor_get_last_refusal(LfServerActor *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER_ACTOR(self), NULL);
 	return self->last_refusal;
+}
+
+void
+lf_server_actor_set_ranged(
+	LfServerActor *self,
+	gboolean       bow,
+	const gchar   *spell,
+	guint          reserve
+){
+	g_return_if_fail(LF_IS_SERVER_ACTOR(self));
+
+	self->bow = bow;
+	g_free(self->spell);
+	self->spell = g_strdup(spell);
+	self->reserve = reserve;
+}
+
+guint
+lf_server_actor_get_shots(LfServerActor *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_ACTOR(self), 0);
+	return self->shots;
+}
+
+guint
+lf_server_actor_get_casts(LfServerActor *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_ACTOR(self), 0);
+	return self->casts;
+}
+
+guint
+lf_server_actor_get_path_count(LfServerActor *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER_ACTOR(self), 0);
+	return self->paths;
 }

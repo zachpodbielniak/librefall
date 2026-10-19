@@ -563,6 +563,33 @@ lf_server_get_player_yaw(
 	gdouble     *out_yaw
 );
 
+/* --- what shots and spells between players need of the server (M17
+ * U17.5; the same as M19 U19.2's) --- */
+
+/**
+ * lf_server_get_player_entity_id:
+ * @self: an #LfServer
+ * @account: a playing account (a bot's too)
+ * Returns: the replicated entity id of its body, 0 when not playing
+ */
+guint64
+lf_server_get_player_entity_id(
+	LfServer    *self,
+	const gchar *account
+);
+
+/**
+ * lf_server_find_player_by_entity:
+ * @self: an #LfServer
+ * @entity: a replicated entity id
+ * Returns: (nullable): the account whose body @entity is
+ */
+const gchar *
+lf_server_find_player_by_entity(
+	LfServer *self,
+	guint64   entity
+);
+
 /**
  * LfServer::bot-message:
  * @server: the #LfServer
