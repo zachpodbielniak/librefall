@@ -1039,6 +1039,42 @@ test_protocol(void)
 	g_assert_false(lf_online_rule_is_valid("formula-move-speed"));
 }
 
+/* M19 integration: a server mod's data folder overlays the realm's big
+ * content catalogue (its big-content.yaml), as a mod does the game's */
+static void
+test_big_content(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *data = NULL;
+	g_autofree gchar *file = NULL;
+	LfContentCatalogue *catalogue;
+	Realm realm;
+
+	if (!realm_prepare(&realm))
+		return;
+	write_mod(&realm, "moth-realm", "1.0.0", "  {}\n", "x = 1\n");
+	data = g_build_filename(realm.mods, "moth-realm", "data", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(data, 0700), ==, 0);
+	file = g_build_filename(data, LF_BIG_CONTENT_OVERLAY_FILE, NULL);
+	g_assert_true(g_file_set_contents(file,
+		"version: 1\n"
+		"sigil-sets:\n"
+		"  - id: moth-veil\n"
+		"    name: The Moth Veil\n"
+		"    pieces:\n"
+		"      - { id: moth-wing, name: Wing, slot: crown }\n"
+		"      - { id: moth-dust, name: Dust, slot: band }\n"
+		"    bonuses:\n"
+		"      - { pieces: 2, effects: [ { kind: gold, amount: 10 } ] }\n"
+		"shared-quests: { claim-cap: 6 }\n", -1, &error));
+	g_assert_no_error(error);
+	realm_start(&realm, "moth-realm", NULL);
+	catalogue = lf_server_content_get_catalogue(lf_server_get_content(realm.server));
+	g_assert_cmpuint(lf_content_catalogue_get_document_count(catalogue), ==, 2);
+	g_assert_cmpuint(lf_content_catalogue_get_shared_rules(catalogue)->claim_cap, ==, 6);
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1057,5 +1093,6 @@ main(
 	g_test_add_func("/server-mods/chat-and-commands", test_chat_and_commands);
 	g_test_add_func("/server-mods/budget", test_budget);
 	g_test_add_func("/server-mods/state", test_state);
+	g_test_add_func("/server-mods/big-content", test_big_content);
 	return g_test_run();
 }

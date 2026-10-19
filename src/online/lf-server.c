@@ -1746,6 +1746,27 @@ lf_server_new(
 	/* the realm's own catalogue overlays (content-catalogue): a broken file stops the server */
 	if (!lf_server_content_load_catalogue(self->content, error))
 		return NULL;
+	/* M19 integration: the server mods' big-content.yaml overlay it (the
+	 * first mod loaded lowest); a mod's broken file is the mod's failure,
+	 * logged, never the server's */
+	{
+		g_autoptr(GPtrArray) files = NULL;
+
+		files = lf_server_mods_find_data_files(self->mods, LF_BIG_CONTENT_OVERLAY_FILE);
+		if (files != NULL && files->len > 0) {
+			g_autoptr(LfContentCatalogue) catalogue = NULL;
+			g_autoptr(GError) local = NULL;
+
+			g_ptr_array_add(files, NULL);
+			catalogue = lf_content_catalogue_parse_overlay_files(
+			                lf_server_content_get_catalogue(self->content),
+			                (const gchar * const *)files->pdata, &local);
+			if (catalogue != NULL)
+				lf_server_content_set_catalogue(self->content, catalogue);
+			else
+				g_message("online server: the server mods' big content: %s", local->message);
+		}
+	}
 
 	/* --- U19.1: the group finder, as the store kept it --- */
 	self->finder = lf_server_finder_new(self, error);

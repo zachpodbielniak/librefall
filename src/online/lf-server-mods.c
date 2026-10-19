@@ -89,6 +89,7 @@ struct _LfServerMods {
 	LfConfig     *config;      /* owned, the host's private configuration */
 	LfHookBus    *hooks;       /* owned, the server's bus */
 	LfModHost    *host;        /* owned */
+	LfVfs        *vfs;         /* owned: the mods' data overlays (M19 integration), no ARENA2 */
 	GHashTable   *mods;        /* id -> ModEntry* */
 	GPtrArray    *order;       /* ids in load order */
 	GHashTable   *commands;    /* name -> Command*: player slash commands */
@@ -539,6 +540,7 @@ lf_server_mods_dispose(GObject *object)
 		self->server = NULL;
 	}
 	g_clear_object(&self->host);
+	g_clear_object(&self->vfs);
 	G_OBJECT_CLASS(lf_server_mods_parent_class)->dispose(object);
 }
 
@@ -682,7 +684,11 @@ lf_server_mods_new(LfServer *server)
 	g_object_set(self->config, "mods-search-paths", dir[0] != '\0' ? paths : NULL, NULL);
 	self->hooks = lf_hook_bus_new();
 	g_object_set_data(G_OBJECT(self->hooks), LF_SERVER_MODS_BUS_KEY, self);
-	self->host = lf_mod_host_new(self->config, self->hooks, NULL);
+	/* M19 integration: the mods' data folders are mounted as overlays of a
+	 * VFS of their own (the server reads no ARENA2 through it), so their
+	 * tables (a big-content.yaml) can be found like the game's */
+	self->vfs = lf_vfs_new("");
+	self->host = lf_mod_host_new(self->config, self->hooks, self->vfs);
 
 	/* mods-allow: comma separated ids, blanks ignored */
 	allowed = g_strsplit(lf_server_config_get_mods_allow(config), ",", -1);
@@ -872,6 +878,17 @@ lf_server_mods_get_hooks(LfServerMods *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER_MODS(self), NULL);
 	return self->hooks;
+}
+
+GPtrArray *
+lf_server_mods_find_data_files(
+	LfServerMods *self,
+	const gchar  *relative
+){
+	g_return_val_if_fail(LF_IS_SERVER_MODS(self), NULL);
+	g_return_val_if_fail(relative != NULL, NULL);
+
+	return lf_vfs_find_override_all(self->vfs, relative, NULL);
 }
 
 LfModHost *

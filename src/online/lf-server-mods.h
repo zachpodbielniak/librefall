@@ -171,6 +171,24 @@ LfModHost *
 lf_server_mods_get_host(LfServerMods *self);
 
 /**
+ * lf_server_mods_find_data_files:
+ * @self: an #LfServerMods
+ * @relative: a '/'-separated path inside a mod's data folder
+ *
+ * M19 integration: every loaded server mod's data folder that holds
+ * @relative, the first mod loaded first (lf_vfs_find_override_all()):
+ * the realm's mods overlay its big content catalogue this way.
+ *
+ * Returns: (transfer container) (element-type filename): the full paths,
+ *   empty when no mod has the file
+ */
+GPtrArray *
+lf_server_mods_find_data_files(
+	LfServerMods *self,
+	const gchar  *relative
+);
+
+/**
  * lf_server_mods_get_server:
  * @self: an #LfServerMods
  *
