@@ -480,6 +480,16 @@ lf_server_world_crafts_imported(
 
 /* --- U19.2: what PvP needs of the world --- */
 
+/* G1 (U16.1): whether @account may arrive in the room @key where it
+ * stands, because the realm decided a journey there (within a minute);
+ * the allowance is used up */
+gboolean
+lf_server_world_take_arrival(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *key
+);
+
 /* the world's Unix time (moved on by lf_server_world_advance()) */
 gint64
 lf_server_world_now_unix(LfServerWorld *self);

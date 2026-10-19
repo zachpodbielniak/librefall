@@ -371,6 +371,22 @@ lf_combat_feel_note_space(LfCombatFeel *self)
 		    self->point.map_y == point.map_y)
 			return FALSE;
 		point.kind = LF_RESPAWN_KIND_TOWN;
+		/*
+		 * G1 (U11.5): where the player came into the town, in its map
+		 * pixel's fixed frame (the floating origin moves; the frame does
+		 * not), so the point survives a save and the overworld's restart.
+		 */
+		if (lf_world_get_overworld(world) != NULL && lf_session_get_player(self->session) != NULL) {
+			gfloat frame[3];
+			gfloat feet[3];
+
+			lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), point.map_x, point.map_y, frame);
+			lf_session_get_player_position(self->session, feet);
+			point.feet[0] = feet[0] - frame[0];
+			point.feet[1] = feet[1] - frame[1];
+			point.feet[2] = feet[2] - frame[2];
+			lf_session_get_player_look(self->session, &point.yaw, NULL);
+		}
 		break;
 	case LF_SPACE_NONE:
 	default:
@@ -484,6 +500,24 @@ place_at_point(
 	if (point.kind == LF_RESPAWN_KIND_TOWN) {
 		if (!lf_world_teleport_map_pixel(world, point.map_x, point.map_y, LF_ARRIVAL_ORIGIN, error))
 			return FALSE;
+		/* G1 (U11.5): where the player came into the town; a point of an older
+		 * save (no feet: all zero) stands at the pixel's arrival as before */
+		if ((point.feet[0] != 0.0f || point.feet[1] != 0.0f || point.feet[2] != 0.0f) &&
+		    lf_world_get_overworld(world) != NULL) {
+			gfloat frame[3];
+			gfloat feet[3];
+			gfloat ground;
+
+			lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), point.map_x, point.map_y, frame);
+			feet[0] = frame[0] + point.feet[0];
+			feet[1] = frame[1] + point.feet[1];
+			feet[2] = frame[2] + point.feet[2];
+			if (lf_overworld_get_ground_height(lf_world_get_overworld(world), feet[0], feet[2], &ground) &&
+			    feet[1] < ground)
+				feet[1] = ground;
+			stand_at(self, feet, point.yaw);
+			return TRUE;
+		}
 		stand_at_arrival(self);
 		return TRUE;
 	}

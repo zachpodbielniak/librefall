@@ -30,7 +30,7 @@ The point (=LfRespawnPoint=: kind, map pixel, a temple's building key, feet and 
 |---------------+-------|
 | a dungeon | =dungeon=: its map pixel and the arrival (the entrance walked in through, or the start marker of a new game) |
 | a temple (building type =temple=) | =temple=: its map pixel, block and record, and the arrival (its enter marker) |
-| the exterior at a location | =town=: its map pixel; a temple of the same town stays the point |
+| the exterior at a location | =town=: its map pixel and where the player came in, in the pixel's fixed frame (the gaps pass G1); a temple of the same town stays the point |
 | anything else | the point stays |
 
 A new game takes its start space as the first point; a save keeps the point (section =combat=).  =lf_combat_feel_set_respawn_point()= sets one (scripts, tests).
@@ -41,7 +41,7 @@ A new game takes its start space as the first point; a save keeps the point (sec
 
 1. refuses for a living player or a classic mode (=LF_ERROR_NOT_ALLOWED=);
 2. =player-respawn= (transform) may change "gold-loss", "durability-loss" (percents), "debuff-seconds", "debuff-attributes", "health" (percent) or set "cancel";
-3. the player is taken to the point: the same space is a teleport; another space is entered as fast travel does (the exterior of the point's map pixel, =LF_ARRIVAL_ORIGIN=, then =lf_world_enter_dungeon()= or =lf_world_enter_building()=) and the player stands at the point's feet; a town is its map pixel's origin; without a point the player stands at the arrival of the space it died in.  A point that cannot be entered is an error and the player stays dead (the death screen goes the classic way);
+3. the player is taken to the point: the same space is a teleport; another space is entered as fast travel does (the exterior of the point's map pixel, =LF_ARRIVAL_ORIGIN=, then =lf_world_enter_dungeon()= or =lf_world_enter_building()=) and the player stands at the point's feet; a town is where the player came into it (its feet in the map pixel's fixed frame, =lf_overworld_get_pixel_frame_origin()=, lifted to the ground; the gaps pass G1: the floating origin no longer keeps the feet from being saved; a town point of an older save has no feet and stands at the pixel's arrival); without a point the player stands at the arrival of the space it died in.  A point that cannot be entered is an error and the player stays dead (the death screen goes the classic way);
 4. =lf_combat_feel_gold_loss()= of the purse (=death.gold-loss= percent, rounded down);
 5. every worn piece loses =lf_combat_feel_condition_loss()= of its maximum condition (=death.durability-loss= percent, at least 1), never below 1 (a respawn wears gear, it never breaks it);
 6. the player lives again (=lf_session_revive_player()=, =lf_entity_revive()=) with =death.respawn-health= percent of the maximum health and full fatigue;

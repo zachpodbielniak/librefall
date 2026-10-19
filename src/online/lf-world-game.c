@@ -70,8 +70,9 @@
 /* the load ids of the realm's containers in the loot system */
 #define PROXY_LOAD_ID_BASE (G_GUINT64_CONSTANT(0xFFFD000000000000))
 
-/* how near a realm container is looked into (below the server's reach) */
-#define PROXY_REACH (2.9)
+/* how near a realm container is looked into: as far as the game opens one
+ * (G1, U17.1; the realm serves its loot a little farther) */
+#define PROXY_REACH ((gdouble)LF_ACTIVATION_DEFAULT_DISTANCE)
 
 /* how far a bash reaches a door in front of the player */
 #define BASH_REACH (2.5)
@@ -104,6 +105,7 @@ struct _LfWorldGame {
 	guint64         looked_into; /* the realm container last opened */
 	gint64          looked_at_us;
 	gboolean        weather_dirty;
+	gint64          weather_held; /* G1: the session day the realm's last weather was held for */
 	GHashTable     *puppets;     /* guint64* entity -> LfEnemy* (the manager owns it) */
 	GHashTable     *echoes;      /* load ids of doors the server's state turned */
 	gchar          *cleared;     /* the room whose containers left */
@@ -135,6 +137,7 @@ struct _LfWorldGame {
 	guint           picked_id;
 	/* G1: the session's random encounters were turned off for a realm-run exterior */
 	gboolean        encounters_off;
+	gulong          opened_id;   /* G1: the session's container-opened */
 };
 
 static LfSession *
@@ -1237,6 +1240,46 @@ fill_proxy(LfWorldGame *self)
 		                    GSIZE_TO_POINTER((gsize)id));
 		lf_item_collection_add(collection, item);
 	}
+	/* G1 (U17.1): a loot window opened before the contents came shows them now */
+	if (self->hooks != NULL && lf_session_get_player(self->session) != NULL) {
+		g_autoptr(LfHookEvent) changed = NULL;
+
+		changed = lf_hook_event_new(LF_HOOK_INVENTORY_CHANGED);
+		lf_hook_event_set_subject(changed, G_OBJECT(lf_session_get_player(self->session)));
+		lf_hook_event_set_string(changed, "reason", "realm-contents");
+		lf_hook_bus_emit(self->hooks, changed);
+	}
+}
+
+/*
+ * on_container_opened:
+ * G1 (U17.1): the loot window opened a pile of the realm (from as far as
+ * the game's activation reaches, or before its contents came): ask the
+ * realm what it holds now; fill_proxy() refreshes the window.
+ */
+static void
+on_container_opened(
+	LfSession   *session,
+	LfContainer *container,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+
+	(void)session;
+	self = (LfWorldGame *)user_data;
+	g_hash_table_iter_init(&iter, self->proxies);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		if (value != (gpointer)container)
+			continue;
+		if (lf_online_world_request(self->world, LF_WORLD_ACTION_OPEN, *(guint64 *)key, NULL, 0)) {
+			self->looked_into = *(guint64 *)key;
+			self->looked_at_us = g_get_monotonic_time();
+		}
+		return;
+	}
 }
 
 /* the window takes from a pile of the realm: a request instead */
@@ -1623,13 +1666,32 @@ realm_weather(
 	guint8 values[LF_WORLD_WEATHER_SLOTS];
 	LfWeather *weather;
 	gint64 day;
+	gint64 stamp;
 	guint i;
 
-	if (!self->weather_dirty)
-		return;
 	weather = lf_session_get_weather(session);
 	if (weather == NULL || !lf_online_world_get_weather(self->world, &day, values))
 		return;
+	stamp = day;
+	if (!self->weather_dirty) {
+		LfWorldTime *time;
+		gint64 today;
+
+		/*
+		 * G1 (U17.1): the session's clock passed midnight before the
+		 * realm's weather of the new day arrived: the realm's last
+		 * weather holds, stamped with the session's day, so the session
+		 * never rolls a day of its own; the realm's message replaces it.
+		 */
+		time = lf_session_get_world_time(session);
+		if (time == NULL)
+			return;
+		today = (gint64)(lf_world_time_to_classic(time) / (24 * 60));
+		if (today <= day || today == self->weather_held)
+			return;
+		self->weather_held = today;
+		stamp = today;
+	}
 	self->weather_dirty = FALSE;
 	state = lf_weather_save_state(weather);
 	g_variant_builder_init(&slots, G_VARIANT_TYPE("ai"));
@@ -1637,7 +1699,7 @@ realm_weather(
 		g_variant_builder_add(&slots, "i", (gint32)values[i]);
 	g_variant_dict_init(&dict, state);
 	g_variant_dict_insert_value(&dict, "slots", g_variant_builder_end(&slots));
-	g_variant_dict_insert(&dict, "day", "x", day);
+	g_variant_dict_insert(&dict, "day", "x", stamp);
 	g_variant_dict_insert(&dict, "initialized", "b", TRUE);
 	restored = g_variant_ref_sink(g_variant_dict_end(&dict));
 	if (!lf_weather_restore_state(weather, restored, &error))
@@ -1719,6 +1781,8 @@ static void
 detach(LfWorldGame *self)
 {
 	realm_encounters(self, self->session, FALSE);
+	if (self->session != NULL)
+		g_clear_signal_handler(&self->opened_id, self->session);
 	if (self->session != NULL) {
 		LfMacroRunner *runner;
 		LfBigContent *content;
@@ -1821,6 +1885,8 @@ attach(
 		g_object_add_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
 		self->miss_id = g_signal_connect(self->melee, "miss", G_CALLBACK(on_melee_miss), self);
 	}
+	/* G1: a realm pile opened in the loot window asks for its contents at once */
+	self->opened_id = g_signal_connect(session, "container-opened", G_CALLBACK(on_container_opened), self);
 	self->clock_dirty = TRUE;
 }
 

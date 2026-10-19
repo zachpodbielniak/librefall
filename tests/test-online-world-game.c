@@ -37,6 +37,7 @@
 #include <libregnum.h>
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <glib/gstdio.h>
 
@@ -905,6 +906,44 @@ rich(Fx *f)
  * denied, the server's wait passes in real time, then the journey runs
  * in the session and the session's clock stays the realm's.
  */
+/* the last travel receipt of the session (NULL: none) */
+static GVariant *
+last_travel_receipt(GVariant *receipts)
+{
+	gsize i;
+
+	for (i = g_variant_n_children(receipts); i > 0; i--) {
+		g_autoptr(GVariant) receipt = g_variant_get_child_value(receipts, i - 1);
+		g_autofree gchar *kind = NULL;
+
+		g_variant_get_child(receipt, 0, "s", &kind);
+		if (g_strcmp0(kind, "travel") == 0)
+			return g_steal_pointer(&receipt);
+	}
+	return NULL;
+}
+
+/* the realm decided two journeys (two travel receipts) */
+static gboolean
+two_journeys(Fx *f)
+{
+	g_autoptr(GVariant) receipts = NULL;
+	guint n;
+	gsize i;
+
+	receipts = lf_online_world_get_receipts(lf_online_world_get_for_client(f->client));
+	n = 0;
+	for (i = 0; receipts != NULL && i < g_variant_n_children(receipts); i++) {
+		g_autoptr(GVariant) receipt = g_variant_get_child_value(receipts, i);
+		g_autofree gchar *kind = NULL;
+
+		g_variant_get_child(receipt, 0, "s", &kind);
+		if (g_strcmp0(kind, "travel") == 0)
+			n++;
+	}
+	return n >= 2 && !lf_world_game_is_travelling(f->game);
+}
+
 static void
 test_travel(
 	Fx            *f,
@@ -995,6 +1034,52 @@ test_travel(
 	realm = lf_online_world_get_world_seconds(lf_online_world_get_for_client(f->client));
 	g_assert_cmpuint(after, <, before + 104 * 60);
 	g_assert_cmpuint(after > realm ? after - realm : realm - after, <, 120);
+
+	/* G1 (U17.1): the realm rides with the horse its realm character holds */
+	{
+		g_autoptr(LfItem) horse = NULL;
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(GVariant) receipts = NULL;
+		g_autoptr(GVariant) receipt = NULL;
+		g_autofree gchar *minutes = NULL;
+		LfMacroRunner *runner;
+		LfItemTemplateTable *templates;
+		LfTravelPlan walking;
+
+		runner = lf_macro_runner_get_for_session(f->session);
+		g_assert_true(lf_macro_runner_execute(runner, "/realm import", &error));
+		g_assert_no_error(error);
+		g_assert_true(run_until(f, imported));
+		templates = lf_session_get_item_templates(f->session);
+		lf_server_world_set_item_templates(lf_server_get_world(f->server), templates);
+		horse = lf_item_new(templates, LF_ITEM_GROUP_TRANSPORTATION, 1, &error);
+		g_assert_no_error(error);
+		state = g_variant_ref_sink(lf_item_save_state(horse));
+		g_assert_true(lf_server_world_add_item(lf_server_get_world(f->server), "brienne", state, "Horse", 0, 0));
+		g_assert_true(lf_server_world_give_gold(lf_server_get_world(f->server), "brienne", 500, "test"));
+		/* the realm hears of the arrival in the town's pixel (the online feature's part) */
+		{
+			g_autofree gchar *town = g_strdup_printf("exterior:%d,%d", LF_TS_TOWN_X, LF_TS_TOWN_Y);
+
+			g_assert_true(lf_online_client_enter(f->client, town, 400.0, 0.0, -400.0, 0.0));
+		}
+		run_for(f, 0.3);
+		/* the game, without a horse of its own, plans walking */
+		g_assert_true(lf_travel_plan(travel, f->session, LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y, NULL, &walking,
+		                             &error));
+		g_assert_no_error(error);
+		g_assert_false(walking.options.has_horse);
+		g_assert_false(lf_travel_execute(travel, f->session, &walking, NULL, &error));
+		g_clear_error(&error);
+		g_assert_true(run_until(f, two_journeys));
+		g_assert_false(heard(f, "refused:"));
+		receipts = lf_online_world_get_receipts(lf_online_world_get_for_client(f->client));
+		receipt = last_travel_receipt(receipts);
+		g_assert_nonnull(receipt);
+		minutes = lf_world_receipt_get_field(receipt, "minutes");
+		g_assert_nonnull(minutes);
+		g_assert_cmpint(atoi(minutes), <, walking.minutes);
+	}
 
 	/* offline the journey is the classic one again */
 	lf_online_client_disconnect(f->client);

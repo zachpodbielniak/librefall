@@ -92,6 +92,10 @@
 
 #define KEY_BYTES (32)
 
+/* DFU's transportation group indices (lf-travel.c): the small cart and the horse */
+#define TRANSPORT_CART  (0)
+#define TRANSPORT_HORSE (1)
+
 /* G1: the ids of an exterior's encounters (above any plan's own) */
 #define ENCOUNTER_ID_BASE (0xE0000000u)
 
@@ -248,6 +252,9 @@ typedef struct {
 	gchar     *upload_slot;
 	guint      upload_next;
 	gboolean   travelling;
+	gint       arrival_x;    /* G1: the pixel the realm's last journey arrived at */
+	gint       arrival_y;
+	gint64     arrival_until_us; /* G1: until when its arrival may come (0: none) */
 	gdouble    travel_left;  /* real seconds still to wait */
 	gdouble    travel_at[3];
 	guint64    travel_target;
@@ -5563,6 +5570,20 @@ send_contents(
 	                             g_variant_builder_end(&builder)));
 }
 
+
+/*
+ * loot_reach:
+ * G1 (U17.1): how near a container or body is opened and taken from: the
+ * game's activation reach (LF_ACTIVATION_DEFAULT_DISTANCE, 3.2) when it
+ * is longer than melee-reach, plus a little for the authoritative
+ * position's lag, so a pile the game lets the player open is served.
+ */
+static gdouble
+loot_reach(LfServerWorld *self)
+{
+	return MAX(lf_server_config_get_melee_reach(config(self)), (gdouble)LF_ACTIVATION_DEFAULT_DISTANCE) + 0.5;
+}
+
 static void
 act_open(
 	LfServerWorld *self,
@@ -5582,7 +5603,7 @@ act_open(
 		refuse(self, c->account, "nothing to open there");
 		return;
 	}
-	if (distance(at, pos) > lf_server_config_get_melee_reach(config(self))) {
+	if (distance(at, pos) > loot_reach(self)) {
 		refuse(self, c->account, "too far away");
 		return;
 	}
@@ -5655,7 +5676,7 @@ act_take(
 		refuse(self, c->account, "nothing to take there");
 		return;
 	}
-	if (distance(at, pos) > lf_server_config_get_melee_reach(config(self))) {
+	if (distance(at, pos) > loot_reach(self)) {
 		refuse(self, c->account, "too far away");
 		return;
 	}
@@ -6108,9 +6129,48 @@ party_travel(
  * be at least what the distance allows at the quickest pace (25 minutes
  * a pixel: a reckless crossing by ship) and nothing is charged.
  */
+/*
+ * character_transport:
+ * G1 (U17.1): the horse and the small cart the realm character holds
+ * (its realm items, an import brings the game's; read with the server's
+ * own templates, so a client cannot claim one it does not hold): the
+ * classic plan then rides or drives, as the game's own does.
+ */
+static void
+character_transport(
+	LfServerWorld   *self,
+	Character       *c,
+	LfTravelOptions *options
+){
+	guint i;
+
+	if (c == NULL || self->templates == NULL)
+		return;
+	for (i = 0; i < c->items->len; i++) {
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(LfItem) parsed = NULL;
+		Item *item;
+
+		item = (Item *)g_ptr_array_index(c->items, i);
+		if (item->state == NULL || g_bytes_get_size(item->state) == 0)
+			continue;
+		state = g_variant_ref_sink(g_variant_new_from_bytes(G_VARIANT_TYPE_VARDICT, item->state, FALSE));
+		if (!g_variant_is_normal_form(state))
+			continue;
+		parsed = lf_item_new_from_state(self->templates, state, NULL);
+		if (parsed == NULL || lf_item_get_group(parsed) != LF_ITEM_GROUP_TRANSPORTATION)
+			continue;
+		if (lf_item_get_group_index(parsed) == TRANSPORT_HORSE)
+			options->has_horse = TRUE;
+		else if (lf_item_get_group_index(parsed) == TRANSPORT_CART)
+			options->has_cart = TRUE;
+	}
+}
+
 static gboolean
 plan_journey(
 	LfServerWorld *self,
+	Character     *c,
 	gint           from_x,
 	gint           from_y,
 	gint           to_x,
@@ -6125,6 +6185,7 @@ plan_journey(
 	options.speed_cautious = (flags & LF_WORLD_TRAVEL_CAUTIOUS) != 0;
 	options.sleep_inn = (flags & LF_WORLD_TRAVEL_INN) != 0;
 	options.travel_ship = (flags & LF_WORLD_TRAVEL_SHIP) != 0;
+	character_transport(self, c, &options);
 	if (self->maps != NULL) {
 		lf_travel_plan_compute(self->maps, from_x, from_y, to_x, to_y, &options, plan);
 		return plan->minutes > 0;
@@ -6184,7 +6245,7 @@ act_travel(
 	}
 	to_x = lf_world_travel_target_get_x(target);
 	to_y = lf_world_travel_target_get_y(target);
-	if (!plan_journey(self, from_x, from_y, to_x, to_y, number >> 8, number & 0xffu, &plan)) {
+	if (!plan_journey(self, c, from_x, from_y, to_x, to_y, number >> 8, number & 0xffu, &plan)) {
 		refuse(self, c->account, "no such journey");
 		return;
 	}
@@ -6278,6 +6339,10 @@ arrive_at(
 		}
 	}
 	arrival = lf_world_travel_target(x, y);
+	/* G1 (U16.1): the game arrives there in a moment, wherever the pixel puts it */
+	c->arrival_x = x;
+	c->arrival_y = y;
+	c->arrival_until_us = now_us(self) + 60 * G_USEC_PER_SEC;
 	c->gold -= cost;
 	c->dirty = TRUE;
 	clean = clean_value(name);
@@ -10720,5 +10785,27 @@ lf_server_world_claim_body(
 		return FALSE;
 	}
 	found->skinned = TRUE;
+	return TRUE;
+}
+
+gboolean
+lf_server_world_take_arrival(
+	LfServerWorld *self,
+	const gchar   *account,
+	const gchar   *key
+){
+	LfOnlineSpaceKind kind;
+	Character *c;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+
+	c = account != NULL ? (Character *)g_hash_table_lookup(self->characters, account) : NULL;
+	if (c == NULL || c->arrival_until_us == 0 || now_us(self) > c->arrival_until_us ||
+	    !lf_online_room_key_parse(key, &kind, &x, &y) || kind != LF_ONLINE_SPACE_EXTERIOR ||
+	    x != c->arrival_x || y != c->arrival_y)
+		return FALSE;
+	c->arrival_until_us = 0;
 	return TRUE;
 }

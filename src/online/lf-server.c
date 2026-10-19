@@ -63,6 +63,9 @@
 /* G1: steps in a row the walk data may refuse before the client's way is taken (two seconds) */
 #define STEP_REFUSALS (40)
 
+/* G1: how near the shared border a body must stand for a pixel crossing to be a walk */
+#define BORDER_REACH (32.0)
+
 typedef struct _Peer Peer;
 
 struct _LfServerRoom {
@@ -893,6 +896,34 @@ may_enter(
 	return TRUE;
 }
 
+/*
+ * near_border:
+ * G1: whether @pos (in its pixel's frame) stands within BORDER_REACH of
+ * the edge it shares with the neighbour @offset away (-S, 0 or S on X
+ * and Z: the old frame's origin seen from the new one): the pixel runs
+ * east (+X) and north (-Z) from its frame, the neighbour east at X = S,
+ * west at X = 0, south (the next row) at Z = 0, north at Z = -S.
+ */
+static gboolean
+near_border(
+	const gdouble *pos,
+	const gdouble *offset
+){
+	gdouble size;
+
+	size = (gdouble)LF_TERRAIN_SIZE;
+	/* the offset is from the old frame to the new: east of the old pixel is -S */
+	if (offset[0] < 0.0 && size - pos[0] > BORDER_REACH)
+		return FALSE;
+	if (offset[0] > 0.0 && pos[0] > BORDER_REACH)
+		return FALSE;
+	if (offset[2] < 0.0 && -pos[2] > BORDER_REACH)
+		return FALSE;
+	if (offset[2] > 0.0 && pos[2] + size > BORDER_REACH)
+		return FALSE;
+	return TRUE;
+}
+
 static void
 handle_enter(
 	LfServer *self,
@@ -945,15 +976,21 @@ handle_enter(
 	/*
 	 * A new space starts where the client arrived: its spawn is its input.
 	 * G1 (U16.1): walking into a neighbouring pixel is no new space: the
-	 * frames are fixed, so the arrival must lie where the body was (within
-	 * one input's reach); a farther one keeps the body's own place.
+	 * frames are fixed, so from near the shared border the arrival must
+	 * lie where the body was (within one input's reach); a farther one
+	 * keeps the body's own place.  A journey the realm decided to that
+	 * pixel arrives where the game puts it, and so does an arrival from
+	 * deep inside the old pixel (a spell's teleport: the realm cannot
+	 * tell one from a walk there, but nobody walked).
 	 */
 	{
 		gdouble offset[3];
 
 		if (previous != NULL && g_strcmp0(previous, key) != 0 &&
 		    lf_online_room_frame_offset(previous, key, offset) &&
-		    fabs(offset[0]) <= (gdouble)LF_TERRAIN_SIZE && fabs(offset[2]) <= (gdouble)LF_TERRAIN_SIZE) {
+		    fabs(offset[0]) <= (gdouble)LF_TERRAIN_SIZE && fabs(offset[2]) <= (gdouble)LF_TERRAIN_SIZE &&
+		    !lf_server_world_take_arrival(self->world, lf_server_identity_get_account(peer->identity), key) &&
+		    near_border(previous_pos, offset)) {
 			gdouble was[3];
 			gdouble allowed;
 			gdouble dt;

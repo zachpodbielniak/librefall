@@ -93,7 +93,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_LIVING         (2)   /* living/lf-living.c (U13.6; 2: the damage of plundered towns, U13.11) */
 #define LF_SAVE_VERSION_SURVIVAL       (1)   /* survival/lf-survival.c (U13.7) */
 #define LF_SAVE_VERSION_LAW            (1)   /* crime/lf-law.c (U13.8) */
-#define LF_SAVE_VERSION_ACTIVITIES     (2)   /* activities/lf-activities.c (U13.9); 2: the world items' states at layout 3 (M21) */
+#define LF_SAVE_VERSION_ACTIVITIES     (3)   /* activities/lf-activities.c (U13.9); 2: the world items' states at layout 3 (M21); 3: exterior items in the pixel's fixed frame (gaps G1) */
 #define LF_SAVE_VERSION_ATMOSPHERE     (1)   /* world/lf-atmosphere.c (U14.2) */
 #define LF_SAVE_VERSION_SEA            (1)   /* sea/lf-sea.c (U15.1) */
 #define LF_SAVE_VERSION_NAVAL          (2)   /* sea/lf-naval.c (U15.2; 2: the gaps unit) */

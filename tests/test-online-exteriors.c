@@ -569,6 +569,12 @@ test_arrival(void)
 	g_assert_true(server_position(&realm, a, at));
 	g_assert_cmpfloat(at[0], >, 0.5 + LF_TERRAIN_SIZE - 10.0);
 	g_assert_cmpfloat(at[2], <, -390.0);
+	/* from deep inside a pixel nobody walks over the border: a spell's
+	 * teleport into the neighbour is the client's arrival */
+	enter(&realm, a, HERE, 400.0, 0.0, -400.0);
+	enter(&realm, a, EAST, 300.0, 0.0, -300.0);
+	g_assert_true(server_position(&realm, a, at));
+	g_assert_cmpfloat_with_epsilon(at[0], 300.0, 1e-6);
 	/* a far pixel is a new space (fast travel's arrival is the client's) */
 	enter(&realm, a, FAR, 300.0, 0.0, -300.0);
 	g_assert_true(server_position(&realm, a, at));

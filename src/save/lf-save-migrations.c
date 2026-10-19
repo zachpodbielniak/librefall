@@ -714,6 +714,33 @@ naval_1_to_2(
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
+/*
+ * The gaps pass G1 (U13.9): activities 2 -> 3.
+ *
+ * An item lying outside is kept in its map pixel's fixed frame (the
+ * pixel's south-west corner at height zero) since G1; a version 2 save
+ * kept the engine position under the floating origin of the moment it
+ * was laid down.  The floating origin sits on the player's pixel, and an
+ * item is laid where the player stands, so that engine position is (but
+ * for a vertical rebase) the position in its own pixel's frame: the step
+ * keeps every item where it is and only names the frame.  Items inside
+ * are untouched.
+ */
+static GVariant *
+activities_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	return g_variant_ref(state);
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -747,6 +774,9 @@ static const SectionStep section_steps[] = {
 	{ LF_TRANSPORT_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_STEEDS_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_ACTIVITIES_SAVE_SECTION, 1, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	/* the gaps pass G1 */
+	{ LF_ACTIVITIES_SAVE_SECTION, 2, "items lying outside are in their map pixel's fixed frame (gaps G1)",
+	  activities_2_to_3, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

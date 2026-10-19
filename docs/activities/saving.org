@@ -6,13 +6,13 @@
 #+updated: 2026-10-17T12:00:00-04:00
 #+version: 0.1.0
 
-The save section =activities= (=LF_ACTIVITIES_SAVE_SECTION=, version 1, =LF_SAVE_VERSION_ACTIVITIES=) is an =a{sv}=:
+The save section =activities= (=LF_ACTIVITIES_SAVE_SECTION=, version 3, =LF_SAVE_VERSION_ACTIVITIES=; 2: M21's item layout 3; 3: the gaps pass G1, exterior items in their map pixel's fixed frame, [[file:../save/conversion.org][save/conversion.org]]) is an =a{sv}=:
 
 | Key | Type | What |
 |-----+------+------|
 | =bounties= | =a{sv}= | =taken= (=a(iiiiuuiiiiiiiiiuuss)=: kind, state, town x, town y, period, slot, region, level, mobile id, group, group index, count, progress, gold, reputation, taken day, expiry day, issuer, target) and =keys= (=as=: the notices taken before) |
 | =searched= | =a{st}= | object keys in hex -> the classic day each was searched |
-| =items= | =a(sdddv)= | the items lying in the world: space key, position, =lf_item_save_state()= |
+| =items= | =a(sdddv)= | the items lying in the world: space key, position (inside the space's own; outside, from version 3, in the map pixel's fixed frame, =lf_overworld_get_pixel_frame_origin()=, so it survives the floating origin and a load), =lf_item_save_state()= |
 | =scattered= | =as= | the buildings whose items were laid |
 | =arena= | =a{sv}= | =rank=, =wins=, =losses=, =champions= (=a(sii)=: name, mobile id, wins; best first) |
 

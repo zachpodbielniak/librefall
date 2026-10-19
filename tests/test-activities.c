@@ -19,6 +19,7 @@
 #include <librefall.h>
 
 #include <glib/gstdio.h>
+#include <math.h>
 #include <string.h>
 
 #include "fixtures/lf-test-data.h"
@@ -1298,6 +1299,73 @@ test_session_world_items(
 	g_assert_cmpuint(here->len, ==, 0);
 	g_assert_false(lf_activities_pick_up(t->act, id, NULL));
 	g_assert_cmpuint(lf_activities_get_world_item_count(t->act), ==, 1);
+	g_clear_pointer(&here, g_ptr_array_unref);
+
+	/* G1 (U13.9): outside, an item is kept in its map pixel's fixed frame:
+	 * the section holds the frame position, the items come back at engine
+	 * positions after the floating origin moved away and back */
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(GVariant) saved = NULL;
+		LfOverworld *overworld;
+		LfWorldItem *seen;
+		const gchar *space;
+		gfloat frame[3];
+		gfloat feet[3];
+		gfloat placed[3];
+		gdouble x;
+		gdouble y;
+		gdouble z;
+		gdouble kept[3] = { 0.0, 0.0, 0.0 };
+		GVariant *item_state;
+		GVariantIter iter;
+		gboolean found;
+		guint n;
+
+		g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(t->session), LF_TS_TOWN_X, LF_TS_TOWN_Y,
+		                                          LF_ARRIVAL_ORIGIN, &error));
+		g_assert_no_error(error);
+		overworld = lf_world_get_overworld(lf_session_get_world(t->session));
+		lf_session_get_player_position(t->session, feet);
+		placed[0] = feet[0] + 1.0f;
+		placed[1] = feet[1];
+		placed[2] = feet[2] - 1.0f;
+		gem = lf_item_new(lf_session_get_item_templates(t->session), LF_ITEM_GROUP_GEMS, 2, NULL);
+		g_assert_cmpuint(lf_activities_place_item(t->act, gem, placed), >, 0);
+		g_assert_true(lf_overworld_get_pixel_frame_origin(overworld, LF_TS_TOWN_X, LF_TS_TOWN_Y, frame));
+		state = lf_activities_save_state(t->act);
+		saved = g_variant_lookup_value(state, "items", G_VARIANT_TYPE("a(sdddv)"));
+		found = FALSE;
+		g_variant_iter_init(&iter, saved);
+		while (g_variant_iter_next(&iter, "(&sdddv)", &space, &x, &y, &z, &item_state)) {
+			g_variant_unref(item_state);
+			/* the new gem (the earlier one may lie in this pixel too) */
+			if (g_str_has_prefix(space, "exterior:") && fabs(x - (gdouble)(placed[0] - frame[0])) < 0.01 &&
+			    fabs(z - (gdouble)(placed[2] - frame[2])) < 0.01) {
+				found = TRUE;
+				kept[0] = x;
+				kept[1] = y;
+				kept[2] = z;
+			}
+		}
+		g_assert_true(found);
+		g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(t->session), LF_TS_EMPTY_X, LF_TS_EMPTY_Y,
+		                                          LF_ARRIVAL_ORIGIN, &error));
+		g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(t->session), LF_TS_TOWN_X, LF_TS_TOWN_Y,
+		                                          LF_ARRIVAL_ORIGIN, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_overworld_get_pixel_frame_origin(overworld, LF_TS_TOWN_X, LF_TS_TOWN_Y, frame));
+		here = lf_activities_get_world_items(t->act);
+		found = FALSE;
+		for (n = 0; n < here->len; n++) {
+			seen = (LfWorldItem *)g_ptr_array_index(here, n);
+			if (fabs((gdouble)(seen->position[0] - frame[0]) - kept[0]) < 0.01 &&
+			    fabs((gdouble)(seen->position[1] - frame[1]) - kept[1]) < 0.01 &&
+			    fabs((gdouble)(seen->position[2] - frame[2]) - kept[2]) < 0.01)
+				found = TRUE;
+		}
+		g_assert_true(found);
+	}
 }
 
 /* the first visit of a building lays its items, once */

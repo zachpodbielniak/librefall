@@ -372,6 +372,33 @@ space_key(LfActivities *self)
 	return lf_world_get_space_key(world);
 }
 
+/*
+ * item_frame:
+ * G1 (U13.9): an item lying outside is kept in its map pixel's fixed
+ * frame; @out is that frame's engine origin now (TRUE), or zero for a
+ * space with no frame (inside: engine positions are the space's own).
+ */
+static gboolean
+item_frame(
+	LfActivities *self,
+	const gchar  *space,
+	gfloat       *out
+){
+	LfOnlineSpaceKind kind;
+	LfWorld *world;
+	gint x;
+	gint y;
+
+	out[0] = 0.0f;
+	out[1] = 0.0f;
+	out[2] = 0.0f;
+	world = world_of(self);
+	if (world == NULL || lf_world_get_overworld(world) == NULL ||
+	    !lf_online_room_key_parse(space, &kind, &x, &y) || kind != LF_ONLINE_SPACE_EXTERIOR)
+		return FALSE;
+	return lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, out);
+}
+
 /* the scenes of the active space with their origins and keys */
 typedef struct {
 	LfScene *scene;
@@ -1054,6 +1081,7 @@ lf_activities_place_item(
 ){
 	g_autofree gchar *space = NULL;
 	LfWorldItem *w;
+	gfloat frame[3];
 
 	g_return_val_if_fail(LF_IS_ACTIVITIES(self), 0);
 	g_return_val_if_fail(LF_IS_ITEM(item), 0);
@@ -1067,8 +1095,12 @@ lf_activities_place_item(
 	w = g_new0(LfWorldItem, 1);
 	w->ref_count = 1;
 	w->id = self->next_item++;
+	/* G1 (U13.9): outside, kept in the pixel's fixed frame (the floating origin moves) */
+	item_frame(self, space, frame);
 	w->space = g_steal_pointer(&space);
-	memcpy(w->position, position, sizeof(w->position));
+	w->position[0] = position[0] - frame[0];
+	w->position[1] = position[1] - frame[1];
+	w->position[2] = position[2] - frame[2];
 	w->item = item;
 	g_ptr_array_add(self->items, w);
 	changed(self);
@@ -1080,17 +1112,37 @@ lf_activities_get_world_items(LfActivities *self)
 {
 	g_autofree gchar *space = NULL;
 	GPtrArray *out;
+	gboolean framed;
+	gfloat frame[3];
 	guint i;
 
 	g_return_val_if_fail(LF_IS_ACTIVITIES(self), NULL);
 
 	out = g_ptr_array_new_with_free_func((GDestroyNotify)lf_world_item_unref);
 	space = space_key(self);
-	for (i = 0; space != NULL && i < self->items->len; i++) {
+	if (space == NULL)
+		return out;
+	/* G1 (U13.9): an exterior's items are handed out at their engine positions now */
+	framed = item_frame(self, space, frame);
+	for (i = 0; i < self->items->len; i++) {
 		LfWorldItem *w = (LfWorldItem *)g_ptr_array_index(self->items, i);
+		LfWorldItem *seen;
 
-		if (strcmp(w->space, space) == 0)
+		if (strcmp(w->space, space) != 0)
+			continue;
+		if (!framed) {
 			g_ptr_array_add(out, lf_world_item_ref(w));
+			continue;
+		}
+		seen = g_new0(LfWorldItem, 1);
+		seen->ref_count = 1;
+		seen->id = w->id;
+		seen->space = g_strdup(w->space);
+		seen->position[0] = w->position[0] + frame[0];
+		seen->position[1] = w->position[1] + frame[1];
+		seen->position[2] = w->position[2] + frame[2];
+		seen->item = (LfItem *)g_object_ref(w->item);
+		g_ptr_array_add(out, seen);
 	}
 	return out;
 }
