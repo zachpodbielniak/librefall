@@ -430,6 +430,24 @@ Items of the gaps unit's own list (M15 .. M17 and the M18 leftovers) it did not 
 - M18: staff NPCs and furniture in shared interiors — room plans carry foes, doors and containers only; standing staff and placed furniture need a replicated non-combatant and prop kind in the plan, the room description and the client's puppets.
 - M18: no window script against a live realm — =tests/window/run-window.sh= starts only the game and =lf.online= has no log-in function; it needs the runner to start an isolated =librefall-server= for a script that asks for one and a scripted log-in.
 
+* (e) Closed by the gaps pass
+
+** G9 combat, loot and foes rules (feat/gaps-combat)
+
+- U11.1: no resistance affix kind (the effect manager has no direct resistance modifier): closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.1: equipment sets show no set bonus line; cursed pieces can be taken off; curses visible at once (as options): closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.2 / U11.6: champions' power clocks not saved: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.2: the teleporter's blink ground probe; fire aura/shield particles and sounds; summons' shared aggro; Meaner Monsters' rows beyond the spawn: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.2: Elite Dungeons: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.3 / U11.6: combat wear per blow (R&R's equipDamage): closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.3: R&R ports of loan size, condition prices, stackable bandages and alchemists' potions: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.4 / U11.6: the perk tree, signature spell and specialisation window; DFO's real-use law and tougher dungeons (own re-derivations); master perks for the remaining skills; softcap titles outside the tracker: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.5 / U11.6: stuck arrows drawn as arrows in walls and living foes; the wallet caps bank withdrawals; the HUD status piece: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U11.6: a thicker loot beam; the m7-curses race: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+- U12.2: spells wear poise; enemy weapon techniques; the tell as a pose and outline: closed (docs/entity/foes.org, docs/combat/*.org, docs/items/tiers.org, docs/entity/mastery.org, docs/mods/roleplay-realism.org)
+
+Left in (d), with reasons: BAL1/2/4..9 (source not at hand, docs/mods/dfo-balance.org); the other R&R ports (ship ports, expulsion, enemy appearance, purification potion, light douse, refined training, weapon balance: art, data or systems missing, docs/mods/roleplay-realism.org); readied hands art; Meaner corpse sprites; the M11 play script; U12.3, U12.4, U12.5 and U12.6 window scripts not reached; the HUD message stacking moved to feat/modern-ui.
+
 * Merged branches' seams (M18/M19/M21)
 
 ** M18 (master =f77575af=: U18.1 .. U18.3 merged; U18.4 integration not written)
