@@ -34,6 +34,7 @@
 #include "online/lf-online-social.h"
 #include "online/lf-server-social.h"
 #include "online/lf-server-groups.h"
+#include "online/lf-server-world.h"
 
 G_BEGIN_DECLS
 
@@ -379,6 +380,62 @@ const gchar *
 lf_server_find_player(
 	LfServer    *self,
 	const gchar *name
+);
+
+/* --- U17.1: what the shared world needs of the server --- */
+
+/**
+ * lf_server_get_world:
+ * @self: an #LfServer
+ * Returns: (transfer none): the server's shared world (server-run rooms,
+ *   the realm clock, realm characters, mail)
+ */
+LfServerWorld *
+lf_server_get_world(LfServer *self);
+
+/**
+ * lf_server_teleport_player:
+ * @self: an #LfServer
+ * @account: a playing account in a room
+ * @x: the new authoritative position X in the room's frame
+ * @y: Y
+ * @z: Z
+ * Moves a player's body (a respawn); the client is corrected by the
+ * next state message.
+ * Returns: %FALSE when @account is not playing in a room
+ */
+gboolean
+lf_server_teleport_player(
+	LfServer    *self,
+	const gchar *account,
+	gdouble      x,
+	gdouble      y,
+	gdouble      z
+);
+
+/**
+ * lf_server_list_room_players:
+ * @self: an #LfServer
+ * @key: a room key
+ * Returns: (transfer full) (element-type utf8): the accounts playing in
+ *   that room, sorted
+ */
+GPtrArray *
+lf_server_list_room_players(
+	LfServer    *self,
+	const gchar *key
+);
+
+/**
+ * lf_server_is_player_guest:
+ * @self: an #LfServer
+ * @account: a playing account
+ * Returns: whether @account plays as a guest
+ */
+gboolean
+lf_server_is_player_guest(
+	LfServer    *self,
+	const gchar *account
 );
 
 /**

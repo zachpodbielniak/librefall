@@ -479,6 +479,169 @@ lf_server_config_get_mod_tick_budget(LfServerConfig *self);
  */
 guint
 lf_server_config_get_mod_budget_strikes(LfServerConfig *self);
+/* --- U17.1: the shared world --- */
+
+/**
+ * lf_server_config_get_world_time_scale:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the realm clock's game seconds per real second
+ */
+gdouble
+lf_server_config_get_world_time_scale(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_receipt_key:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the receipt key file (empty: next to the store)
+ */
+const gchar *
+lf_server_config_get_receipt_key(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_arena2:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the server's ARENA2 directory (empty: none)
+ */
+const gchar *
+lf_server_config_get_arena2(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_room_memory_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds an empty room keeps its memory
+ */
+guint
+lf_server_config_get_room_memory_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_foe_respawn_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds before a slain foe respawns (0: never while remembered)
+ */
+guint
+lf_server_config_get_foe_respawn_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_respawn_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds a dead player waits to respawn
+ */
+guint
+lf_server_config_get_respawn_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_death_gold_percent:
+ * @self: an #LfServerConfig
+ *
+ * Returns: percent of the gold a death costs
+ */
+guint
+lf_server_config_get_death_gold_percent(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_rest_heal_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: health per real second of online rest
+ */
+gdouble
+lf_server_config_get_rest_heal_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_inn_heal_factor:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how much faster rest heals in an inn
+ */
+gdouble
+lf_server_config_get_inn_heal_factor(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_mail_delay:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds before a letter is delivered
+ */
+guint
+lf_server_config_get_mail_delay(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_melee_reach:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how far a blow or a hand reaches
+ */
+gdouble
+lf_server_config_get_melee_reach(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_attack_interval:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds between a player's blows
+ */
+gdouble
+lf_server_config_get_attack_interval(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_foe_aggro_radius:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how near a player draws a foe
+ */
+gdouble
+lf_server_config_get_foe_aggro_radius(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_foe_attack_interval:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds between a foe's blows
+ */
+gdouble
+lf_server_config_get_foe_attack_interval(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_travel_wait_per_hour:
+ * @self: an #LfServerConfig
+ *
+ * Returns: real seconds a fast journey waits per game hour
+ */
+gdouble
+lf_server_config_get_travel_wait_per_hour(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_travel_wait_max:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest real wait of a fast journey, seconds
+ */
+gdouble
+lf_server_config_get_travel_wait_max(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_cloud_slots:
+ * @self: an #LfServerConfig
+ *
+ * Returns: cloud save slots per account (0: none)
+ */
+guint
+lf_server_config_get_cloud_slots(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_travel_encounters:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether online journeys may be cut short by an ambush
+ */
+gboolean
+lf_server_config_get_travel_encounters(LfServerConfig *self);
 
 G_END_DECLS
 

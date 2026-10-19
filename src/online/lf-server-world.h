@@ -1,0 +1,398 @@
+/*
+ * lf-server-world.h - the shared world on the server: server-run rooms,
+ * the realm clock, realm characters, receipts, renown, inspect cards and
+ * mail (M17, U17.1)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M17 unit U17.1.  #LfServerWorld is owned by the #LfServer
+ * (lf_server_get_world()) and runs on its thread at the realm's fixed
+ * tick:
+ *
+ * - every busy room runs its plan (lf-server-room-source.h): foes that
+ *   draw near players, chase and strike them and fall to their blows
+ *   (resolved here against the server's own copy of each player: the
+ *   realm character), doors, containers and bodies; everything is
+ *   published through the room (lf_server_room_publish()), so the
+ *   clients only ever see the server's state;
+ * - an empty room remembers its cleared foes, doors and taken loot for
+ *   room-memory-seconds, and slain foes stand again after
+ *   foe-respawn-seconds;
+ * - one realm clock (world time) for every player, and scheduled events
+ *   on it (lf_server_world_schedule(), #LfServerWorld::event-due) for the
+ *   event systems (gates, world bosses, world quests);
+ * - realm characters (the cloud saves) on the store, an offline
+ *   character imported once, online death and rest, renown, inspect
+ *   cards and mail with attachments;
+ * - signed receipts (HMAC-SHA256 with the server's key) of every
+ *   important transaction, so no client can forge its history.
+ *
+ * See docs/online/world.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_SERVER_WORLD_H
+#define LF_SERVER_WORLD_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "online/lf-server-room-source.h"
+#include "items/lf-item-template-table.h"
+#include "formats/lf-maps-file.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_SERVER_WORLD_HISTORY:
+ * The receipts a realm character keeps (the newest).
+ */
+#define LF_SERVER_WORLD_HISTORY (32)
+
+/**
+ * LF_SERVER_WORLD_MAILBOX:
+ * The letters one mailbox holds.
+ */
+#define LF_SERVER_WORLD_MAILBOX (32)
+
+#define LF_TYPE_SERVER_WORLD (lf_server_world_get_type())
+G_DECLARE_FINAL_TYPE(LfServerWorld, lf_server_world, LF, SERVER_WORLD, GObject)
+
+/**
+ * lf_server_world_set_room_source:
+ * @self: an #LfServerWorld
+ * @source: (nullable): where room plans come from; %NULL: rooms hold
+ *   nothing (as in M16)
+ * Rooms already running keep their plan; the next room to open asks
+ * @source.
+ */
+void
+lf_server_world_set_room_source(
+	LfServerWorld      *self,
+	LfServerRoomSource *source
+);
+
+/**
+ * lf_server_world_get_room_source:
+ * @self: an #LfServerWorld
+ * Returns: (transfer none) (nullable): the room source
+ */
+LfServerRoomSource *
+lf_server_world_get_room_source(LfServerWorld *self);
+
+/**
+ * lf_server_world_set_item_templates:
+ * @self: an #LfServerWorld
+ * @templates: (nullable): the item templates of the server's own data
+ * With templates, every item a client brings (an import) must parse
+ * with lf_item_new_from_state() and its name and value are taken from
+ * the parsed item, never from the client.
+ */
+void
+lf_server_world_set_item_templates(
+	LfServerWorld       *self,
+	LfItemTemplateTable *templates
+);
+
+/**
+ * lf_server_world_set_maps:
+ * @self: an #LfServerWorld
+ * @maps: (nullable): MAPS.BSA with CLIMATE.PAK of the server's own data
+ * With the map the server plans every online fast journey itself (the
+ * classic travel time and cost from the player's authoritative map
+ * pixel, the ambush roll when `travel-encounters` is on); without it a
+ * journey's minutes are the client's, checked against the shortest
+ * time the distance allows, and nothing is charged.
+ */
+void
+lf_server_world_set_maps(
+	LfServerWorld *self,
+	LfMapsFile    *maps
+);
+
+/**
+ * lf_server_world_get_weather:
+ * @self: an #LfServerWorld
+ * @slots: (out caller-allocates) (array fixed-size=6): the realm day's
+ *   six climate weathers (#LfWeatherType values)
+ * Returns: the realm day they belong to (world seconds / 86400), -1
+ *   before the first roll
+ */
+gint64
+lf_server_world_get_weather(
+	LfServerWorld *self,
+	guint8        *slots
+);
+
+/**
+ * lf_server_world_set_seed:
+ * @self: an #LfServerWorld
+ * @seed: the seed of the server's combat dice (tests replay fights)
+ */
+void
+lf_server_world_set_seed(
+	LfServerWorld *self,
+	guint32        seed
+);
+
+/**
+ * lf_server_world_check_plan:
+ * @plan: a room plan
+ * @error: return location for a #GError
+ * Checks every field of a plan (lf_server_room_source_build_plan()):
+ * the types, ids nonzero and unique across foes, doors and containers, finite
+ * positions, health of 1 .. 100000, damage minimum at most the maximum,
+ * armor at most 95, at most 256 foes, doors and containers and 64 items
+ * each.
+ * Returns: %TRUE when the plan is good
+ */
+gboolean
+lf_server_world_check_plan(
+	GVariant  *plan,
+	GError   **error
+);
+
+/**
+ * lf_server_world_is_room_run:
+ * @self: an #LfServerWorld
+ * @key: a room key
+ * Returns: whether the server runs foes, doors or loot in that room now
+ */
+gboolean
+lf_server_world_is_room_run(
+	LfServerWorld *self,
+	const gchar   *key
+);
+
+/**
+ * lf_server_world_describe_room:
+ * @self: an #LfServerWorld
+ * @key: a room key
+ * A snapshot of a running room for administrators and tests: "foes"
+ * a(usbuddd) (id, name, alive, health, x, y, z), "doors" a(ubb) (id,
+ * open, locked), "containers" a(usuu) (id, name, gold, items; the
+ * bodies of slain foes count as containers with the foe's id), "players"
+ * u.
+ * Returns: (transfer full) (nullable): the snapshot (a{sv}), %NULL when
+ *   the room does not run
+ */
+GVariant *
+lf_server_world_describe_room(
+	LfServerWorld *self,
+	const gchar   *key
+);
+
+/**
+ * lf_server_world_get_entity_id:
+ * @self: an #LfServerWorld
+ * @key: a running room
+ * @object_id: a foe, door or container id of its plan
+ * Returns: the realm-wide replicated entity id, 0 when unknown
+ */
+guint64
+lf_server_world_get_entity_id(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        object_id
+);
+
+/* --- the realm clock and scheduled events --- */
+
+/**
+ * lf_server_world_get_world_seconds:
+ * @self: an #LfServerWorld
+ * Returns: the realm clock: seconds since year 0 of the 3rd era
+ */
+guint64
+lf_server_world_get_world_seconds(LfServerWorld *self);
+
+/**
+ * lf_server_world_set_world_seconds:
+ * @self: an #LfServerWorld
+ * @seconds: the new realm time
+ * Sets the realm clock and tells every player.
+ */
+void
+lf_server_world_set_world_seconds(
+	LfServerWorld *self,
+	guint64        seconds
+);
+
+/**
+ * lf_server_world_advance:
+ * @self: an #LfServerWorld
+ * @seconds: real seconds
+ * Runs the world as if @seconds of real time passed (tests; the server
+ * ticks it itself): the clock, the rooms, rest, respawns and the mail.
+ */
+void
+lf_server_world_advance(
+	LfServerWorld *self,
+	gdouble        seconds
+);
+
+/**
+ * lf_server_world_schedule:
+ * @self: an #LfServerWorld
+ * @name: the event's name (1 .. 64 bytes)
+ * @period: game seconds between occurrences (at least 60)
+ * @offset: game seconds of the first occurrence after year 0, modulo
+ *   @period
+ * @announce: tell every player when it comes due
+ * Schedules a repeating realm event on the realm clock: every time the
+ * clock passes offset + N * period, #LfServerWorld::event-due fires
+ * with N (and, with @announce, every player gets a scheduled event).
+ * Rescheduling a name replaces it.  Not stored: the event system that
+ * owns it schedules it at start.
+ * Returns: %FALSE for a bad name or period
+ */
+gboolean
+lf_server_world_schedule(
+	LfServerWorld *self,
+	const gchar   *name,
+	guint64        period,
+	guint64        offset,
+	gboolean       announce
+);
+
+/**
+ * lf_server_world_unschedule:
+ * @self: an #LfServerWorld
+ * @name: a scheduled event
+ * Returns: %TRUE when it was scheduled
+ */
+gboolean
+lf_server_world_unschedule(
+	LfServerWorld *self,
+	const gchar   *name
+);
+
+/* --- receipts --- */
+
+/**
+ * lf_server_world_sign:
+ * @self: an #LfServerWorld
+ * @kind: what the receipt is for ("import", "take", ...)
+ * @body: the canonical body ("key=value;...")
+ * Returns: (transfer full): a new receipt (%LF_WORLD_RECEIPT_TYPE) with
+ *   the next serial, the time and the HMAC-SHA256 of the rest
+ */
+GVariant *
+lf_server_world_sign(
+	LfServerWorld *self,
+	const gchar   *kind,
+	const gchar   *body
+);
+
+/**
+ * lf_server_world_verify:
+ * @self: an #LfServerWorld
+ * @receipt: a receipt
+ * @error: return location for a #GError
+ * Checks a receipt's MAC against the server's key (in constant time).
+ * Returns: %TRUE when the server signed exactly this receipt;
+ *   %FALSE with %LF_ERROR_INVALID_DATA for a malformed or forged one
+ */
+gboolean
+lf_server_world_verify(
+	LfServerWorld  *self,
+	GVariant       *receipt,
+	GError        **error
+);
+
+/* --- realm characters --- */
+
+/**
+ * lf_server_world_get_character:
+ * @self: an #LfServerWorld
+ * @account: an account
+ * The realm character of a playing account, or the stored one.
+ * Returns: (transfer full) (nullable): its "character" section (a{sv},
+ *   the stored layout) with "items" a(tsyuay) added, %NULL when the
+ *   account has none
+ */
+GVariant *
+lf_server_world_get_character(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/**
+ * lf_server_world_get_renown:
+ * @self: an #LfServerWorld
+ * @account: an account
+ * Returns: the realm character's renown (0 without one)
+ */
+gint
+lf_server_world_get_renown(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/**
+ * lf_server_world_add_renown:
+ * @self: an #LfServerWorld
+ * @account: a playing account
+ * @delta: renown to add (or take; it never falls below zero)
+ * @reason: (nullable): why, told to the player
+ * For the event systems (world quests, bosses): renown is realm-wide
+ * and only the server changes it.
+ * Returns: %FALSE when @account is not playing
+ */
+gboolean
+lf_server_world_add_renown(
+	LfServerWorld *self,
+	const gchar   *account,
+	gint           delta,
+	const gchar   *reason
+);
+
+/**
+ * lf_server_world_give_gold:
+ * @self: an #LfServerWorld
+ * @account: a playing account
+ * @gold: gold to give the realm character
+ * @reason: (nullable): the receipt's reason
+ * For the event systems (rewards).  Signs a receipt.
+ * Returns: %FALSE when @account is not playing
+ */
+gboolean
+lf_server_world_give_gold(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	const gchar   *reason
+);
+
+/**
+ * LfServerWorld::event-due:
+ * @world: the #LfServerWorld
+ * @name: the scheduled event
+ * @occurrence: which occurrence (offset + occurrence * period)
+ * A scheduled event came due on the realm clock.
+ */
+
+/**
+ * LfServerWorld::foe-died:
+ * @world: the #LfServerWorld
+ * @room: the room key
+ * @object_id: the foe's id in the room's plan
+ * @killer: the account of the killing blow
+ * A foe of a server-run room fell.
+ */
+
+/**
+ * LfServerWorld::player-died:
+ * @world: the #LfServerWorld
+ * @account: the account
+ * @room: the room key
+ * A player died in a server-run room.
+ */
+
+G_END_DECLS
+
+#endif /* LF_SERVER_WORLD_H */

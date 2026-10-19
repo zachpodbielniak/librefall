@@ -19,7 +19,7 @@ The manager connects =LfWorld::space-changed= itself.  On every transition:
    - each marker has its own random stream, seeded with the session seed mixed with the marker's load id, so the same marker yields the same enemy for a given seed;
    - aquatic enemies only spawn under water (classic's own check); the marker is under water when the first surface above it is a water triangle of the collision world;
    - the enemy's load id is the marker's; its sprite records load from the scene's asset store; walkers are put on the floor below the marker (=lf_collision_world_probe_ground()=, 8 m), flyers and swimmers stay at the marker;
-3. a record of an earlier visit is applied (=lf_entity_restore_state()=; the dead come back as corpses), then remembered enemies without a marker (script spawns) are rebuilt from their records;
+3. a record of an earlier visit is applied (=lf_entity_restore_state()= with the item templates the session gave =lf_entity_manager_set_item_templates()=, so a foe's remembered inventory comes back with it; without templates a foe that carries anything comes back fresh; the dead come back as corpses), then remembered enemies without a marker (script spawns) are rebuilt from their records;
 4. each enemy is added: hook bus, =entity-added=, then the =entity-spawned= hook (=load-id=, =mobile-id=, =kind=, =name=, =x=, =y=, =z=, =restored=).
 
 Without a catalog nothing spawns and everything else works.  Exterior and interior spaces have no enemy markers in M3 (random exterior encounters and building occupants arrive later).

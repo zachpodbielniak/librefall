@@ -54,15 +54,60 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_MOD: a server mod's state: section "state" (the mod's
  *   own text, at the version the mod declares) and "meta" (the mod's
  *   version, when it was saved) (nick "mod"; M16 U16.5)
+ * @LF_SERVER_RECORD_CHARACTER: a realm character, the cloud save of an
+ *   account (U17.1): sections "character" (v3: name, class, level,
+ *   vitals, gold, attributes, renown, kills, deaths, skills, worn
+ *   items, the receipts) and "inventory" (v1: the items) (nick "character")
+ * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
+ *   "mailbox" (v1) (nick "mailbox")
+ * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):
+ *   section "memory" (v2: cleared foes, doors with their locks,
+ *   containers, when it lapses) (nick "room")
+ * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
+ *   (v2, with the realm's weather) and "receipts" (v1) (nick "world")
+ * @LF_SERVER_RECORD_CLOUD: an account's cloud saves (U17.1): section
+ *   "cloud" (v2: the slots, each a whole save file of the game, kept
+ *   compressed in its part records and converted by the game's own save
+ *   steps when it is fetched) (nick "cloud")
+ * @LF_SERVER_RECORD_CLOUD_PART: one part of a cloud save (U17.1), named
+ *   "ACCOUNT/SLOT/GENERATION/N": section "part" (v1: data ay, at most
+ *   %LF_SERVER_CLOUD_PART bytes) (nick "cloud-part")
  *
  * The kinds of stored record; each has its own chain of steps.
  */
+/**
+ * LF_SERVER_MEMORY_PLAN_LOCK:
+ * The lock level a remembered door of a "memory" v1 record converts to:
+ * the room plan's own lock (v1 remembered open or shut only).
+ */
+#define LF_SERVER_MEMORY_PLAN_LOCK (0xffffffffu)
+
+/**
+ * LF_SERVER_CLOUD_PART:
+ * The most bytes of a cloud save one part record holds (a store record
+ * holds at most a MiB).
+ */
+#define LF_SERVER_CLOUD_PART (960u * 1024u)
+
+/**
+ * LF_SERVER_CHARACTER_DEFAULT_SKILL:
+ * Every skill of a new realm character, and of a "character" v2 record
+ * converted to v3 (whose skills were never on record).
+ */
+#define LF_SERVER_CHARACTER_DEFAULT_SKILL (10)
+
 typedef enum {
 	LF_SERVER_RECORD_REALM,
 	LF_SERVER_RECORD_ACCOUNT,
 	LF_SERVER_RECORD_REPORT,
 	LF_SERVER_RECORD_GROUPS,
-	LF_SERVER_RECORD_MOD
+	LF_SERVER_RECORD_MOD,
+	LF_SERVER_RECORD_CHARACTER,
+	LF_SERVER_RECORD_MAILBOX,
+	LF_SERVER_RECORD_ROOM,
+	LF_SERVER_RECORD_WORLD,
+	LF_SERVER_RECORD_CLOUD,
+	LF_SERVER_RECORD_CLOUD_PART
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;
@@ -347,6 +392,65 @@ lf_server_store_save_groups(
 	LfServerStore  *self,
 	GVariant       *groups,
 	GError        **error
+);
+
+/**
+ * lf_server_store_load_record:
+ * @self: an #LfServerStore
+ * @kind: a record kind of U17.1 (character, mailbox, room or world)
+ * @name: the record's name: the account (character, mailbox), the room
+ *   key (room); ignored for the world
+ * @error: return location for a #GError
+ * Reads (and if needed converts) a record of the shared world.
+ * Returns: (transfer full) (nullable): its sections by name (a{sv}), or
+ *   %NULL with %LF_ERROR_NOT_FOUND when there is none yet
+ */
+GVariant *
+lf_server_store_load_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GError             **error
+);
+
+/**
+ * lf_server_store_save_records:
+ * @self: an #LfServerStore
+ * @n: how many records
+ * @kinds: (array length=n): their kinds (U17.1's)
+ * @names: (array length=n): their names
+ * @sections: (array length=n): their sections (a{sv}, transfer floating)
+ * @error: return location for a #GError
+ * Writes all @n records in one transaction (at most 256): all or none.
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_records(
+	LfServerStore             *self,
+	guint                      n,
+	const LfServerRecordKind  *kinds,
+	const gchar * const       *names,
+	GVariant * const          *sections,
+	GError                   **error
+);
+
+/**
+ * lf_server_store_save_record:
+ * @self: an #LfServerStore
+ * @kind: a record kind of U17.1
+ * @name: the record's name (as lf_server_store_load_record())
+ * @sections: (transfer floating): the sections by name (a{sv}); each
+ *   must be a section of @kind and is written at its current version
+ * @error: return location for a #GError
+ * Returns: %TRUE when written
+ */
+gboolean
+lf_server_store_save_record(
+	LfServerStore       *self,
+	LfServerRecordKind   kind,
+	const gchar         *name,
+	GVariant            *sections,
+	GError             **error
 );
 
 /**

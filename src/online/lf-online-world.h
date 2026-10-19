@@ -1,0 +1,744 @@
+/*
+ * lf-online-world.h - the shared world on the wire: requests, events,
+ * receipts and the client's view of the realm (M17, U17.1)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M17 unit U17.1.  The server runs the rooms (foes, doors, loot), the
+ * realm clock, the realm characters (cloud saves), renown, inspect cards
+ * and mail (lf-server-world.h).  This header holds what both sides
+ * share: the enums of the world messages, their content checks
+ * (lf_world_validate_payload(), used by lf_online_validate()), the
+ * receipt layout, and #LfOnlineWorld, the client's view of the shared
+ * world (lf_online_world_get_for_client()).  See docs/online/world.org.
+ */
+
+#if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
+#error "Only <librefall.h> can be included directly."
+#endif
+
+#ifndef LF_ONLINE_WORLD_H
+#define LF_ONLINE_WORLD_H
+
+#include <glib-object.h>
+
+#include "lf-types.h"
+#include "online/lf-online-client.h"
+
+G_BEGIN_DECLS
+
+/**
+ * LF_WORLD_RECEIPT_TYPE:
+ * The GVariant type of a signed receipt: kind, serial, Unix time, body,
+ * HMAC-SHA256 of the other fields (32 bytes).
+ */
+#define LF_WORLD_RECEIPT_TYPE "(stxsay)"
+
+/**
+ * LF_WORLD_IMPORT_ITEMS:
+ * The most items an imported character brings.
+ */
+#define LF_WORLD_IMPORT_ITEMS (64)
+
+/**
+ * LF_WORLD_IMPORT_LIMIT:
+ * The largest import message in bytes.
+ */
+#define LF_WORLD_IMPORT_LIMIT (LF_WORLD_IMPORT_ITEMS * (8192 + 256) + 1024)
+
+/**
+ * LF_WORLD_ATTRIBUTES:
+ * The attributes an imported character names (strength, intelligence,
+ * willpower, agility, endurance, personality, speed, luck), each 1 .. 100.
+ */
+#define LF_WORLD_ATTRIBUTES (8)
+
+/**
+ * LF_WORLD_MAIL_ITEMS:
+ * The most items one letter carries.
+ */
+#define LF_WORLD_MAIL_ITEMS (4)
+
+/**
+ * LF_WORLD_MAX_GOLD:
+ * The most gold a realm character holds.
+ */
+#define LF_WORLD_MAX_GOLD (10000000u)
+
+/**
+ * LF_WORLD_FOE_DEAD:
+ * Flag bit of a replicated foe: the foe is dead (its body is a container).
+ */
+#define LF_WORLD_FOE_DEAD (1u << 0)
+
+/**
+ * LF_WORLD_DOOR_OPEN:
+ * Flag bit of a replicated door: open.
+ */
+#define LF_WORLD_DOOR_OPEN (1u << 0)
+
+/**
+ * LF_WORLD_DOOR_LOCKED:
+ * Flag bit of a replicated door: locked.
+ */
+#define LF_WORLD_DOOR_LOCKED (1u << 1)
+
+/**
+ * LF_WORLD_LOOT_EMPTY:
+ * Flag bit of a replicated container: nothing left in it.
+ */
+#define LF_WORLD_LOOT_EMPTY (1u << 0)
+
+/**
+ * lf_world_flags_get_health_percent:
+ * @flags: a replicated foe's flags
+ * Returns: the foe's health in percent (bits 8 .. 15 of its flags)
+ */
+#define lf_world_flags_get_health_percent(flags) ((guint)(((flags) >> 8) & 0xffu))
+
+/**
+ * lf_world_flags_get_mobile:
+ * @flags: a replicated foe's flags
+ * Returns: the foe's Daggerfall mobile id (bits 16 .. 31 hold it plus
+ *   one), -1 when the server does not know it
+ */
+#define lf_world_flags_get_mobile(flags) ((gint)(((flags) >> 16) & 0xffffu) - 1)
+
+/**
+ * LfWorldAction:
+ * @LF_WORLD_ACTION_ATTACK: hit the foe @target (nick "attack")
+ * @LF_WORLD_ACTION_USE: open or close the door @target (nick "use")
+ * @LF_WORLD_ACTION_OPEN: ask for the contents of the container @target
+ *   (nick "open")
+ * @LF_WORLD_ACTION_TAKE: take the item @number (0: the gold) from the
+ *   container @target (nick "take")
+ * @LF_WORLD_ACTION_REST: rest (heals over real time; never skips the
+ *   realm's time) (nick "rest")
+ * @LF_WORLD_ACTION_STOP_REST: stop resting (nick "stop-rest")
+ * @LF_WORLD_ACTION_INSPECT: ask for the inspect card of the player
+ *   @text (account or display name) (nick "inspect")
+ * @LF_WORLD_ACTION_EQUIP: mark the realm item @number as worn (nick
+ *   "equip")
+ * @LF_WORLD_ACTION_UNEQUIP: take the realm item @number off (nick
+ *   "unequip")
+ * @LF_WORLD_ACTION_MAIL_LIST: ask for the delivered mail (nick
+ *   "mail-list")
+ * @LF_WORLD_ACTION_MAIL_TAKE: take the gold and items of the letter
+ *   @target and remove it (nick "mail-take")
+ * @LF_WORLD_ACTION_CHARACTER: ask for the realm character (nick
+ *   "character")
+ * @LF_WORLD_ACTION_TRAVEL: set out on a fast journey to the map pixel
+ *   @target (lf_world_travel_target()), @text the destination's name,
+ *   @number the minutes the client planned and the travel options
+ *   (lf_world_travel_number()): the server plans, prices and decides
+ *   the journey; the realm's time never skips, the player waits in real
+ *   time instead (nick "travel")
+ * @LF_WORLD_ACTION_STOP_TRAVEL: give up the journey being waited for
+ *   (nick "stop-travel")
+ * @LF_WORLD_ACTION_PICK: pick the lock of the door @target with the
+ *   classic interior rule (nick "pick")
+ * @LF_WORLD_ACTION_BASH: bash the door @target with the classic rule
+ *   (nick "bash")
+ * What a world-action message asks of the server.
+ */
+typedef enum {
+	LF_WORLD_ACTION_ATTACK,
+	LF_WORLD_ACTION_USE,
+	LF_WORLD_ACTION_OPEN,
+	LF_WORLD_ACTION_TAKE,
+	LF_WORLD_ACTION_REST,
+	LF_WORLD_ACTION_STOP_REST,
+	LF_WORLD_ACTION_INSPECT,
+	LF_WORLD_ACTION_EQUIP,
+	LF_WORLD_ACTION_UNEQUIP,
+	LF_WORLD_ACTION_MAIL_LIST,
+	LF_WORLD_ACTION_MAIL_TAKE,
+	LF_WORLD_ACTION_CHARACTER,
+	LF_WORLD_ACTION_TRAVEL,
+	LF_WORLD_ACTION_STOP_TRAVEL,
+	LF_WORLD_ACTION_PICK,
+	LF_WORLD_ACTION_BASH
+} LfWorldAction;
+
+GType lf_world_action_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WORLD_ACTION (lf_world_action_get_type())
+
+/**
+ * LfWorldEventKind:
+ * @LF_WORLD_EVENT_HIT: a foe hit the player: entity the foe, name its
+ *   name, number the damage (nick "hit")
+ * @LF_WORLD_EVENT_DAMAGED: the player's blow hit the foe: number the
+ *   damage, text "dead" when it fell (nick "damaged")
+ * @LF_WORLD_EVENT_MISSED: the player's blow missed (nick "missed")
+ * @LF_WORLD_EVENT_KILLED: a foe near the player fell: name the killer's
+ *   display name, text the foe's name (nick "killed")
+ * @LF_WORLD_EVENT_DIED: the player died: name the foe, number the gold
+ *   lost (nick "died")
+ * @LF_WORLD_EVENT_RESPAWNED: the player stands again at the room's
+ *   start (nick "respawned")
+ * @LF_WORLD_EVENT_DOOR: a door the player used changed: number 1 open,
+ *   0 shut (nick "door")
+ * @LF_WORLD_EVENT_TAKEN: somebody took from a container the player has
+ *   open: name the taker, text the item (nick "taken")
+ * @LF_WORLD_EVENT_RESTING: resting started (number 1) or ended (0)
+ *   (nick "resting")
+ * @LF_WORLD_EVENT_HEALED: rest healed the player: number the health now
+ *   (nick "healed")
+ * @LF_WORLD_EVENT_RENOWN: the player's renown changed: number the new
+ *   renown, text why (nick "renown")
+ * @LF_WORLD_EVENT_MAIL: a letter arrived: name its sender, text its
+ *   subject (nick "mail")
+ * @LF_WORLD_EVENT_SCHEDULED: a scheduled realm event came due: name the
+ *   event, number its occurrence (nick "scheduled")
+ * @LF_WORLD_EVENT_REFUSED: the request was refused: text why (nick
+ *   "refused")
+ * @LF_WORLD_EVENT_IMPORTED: the offline character became the realm
+ *   character (nick "imported")
+ * @LF_WORLD_EVENT_SENT: the player's letter was accepted: name the
+ *   recipient, number its delay in seconds (nick "sent")
+ * @LF_WORLD_EVENT_TRAVELLING: the player's journey wait started (number
+ *   the real seconds to wait, name the destination) or ended without
+ *   arriving (number 0, text why: "moved", "attacked", "cancelled",
+ *   "died") (nick "travelling")
+ * @LF_WORLD_EVENT_ARRIVED: the wait is over: the player may arrive;
+ *   entity the destination (lf_world_travel_target()), name its name,
+ *   number the journey's game minutes (nick "arrived")
+ * @LF_WORLD_EVENT_DEPARTED: another player in the room set out: name
+ *   their display name, text the destination (nick "departed")
+ * @LF_WORLD_EVENT_CLOUD: a cloud save changed: name the slot, text
+ *   "saved" or "deleted", number its stored size in bytes (nick "cloud")
+ * What a world-event message tells the player.
+ */
+typedef enum {
+	LF_WORLD_EVENT_HIT,
+	LF_WORLD_EVENT_DAMAGED,
+	LF_WORLD_EVENT_MISSED,
+	LF_WORLD_EVENT_KILLED,
+	LF_WORLD_EVENT_DIED,
+	LF_WORLD_EVENT_RESPAWNED,
+	LF_WORLD_EVENT_DOOR,
+	LF_WORLD_EVENT_TAKEN,
+	LF_WORLD_EVENT_RESTING,
+	LF_WORLD_EVENT_HEALED,
+	LF_WORLD_EVENT_RENOWN,
+	LF_WORLD_EVENT_MAIL,
+	LF_WORLD_EVENT_SCHEDULED,
+	LF_WORLD_EVENT_REFUSED,
+	LF_WORLD_EVENT_IMPORTED,
+	LF_WORLD_EVENT_SENT,
+	LF_WORLD_EVENT_TRAVELLING,
+	LF_WORLD_EVENT_ARRIVED,
+	LF_WORLD_EVENT_DEPARTED,
+	LF_WORLD_EVENT_CLOUD
+} LfWorldEventKind;
+
+GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WORLD_EVENT_KIND (lf_world_event_kind_get_type())
+
+/**
+ * LfWorldCloudOp:
+ * @LF_WORLD_CLOUD_LIST: list the account's cloud saves (nick "list")
+ * @LF_WORLD_CLOUD_PUT: store a save file under a slot name (nick "put")
+ * @LF_WORLD_CLOUD_GET: fetch the save of a slot, converted to this
+ *   server's save format (nick "get")
+ * @LF_WORLD_CLOUD_DELETE: remove a slot (nick "delete")
+ * What a cloud message asks of the server.
+ */
+typedef enum {
+	LF_WORLD_CLOUD_LIST,
+	LF_WORLD_CLOUD_PUT,
+	LF_WORLD_CLOUD_GET,
+	LF_WORLD_CLOUD_DELETE
+} LfWorldCloudOp;
+
+GType lf_world_cloud_op_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_WORLD_CLOUD_OP (lf_world_cloud_op_get_type())
+
+/**
+ * LF_WORLD_CLOUD_CHUNK:
+ * The most compressed bytes one cloud message carries: a save travels in
+ * as many chunks as it needs.
+ */
+#define LF_WORLD_CLOUD_CHUNK (512u * 1024u)
+
+/**
+ * LF_WORLD_CLOUD_LIMIT:
+ * The largest compressed cloud save, in bytes (all its chunks).
+ */
+#define LF_WORLD_CLOUD_LIMIT (16u * 1024u * 1024u)
+
+/**
+ * LF_WORLD_CLOUD_CHUNKS:
+ * The most chunks one cloud save travels in.
+ */
+#define LF_WORLD_CLOUD_CHUNKS (LF_WORLD_CLOUD_LIMIT / LF_WORLD_CLOUD_CHUNK)
+
+/**
+ * LF_WORLD_CLOUD_RAW_LIMIT:
+ * The largest save file (uncompressed) a cloud save may hold, in bytes.
+ */
+#define LF_WORLD_CLOUD_RAW_LIMIT (128u * 1024u * 1024u)
+
+/**
+ * LF_WORLD_SKILLS:
+ * The skills a realm character holds (#LfSkill, %LF_SKILL_COUNT).
+ */
+#define LF_WORLD_SKILLS (35)
+
+/**
+ * LF_WORLD_WEATHER_SLOTS:
+ * The climate weathers of one realm day (#LfWeatherClimate slots).
+ */
+#define LF_WORLD_WEATHER_SLOTS (6)
+
+/**
+ * LF_WORLD_TRAVEL_CAUTIOUS:
+ * Travel request flag (bits 0 .. 7 of its number): travel cautiously.
+ */
+#define LF_WORLD_TRAVEL_CAUTIOUS (1u << 0)
+
+/**
+ * LF_WORLD_TRAVEL_INN:
+ * Travel request flag: sleep at inns.
+ */
+#define LF_WORLD_TRAVEL_INN (1u << 1)
+
+/**
+ * LF_WORLD_TRAVEL_SHIP:
+ * Travel request flag: take a ship where the way crosses the sea.
+ */
+#define LF_WORLD_TRAVEL_SHIP (1u << 2)
+
+/**
+ * lf_world_travel_number:
+ * @minutes: the game minutes the client planned
+ * @flags: %LF_WORLD_TRAVEL_CAUTIOUS, %LF_WORLD_TRAVEL_INN,
+ *   %LF_WORLD_TRAVEL_SHIP
+ * Returns: the number of a travel request (minutes in bits 8 .. 31)
+ */
+#define lf_world_travel_number(minutes, flags) ((((guint32)(minutes)) << 8) | ((guint32)(flags) & 0xffu))
+
+/**
+ * LF_WORLD_CLOUD_SLOTS:
+ * The most cloud slots one list message names.
+ */
+#define LF_WORLD_CLOUD_SLOTS (64)
+
+/**
+ * LF_WORLD_MAP_WIDTH:
+ * Daggerfall's map pixels across (travel targets are below it).
+ */
+#define LF_WORLD_MAP_WIDTH (1000)
+
+/**
+ * LF_WORLD_MAP_HEIGHT:
+ * Daggerfall's map pixels down.
+ */
+#define LF_WORLD_MAP_HEIGHT (500)
+
+/**
+ * LF_WORLD_TRAVEL_MAX_MINUTES:
+ * The longest journey a travel request may name (sixty game days).
+ */
+#define LF_WORLD_TRAVEL_MAX_MINUTES (60u * 24u * 60u)
+
+/**
+ * lf_world_travel_target:
+ * @x: a map pixel X
+ * @y: a map pixel Y
+ * Returns: the travel target of the map pixel (X in the high 32 bits)
+ */
+#define lf_world_travel_target(x, y) ((((guint64)(guint32)(x)) << 32) | (guint64)(guint32)(y))
+
+/**
+ * lf_world_travel_target_get_x:
+ * @target: a travel target
+ * Returns: its map pixel X
+ */
+#define lf_world_travel_target_get_x(target) ((gint)(guint32)((target) >> 32))
+
+/**
+ * lf_world_travel_target_get_y:
+ * @target: a travel target
+ * Returns: its map pixel Y
+ */
+#define lf_world_travel_target_get_y(target) ((gint)(guint32)((target) & 0xffffffffu))
+
+/**
+ * lf_world_validate_payload:
+ * @opcode: a U17.1 opcode
+ * @payload: its payload, already of the opcode's type
+ * The content checks of the world messages: enums in range, strings in
+ * UTF-8 within their limits, counts within their limits, attributes in
+ * range, receipts of the right size.  lf_online_validate() calls it.
+ * Returns: %TRUE when the content is well formed
+ */
+gboolean
+lf_world_validate_payload(
+	guint     opcode,
+	GVariant *payload
+);
+
+/**
+ * lf_world_receipt_get_field:
+ * @receipt: a receipt (%LF_WORLD_RECEIPT_TYPE)
+ * @field: a field name of its body ("account", "item", ...)
+ * The body of a receipt is "key=value" pairs separated by ';' (values
+ * never hold ';' or '=').
+ * Returns: (transfer full) (nullable): the value, %NULL when absent
+ */
+gchar *
+lf_world_receipt_get_field(
+	GVariant    *receipt,
+	const gchar *field
+);
+
+/* ------------------------------------------------------------------ */
+/* LfOnlineWorld                                                      */
+
+#define LF_TYPE_ONLINE_WORLD (lf_online_world_get_type())
+G_DECLARE_FINAL_TYPE(LfOnlineWorld, lf_online_world, LF, ONLINE_WORLD, GObject)
+
+/**
+ * lf_online_world_get_for_client:
+ * @client: an #LfOnlineClient
+ * The shared world as @client sees it, made on first use and owned by
+ * the client.
+ * Returns: (transfer none): the view
+ */
+LfOnlineWorld *
+lf_online_world_get_for_client(LfOnlineClient *client);
+
+/**
+ * lf_online_world_get_client:
+ * @self: an #LfOnlineWorld
+ * Returns: (transfer none) (nullable): its client, %NULL once gone
+ */
+LfOnlineClient *
+lf_online_world_get_client(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_has_clock:
+ * @self: an #LfOnlineWorld
+ * Returns: whether the realm clock arrived
+ */
+gboolean
+lf_online_world_has_clock(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_world_seconds:
+ * @self: an #LfOnlineWorld
+ * The realm's world time now: the last clock message advanced by the
+ * real time since at its time scale.
+ * Returns: seconds since year 0 (lf_world_time_from_seconds())
+ */
+guint64
+lf_online_world_get_world_seconds(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_time_scale:
+ * @self: an #LfOnlineWorld
+ * Returns: the realm's game seconds per real second
+ */
+gdouble
+lf_online_world_get_time_scale(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_request:
+ * @self: an #LfOnlineWorld
+ * @action: what to ask
+ * @target: the entity (or letter) it is about, or 0
+ * @text: (nullable): its text argument
+ * @number: its number argument
+ * Returns: %FALSE when not online or the message could not be sent
+ */
+gboolean
+lf_online_world_request(
+	LfOnlineWorld *self,
+	LfWorldAction  action,
+	guint64        target,
+	const gchar   *text,
+	guint          number
+);
+
+/**
+ * lf_online_world_send_mail:
+ * @self: an #LfOnlineWorld
+ * @recipient: an account or display name of a realm character
+ * @subject: the subject (up to 64 bytes)
+ * @text: the letter (up to 1024 bytes)
+ * @gold: gold to attach from the realm character
+ * @items: (array length=n_items) (nullable): realm item ids to attach
+ * @n_items: how many, at most %LF_WORLD_MAIL_ITEMS
+ * Returns: %FALSE when not online or the letter is malformed
+ */
+gboolean
+lf_online_world_send_mail(
+	LfOnlineWorld *self,
+	const gchar   *recipient,
+	const gchar   *subject,
+	const gchar   *text,
+	guint          gold,
+	const guint64 *items,
+	guint          n_items
+);
+
+/**
+ * lf_online_world_import:
+ * @self: an #LfOnlineWorld
+ * @payload: (transfer floating): an import payload
+ *   ("(ssuuuuaya(syuay))")
+ * Sends an import as it is (the session builds one with
+ * lf_online_world_build_import()).
+ * Returns: %FALSE when not online or the payload is malformed
+ */
+gboolean
+lf_online_world_import(
+	LfOnlineWorld *self,
+	GVariant      *payload
+);
+
+/**
+ * lf_online_world_build_import:
+ * @session: a session with a player
+ * @error: return location for a #GError
+ * The import payload of the session's player: name, class, level,
+ * health, gold, attributes and up to %LF_WORLD_IMPORT_ITEMS items.
+ * Returns: (transfer full) (nullable): the payload
+ */
+GVariant *
+lf_online_world_build_import(
+	LfSession  *session,
+	GError    **error
+);
+
+/**
+ * lf_online_world_get_character:
+ * @self: an #LfOnlineWorld
+ * Returns: (transfer full) (nullable): the last character message's
+ *   payload ("(ssuuuuiuuba(tsyub))"), %NULL before one arrived
+ */
+GVariant *
+lf_online_world_get_character(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_renown:
+ * @self: an #LfOnlineWorld
+ * Returns: the realm character's renown as last told
+ */
+gint
+lf_online_world_get_renown(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_card:
+ * @self: an #LfOnlineWorld
+ * Returns: (transfer full) (nullable): the last inspect card
+ *   ("(sssuiuua(syu))")
+ */
+GVariant *
+lf_online_world_get_card(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_mailbox:
+ * @self: an #LfOnlineWorld
+ * Returns: (transfer full) (nullable): the last mailbox
+ *   ("(a(tsssuxa(tsyu)))")
+ */
+GVariant *
+lf_online_world_get_mailbox(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_contents:
+ * @self: an #LfOnlineWorld
+ * @container: (out) (optional): the container they belong to
+ * Returns: (transfer full) (nullable): the last contents message
+ *   ("(tua(tsyuay))": container, gold, the items with their realm id,
+ *   name, tier, value and state)
+ */
+GVariant *
+lf_online_world_get_contents(
+	LfOnlineWorld *self,
+	guint64       *container
+);
+
+/**
+ * lf_online_world_get_receipts:
+ * @self: an #LfOnlineWorld
+ * Returns: (transfer full): the receipts received this session, oldest
+ *   first ("a(stxsay)")
+ */
+GVariant *
+lf_online_world_get_receipts(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_is_dead:
+ * @self: an #LfOnlineWorld
+ * Returns: whether the server reported the player dead and not yet
+ *   respawned
+ */
+gboolean
+lf_online_world_is_dead(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_is_resting:
+ * @self: an #LfOnlineWorld
+ * Returns: whether the player rests online
+ */
+gboolean
+lf_online_world_is_resting(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_is_travelling:
+ * @self: an #LfOnlineWorld
+ * Returns: whether the player waits for a journey online
+ */
+gboolean
+lf_online_world_is_travelling(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_cloud:
+ * @self: an #LfOnlineWorld
+ * @op: what to ask
+ * @slot: (nullable): the slot name (put, get, delete)
+ * @data: (nullable): the save file's bytes for put (they are compressed
+ *   before they travel)
+ * @error: return location for a #GError
+ * Asks the realm about the account's cloud saves.  The answers are
+ * #LfOnlineWorld::cloud-list, #LfOnlineWorld::cloud-save and the
+ * "cloud" and "refused" events.
+ * Returns: %TRUE when sent; %FALSE with %LF_ERROR_NOT_ALLOWED when not
+ *   online, %LF_ERROR_INVALID_DATA for a bad slot or a save too large
+ */
+gboolean
+lf_online_world_cloud(
+	LfOnlineWorld   *self,
+	LfWorldCloudOp   op,
+	const gchar     *slot,
+	GBytes          *data,
+	GError         **error
+);
+
+/**
+ * lf_online_world_get_weather:
+ * @self: an #LfOnlineWorld
+ * @day: (out) (optional): the realm day the weathers belong to
+ * @slots: (out caller-allocates) (array fixed-size=6) (optional): the
+ *   six #LfWeatherType values of the day's climate slots
+ * Returns: whether the realm told the weather yet
+ */
+gboolean
+lf_online_world_get_weather(
+	LfOnlineWorld *self,
+	gint64        *day,
+	guint8        *slots
+);
+
+/**
+ * lf_online_world_get_cloud_list:
+ * @self: an #LfOnlineWorld
+ * Returns: (transfer full) (nullable): the last cloud list
+ *   ("(a(sxsuu))": slot, saved (Unix s), character, save format, stored
+ *   bytes), %NULL before one arrived
+ */
+GVariant *
+lf_online_world_get_cloud_list(LfOnlineWorld *self);
+
+/**
+ * lf_world_cloud_compress:
+ * @data: bytes
+ * @error: return location for a #GError
+ * The zlib form a cloud save travels and is stored in.
+ * Returns: (transfer full) (nullable): the compressed bytes
+ */
+GBytes *
+lf_world_cloud_compress(
+	GBytes  *data,
+	GError **error
+);
+
+/**
+ * lf_world_cloud_decompress:
+ * @data: zlib bytes
+ * @limit: the most bytes the result may hold
+ * @error: return location for a #GError
+ * Returns: (transfer full) (nullable): the bytes, or %NULL with
+ *   %LF_ERROR_INVALID_DATA for damaged data or more than @limit bytes
+ */
+GBytes *
+lf_world_cloud_decompress(
+	GBytes  *data,
+	gsize    limit,
+	GError **error
+);
+
+/**
+ * LfOnlineWorld::event:
+ * @world: the #LfOnlineWorld
+ * @kind: the #LfWorldEventKind (as an integer)
+ * @entity: the entity it is about (or 0)
+ * @name: a name
+ * @text: text
+ * @number: a number
+ * Something happened in the shared world.
+ */
+
+/**
+ * LfOnlineWorld::granted:
+ * @world: the #LfOnlineWorld
+ * @item: the realm item id (0: gold)
+ * @name: the item's name
+ * @tier: its #LfItemTier (as an integer)
+ * @value: its value, or the gold
+ * @state: (nullable): the item's state (lf_item_save_state() in normal
+ *   form), %NULL for gold
+ * The server gave the player an item or gold.
+ */
+
+/**
+ * LfOnlineWorld::clock:
+ * @world: the #LfOnlineWorld
+ * @seconds: the realm's world seconds
+ * The realm clock arrived.
+ */
+
+/**
+ * LfOnlineWorld::cloud-list:
+ * @world: the #LfOnlineWorld
+ * @list: the list ("(a(sxsuu))")
+ * The realm listed the account's cloud saves.
+ */
+
+/**
+ * LfOnlineWorld::cloud-save:
+ * @world: the #LfOnlineWorld
+ * @slot: the slot
+ * @saved: when it was stored (Unix seconds)
+ * @data: the save file (decompressed)
+ * The realm sent a cloud save.
+ */
+
+/**
+ * LfOnlineWorld::journey:
+ * @world: the #LfOnlineWorld
+ * @planned: the travel target asked for
+ * @arrival: the travel target the journey ends at (another one when it
+ *   was interrupted)
+ * @name: the destination's name
+ * @minutes: the game minutes the journey took
+ * @gold: the gold the realm charged for it
+ * @interrupted: whether an ambush stopped it on the way
+ * The realm's wait is over and it decided the journey: the game runs it.
+ */
+
+/**
+ * LfOnlineWorld::changed:
+ * @world: the #LfOnlineWorld
+ * @opcode: the message that changed the view (character, card, mailbox,
+ *   contents, receipt), as an unsigned integer
+ * The view changed.
+ */
+
+G_END_DECLS
+
+#endif /* LF_ONLINE_WORLD_H */

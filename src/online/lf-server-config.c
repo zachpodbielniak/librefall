@@ -62,6 +62,24 @@ enum {
 	PROP_MODS_ALLOW,
 	PROP_MOD_TICK_BUDGET,
 	PROP_MOD_BUDGET_STRIKES,
+	PROP_WORLD_TIME_SCALE,
+	PROP_RECEIPT_KEY,
+	PROP_ARENA2,
+	PROP_ROOM_MEMORY_SECONDS,
+	PROP_FOE_RESPAWN_SECONDS,
+	PROP_RESPAWN_SECONDS,
+	PROP_DEATH_GOLD_PERCENT,
+	PROP_REST_HEAL_RATE,
+	PROP_INN_HEAL_FACTOR,
+	PROP_MAIL_DELAY,
+	PROP_MELEE_REACH,
+	PROP_ATTACK_INTERVAL,
+	PROP_FOE_AGGRO_RADIUS,
+	PROP_FOE_ATTACK_INTERVAL,
+	PROP_TRAVEL_WAIT_PER_HOUR,
+	PROP_TRAVEL_WAIT_MAX,
+	PROP_CLOUD_SLOTS,
+	PROP_TRAVEL_ENCOUNTERS,
 	N_PROPS
 };
 
@@ -477,6 +495,95 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 	properties[PROP_MOD_BUDGET_STRIKES] = g_param_spec_uint("mod-budget-strikes", NULL,
 		"Ticks in a row a mod may run over its budget before it is suspended",
 		1, 100000, 20, RW_FLAGS);
+	/* LfServerConfig:world-time-scale (U17.1) */
+	properties[PROP_WORLD_TIME_SCALE] = g_param_spec_double("world-time-scale", NULL,
+		"Game seconds per real second of the realm clock (U17.1)",
+		0.0, 1000.0, 12.0, RW_FLAGS);
+
+	/* LfServerConfig:receipt-key (U17.1) */
+	properties[PROP_RECEIPT_KEY] = g_param_spec_string("receipt-key", NULL,
+		"The file of the server's receipt signing key (empty: receipt.key next to the store; created mode 0600 when missing) (U17.1)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:arena2 (U17.1) */
+	properties[PROP_ARENA2] = g_param_spec_string("arena2", NULL,
+		"The server's own ARENA2 directory: rooms are built by a headless session from it (empty: rooms hold only what plans give them) (U17.1)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:room-memory-seconds (U17.1) */
+	properties[PROP_ROOM_MEMORY_SECONDS] = g_param_spec_uint("room-memory-seconds", NULL,
+		"Seconds an empty room remembers its cleared foes, opened doors and taken loot (0: forgets when empty) (U17.1)",
+		0, 30 * 24 * 3600, 3600, RW_FLAGS);
+
+	/* LfServerConfig:foe-respawn-seconds (U17.1) */
+	properties[PROP_FOE_RESPAWN_SECONDS] = g_param_spec_uint("foe-respawn-seconds", NULL,
+		"Seconds before a slain foe stands again (0: not while the room remembers it) (U17.1)",
+		0, 30 * 24 * 3600, 900, RW_FLAGS);
+
+	/* LfServerConfig:respawn-seconds (U17.1) */
+	properties[PROP_RESPAWN_SECONDS] = g_param_spec_uint("respawn-seconds", NULL,
+		"Seconds a dead player waits before standing again at the room's start (U17.1)",
+		0, 3600, 5, RW_FLAGS);
+
+	/* LfServerConfig:death-gold-percent (U17.1) */
+	properties[PROP_DEATH_GOLD_PERCENT] = g_param_spec_uint("death-gold-percent", NULL,
+		"Percent of the realm character's gold a death costs (U17.1)",
+		0, 100, 10, RW_FLAGS);
+
+	/* LfServerConfig:rest-heal-rate (U17.1) */
+	properties[PROP_REST_HEAL_RATE] = g_param_spec_double("rest-heal-rate", NULL,
+		"Health a resting player regains per real second (U17.1)",
+		0.0, 1000.0, 1.0, RW_FLAGS);
+
+	/* LfServerConfig:inn-heal-factor (U17.1) */
+	properties[PROP_INN_HEAL_FACTOR] = g_param_spec_double("inn-heal-factor", NULL,
+		"How much faster rest heals in an inn (U17.1)",
+		1.0, 100.0, 3.0, RW_FLAGS);
+
+	/* LfServerConfig:mail-delay (U17.1) */
+	properties[PROP_MAIL_DELAY] = g_param_spec_uint("mail-delay", NULL,
+		"Seconds before a letter is delivered (U17.1)",
+		0, 7 * 24 * 3600, 60, RW_FLAGS);
+
+	/* LfServerConfig:melee-reach (U17.1) */
+	properties[PROP_MELEE_REACH] = g_param_spec_double("melee-reach", NULL,
+		"How far a player's blow reaches a foe or a hand reaches a door or container, world units (U17.1)",
+		0.5, 100.0, 3.0, RW_FLAGS);
+
+	/* LfServerConfig:attack-interval (U17.1) */
+	properties[PROP_ATTACK_INTERVAL] = g_param_spec_double("attack-interval", NULL,
+		"The shortest time between two blows of a player, seconds (U17.1)",
+		0.05, 10.0, 0.4, RW_FLAGS);
+
+	/* LfServerConfig:foe-aggro-radius (U17.1) */
+	properties[PROP_FOE_AGGRO_RADIUS] = g_param_spec_double("foe-aggro-radius", NULL,
+		"How near a player draws a foe of a server-run room, world units (U17.1)",
+		0.0, 1000.0, 12.0, RW_FLAGS);
+
+	/* LfServerConfig:foe-attack-interval (U17.1) */
+	properties[PROP_FOE_ATTACK_INTERVAL] = g_param_spec_double("foe-attack-interval", NULL,
+		"Seconds between two blows of a foe (U17.1)",
+		0.05, 60.0, 1.5, RW_FLAGS);
+
+	/* LfServerConfig:travel-wait-per-hour (U17.1) */
+	properties[PROP_TRAVEL_WAIT_PER_HOUR] = g_param_spec_double("travel-wait-per-hour", NULL,
+		"Real seconds a fast journey online waits per game hour it takes (the realm's time never skips) (U17.1)",
+		0.0, 3600.0, 0.5, RW_FLAGS);
+
+	/* LfServerConfig:travel-wait-max (U17.1) */
+	properties[PROP_TRAVEL_WAIT_MAX] = g_param_spec_double("travel-wait-max", NULL,
+		"The longest real wait of a fast journey online, seconds (U17.1)",
+		0.0, 3600.0, 60.0, RW_FLAGS);
+
+	/* LfServerConfig:cloud-slots (U17.1) */
+	properties[PROP_CLOUD_SLOTS] = g_param_spec_uint("cloud-slots", NULL,
+		"Cloud save slots per account (0: no cloud saves) (U17.1)",
+		0, 64, 5, RW_FLAGS);
+
+	/* LfServerConfig:travel-encounters (U17.1) */
+	properties[PROP_TRAVEL_ENCOUNTERS] = g_param_spec_boolean("travel-encounters", NULL,
+		"Online fast journeys may be cut short by an ambush (librefall's travel encounters; classic: never) (U17.1)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
@@ -904,3 +1011,21 @@ STRING_GETTER(lf_server_config_get_mods_dir, PROP_MODS_DIR)
 STRING_GETTER(lf_server_config_get_mods_allow, PROP_MODS_ALLOW)
 UINT_GETTER(lf_server_config_get_mod_tick_budget, PROP_MOD_TICK_BUDGET)
 UINT_GETTER(lf_server_config_get_mod_budget_strikes, PROP_MOD_BUDGET_STRIKES)
+DOUBLE_GETTER(lf_server_config_get_world_time_scale, PROP_WORLD_TIME_SCALE)
+STRING_GETTER(lf_server_config_get_receipt_key, PROP_RECEIPT_KEY)
+STRING_GETTER(lf_server_config_get_arena2, PROP_ARENA2)
+UINT_GETTER(lf_server_config_get_room_memory_seconds, PROP_ROOM_MEMORY_SECONDS)
+UINT_GETTER(lf_server_config_get_foe_respawn_seconds, PROP_FOE_RESPAWN_SECONDS)
+UINT_GETTER(lf_server_config_get_respawn_seconds, PROP_RESPAWN_SECONDS)
+UINT_GETTER(lf_server_config_get_death_gold_percent, PROP_DEATH_GOLD_PERCENT)
+DOUBLE_GETTER(lf_server_config_get_rest_heal_rate, PROP_REST_HEAL_RATE)
+DOUBLE_GETTER(lf_server_config_get_inn_heal_factor, PROP_INN_HEAL_FACTOR)
+UINT_GETTER(lf_server_config_get_mail_delay, PROP_MAIL_DELAY)
+DOUBLE_GETTER(lf_server_config_get_melee_reach, PROP_MELEE_REACH)
+DOUBLE_GETTER(lf_server_config_get_attack_interval, PROP_ATTACK_INTERVAL)
+DOUBLE_GETTER(lf_server_config_get_foe_aggro_radius, PROP_FOE_AGGRO_RADIUS)
+DOUBLE_GETTER(lf_server_config_get_foe_attack_interval, PROP_FOE_ATTACK_INTERVAL)
+DOUBLE_GETTER(lf_server_config_get_travel_wait_per_hour, PROP_TRAVEL_WAIT_PER_HOUR)
+DOUBLE_GETTER(lf_server_config_get_travel_wait_max, PROP_TRAVEL_WAIT_MAX)
+UINT_GETTER(lf_server_config_get_cloud_slots, PROP_CLOUD_SLOTS)
+BOOL_GETTER(lf_server_config_get_travel_encounters, PROP_TRAVEL_ENCOUNTERS)

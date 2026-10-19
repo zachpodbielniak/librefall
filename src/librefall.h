@@ -699,6 +699,11 @@
 
 /* tooling lane: --sandbox */
 #include "sandbox/lf-sandbox.h"
+/* M17 (U17.1): the shared world */
+#include "online/lf-server-room-source.h"
+#include "online/lf-server-world.h"
+#include "online/lf-server-session-source.h"
+#include "online/lf-online-world.h"
 
 #undef LIBREFALL_INSIDE
 

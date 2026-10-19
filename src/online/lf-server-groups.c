@@ -99,6 +99,7 @@ typedef struct {
 	gint64      deadline;
 	gboolean    assign;      /* the master looter hands it out */
 	gchar      *master;      /* assign: the master looter's account */
+	gboolean    server_loot; /* U17.1: from a server-run room's body */
 } Roll;
 
 struct _LfServerGroups {
@@ -117,9 +118,17 @@ struct _LfServerGroups {
 	gint64      offset;       /* test clock */
 	gboolean    store_dirty;
 	gint64      last_save;
+	gboolean    sharing;      /* U17.1: handing out a server-run room's loot */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerGroups, lf_server_groups, G_TYPE_OBJECT)
+
+enum {
+	SIGNAL_ITEM_AWARDED,
+	N_GROUP_SIGNALS
+};
+
+static guint group_signals[N_GROUP_SIGNALS];
 
 static gint64
 now_us(LfServerGroups *self)
@@ -1084,13 +1093,30 @@ award(
 	guint              value,
 	GPtrArray         *audience
 ){
+	Roll *pending;
+	gboolean server_loot;
 	guint i;
 
+	/* U17.1: the items of a server-run room's bodies go into the winner's
+	 * realm inventory (LfServerWorld); the award only announces them */
+	pending = roll != 0 ? (Roll *)g_hash_table_lookup(self->rolls, GUINT_TO_POINTER(roll)) : NULL;
+	server_loot = self->sharing || (pending != NULL && pending->server_loot);
+	if (server_loot) {
+		g_signal_emit(self, group_signals[SIGNAL_ITEM_AWARDED], 0, winner->account, item, state);
+		for (i = 0; audience != NULL && i < audience->len; i++)
+			lf_server_send_to(self->server, (const gchar *)g_ptr_array_index(audience, i),
+			               LF_ONLINE_OPCODE_LOOT_AWARD,
+			               g_variant_new("(usssyu@ay)", (guint32)roll, item, winner->account,
+			                             winner->display, (guint8)choice, (guint32)value,
+			                             g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, "", 0,
+			                                                     TRUE, NULL, NULL)));
+		return;
+	}
 	if (!lf_server_send_to(self->server, winner->account, LF_ONLINE_OPCODE_LOOT_AWARD,
-	                       g_variant_new("(usssyu@ay)", (guint32)roll, item, winner->account,
-	                                     winner->display, (guint8)choice, (guint32)value,
-	                                     g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, state,
-	                                                              TRUE))))
+	                    g_variant_new("(usssyu@ay)", (guint32)roll, item, winner->account,
+	                                  winner->display, (guint8)choice, (guint32)value,
+	                                  g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, state,
+	                                                           TRUE))))
 		g_message("online server: %s won %s while offline: the item is lost", winner->account, item);
 	for (i = 0; audience != NULL && i < audience->len; i++) {
 		const gchar *to;
@@ -1262,6 +1288,7 @@ roll_new(
 		g_ptr_array_add(roll->eligible, g_strdup((const gchar *)g_ptr_array_index(eligible, i)));
 	roll->choices = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	roll->deadline = now_us(self) + LF_PARTY_ROLL_SECONDS * G_USEC_PER_SEC;
+	roll->server_loot = self->sharing;
 	g_hash_table_replace(self->rolls, GUINT_TO_POINTER(roll->id), roll);
 	return roll;
 }
@@ -1973,6 +2000,11 @@ static void
 lf_server_groups_class_init(LfServerGroupsClass *klass)
 {
 	G_OBJECT_CLASS(klass)->finalize = lf_server_groups_finalize;
+
+	/* LfServerGroups::item-awarded (account, item name, GBytes state): U17.1 */
+	group_signals[SIGNAL_ITEM_AWARDED] = g_signal_new("item-awarded", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 3, G_TYPE_STRING, G_TYPE_STRING,
+		G_TYPE_BYTES);
 }
 
 static void
@@ -2136,4 +2168,39 @@ lf_server_groups_get_loot_rule(
 	g_return_val_if_fail(LF_IS_SERVER_GROUPS(self), LF_PARTY_LOOT_FREE_FOR_ALL);
 	group = group_of(self, account);
 	return group != NULL ? group->rule : LF_PARTY_LOOT_FREE_FOR_ALL;
+}
+
+/* ------------------------------------------------------------------ */
+/* U17.1: the loot of server-run rooms                                */
+
+gboolean
+lf_server_groups_share_loot(
+	LfServerGroups *self,
+	const gchar    *account,
+	const gchar    *source,
+	GVariant       *items
+){
+	g_autoptr(GVariant) owned = NULL;
+	g_autoptr(GPtrArray) eligible = NULL;
+	Member *sender;
+
+	g_return_val_if_fail(LF_IS_SERVER_GROUPS(self), FALSE);
+	g_return_val_if_fail(account != NULL && items != NULL, FALSE);
+
+	owned = g_variant_ref_sink(items);
+	if (!g_variant_is_of_type(owned, G_VARIANT_TYPE("a(syuay)")) ||
+	    g_variant_n_children(owned) == 0)
+		return FALSE;
+	sender = (Member *)g_hash_table_lookup(self->members, account);
+	/* the looter keeps it all: no group, free-for-all, nobody near */
+	if (sender == NULL || sender->group == NULL ||
+	    sender->group->rule == LF_PARTY_LOOT_FREE_FOR_ALL)
+		return FALSE;
+	eligible = near_members(self, sender->group, sender);
+	if (eligible->len < 2)
+		return FALSE;
+	self->sharing = TRUE;
+	handle_loot(self, sender, g_variant_new("(s@a(syuay))", source != NULL ? source : "", owned));
+	self->sharing = FALSE;
+	return TRUE;
 }

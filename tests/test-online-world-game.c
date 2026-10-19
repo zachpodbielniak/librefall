@@ -1,0 +1,975 @@
+/*
+ * test-online-world-game.c - the game's side of the shared world and the
+ *                            session room source (M17, U17.1)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Hermetic: the synthetic ARENA2 of the session fixture with the M3 data
+ * (MONSTER.BSA, the item templates), a new game in its dungeon, a TLS
+ * realm on 127.0.0.1 in the same process whose room of the session's
+ * space is planned by the test, and the session's client:
+ *
+ *   - the session source reads a headless session's space as a plan the
+ *     server accepts; exteriors are empty; bad keys refused;
+ *   - the realm clock becomes the session's world time; the day's
+ *     climate weathers are the realm's (rolled on the server);
+ *   - the realm's chest is a remote pile in the loot window: taking is a
+ *     request, the grant brings the item, the save never holds it;
+ *   - in the server-run room the session defers: its own enemies leave,
+ *     a puppet stands where the server's foe is, the player's blow on it
+ *     is cancelled locally and lands on the server's foe;
+ *   - a granted item (a real item state) joins the player's inventory;
+ *   - online, the session's rest is denied and the server rests instead;
+ *   - the session's character imported into the realm character;
+ *   - the slash commands are registered and answer offline;
+ *   - online, a fast journey waits for the realm and then runs in the
+ *     session without moving the realm's clock; offline it is classic;
+ *   - /cloud save and /cloud load: a whole save goes up and comes back
+ *     as a new local slot that loads, never over an existing one.
+ */
+
+#include <librefall.h>
+#include <libregnum.h>
+
+#include <math.h>
+#include <string.h>
+#include <glib/gstdio.h>
+
+#include "fixtures/lf-test-m3.h"
+#include "fixtures/lf-test-session.h"
+#include "online/lf-world-game-private.h"
+
+#define PASSWORD "correct horse battery staple"
+
+typedef struct {
+	LfTsWorld           world;
+	LfSession          *session;
+	gchar              *dir;
+	gchar              *cert;
+	gchar              *key;
+	gchar              *room;
+	LfServerConfig     *config;
+	LfServer           *server;
+	LfServerPlanSource *plans;
+	LfOnlineClient     *client;
+	LfWorldGame        *game;
+	GPtrArray          *events;
+	gboolean            skipped;
+} Fx;
+
+typedef gboolean (*Condition) (Fx *f);
+
+static void
+fx_iterate(Fx *f)
+{
+	g_main_context_iteration(NULL, FALSE);
+	if (f->client != NULL)
+		lf_online_client_iterate(f->client);
+	lf_server_iterate(f->server);
+	if (f->game != NULL)
+		lf_world_game_update(f->game, f->session);
+}
+
+static gboolean
+run_until(
+	Fx        *f,
+	Condition  condition
+){
+	gint64 deadline;
+
+	deadline = g_get_monotonic_time() + 20 * G_USEC_PER_SEC;
+	while (!condition(f)) {
+		if (g_get_monotonic_time() > deadline)
+			return FALSE;
+		fx_iterate(f);
+		g_usleep(1000);
+	}
+	return TRUE;
+}
+
+static void
+run_for(
+	Fx      *f,
+	gdouble  seconds
+){
+	gint64 deadline;
+
+	deadline = g_get_monotonic_time() + (gint64)(seconds * G_USEC_PER_SEC);
+	while (g_get_monotonic_time() < deadline) {
+		fx_iterate(f);
+		g_usleep(1000);
+	}
+}
+
+static void
+on_event(
+	LfOnlineWorld *world,
+	gint           kind,
+	guint64        entity,
+	const gchar   *name,
+	const gchar   *text,
+	gint           number,
+	gpointer       user_data
+){
+	(void)world;
+	(void)entity;
+	g_ptr_array_add(((Fx *)user_data)->events,
+	                g_strdup_printf("%s:%s:%s:%d", lf_enum_to_nick(LF_TYPE_WORLD_EVENT_KIND, kind),
+	                                name, text, number));
+}
+
+static gboolean
+heard(
+	Fx          *f,
+	const gchar *prefix
+){
+	guint i;
+
+	for (i = 0; i < f->events->len; i++)
+		if (g_str_has_prefix((const gchar *)g_ptr_array_index(f->events, i), prefix))
+			return TRUE;
+	return FALSE;
+}
+
+/* a real item of the session (the first the new game gave) */
+static GVariant *
+real_item(
+	Fx      *f,
+	gchar  **name,
+	guint32 *value
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) normal = NULL;
+	LfItemCollection *items;
+	LfItem *item;
+
+	items = lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)));
+	g_assert_cmpuint(lf_item_collection_get_count(items), >, 0);
+	item = lf_item_collection_get_item(items, 0);
+	*name = g_strdup(lf_item_get_name(item));
+	*value = (guint32)MAX(lf_item_get_value(item), 0);
+	state = g_variant_ref_sink(lf_item_save_state(item));
+	normal = g_variant_get_normal_form(state);
+	return g_variant_new_from_data(G_VARIANT_TYPE_BYTESTRING, g_variant_get_data(normal),
+	                               g_variant_get_size(normal), TRUE,
+	                               (GDestroyNotify)g_variant_unref, g_variant_ref(normal));
+}
+
+static void
+fx_setup(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *store = NULL;
+	g_autofree gchar *item_name = NULL;
+	GVariantBuilder items;
+	GVariantDict plan;
+	gfloat feet[3];
+	guint32 value;
+	gchar *text;
+	gboolean outside;
+
+	outside = g_strcmp0((const gchar *)data, "outside") == 0;
+	memset(f, 0, sizeof(*f));
+	f->dir = g_dir_make_tmp("lf-world-game-XXXXXX", &error);
+	g_assert_no_error(error);
+	f->cert = g_build_filename(f->dir, "cert.pem", NULL);
+	f->key = g_build_filename(f->dir, "key.pem", NULL);
+	if (!lf_online_tls_generate_self_signed("localhost", 2, f->cert, f->key, &error)) {
+		g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+		f->skipped = TRUE;
+		return;
+	}
+	f->events = g_ptr_array_new_with_free_func(g_free);
+
+	/* the game: a new game in the fixture's dungeon */
+	lf_ts_world_setup(&f->world);
+	lf_tm_add_m3_data(f->world.arena2);
+	saves = g_build_filename(f->world.root, "saves", NULL);
+	g_object_set(f->world.config, "debug-seed", 7, "saves-dir", saves, NULL);
+	/* the journey test starts outside, where the travel map works */
+	if (outside)
+		g_object_set(f->world.config, "start-in-dungeon", FALSE, "start-tutorial", FALSE, NULL);
+	f->session = lf_ts_world_new_session(&f->world);
+	options = lf_new_game_options_new_from_config(f->world.config);
+	g_assert_true(lf_new_game_start(f->session, options, &error));
+	g_assert_no_error(error);
+	f->room = lf_online_room_key_for_world(lf_session_get_world(f->session));
+	g_assert_nonnull(f->room);
+	lf_session_get_player_position(f->session, feet);
+
+	/* the realm runs that room: a foe of mobile 0 beside the player, a chest */
+	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
+	{
+		GVariant *state;
+
+		state = real_item(f, &item_name, &value);
+		g_variant_builder_add(&items, "(syu@ay)", item_name, (guint8)0, value, state);
+	}
+	g_variant_dict_init(&plan, NULL);
+	text = g_strdup_printf("[{'id': <uint32 7001>, 'name': <'Ghoul'>, 'mobile': <0>, "
+	                       "'level': <uint32 2>, 'health': <uint32 500>, 'damage-min': <uint32 1>, "
+	                       "'damage-max': <uint32 1>, 'speed': <0.0>, 'x': <%f>, 'y': <%f>, "
+	                       "'z': <%f>}]", (gdouble)feet[0] + 1.0, (gdouble)feet[1],
+	                       (gdouble)feet[2]);
+	g_variant_dict_insert_value(&plan, "foes", g_variant_parse(G_VARIANT_TYPE("aa{sv}"), text, NULL,
+	                                                           NULL, &error));
+	g_free(text);
+	g_assert_no_error(error);
+	{
+		GVariantBuilder containers;
+		GVariantDict chest;
+
+		g_variant_dict_init(&chest, NULL);
+		g_variant_dict_insert(&chest, "id", "u", 7002u);
+		g_variant_dict_insert(&chest, "name", "s", "Chest");
+		g_variant_dict_insert(&chest, "x", "d", (gdouble)feet[0]);
+		g_variant_dict_insert(&chest, "y", "d", (gdouble)feet[1]);
+		g_variant_dict_insert(&chest, "z", "d", (gdouble)feet[2] + 1.0);
+		g_variant_dict_insert_value(&chest, "items", g_variant_builder_end(&items));
+		g_variant_builder_init(&containers, G_VARIANT_TYPE("aa{sv}"));
+		g_variant_builder_add_value(&containers, g_variant_dict_end(&chest));
+		g_variant_dict_insert_value(&plan, "containers", g_variant_builder_end(&containers));
+	}
+	f->plans = lf_server_plan_source_new();
+	if (outside) {
+		/* the overworld is each game's own: no plan for it */
+		g_variant_unref(g_variant_ref_sink(g_variant_dict_end(&plan)));
+		lf_entity_set_gold(LF_ENTITY(lf_session_get_player(f->session)), 100);
+	} else {
+		g_assert_true(lf_server_plan_source_set_plan(f->plans, f->room, g_variant_dict_end(&plan),
+		                                             &error));
+		g_assert_no_error(error);
+	}
+
+	store = g_build_filename(f->dir, "realm.db", NULL);
+	f->config = lf_server_config_new();
+	g_object_set(f->config, "bind", "127.0.0.1", "port", 0u, "store", store, "tls-certificate",
+	             f->cert, "tls-key", f->key, "auth-burst", 50u, "auth-rate", 50.0,
+	             "max-speed", 1000.0, "attack-interval", 0.05, "foe-aggro-radius", 0.0,
+	             "rest-heal-rate", 100.0, NULL);
+	f->server = lf_server_new(f->config, &error);
+	g_assert_no_error(error);
+	lf_server_world_set_room_source(lf_server_get_world(f->server), LF_SERVER_ROOM_SOURCE(f->plans));
+	lf_server_world_set_item_templates(lf_server_get_world(f->server),
+	                                   lf_session_get_item_templates(f->session));
+	g_assert_true(lf_server_start(f->server, &error));
+	g_assert_no_error(error);
+
+	f->client = lf_online_client_new();
+	g_assert_true(lf_online_client_set_trust_file(f->client, f->cert, &error));
+	g_signal_connect(lf_online_world_get_for_client(f->client), "event", G_CALLBACK(on_event), f);
+	g_assert_true(lf_online_client_connect(f->client, "localhost", lf_server_get_port(f->server),
+	                                       LF_ONLINE_MODE_REGISTER, "brienne", PASSWORD, "Brienne",
+	                                       NULL));
+	f->game = lf_world_game_new(f->client);
+}
+
+static void
+fx_teardown(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	g_clear_pointer(&f->game, lf_world_game_free);
+	if (f->client != NULL)
+		lf_online_client_disconnect(f->client);
+	if (f->server != NULL) {
+		lf_server_stop(f->server);
+		g_clear_object(&f->server);
+	}
+	while (g_main_context_pending(NULL))
+		g_main_context_iteration(NULL, FALSE);
+	g_clear_object(&f->client);
+	g_clear_object(&f->config);
+	g_clear_object(&f->plans);
+	g_clear_object(&f->session);
+	if (!f->skipped)
+		lf_ts_world_teardown(&f->world);
+	g_clear_pointer(&f->events, g_ptr_array_unref);
+	if (f->dir != NULL) {
+		g_autoptr(GDir) dir = NULL;
+		const gchar *name;
+
+		dir = g_dir_open(f->dir, 0, NULL);
+		while (dir != NULL && (name = g_dir_read_name(dir)) != NULL) {
+			g_autofree gchar *path = g_build_filename(f->dir, name, NULL);
+
+			g_unlink(path);
+		}
+		g_rmdir(f->dir);
+	}
+	g_free(f->dir);
+	g_free(f->cert);
+	g_free(f->key);
+	g_free(f->room);
+}
+
+static gboolean
+online(Fx *f)
+{
+	return lf_online_client_get_state(f->client) == LF_ONLINE_STATE_ONLINE &&
+	       lf_online_world_has_clock(lf_online_world_get_for_client(f->client));
+}
+
+static gboolean
+deferring(Fx *f)
+{
+	return lf_world_game_is_deferring(f->game);
+}
+
+/* the player arrives in the room of the session's space */
+static void
+arrive(Fx *f)
+{
+	gfloat feet[3];
+
+	g_assert_true(run_until(f, online));
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_online_client_enter(f->client, f->room, feet[0], feet[1], feet[2], 0.0));
+	g_assert_true(run_until(f, deferring));
+}
+
+/* ------------------------------------------------------------------ */
+
+static void
+test_session_source(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfServerSessionSource) source = NULL;
+	g_autoptr(GVariant) plan = NULL;
+	g_autoptr(GVariant) exterior = NULL;
+	g_autoptr(GVariant) foes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *key = NULL;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	/* the new game's space read back as a plan the server accepts */
+	plan = lf_server_session_source_plan_session(f->session);
+	g_assert_true(lf_server_world_check_plan(plan, &error));
+	g_assert_no_error(error);
+	g_assert_true(g_variant_lookup_value(plan, "spawn", G_VARIANT_TYPE("(ddd)")) != NULL);
+	foes = g_variant_lookup_value(plan, "foes", G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(foes);
+	g_assert_cmpuint(g_variant_n_children(foes), ==,
+	                 lf_entity_manager_get_alive_count(lf_session_get_entities(f->session)));
+
+	/* a source on the session: the dungeon by its key, an exterior empty, bad keys */
+	source = lf_server_session_source_new(f->session);
+	g_assert_true(lf_server_session_source_get_session(source) == f->session);
+	key = g_strdup_printf("dungeon:%d,%d", LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y);
+	g_clear_pointer(&plan, g_variant_unref);
+	plan = lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), key, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(plan);
+	g_assert_true(lf_server_world_check_plan(plan, NULL));
+	g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, LF_SPACE_DUNGEON);
+	exterior = lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), "exterior:3,4", &error);
+	g_assert_nonnull(exterior);
+	g_assert_cmpuint(g_variant_n_children(exterior), ==, 0);
+	g_assert_null(lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), "nowhere", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	/* a pixel without a dungeon: the transition's error */
+	g_assert_null(lf_server_room_source_build_plan(LF_SERVER_ROOM_SOURCE(source), "dungeon:50,50",
+	                                               &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_assert_null(lf_server_session_source_new_for_arena2("/nonexistent/arena2", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_CONFIG);
+}
+
+static gboolean
+foe_hurt(Fx *f)
+{
+	g_autoptr(GVariant) room = NULL;
+	g_autoptr(GVariant) foes = NULL;
+	guint32 id;
+	const gchar *name;
+	gboolean alive;
+	guint32 health;
+	gdouble x;
+	gdouble y;
+	gdouble z;
+
+	room = lf_server_world_describe_room(lf_server_get_world(f->server), f->room);
+	foes = g_variant_lookup_value(room, "foes", G_VARIANT_TYPE("a(usbuddd)"));
+	g_variant_get_child(foes, 0, "(u&sbuddd)", &id, &name, &alive, &health, &x, &y, &z);
+	return health < 500;
+}
+
+static void
+test_defer(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfEntityManager *entities;
+	LfEnemy *puppet;
+	guint64 foe;
+	guint64 seconds;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	arrive(f);
+	foe = lf_server_world_get_entity_id(lf_server_get_world(f->server), f->room, 7001);
+	g_assert_cmpuint(foe, !=, 0);
+
+	/* the realm's clock is the session's */
+	seconds = lf_world_time_to_seconds(lf_session_get_world_time(f->session));
+	g_assert_cmpfloat(fabs((gdouble)seconds -
+	                       (gdouble)lf_server_world_get_world_seconds(lf_server_get_world(f->server))),
+	                  <=, 60.0);
+
+	/* the session's own enemies left; the puppet stands where the server's foe is */
+	run_for(f, 0.3);
+	entities = lf_session_get_entities(f->session);
+	puppet = lf_world_game_get_puppet(f->game, foe);
+	if (puppet == NULL) {
+		/* the fixture's catalog has no mobile 0: the deferral without puppets */
+		g_test_message("no puppet: the catalog lacks the mobile");
+	} else {
+		g_assert_false(lf_enemy_is_hostile(puppet));
+		for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+			LfEntity *entity;
+
+			entity = lf_entity_manager_get_entity(entities, i);
+			if (LF_IS_ENEMY(entity))
+				g_assert_true(LF_ENEMY(entity) == puppet);
+		}
+		/* the player's blow: nothing locally, the server's foe is hurt */
+		lf_entity_damage(LF_ENTITY(puppet), 5, LF_DAMAGE_SOURCE_MELEE,
+		                 LF_ENTITY(lf_session_get_player(f->session)));
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(puppet)), ==,
+		                lf_entity_get_max_health(LF_ENTITY(puppet)));
+		g_assert_true(run_until(f, foe_hurt));
+		/* the puppet's blow on the player does nothing */
+		{
+			gint before;
+
+			before = lf_entity_get_health(LF_ENTITY(lf_session_get_player(f->session)));
+			lf_entity_damage(LF_ENTITY(lf_session_get_player(f->session)), 5,
+			                 LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(puppet));
+			g_assert_cmpint(lf_entity_get_health(LF_ENTITY(lf_session_get_player(f->session))), ==,
+			                before);
+		}
+	}
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (LF_IS_ENEMY(entity))
+			g_assert_true(LF_ENEMY(entity) == puppet);
+	}
+	/* the session's own containers left: only the realm's (remote) remain */
+	for (i = 0; i < lf_loot_system_get_count(lf_session_get_loot(f->session)); i++)
+		g_assert_true(lf_container_get_remote(
+			lf_loot_system_get_container(lf_session_get_loot(f->session), i)));
+}
+
+static gboolean
+has_contents(Fx *f)
+{
+	g_autoptr(GVariant) contents = NULL;
+
+	contents = lf_online_world_get_contents(lf_online_world_get_for_client(f->client), NULL);
+	return contents != NULL;
+}
+
+static guint before_count;
+
+static gboolean
+item_arrived(Fx *f)
+{
+	return lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session))))
+	       > before_count;
+}
+
+static gboolean
+rested(Fx *f)
+{
+	return heard(f, "resting:::1");
+}
+
+static gboolean
+imported(Fx *f)
+{
+	return heard(f, "imported:");
+}
+
+static void
+test_loot_rest_import(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfHookEvent) rest = NULL;
+	LfMacroRunner *runner;
+	LfOnlineWorld *world;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	arrive(f);
+	world = lf_online_world_get_for_client(f->client);
+
+	/* the slash commands are there; /take before /loot is an error */
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_nonnull(runner);
+	g_assert_true(lf_macro_runner_has_command(runner, "loot"));
+	g_assert_true(lf_macro_runner_has_command(runner, "mail"));
+	g_assert_false(lf_macro_runner_execute(runner, "/take 3", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* /loot and /take: the real item joins the inventory */
+	g_assert_true(lf_macro_runner_execute(runner, "/loot", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, has_contents));
+	{
+		g_autoptr(GVariant) contents = NULL;
+		g_autoptr(GVariant) items = NULL;
+		g_autofree gchar *command = NULL;
+		guint64 id;
+
+		contents = lf_online_world_get_contents(world, NULL);
+		items = g_variant_get_child_value(contents, 2);
+		g_assert_cmpuint(g_variant_n_children(items), ==, 1);
+		g_variant_get_child(items, 0, "(tsyu@ay)", &id, NULL, NULL, NULL, NULL);
+		before_count = lf_item_collection_get_count(
+			lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session))));
+		command = g_strdup_printf("/take %" G_GUINT64_FORMAT, id);
+		g_assert_true(lf_macro_runner_execute(runner, command, &error));
+		g_assert_no_error(error);
+		g_assert_true(run_until(f, item_arrived));
+	}
+
+	/* online, the session's rest is denied and the realm rests the player */
+	rest = lf_hook_event_new(LF_HOOK_REST_START);
+	lf_hook_event_set_string(rest, "mode", "rest");
+	lf_hook_event_set_int(rest, "hours", 0);
+	lf_hook_bus_emit(lf_session_get_hooks(f->session), rest);
+	g_assert_cmpint(lf_hook_event_get_decision(rest), ==, LF_HOOK_DECISION_DENY);
+	g_assert_true(run_until(f, rested));
+
+	/* the session's character becomes the realm character, once */
+	g_assert_true(lf_macro_runner_execute(runner, "/realm import", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, imported));
+	{
+		g_autoptr(GVariant) character = NULL;
+		const gchar *name;
+		gboolean flag;
+
+		character = lf_server_world_get_character(lf_server_get_world(f->server), "brienne");
+		g_assert_true(g_variant_lookup(character, "imported", "b", &flag));
+		g_assert_true(flag);
+		g_assert_true(g_variant_lookup(character, "name", "&s", &name));
+		g_assert_cmpstr(name, ==, lf_session_get_player_name(f->session));
+	}
+}
+
+static void
+test_offline_commands(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfMacroRunner *runner;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	lf_world_game_update(f->game, f->session);
+	lf_online_client_disconnect(f->client);
+	run_for(f, 0.2);
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_true(lf_macro_runner_has_command(runner, "realm"));
+	g_assert_false(lf_macro_runner_execute(runner, "/renown", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_false(lf_world_game_is_deferring(f->game));
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Online waits and cloud saves                                       */
+
+static gboolean
+not_travelling(Fx *f)
+{
+	return !lf_world_game_is_travelling(f->game);
+}
+
+static gboolean
+in_room(Fx *f)
+{
+	return g_strcmp0(lf_online_client_get_room(f->client), f->room) == 0;
+}
+
+static gboolean
+rich(Fx *f)
+{
+	return lf_entity_get_gold(LF_ENTITY(lf_session_get_player(f->session))) >= 200;
+}
+
+/*
+ * Online, a fast journey waits for the realm: the session's own trip is
+ * denied, the server's wait passes in real time, then the journey runs
+ * in the session and the session's clock stays the realm's.
+ */
+static void
+test_travel(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfTravelPlan plan;
+	LfTravel *travel;
+	LfWorldTime *clock;
+	guint64 before;
+	guint64 after;
+	guint64 realm;
+	gfloat feet[3];
+	gint x;
+	gint y;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_assert_true(run_until(f, online));
+	lf_session_get_player_position(f->session, feet);
+	g_assert_true(lf_online_client_enter(f->client, f->room, feet[0], feet[1], feet[2], 0.0));
+	g_assert_true(run_until(f, in_room));
+	g_assert_true(g_str_has_prefix(f->room, "exterior:"));
+	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_DUNGEON_X);
+
+	/* the realm plans with the server's map and charges the realm's gold */
+	lf_server_world_set_maps(lf_server_get_world(f->server),
+	                         lf_world_get_maps(lf_session_get_world(f->session)));
+	g_assert_true(lf_server_world_give_gold(lf_server_get_world(f->server), "brienne", 100, "test"));
+	g_assert_true(run_until(f, rich));
+
+	/* the realm's clock is the session's */
+	clock = lf_session_get_world_time(f->session);
+	run_for(f, 0.2);
+	before = lf_world_time_to_seconds(clock);
+
+	/* the travel map's trip (104 game minutes): denied here, sent to the realm */
+	travel = lf_travel_get_for_session(f->session);
+	g_assert_true(lf_travel_plan(travel, f->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, NULL, &plan,
+	                             &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(plan.minutes, ==, 104);
+	g_assert_false(lf_travel_execute(travel, f->session, &plan, NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_true(lf_world_game_is_travelling(f->game));
+	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_DUNGEON_X);
+
+	/* about 0.9 s of waiting, then the journey runs here */
+	g_assert_true(run_until(f, not_travelling));
+	g_assert_true(heard(f, "travelling:"));
+	g_assert_true(heard(f, "arrived:"));
+	g_assert_true(lf_travel_get_player_pixel(f->session, &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+	/* the realm's price (its own plan: the same 104 minutes, the inn) was
+	 * charged to the realm character with a receipt, and paid here too */
+	g_assert_cmpint(plan.total_cost, >, 0);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(lf_session_get_player(f->session))), ==,
+	                200 - plan.total_cost);
+	{
+		g_autoptr(GVariant) character = NULL;
+		g_autoptr(GVariant) receipts = NULL;
+		g_autoptr(GVariant) receipt = NULL;
+		g_autofree gchar *kind = NULL;
+		g_autofree gchar *minutes = NULL;
+		guint32 gold;
+
+		character = lf_server_world_get_character(lf_server_get_world(f->server), "brienne");
+		g_assert_true(g_variant_lookup(character, "gold", "u", &gold));
+		g_assert_cmpuint(gold, ==, 100 - (guint)plan.total_cost);
+		receipts = lf_online_world_get_receipts(lf_online_world_get_for_client(f->client));
+		receipt = g_variant_get_child_value(receipts, g_variant_n_children(receipts) - 1);
+		g_variant_get_child(receipt, 0, "s", &kind);
+		g_assert_cmpstr(kind, ==, "travel");
+		minutes = lf_world_receipt_get_field(receipt, "minutes");
+		g_assert_cmpstr(minutes, ==, "104");
+	}
+
+	/* the trip's hours did not pass: the session follows the realm's clock */
+	run_for(f, 0.1);
+	after = lf_world_time_to_seconds(clock);
+	realm = lf_online_world_get_world_seconds(lf_online_world_get_for_client(f->client));
+	g_assert_cmpuint(after, <, before + 104 * 60);
+	g_assert_cmpuint(after > realm ? after - realm : realm - after, <, 120);
+
+	/* offline the journey is the classic one again */
+	lf_online_client_disconnect(f->client);
+	run_for(f, 0.2);
+	g_assert_true(lf_travel_plan(travel, f->session, LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y, NULL, &plan,
+	                             &error));
+	g_assert_true(lf_travel_execute(travel, f->session, &plan, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_world_game_is_travelling(f->game));
+}
+
+static gboolean
+heard_cloud_saved(Fx *f)
+{
+	return heard(f, "cloud:hold:saved:");
+}
+
+static gboolean
+downloaded(Fx *f)
+{
+	return lf_world_game_get_last_download(f->game) != NULL;
+}
+
+/*
+ * /cloud save, /cloud load: a save slot goes up whole and comes back as
+ * a new local slot (never over the existing one) that loads.
+ */
+static void
+test_cloud(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *again = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *first = NULL;
+	LfMacroRunner *runner;
+	LfSaveGame *saves;
+	gsize length;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_assert_true(run_until(f, online));
+	fx_iterate(f);
+	runner = lf_macro_runner_get_for_session(f->session);
+	g_assert_nonnull(runner);
+	g_assert_true(lf_macro_runner_has_command(runner, "cloud"));
+	saves = lf_session_get_save_game(f->session);
+	g_assert_true(lf_save_game_save(saves, "hold", LF_SAVE_KIND_MANUAL, "In the hold", &error));
+	g_assert_no_error(error);
+	path = g_build_filename(lf_save_game_get_directory(saves), "hold.yaml", NULL);
+	g_assert_true(g_file_get_contents(path, &original, &length, &error));
+
+	/* a slot that does not exist is an error here, nothing is sent */
+	g_assert_false(lf_macro_runner_execute(runner, "/cloud save nothing", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud save hold", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, heard_cloud_saved));
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud", &error));
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud load hold", &error));
+	g_assert_no_error(error);
+	g_assert_true(run_until(f, downloaded));
+	/* "hold" is here already: the download is a new slot */
+	first = g_strdup(lf_world_game_get_last_download(f->game));
+	g_assert_cmpstr(first, ==, "hold-cloud");
+	g_assert_true(g_file_get_contents(path, &again, NULL, &error));
+	g_assert_cmpstr(again, ==, original);
+	g_free(path);
+	path = g_build_filename(lf_save_game_get_directory(saves), "hold-cloud.yaml", NULL);
+	g_assert_true(g_file_get_contents(path, &copy, NULL, &error));
+	g_assert_no_error(error);
+
+	/* and it loads */
+	g_assert_true(lf_save_game_load(saves, "hold-cloud", &error));
+	g_assert_no_error(error);
+
+	/* a second fetch takes the next free name */
+	g_assert_true(lf_macro_runner_execute(runner, "/cloud load hold", &error));
+	g_assert_true(run_until(f, downloaded));
+	{
+		gint64 deadline;
+
+		deadline = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
+		while (g_strcmp0(lf_world_game_get_last_download(f->game), "hold-cloud-2") != 0 &&
+		       g_get_monotonic_time() < deadline) {
+			fx_iterate(f);
+			g_usleep(1000);
+		}
+	}
+	g_assert_cmpstr(lf_world_game_get_last_download(f->game), ==, "hold-cloud-2");
+
+	/* the store helper: a bad name is refused, nothing written */
+	{
+		g_autoptr(GBytes) bytes = g_bytes_new_static("x", 1);
+		g_autofree gchar *slot = NULL;
+
+		slot = lf_world_game_store_download(lf_save_game_get_directory(saves), "../escape", bytes,
+		                                    &error);
+		g_assert_null(slot);
+		g_assert_error(error, LF_ERROR, LF_ERROR_IO);
+		g_clear_error(&error);
+	}
+	/* bad sub-commands */
+	g_assert_false(lf_macro_runner_execute(runner, "/cloud save", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+}
+
+
+/* the realm's weather: the server's roll lands in the session's weather */
+static gboolean
+weather_told(Fx *f)
+{
+	return lf_online_world_get_weather(lf_online_world_get_for_client(f->client), NULL, NULL);
+}
+
+static void
+test_weather(
+	Fx            *f,
+	gconstpointer  data
+){
+	guint8 server[LF_WORLD_WEATHER_SLOTS];
+	LfWeather *weather;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	weather = lf_session_get_weather(f->session);
+	g_assert_nonnull(weather);
+	g_assert_true(run_until(f, online));
+	g_assert_true(run_until(f, weather_told));
+	run_for(f, 0.1);
+	g_assert_cmpint(lf_server_world_get_weather(lf_server_get_world(f->server), server), >=, 0);
+	for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
+		g_assert_cmpint(lf_weather_get_climate_weather(weather, (LfWeatherClimate)i), ==,
+		                (gint)server[i]);
+	/* the session's own daily roll does not replace the realm's day */
+	lf_weather_update(weather, f->session, 0.016);
+	for (i = 0; i < LF_WORLD_WEATHER_SLOTS; i++)
+		g_assert_cmpint(lf_weather_get_climate_weather(weather, (LfWeatherClimate)i), ==,
+		                (gint)server[i]);
+}
+
+/*
+ * The realm's chest in the normal loot window: a remote pile with the
+ * real item, taken through the loot system as a request, granted by the
+ * realm; never in the save.
+ */
+static gboolean
+has_pile(Fx *f)
+{
+	LfLootSystem *loot;
+	guint i;
+
+	loot = lf_session_get_loot(f->session);
+	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
+		LfContainer *container;
+
+		container = lf_loot_system_get_container(loot, i);
+		if (lf_container_get_remote(container) &&
+		    lf_item_collection_get_count(lf_container_get_items(container)) > 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static guint before_items;
+
+static gboolean
+item_in_pack(Fx *f)
+{
+	return lf_item_collection_get_count(
+		lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)))) > before_items;
+}
+
+static void
+test_loot_window(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) state = NULL;
+	LfLootSystem *loot;
+	LfContainer *pile;
+	LfItem *item;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	arrive(f);
+	g_assert_true(run_until(f, has_pile));
+	loot = lf_session_get_loot(f->session);
+	pile = NULL;
+	for (i = 0; i < lf_loot_system_get_count(loot); i++)
+		if (lf_container_get_remote(lf_loot_system_get_container(loot, i)))
+			pile = lf_loot_system_get_container(loot, i);
+	g_assert_nonnull(pile);
+	g_assert_cmpstr(lf_container_get_name(pile), ==, "Chest");
+	/* the pile is never in the save */
+	state = lf_loot_system_save_state(loot);
+	{
+		g_autofree gchar *text = g_variant_print(state, FALSE);
+
+		g_assert_null(strstr(text, "Chest"));
+	}
+	/* the window's take is a request: the item leaves the pile at once
+	 * and arrives through the realm's grant */
+	before_items = lf_item_collection_get_count(
+		lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session))));
+	item = lf_item_collection_get_item(lf_container_get_items(pile), 0);
+	g_assert_true(lf_loot_system_take(loot, pile, item));
+	g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(pile)), ==, 0);
+	g_assert_true(run_until(f, item_in_pack));
+}
+
+gint
+main(
+	gint   argc,
+	gchar *argv[]
+){
+	/* the isolated directories hold no GSettings schemas: no proxy lookups */
+	g_setenv("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
+
+	g_test_add("/online/world-game/session-source", Fx, NULL, fx_setup, test_session_source,
+	           fx_teardown);
+	g_test_add("/online/world-game/defer", Fx, NULL, fx_setup, test_defer, fx_teardown);
+	g_test_add("/online/world-game/loot-rest-import", Fx, NULL, fx_setup, test_loot_rest_import,
+	           fx_teardown);
+	g_test_add("/online/world-game/offline-commands", Fx, NULL, fx_setup, test_offline_commands,
+	           fx_teardown);
+	g_test_add("/online/world-game/travel", Fx, "outside", fx_setup, test_travel, fx_teardown);
+	g_test_add("/online/world-game/cloud", Fx, NULL, fx_setup, test_cloud, fx_teardown);
+	g_test_add("/online/world-game/weather", Fx, NULL, fx_setup, test_weather, fx_teardown);
+	g_test_add("/online/world-game/loot-window", Fx, NULL, fx_setup, test_loot_window, fx_teardown);
+	return g_test_run();
+}

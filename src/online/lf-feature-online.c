@@ -38,6 +38,7 @@
 #include "online/lf-online-peers-private.h"
 #include "online/lf-party-game-private.h"
 #include "online/lf-multibox-game-private.h"
+#include "online/lf-world-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -53,8 +54,10 @@ struct _LfFeatureOnline {
 	LfOnlineClient *client;      /* owned */
 	LfPartyGame    *party;       /* owned: U16.3 parties and raid groups */
 	LfMultiboxGame *multibox;    /* owned: U16.4 multiboxing */
+	LfWorldGame    *world;       /* owned: U17.1 the shared world */
 	guint           update_id;
 	guint           draw_id;
+	gboolean        iterated;    /* the update ran since the last draw */
 	gulong          state_id;
 	gulong          notice_id;
 	gulong          command_id;  /* M16 (U16.5): server command answers */
@@ -412,6 +415,7 @@ online_update(
 	if (!self->active)
 		return FALSE;
 	lf_online_client_iterate(self->client);
+	self->iterated = TRUE;
 	session = lf_game_get_session(self->game);
 	if (session == NULL)
 		return FALSE;
@@ -454,6 +458,7 @@ online_update(
 	follow_peers(self, session, lf_hook_event_get_double(event, "delta", 0.0));
 	lf_party_game_update(self->party, session);
 	lf_multibox_game_update(self->multibox, session);
+	lf_world_game_update(self->world, session);
 	return FALSE;
 }
 
@@ -472,7 +477,17 @@ online_draw(
 	gint text_width;
 
 	self = (LfFeatureOnline *)user_data;
-	if (!self->active || lf_hook_event_get_boolean(event, "front-end", FALSE))
+	if (!self->active)
+		return FALSE;
+	/*
+	 * a paused game (a window open, the online window connecting) runs no
+	 * update: the connection is kept alive from the draw instead, or the
+	 * realm drops an idle player and the connection never completes
+	 */
+	if (!self->iterated)
+		lf_online_client_iterate(self->client);
+	self->iterated = FALSE;
+	if (lf_hook_event_get_boolean(event, "front-end", FALSE))
 		return FALSE;
 	state = lf_online_client_get_state(self->client);
 	if (state == LF_ONLINE_STATE_OFFLINE)
@@ -753,6 +768,7 @@ online_activate(
 	self->multibox = lf_multibox_game_new(game, self->client);
 	self->command_id = g_signal_connect(self->client, "command-result",
 	                                    G_CALLBACK(on_command_result), self);
+	self->world = lf_world_game_new(self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -808,6 +824,7 @@ online_deactivate(
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, NULL);
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->multibox, lf_multibox_game_free);
+	g_clear_pointer(&self->world, lf_world_game_free);
 	if (self->client != NULL) {
 		unbind_server_mods(self, session);
 		g_signal_handler_disconnect(self->client, self->state_id);
@@ -831,6 +848,7 @@ lf_feature_online_finalize(GObject *object)
 	g_clear_pointer(&self->peers, lf_online_peers_free);
 	g_clear_pointer(&self->party, lf_party_game_free);
 	g_clear_pointer(&self->multibox, lf_multibox_game_free);
+	g_clear_pointer(&self->world, lf_world_game_free);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

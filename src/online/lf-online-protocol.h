@@ -208,10 +208,49 @@ G_BEGIN_DECLS
  *   "rule-result"; M16 U16.5)
  * @LF_ONLINE_OPCODE_COMMAND_RESULT: server: a command's answer, "(tbs)":
  *   request id, success, the output (nick "command-result"; M16 U16.5)
+ * @LF_ONLINE_OPCODE_WORLD_ACTION: client (U17.1): a request to the shared
+ *   world, "(ytsu)" (lf-online-world.h) (nick "world-action")
+ * @LF_ONLINE_OPCODE_IMPORT: client (U17.1): the offline character to
+ *   import once (nick "import")
+ * @LF_ONLINE_OPCODE_MAIL: client (U17.1): a letter, "(sssuat)" (nick
+ *   "mail")
+ * @LF_ONLINE_OPCODE_CLOCK: server (U17.1): the realm clock, "(txd)"
+ *   (nick "clock")
+ * @LF_ONLINE_OPCODE_WORLD_EVENT: server (U17.1): something happened in
+ *   the shared world, "(ytssi)" (nick "world-event")
+ * @LF_ONLINE_OPCODE_CONTENTS: server (U17.1): a container's contents
+ *   (nick "contents")
+ * @LF_ONLINE_OPCODE_GRANT: server (U17.1): an item or gold with its
+ *   receipt (nick "grant")
+ * @LF_ONLINE_OPCODE_RECEIPT: server (U17.1): a signed receipt (nick
+ *   "receipt")
+ * @LF_ONLINE_OPCODE_CHARACTER: server (U17.1): the realm character
+ *   (nick "character")
+ * @LF_ONLINE_OPCODE_CARD: server (U17.1): an inspect card (nick "card")
+ * @LF_ONLINE_OPCODE_MAILBOX: server (U17.1): the delivered letters (nick
+ *   "mailbox")
+ * @LF_ONLINE_OPCODE_CLOUD: client (U17.1): a cloud save request,
+ *   "(ysuuay)": #LfWorldCloudOp, slot, chunk index, chunk count, the
+ *   chunk of the compressed save (put only) (nick "cloud")
+ * @LF_ONLINE_OPCODE_CLOUD_LIST: server (U17.1): the account's cloud
+ *   saves, "(a(sxsuu))" (nick "cloud-list")
+ * @LF_ONLINE_OPCODE_CLOUD_SAVE: server (U17.1): one chunk of a cloud
+ *   save, "(sxuuay)": slot, stored (Unix s), chunk index, chunk count,
+ *   the chunk of the compressed save converted to the server's save
+ *   format (nick "cloud-save")
+ * @LF_ONLINE_OPCODE_WEATHER: server (U17.1): the realm day's climate
+ *   weathers, "(xay)": the day, six #LfWeatherType values (nick
+ *   "weather")
+ * @LF_ONLINE_OPCODE_JOURNEY: server (U17.1): the journey the realm
+ *   decided, "(ttsuub)": the target asked for, the arrival target, the
+ *   destination's name, game minutes, gold charged, interrupted (nick
+ *   "journey")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
- * append-only (later units add theirs at the end of each range).
+ * append-only (later units add theirs at the end of each range; the
+ * milestone integrations number parallel units consecutively in unit
+ * order).
  */
 typedef enum {
 	LF_ONLINE_OPCODE_HELLO = 1,
@@ -237,6 +276,11 @@ typedef enum {
 	/* M16 (U16.5): server-side mods */
 	LF_ONLINE_OPCODE_COMMAND = 18,
 	LF_ONLINE_OPCODE_RULE = 19,
+	/* M17 (U17.1): the shared world */
+	LF_ONLINE_OPCODE_WORLD_ACTION = 20,
+	LF_ONLINE_OPCODE_IMPORT = 21,
+	LF_ONLINE_OPCODE_MAIL = 22,
+	LF_ONLINE_OPCODE_CLOUD = 23,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -261,7 +305,20 @@ typedef enum {
 	/* M16 (U16.5): server-side mods */
 	LF_ONLINE_OPCODE_MODS = 82,
 	LF_ONLINE_OPCODE_RULE_RESULT = 83,
-	LF_ONLINE_OPCODE_COMMAND_RESULT = 84
+	LF_ONLINE_OPCODE_COMMAND_RESULT = 84,
+	/* M17 (U17.1): the shared world */
+	LF_ONLINE_OPCODE_CLOCK = 85,
+	LF_ONLINE_OPCODE_WORLD_EVENT = 86,
+	LF_ONLINE_OPCODE_CONTENTS = 87,
+	LF_ONLINE_OPCODE_GRANT = 88,
+	LF_ONLINE_OPCODE_RECEIPT = 89,
+	LF_ONLINE_OPCODE_CHARACTER = 90,
+	LF_ONLINE_OPCODE_CARD = 91,
+	LF_ONLINE_OPCODE_MAILBOX = 92,
+	LF_ONLINE_OPCODE_CLOUD_LIST = 93,
+	LF_ONLINE_OPCODE_CLOUD_SAVE = 94,
+	LF_ONLINE_OPCODE_WEATHER = 95,
+	LF_ONLINE_OPCODE_JOURNEY = 96
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;
