@@ -296,7 +296,7 @@ This page is the one backlog of what the milestone contracts M8 .. M17 left open
 - U12.5 / U12.6: the delve board is a key and a window (no board model in towns, no world-data entrances) — needs placement
 - U12.5 / U12.6: the delve companion walks straight at the player — not on the walk grid / navigator, nor on M17's =LfActor= (no actor use in =src/delves/=)
 - U12.5: rewards go straight into the pack (no chest); the objective counts walk-grid-reachable foes only; the keeper is a promoted foe, no hand-made bosses; =set_best_tier()= lets scripts skip tiers; a save inside a delve restarts the run — design / scope
-- U12.6: the HUD's message lines run over the target frame when several stack — layout
+- U12.6: the HUD's message lines run over the target frame when several stack — layout; moved to feat/modern-ui (G9 dropped it: that unit owns the default HUD layout and the no-overlap guarantee)
 - U12.6: no window scripts for tactics, the watch or delves — only =m12-revenants.lua= exists (play scripts =m12-tactics=, =m12-delves= do)
 
 ** M13 ([[file:m13-contract.org][m13-contract.org]])
