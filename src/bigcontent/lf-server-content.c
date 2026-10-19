@@ -1448,6 +1448,48 @@ serpent_sailors(LfServerContent *self)
 	return sailors;
 }
 
+/*
+ * serpent_watchers:
+ * M19 integration: who sees the realm's serpent: the players (not bots)
+ * of its room and of the eight exterior rooms round its pixel, the sea
+ * it reaches into (each game draws it in the serpent's own room frame
+ * from that pixel's scene origin).  The fight stays its own room's
+ * (serpent_sailors()).
+ */
+static GPtrArray *
+serpent_watchers(LfServerContent *self)
+{
+	GPtrArray *watchers;
+	LfOnlineSpaceKind kind;
+	gint x;
+	gint y;
+	gint dx;
+	gint dy;
+
+	watchers = serpent_sailors(self);
+	if (self->serpent_room == NULL || !lf_online_room_key_parse(self->serpent_room, &kind, &x, &y) ||
+	    kind != LF_ONLINE_SPACE_EXTERIOR)
+		return watchers;
+	for (dx = -1; dx <= 1; dx++) {
+		for (dy = -1; dy <= 1; dy++) {
+			g_autoptr(GPtrArray) players = NULL;
+			g_autofree gchar *key = NULL;
+			guint i;
+
+			if (dx == 0 && dy == 0)
+				continue;
+			key = g_strdup_printf("exterior:%d,%d", x + dx, y + dy);
+			if (!lf_online_room_key_parse(key, NULL, NULL, NULL))
+				continue;
+			players = lf_server_list_room_players(self->server, key);
+			for (i = 0; i < players->len; i++)
+				if (!is_bot(self, (const gchar *)g_ptr_array_index(players, i)))
+					g_ptr_array_add(watchers, g_strdup((const gchar *)g_ptr_array_index(players, i)));
+		}
+	}
+	return watchers;
+}
+
 static void
 serpent_say_room(
 	LfServerContent *self,
@@ -1458,7 +1500,7 @@ serpent_say_room(
 	g_autoptr(GPtrArray) sailors = NULL;
 	guint i;
 
-	sailors = serpent_sailors(self);
+	sailors = serpent_watchers(self);
 	for (i = 0; i < sailors->len; i++)
 		send_content(self, (const gchar *)g_ptr_array_index(sailors, i), name, text, number);
 }
@@ -1731,9 +1773,15 @@ tick_serpent(
 		                        lf_serpent_fight_get_max_health(self->serpent),
 		                        lf_enum_to_nick(LF_TYPE_SERPENT_PHASE,
 		                                        (gint)lf_serpent_fight_get_phase(self->serpent)));
-		for (i = 0; i < sailors->len; i++)
-			send_content(self, (const gchar *)g_ptr_array_index(sailors, i), "serpent-state", state,
-			             (gint)lf_serpent_fight_get_health(self->serpent));
+		{
+			g_autoptr(GPtrArray) watchers = NULL;
+
+			/* M19 integration: the rooms round its pixel see it too */
+			watchers = serpent_watchers(self);
+			for (i = 0; i < watchers->len; i++)
+				send_content(self, (const gchar *)g_ptr_array_index(watchers, i), "serpent-state", state,
+				             (gint)lf_serpent_fight_get_health(self->serpent));
+		}
 	}
 	targets = g_new0(LfSerpentTarget, sailors->len);
 	for (i = 0; i < sailors->len; i++) {

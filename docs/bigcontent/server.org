@@ -59,7 +59,7 @@ A run ends on completion, =abandon= by the leader, the =content-run-seconds= (54
 
 * Saved state
 
-Each realm character's =character= section is at version 4: it gains =content=, the ledger's state (=a{sv}=), on top of U17.1's version 3 (the skills).  The step 3 -> 4 gives a v3 character the empty ledger; v2 characters convert through two steps (skills, ledger) and v1 characters through three; a ledger the character's record holds that the ledger refuses is skipped (logged) and costs the big content, never the character.  Runs, gates and the serpent are never stored (the realm clock's schedules restart them).  See [[file:../online/state.org][online/state.org]] and [[file:../save/conversion.org][save/conversion.org]].
+Each realm character's =character= section is at version 6 since the M19 integration (v4 on this unit's branch): it gains =content=, the ledger's state (=a{sv}=), on top of M18's materials (v4) and U19.2's PvP tally (v5).  The step 5 -> 6 gives a v5 character the empty ledger; older characters convert through every step before it; a ledger the character's record holds that the ledger refuses is skipped (logged) and costs the big content, never the character.  Since the M19 integration the runs and the open Elite Gates are kept in the world record's =bigcontent= section (v1: =next-run=, =runs= with each run's kind, entry, leader, members, lockouts, size, level, seed, wing, cleared wings, age and keepers, =gates=): a restarted realm resumes them (the same seed grows the same wings, the rooms' memories keep what was slain); a stopping realm keeps the runs of the players it lets go; a section it cannot read is kept as stored.  The serpent is not stored (the realm clock raises one again).  See [[file:../online/state.org][online/state.org]] and [[file:../save/conversion.org][save/conversion.org]].
 
 * The client
 
@@ -77,7 +77,7 @@ Each realm character's =character= section is at version 4: it gains =content=, 
 
 * Not done
 
-The first run puts the content's room source in front of the world's, so a source set later replaces it until the next run; the realm's runs cannot be resumed after a restart; the realm's serpent rises beside the sailors' average position in the room's frame, which every client of that room places alike (two clients of different rooms never see it); a server mod host (U16.5, not on this branch) still has to hand its overlays to =lf_server_content_set_catalogue()=.
+The first run puts the content's room source in front of the world's, so a source set later replaces it until the next run; the realm's serpent rises beside the sailors' average position in the room's frame and is fought from that room only (the eight rooms round it see it since the M19 integration).  Since the M19 integration the server mods' =big-content.yaml= files overlay the realm's catalogue (=lf_server_mods_find_data_files()=, then =lf_server_content_set_catalogue()=).
 
 * Tests
 

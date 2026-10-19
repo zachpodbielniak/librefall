@@ -59,9 +59,20 @@ realm_view(
 	if (serpent == NULL || world == NULL || lf_world_get_overworld(world) == NULL)
 		return FALSE;
 	here = lf_online_room_key_for_world(world);
-	if (g_strcmp0(here, serpent->room) != 0 || !lf_online_room_key_parse(serpent->room, &kind, &x, &y) ||
-	    kind != LF_ONLINE_SPACE_EXTERIOR ||
-	    !lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin))
+	/* M19 integration: the serpent's own room, or one of the eight round
+	 * its pixel (the realm tells them too): drawn in its room's frame */
+	if (!lf_online_room_key_parse(serpent->room, &kind, &x, &y) || kind != LF_ONLINE_SPACE_EXTERIOR)
+		return FALSE;
+	{
+		LfOnlineSpaceKind here_kind;
+		gint hx;
+		gint hy;
+
+		if (here == NULL || !lf_online_room_key_parse(here, &here_kind, &hx, &hy) ||
+		    here_kind != LF_ONLINE_SPACE_EXTERIOR || ABS(hx - x) > 1 || ABS(hy - y) > 1)
+			return FALSE;
+	}
+	if (!lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin))
 		return FALSE;
 	out->base[0] = origin[0] + (gfloat)serpent->x;
 	out->base[1] = origin[1];

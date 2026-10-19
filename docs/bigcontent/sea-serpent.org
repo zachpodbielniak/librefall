@@ -34,7 +34,7 @@ The realm tells the sailors of the room where its serpent is every second (=serp
 
 * Left
 
-A realm serpent rises beside the sailors' average position in the room's frame, so only the players of that exterior room see it.  No cannons (M15's naval combat is a separate branch): the harpoon and the crew are the weapons.
+A realm serpent rises beside the sailors' average position in the room's frame; the players of that exterior room fight it, and since the M19 integration the players of the eight exterior rooms round its pixel see it too (its =serpent-state= and its news reach them, each game draws it in the serpent's room frame from that pixel's scene origin).  No cannons (M15's naval combat is a separate branch): the harpoon and the crew are the weapons.
 
 * Tests
 

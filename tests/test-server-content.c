@@ -1263,6 +1263,23 @@ test_serpent(void)
 	g_assert_cmpuint(count_event(a, "serpent-state"), >=, 1);
 	g_assert_cmpuint(count_event(b, "serpent-state"), >=, 1);
 	g_assert_cmpuint(count_event(c, "serpent-state"), ==, 0);
+	/* M19 integration: a sailor of the sea next to its pixel sees it too
+	 * (in the serpent's room frame), but fights it only from its room */
+	enter(&realm, c, "exterior:301,150", 0.0, 0.0);
+	forget(c);
+	lf_server_content_tick(content, 1.1);
+	run_for(&realm, 0.3);
+	g_assert_cmpuint(count_event(c, "serpent-state"), >=, 1);
+	{
+		g_autofree gchar *state = last_event(c, "serpent-state", &number);
+		g_autofree gchar *room = field(state, "room");
+
+		g_assert_cmpstr(room, ==, SEA_ROOM);
+	}
+	forget(c);
+	say(&realm, c, "harpoon");
+	g_assert_true(has_line(c, "no serpent here"));
+	enter(&realm, c, OTHER_ROOM, 0.0, 0.0);
 	{
 		g_autofree gchar *state = last_event(a, "serpent-state", &number);
 		g_autofree gchar *room = field(state, "room");
