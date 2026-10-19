@@ -31,6 +31,10 @@ lf_weapon_technique_choose() picks: no charge, no technique; bows have none.  A 
 
 Techniques have no state to save.
 
+* Foes (G9)
+
+With =combat.enemy-techniques= (and =combat.telegraphs=) a foe that holds a weapon puts the weapon's own technique behind one wound-up blow in four ([[file:tactics.org][tactics.org]]): the same table, the same damage and poise factors, a longer tell, no fatigue cost.
+
 * Tests
 
 =tests/test-tactics.c=: =/tactics/technique/choice= (the table, every weapon kind and direction, the click mode's own direction, bows, the numbers), =damage-and-fatigue= (the same number of landed blows deal more powered than plain; each charged swing costs exactly its price plus the swing's; too tired gives a plain swing), =lunge= (a foe 3 m away is reached only by the lunge), =sweep= (two foes in the arc are both rolled against every sweep), =stun-bash= (a landed bash staggers; a staggered player cannot swing until the stagger ends), =click-charge= (a quick click is plain, a held one the mace's stun bash).

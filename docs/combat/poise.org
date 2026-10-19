@@ -51,6 +51,10 @@ Spells do not wear poise (a known limit of this unit).
 
 A staggered enemy does nothing (its tactic reads =staggered=, its sprite plays its hurt pose, a wind-up is cancelled, a strike token is handed on).  A staggered player cannot start a swing and a melee swing in progress breaks ("You stagger.").  The enemy AI steps its enemy's meter, the melee the player's.
 
+* Spells (G9)
+
+With =combat.poise= a spell's damage wears the target's poise too: =lf_poise_apply_spell()= takes the damage times =LF_POISE_SPELL_WEIGHT= (0.4, between an arrow and a short blade).  The combat feel does it on the =damage= hook for every blow whose source is =spell=, the player's and the foes'; a staggered target takes the same quarter more damage as from a blade.
+
 * Saves
 
 Poise and staggers are runtime state only and are not saved: a loaded game starts with whole meters (documented in the M12 contract).

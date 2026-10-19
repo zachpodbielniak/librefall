@@ -18,6 +18,7 @@ The combat layer (=src/combat/=) turns the player's attack input into swings, re
 | [[file:spells.org][spells.org]] | =LfSpellCast=, =LfMissile=, enemy spells (M5, U5.3): the cast animation, release by target type, missiles, areas, touch, spell lights, particle trails |
 | [[file:feel.org][feel.org]] | =LfCombatFeel= (M11, U11.5): the death-penalty respawn, recoverable arrows and fletching, readied hands, both hands drawn, the hit flash and impact sprays, the wallet, the healing supply and repair kits |
 | [[file:tactics.org][tactics.org]] | M12 (U12.2): the enemy tactics layer (=ai.tactics=: strike tokens, the ring, recovering, backing off, allies, cover), props as cover (=ai.prop-cover=, =LfPropCover=), telegraphed blows (=combat.telegraphs=) |
+| [[file:wear.org][wear.org]] | G9: combat wear per blow (=combat.wear=, Roleplay and Realism's equipDamage) |
 | [[file:poise.org][poise.org]] | M12 (U12.2): =LfPoise=, hits wearing poise by weapon weight, the stagger (=combat.poise=) |
 | [[file:techniques.org][techniques.org]] | M12 (U12.2): the player's weapon techniques on the swing directions (=combat.techniques=) |
 

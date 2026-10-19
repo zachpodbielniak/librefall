@@ -1530,6 +1530,15 @@ resolve_hit(LfMelee *self)
 		                                                      : LF_DAMAGE_SOURCE_HAND_TO_HAND,
 		                           LF_ENTITY(player));
 
+	/* G9 (combat.wear): the blow wears the weapon and the struck armour */
+	if (applied > 0 && config_flag(self, "combat-wear")) {
+		g_autofree gchar *worn = NULL;
+
+		worn = lf_combat_wear_blow(LF_ENTITY(player), self->swing_weapon, target, applied, result.body_part);
+		if (worn != NULL)
+			lf_session_post_message(self->session, worn);
+	}
+
 	/* sounds and blood (EnemySounds, EnemyBlood) */
 	if (applied > 0) {
 		gint clip;

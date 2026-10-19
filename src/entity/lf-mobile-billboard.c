@@ -96,6 +96,7 @@ struct _LfMobileBillboard {
 
 	/* presentation */
 	LrgBillboardBatch *batch;        /* one quad, created on first draw */
+	LrgBillboardBatch *outline;      /* G9: the wind-up's four-quad outline, on first need */
 	gboolean           warned;       /* missing texture logged once */
 
 	/* M12 (U12.2): a telegraphed blow's tell, 0 .. 1 */
@@ -116,6 +117,7 @@ static void
 lf_mobile_billboard_dispose(GObject *object)
 {
 	g_clear_object(&LF_MOBILE_BILLBOARD(object)->batch);
+	g_clear_object(&LF_MOBILE_BILLBOARD(object)->outline);
 	G_OBJECT_CLASS(lf_mobile_billboard_parent_class)->dispose(object);
 }
 
@@ -951,6 +953,13 @@ lf_mobile_billboard_draw(
 	/* M11 (U11.2): a special foe's (or Meaner Monsters') size */
 	width *= self->scale;
 	height *= self->scale;
+	/* G9 (combat.telegraphs): the wind-up is a pose, not only a tint: the
+	 * foe draws itself up a tenth taller and a little narrower as the
+	 * blow comes back */
+	if (self->tell > 0.0f && !self->corpse) {
+		height *= 1.0f + 0.1f * self->tell;
+		width *= 1.0f - 0.04f * self->tell;
+	}
 
 	/* --- the quad --- */
 	position.x = entity_position[0];
@@ -1013,6 +1022,53 @@ lf_mobile_billboard_draw(
 	camera.x = eye[0];
 	camera.y = eye[1];
 	camera.z = eye[2];
+
+	/* --- G9: the wind-up's outline: the sprite again, four times, a
+	 * thumb's width to every side, hot orange and unlit, under the foe --- */
+	if (self->tell > 0.0f && !self->corpse) {
+		static const gfloat steps[4][2] = { { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f } };
+		GrlColor rim;
+		gfloat right[2];
+		gfloat length;
+		gfloat spread;
+		guint q;
+
+		/* the camera's right in the ground plane */
+		right[0] = eye[2] - position.z;
+		right[1] = -(eye[0] - position.x);
+		length = sqrtf(right[0] * right[0] + right[1] * right[1]);
+		if (length > 1e-4f) {
+			right[0] /= length;
+			right[1] /= length;
+		} else {
+			right[0] = 1.0f;
+			right[1] = 0.0f;
+		}
+		spread = 0.03f + 0.03f * height;
+		if (self->outline == NULL)
+			self->outline = lrg_billboard_batch_new();
+		lrg_billboard_batch_clear(self->outline);
+		rim.r = 255;
+		rim.g = 150;
+		rim.b = 40;
+		rim.a = (guint8)(255.0f * CLAMP(self->tell, 0.25f, 1.0f));
+		for (q = 0; q < 4; q++) {
+			GrlVector3 at;
+
+			at.x = position.x + right[0] * steps[q][0] * spread;
+			at.y = position.y + steps[q][1] * spread;
+			at.z = position.z + right[1] * steps[q][0] * spread;
+			lrg_billboard_batch_add(self->outline, 0, &at, width, height);
+			lrg_billboard_batch_set_uv(self->outline, q, &uv);
+			lrg_billboard_batch_set_emissive(self->outline, q, TRUE);
+			lrg_billboard_batch_set_tint(self->outline, q, &rim);
+		}
+		lrg_billboard_batch_set_material_texture(self->outline, 0, texture);
+		lrg_billboard_batch_set_alpha_cutoff(self->outline, LRG_BILLBOARD_BATCH_DEFAULT_CUTOFF);
+		lrg_billboard_batch_draw(self->outline, &camera);
+	} else if (self->outline != NULL) {
+		g_clear_object(&self->outline);
+	}
 	lrg_billboard_batch_draw(self->batch, &camera);
 }
 
@@ -1055,6 +1111,7 @@ lf_mobile_billboard_release_gpu(LfMobileBillboard *self)
 	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
 
 	g_clear_object(&self->batch);
+	g_clear_object(&self->outline);
 }
 
 /* M11 (U11.2): the drawn size's factor, clamped to a sane range */

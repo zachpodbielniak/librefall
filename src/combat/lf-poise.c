@@ -384,6 +384,18 @@ lf_poise_apply_blow(
 	                     (gfloat)damage * lf_poise_blow_weight(attacker, weapon, ranged) * scale);
 }
 
+gboolean
+lf_poise_apply_spell(
+	LfEntity *target,
+	gint      damage
+){
+	g_return_val_if_fail(LF_IS_ENTITY(target), FALSE);
+
+	if (damage <= 0 || lf_entity_is_dead(target))
+		return FALSE;
+	return lf_poise_wear(lf_poise_get_for(target), (gfloat)damage * LF_POISE_SPELL_WEIGHT);
+}
+
 gfloat
 lf_poise_damage_scale(LfEntity *entity)
 {
