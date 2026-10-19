@@ -1293,7 +1293,8 @@ scalar_of(YamlNode *node)
 	if (node == NULL)
 		return NULL;
 
-	/* the parser types even a quoted "null" as null: the text is still there */
+	/* a plain null keeps its text too (a quoted "null" is a string since
+	 * yaml-glib's fix at the M21 integration) */
 	if (yaml_node_get_node_type(node) != YAML_NODE_SCALAR && yaml_node_get_node_type(node) != YAML_NODE_NULL)
 		return NULL;
 	return yaml_node_get_scalar(node);
