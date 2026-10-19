@@ -522,3 +522,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |
 | =video.billboard-shadows= | boolean | =true= |  | Trees, flats and actors cast and receive the sun's shadows and the clouds' shadows (with video.shadows on; the quads stand upright facing the light) (gaps G8) |
 | =video.sharpen= | number | =0= | 0 .. 1 | Strength of the contrast-adaptive sharpening pass over the 3D view, 0 (off) to 1; it pays back the softness of video.render-scale below 1 and leaves flat areas and full-range edges alone (gaps G8) |
+| =audio.occlusion= | boolean | =false= |  | Positional sound effects behind walls are muffled and quieter, per voice (one wall: a low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4), decided when the voice starts; needs audio.positional-sfx (gaps G8) |

@@ -660,6 +660,7 @@ enum {
 	/* gaps G8: rendering */
 	PROP_VIDEO_BILLBOARD_SHADOWS,
 	PROP_VIDEO_SHARPEN,
+	PROP_AUDIO_OCCLUSION,
 
 	N_PROPS
 };
@@ -6273,6 +6274,17 @@ lf_config_class_init(LfConfigClass *klass)
 		"pays back the softness of video.render-scale below 1 and leaves flat areas and "
 		"full-range edges alone (gaps G8)",
 		0.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-occlusion:
+	 *
+	 * Sounds behind walls are muffled.
+	 */
+	properties[PROP_AUDIO_OCCLUSION] = g_param_spec_boolean("audio-occlusion", NULL,
+		"Positional sound effects behind walls are muffled and quieter, per voice (one wall: a "
+		"low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4), decided when "
+		"the voice starts; needs audio.positional-sfx (gaps G8)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -232,6 +232,7 @@ Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[
 | =audio.music-volume= | =0.7= | 0 .. 1 | Music volume |
 | =audio.sfx-volume= | =1= | 0 .. 1 | Sound effect volume |
 | =audio.positional-sfx= | =true= | boolean | Attenuate and pan sound effects by where they come from (off: every sound is flat) |
+| =audio.occlusion= | =false= | boolean | Positional sound effects behind walls are muffled and quieter (one wall: a low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4); needs =audio.positional-sfx= |
 | =audio.soundfont= | =null= | string | SoundFont (.sf2) for the music (null: the first of /usr/share/soundfonts/default.sf2, /usr/share/soundfonts/FluidR3_GM.sf2, /usr/share/sounds/sf2/FluidR3_GM.sf2; Fedora package fluid-soundfont-gm; none found: no music) |
 | =audio.music-enabled= | =true= | boolean | Play MIDI.BSA music chosen by the song manager |
 | =audio.alternate-music= | =false= | boolean | Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons |

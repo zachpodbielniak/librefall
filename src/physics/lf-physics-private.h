@@ -95,6 +95,21 @@ lf_physics_transform_inverse(
 	LfTransform       *out
 );
 
+/*
+ * lf_collision_world_count_walls:
+ * Gaps G8 (U14.6): how many separate solid surfaces the segment from
+ * @from to @to crosses (each hit moves the next ray 0.2 m past it), at most
+ * @max_walls: what an occluded sound passes through.  Objects without
+ * collision geometry (door triggers) do not count.
+ */
+guint
+lf_collision_world_count_walls(
+	LfCollisionWorld *self,
+	const gfloat     *from,
+	const gfloat     *to,
+	guint             max_walls
+);
+
 G_END_DECLS
 
 #endif /* LF_PHYSICS_PRIVATE_H */

@@ -52,6 +52,14 @@ The pan is the direction of the source projected on the camera's right, -1 left 
 
 Clips are decoded on first use: WAV image from the library (mod override or DAGGER.SND), =LrgWaveData= from memory, then a =GrlSound= in the bank =librefall-sfx= under the clip's decimal index.  A clip that cannot be loaded (past the archive, empty record, broken override) is logged once at debug level and not retried.  Every request is its own libregnum voice (an alias of the bank sound), so a clip overlaps itself (two footsteps, three rats).  libregnum parks finished aliases in a per-sound pool and reuses them, because raylib's =UnloadSoundAlias()= does not free a small converter buffer; the opt-in device test (=LF_TEST_AUDIO_DEVICE=1=) under ASan therefore reports those few pooled buffers at exit.  The manager is private, not =lrg_audio_manager_get_default()=, so its channels stay at 1 and the configuration is applied per request; the device master volume is left alone.
 
+* Occlusion (gaps G8, =audio.occlusion=)
+
+raudio's per-sound processors carry no user data, and a voice is an alias of shared samples, so a voice cannot be filtered while it plays.  Per-voice occlusion therefore decides when the voice starts: =lf_collision_world_count_walls()= (=src/physics/lf-physics-private.h=) counts the solid surfaces (0 .. 2) between the listener and the emitter on the session's collision world (the emitter's end is pulled 0.25 m toward the listener and lifted 0.4 m so the wall or ground it stands on does not count; door triggers without geometry do not count; the terrain does).  One wall starts the voice from a copy of its clip low-passed at 900 Hz at 0.65 of the volume, two or more from a copy at 400 Hz at 0.4; the copies are made once per clip and strength by =lf_audio_muffle_wave()= (libregnum's =LrgLowPass= run offline over the whole clip) and kept in the bank as =<clip>~m1= and =<clip>~m2=.  A voice is not re-evaluated while it plays (clips are short); the ambience beds keep their own muffling by space (=docs/audio/sound-beds.org=).  =tests/test-occlusion.c=.
+
+* The mix's sample rate
+
+raylib opens the device at the system's rate and does not report it.  =LfBetterAmbience= attaches its effect chain with rate 0, and libregnum's mix callback then measures the rate (=lrg_audio_effect_chain_get_mix_rate()=): the frames it is handed against the monotonic clock over two-second windows, snapped to the nearest standard rate once two windows agree; until then the effects run at the 48 kHz guess.  A backend that hands the callback bursts the clock cannot tell from real time keeps the guess.
+
 * Without a device
 
 =lf_sfx_new()= opens the default graylib audio device; if it is not ready (no sound server, CI) =has_device()= is %FALSE, every play returns %FALSE and nothing else changes: the session, its =LfSoundEvents= and the volume math keep working.  =LfGame= logs a missing DAGGER.SND at debug level (=report_optional()=) and runs silent.

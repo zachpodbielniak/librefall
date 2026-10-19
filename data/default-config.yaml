@@ -270,6 +270,8 @@ audio:
   sound-bed-volume: 0.59999999999999998
   # Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA sequencer port ("128:0", a client name such as "FLUID Synth") or "auto" (null: the synthesizer)
   midi-out: null
+  # Positional sound effects behind walls are muffled and quieter, per voice (one wall: a low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4), decided when the voice starts; needs audio.positional-sfx (gaps G8)
+  occlusion: false
 
 ui:
   # UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once [classic, modern, plus]
