@@ -82,6 +82,14 @@ G_BEGIN_DECLS
 #define LF_WORLD_FOE_ALLY (1u << 2)
 
 /**
+ * LF_WORLD_BODY_ENTITY_KEY:
+ * The gaps pass G1: the object data key of a game's pile that stands for
+ * a realm body (a guint64 entity id): a skinning of it names the body,
+ * so the realm checks the beast.
+ */
+#define LF_WORLD_BODY_ENTITY_KEY "lf-world-body-entity"
+
+/**
  * LF_WORLD_DOOR_OPEN:
  * Flag bit of a replicated door: open.
  */
@@ -298,6 +306,9 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   name the skill's #LfSkill nick, text "raised", number its new value
  *   (nick "skill";
  *   the gaps unit, appended after U17.5's; M19's units append too)
+ * @LF_WORLD_EVENT_ROOM: the realm runs the exterior room the player is
+ *   in (its random encounters, their bodies and its gather spots): name
+ *   the room key, number 1 (nick "room"; the gaps pass G1, appended)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -333,7 +344,9 @@ typedef enum {
 	/* M19 (U19.4): the big content */
 	LF_WORLD_EVENT_CONTENT,
 	/* the gaps unit (M15 .. M17) */
-	LF_WORLD_EVENT_SKILL
+	LF_WORLD_EVENT_SKILL,
+	/* the gaps pass G1: server-run exteriors */
+	LF_WORLD_EVENT_ROOM
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
@@ -681,6 +694,17 @@ lf_online_world_build_import(
  */
 GVariant *
 lf_online_world_get_character(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_get_run_exterior:
+ * @self: an #LfOnlineWorld
+ * The gaps pass G1: the exterior room the realm last said it runs
+ * (%LF_WORLD_EVENT_ROOM): there the realm rolls the random encounters,
+ * so the game rolls none of its own.
+ * Returns: (transfer none) (nullable): the room key, %NULL before any
+ */
+const gchar *
+lf_online_world_get_run_exterior(LfOnlineWorld *self);
 
 /**
  * lf_online_world_get_renown:

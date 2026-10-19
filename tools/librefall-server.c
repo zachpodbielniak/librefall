@@ -550,6 +550,9 @@ main(
 		                            lf_session_get_enemies(lf_server_session_source_get_session(source)));
 		lf_server_world_set_magic(lf_server_get_world(server),
 		                          lf_session_get_magic(lf_server_session_source_get_session(source)));
+		/* G1: the exteriors' random encounters are the session's spawns */
+		lf_server_world_set_foe_maker(lf_server_get_world(server), lf_server_session_source_foe_maker,
+		                              g_object_ref(source), g_object_unref);
 		/* M19: the raids' personal loot is rolled from the same templates */
 		lf_server_raids_use_item_templates(lf_server_get_raids(server),
 		                                   lf_session_get_item_templates(

@@ -30,6 +30,7 @@
 #include "professions/lf-materials-bag.h"
 #include "professions/lf-professions-table.h"
 #include "professions/lf-timing-act.h"
+#include "world/lf-overworld.h"
 
 G_BEGIN_DECLS
 
@@ -55,6 +56,23 @@ G_BEGIN_DECLS
  * arrival.
  */
 #define LF_PROFESSIONS_NODES_PER_SPACE (12)
+
+/**
+ * LF_PROFESSIONS_NODES_PER_PIXEL:
+ *
+ * The gaps unit G1 (U13.1): the most gather nodes of one map pixel
+ * outside (lf_professions_exterior_spots()).
+ */
+#define LF_PROFESSIONS_NODES_PER_PIXEL (24)
+
+/**
+ * LF_PROFESSIONS_BODY_MOBILE_KEY:
+ *
+ * The gaps unit G1: the object data key of a container that stands for a
+ * slain beast held elsewhere (a realm's body: the mobile id plus one, as
+ * a GINT_TO_POINTER()); opening it skins that beast.
+ */
+#define LF_PROFESSIONS_BODY_MOBILE_KEY "lf-professions-body-mobile"
 
 #define LF_TYPE_PROFESSIONS (lf_professions_get_type())
 G_DECLARE_FINAL_TYPE(LfProfessions, lf_professions, LF, PROFESSIONS, GObject)
@@ -1067,6 +1085,41 @@ lf_professions_make_product(
 	guint64         seed,
 	GError        **error
 );
+
+/**
+ * lf_professions_exterior_spots:
+ * @overworld: the overworld
+ * @map_x: a map pixel X
+ * @map_y: a map pixel Y
+ *
+ * The gaps unit G1 (U13.1): where gather nodes grow in a map pixel
+ * outside: up to %LF_PROFESSIONS_NODES_PER_PIXEL points on the ground
+ * of the pixel, off the water and off its town's blocks, drawn from a
+ * stream of the pixel alone, so every game and the realm (which checks
+ * gathers against them) find the same spots.  The pixel must be loaded.
+ *
+ * Returns: (transfer full) (element-type gfloat): x, y, z triples in the
+ *   pixel's fixed frame (lf_overworld_get_pixel_frame_origin()); empty
+ *   when the pixel is not loaded
+ */
+GArray *
+lf_professions_exterior_spots(
+	LfOverworld *overworld,
+	gint         map_x,
+	gint         map_y
+);
+
+/**
+ * lf_professions_get_skinning_container:
+ * @self: an #LfProfessions
+ *
+ * The gaps unit G1: while a body is skinned (the gather handler runs),
+ * the container opened.
+ *
+ * Returns: (transfer none) (nullable): the container, %NULL otherwise
+ */
+LfContainer *
+lf_professions_get_skinning_container(LfProfessions *self);
 
 G_END_DECLS
 

@@ -3193,8 +3193,18 @@ site_ground(
 	}
 	overworld = lf_world_get_overworld(world);
 	if (overworld == NULL ||
-	    !lf_overworld_get_pixel_scene_origin(overworld, site->map_x, site->map_y, origin))
+	    !lf_overworld_get_pixel_frame_origin(overworld, site->map_x, site->map_y, origin))
 		return;
+	/* G1: a town site made from the map was placed from the town's origin
+	 * (its south-west corner); the room's frame is the pixel's fixed one */
+	if (site->kind == LF_RAID_SITE_TOWN && site->derived) {
+		gfloat scene[3];
+
+		if (lf_overworld_get_pixel_scene_origin(overworld, site->map_x, site->map_y, scene)) {
+			site->pos[0] += (gdouble)(scene[0] - origin[0]);
+			site->pos[2] += (gdouble)(scene[2] - origin[2]);
+		}
+	}
 	if (site->kind == LF_RAID_SITE_BOSS && site->derived) {
 		gfloat feet[3];
 

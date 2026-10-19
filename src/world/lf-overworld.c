@@ -1443,6 +1443,52 @@ lf_overworld_get_pixel_scene_origin(
 }
 
 gboolean
+lf_overworld_get_pixel_frame_origin(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gfloat      *out_origin
+){
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	g_return_val_if_fail(out_origin != NULL, FALSE);
+
+	/* the map pixel origin carries the floating origin's height: engine Y of world height 0 */
+	lf_streaming_plan_get_map_pixel_origin(self->plan, map_pixel_x, map_pixel_y, out_origin);
+	return TRUE;
+}
+
+gboolean
+lf_overworld_get_pixel_location_rect(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gfloat       clearance,
+	gfloat      *out_rect
+){
+	PixelRecord *rec;
+	gfloat origin[3];
+	gfloat width;
+	gfloat height;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+	g_return_val_if_fail(out_rect != NULL, FALSE);
+
+	rec = lookup_record(self, map_pixel_x, map_pixel_y);
+	/* without BLOCKS.BSA the location has no anchor: no area either */
+	if (rec == NULL || rec->location == NULL || self->blocks == NULL)
+		return FALSE;
+	lf_overworld_get_pixel_scene_origin(self, map_pixel_x, map_pixel_y, origin);
+	width = (gfloat)lf_location_get_width(rec->location) * LF_RMB_SIDE;
+	height = (gfloat)lf_location_get_height(rec->location) * LF_RMB_SIDE;
+	/* the blocks run east (+X) and north (-Z) from the location's origin */
+	out_rect[0] = origin[0] - clearance;
+	out_rect[1] = origin[2] - height - clearance;
+	out_rect[2] = origin[0] + width + clearance;
+	out_rect[3] = origin[2] + clearance;
+	return TRUE;
+}
+
+gboolean
 lf_overworld_get_map_pixel_start(
 	LfOverworld *self,
 	gint         map_pixel_x,

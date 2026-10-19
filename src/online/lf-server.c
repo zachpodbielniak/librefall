@@ -60,6 +60,9 @@
 /* origins the log-in gate tracks */
 #define GATE_ORIGINS (4096)
 
+/* G1: steps in a row the walk data may refuse before the client's way is taken (two seconds) */
+#define STEP_REFUSALS (40)
+
 typedef struct _Peer Peer;
 
 struct _LfServerRoom {
@@ -83,6 +86,7 @@ struct _Peer {
 	guint64           entity_id;
 	gchar            *room;
 	gdouble           pos[3];
+	guint             refused_steps; /* G1: steps in a row the walk data refused */
 	gdouble           yaw;
 	guint64           last_input;
 	gint64            last_input_us;
@@ -235,6 +239,7 @@ lf_server_room_publish(
 	guint64 *entity;
 	guint64 id;
 	gboolean created;
+	gdouble at[3];
 
 	g_return_val_if_fail(LF_IS_SERVER_ROOM(self), 0);
 
@@ -256,7 +261,18 @@ lf_server_room_publish(
 	created = entity == NULL;
 	id = created ? self->server->next_entity : *entity;
 	state = lf_online_entity_state_new(kind, name, yaw, flags);
-	if (!lrg_mmo_replicator_upsert(self->server->replicator, id, self->key, x, y, z, state, &local)) {
+	/* G1: an exterior room's objects live in the overworld zone, in its frame */
+	{
+		gdouble here[3];
+
+		here[0] = x;
+		here[1] = y;
+		here[2] = z;
+		lf_online_room_to_overworld(self->key, here, at);
+	}
+	if (!lrg_mmo_replicator_upsert(self->server->replicator, id,
+	                               lf_online_room_replication_zone(self->key), at[0], at[1], at[2],
+	                               state, &local)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "room %s: %s", self->key,
 		            local->message);
 		return 0;
@@ -831,15 +847,19 @@ publish_body(
 ){
 	g_autoptr(GBytes) state = NULL;
 	g_autoptr(GError) error = NULL;
+	gdouble at[3];
 
 	if (peer->room == NULL)
 		return;
+	/* G1: outside, the body is published in the overworld zone (interest crosses pixels) */
+	lf_online_room_to_overworld(peer->room, peer->pos, at);
 	state = lf_online_entity_state_new(LF_ONLINE_ENTITY_PLAYER,
 	                                   lf_server_identity_get_display_name(peer->identity),
 	                                   peer->yaw,
 	                                   peer->flags | (peer->bot ? LF_ONLINE_PLAYER_FLAG_BOT : 0));
-	if (!lrg_mmo_replicator_upsert(self->replicator, peer->entity_id, peer->room,
-	                               peer->pos[0], peer->pos[1], peer->pos[2], state, &error))
+	if (!lrg_mmo_replicator_upsert(self->replicator, peer->entity_id,
+	                               lf_online_room_replication_zone(peer->room), at[0], at[1], at[2],
+	                               state, &error))
 		g_warning("online server: body of %s: %s",
 		          lf_server_identity_get_account(peer->identity), error->message);
 }
@@ -880,12 +900,14 @@ handle_enter(
 	GVariant *payload
 ){
 	g_autoptr(GError) error = NULL;
+	g_autofree gchar *previous = NULL;
 	guint64 sequence;
 	const gchar *key;
 	gdouble x;
 	gdouble y;
 	gdouble z;
 	gdouble yaw;
+	gdouble previous_pos[3];
 	LfServerRoom *room;
 
 	g_variant_get(payload, "(t&sdddd)", &sequence, &key, &x, &y, &z, &yaw);
@@ -911,6 +933,8 @@ handle_enter(
 		/* stays in its old room, or roomless */
 		return;
 	}
+	previous = g_strdup(peer->room);
+	memcpy(previous_pos, peer->pos, sizeof(previous_pos));
 	if (g_strcmp0(peer->room, key) != 0) {
 		leave_room(self, peer);
 		g_free(peer->room);
@@ -918,7 +942,36 @@ handle_enter(
 		room->players++;
 		lf_server_finder_entered(self->finder, lf_server_identity_get_account(peer->identity), key);
 	}
-	/* a new space starts where the client arrived: its spawn is its input */
+	/*
+	 * A new space starts where the client arrived: its spawn is its input.
+	 * G1 (U16.1): walking into a neighbouring pixel is no new space: the
+	 * frames are fixed, so the arrival must lie where the body was (within
+	 * one input's reach); a farther one keeps the body's own place.
+	 */
+	{
+		gdouble offset[3];
+
+		if (previous != NULL && g_strcmp0(previous, key) != 0 &&
+		    lf_online_room_frame_offset(previous, key, offset) &&
+		    fabs(offset[0]) <= (gdouble)LF_TERRAIN_SIZE && fabs(offset[2]) <= (gdouble)LF_TERRAIN_SIZE) {
+			gdouble was[3];
+			gdouble allowed;
+			gdouble dt;
+
+			was[0] = previous_pos[0] + offset[0];
+			was[1] = previous_pos[1] + offset[1];
+			was[2] = previous_pos[2] + offset[2];
+			dt = (gdouble)(g_get_monotonic_time() - peer->last_input_us) / (gdouble)G_USEC_PER_SEC;
+			allowed = lf_server_config_get_max_speed(self->config) * CLAMP(dt, 0.05, 0.5) * 1.25 + 0.25;
+			if (sqrt((x - was[0]) * (x - was[0]) + (y - was[1]) * (y - was[1]) + (z - was[2]) * (z - was[2])) >
+			    allowed) {
+				x = was[0];
+				y = was[1];
+				z = was[2];
+				self->clamped++;
+			}
+		}
+	}
 	peer->pos[0] = x;
 	peer->pos[1] = y;
 	peer->pos[2] = z;
@@ -963,6 +1016,31 @@ handle_input(
 		d[1] *= scale;
 		d[2] *= scale;
 		self->clamped++;
+	}
+	/*
+	 * G1 (U16.1): where the realm runs the room the step must agree with
+	 * its walk data (no wall, no shut door, not under the ground); a
+	 * refused step leaves the body where it was and the client is
+	 * corrected.  The realm's data can differ from the game's (a moving
+	 * platform stands still on the server): after STEP_REFUSALS refusals
+	 * in a row the client's way is taken, so nobody is held in place.
+	 */
+	{
+		gdouble to[3];
+
+		to[0] = peer->pos[0] + d[0];
+		to[1] = peer->pos[1] + d[1];
+		to[2] = peer->pos[2] + d[2];
+		if (!lf_server_world_check_step(self->world, peer->room, peer->pos, to) &&
+		    peer->refused_steps < STEP_REFUSALS) {
+			peer->refused_steps++;
+			self->clamped++;
+			d[0] = 0.0;
+			d[1] = 0.0;
+			d[2] = 0.0;
+		} else {
+			peer->refused_steps = 0;
+		}
 	}
 	peer->pos[0] += d[0];
 	peer->pos[1] += d[1];
@@ -1306,9 +1384,15 @@ send_state(
 	/* a page: when the last one was acknowledged, or again after a while */
 	send_page = FALSE;
 	if (peer->pending_page == 0 || now - peer->pending_sent_us >= PAGE_RESEND_US) {
+		gdouble at[3];
+
 		more = FALSE;
-		page = lrg_mmo_replicator_build_page(self->replicator, peer->peer_id, peer->room,
-		                                     peer->pos[0], peer->pos[1], peer->pos[2],
+		/* G1: outside, the viewer looks round the overworld zone (its neighbours' pixels too);
+		 * the page's positions are in the overworld frame, which the client converts */
+		lf_online_room_to_overworld(peer->room, peer->pos, at);
+		page = lrg_mmo_replicator_build_page(self->replicator, peer->peer_id,
+		                                     lf_online_room_replication_zone(peer->room),
+		                                     at[0], at[1], at[2],
 		                                     lf_server_config_get_interest_radius(self->config),
 		                                     lf_server_config_get_page_budget(self->config),
 		                                     &more, &error);

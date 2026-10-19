@@ -96,6 +96,7 @@ Consequences:
 - =lf_scene_get_flat()= / =lf_scene_get_marker()= on a pixel scene return anchor-relative positions; add the scene origin for engine positions.
 - =spawn-flat= hook events for overworld pixels carry anchor-relative =x=, =y=, =z= (as the single-scene viewer's carry scene positions).
 - The features' scene of =LfGame= is in engine space: =LfGame= shifts its flats on every rebase (models in that scene would not move; nothing adds any today).
+- The gaps pass G1: a pixel's *fixed frame* (=lf_overworld_get_pixel_frame_origin()=) is the map pixel origin without the anchor, at the world's height zero: the same for every game and the realm, any pixel (loaded or not), neighbours exactly a pixel apart.  Online exterior rooms, the realm's exterior plans and exterior gather spots use it; =lf_overworld_get_pixel_location_rect()= gives a loaded pixel's town area (its blocks plus a clearance) in engine space.
 
 =lf_overworld_get_ground_height(x, z)= converts an engine position to absolute, asks =lrg_terrain_height_at()= (bilinear, headless) and converts the height back (minus the absolute origin's Y, i.e. plus the plan's origin height).  =lf_overworld_ground_func()= is the same with the =LfGroundFunc= signature for =lf_camera_rig_set_ground_func()=.
 

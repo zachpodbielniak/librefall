@@ -1524,9 +1524,22 @@ gather_where(
 			return FALSE;
 		}
 	}
-	/* skinning a corpse: the beast is the game's */
-	if ((node->places & (LF_PT_PLACE_DUNGEON | LF_PT_PLACE_EXTERIOR)) == 0)
-		return TRUE;
+	/*
+	 * Skinning a corpse.  G1: where the realm runs the room (a dungeon's
+	 * foes, an exterior's encounters) the beasts are the realm's: the
+	 * body must be named, be a slain beast the node skins, in reach, and
+	 * be skinned once.  Elsewhere the beast is the game's own.
+	 */
+	if ((node->places & (LF_PT_PLACE_DUNGEON | LF_PT_PLACE_EXTERIOR)) == 0) {
+		guint64 body;
+
+		if ((node->places & LF_PT_PLACE_CORPSE) == 0)
+			return TRUE;
+		if (!g_variant_lookup(args, "body", "t", &body))
+			body = 0;
+		return lf_server_world_claim_body(lf_server_get_world(self->server), account, body, node->mobiles,
+		                                  LF_SERVER_CRAFTING_BODY_REACH, message);
+	}
 	room = room_of(self, account, &key);
 	if (room == NULL)
 		return TRUE;

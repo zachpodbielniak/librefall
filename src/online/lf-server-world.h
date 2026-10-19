@@ -106,6 +106,34 @@ typedef enum {
 GType lf_server_harm_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_SERVER_HARM (lf_server_harm_get_type())
 
+/**
+ * LF_SERVER_WORLD_MAX_HEIGHTS:
+ * The gaps pass G1: the most rows (and columns) of an exterior plan's
+ * ground grid ("heights").
+ */
+#define LF_SERVER_WORLD_MAX_HEIGHTS (257)
+
+/**
+ * LF_SERVER_WORLD_MAX_ENCOUNTERS:
+ * The gaps pass G1: the most random encounters one exterior room keeps
+ * alive at once.
+ */
+#define LF_SERVER_WORLD_MAX_ENCOUNTERS (8)
+
+/**
+ * LF_SERVER_WORLD_STEP_HEIGHT:
+ * The gaps pass G1: the height over the feet at which a player's step
+ * is checked against the walls of a room with a walk mesh.
+ */
+#define LF_SERVER_WORLD_STEP_HEIGHT (0.6)
+
+/**
+ * LF_SERVER_WORLD_UNDERGROUND:
+ * The gaps pass G1: how far below an exterior's ground (its plan's grid)
+ * a player's feet may go before a further fall is refused.
+ */
+#define LF_SERVER_WORLD_UNDERGROUND (4.0)
+
 #define LF_TYPE_SERVER_WORLD (lf_server_world_get_type())
 G_DECLARE_FINAL_TYPE(LfServerWorld, lf_server_world, LF, SERVER_WORLD, GObject)
 
@@ -530,6 +558,16 @@ lf_server_world_give_gold(
  */
 
 /**
+ * LfServerWorld::encounter:
+ * @world: the #LfServerWorld
+ * @room: the exterior room key
+ * @id: the foe's plan id
+ * @mobile: its mobile id
+ * @account: the player it appeared for
+ * The gaps pass G1: the realm rolled a random encounter outside.
+ */
+
+/**
  * LfServerWorld::player-died:
  * @world: the #LfServerWorld
  * @account: the account
@@ -549,6 +587,130 @@ lf_server_world_give_gold(
  * A player's shot or spell (U17.5) hurt another player, as the harm
  * guard (lf_server_world_set_harm_func()) allowed.
  */
+
+/* ------------------------------------------------------------------ */
+/* The gaps pass G1: server-run exteriors                             */
+
+/**
+ * LfServerFoeMaker:
+ * @mobile: the encounter's mobile id
+ * @level: the level of the player it appeared for
+ * @id: the plan id the foe must have
+ * @at: (array fixed-size=3): where it stands, in the room's frame
+ * @user_data: data given to lf_server_world_set_foe_maker()
+ * Makes the plan entry of an exterior encounter's foe (the server's
+ * session: lf_server_session_source_make_foe()).
+ * Returns: (transfer floating) (nullable): an a{sv} entry of a plan's
+ *   "foes", %NULL when the mobile cannot be made
+ */
+typedef GVariant *(*LfServerFoeMaker)(gint           mobile,
+                                      guint          level,
+                                      guint32        id,
+                                      const gdouble *at,
+                                      gpointer       user_data);
+
+/**
+ * lf_server_world_set_foe_maker:
+ * @self: an #LfServerWorld
+ * @maker: (nullable) (scope notified) (closure user_data) (destroy destroy):
+ *   the maker, %NULL for the enemy catalog alone (classic level and
+ *   health, nothing carried)
+ * @user_data: data for @maker
+ * @destroy: (nullable): frees @user_data
+ * The gaps pass G1: who makes the foes of exterior encounters.
+ */
+void
+lf_server_world_set_foe_maker(
+	LfServerWorld    *self,
+	LfServerFoeMaker  maker,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+);
+
+/**
+ * lf_server_world_get_ground:
+ * @self: an #LfServerWorld
+ * @key: a running room
+ * @x: X in the room's frame
+ * @z: Z in the room's frame
+ * @out_height: (out): the ground's height there
+ * The gaps pass G1: the ground of a running exterior from its plan's
+ * grid ("heights", bilinear).
+ * Returns: %TRUE when the room runs and has a ground grid
+ */
+gboolean
+lf_server_world_get_ground(
+	LfServerWorld *self,
+	const gchar   *key,
+	gdouble        x,
+	gdouble        z,
+	gdouble       *out_height
+);
+
+/**
+ * lf_server_world_spawn_encounter:
+ * @self: an #LfServerWorld
+ * @account: a playing account in a running exterior
+ * @mobile: the foe's mobile id
+ * @error: return location for a #GError
+ * The gaps pass G1: stands one encounter foe of @mobile for @account,
+ * as a spawn minute's roll would (tests, mods, the console).
+ * Returns: %TRUE when it stands
+ */
+gboolean
+lf_server_world_spawn_encounter(
+	LfServerWorld  *self,
+	const gchar    *account,
+	gint            mobile,
+	GError        **error
+);
+
+/**
+ * lf_server_world_check_step:
+ * @self: an #LfServerWorld
+ * @key: the room the step is in
+ * @from: (array fixed-size=3): where the player stood
+ * @to: (array fixed-size=3): where the step ends
+ * The gaps pass G1 (U16.1): whether a player's step agrees with the
+ * room's walk data where the realm runs the room: with a walk mesh the
+ * step at %LF_SERVER_WORLD_STEP_HEIGHT passes no wall and no shut door;
+ * outside, it does not sink further below the ground than
+ * %LF_SERVER_WORLD_UNDERGROUND.  A room the realm does not run passes.
+ * Returns: %TRUE when the step stands
+ */
+gboolean
+lf_server_world_check_step(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+);
+
+/**
+ * lf_server_world_claim_body:
+ * @self: an #LfServerWorld
+ * @account: the playing account that skins
+ * @body: the body's replicated entity id, 0 when not named
+ * @mobiles: (nullable) (element-type gint): the mobile ids the corpse
+ *   node skins
+ * @reach: how far the body may lie from the player
+ * @message: (out) (transfer none): why it is refused
+ * The gaps pass G1 (M18): in a room the realm runs the bodies are the
+ * realm's: a skinning must name a slain foe of the room within @reach,
+ * of a mobile in @mobiles, not skinned since it fell (it is marked
+ * skinned).  In a room the realm does not run the beasts are the game's
+ * own and nothing is checked.
+ * Returns: %TRUE when the skinning may go on
+ */
+gboolean
+lf_server_world_claim_body(
+	LfServerWorld  *self,
+	const gchar    *account,
+	guint64         body,
+	GArray         *mobiles,
+	gdouble         reach,
+	const gchar   **message
+);
 
 G_END_DECLS
 

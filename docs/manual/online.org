@@ -92,7 +92,7 @@ You may play several characters of your own at once on one machine ([[file:../on
 
 * The shared world
 
-On a realm that runs its rooms ([[file:../online/world.org][online/world.org]]), the dungeons and buildings are shared: everybody fights the same foes, opens the same doors and finds the same chests, and the realm remembers a cleared dungeon for a while (an hour by default) before its foes return.
+On a realm that runs its rooms ([[file:../online/world.org][online/world.org]]), the dungeons and buildings are shared: everybody fights the same foes, opens the same doors and finds the same chests, and the realm remembers a cleared dungeon for a while (an hour by default) before its foes return.  Outside, on a realm with its own game data, the realm rolls the random encounters of the wilds and the night (Daggerfall's chances, for every player there): everybody near sees and fights the same beasts, their bodies are the realm's piles, and your game rolls none of its own there.  Players in the neighbouring map pixels are seen across the border.
 
 The realm fights by Daggerfall's rules ([[file:../online/combat.org][online/combat.org]]): its foes walk round the walls and through the doors (a rat waits at a closed door; most others open it), notice you when they see you, and the archers and spellcasters among them shoot and cast from afar.  Your blows, arrows and spells on the realm's foes are the realm's to roll: your bow shoots your realm character's arrows (one spent per shot), your spells cost your realm character's spell points with the classic price, and both need a clear line.  You cannot hurt other players unless the place allows it (duels, arenas, the wild zone).
 

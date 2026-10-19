@@ -67,7 +67,7 @@ Values 1 .. 63 travel from the client to the server, 64 .. 127 from the server t
 | 83 | =rule-result= | server | =(tbv)=: request id, whether the server decided it, the value (=x=, finite =d= or =b=) | 256 B | the answer to =rule= (U16.5) |
 | 84 | =command-result= | server | =(tbs)=: request id, success, the answer | 4 KiB | the answer to =command= (U16.5) |
 | 85 | =clock= | server | =(txd)=: world seconds, server Unix time (µs), time scale (0 .. 1000) | 64 B | the realm clock |
-| 86 | =world-event= | server | =(ytssi)=: =LfWorldEventKind= (=hit= .. =sent=, then =travelling=, =arrived=, =departed=, =cloud=; U17.5 =shot=, =spell=; M19 U19.3 =raid=, =mount=, =raid-site=, =plane=, =town=, U19.4 =content=, the gaps unit =skill=: name the skill's nick, text "raised", number its new value; [[file:raids.org][raids.org]], [[file:../bigcontent/server.org][bigcontent/server.org]]), entity id, name (64), text (1024), number | 4 KiB | something happened in the shared world (or a refusal) |
+| 86 | =world-event= | server | =(ytssi)=: =LfWorldEventKind= (=hit= .. =sent=, then =travelling=, =arrived=, =departed=, =cloud=; U17.5 =shot=, =spell=; M19 U19.3 =raid=, =mount=, =raid-site=, =plane=, =town=, U19.4 =content=, the gaps unit =skill=: name the skill's nick, text "raised", number its new value; the gaps pass G1 =room=: name the exterior room the realm runs, number 1; [[file:raids.org][raids.org]], [[file:../bigcontent/server.org][bigcontent/server.org]]), entity id, name (64), text (1024), number | 4 KiB | something happened in the shared world (or a refusal) |
 | 87 | =contents= | server | =(tua(tsyuay))=: container, gold, up to 64 items (realm id, name, tier, value, state) | 531 KiB | what a container or body holds |
 | 88 | =grant= | server | =(tsyuay(stxsay))=: realm item id (0: gold), name, tier, value, state (empty for gold), receipt | 8.5 KiB | the player received an item or gold |
 | 89 | =receipt= | server | =(stxsay)=: kind, serial, Unix time, body, HMAC-SHA256 (32 bytes) | 2 KiB | a signed receipt |
@@ -128,6 +128,8 @@ The hello names the client's librefall version (=LF_VERSION_STRING=) and protoco
 | =interior:custom:NAME= | a custom interior (the large wagon), NAME 1 to 64 of letters, digits, =_ - . : /= |
 
 Numbers have no leading zeros, so every room has one spelling.  =lf_online_room_key_for_world()= gives the client's current room.
+
+Positions are in the room's frame: inside, the space's own; outside (the gaps pass G1), the map pixel's fixed frame, its south-west corner at the world's height zero (=lf_overworld_get_pixel_frame_origin()=), so neighbouring exterior rooms are whole pixels apart (=lf_online_room_frame_offset()=).  The replication pages of an exterior room carry positions in the overworld frame (=lf_online_room_to_overworld()=, zone =LF_ONLINE_OVERWORLD_ZONE=), which =lf_online_client_get_entity()= gives back in the client's room frame; every other message keeps room-frame positions.  A G1 client and a client before it disagree on exterior positions (the frame was the pixel's scene origin, with the town's anchor); the minor version check keeps them apart.
 
 * Bots on the wire (U17.3)
 

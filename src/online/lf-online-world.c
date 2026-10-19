@@ -73,7 +73,8 @@ G_DEFINE_ENUM_TYPE(LfWorldEventKind, lf_world_event_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_PLANE, "plane"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_TOWN, "town"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_CONTENT, "content"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SKILL, "skill"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_SKILL, "skill"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_EVENT_ROOM, "room"))
 
 G_DEFINE_ENUM_TYPE(LfWorldCloudOp, lf_world_cloud_op,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_CLOUD_LIST, "list"),
@@ -401,7 +402,7 @@ lf_world_validate_payload(
 		g_variant_get(payload, "(yt&s&si)", &kind, &entity, &name, &text, &number);
 		(void)entity;
 		(void)number;
-		return kind <= LF_WORLD_EVENT_SKILL && text_ok(name, 64) && text_ok(text, 1024);
+		return kind <= LF_WORLD_EVENT_ROOM && text_ok(name, 64) && text_ok(text, 1024);
 	}
 	case LF_ONLINE_OPCODE_CONTENTS: {
 		g_autoptr(GVariant) items = NULL;
@@ -701,6 +702,7 @@ lf_world_receipt_get_field(
 struct _LfOnlineWorld {
 	GObject         parent_instance;
 	LfOnlineClient *client;      /* weak */
+	gchar          *run_room;    /* G1: the exterior room the realm said it runs */
 	gulong          message_id;
 	gulong          state_id;
 	gboolean        has_clock;
@@ -942,6 +944,11 @@ on_message(
 		case LF_WORLD_EVENT_PLANE:
 			keep_sigil(self, name, text);
 			break;
+		case LF_WORLD_EVENT_ROOM:
+			/* G1: the realm runs this exterior (its encounters, bodies and spots) */
+			g_free(self->run_room);
+			self->run_room = number != 0 ? g_strdup(name) : NULL;
+			break;
 		case LF_WORLD_EVENT_HIT:
 		case LF_WORLD_EVENT_DAMAGED:
 		case LF_WORLD_EVENT_MISSED:
@@ -1136,6 +1143,7 @@ lf_online_world_finalize(GObject *object)
 	LfOnlineWorld *self;
 
 	self = LF_ONLINE_WORLD(object);
+	g_free(self->run_room);
 	g_clear_pointer(&self->character, g_variant_unref);
 	g_clear_pointer(&self->card, g_variant_unref);
 	g_clear_pointer(&self->mailbox, g_variant_unref);
@@ -1386,6 +1394,13 @@ lf_online_world_get_character(LfOnlineWorld *self)
 {
 	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
 	return self->character != NULL ? g_variant_ref(self->character) : NULL;
+}
+
+const gchar *
+lf_online_world_get_run_exterior(LfOnlineWorld *self)
+{
+	g_return_val_if_fail(LF_IS_ONLINE_WORLD(self), NULL);
+	return self->run_room;
 }
 
 gint
@@ -1732,7 +1747,7 @@ lf_online_world_get_raid_mark(
 
 			candidate = (LfRaid *)g_ptr_array_index(raids, i);
 			if (!lf_online_room_key_parse(candidate->room, &kind, &x, &y) || kind != LF_ONLINE_SPACE_EXTERIOR ||
-			    !lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin))
+			    !lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, origin))
 				continue;
 			d = hypotf((gfloat)candidate->position[0] + origin[0] - feet[0],
 			           (gfloat)candidate->position[2] + origin[2] - feet[2]);
@@ -1748,7 +1763,7 @@ lf_online_world_get_raid_mark(
 	memset(origin, 0, sizeof(origin));
 	if (kind == LF_ONLINE_SPACE_EXTERIOR &&
 	    (lf_world_get_overworld(world) == NULL ||
-	     !lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin)))
+	     !lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, origin)))
 		return FALSE;
 	out[0] = (gfloat)raid->position[0] + origin[0];
 	out[1] = (gfloat)raid->position[1] + origin[1];

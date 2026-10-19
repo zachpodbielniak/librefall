@@ -133,6 +133,8 @@ struct _LfWorldGame {
 	gint64          claim_us;
 	guint           died_id;
 	guint           picked_id;
+	/* G1: the session's random encounters were turned off for a realm-run exterior */
+	gboolean        encounters_off;
 };
 
 static LfSession *
@@ -164,7 +166,7 @@ player_entity(LfWorldGame *self)
 
 /*
  * The engine offset of the room the client is in: outside, the realm's
- * positions are relative to the map pixel's scene origin (as the online
+ * positions are in the map pixel's fixed frame (G1) (as the online
  * feature reports the player's); TRUE there, FALSE (a zero offset) in a
  * dungeon or interior.
  */
@@ -185,7 +187,7 @@ room_frame(
 		return FALSE;
 	world = session != NULL ? lf_session_get_world(session) : NULL;
 	return world != NULL && lf_world_get_overworld(world) != NULL &&
-	       lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin);
+	       lf_overworld_get_pixel_frame_origin(lf_world_get_overworld(world), x, y, origin);
 }
 
 /* the server governs health: set it, never killing the local player */
@@ -1066,7 +1068,7 @@ follow_foes(
 	for (i = 0; i < gone->len; i++)
 		lf_entity_manager_remove(entities, LF_ENTITY(g_ptr_array_index(gone, i)));
 
-	/* outside, the realm's positions are relative to the pixel's scene origin */
+	/* outside, the realm's positions are in the pixel's fixed frame (G1) */
 	exterior = room_frame(self, session, origin);
 	overworld = exterior ? lf_world_get_overworld(lf_session_get_world(session)) : NULL;
 	seen = g_hash_table_new(g_int64_hash, g_int64_equal);
@@ -1284,6 +1286,7 @@ follow_loot(
 	gpointer key;
 	gpointer value;
 	gfloat feet[3];
+	gfloat origin[3];
 	gdouble best;
 	guint64 nearest;
 	guint i;
@@ -1291,6 +1294,11 @@ follow_loot(
 	if (self->loot == NULL)
 		return;
 	lf_session_get_player_position(session, feet);
+	/* G1: outside, the realm's piles stand in the pixel's fixed frame */
+	room_frame(self, session, origin);
+	feet[0] -= origin[0];
+	feet[1] -= origin[1];
+	feet[2] -= origin[2];
 	seen = g_hash_table_new(g_int64_hash, g_int64_equal);
 	ids = lf_online_client_list_entities(self->client);
 	best = PROXY_REACH * PROXY_REACH;
@@ -1309,9 +1317,9 @@ follow_loot(
 		if (!lf_online_client_get_entity(self->client, *id, &kind, &name, pos, NULL, &flags) ||
 		    kind != LF_ONLINE_ENTITY_LOOT)
 			continue;
-		at[0] = (gfloat)pos[0];
-		at[1] = (gfloat)pos[1];
-		at[2] = (gfloat)pos[2];
+		at[0] = (gfloat)pos[0] + origin[0];
+		at[1] = (gfloat)pos[1] + origin[1];
+		at[2] = (gfloat)pos[2] + origin[2];
 		container = (LfContainer *)g_hash_table_lookup(self->proxies, id);
 		if (container == NULL) {
 			/* a slain foe's body lies as a pile; a chest is a treasure pile */
@@ -1323,8 +1331,18 @@ follow_loot(
 			lf_container_set_remote(container, TRUE);
 			if (name != NULL && name[0] != '\0')
 				lf_container_set_name(container, name);
+			/* G1 (M18): a slain beast's body is skinned through the realm, which checks it */
+			if ((flags & LF_WORLD_FOE_DEAD) != 0 && lf_world_flags_get_mobile(flags) >= 0) {
+				g_object_set_data(G_OBJECT(container), LF_PROFESSIONS_BODY_MOBILE_KEY,
+				                  GINT_TO_POINTER(lf_world_flags_get_mobile(flags) + 1));
+				g_object_set_data_full(G_OBJECT(container), LF_WORLD_BODY_ENTITY_KEY,
+				                       g_memdup2(id, sizeof(*id)), g_free);
+			}
 			g_hash_table_insert(self->proxies, g_memdup2(id, sizeof(*id)), container);
 			lf_loot_system_add(self->loot, container);
+		} else {
+			/* a pile outside follows the floating origin (and a moved body) */
+			lf_container_set_position(container, at);
 		}
 		g_hash_table_add(seen, id);
 		d = (pos[0] - feet[0]) * (pos[0] - feet[0]) + (pos[1] - feet[1]) * (pos[1] - feet[1]) +
@@ -1653,8 +1671,9 @@ room_mode(LfWorldGame *self)
 		                                 NULL, NULL, NULL))
 			continue;
 		if (exterior) {
-			/* the raids put foes (and their bodies) here; nothing else of an exterior is the server's */
-			if (kind == LF_ONLINE_ENTITY_FOE)
+			/* the raids (and G1's server-run exteriors) put foes and their bodies here: puppets
+			 * and the realm's piles beside the session's own world */
+			if (kind == LF_ONLINE_ENTITY_FOE || kind == LF_ONLINE_ENTITY_LOOT)
 				return 2;
 		} else if (kind != LF_ONLINE_ENTITY_PLAYER && kind != LF_ONLINE_ENTITY_OBJECT) {
 			return 1;
@@ -1666,9 +1685,40 @@ room_mode(LfWorldGame *self)
 /* ------------------------------------------------------------------ */
 /* The session                                                        */
 
+/*
+ * realm_encounters:
+ * G1: in an exterior the realm runs (LF_WORLD_EVENT_ROOM) the realm rolls
+ * the random encounters, so the session's own stay off there; anywhere
+ * else (and offline) they run again as they did.
+ */
+static void
+realm_encounters(
+	LfWorldGame *self,
+	LfSession   *session,
+	gboolean     realm_runs
+){
+	LfEncounters *encounters;
+
+	encounters = session != NULL ? lf_encounters_get_for_session(session) : NULL;
+	if (encounters == NULL) {
+		self->encounters_off = FALSE;
+		return;
+	}
+	if (realm_runs && !self->encounters_off && lf_encounters_get_enabled(encounters)) {
+		lf_encounters_set_enabled(encounters, FALSE);
+		self->encounters_off = TRUE;
+	} else if (!realm_runs && self->encounters_off) {
+		lf_encounters_set_enabled(encounters, TRUE);
+		/* the minutes while the realm rolled are not replayed here */
+		lf_encounters_prevent_spawns(encounters, session);
+		self->encounters_off = FALSE;
+	}
+}
+
 static void
 detach(LfWorldGame *self)
 {
+	realm_encounters(self, self->session, FALSE);
 	if (self->session != NULL) {
 		LfMacroRunner *runner;
 		LfBigContent *content;
@@ -1915,6 +1965,7 @@ lf_world_game_update(
 		self->commands = TRUE;
 	}
 	if (self->client == NULL || lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE) {
+		realm_encounters(self, session, FALSE);
 		if (self->deferring)
 			drop_puppets(self);
 		self->deferring = FALSE;
@@ -1952,6 +2003,12 @@ lf_world_game_update(
 	/* M19: the gate's portal in the street */
 	raid_walk_in(self);
 
+	/* G1: a realm-run exterior rolls its encounters on the realm */
+	realm_encounters(self, session,
+	                 lf_online_world_get_run_exterior(self->world) != NULL &&
+	                 g_strcmp0(lf_online_world_get_run_exterior(self->world),
+	                           lf_online_client_get_room(self->client)) == 0);
+
 	mode = room_mode(self);
 	if (mode == 0) {
 		if (self->deferring) {
@@ -1963,8 +2020,10 @@ lf_world_game_update(
 	}
 	self->deferring = TRUE;
 	if (mode == 2) {
-		/* a raid in an exterior: puppets for the server's foes beside the session's own world */
+		/* a raid in an exterior: puppets for the server's foes beside the session's own world;
+		 * G1 (U19.3): their bodies are the realm's piles in the loot window too */
 		follow_foes(self, session, FALSE);
+		follow_loot(self, session);
 		return;
 	}
 	/* the room's containers are the server's: the session's own leave once */

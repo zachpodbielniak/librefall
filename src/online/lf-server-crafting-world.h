@@ -42,6 +42,14 @@ G_BEGIN_DECLS
 #define LF_SERVER_CRAFTING_SPOT_SLACK (1.5)
 
 /**
+ * LF_SERVER_CRAFTING_BODY_REACH:
+ * The gaps pass G1: how far (engine units) a realm body may lie from the
+ * player who skins it (the game opens a realm pile within 2.9 units; the
+ * server's position lags a little).
+ */
+#define LF_SERVER_CRAFTING_BODY_REACH (4.5)
+
+/**
  * LF_SERVER_CRAFTING_MAX_STATIONS:
  * The most stations one room may describe or have placed (the gaps unit).
  */

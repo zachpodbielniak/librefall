@@ -29,6 +29,10 @@
 #define CRAFT_PERFECT_WIDTH (0.06)
 #define CRAFT_ACT_GRACE     (3.0)
 
+/* G1 (U13.1): exterior spots stay this far inside their pixel and this far off a town's blocks */
+#define EXTERIOR_SPOT_MARGIN    (8.0f)
+#define EXTERIOR_SPOT_CLEARANCE (2.0f * LF_RMB_TILE_SIDE)
+
 enum {
 	HOOK_ACTIVATE,
 	HOOK_SPACE,
@@ -108,6 +112,10 @@ struct _LfProfessions {
 	gpointer                 gather_data;
 	GDestroyNotify           gather_notify;
 	gboolean                 delegated;   /* the last gather went to the handler */
+	/* G1 (U13.1): exterior nodes are streamed with the terrain's pixels */
+	GHashTable              *placed_pixels; /* GINT (y * 1000 + x + 1) -> TRUE */
+	/* G1 (M18): the container a skinning comes from, while it does */
+	LfContainer             *skinning;
 };
 
 G_DEFINE_FINAL_TYPE(LfProfessions, lf_professions, G_TYPE_OBJECT)
@@ -186,6 +194,7 @@ lf_professions_finalize(GObject *object)
 	g_hash_table_unref(self->timers);
 	g_ptr_array_unref(self->nodes);
 	g_ptr_array_unref(self->stations);
+	g_hash_table_unref(self->placed_pixels);
 	g_free(self->bait);
 	g_free(self->owner);
 	g_free(self->crafting);
@@ -218,6 +227,7 @@ lf_professions_init(LfProfessions *self)
 	self->timers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->nodes = g_ptr_array_new_with_free_func(placed_node_free);
 	self->stations = g_ptr_array_new_with_free_func(placed_station_free);
+	self->placed_pixels = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->enabled = TRUE;
 	self->building = -1;
 	self->state = lrg_profession_state_new(LRG_PROFESSION_STATE_MAX_PROFESSIONS);
@@ -2195,22 +2205,6 @@ lf_professions_reset(LfProfessions *self)
  * The session: nodes in the world, activation, corpses, hooks
  * ========================================================================= */
 
-/* the weather climate of the player's map pixel (woodlands when unknown) */
-static gint
-climate_here(LfProfessions *self)
-{
-	LfWorld *world;
-	gint map_x;
-	gint map_y;
-	gint climate;
-
-	world = lf_session_get_world(self->session);
-	if (world == NULL || !lf_world_get_map_pixel(world, &map_x, &map_y) || lf_world_get_maps(world) == NULL)
-		return LF_WEATHER_CLIMATE_WOODLANDS;
-	climate = lf_maps_file_get_climate_index(lf_world_get_maps(world), map_x, map_y);
-	return climate < 0 ? LF_WEATHER_CLIMATE_WOODLANDS : (gint)lf_weather_climate_from_world(climate);
-}
-
 /* the nodes that may grow at @place in @climate */
 static GPtrArray *
 candidates(
@@ -2305,58 +2299,198 @@ place_dungeon(
 	}
 }
 
-/* places herbs, wood and stone around the player outside, by climate */
-static void
-place_exterior(LfProfessions *self)
-{
-	g_autoptr(GPtrArray) kinds = NULL;
-	g_autoptr(LfRandom) random = NULL;
-	g_autofree gchar *key = NULL;
-	LfOverworld *overworld;
+/* the climate of a map pixel for its nodes */
+static gint
+climate_at(
+	LfProfessions *self,
+	gint           map_x,
+	gint           map_y
+){
 	LfWorld *world;
-	gfloat feet[3];
-	gint map_x;
-	gint map_y;
-	guint tries;
-	guint placed;
+	gint climate;
 
 	world = lf_session_get_world(self->session);
-	overworld = lf_world_get_overworld(world);
-	if (overworld == NULL || !lf_world_get_map_pixel(world, &map_x, &map_y) ||
-	    lf_session_get_player(self->session) == NULL)
-		return;
-	lf_session_get_player_position(self->session, feet);
-	kinds = candidates(self, LF_PT_PLACE_EXTERIOR, climate_here(self));
+	if (world == NULL || lf_world_get_maps(world) == NULL)
+		return LF_WEATHER_CLIMATE_WOODLANDS;
+	climate = lf_maps_file_get_climate_index(lf_world_get_maps(world), map_x, map_y);
+	return climate < 0 ? LF_WEATHER_CLIMATE_WOODLANDS : (gint)lf_weather_climate_from_world(climate);
+}
+
+GArray *
+lf_professions_exterior_spots(
+	LfOverworld *overworld,
+	gint         map_x,
+	gint         map_y
+){
+	g_autofree gchar *key = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	GArray *spots;
+	gfloat frame[3];
+	gfloat rect[4];
+	gboolean has_rect;
+	guint tries;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(overworld), NULL);
+
+	spots = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	if (!lf_overworld_is_pixel_loaded(overworld, map_x, map_y))
+		return spots;
+	lf_overworld_get_pixel_frame_origin(overworld, map_x, map_y, frame);
+	has_rect = lf_overworld_get_pixel_location_rect(overworld, map_x, map_y, EXTERIOR_SPOT_CLEARANCE, rect);
+	/*
+	 * A stream of the pixel alone (no game seed): every game and the
+	 * realm find the same spots.  Both coordinates are drawn on every
+	 * try, so a rejected try never shifts the ones after it.
+	 */
+	key = g_strdup_printf("px%d,%d", map_x, map_y);
+	random = lf_random_new((guint64)g_str_hash(key) ^ G_GUINT64_CONSTANT(0x6a09e667f3bcc908));
+	for (tries = 0; tries < LF_PROFESSIONS_NODES_PER_PIXEL * 4 && spots->len / 3 < LF_PROFESSIONS_NODES_PER_PIXEL;
+	     tries++) {
+		gfloat at[3];
+		guint record;
+
+		/* the pixel runs east (+X) and north (-Z) from its fixed frame */
+		at[0] = frame[0] + lf_random_float_range(random, EXTERIOR_SPOT_MARGIN,
+		                                         LF_TERRAIN_SIZE - EXTERIOR_SPOT_MARGIN);
+		at[2] = frame[2] - lf_random_float_range(random, EXTERIOR_SPOT_MARGIN,
+		                                         LF_TERRAIN_SIZE - EXTERIOR_SPOT_MARGIN);
+		/* not in the streets of a town, never on the water */
+		if (has_rect && at[0] >= rect[0] && at[0] <= rect[2] && at[2] >= rect[1] && at[2] <= rect[3])
+			continue;
+		if (!lf_overworld_get_ground_height(overworld, at[0], at[2], &at[1]))
+			continue;
+		if (lf_overworld_get_tile_at(overworld, at[0], at[2], &record) && record == 0)
+			continue;
+		at[0] -= frame[0];
+		at[1] -= frame[1];
+		at[2] -= frame[2];
+		g_array_append_vals(spots, at, 3);
+	}
+	return spots;
+}
+
+/*
+ * place_pixel:
+ * G1 (U13.1): the nodes of one loaded map pixel on its spots
+ * (lf_professions_exterior_spots(), the realm's spots too); the kinds by
+ * the pixel's climate from the game's stream.  Keys px<x>,<y>#<n>.
+ */
+static void
+place_pixel(
+	LfProfessions *self,
+	LfOverworld   *overworld,
+	gint           map_x,
+	gint           map_y
+){
+	g_autoptr(GPtrArray) kinds = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(GArray) spots = NULL;
+	g_autofree gchar *key = NULL;
+	gfloat frame[3];
+	guint i;
+
+	g_hash_table_insert(self->placed_pixels, GINT_TO_POINTER(map_y * 1000 + map_x + 1), GINT_TO_POINTER(TRUE));
+	kinds = candidates(self, LF_PT_PLACE_EXTERIOR, climate_at(self, map_x, map_y));
 	if (kinds->len == 0)
 		return;
+	spots = lf_professions_exterior_spots(overworld, map_x, map_y);
+	lf_overworld_get_pixel_frame_origin(overworld, map_x, map_y, frame);
 	key = g_strdup_printf("px%d,%d", map_x, map_y);
 	random = stream_for(self, key);
-	placed = 0;
-	for (tries = 0; tries < LF_PROFESSIONS_NODES_PER_SPACE * 4 && placed < LF_PROFESSIONS_NODES_PER_SPACE; tries++) {
+	for (i = 0; i + 3 <= spots->len; i += 3) {
 		const LfPtNode *n;
 		PlacedNode *p;
 		gfloat at[3];
-		gfloat angle;
-		gfloat radius;
-		guint record;
 
 		n = (const LfPtNode *)g_ptr_array_index(kinds, (guint)lf_random_range(random, 0, (gint)kinds->len));
-		angle = lf_random_float_range(random, 0.0f, 6.2831853f);
-		radius = lf_random_float_range(random, 6.0f, 60.0f);
-		at[0] = feet[0] + cosf(angle) * radius;
-		at[2] = feet[2] + sinf(angle) * radius;
-		if (!lf_overworld_get_ground_height(overworld, at[0], at[2], &at[1]))
-			continue;
-		/* never on the water */
-		if (lf_overworld_get_tile_at(overworld, at[0], at[2], &record) && record == 0)
-			continue;
+		at[0] = frame[0] + g_array_index(spots, gfloat, i);
+		at[1] = frame[1] + g_array_index(spots, gfloat, i + 1);
+		at[2] = frame[2] + g_array_index(spots, gfloat, i + 2);
 		lf_professions_add_node(self, n->id, at);
 		/* exterior nodes are keyed by the map pixel, not the space */
 		p = (PlacedNode *)g_ptr_array_index(self->nodes, self->nodes->len - 1);
 		g_free(p->key);
-		p->key = g_strdup_printf("%s#%u", key, placed);
-		placed++;
+		p->key = g_strdup_printf("%s#%u", key, i / 3);
 	}
+}
+
+/*
+ * stream_exterior:
+ * G1 (U13.1): the nodes go with the terrain: every loaded pixel of the
+ * 3 x 3 round the player gets its nodes once, and the nodes of pixels
+ * that left that square go.  Returns whether anything changed.
+ */
+static gboolean
+stream_exterior(LfProfessions *self)
+{
+	GHashTableIter iter;
+	gpointer key;
+	LfOverworld *overworld;
+	LfWorld *world;
+	gboolean changed_any;
+	gint map_x;
+	gint map_y;
+	gint dx;
+	gint dy;
+	guint i;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	overworld = world != NULL ? lf_world_get_overworld(world) : NULL;
+	if (overworld == NULL || lf_world_get_space(world) != LF_SPACE_EXTERIOR ||
+	    !lf_world_get_map_pixel(world, &map_x, &map_y))
+		return FALSE;
+	changed_any = FALSE;
+	/* the pixels that left the square: their nodes go */
+	g_hash_table_iter_init(&iter, self->placed_pixels);
+	while (g_hash_table_iter_next(&iter, &key, NULL)) {
+		gint id;
+		gint px;
+		gint py;
+
+		id = GPOINTER_TO_INT(key) - 1;
+		px = id % 1000;
+		py = id / 1000;
+		if (ABS(px - map_x) <= 1 && ABS(py - map_y) <= 1)
+			continue;
+		{
+			g_autofree gchar *prefix = g_strdup_printf("px%d,%d#", px, py);
+
+			for (i = self->nodes->len; i > 0; i--) {
+				const PlacedNode *n = (const PlacedNode *)g_ptr_array_index(self->nodes, i - 1);
+
+				if (g_str_has_prefix(n->key, prefix))
+					g_ptr_array_remove_index(self->nodes, i - 1);
+			}
+		}
+		g_hash_table_iter_remove(&iter);
+		changed_any = TRUE;
+	}
+	/* the loaded pixels of the square that have none yet */
+	for (dy = -1; dy <= 1; dy++) {
+		for (dx = -1; dx <= 1; dx++) {
+			gint px;
+			gint py;
+
+			px = map_x + dx;
+			py = map_y + dy;
+			if (px < 0 || py < 0 || px >= 1000 || py >= 500 ||
+			    g_hash_table_contains(self->placed_pixels, GINT_TO_POINTER(py * 1000 + px + 1)) ||
+			    !lf_overworld_is_pixel_loaded(overworld, px, py))
+				continue;
+			place_pixel(self, overworld, px, py);
+			changed_any = TRUE;
+		}
+	}
+	return changed_any;
+}
+
+/* places herbs, wood and stone outside: the nodes of the loaded pixels round the player */
+static void
+place_exterior(LfProfessions *self)
+{
+	if (lf_session_get_player(self->session) == NULL)
+		return;
+	stream_exterior(self);
 }
 
 /* the space changed (or the map pixel): place its nodes */
@@ -2368,6 +2502,7 @@ place_nodes(LfProfessions *self)
 
 	g_ptr_array_set_size(self->stations, 0);
 	g_ptr_array_set_size(self->nodes, 0);
+	g_hash_table_remove_all(self->placed_pixels);
 	if (self->session == NULL || !lf_professions_is_enabled(self) ||
 	    !option_bool(self, "professions-gather-nodes", TRUE))
 		goto done;
@@ -2413,8 +2548,10 @@ on_pixel(
 	(void)event;
 	self = LF_PROFESSIONS(user_data);
 	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
-	if (world != NULL && lf_world_get_space(world) == LF_SPACE_EXTERIOR)
-		place_nodes(self);
+	/* G1 (U13.1): the square of pixels moved with the player: stream, keep the rest */
+	if (world != NULL && lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_professions_is_enabled(self) &&
+	    option_bool(self, "professions-gather-nodes", TRUE) && stream_exterior(self))
+		changed(self);
 	return FALSE;
 }
 
@@ -2464,18 +2601,30 @@ on_container_opened(
 	LfProfessions *self;
 	LfEntity *entity;
 	gint gathered;
+	gint mobile;
 
 	(void)session;
 	self = LF_PROFESSIONS(user_data);
 	if (!lf_professions_is_enabled(self) || !option_bool(self, "professions-auto-skin", TRUE) ||
-	    lf_container_get_kind(container) != LF_CONTAINER_KIND_CORPSE ||
 	    g_object_get_data(G_OBJECT(container), SKINNED_KEY) != NULL)
 		return;
-	entity = lf_container_get_entity(container);
-	if (entity == NULL || !LF_IS_ENEMY(entity) || !lf_professions_knows(self, "skinning"))
+	/* G1 (M18): a body the realm holds is a pile that names its beast */
+	mobile = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(container), LF_PROFESSIONS_BODY_MOBILE_KEY)) - 1;
+	if (mobile < 0) {
+		if (lf_container_get_kind(container) != LF_CONTAINER_KIND_CORPSE)
+			return;
+		entity = lf_container_get_entity(container);
+		if (entity == NULL || !LF_IS_ENEMY(entity))
+			return;
+		mobile = lf_enemy_get_mobile_id(LF_ENEMY(entity));
+	}
+	if (!lf_professions_knows(self, "skinning"))
 		return;
 	g_object_set_data(G_OBJECT(container), SKINNED_KEY, GINT_TO_POINTER(1));
-	gathered = lf_professions_skin(self, lf_enemy_get_mobile_id(LF_ENEMY(entity)), NULL, &error);
+	/* the gather handler may ask which body it is */
+	self->skinning = container;
+	gathered = lf_professions_skin(self, mobile, NULL, &error);
+	self->skinning = NULL;
 	if (gathered == 0 && self->delegated) {
 		message(self, "You skin the body for the realm.");
 	} else if (gathered > 0) {
@@ -2517,6 +2666,10 @@ on_pre_update(
 	if (delta <= 0.0 && self->session != NULL)
 		delta = lf_session_get_fixed_dt(self->session);
 	lf_professions_update(self, delta);
+	/* G1 (U13.1): neighbouring pixels load after the pixel change: their nodes follow */
+	if (lf_professions_is_enabled(self) && option_bool(self, "professions-gather-nodes", TRUE) &&
+	    stream_exterior(self))
+		changed(self);
 	return FALSE;
 }
 
@@ -2701,4 +2854,11 @@ lf_professions_get_gathering_position(
 		return FALSE;
 	memcpy(out_position, self->gathering_at, 3 * sizeof(gfloat));
 	return TRUE;
+}
+
+LfContainer *
+lf_professions_get_skinning_container(LfProfessions *self)
+{
+	g_return_val_if_fail(LF_IS_PROFESSIONS(self), NULL);
+	return self->skinning;
 }

@@ -524,6 +524,56 @@ lf_overworld_get_pixel_scene_origin(
 );
 
 /**
+ * lf_overworld_get_pixel_frame_origin:
+ * @self: an #LfOverworld
+ * @map_pixel_x: map pixel X
+ * @map_pixel_y: map pixel Y
+ * @out_origin: (out caller-allocates) (array fixed-size=3): current engine
+ *   position of the pixel's fixed frame
+ *
+ * The gaps unit G1: the fixed frame of a map pixel, the same for every
+ * game and the realm: its south-west corner (the map pixel origin, no
+ * location anchor) at the world's height zero.  Unlike
+ * lf_overworld_get_pixel_scene_origin() it needs no loaded pixel and no
+ * game data, so two neighbouring pixels' frames differ by exactly
+ * (dx * %LF_TERRAIN_SIZE, 0, dy * %LF_TERRAIN_SIZE).  Online exterior
+ * rooms, saved exterior positions and the realm's exterior plans use it.
+ *
+ * Returns: %TRUE (any pixel has its frame)
+ */
+gboolean
+lf_overworld_get_pixel_frame_origin(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gfloat      *out_origin
+);
+
+/**
+ * lf_overworld_get_pixel_location_rect:
+ * @self: an #LfOverworld
+ * @map_pixel_x: map pixel X
+ * @map_pixel_y: map pixel Y
+ * @clearance: how far round its blocks the area reaches (engine units)
+ * @out_rect: (out caller-allocates) (array fixed-size=4): the area's
+ *   engine X minimum, Z minimum, X maximum and Z maximum
+ *
+ * The gaps unit G1: the area of the pixel's location (its blocks, which
+ * run east and north from the location's origin, widened by
+ * @clearance), as PlayerGPS.IsPlayerInLocationRect takes it.
+ *
+ * Returns: %TRUE when the pixel is loaded and has a placed location
+ */
+gboolean
+lf_overworld_get_pixel_location_rect(
+	LfOverworld *self,
+	gint         map_pixel_x,
+	gint         map_pixel_y,
+	gfloat       clearance,
+	gfloat      *out_rect
+);
+
+/**
  * lf_overworld_get_map_pixel_start:
  * @self: an #LfOverworld
  * @map_pixel_x: map pixel X of a loaded pixel

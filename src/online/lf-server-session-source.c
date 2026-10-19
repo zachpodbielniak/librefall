@@ -219,6 +219,41 @@ add_position(
 	g_variant_dict_insert(dict, "z", "d", (gdouble)at[2]);
 }
 
+/* one plan entry of a living enemy with Daggerfall's numbers (floating a{sv}) */
+static GVariant *
+foe_entry(
+	LfEntity      *entity,
+	guint32        id,
+	const gdouble *at
+){
+	const LfMobileEnemy *mobile;
+	GVariantDict foe;
+	gint armor;
+
+	mobile = lf_enemy_get_definition(LF_ENEMY(entity));
+	g_variant_dict_init(&foe, NULL);
+	g_variant_dict_insert(&foe, "id", "u", id);
+	g_variant_dict_insert(&foe, "name", "s", lf_entity_get_name(entity));
+	g_variant_dict_insert(&foe, "mobile", "i", (gint32)lf_enemy_get_mobile_id(LF_ENEMY(entity)));
+	g_variant_dict_insert(&foe, "level", "u", (guint32)MAX(lf_entity_get_level(entity), 1));
+	g_variant_dict_insert(&foe, "health", "u",
+	                      (guint32)CLAMP(lf_entity_get_max_health(entity), 1, 100000));
+	g_variant_dict_insert(&foe, "damage-min", "u",
+	                      (guint32)CLAMP(mobile != NULL ? mobile->min_damage : 1, 1, 1000));
+	g_variant_dict_insert(&foe, "damage-max", "u",
+	                      (guint32)CLAMP(mobile != NULL ? MAX(mobile->max_damage,
+	                                                          mobile->min_damage) : 2, 1, 1000));
+	/* Daggerfall's armor value (lower is better, 0 .. 10ish) as a miss chance */
+	armor = mobile != NULL ? CLAMP((10 - mobile->armor_value) * 5, 0, 60) : 0;
+	g_variant_dict_insert(&foe, "armor", "u", (guint32)armor);
+	g_variant_dict_insert(&foe, "x", "d", at[0]);
+	g_variant_dict_insert(&foe, "y", "d", at[1]);
+	g_variant_dict_insert(&foe, "z", "d", at[2]);
+	g_variant_dict_insert(&foe, "gold", "u", (guint32)MAX(lf_entity_get_gold(entity), 0));
+	g_variant_dict_insert_value(&foe, "items", plan_items(lf_entity_get_items(entity)));
+	return g_variant_dict_end(&foe);
+}
+
 GVariant *
 lf_server_session_source_plan_session(LfSession *session)
 {
@@ -245,37 +280,19 @@ lf_server_session_source_plan_session(LfSession *session)
 	entities = lf_session_get_entities(session);
 	for (i = 0; entities != NULL && i < lf_entity_manager_get_count(entities); i++) {
 		LfEntity *entity;
-		const LfMobileEnemy *mobile;
-		GVariantDict foe;
 		gfloat at[3];
+		gdouble where[3];
 		guint32 id;
-		gint armor;
 
 		entity = lf_entity_manager_get_entity(entities, i);
 		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) ||
 		    !take_id(ids, lf_entity_get_load_id(entity), &id))
 			continue;
-		mobile = lf_enemy_get_definition(LF_ENEMY(entity));
 		lf_entity_get_position(entity, at);
-		g_variant_dict_init(&foe, NULL);
-		g_variant_dict_insert(&foe, "id", "u", id);
-		g_variant_dict_insert(&foe, "name", "s", lf_entity_get_name(entity));
-		g_variant_dict_insert(&foe, "mobile", "i", (gint32)lf_enemy_get_mobile_id(LF_ENEMY(entity)));
-		g_variant_dict_insert(&foe, "level", "u", (guint32)MAX(lf_entity_get_level(entity), 1));
-		g_variant_dict_insert(&foe, "health", "u",
-		                      (guint32)CLAMP(lf_entity_get_max_health(entity), 1, 100000));
-		g_variant_dict_insert(&foe, "damage-min", "u",
-		                      (guint32)CLAMP(mobile != NULL ? mobile->min_damage : 1, 1, 1000));
-		g_variant_dict_insert(&foe, "damage-max", "u",
-		                      (guint32)CLAMP(mobile != NULL ? MAX(mobile->max_damage,
-		                                                          mobile->min_damage) : 2, 1, 1000));
-		/* Daggerfall's armor value (lower is better, 0 .. 10ish) as a miss chance */
-		armor = mobile != NULL ? CLAMP((10 - mobile->armor_value) * 5, 0, 60) : 0;
-		g_variant_dict_insert(&foe, "armor", "u", (guint32)armor);
-		add_position(&foe, at);
-		g_variant_dict_insert(&foe, "gold", "u", (guint32)MAX(lf_entity_get_gold(entity), 0));
-		g_variant_dict_insert_value(&foe, "items", plan_items(lf_entity_get_items(entity)));
-		g_variant_builder_add_value(&foes, g_variant_dict_end(&foe));
+		where[0] = (gdouble)at[0];
+		where[1] = (gdouble)at[1];
+		where[2] = (gdouble)at[2];
+		g_variant_builder_add_value(&foes, foe_entry(entity, id, where));
 	}
 
 	/* --- the action doors --- */
@@ -352,6 +369,107 @@ lf_server_session_source_plan_session(LfSession *session)
 	                            g_variant_new("(ddd)", (gdouble)start[0], (gdouble)start[1],
 	                                          (gdouble)start[2]));
 	return g_variant_ref_sink(g_variant_dict_end(&plan));
+}
+
+/*
+ * plan_exterior:
+ * G1: the plan of an exterior room, the session standing outside at the
+ * pixel: in the pixel's fixed frame (lf_overworld_get_pixel_frame_origin())
+ * its ground as a grid of LF_SERVER_SESSION_SOURCE_HEIGHTS squared
+ * heights ("heights"), what the realm needs to roll its encounters
+ * ("exterior": the pixel's climate and its location's area) and the
+ * arrival as the spawn.  The overworld's foes are the realm's random
+ * encounters (LfServerWorld rolls them); nothing else of the pixel runs
+ * on the realm.
+ */
+static GVariant *
+plan_exterior(
+	LfServerSessionSource *self,
+	gint                   x,
+	gint                   y
+){
+	GVariantBuilder heights;
+	GVariantDict exterior;
+	GVariantDict plan;
+	LfOverworld *overworld;
+	LfWorld *world;
+	gfloat frame[3];
+	gfloat rect[4];
+	gfloat start[3];
+	gfloat step;
+	gint climate;
+	guint i;
+	guint j;
+
+	world = lf_session_get_world(self->session);
+	overworld = lf_world_get_overworld(world);
+	g_variant_dict_init(&plan, NULL);
+	if (overworld == NULL)
+		return g_variant_ref_sink(g_variant_dict_end(&plan));
+	lf_overworld_load_pending(overworld);
+	lf_overworld_get_pixel_frame_origin(overworld, x, y, frame);
+
+	/* the ground, sampled just inside the pixel's edges (the neighbours may not be loaded) */
+	step = LF_TERRAIN_SIZE / (gfloat)(LF_SERVER_SESSION_SOURCE_HEIGHTS - 1);
+	g_variant_builder_init(&heights, G_VARIANT_TYPE("ad"));
+	for (j = 0; j < LF_SERVER_SESSION_SOURCE_HEIGHTS; j++) {
+		for (i = 0; i < LF_SERVER_SESSION_SOURCE_HEIGHTS; i++) {
+			gfloat ex;
+			gfloat ez;
+			gfloat height;
+
+			ex = frame[0] + CLAMP((gfloat)i * step, 0.05f, LF_TERRAIN_SIZE - 0.05f);
+			ez = frame[2] - CLAMP((gfloat)j * step, 0.05f, LF_TERRAIN_SIZE - 0.05f);
+			if (!lf_overworld_get_ground_height(overworld, ex, ez, &height))
+				height = frame[1];
+			g_variant_builder_add(&heights, "d", (gdouble)(height - frame[1]));
+		}
+	}
+	g_variant_dict_insert_value(&plan, "heights", g_variant_builder_end(&heights));
+
+	g_variant_dict_init(&exterior, NULL);
+	climate = lf_world_get_maps(world) != NULL ? lf_maps_file_get_climate_index(lf_world_get_maps(world), x, y)
+	                                          : -1;
+	g_variant_dict_insert(&exterior, "climate", "i", (gint32)(climate >= 0 ? climate : LF_CLIMATE_DEFAULT));
+	if (lf_overworld_get_pixel_location_rect(overworld, x, y, 2.0f * LF_RMB_TILE_SIDE, rect))
+		g_variant_dict_insert(&exterior, "location", "(dddd)", (gdouble)(rect[0] - frame[0]),
+		                      (gdouble)(rect[1] - frame[2]), (gdouble)(rect[2] - frame[0]),
+		                      (gdouble)(rect[3] - frame[2]));
+	g_variant_dict_insert_value(&plan, "exterior", g_variant_dict_end(&exterior));
+	g_variant_dict_insert_value(&plan, "foes", g_variant_new_array(G_VARIANT_TYPE_VARDICT, NULL, 0));
+	/* the dead stand again where a player arriving at the pixel would */
+	if (lf_overworld_get_map_pixel_start(overworld, x, y, start))
+		g_variant_dict_insert_value(&plan, "spawn",
+		                            g_variant_new("(ddd)", (gdouble)(start[0] - frame[0]),
+		                                          (gdouble)(start[1] - frame[1]),
+		                                          (gdouble)(start[2] - frame[2])));
+	return g_variant_ref_sink(g_variant_dict_end(&plan));
+}
+
+/* puts the source's session outside at the map pixel (x, y) */
+static gboolean
+enter_exterior(
+	LfServerSessionSource  *self,
+	gint                    x,
+	gint                    y,
+	GError                **error
+){
+	g_autoptr(GVariant) restored = NULL;
+	GVariantDict state;
+	LfWorld *world;
+	gint at_x;
+	gint at_y;
+
+	world = lf_session_get_world(self->session);
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_map_pixel(world, &at_x, &at_y) &&
+	    at_x == x && at_y == y)
+		return TRUE;
+	g_variant_dict_init(&state, NULL);
+	g_variant_dict_insert(&state, "space", "s", "exterior");
+	g_variant_dict_insert(&state, "map-x", "i", (gint32)x);
+	g_variant_dict_insert(&state, "map-y", "i", (gint32)y);
+	restored = g_variant_ref_sink(g_variant_dict_end(&state));
+	return lf_world_restore_state(world, restored, error);
 }
 
 /*
@@ -451,12 +569,18 @@ session_source_build_plan(
 	self = LF_SERVER_SESSION_SOURCE(source);
 	if (!enter_room(self, key, &kind, &entered, error))
 		return NULL;
-	/* the overworld's foes are each game's own encounters */
-	if (!entered)
-		return g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
 	x = 0;
 	y = 0;
 	lf_online_room_key_parse(key, NULL, &x, &y);
+	/* G1: an exterior is the realm's: its ground, encounters and spots */
+	if (kind == LF_ONLINE_SPACE_EXTERIOR) {
+		if (!enter_exterior(self, x, y, error))
+			return NULL;
+		return plan_exterior(self, x, y);
+	}
+	/* a custom interior (the large wagon) stays each game's own */
+	if (!entered)
+		return g_variant_ref_sink(g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
 	/* U19.1: a finder delve's room is the delve layout its tag names (the
 	 * layout every member's game builds from the same tag) */
 	if (kind == LF_ONLINE_SPACE_DUNGEON &&
@@ -516,8 +640,32 @@ session_source_describe_room(
 		return NULL;
 	g_variant_dict_init(&description, NULL);
 	if (kind == LF_ONLINE_SPACE_EXTERIOR) {
+		g_autoptr(GArray) found = NULL;
+		GVariantBuilder spots;
+		LfOverworld *overworld;
+		gint x;
+		gint y;
+		guint i;
+
+		/* G1 (M18, U13.1): the pixel's gather spots, the game's own placement */
 		g_variant_dict_insert(&description, "place", "s", "exterior");
 		g_variant_dict_insert(&description, "building", "i", (gint32)-1);
+		lf_online_room_key_parse(key, NULL, &x, &y);
+		overworld = enter_exterior(self, x, y, NULL)
+		            ? lf_world_get_overworld(lf_session_get_world(self->session)) : NULL;
+		if (overworld != NULL) {
+			lf_overworld_load_pending(overworld);
+			found = lf_professions_exterior_spots(overworld, x, y);
+			g_variant_builder_init(&spots, G_VARIANT_TYPE("a(ddd)"));
+			for (i = 0; i + 3 <= found->len; i += 3)
+				g_variant_builder_add(&spots, "(ddd)", (gdouble)g_array_index(found, gfloat, i),
+				                      (gdouble)g_array_index(found, gfloat, i + 1),
+				                      (gdouble)g_array_index(found, gfloat, i + 2));
+			if (found->len > 0)
+				g_variant_dict_insert_value(&description, "spots", g_variant_builder_end(&spots));
+			else
+				g_variant_builder_clear(&spots);
+		}
 		return g_variant_ref_sink(g_variant_dict_end(&description));
 	}
 	if (!entered) {
@@ -728,6 +876,68 @@ lf_server_session_source_roll_item(
 	one = lf_item_collection_new();
 	lf_item_collection_add(one, item);
 	return plan_items(one);
+}
+
+GVariant *
+lf_server_session_source_make_foe(
+	LfServerSessionSource *self,
+	gint                   mobile,
+	guint                  level,
+	guint32                id,
+	const gdouble         *at
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfEnemy) held = NULL;
+	LfEntityManager *entities;
+	LfPlayer *player;
+	LfEnemy *enemy;
+	GVariantDict dict;
+	GVariant *entry;
+	gfloat feet[3];
+	gint saved;
+
+	g_return_val_if_fail(LF_IS_SERVER_SESSION_SOURCE(self), NULL);
+	g_return_val_if_fail(at != NULL, NULL);
+
+	entities = lf_session_get_entities(self->session);
+	if (entities == NULL || id == 0)
+		return NULL;
+	/*
+	 * The session's own spawn of the mobile (its equipment and spells, a
+	 * humanoid at the player's level): the session's player stands in for
+	 * the realm's for the moment, and the foe leaves the session at once.
+	 */
+	player = lf_session_get_player(self->session);
+	saved = player != NULL ? lf_entity_get_level(LF_ENTITY(player)) : 1;
+	if (player != NULL)
+		lf_entity_set_level(LF_ENTITY(player), (gint)CLAMP(level, 1u, 100u));
+	lf_session_get_player_position(self->session, feet);
+	enemy = lf_entity_manager_spawn_enemy(entities, mobile, feet, &error);
+	if (player != NULL)
+		lf_entity_set_level(LF_ENTITY(player), saved);
+	if (enemy == NULL) {
+		g_debug("online server: no encounter of mobile %d: %s", mobile, error->message);
+		return NULL;
+	}
+	held = (LfEnemy *)g_object_ref(enemy);
+	lf_entity_manager_remove(entities, LF_ENTITY(enemy));
+	entry = g_variant_ref_sink(foe_entry(LF_ENTITY(held), id, at));
+	g_variant_dict_init(&dict, entry);
+	g_variant_unref(entry);
+	g_variant_dict_insert(&dict, "transient", "b", TRUE);
+	return g_variant_dict_end(&dict);
+}
+
+/* lf_server_world_set_foe_maker()'s callback on a source */
+GVariant *
+lf_server_session_source_foe_maker(
+	gint           mobile,
+	guint          level,
+	guint32        id,
+	const gdouble *at,
+	gpointer       user_data
+){
+	return lf_server_session_source_make_foe(LF_SERVER_SESSION_SOURCE(user_data), mobile, level, id, at);
 }
 
 LfServerSessionSource *

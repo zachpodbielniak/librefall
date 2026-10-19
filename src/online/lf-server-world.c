@@ -92,6 +92,12 @@
 
 #define KEY_BYTES (32)
 
+/* G1: the ids of an exterior's encounters (above any plan's own) */
+#define ENCOUNTER_ID_BASE (0xE0000000u)
+
+/* G1: the most classic minutes one tick rolls encounters for (a jump of the clock) */
+#define ENCOUNTER_CATCH_UP (60u)
+
 typedef struct {
 	guint64  id;
 	gchar   *name;
@@ -142,6 +148,7 @@ typedef struct {
 	gdouble    classic;      /* seconds to its next classic AI tick */
 	gboolean   seen;         /* its target was in sight at the last look */
 	gboolean   transient;    /* M19: a raid's foe: never remembered, never respawns */
+	gboolean   skinned;      /* G1: its body was skinned (once a death) */
 	gboolean   ally;         /* M19: a defender of the town (the town watch): fights the
 	                          * other foes, is never attacked by players */
 	guint32    target_foe;   /* M19: the foe it fights (an ally's quarry, or the ally a
@@ -187,6 +194,16 @@ typedef struct {
 	gint64      empty_since; /* monotonic µs, 0 while somebody is here */
 	LrgNavLevel *level;      /* U17.5: walk and sight (NULL: walk straight, see all) */
 	gboolean    allies;      /* M19: a living guard of the town watch stands here (this tick) */
+	/* G1: a server-run exterior (the plan's "exterior" and "heights") */
+	gboolean    exterior;
+	gint        climate;     /* CLIMATE.PAK world climate of the pixel */
+	gboolean    has_rect;
+	gdouble     rect[4];     /* the location's area: x min, z min, x max, z max */
+	gdouble    *heights;     /* n * n ground heights: row j at z = -j * step, column i at x = i * step */
+	guint       n_heights;   /* n, 0 without */
+	guint64     minute;      /* the last classic minute the encounters were rolled for */
+	guint32     encounters;  /* encounter foes made (their ids) */
+	GHashTable *told;        /* accounts told that the realm runs the room */
 } Sim;
 
 typedef struct {
@@ -341,6 +358,10 @@ struct _LfServerWorld {
 	gpointer             harm_data;
 	GDestroyNotify       harm_destroy;
 	LfServerCombatStats  stats;
+	/* G1: who makes an exterior encounter's foe (the server's session) */
+	LfServerFoeMaker     foe_maker;
+	gpointer             foe_maker_data;
+	GDestroyNotify       foe_maker_destroy;
 };
 
 G_DEFINE_FINAL_TYPE(LfServerWorld, lf_server_world, G_TYPE_OBJECT)
@@ -357,6 +378,7 @@ enum {
 	SIGNAL_PLAYER_HARMED,
 	SIGNAL_TRAVELLED,
 	SIGNAL_FOE_HURT,
+	SIGNAL_ENCOUNTER,
 	N_SIGNALS
 };
 
@@ -1450,6 +1472,63 @@ plan_coords(
 	       fabs(out[1]) < 1.0e7 && fabs(out[2]) < 1.0e7;
 }
 
+/*
+ * plan_exterior_ok:
+ * G1: an exterior's "exterior" (a{sv}: "climate" i, "location" (dddd)
+ * with its minimum below its maximum) and "heights" (ad: n * n finite
+ * heights, 2 <= n <= LF_SERVER_WORLD_MAX_HEIGHTS).
+ */
+static gboolean
+plan_exterior_ok(
+	GVariant  *plan,
+	GError   **error
+){
+	g_autoptr(GVariant) exterior = NULL;
+	g_autoptr(GVariant) heights = NULL;
+
+	exterior = g_variant_lookup_value(plan, "exterior", NULL);
+	if (exterior != NULL) {
+		g_autoptr(GVariant) climate = NULL;
+		g_autoptr(GVariant) location = NULL;
+
+		if (!g_variant_is_of_type(exterior, G_VARIANT_TYPE_VARDICT))
+			return plan_fail(error, "exterior is not an a{sv}");
+		climate = g_variant_lookup_value(exterior, "climate", NULL);
+		if (climate != NULL && !g_variant_is_of_type(climate, G_VARIANT_TYPE_INT32))
+			return plan_fail(error, "the exterior's climate is not i");
+		location = g_variant_lookup_value(exterior, "location", NULL);
+		if (location != NULL) {
+			gdouble r[4];
+
+			if (!g_variant_is_of_type(location, G_VARIANT_TYPE("(dddd)")))
+				return plan_fail(error, "the exterior's location is not (dddd)");
+			g_variant_get(location, "(dddd)", &r[0], &r[1], &r[2], &r[3]);
+			if (!isfinite(r[0]) || !isfinite(r[1]) || !isfinite(r[2]) || !isfinite(r[3]) ||
+			    r[0] > r[2] || r[1] > r[3])
+				return plan_fail(error, "the exterior's location is no area");
+		}
+	}
+	heights = g_variant_lookup_value(plan, "heights", NULL);
+	if (heights != NULL) {
+		const gdouble *values;
+		gsize n;
+		gsize side;
+		gsize i;
+
+		if (!g_variant_is_of_type(heights, G_VARIANT_TYPE("ad")))
+			return plan_fail(error, "heights is not ad");
+		values = (const gdouble *)g_variant_get_fixed_array(heights, &n, sizeof(gdouble));
+		for (side = 2; side * side < n; side++)
+			;
+		if (side * side != n || side > LF_SERVER_WORLD_MAX_HEIGHTS)
+			return plan_fail(error, "heights is not a square grid");
+		for (i = 0; i < n; i++)
+			if (!isfinite(values[i]) || fabs(values[i]) >= 1.0e7)
+				return plan_fail(error, "a height is not finite");
+	}
+	return TRUE;
+}
+
 static gboolean
 plan_items_ok(GVariant *entry)
 {
@@ -1583,7 +1662,7 @@ lf_server_world_check_plan(
 	}
 	return plan_list_ok(plan, "foes", 0, ids, error) && plan_list_ok(plan, "doors", 1, ids, error) &&
 	       plan_list_ok(plan, "containers", 2, ids, error) &&
-	       lf_server_combat_check_geometry(plan, error);
+	       lf_server_combat_check_geometry(plan, error) && plan_exterior_ok(plan, error);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1628,6 +1707,8 @@ sim_free(gpointer data)
 	g_hash_table_unref(sim->doors);
 	g_hash_table_unref(sim->containers);
 	g_clear_object(&sim->level);
+	g_free(sim->heights);
+	g_clear_pointer(&sim->told, g_hash_table_unref);
 	g_free(sim);
 }
 
@@ -1726,6 +1807,7 @@ foe_reset(
 	foe->target_foe = 0;
 	foe->cooldown = 0.0;
 	g_hash_table_remove_all(foe->damagers);
+	foe->skinned = FALSE;
 	g_ptr_array_unref(foe->items);
 	foe->items = items_from_plan(self, foe->plan_items);
 	foe->gold = foe->plan_gold;
@@ -1863,14 +1945,57 @@ sim_from_plan(
 	}
 	/* U17.5: walls and floors: the walk and sight mesh */
 	sim->level = room_level(self, key, plan);
+	/* G1: an exterior the realm runs: its encounters and its ground */
+	{
+		g_autoptr(GVariant) exterior = NULL;
+		g_autoptr(GVariant) heights = NULL;
+
+		exterior = g_variant_lookup_value(plan, "exterior", G_VARIANT_TYPE_VARDICT);
+		if (exterior != NULL) {
+			sim->exterior = TRUE;
+			sim->climate = LF_CLIMATE_DEFAULT;
+			(void)g_variant_lookup(exterior, "climate", "i", &sim->climate);
+			sim->has_rect = g_variant_lookup(exterior, "location", "(dddd)", &sim->rect[0], &sim->rect[1],
+			                                 &sim->rect[2], &sim->rect[3]);
+			sim->minute = lf_world_time_to_classic(self->clock);
+			sim->told = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		}
+		heights = g_variant_lookup_value(plan, "heights", G_VARIANT_TYPE("ad"));
+		if (heights != NULL) {
+			const gdouble *values;
+			gsize n;
+
+			values = (const gdouble *)g_variant_get_fixed_array(heights, &n, sizeof(gdouble));
+			for (sim->n_heights = 2; (gsize)sim->n_heights * sim->n_heights < n; sim->n_heights++)
+				;
+			sim->heights = (gdouble *)g_memdup2(values, n * sizeof(gdouble));
+		}
+	}
 	return sim;
 }
 
 static gboolean
 sim_is_empty(Sim *sim)
 {
+	/* G1: an exterior the realm runs is kept even while nothing stands there */
 	return g_hash_table_size(sim->foes) == 0 && g_hash_table_size(sim->doors) == 0 &&
-	       g_hash_table_size(sim->containers) == 0;
+	       g_hash_table_size(sim->containers) == 0 && !sim->exterior;
+}
+
+/* whether @sim holds anything a memory keeps: doors, containers, foes that are no raid's or encounter's */
+static gboolean
+sim_has_own(Sim *sim)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	if (g_hash_table_size(sim->doors) > 0 || g_hash_table_size(sim->containers) > 0)
+		return TRUE;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (!((Foe *)value)->transient)
+			return TRUE;
+	return FALSE;
 }
 
 /* the memory record: what changed since the plan, and when it lapses */
@@ -2298,7 +2423,7 @@ sim_remember(
 	/* a room with nothing of its own (an empty sim that only carried a
 	 * fight's missiles or a raid's transient foes) leaves no memory, nor
 	 * does a forgotten one (a closed instance) */
-	if (sim_is_empty(sim) || g_hash_table_contains(self->forgotten, sim->key))
+	if (!sim_has_own(sim) || g_hash_table_contains(self->forgotten, sim->key))
 		return;
 	g_variant_dict_init(&sections, NULL);
 	g_variant_dict_insert_value(&sections, "memory", sim_memory(self, sim));
@@ -4907,6 +5032,257 @@ foe_tick(
 		publish_foe(self, sim, foe);
 }
 
+/* ------------------------------------------------------------------ */
+/* G1: server-run exteriors                                           */
+
+/* the ground height at (@x, @z) of @sim's frame from the plan's grid (bilinear) */
+static gboolean
+sim_ground(
+	Sim     *sim,
+	gdouble  x,
+	gdouble  z,
+	gdouble *out
+){
+	gdouble step;
+	gdouble fi;
+	gdouble fj;
+	gdouble tx;
+	gdouble tz;
+	const gdouble *h;
+	guint n;
+	guint i;
+	guint j;
+
+	if (sim->heights == NULL || sim->n_heights < 2)
+		return FALSE;
+	n = sim->n_heights;
+	step = (gdouble)LF_TERRAIN_SIZE / (gdouble)(n - 1);
+	/* the pixel runs east (+X) and north (-Z) from its frame */
+	fi = CLAMP(x / step, 0.0, (gdouble)(n - 1));
+	fj = CLAMP(-z / step, 0.0, (gdouble)(n - 1));
+	i = MIN((guint)fi, n - 2);
+	j = MIN((guint)fj, n - 2);
+	tx = fi - (gdouble)i;
+	tz = fj - (gdouble)j;
+	h = sim->heights;
+	*out = (h[j * n + i] * (1.0 - tx) + h[j * n + i + 1] * tx) * (1.0 - tz) +
+	       (h[(j + 1) * n + i] * (1.0 - tx) + h[(j + 1) * n + i + 1] * tx) * tz;
+	return TRUE;
+}
+
+/* how many of @sim's encounters stand alive */
+static guint
+encounters_alive(Sim *sim)
+{
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint alive;
+
+	alive = 0;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		if (GPOINTER_TO_UINT(key) >= ENCOUNTER_ID_BASE && ((Foe *)value)->alive)
+			alive++;
+	return alive;
+}
+
+/*
+ * default_encounter:
+ * An encounter's foe from the enemy catalog alone (a server without its
+ * own session): the classic level and health of the mobile for the
+ * player's level, its first attack's damage, its armour as a miss
+ * chance, nothing carried.  A floating a{sv} plan entry, NULL for an
+ * unknown mobile.
+ */
+static GVariant *
+default_encounter(
+	LfServerWorld *self,
+	gint           mobile,
+	guint          level,
+	guint32        id,
+	const gdouble *at
+){
+	g_autoptr(LfEnemy) enemy = NULL;
+	g_autoptr(GError) error = NULL;
+	const LfMobileEnemy *definition;
+	GVariantDict dict;
+
+	enemy = lf_enemy_new(enemies(self), mobile, LF_MOBILE_GENDER_UNSPECIFIED, (gint)MAX(level, 1u), self->random,
+	                     &error);
+	if (enemy == NULL)
+		return NULL;
+	definition = lf_enemy_get_definition(enemy);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "id", "u", id);
+	g_variant_dict_insert(&dict, "name", "s", lf_entity_get_name(LF_ENTITY(enemy)));
+	g_variant_dict_insert(&dict, "mobile", "i", (gint32)mobile);
+	g_variant_dict_insert(&dict, "level", "u", (guint32)MAX(lf_entity_get_level(LF_ENTITY(enemy)), 1));
+	g_variant_dict_insert(&dict, "health", "u",
+	                      (guint32)CLAMP(lf_entity_get_max_health(LF_ENTITY(enemy)), 1, 100000));
+	g_variant_dict_insert(&dict, "damage-min", "u", (guint32)CLAMP(definition->min_damage, 1, 1000));
+	g_variant_dict_insert(&dict, "damage-max", "u",
+	                      (guint32)CLAMP(MAX(definition->max_damage, definition->min_damage), 1, 1000));
+	g_variant_dict_insert(&dict, "armor", "u", (guint32)CLAMP((10 - definition->armor_value) * 5, 0, 60));
+	g_variant_dict_insert(&dict, "x", "d", at[0]);
+	g_variant_dict_insert(&dict, "y", "d", at[1]);
+	g_variant_dict_insert(&dict, "z", "d", at[2]);
+	g_variant_dict_insert(&dict, "gold", "u", 0u);
+	g_variant_dict_insert(&dict, "transient", "b", TRUE);
+	return g_variant_dict_end(&dict);
+}
+
+/*
+ * exterior_spawn:
+ * IntermittentEnemySpawn's placement on the realm: the foe stands
+ * between %LF_ENCOUNTERS_MIN_DISTANCE_OUTSIDE and twice that from the
+ * player, in a random direction, inside the pixel, on the plan's ground;
+ * it is transient (never remembered, never respawning) and comes for
+ * the player it appeared for.
+ */
+static void
+exterior_spawn(
+	LfServerWorld *self,
+	Sim           *sim,
+	const gchar   *account,
+	gint           mobile,
+	guint          level,
+	const gdouble *feet
+){
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder foes;
+	GVariant *entry;
+	gdouble angle;
+	gdouble distance;
+	gdouble at[3];
+	guint32 id;
+	Foe *foe;
+
+	angle = (gdouble)lf_random_float_range(self->random, 0.0f, (gfloat)(2.0 * G_PI));
+	distance = (gdouble)lf_random_float_range(self->random, LF_ENCOUNTERS_MIN_DISTANCE_OUTSIDE,
+	                                          2.0f * LF_ENCOUNTERS_MIN_DISTANCE_OUTSIDE);
+	at[0] = CLAMP(feet[0] + cos(angle) * distance, 1.0, (gdouble)LF_TERRAIN_SIZE - 1.0);
+	at[2] = CLAMP(feet[2] + sin(angle) * distance, -(gdouble)LF_TERRAIN_SIZE + 1.0, -1.0);
+	if (!sim_ground(sim, at[0], at[2], &at[1]))
+		at[1] = feet[1];
+	do {
+		sim->encounters = (sim->encounters + 1u) & 0x0FFFFFFFu;
+		id = ENCOUNTER_ID_BASE + sim->encounters;
+	} while (g_hash_table_contains(sim->foes, GUINT_TO_POINTER(id)));
+	entry = self->foe_maker != NULL ? self->foe_maker(mobile, level, id, at, self->foe_maker_data)
+	                                : default_encounter(self, mobile, level, id, at);
+	if (entry == NULL)
+		return;
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	g_variant_builder_add_value(&foes, entry);
+	if (!sim_add_foes(self, sim, g_variant_ref_sink(g_variant_builder_end(&foes)), &error)) {
+		g_message("online server: an encounter in %s: %s", sim->key, error->message);
+		return;
+	}
+	foe = (Foe *)g_hash_table_lookup(sim->foes, GUINT_TO_POINTER(id));
+	if (foe == NULL)
+		return;
+	/* never remembered whatever the maker said; it comes for its player */
+	foe->transient = TRUE;
+	g_free(foe->target);
+	foe->target = g_strdup(account);
+	g_signal_emit(self, signals[SIGNAL_ENCOUNTER], 0, sim->key, id, mobile, account);
+}
+
+/* one spawn minute of IntermittentEnemySpawn for @account outside */
+static void
+exterior_roll(
+	LfServerWorld *self,
+	Sim           *sim,
+	const gchar   *account,
+	guint32        minute
+){
+	LfEncounterContext context;
+	Character *c;
+	gdouble feet[3];
+	guint32 time_of_day;
+	gint table;
+	gint mobile;
+
+	c = (Character *)g_hash_table_lookup(self->characters, account);
+	if (c == NULL || c->dead || !lf_server_get_player_position(self->server, account, feet) ||
+	    encounters_alive(sim) >= LF_SERVER_WORLD_MAX_ENCOUNTERS)
+		return;
+	memset(&context, 0, sizeof(context));
+	context.space = LF_SPACE_EXTERIOR;
+	context.dungeon_type = -1;
+	context.building_type = -1;
+	context.world_climate = sim->climate;
+	context.in_location_rect = sim->has_rect && feet[0] >= sim->rect[0] && feet[0] <= sim->rect[2] &&
+	                           feet[2] >= sim->rect[1] && feet[2] <= sim->rect[3];
+	time_of_day = minute % 1440u;
+	context.is_day = time_of_day >= 360u && time_of_day <= 1080u;
+	if (!lf_encounters_roll_spawn(&context, minute, c->resting, FALSE, self->random))
+		return;
+	table = lf_encounters_choose_table(&context);
+	mobile = lf_encounters_choose_enemy(enemies(self), table, (gint)MAX(c->level, 1u), self->random);
+	if (mobile < 0)
+		return;
+	exterior_spawn(self, sim, account, mobile, c->level, feet);
+}
+
+/*
+ * exterior_tick:
+ * A realm-run exterior: every player in it is told so once (the game
+ * then rolls no encounters of its own), and every classic spawn minute
+ * the realm clock passed (at most ENCOUNTER_CATCH_UP of them) rolls
+ * IntermittentEnemySpawn for every person there (bots draw no foes).
+ */
+static void
+exterior_tick(
+	LfServerWorld *self,
+	Sim           *sim,
+	GPtrArray     *players
+){
+	g_autoptr(GHashTable) here = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	guint64 now;
+	guint64 minute;
+	guint i;
+
+	here = g_hash_table_new(g_str_hash, g_str_equal);
+	for (i = 0; i < players->len; i++) {
+		const gchar *account;
+
+		account = (const gchar *)g_ptr_array_index(players, i);
+		g_hash_table_add(here, (gpointer)account);
+		if (!g_hash_table_contains(sim->told, account)) {
+			g_hash_table_add(sim->told, g_strdup(account));
+			send_event(self, account, LF_WORLD_EVENT_ROOM, 0, sim->key, NULL, 1);
+		}
+	}
+	g_hash_table_iter_init(&iter, sim->told);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		if (!g_hash_table_contains(here, key))
+			g_hash_table_iter_remove(&iter);
+
+	now = (guint64)lf_world_time_to_classic(self->clock);
+	if (now <= sim->minute) {
+		/* the clock went back (an administrator): start again from here */
+		sim->minute = now;
+		return;
+	}
+	minute = MAX(sim->minute + 1, now >= ENCOUNTER_CATCH_UP ? now - ENCOUNTER_CATCH_UP + 1 : 0);
+	sim->minute = now;
+	for (; minute <= now; minute++) {
+		if (!lf_encounters_is_spawn_minute((guint32)minute))
+			continue;
+		for (i = 0; i < players->len; i++) {
+			const gchar *account;
+
+			account = (const gchar *)g_ptr_array_index(players, i);
+			if (!g_str_has_prefix(account, LF_SERVER_BOT_PREFIX))
+				exterior_roll(self, sim, account, (guint32)minute);
+		}
+	}
+}
+
 static void
 sim_tick(
 	LfServerWorld *self,
@@ -4929,6 +5305,9 @@ sim_tick(
 	}
 	sim->empty_since = 0;
 	now = now_unix(self);
+	/* G1: an exterior's encounters and its players told */
+	if (sim->exterior)
+		exterior_tick(self, sim, players);
 	/*
 	 * The foes by id, looked up again one by one: a foe may fall to
 	 * another (M19's town watch) and a raid may take foes out of the
@@ -7796,6 +8175,8 @@ lf_server_world_finalize(GObject *object)
 	g_clear_object(&self->magic);
 	if (self->harm_destroy != NULL)
 		self->harm_destroy(self->harm_data);
+	if (self->foe_maker_destroy != NULL)
+		self->foe_maker_destroy(self->foe_maker_data);
 	memset(self->key, 0, sizeof(self->key));
 	G_OBJECT_CLASS(lf_server_world_parent_class)->finalize(object);
 }
@@ -7820,6 +8201,10 @@ lf_server_world_class_init(LfServerWorldClass *klass)
 	signals[SIGNAL_FOE_HURT] = g_signal_new("foe-hurt", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 5, G_TYPE_STRING, G_TYPE_UINT,
 		G_TYPE_STRING, G_TYPE_UINT, G_TYPE_UINT);
+	/* LfServerWorld::encounter (room, foe id, mobile, account) (G1) */
+	signals[SIGNAL_ENCOUNTER] = g_signal_new("encounter", G_TYPE_FROM_CLASS(klass),
+		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 4, G_TYPE_STRING, G_TYPE_UINT,
+		G_TYPE_INT, G_TYPE_STRING);
 	/* LfServerWorld::player-died (account, room) */
 	signals[SIGNAL_PLAYER_DIED] = g_signal_new("player-died", G_TYPE_FROM_CLASS(klass),
 		G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_STRING);
@@ -10177,5 +10562,163 @@ lf_server_world_foe_cast(
 	previous = server_formulas_begin(self);
 	foe_cast(self, sim, foe, victim, settings, at);
 	server_formulas_end(self, previous);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* G1: exteriors, steps and bodies                                    */
+
+void
+lf_server_world_set_foe_maker(
+	LfServerWorld    *self,
+	LfServerFoeMaker  maker,
+	gpointer          user_data,
+	GDestroyNotify    destroy
+){
+	g_return_if_fail(LF_IS_SERVER_WORLD(self));
+
+	if (self->foe_maker_destroy != NULL)
+		self->foe_maker_destroy(self->foe_maker_data);
+	self->foe_maker = maker;
+	self->foe_maker_data = user_data;
+	self->foe_maker_destroy = destroy;
+}
+
+gboolean
+lf_server_world_get_ground(
+	LfServerWorld *self,
+	const gchar   *key,
+	gdouble        x,
+	gdouble        z,
+	gdouble       *out_height
+){
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(out_height != NULL, FALSE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	return sim != NULL && sim_ground(sim, x, z, out_height);
+}
+
+gboolean
+lf_server_world_spawn_encounter(
+	LfServerWorld  *self,
+	const gchar    *account,
+	gint            mobile,
+	GError        **error
+){
+	gdouble feet[3];
+	Character *c;
+	Sim *sim;
+	guint before;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL, FALSE);
+
+	sim = player_sim(self, account, feet);
+	if (sim == NULL || !sim->exterior) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "%s is in no exterior the realm runs", account);
+		return FALSE;
+	}
+	c = (Character *)g_hash_table_lookup(self->characters, account);
+	before = g_hash_table_size(sim->foes);
+	exterior_spawn(self, sim, account, mobile, c != NULL ? c->level : 1u, feet);
+	if (g_hash_table_size(sim->foes) == before) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no foe of mobile %d could be made", mobile);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_server_world_check_step(
+	LfServerWorld *self,
+	const gchar   *key,
+	const gdouble *from,
+	const gdouble *to
+){
+	Sim *sim;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), TRUE);
+	g_return_val_if_fail(from != NULL && to != NULL, TRUE);
+
+	sim = key != NULL ? (Sim *)g_hash_table_lookup(self->sims, key) : NULL;
+	if (sim == NULL)
+		return TRUE;
+	/* inside: the step at knee height must not pass through a wall or a shut door */
+	if (sim->level != NULL && lrg_nav_level_is_baked(sim->level)) {
+		gfloat a[3];
+		gfloat b[3];
+
+		point_above(from, LF_SERVER_WORLD_STEP_HEIGHT, a);
+		point_above(to, LF_SERVER_WORLD_STEP_HEIGHT, b);
+		if (!lrg_nav_level_has_line_of_sight(sim->level, a, b, NULL))
+			return FALSE;
+	}
+	/* outside: nobody sinks below the ground of the pixel (falling further is refused) */
+	if (sim->heights != NULL && to[0] >= 0.0 && to[0] <= (gdouble)LF_TERRAIN_SIZE && to[2] <= 0.0 &&
+	    to[2] >= -(gdouble)LF_TERRAIN_SIZE) {
+		gdouble ground;
+
+		if (sim_ground(sim, to[0], to[2], &ground) && to[1] < ground - LF_SERVER_WORLD_UNDERGROUND &&
+		    to[1] < from[1])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+gboolean
+lf_server_world_claim_body(
+	LfServerWorld  *self,
+	const gchar    *account,
+	guint64         body,
+	GArray         *mobiles,
+	gdouble         reach,
+	const gchar   **message
+){
+	GHashTableIter iter;
+	gpointer value;
+	gdouble feet[3];
+	Foe *found;
+	Sim *sim;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_SERVER_WORLD(self), FALSE);
+	g_return_val_if_fail(account != NULL && message != NULL, FALSE);
+
+	sim = player_sim(self, account, feet);
+	/* a room the realm does not run: the beasts there are the game's own */
+	if (sim == NULL)
+		return TRUE;
+	if (body == 0) {
+		*message = "Which body? (the bodies here are the realm's)";
+		return FALSE;
+	}
+	found = NULL;
+	g_hash_table_iter_init(&iter, sim->foes);
+	while (found == NULL && g_hash_table_iter_next(&iter, NULL, &value))
+		if (((Foe *)value)->entity == body)
+			found = (Foe *)value;
+	if (found == NULL || found->alive) {
+		*message = "There is no body like that here";
+		return FALSE;
+	}
+	if (lf_server_combat_distance(feet, found->pos) > reach) {
+		*message = "That body is out of your reach";
+		return FALSE;
+	}
+	for (i = 0; mobiles != NULL && i < mobiles->len; i++)
+		if (g_array_index(mobiles, gint, i) == found->mobile)
+			break;
+	if (mobiles == NULL || i == mobiles->len) {
+		*message = "There is nothing to skin on that body";
+		return FALSE;
+	}
+	if (found->skinned) {
+		*message = "That body was skinned already";
+		return FALSE;
+	}
+	found->skinned = TRUE;
 	return TRUE;
 }

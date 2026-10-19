@@ -1452,6 +1452,126 @@ test_meal_buffs(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* G1 (U13.1): exterior nodes stream with the loaded pixels, on spots of the pixel alone */
+static GArray *
+exterior_nodes(
+	LfProfessions *p,
+	LfOverworld   *overworld,
+	gint           map_x,
+	gint           map_y
+){
+	GArray *out;
+	gfloat frame[3];
+	guint i;
+
+	out = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	lf_overworld_get_pixel_frame_origin(overworld, map_x, map_y, frame);
+	for (i = 0; i < lf_professions_get_node_count(p); i++) {
+		gfloat at[3];
+
+		g_assert_true(lf_professions_get_node(p, i, NULL, at, NULL, NULL));
+		at[0] -= frame[0];
+		at[1] -= frame[1];
+		at[2] -= frame[2];
+		/* the nodes of this pixel only */
+		if (at[0] >= 0.0f && at[0] <= LF_TERRAIN_SIZE && at[2] <= 0.0f && at[2] >= -LF_TERRAIN_SIZE)
+			g_array_append_vals(out, at, 3);
+	}
+	return out;
+}
+
+static LfSession *
+exterior_session(
+	LfTsWorld *world,
+	guint64    seed
+){
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	LfSession *session;
+
+	g_object_set(world->config, "debug-seed", (gint)seed, NULL);
+	session = lf_ts_world_new_session(world);
+	g_assert_cmpuint(lf_session_get_seed(session), ==, seed);
+	options = lf_new_game_options_new_from_config(world->config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(session), LF_TS_TOWN_X, LF_TS_TOWN_Y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	lf_overworld_load_pending(lf_world_get_overworld(lf_session_get_world(session)));
+	lf_session_step(session, 0.05);
+	return session;
+}
+
+static void
+test_exterior_stream(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfSession) other = NULL;
+	g_autoptr(GArray) first = NULL;
+	g_autoptr(GArray) again = NULL;
+	g_autoptr(GArray) theirs = NULL;
+	g_autoptr(GArray) spots = NULL;
+	g_autoptr(GError) error = NULL;
+	LfOverworld *overworld;
+	LfProfessions *p;
+	guint i;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	g_object_set(world.config, "professions-enabled", TRUE, NULL);
+	session = exterior_session(&world, 11);
+	p = lf_professions_get_for_session(session);
+	overworld = lf_world_get_overworld(lf_session_get_world(session));
+	g_assert_nonnull(overworld);
+
+	/* the town's pixel grows its spots' nodes (and the loaded neighbours theirs) */
+	spots = lf_professions_exterior_spots(overworld, LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	g_assert_cmpuint(spots->len, >, 0);
+	g_assert_cmpuint(spots->len / 3, <=, LF_PROFESSIONS_NODES_PER_PIXEL);
+	first = exterior_nodes(p, overworld, LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	g_assert_cmpuint(first->len, ==, spots->len);
+	for (i = 0; i < spots->len; i++)
+		g_assert_cmpfloat_with_epsilon(g_array_index(first, gfloat, i), g_array_index(spots, gfloat, i), 1e-3);
+	g_assert_cmpuint(lf_professions_get_node_count(p), >=, spots->len / 3);
+	/* an unloaded pixel has no spots */
+	g_clear_pointer(&spots, g_array_unref);
+	spots = lf_professions_exterior_spots(overworld, 900, 400);
+	g_assert_cmpuint(spots->len, ==, 0);
+
+	/* away and back: the same nodes on the same spots */
+	g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(session), LF_TS_EMPTY_X, LF_TS_EMPTY_Y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	lf_overworld_load_pending(overworld);
+	lf_session_step(session, 0.05);
+	g_clear_pointer(&again, g_array_unref);
+	again = exterior_nodes(p, overworld, LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	g_assert_cmpuint(again->len, ==, 0);
+	g_assert_true(lf_world_teleport_map_pixel(lf_session_get_world(session), LF_TS_TOWN_X, LF_TS_TOWN_Y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	lf_overworld_load_pending(overworld);
+	lf_session_step(session, 0.05);
+	g_clear_pointer(&again, g_array_unref);
+	again = exterior_nodes(p, overworld, LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	g_assert_cmpuint(again->len, ==, first->len);
+	for (i = 0; i < first->len; i++)
+		g_assert_cmpfloat_with_epsilon(g_array_index(again, gfloat, i), g_array_index(first, gfloat, i), 1e-3);
+
+	/* another game with another seed finds the same spots (the realm checks them) */
+	other = exterior_session(&world, 12345);
+	theirs = exterior_nodes(lf_professions_get_for_session(other),
+	                        lf_world_get_overworld(lf_session_get_world(other)), LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	g_assert_cmpuint(theirs->len, ==, first->len);
+	for (i = 0; i < first->len; i++)
+		g_assert_cmpfloat_with_epsilon(g_array_index(theirs, gfloat, i), g_array_index(first, gfloat, i), 1e-3);
+	g_clear_object(&other);
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
+}
+
 int
 main(
 	int    argc,
@@ -1474,5 +1594,6 @@ main(
 	g_test_add_func("/professions/gear-salvage", test_gear_bag);
 	g_test_add_func("/professions/session", test_session);
 	g_test_add_func("/professions/meal-buffs", test_meal_buffs);
+	g_test_add_func("/professions/exterior-stream", test_exterior_stream);
 	return g_test_run();
 }

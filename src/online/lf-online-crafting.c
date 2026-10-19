@@ -1021,6 +1021,17 @@ lf_online_crafting_gather_handler(
 	g_variant_dict_init(&args, NULL);
 	g_variant_dict_insert(&args, "node", "s", node);
 	g_variant_dict_insert(&args, "intent", "s", intent);
+	/* G1 (M18): skinning a realm body names it: the realm checks the beast */
+	{
+		LfContainer *body;
+		const guint64 *entity;
+
+		body = lf_professions_get_skinning_container(professions);
+		entity = body != NULL ? (const guint64 *)g_object_get_data(G_OBJECT(body), LF_WORLD_BODY_ENTITY_KEY)
+		                      : NULL;
+		if (entity != NULL)
+			g_variant_dict_insert(&args, "body", "t", *entity);
+	}
 	/* a placed node: where it stands from the player's feet, so the realm
 	 * can find the spot in its own frame (docs/online/crafting.org) */
 	if (lf_professions_get_gathering_position(professions, at) && self->session != NULL &&
