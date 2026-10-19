@@ -1988,6 +1988,25 @@ Photo mode.  =enter= and =exit= need the windowed game (=LF_ERROR_UNSUPPORTED= h
 | =last_path()=, =message()= | the last photo written, or =nil=; the panel's last line, or =nil= |
 | =metadata(path)= | ="key\tvalue"= lines of a PNG's text chunks, sorted (an unreadable or non-PNG file raises) |
 
+** lf.spirit (=src/scripting/lf-script-api-spirit.c=, M21 U21.6; [[file:../combat/death.org][combat/death.org]])
+
+The WoW style death (=death.mode spirit=, never with =activities.permadeath=): the release prompt, the ghost, the spirit healers and resurrection stones, the corpse and its direction, offered resurrections.  Refusals return =false= or =nil=; the state, healer and stone names are the enums' nicks and the places' own names.  "On death" is the =player-died= hook; the three =spirit-*= hooks are in [[file:../hooks/reference.org][hooks/reference.org]].
+
+| Function | Returns |
+|----------+---------|
+| =enabled()=, =state()= | the mode is spirit and the game not hardcore; =alive=, =dead= (at the release prompt) or =ghost= |
+| =release()= | =true= when the dead player released the spirit (a ghost now, at its healer or stone) |
+| =resurrect()=, =resurrect_corpse()=, =resurrect_healer()=, =accept()= | =true= when the player lives again: the one action (an offer, else the corpse, else the healer), at the corpse (within =death.spirit-corpse-radius=), at the healer or stone (within 12 m; the sickness and the durability loss), by the standing offer |
+| =can_corpse()=, =can_healer()= | the ghost may rise there now |
+| =corpse()=, =direction()=, =home()= | ="space\tmap_x\tmap_y\tx\ty\tz\tkiller"=; ="bearing\tdistance\telsewhere"= (a compass bearing: degrees clockwise from north, so the look's yaw towards the corpse is =180 - bearing=; metres); ="name\tstone\tmap_x\tmap_y"= of the ghost's healer or stone; each =nil= without one |
+| =offer(from [, seconds])=, =offer_state()=, =decline()= | =true= (the dead or the ghost is offered a resurrection; seconds 0 for no limit, left out for =death.spirit-offer-seconds=); ="from\tseconds"= or =nil=; =true= when one stood |
+| =add_stone([name])=, =stones([space])= | =true= (a stone lit where the player stands, in a dungeon); ="space\tx\ty\tz\tname\tentrance"= lines of the space's stones |
+| =healers([region])= | ="region\tlocation\tmap_x\tmap_y\tkind\tname"= lines of the spirit healers (=temple=, =graveyard=, =town=, =wayside=) |
+| =sights()= | ="kind\tx\ty\tz\tname\thome"= lines of what the dead see in the active space (=corpse=, =healer=, =stone=; engine coordinates of the feet; =home= =true= for the ghost's own healer or stone) |
+| =asking()= | the spirit healer's question stands (the ghost spoke to it; =lf.player.activate()= at it again answers) |
+| =enter()= | =true= when the ghost went into the space its corpse lies in (a building, a dungeon, the delve run that holds it), standing at its arrival |
+| =describe()= | the HUD banner's line, =nil= for a player that is no ghost |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

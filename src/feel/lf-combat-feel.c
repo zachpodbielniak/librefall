@@ -57,7 +57,8 @@ static const gfloat flash_rgb[3] = { 1.0f, 0.35f, 0.3f };
 
 G_DEFINE_ENUM_TYPE(LfDeathMode, lf_death_mode,
 	G_DEFINE_ENUM_VALUE(LF_DEATH_MODE_CLASSIC, "classic"),
-	G_DEFINE_ENUM_VALUE(LF_DEATH_MODE_RESPAWN, "respawn"))
+	G_DEFINE_ENUM_VALUE(LF_DEATH_MODE_RESPAWN, "respawn"),
+	G_DEFINE_ENUM_VALUE(LF_DEATH_MODE_SPIRIT, "spirit"))
 
 G_DEFINE_ENUM_TYPE(LfRespawnKind, lf_respawn_kind,
 	G_DEFINE_ENUM_VALUE(LF_RESPAWN_KIND_NONE, "none"),
@@ -532,6 +533,65 @@ apply_debuff(LfCombatFeel *self)
 	self->debuff_applied = want;
 }
 
+/*
+ * lf_combat_feel_wear_worn:
+ * Every worn piece loses @percent of its maximum condition (at least 1
+ * when @percent is above 0), worn down and never broken.  The respawn's
+ * and the spirit's resurrection's durability loss.
+ */
+gint
+lf_combat_feel_wear_worn(
+	LfCombatFeel *self,
+	gint          percent
+){
+	LfEquipTable *equipment;
+	LfEntity *player;
+	gint worn;
+	gint slot;
+
+	g_return_val_if_fail(LF_IS_COMBAT_FEEL(self), 0);
+
+	player = player_of(self);
+	equipment = player != NULL ? lf_entity_get_equipment(player) : NULL;
+	worn = 0;
+	for (slot = (gint)LF_EQUIP_SLOT_AMULET0; equipment != NULL && slot <= (gint)LF_EQUIP_SLOT_FEET; slot++) {
+		LfItem *piece;
+		gint loss;
+		gint condition;
+
+		piece = lf_equip_table_get_item(equipment, (LfEquipSlot)slot);
+		/* a two-handed weapon fills one slot only; each piece once */
+		if (piece == NULL || lf_equip_table_get_slot(equipment, piece) != (LfEquipSlot)slot)
+			continue;
+		loss = lf_combat_feel_condition_loss(lf_item_get_max_condition(piece), percent);
+		condition = lf_item_get_condition(piece);
+		/* worn down, never broken by the resurrection itself */
+		lf_item_set_condition(piece, MAX(condition - loss, MIN(condition, 1)));
+		if (loss > 0)
+			worn++;
+	}
+	return worn;
+}
+
+/*
+ * lf_combat_feel_start_debuff:
+ * Starts the timed attribute penalty (the respawn's, and the spirit's
+ * resurrection sickness): it follows its clock, is merged after every
+ * magic round and is saved in the "combat" section.
+ */
+void
+lf_combat_feel_start_debuff(
+	LfCombatFeel *self,
+	gint          seconds,
+	gint          attributes
+){
+	g_return_if_fail(LF_IS_COMBAT_FEEL(self));
+
+	self->debuff_left = (gdouble)CLAMP(seconds, 0, 86400);
+	self->debuff_attributes = CLAMP(attributes, 0, 50);
+	apply_debuff(self);
+}
+
 gboolean
 lf_combat_feel_respawn(
 	LfCombatFeel  *self,
@@ -539,7 +599,6 @@ lf_combat_feel_respawn(
 ){
 	g_autoptr(LfHookEvent) event = NULL;
 	g_autofree gchar *message = NULL;
-	LfEquipTable *equipment;
 	LfEntity *player;
 	gint gold_pct;
 	gint durability_pct;
@@ -547,7 +606,6 @@ lf_combat_feel_respawn(
 	gint debuff_attributes;
 	gint health_pct;
 	gint lost;
-	gint slot;
 
 	g_return_val_if_fail(LF_IS_COMBAT_FEEL(self), FALSE);
 
@@ -599,28 +657,12 @@ lf_combat_feel_respawn(
 	/* --- the purse and the worn pieces --- */
 	lost = lf_combat_feel_gold_loss(lf_entity_get_gold(player), gold_pct);
 	lf_entity_set_gold(player, lf_entity_get_gold(player) - lost);
-	equipment = lf_entity_get_equipment(player);
-	for (slot = (gint)LF_EQUIP_SLOT_AMULET0; equipment != NULL && slot <= (gint)LF_EQUIP_SLOT_FEET; slot++) {
-		LfItem *piece;
-		gint loss;
-		gint condition;
-
-		piece = lf_equip_table_get_item(equipment, (LfEquipSlot)slot);
-		/* a two-handed weapon fills one slot only; each piece once */
-		if (piece == NULL || lf_equip_table_get_slot(equipment, piece) != (LfEquipSlot)slot)
-			continue;
-		loss = lf_combat_feel_condition_loss(lf_item_get_max_condition(piece), durability_pct);
-		condition = lf_item_get_condition(piece);
-		/* worn down, never broken by the respawn itself */
-		lf_item_set_condition(piece, MAX(condition - loss, MIN(condition, 1)));
-	}
+	lf_combat_feel_wear_worn(self, durability_pct);
 
 	/* --- alive again, then the penalty --- */
 	lf_session_revive_player(self->session, MAX(lf_entity_get_max_health(player) * health_pct / 100, 1));
 	lf_entity_set_fatigue(player, lf_entity_get_max_fatigue(player));
-	self->debuff_left = (gdouble)debuff_seconds;
-	self->debuff_attributes = debuff_attributes;
-	apply_debuff(self);
+	lf_combat_feel_start_debuff(self, debuff_seconds, debuff_attributes);
 	lf_player_actions_notify_inventory(self->session, "respawn", NULL);
 
 	if (lost > 0)

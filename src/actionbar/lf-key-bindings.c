@@ -163,6 +163,8 @@ static const struct {
 	{ "transmog", "Transmogrifier", "interface" },
 	/* M21 (U21.3): unbound; Shift holds the comparison already, this is the seam for a pad button */
 	{ "item-tooltip-compare", "Hold to compare an item tooltip with what is worn", "interface" },
+	/* M21 (U21.6): unbound (resurrect a ghost at its corpse or healer) */
+	{ "spirit", "Resurrect (a ghost, with death.mode spirit)", "interaction" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

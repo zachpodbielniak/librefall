@@ -12,7 +12,7 @@
 
 | Group | Options | What it changes |
 |-------+---------+-----------------|
-| Respawn | =death.mode= (=classic=, =respawn=), =death.gold-loss=, =death.durability-loss=, =death.debuff-seconds=, =death.debuff-attributes=, =death.respawn-health= | the death screen's click brings the player back at the last temple, town or dungeon entrance with a penalty instead of the title |
+| Respawn | =death.mode= (=classic=, =respawn=; =spirit= is the M21 WoW style death, [[file:death.org][death.org]]), =death.gold-loss=, =death.durability-loss=, =death.debuff-seconds=, =death.debuff-attributes=, =death.respawn-health= | the death screen's click brings the player back at the last temple, town or dungeon entrance with a penalty instead of the title |
 | Arrows | =arrows.recovery=, =arrows.hit-recovery=, =arrows.miss-recovery=, =arrows.fletching= | arrows are recovered by chance from bodies and from the world; arrows are made of wood |
 | Hands and hits | =combat.readied-hands=, =combat.both-hands=, =combat.hit-flash=, =combat.impact-sprays= | the casting hands while a spell is ready, the off-hand weapon, the struck foe's flash, sprays of blood, dust or sparks |
 | Wallet | =wallet.enabled=, =wallet.capacity=, =wallet.gold-per-kilogram=, =wallet.overflow-to-bank= | a purse that holds so much gold, the rest to the bank or the ground; the weight of gold |

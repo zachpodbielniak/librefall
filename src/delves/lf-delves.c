@@ -1557,6 +1557,65 @@ lf_delves_leave(
 	return TRUE;
 }
 
+/*
+ * lf_delves_reenter:
+ * The run's layout again (the same week's seed), without forgetting the
+ * instance's records: the entity manager, the loot, the doors and the
+ * automap give back the instance as it was left.
+ */
+gboolean
+lf_delves_reenter(
+	LfDelves  *self,
+	GError   **error
+){
+	g_autofree LfDungeonBlock *layout = NULL;
+	LfLocation *location;
+	guint n;
+	gboolean ok;
+
+	g_return_val_if_fail(LF_IS_DELVES(self), FALSE);
+
+	if (!self->run.active) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "no delve run to enter again");
+		return FALSE;
+	}
+	if (in_instance(self))
+		return TRUE;
+	location = delve_location(self, self->run.region, self->run.location, error);
+	if (location == NULL)
+		return FALSE;
+	layout = layout_for(self, location, &n, error);
+	if (layout == NULL) {
+		lf_location_unref(location);
+		return FALSE;
+	}
+	self->run.entering = TRUE;
+	ok = lf_world_enter_dungeon_layout(world_of(self), location, layout, n, LF_DELVES_INSTANCE, TRUE, error);
+	self->run.entering = FALSE;
+	lf_location_unref(location);
+	if (!ok)
+		return FALSE;
+	set_darkness(self, (self->run.affixes & (1u << LF_DELVE_AFFIX_DARKNESS)) != 0);
+	return TRUE;
+}
+
+const gchar *
+lf_delves_get_run_space_key(LfDelves *self)
+{
+	g_return_val_if_fail(LF_IS_DELVES(self), NULL);
+
+	return self->run.active ? self->run.space_key : NULL;
+}
+
+/* M21 (U21.6): a WoW style death's corpse in the run keeps it while the
+ * ghost is outside */
+static gboolean
+held_by_corpse(LfDelves *self)
+{
+	return self->session != NULL && self->run.space_key != NULL &&
+	       lf_spirit_holds_space(self->session, self->run.space_key);
+}
+
 /* the keeper comes where the last foe fell */
 static void
 summon_keeper(
@@ -2051,6 +2110,12 @@ lf_delves_update(
 		return;
 	}
 
+	/* --- M21 (U21.6): a run kept for a ghost outside ends once the corpse
+	 * no longer holds it (the ghost rose elsewhere) --- */
+	if (self->run.active && !self->run.entering && !in_instance(self) && !held_by_corpse(self)) {
+		end_run(self);
+		return;
+	}
 	if (!in_instance(self))
 		return;
 	self->run.seconds += delta;
@@ -2077,7 +2142,8 @@ on_space(
 
 	(void)event;
 	self = LF_DELVES(user_data);
-	if (self->run.active && !self->run.entering && !self->run.restart && !in_instance(self))
+	if (self->run.active && !self->run.entering && !self->run.restart && !in_instance(self) &&
+	    !held_by_corpse(self))
 		end_run(self);
 	return FALSE;
 }

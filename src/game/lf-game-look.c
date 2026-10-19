@@ -109,6 +109,9 @@ current_grade(LfGame *game)
 	/* M13 (U13.4): an Oblivion plane burns red */
 	if (game->session != NULL && lf_gates_get_for_session(game->session) != NULL)
 		lf_gates_apply_look(lf_gates_get_for_session(game->session), look);
+	/* M21 (U21.6): a ghost sees the world grey */
+	if (game->session != NULL && lf_spirit_get_for_session(game->session) != NULL)
+		lf_spirit_apply_look(lf_spirit_get_for_session(game->session), look);
 	lut = current_lut(game);
 	g_object_get(game->config, "video-lut-strength", &strength, NULL);
 	if (lf_colour_grade_is_identity(look) && (lut == NULL || strength <= 0.0) &&

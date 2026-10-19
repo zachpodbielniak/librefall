@@ -99,6 +99,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =naval-fire-port= | unbound (fire the port broadside at the helm, with =sea.combat=; Crouch fires the side you look at; M15) |
 | =naval-fire-starboard= | unbound (fire the starboard broadside; M15) |
 | =naval-grapple= | unbound (throw the grapples at a ship alongside; Activate at the helm does the same; M15) |
+| =spirit= | unbound (resurrect a ghost: accept an offer, else rise at the corpse when within reach, else at the spirit healer when there; with =death.mode spirit=; M21) |
 | =ship-cabin= | unbound (at the helm of a cog, caravel or carrack with the anchor down, go below to her cabin; in the cabin, back up to the helm; with =sea.cabins=; M15) |
 | =online= | unbound (the online window, with =features: online=; M16; bind it under =input:= or in the key binding window) |
 | =chat= | unbound (type one chat line or command, with =features: online=; M16; [[file:chat.org][chat.org]]) |

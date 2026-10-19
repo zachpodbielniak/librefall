@@ -921,7 +921,7 @@ lf_melee_toggle_ready(LfMelee *self)
 		return FALSE;
 	ready = lf_player_is_weapon_ready(player);
 	if (self->state != LF_WEAPON_STATE_IDLE || lf_entity_is_dead(LF_ENTITY(player)) ||
-	    lf_session_is_player_dead(self->session))
+	    lf_session_is_player_dead(self->session) || lf_spirit_session_is_ghost(self->session))
 		return ready;
 
 	ready = !ready;
@@ -1124,7 +1124,7 @@ start_swing(
 
 	player = get_player(self);
 	if (player == NULL || lf_entity_is_dead(LF_ENTITY(player)) ||
-	    lf_session_is_player_dead(self->session) ||
+	    lf_session_is_player_dead(self->session) || lf_spirit_session_is_ghost(self->session) ||
 	    !lf_player_is_weapon_ready(player) || self->state != LF_WEAPON_STATE_IDLE)
 		return FALSE;
 	/* M12: a staggered player cannot swing */

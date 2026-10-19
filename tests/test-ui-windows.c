@@ -991,6 +991,61 @@ test_death_screen(
 	g_assert_cmpint(lf_world_get_space(lf_session_get_world(t->session)), ==, LF_SPACE_DUNGEON);
 }
 
+/* M21 (U21.6): death.mode spirit: the prompt releases the spirit */
+static void
+test_death_screen_spirit(
+	Win           *t,
+	gconstpointer  data
+){
+	LfSpirit *spirit;
+
+	(void)data;
+	g_object_set(t->world.config, "death-mode", LF_DEATH_MODE_SPIRIT, NULL);
+	new_game(t);
+	spirit = lf_spirit_get_for_session(t->session);
+	g_assert_nonnull(spirit);
+	lf_entity_die(LF_ENTITY(player_of(t)), NULL);
+	g_assert_cmpint(lf_spirit_get_state(spirit), ==, LF_SPIRIT_STATE_DEAD);
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
+
+	/* the buttons wait for the art, and "Accept" for an offer */
+	lf_ui_manager_update(t->ui, 1.0);
+	g_assert_false(lf_ui_frame_is_shown(frame_of(t, "DeathScreenRelease")));
+	lf_ui_manager_update(t->ui, 1.0);
+	lf_ui_manager_update(t->ui, 1.5);
+	g_assert_true(lf_ui_frame_is_shown(frame_of(t, "DeathScreenRelease")));
+	g_assert_false(lf_ui_frame_is_shown(frame_of(t, "DeathScreenAccept")));
+	g_assert_true(lf_spirit_offer_resurrection(spirit, "a cleric", 30.0));
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_true(lf_ui_frame_is_shown(frame_of(t, "DeathScreenAccept")));
+
+	/* release by the button: the death screen closes, a ghost stands */
+	click_at(t, 110, 157);
+	g_assert_cmpint(lf_spirit_get_state(spirit), ==, LF_SPIRIT_STATE_GHOST);
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
+	g_assert_false(lf_session_is_player_dead(t->session));
+
+	/* a release from elsewhere (a script, a mod) takes the screen with it */
+	{
+		g_autoptr(GError) error = NULL;
+
+		/* the ghost stands at its stone: it rises there */
+		g_assert_true(lf_spirit_resurrect_at_healer(spirit, &error));
+		g_assert_no_error(error);
+	}
+	g_assert_cmpint(lf_spirit_get_state(spirit), ==, LF_SPIRIT_STATE_ALIVE);
+	lf_entity_die(LF_ENTITY(player_of(t)), NULL);
+	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
+	{
+		g_autoptr(GError) error = NULL;
+
+		g_assert_true(lf_spirit_release(spirit, &error));
+		g_assert_no_error(error);
+	}
+	lf_ui_manager_update(t->ui, 0.1);
+	g_assert_false(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_DEATH));
+}
+
 /* ------------------------------------------------------------------ */
 /* inventory contents                                                  */
 /* ------------------------------------------------------------------ */
@@ -1689,6 +1744,7 @@ main(
 	ADD("/ui-windows/save/typing", test_save_window_typing);
 	ADD("/ui-windows/save/flow", test_save_window_flow);
 	ADD("/ui-windows/death", test_death_screen);
+	ADD("/ui-windows/death-spirit", test_death_screen_spirit);
 	ADD("/ui-windows/destroyed-parts", test_destroyed_parts);
 	ADD("/ui-windows/skins", test_skins);
 	ADD("/ui-windows/live-skin-switch", test_live_skin_switch);

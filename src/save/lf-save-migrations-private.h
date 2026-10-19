@@ -100,6 +100,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_CAPTAIN        (1)   /* captain/lf-captain.c (U15.3) */
 #define LF_SAVE_VERSION_BOTS           (1)   /* bots/lf-bots.c (U17.2) */
 #define LF_SAVE_VERSION_BIG_CONTENT    (1)   /* bigcontent/lf-big-content.c (U19.4) */
+#define LF_SAVE_VERSION_SPIRIT         (1)   /* spirit/lf-spirit.c (U21.6) */
 
 /*
  * lf_save_migrations_builtin_version:

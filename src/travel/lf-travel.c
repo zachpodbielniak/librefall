@@ -364,7 +364,7 @@ lf_travel_check_can_travel(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "travel: the world is not ready");
 		return FALSE;
 	}
-	if (lf_session_is_player_dead(session)) {
+	if (lf_session_is_player_dead(session) || lf_spirit_session_is_ghost(session)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "travel: the player is dead");
 		return FALSE;
 	}

@@ -114,6 +114,10 @@ lf_hook_point_get_reduction(LfHookPoint point)
 	case LF_HOOK_SERVER_CHAT:
 	/* M21 (U21.4): the loot filter's decision */
 	case LF_HOOK_LOOT_FILTER_DECIDE:
+	/* M21 (U21.6): release, healer choice and resurrection */
+	case LF_HOOK_SPIRIT_RELEASE:
+	case LF_HOOK_SPIRIT_HEALER:
+	case LF_HOOK_SPIRIT_RESURRECT:
 		return LF_HOOK_REDUCTION_TRANSFORM;
 
 	case LF_HOOK_TRAVEL_REQUEST:

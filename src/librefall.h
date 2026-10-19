@@ -777,6 +777,10 @@
 /* M21 (U21.5): photo mode over libregnum's LrgPhotoMode */
 #include "photo/lf-photo.h"
 
+/* M21 (U21.6): WoW style death, spirit healers and resurrection stones */
+#include "spirit/lf-spirit-rules.h"
+#include "spirit/lf-spirit.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

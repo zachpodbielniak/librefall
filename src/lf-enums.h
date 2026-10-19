@@ -354,6 +354,15 @@ G_BEGIN_DECLS
  *   does (decision; M21 U21.4, docs/items/loot-filter.org)
  * @LF_HOOK_LOOT_FILTER_DECIDE: the loot filter chose an action for an
  *   item; handlers may change "action" (transform; M21 U21.4)
+ * @LF_HOOK_SPIRIT_RELEASE: the dead player releases the spirit (WoW style
+ *   death, death.mode spirit); "cancel" keeps the player at the prompt
+ *   (transform; M21 U21.6, docs/combat/death.org)
+ * @LF_HOOK_SPIRIT_HEALER: the spirit healer (or resurrection stone) the
+ *   released ghost goes to is chosen; handlers may name another (transform;
+ *   M21 U21.6)
+ * @LF_HOOK_SPIRIT_RESURRECT: the ghost (or the dead at the prompt) is about
+ *   to be resurrected; the penalties are read back and "cancel" refuses
+ *   (transform; M21 U21.6)
  * @LF_HOOK_LAST: number of hook points; not a valid hook
  *
  * Every point where configuration, built-in features and mods can
@@ -619,6 +628,10 @@ typedef enum {
 	/* M21 (U21.4): the loot filter's predicate and decision hooks */
 	LF_HOOK_LOOT_FILTER_PREDICATE,
 	LF_HOOK_LOOT_FILTER_DECIDE,
+	/* M21 (U21.6): WoW style death */
+	LF_HOOK_SPIRIT_RELEASE,
+	LF_HOOK_SPIRIT_HEALER,
+	LF_HOOK_SPIRIT_RESURRECT,
 
 	LF_HOOK_LAST
 } LfHookPoint;

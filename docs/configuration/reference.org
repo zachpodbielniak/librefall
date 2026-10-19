@@ -232,12 +232,14 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =progression.leveling-choice= | boolean | =false= |  | Character creation shows the path page, where the leveling mode is chosen (M11) |
 | =progression.specialisations= | boolean | =false= |  | A character may specialise in one school of magic (on the path page or later): its spells cost less and work stronger, with a perk tree that grows with the school's skill (M11) |
 | =progression.signature-spells= | boolean | =false= |  | One spell of the spellbook may be the character's signature: it grows a level with use (to 5), costing less and working stronger, and carries an extra effect from level 4 (M11) |
-| =death.mode= | enum | =classic= | classic, respawn | classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11) |
+| =death.mode= | enum | =classic= | classic, respawn, spirit | classic: the death screen, then the title or the load window; respawn: back at the last temple, town or dungeon entrance with the death.* penalties (M11); spirit: WoW style, release your spirit, run back as a ghost from the closest spirit healer (resurrection stone in dungeons) and resurrect at your corpse or at the healer with a sickness (M21) |
 | =death.gold-loss= | integer | =10= | 0 .. 100 | With death.mode respawn, the percent of the gold carried a death costs (M11) |
 | =death.durability-loss= | integer | =10= | 0 .. 100 | With death.mode respawn, the percent of its maximum condition every worn piece loses (M11) |
 | =death.debuff-seconds= | integer | =300= | 0 .. 86400 | With death.mode respawn, the seconds the attribute penalty lasts after a respawn, 0 for none (M11) |
 | =death.debuff-attributes= | integer | =10= | 0 .. 50 | With death.mode respawn, the points every attribute loses while the penalty lasts (M11) |
 | =death.respawn-health= | integer | =50= | 1 .. 100 | With death.mode respawn, the percent of the maximum health the player comes back with (M11) |
+| =death.spirit-corpse-radius= | integer | =30= | 2 .. 500 | With death.mode spirit, the metres within which a ghost resurrects at its corpse (M21) |
+| =death.spirit-offer-seconds= | integer | =60= | 0 .. 3600 | With death.mode spirit, the seconds an offered resurrection (a spell, a script, a mod) can be accepted, 0 for no limit (M21) |
 | =arrows.recovery= | boolean | =false= |  | Arrows are recovered by chance: from a foe's body by arrows.hit-recovery, stuck in the world by arrows.miss-recovery (classic: every hit lands in the body, every miss is lost) (M11) |
 | =arrows.hit-recovery= | integer | =50= | 0 .. 100 | With arrows.recovery, the percent of arrows that hit a foe and stay whole in its body (M11) |
 | =arrows.miss-recovery= | integer | =75= | 0 .. 100 | With arrows.recovery, the percent of arrows that miss and stick in the world to be picked up (M11) |

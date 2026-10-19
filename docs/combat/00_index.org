@@ -14,7 +14,7 @@ The combat layer (=src/combat/=) turns the player's attack input into swings, re
 | [[file:weapon-view.org][weapon-view.org]] | =LfWeaponView=: WEAPONxx.CIF records, classic 320x200 layout, mirroring, metals, bob; M14: the enchantment glow |
 | [[file:first-person-widgets.org][first-person-widgets.org]] | =LfFpWidgets= (M14, U14.5): the shield in the off hand, the handheld torch and its flicker, the condition bars |
 | [[file:blood-decals.org][blood-decals.org]] | =LfDecals= (M14, U14.5): blood sprays, splats on walls and floors, ageing and the cap |
-| [[file:death.org][death.org]] | =lf_death_handle()=: corpses, the =player-died= hook, the death flow |
+| [[file:death.org][death.org]] | =lf_death_handle()=: corpses, the =player-died= hook, the death flow; =LfSpirit= (M21, U21.6): the WoW style death (=death.mode spirit=): release, ghost, spirit healers, resurrection stones |
 | [[file:spells.org][spells.org]] | =LfSpellCast=, =LfMissile=, enemy spells (M5, U5.3): the cast animation, release by target type, missiles, areas, touch, spell lights, particle trails |
 | [[file:feel.org][feel.org]] | =LfCombatFeel= (M11, U11.5): the death-penalty respawn, recoverable arrows and fletching, readied hands, both hands drawn, the hit flash and impact sprays, the wallet, the healing supply and repair kits |
 | [[file:tactics.org][tactics.org]] | M12 (U12.2): the enemy tactics layer (=ai.tactics=: strike tokens, the ring, recovering, backing off, allies, cover), props as cover (=ai.prop-cover=, =LfPropCover=), telegraphed blows (=combat.telegraphs=) |

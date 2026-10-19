@@ -99,7 +99,7 @@ lf_player_actions_can_cast(
 	g_return_val_if_fail(spell != NULL, FALSE);
 
 	player = player_of(session);
-	if (player == NULL || lf_session_is_player_dead(session)) {
+	if (player == NULL || lf_session_is_player_dead(session) || lf_spirit_session_is_ghost(session)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You cannot cast now.");
 		return FALSE;
 	}
@@ -301,7 +301,7 @@ lf_player_actions_use_item(
 	g_return_val_if_fail(LF_IS_ITEM(item), NULL);
 
 	player = player_of(session);
-	if (player == NULL || lf_session_is_player_dead(session)) {
+	if (player == NULL || lf_session_is_player_dead(session) || lf_spirit_session_is_ghost(session)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "You cannot use this now.");
 		return NULL;
 	}
