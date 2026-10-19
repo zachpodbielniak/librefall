@@ -522,6 +522,10 @@ How fights look and play: the readied casting hands, both weapons drawn when dua
 | =combat.techniques= | =false= | boolean | Hold attack 0.6 s before the swing for a technique: a power attack, a blade's lunge (thrust), an axe's sweep (side swing) or a blunt weapon's stun bash (chop); each costs fatigue ([[file:controls.org][controls.org]]) (M12) |
 | =combat.wear= | =false= | boolean | Combat wear per blow (Roleplay and Realism's equipDamage): a landed blow wears the striker's weapon and the armour piece it struck; a piece at zero breaks (G9) |
 | =combat.enemy-techniques= | =false= | boolean | With =combat.telegraphs=, a quarter of a weapon-bearing foe's wound-up blows are a technique of its weapon, with a longer tell and the technique's weight (G9) |
+| =combat.tab-targeting= | =false= | boolean | Tab targeting ([[file:playing.org][playing.org]], [[file:../combat/targeting.org][combat/targeting.org]]): left-click a foe, a person or a player to target it, Tab through the foes in front, right-click to auto-attack with Daggerfall's own swings, a focus, the target-of-target and focus frames, =/assist= and =/startattack= macros, spells and arrows aimed at the target; while on, Tab, the right and the side mouse button take the targeting keys and the mode wheel moves to keypad 0 ([[file:controls.org][controls.org]]); =--tab-targeting= turns it on for one run |
+| =combat.tab-targeting-auto-face= | =false= | boolean | While auto-attacking, the view turns toward the target; off, keep it within 60 degrees of the view to swing |
+| =combat.tab-targeting-auto-shot= | =false= | boolean | With a bow, auto-attack keeps loosing arrows at the target within 40 m (each arrow is used up as usual) |
+| =combat.tab-targeting-click-swings= | =false= | boolean | The mouse-look mode: the left click always swings, never selects; targets come from Tab, the right click and macros |
 
 ** =wallet=
 

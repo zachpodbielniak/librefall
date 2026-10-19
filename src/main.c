@@ -85,6 +85,7 @@ static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
 static gboolean   opt_vr = FALSE;
+static gboolean   opt_tab_targeting = FALSE;
 static gboolean   opt_sandbox = FALSE;
 static gchar     *opt_quest_source = NULL;
 static gchar     *opt_dfu_path = NULL;
@@ -216,6 +217,9 @@ static GOptionEntry entries[] = {
 	  "Use the modern UI for this run, without saving it: ui.skin=plus, ui.modern-hud, "
 	  "ui.modern-talk-style, ui.item-tooltips, ui.enhanced-item-lists, ui.map-window=unified, "
 	  "ui.shop-quality=hud (-s options still override)", NULL },
+	{ "tab-targeting", 0, 0, G_OPTION_ARG_NONE, &opt_tab_targeting,
+	  "Play with tab targeting for this run (combat.tab-targeting): click or Tab to target, "
+	  "right-click to auto-attack, a focus, /assist and /startattack macros", NULL },
 	{ NULL }
 };
 
@@ -269,6 +273,7 @@ static const gchar help_description[] =
 	"  librefall --modern-ui --new-game -s ui.hud-text-scale=1.25\n"
 	"  librefall --vr --new-game -s vr.turn=smooth -s vr.seated=true\n"
 	"  librefall --vr --no-window --frames 0      (is the headset ready?)\n"
+	"  librefall --tab-targeting --new-game -s combat.tab-targeting-auto-face=true\n"
 	"  librefall --sandbox --new-game\n"
 	"  librefall --sandbox -s sandbox.bubblewrap=auto -s sandbox.write-paths=~/Pictures\n"
 	"  librefall --new-game --spells ~/games/DAGGER/SPELLS.STD --unlimited-magicka\n"
@@ -528,6 +533,9 @@ apply_cli_overrides(LfConfig *config)
 	/* M14 (U14.7): the headset */
 	if (opt_vr)
 		g_object_set(config, "video-vr", TRUE, NULL);
+	/* tab targeting for this run */
+	if (opt_tab_targeting)
+		g_object_set(config, "combat-tab-targeting", TRUE, NULL);
 	/* tooling lane: the sandbox */
 	if (opt_sandbox)
 		g_object_set(config, "sandbox-enabled", TRUE, NULL);

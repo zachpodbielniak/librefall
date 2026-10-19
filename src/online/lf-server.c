@@ -1382,6 +1382,11 @@ on_message(
 			lf_server_relay_target(self, lf_server_identity_get_account(peer->identity), payload);
 			break;
 		}
+		/* tab targeting: what a player targets by id, for its room */
+		if (opcode == LF_ONLINE_OPCODE_TARGET_UNIT) {
+			lf_server_relay_unit_target(self, lf_server_identity_get_account(peer->identity), payload);
+			break;
+		}
 		/* U19.1: the group finder */
 		if (lf_server_finder_handle(self->finder, lf_server_identity_get_account(peer->identity),
 		                            opcode, payload))
@@ -1913,6 +1918,8 @@ lf_server_iterate(LfServer *self)
 	if (self->estate != NULL)
 		lf_server_estate_sweep(self->estate);
 	sweep_rooms(self);
+	/* tab targeting: which player each foe fights, to its room */
+	lf_server_relay_foe_targets(self, now);
 	if (self->market != NULL)
 		lf_server_market_sweep(self->market);
 	if (self->crafting != NULL)

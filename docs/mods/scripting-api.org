@@ -2012,6 +2012,24 @@ The WoW style death (=death.mode spirit=, never with =activities.permadeath=): t
 | =enter()= | =true= when the ghost went into the space its corpse lies in (a building, a dungeon, the delve run that holds it), standing at its arrival |
 | =describe()= | the HUD banner's line, =nil= for a player that is no ghost |
 
+** lf.target (=src/scripting/lf-script-api-target.c=, tab targeting; [[file:../combat/targeting.org][combat/targeting.org]])
+
+The session's =LfTargeting= (=combat.tab-targeting=): the target, the focus, Tab, the crosshair click, auto-attack and =/assist=.  A unit is written as ="kind\tid\tname\treaction\thealth\tdead"= (=entity=, =npc= or =peer=; the id a decimal string, since 64-bit load ids do not fit script numbers; =hostile=, =neutral= or =friendly=; the health share 0 .. 1, -1 unknown; =true= / =false=).  Unit names are the macros': =target=, =focus=, =targettarget=, =focustarget=, =mouseover=, =player=, =party1= .. =party4=, or a name.  Refusals return =false=.
+
+| Function | Returns |
+|----------+---------|
+| =enabled()= | =combat.tab-targeting= is on |
+| =describe([unit])=, =id([unit])= | the unit's line, its id; ="" without one (the default unit is =target=) |
+| =set(kind, id)=, =clear()= | =true= when the unit exists / when there was a target |
+| =next([filter[, backwards]])=, =order([filter])= | Tab (=hostile= by default, =friendly=, =any=): =true= when a target was set; the Tab order, one line per unit |
+| =click()= | =true= when the unit under the crosshair became the target (=false=: nothing there, or already the target: the click swings) |
+| =last()= | =true= when the last target came back |
+| =focus()=, =clear_focus()=, =target_focus()= | the target becomes the focus; the focus goes; the focus becomes the target |
+| =start_attack()=, =stop_attack()=, =attacking()= | auto-attack on (=false=: the option off, no living hostile target, the player dead), off, its state |
+| =swings()=, =stop_reason()= | the swings and shots auto-attack started; why it last stopped (="dead"=, ="cleared"=, ="changed"=, ="not-hostile"=, ="player-dead"=, ="disabled"=, ="stopped"=) |
+| =assist([name])= | =true= when what the unit (the target) targets became the target |
+| =key_notes()= | what the option's keys displaced, one line each (="interaction-wheel: Tab -> KP0"=) |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

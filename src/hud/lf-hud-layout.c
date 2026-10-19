@@ -176,9 +176,11 @@ static const struct {
 	  LF_HUD_REGION_RIGHT, LF_HUD_REGION_RIGHT, 2, 25 },
 	{ "hunt-tracker", "Hunt", "HudHuntTracker", FALSE, LRG_HUD_ANCHOR_RIGHT, 0.0f, 0.0f,
 	  LF_HUD_REGION_RIGHT, LF_HUD_REGION_RIGHT, 40, 42 },
-	{ "focus-frame", "Focus", "HudFocusFrame", FALSE, LRG_HUD_ANCHOR_TOP, 0.0f, 0.0f,
+	/* tab targeting (combat.tab-targeting): drawn by the layout's own
+	 * pieces (lf-ui-hud-pieces.c), anchored where no region applies */
+	{ "focus-frame", "Focus", "HudFocusFrame", TRUE, LRG_HUD_ANCHOR_TOP_LEFT, 8.0f, 60.0f,
 	  LF_HUD_REGION_BANNER, LF_HUD_REGION_TARGET, 14, 72 },
-	{ "target-of-target", "Target's target", "HudTargetOfTarget", FALSE, LRG_HUD_ANCHOR_TOP, 0.0f, 0.0f,
+	{ "target-of-target", "Target's target", "HudTargetOfTarget", TRUE, LRG_HUD_ANCHOR_TOP, 110.0f, 30.0f,
 	  LF_HUD_REGION_BANNER, LF_HUD_REGION_TARGET, 13, 68 },
 	{ "party-frames", "Party", "HudPartyFrames", FALSE, LRG_HUD_ANCHOR_LEFT, 0.0f, 0.0f,
 	  LF_HUD_REGION_UNIT, LF_HUD_REGION_UNIT, 20, 60 },

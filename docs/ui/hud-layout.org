@@ -33,8 +33,8 @@ Every piece of the HUD is a layout piece: drawn by frames (=Frame= is the frame 
 | =breath= | Breath | =HudBreath= | bottom-right | right | 5 | 95 |
 | =online-status= | Realm status | (pixels: =lf-feature-online.c=) | right | right | 2 | 25 |
 | =hunt-tracker= | Hunt | =HudHuntTracker= | right | right | 40 | 42 |
-| =focus-frame= | Focus | =HudFocusFrame= (reserved) | banner | target | 14 | 72 |
-| =target-of-target= | Target's target | =HudTargetOfTarget= (reserved) | banner | target | 13 | 68 |
+| =focus-frame= | Focus | =HudFocusFrame= (tab targeting, [[file:../combat/targeting.org][combat/targeting.org]]) | banner | target | 14 | 72 |
+| =target-of-target= | Target's target | =HudTargetOfTarget= (tab targeting) | banner | target | 13 | 68 |
 | =party-frames= | Party | (pixels: =lf-party-game.c=) | unit | unit | 20 | 60 |
 | =escort-faces= | Escorts | =HudEscortFaces= | left | left | 0 | 35 |
 | =debug-line= | Debug line | (pixels: the =hud= feature) | unit | unit | 90 | 5 |
@@ -131,7 +131,7 @@ Only pieces with a state are written.  The file keeps placements, locks and hidd
 
 * Seams for other units
 
-- Focus frame and target's target (the tab-targeting unit): =focus-frame= (=HudFocusFrame=) and =target-of-target= (=HudTargetOfTarget=) are registered and reserved in the target region; a frame tree of that name is laid out with no further line.
+- Focus frame and target's target (tab targeting, =combat.tab-targeting=): =focus-frame= (=HudFocusFrame=) and =target-of-target= (=HudTargetOfTarget=) are the layout's own pieces, laid out in the target region (modern) or the banner (classic).
 - Achievement toast (G7): =achievement-toast= (=HudAchievementToast=) is registered in the banner; G7's own =lf_hud_layout_add_piece()= of the same id fails harmlessly, a =lf_hud_layout_set_flow()= line can change its order or priority.
 - HUD message lines over the target frame (G9, U12.6): messages and the target are both laid out by the regions now (the classic banner stacks them, the modern target has its own region).
 - Layout editor items (G10, U8.4): the editor shows the regions' arrangement as a preview of every known piece.

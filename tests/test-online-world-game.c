@@ -1982,6 +1982,83 @@ test_spirit_death(
 	g_assert_false(lf_session_is_player_dead(f->session));
 }
 
+/* tab targeting: a puppet is the realm's foe by its realm id, hostile; the
+ * realm tells which player its foe fights, so the target-of-target is the
+ * player */
+static gboolean
+foe_fights_player(Fx *f)
+{
+	g_autoptr(LfTargetUnit) of = NULL;
+
+	of = lf_targeting_get_target_of_target(lf_targeting_get_for_session(f->session));
+	return of != NULL && of->kind == LF_TARGET_KIND_ENTITY && of->id == LF_ENTITY_PLAYER_LOAD_ID;
+}
+
+static void
+test_puppet_targeting(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(LfTargetUnit) unit = NULL;
+	g_autoptr(LfTargetUnit) target = NULL;
+	LfTargeting *targeting;
+	LfEnemy *puppet;
+	guint64 foe;
+	guint i;
+
+	(void)data;
+	if (f->skipped) {
+		g_test_skip("built without GnuTLS");
+		return;
+	}
+	g_object_set(f->world.config, "combat-tab-targeting", TRUE, NULL);
+	arrive(f);
+	foe = lf_server_world_get_entity_id(lf_server_get_world(f->server), f->room, 7001);
+	g_assert_cmpuint(foe, !=, 0);
+	run_for(f, 0.3);
+	puppet = lf_world_game_get_puppet(f->game, foe);
+	g_assert_nonnull(puppet);
+	/* the session alone sees a passive enemy */
+	g_assert_false(lf_enemy_is_hostile(puppet));
+
+	/* --- the world game's amendment: the realm id, hostile --- */
+	targeting = lf_targeting_get_for_session(f->session);
+	unit = lf_targeting_find_realm_unit(targeting, foe);
+	g_assert_nonnull(unit);
+	g_assert_cmpint(unit->kind, ==, LF_TARGET_KIND_ENTITY);
+	g_assert_cmpuint(unit->id, ==, lf_entity_get_load_id(LF_ENTITY(puppet)));
+	g_assert_cmpint(unit->reaction, ==, LF_TARGET_REACTION_HOSTILE);
+	g_assert_true(lf_targeting_set_target(targeting, unit->kind, unit->id));
+	target = lf_targeting_get_target_unit(targeting);
+	g_assert_cmpuint(target->realm_id, ==, foe);
+	/* Tab finds it, and auto-attack takes it (hostile through the amendment) */
+	g_assert_true(lf_targeting_start_attack(targeting, NULL));
+	g_assert_true(lf_targeting_stop_attack(targeting, NULL));
+
+	/* --- the realm's foe fights the player: its target-of-target --- */
+	lf_multibox_attach(f->session, f->client);
+	/* a tank's taunt turns the realm's foe on the player (U17.3); the
+	 * fixture's foe stands farther than the aggro radius */
+	g_object_set(f->config, "foe-aggro-radius", 200.0, NULL);
+	g_assert_true(lf_online_world_request(lf_online_world_get_for_client(f->client), LF_WORLD_ACTION_TAUNT,
+	                                      foe, NULL, 0));
+	for (i = 0; i < 40 && !foe_fights_player(f); i++)
+		run_for(f, 0.25);
+
+	g_assert_cmpstr(lf_server_world_get_foe_target(lf_server_get_world(f->server), f->room, foe), ==,
+	                lf_online_client_get_account(f->client));
+	g_assert_true(foe_fights_player(f));
+	g_assert_true(lf_macro_runner_resolve_unit(lf_macro_runner_get_for_session(f->session), "targettarget",
+	                                           FALSE, NULL));
+
+	/* --- offline again: the puppets go, the target with them --- */
+	lf_online_client_disconnect(f->client);
+	run_for(f, 0.3);
+	lf_targeting_update(targeting, 0.016);
+	g_assert_null(lf_targeting_find_realm_unit(targeting, foe));
+	g_assert_false(lf_targeting_get_target(targeting, NULL, NULL));
+}
+
 gint
 main(
 	gint   argc,
@@ -2007,6 +2084,7 @@ main(
 	g_test_add("/online/world-game/ranged", Fx, NULL, fx_setup, test_ranged, fx_teardown);
 	g_test_add("/online/world-game/party-cast", Fx, NULL, fx_setup, test_party_cast, fx_teardown);
 	g_test_add("/online/world-game/spirit-death", Fx, NULL, fx_setup, test_spirit_death, fx_teardown);
+	g_test_add("/online/world-game/puppet-targeting", Fx, NULL, fx_setup, test_puppet_targeting, fx_teardown);
 	g_test_add("/online/world-game/estate-authority-moves", Fx, NULL, fx_setup, test_estate_authority_moves,
 	           fx_teardown);
 	g_test_add("/online/world-game/bots-command", Fx, NULL, fx_setup, test_bots_command, fx_teardown);

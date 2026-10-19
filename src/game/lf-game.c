@@ -259,7 +259,12 @@ game_actions(LfGame *game)
 	/* M5: with a spell ready, attack releases it (DFU ActivateCenterObject);
 	 * recast and abort act on the player's ready spell */
 	melee = lf_session_get_melee(game->session);
-	if (game_spell_actions(game))
+	/* tab targeting: a click that selected a unit neither swings nor casts */
+	if (lf_game_targeting_attack(game)) {
+		if (melee != NULL)
+			lf_melee_set_attack_held(melee, FALSE);
+		melee = NULL;
+	} else if (game_spell_actions(game))
 		melee = NULL;
 	if (melee != NULL) {
 		lf_melee_set_attack_held(melee, game->captured && !game->paused &&
@@ -1013,6 +1018,9 @@ lf_game_draw_world_scene(
 		lf_game_draw_world_captain(game, eye);
 		/* M19 (U19.4): the sea serpent */
 		lf_game_draw_world_bigcontent(game, eye);
+		/* tab targeting: the rings under the target and the focus */
+		if (!lf_game_photo_hud_hidden(game))
+			lf_game_draw_world_targeting(game, eye);
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
 		lf_game_draw_world_m7(game, eye);
 		/* M8 (U8.2): the quest waypoint's beacon of light; (U8.8) the
@@ -1747,12 +1755,20 @@ lf_game_window_pre_update_body(
 	if (lf_game_input_travel(game, ui_consumed, &travel_click) && game->captured)
 		set_capture(self, FALSE);
 	if (lf_input_was_pressed(game->input, "pause")) {
-		if (game->captured) {
+		/* tab targeting: Escape clears the target first */
+		if (game->captured && lf_game_targeting_escape(game)) {
+			/* the target is gone; the pointer stays */
+		} else if (game->captured) {
 			set_capture(self, FALSE);
 		} else if (!ui_consumed) {
 			lrg_game_template_quit(template);
 			return;
 		}
+	} else if (!game->captured && !ui_consumed && !travel_click &&
+	           grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT) &&
+	           lf_game_targeting_pointer_click(game)) {
+		/* tab targeting: the unit under the free pointer is the target
+		 * (a click no window took); the pointer stays free */
 	} else if (!game->captured && !ui_consumed && !travel_click &&
 	           !(game->ui != NULL && lf_ui_windows_any_open(game->ui)) &&
 	           grl_input_is_mouse_button_pressed(GRL_MOUSE_BUTTON_LEFT)) {
@@ -1785,6 +1801,8 @@ lf_game_window_pre_update_body(
 	lf_game_input_bigcontent(game, ui_consumed);
 	/* M21 (U21.2): the collections and transmog keys (unbound by default) */
 	lf_game_input_transmog(game, ui_consumed);
+	/* tab targeting: Tab, the focus and auto-attack keys */
+	lf_game_input_targeting(game, ui_consumed);
 
 photo_frame:
 	/*

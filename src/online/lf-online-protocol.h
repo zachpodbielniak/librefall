@@ -352,6 +352,13 @@ G_BEGIN_DECLS
  *   the certificate expires (Unix seconds), and the address family to
  *   reach the port with (0 any, 4 IPv4, 6 IPv6); port 0 refuses (nick
  *   "datagram-offer")
+ * @LF_ONLINE_OPCODE_TARGET_UNIT: client (tab targeting): what the player
+ *   targets now by the realm's id, "(yt)": #LfOnlineUnitTargetKind and the
+ *   realm entity id of a foe or a player of the player's room (0 with
+ *   none); the server checks it is in the room (nick "target-unit")
+ * @LF_ONLINE_OPCODE_UNIT_TARGET: server (tab targeting): what another
+ *   player of the room targets, "(tyt)": that player's body entity id,
+ *   then the fields of %LF_ONLINE_OPCODE_TARGET_UNIT (nick "unit-target")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -404,6 +411,8 @@ typedef enum {
 	/* the gaps unit: the datagram channel */
 	LF_ONLINE_OPCODE_DATAGRAM_REQUEST = 31,
 	LF_ONLINE_OPCODE_DATAGRAM_STATUS = 32,
+	/* tab targeting: the player's target by the realm's id */
+	LF_ONLINE_OPCODE_TARGET_UNIT = 33,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -460,11 +469,31 @@ typedef enum {
 	/* M21 integration: another player's worn looks */
 	LF_ONLINE_OPCODE_PEER_LOOKS = 107,
 	/* the gaps unit: the datagram channel */
-	LF_ONLINE_OPCODE_DATAGRAM_OFFER = 108
+	LF_ONLINE_OPCODE_DATAGRAM_OFFER = 108,
+	/* tab targeting: another player's target by the realm's id */
+	LF_ONLINE_OPCODE_UNIT_TARGET = 109
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_ONLINE_OPCODE (lf_online_opcode_get_type())
+
+/**
+ * LfOnlineUnitTargetKind:
+ * @LF_ONLINE_UNIT_TARGET_NONE: nothing targeted (nick "none")
+ * @LF_ONLINE_UNIT_TARGET_FOE: a realm foe by its entity id (nick "foe")
+ * @LF_ONLINE_UNIT_TARGET_PLAYER: a player's body by its entity id (nick
+ *   "player")
+ *
+ * What %LF_ONLINE_OPCODE_TARGET_UNIT names (tab targeting).
+ */
+typedef enum {
+	LF_ONLINE_UNIT_TARGET_NONE,
+	LF_ONLINE_UNIT_TARGET_FOE,
+	LF_ONLINE_UNIT_TARGET_PLAYER
+} LfOnlineUnitTargetKind;
+
+GType lf_online_unit_target_kind_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_ONLINE_UNIT_TARGET_KIND (lf_online_unit_target_kind_get_type())
 
 /**
  * LfOnlineMode:

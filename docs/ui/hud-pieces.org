@@ -72,6 +72,8 @@ An emptied container is no longer shown.  The keys act only while the plaque sho
 
 =ui.target-frame=: a frame at the top with the foe's name, level and a health bar.  =LfTargetFrame='s rules: a living foe under the crosshair is the target at once; when the crosshair leaves it, a foe the player hit stays =LF_TARGET_FRAME_HIT_SECONDS= (8 s, every hit restarts it), a foe only looked at =LF_TARGET_FRAME_LOOK_SECONDS= (1 s); a hit (=damage-applied= with the player as attacker) on another foe while looking at none makes that one the target; a target that died stays =LF_TARGET_FRAME_DEAD_SECONDS= (1.5 s) with an empty bar.  Foes are held weakly.
 
+With =combat.tab-targeting= the frame shows the targeting's target instead of this rule ([[file:../combat/targeting.org][combat/targeting.org]]): it stays until the target is cleared and may be a person or another player; the name is coloured by reaction (red hostile, gold neutral, green friendly) with the level, the rank on the badge line, the health bar, and a hint line (=HudTargetFrameHint=) with the targeting keys (the pad's glyphs while the pad is in use) or "Attacking".  Two small frames come with it: =HudTargetOfTarget= ("Targets Name" and a bar: what the target targets) and =HudFocusFrame= ("Focus: Name" and a bar); both are layout pieces (=target-of-target=, =focus-frame=).
+
 M11 (U11.2): an elite's or a champion's name ("Grawl the Cruel") is drawn in its rank's colour (elites gold, champions orange-red) and a badge line under it names the rank, the kind and a champion's powers (=HudTargetFrameBadge=: "Elite Orc Warlord", "Champion Spider: Swift, Fire aura"; =lf_foes_describe()=, [[file:../entity/foes.org][entity/foes.org]]); a plain foe has no badge.  M12 (U12.3): a revenant's name and badge are blood red, the badge naming its grade and what it stands as ("Revenant II: Elite Orc"; "Revenant II: beaten, yielding" on its knees; =lf_revenants_describe()=, [[file:../entity/revenants.org][entity/revenants.org]]).
 
 * The hunt tracker
@@ -106,7 +108,7 @@ M13 (U13.3): with =hunts.enabled= and a hunt under way, =HudHuntTracker= (=...Ba
 
 * Frames
 
-=HudPieces= (stratum low, no clicks) holds =HudDamageFlash= (=HudDamageFlashTop0= .. =Right2=), =HudWorldTooltip= (=...Back=, =...Title=, =...Action=, =...Detail=), =HudQuickLoot= (=...Back=, =...Select=, =...Title=, =...Row0= .. =...Row5=, =...Hint=), =HudTargetFrame= (=...Back=, =...Name=, =...BarBack=, =...Bar=), =HudPickupFeed= (=...Row0= .. =...Row5=), =HudHitNumbers= (=HudHitNumber0= .. =HudHitNumber15=) and =HudModeWheel= (stratum high: =...Title=, =...Item0= .. =...Item3= with =...Text=).  Pieces hide while a built-in window is open; addons may hide or replace them by name ([[file:addons.org][addons.org]]).
+=HudPieces= (stratum low, no clicks) holds =HudDamageFlash= (=HudDamageFlashTop0= .. =Right2=), =HudWorldTooltip= (=...Back=, =...Title=, =...Action=, =...Detail=), =HudQuickLoot= (=...Back=, =...Select=, =...Title=, =...Row0= .. =...Row5=, =...Hint=), =HudTargetFrame= (=...Back=, =...Name=, =...Badge=, =...BarBack=, =...Bar=, =...Hint=), =HudTargetOfTarget= and =HudFocusFrame= (each =...Back=, =...Name=, =...BarBack=, =...Bar=; tab targeting), =HudPickupFeed= (=...Row0= .. =...Row5=), =HudHitNumbers= (=HudHitNumber0= .. =HudHitNumber15=) and =HudModeWheel= (stratum high: =...Title=, =...Item0= .. =...Item3= with =...Text=).  Pieces hide while a built-in window is open; addons may hide or replace them by name ([[file:addons.org][addons.org]]).
 
 * Scripts and tests
 

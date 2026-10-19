@@ -29,6 +29,7 @@
 
 #include "librefall.h"
 #include "online/lf-world-game-private.h"
+#include "online/lf-targeting-online-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -120,6 +121,9 @@ struct _LfMultibox {
 	gdouble          sent_position[3];
 	guint            sent_members;
 	gdouble          since_target;
+
+	/* tab targeting on the realm (lf-targeting-online.c) */
+	LfTargetingOnline *tab;
 };
 
 G_DEFINE_FINAL_TYPE(LfMultibox, lf_multibox, G_TYPE_OBJECT)
@@ -1146,18 +1150,8 @@ cmd_stopfollow(
 	return TRUE;
 }
 
-static gboolean
-cmd_assist(
-	LfMacroRunner  *runner,
-	const gchar    *command,
-	const gchar    *argument,
-	gpointer        user_data,
-	GError        **error
-){
-	(void)runner;
-	(void)command;
-	return lf_multibox_assist(LF_MULTIBOX(user_data), argument, error);
-}
+/* /assist is the targeting's (lf_targeting_assist()): a unit's own
+ * target by id first, then lf_multibox_assist() for a member's */
 
 /* /multibox [on|off|invite]: the broadcast link */
 static gboolean
@@ -1224,9 +1218,6 @@ attach_runner(LfMultibox *self)
 	                                      LF_MULTIBOX_SLASH_OWNER, cmd_follow, self, NULL, &error) ||
 	    !lf_macro_runner_register_command(runner, "stopfollow", "/stopfollow - stop following",
 	                                      LF_MULTIBOX_SLASH_OWNER, cmd_stopfollow, self, NULL, &error) ||
-	    !lf_macro_runner_register_command(runner, "assist",
-	                                      "/assist [name] - target what a member of your group targets",
-	                                      LF_MULTIBOX_SLASH_OWNER, cmd_assist, self, NULL, &error) ||
 	    !lf_macro_runner_register_command(runner, "multibox",
 	                                      "/multibox [on|off|invite] - your local broadcast group",
 	                                      LF_MULTIBOX_SLASH_OWNER, cmd_multibox, self, NULL, &error))
@@ -1573,8 +1564,18 @@ lf_multibox_update(
 		if (lf_input_was_pressed(self->input, "follow") && !lf_multibox_follow(self, NULL, &error))
 			post(self, error->message);
 		g_clear_error(&error);
-		if (lf_input_was_pressed(self->input, "assist") && !lf_multibox_assist(self, NULL, &error))
-			post(self, error->message);
+		/* the key does what /assist does: the targeting's (a unit's own
+		 * target by the realm's id first), else the group's */
+		if (lf_input_was_pressed(self->input, "assist")) {
+			LfTargeting *targeting;
+			gboolean done;
+
+			targeting = self->session != NULL ? lf_targeting_get_for_session(self->session) : NULL;
+			done = targeting != NULL ? lf_targeting_assist(targeting, NULL, &error)
+			                         : lf_multibox_assist(self, NULL, &error);
+			if (!done)
+				post(self, error->message);
+		}
 		if (lf_input_was_pressed(self->input, "multibox-broadcast") && self->link != NULL)
 			lf_multibox_set_broadcasting(self, !self->broadcasting);
 	}
@@ -1582,6 +1583,8 @@ lf_multibox_update(
 	held_step(self, delta);
 	follow_step(self, delta);
 	report_target(self, delta);
+	if (self->tab != NULL)
+		lf_targeting_online_update(self->tab, delta);
 }
 
 void
@@ -1622,6 +1625,7 @@ set_client(
 		g_signal_handler_disconnect(self->client, self->state_id);
 		lf_multibox_stop_follow(self, "left");
 		g_hash_table_remove_all(self->targets);
+		g_clear_pointer(&self->tab, lf_targeting_online_free);
 		g_clear_object(&self->client);
 		self->party = NULL;
 	}
@@ -1631,6 +1635,9 @@ set_client(
 	self->party = lf_online_party_get_for_client(client);
 	self->message_id = g_signal_connect(client, "message", G_CALLBACK(on_message), self);
 	self->state_id = g_signal_connect(client, "state-changed", G_CALLBACK(on_state), self);
+	/* tab targeting: the other players as units, the target by id */
+	if (self->session != NULL)
+		self->tab = lf_targeting_online_new(self->session, client);
 }
 
 LfMultibox *

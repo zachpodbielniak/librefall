@@ -783,6 +783,9 @@
 #include "spirit/lf-spirit-rules.h"
 #include "spirit/lf-spirit.h"
 
+/* tab targeting: the target, the focus, auto-attack (combat.tab-targeting) */
+#include "combat/lf-targeting.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

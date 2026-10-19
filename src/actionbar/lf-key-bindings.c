@@ -167,6 +167,16 @@ static const struct {
 	{ "perks", "Perks", "interface" },
 	/* M21 (U21.6): unbound (resurrect a ghost at its corpse or healer) */
 	{ "spirit", "Resurrect (a ghost, with death.mode spirit)", "interaction" },
+	/* tab targeting: bound while combat.tab-targeting is on (Tab, the right
+	 * and side mouse buttons, the pad's stick clicks), else unbound */
+	{ "target-next", "Target the next enemy (Shift: previous, Control: a friend)", "combat" },
+	{ "target-previous", "Target the previous enemy", "combat" },
+	{ "target-friend", "Target the next friend", "combat" },
+	{ "target-last", "Target the last target", "combat" },
+	{ "clear-target", "Clear the target", "combat" },
+	{ "auto-attack", "Auto-attack the target (on / off)", "combat" },
+	{ "focus-target", "Focus the target (again: clear the focus)", "combat" },
+	{ "target-focus", "Target the focus", "combat" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

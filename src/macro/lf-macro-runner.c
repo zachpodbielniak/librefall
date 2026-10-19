@@ -97,6 +97,9 @@ struct _LfMacroRunner {
 	LfMacroUnitFunc     unit_func;
 	gpointer            units_data;
 	GDestroyNotify      units_destroy;
+	/* tab targeting: the unit of the line running now (borrowed from the
+	 * program, valid while the line runs) */
+	const gchar        *line_unit;
 };
 
 G_DEFINE_FINAL_TYPE(LfMacroRunner, lf_macro_runner, G_TYPE_OBJECT)
@@ -365,6 +368,44 @@ lf_macro_runner_set_units(
 	self->units_destroy = destroy;
 }
 
+/* tab targeting: the units only the targeting knows */
+static gboolean
+targeting_token(const gchar *unit)
+{
+	return g_ascii_strcasecmp(unit, "focus") == 0 || g_ascii_strcasecmp(unit, "targettarget") == 0 ||
+	       g_ascii_strcasecmp(unit, "focustarget") == 0 || g_ascii_strcasecmp(unit, "mouseover") == 0;
+}
+
+/* the targeting's view of a unit; with @select it becomes the target.
+ * Entities by name stay /target's own (the nearest foe of that name), so
+ * only the slots, the party slots, players and people resolve here. */
+static gboolean
+resolve_targeting(
+	LfMacroRunner    *self,
+	const gchar      *unit,
+	gboolean          select,
+	LfMacroUnitState *out_state
+){
+	g_autoptr(LfTargetUnit) found = NULL;
+	LfTargeting *targeting;
+
+	targeting = self->session != NULL ? lf_targeting_get_for_session(self->session) : NULL;
+	if (targeting == NULL)
+		return FALSE;
+	found = lf_targeting_resolve(targeting, unit);
+	if (found == NULL)
+		return FALSE;
+	if (!targeting_token(unit) && strncmp(unit, "party", 5) != 0 && found->kind == LF_TARGET_KIND_ENTITY)
+		return FALSE;
+	out_state->exists = TRUE;
+	out_state->dead = found->dead;
+	out_state->hostile = found->reaction == LF_TARGET_REACTION_HOSTILE;
+	out_state->member = found->member;
+	if (select)
+		lf_targeting_set_target(targeting, found->kind, found->id);
+	return TRUE;
+}
+
 gboolean
 lf_macro_runner_resolve_unit(
 	LfMacroRunner    *self,
@@ -378,13 +419,16 @@ lf_macro_runner_resolve_unit(
 	if (out_state == NULL)
 		out_state = &ignored;
 	memset(out_state, 0, sizeof(*out_state));
-	if (unit == NULL || *unit == '\0' || self->unit_func == NULL)
+	if (unit == NULL || *unit == '\0')
 		return FALSE;
-	if (!self->unit_func(unit, select, out_state, self->units_data)) {
-		memset(out_state, 0, sizeof(*out_state));
-		return FALSE;
-	}
-	return TRUE;
+	/* tab targeting: @focus, @targettarget, @focustarget, @mouseover */
+	if (targeting_token(unit))
+		return resolve_targeting(self, unit, select, out_state);
+	if (self->unit_func != NULL && self->unit_func(unit, select, out_state, self->units_data))
+		return TRUE;
+	memset(out_state, 0, sizeof(*out_state));
+	/* tab targeting: @party1 .. @party4 and other players or people by name */
+	return resolve_targeting(self, unit, select, out_state);
 }
 
 /* the program's resolver: the provider's, without selecting */
@@ -453,6 +497,20 @@ lf_macro_runner_get_state(
 		out_state->target_dead = entity_dead(target);
 		out_state->target_hostile = LF_IS_ENEMY(target) && lf_enemy_is_hostile(LF_ENEMY(target));
 	}
+	/* tab targeting: the target may be a player or a person, and a realm
+	 * foe's puppet is hostile (the targeting's sources know) */
+	if (lf_targeting_get_for_session(self->session) != NULL &&
+	    lf_targeting_is_enabled(lf_targeting_get_for_session(self->session))) {
+		g_autoptr(LfTargetUnit) unit = NULL;
+
+		unit = lf_targeting_get_target_unit(lf_targeting_get_for_session(self->session));
+		if (unit != NULL) {
+			out_state->target_exists = TRUE;
+			out_state->target_dead = unit->dead;
+			out_state->target_hostile = unit->reaction == LF_TARGET_REACTION_HOSTILE;
+			out_state->target_member = unit->member;
+		}
+	}
 
 	/* --- M16: the group (and a member as the target) --- */
 	if (self->state_func != NULL)
@@ -481,6 +539,16 @@ cmd_cast(
 		return LINE_FAIL;
 	}
 	spell = self->session != NULL ? lf_player_actions_find_spell(self->session, argument) : NULL;
+	/* tab targeting: "/cast [@focus] Heal" aims at that unit */
+	if (spell != NULL && self->line_unit != NULL && lf_targeting_get_for_session(self->session) != NULL) {
+		g_autoptr(LfTargetUnit) unit = NULL;
+		LfTargeting *targeting;
+
+		targeting = lf_targeting_get_for_session(self->session);
+		unit = lf_targeting_resolve(targeting, self->line_unit);
+		if (unit != NULL)
+			lf_targeting_set_cast_unit(targeting, unit->kind, unit->id);
+	}
 	if (spell == NULL) {
 		g_autofree gchar *note = g_strdup_printf("You do not know the spell '%s'.", argument);
 
@@ -692,6 +760,13 @@ cmd_targetenemy(
 	GError        **error
 ){
 	(void)argument;
+	/* tab targeting: Tab's own order (the next hostile in front) */
+	if (self->session != NULL && lf_targeting_get_for_session(self->session) != NULL &&
+	    lf_targeting_is_enabled(lf_targeting_get_for_session(self->session))) {
+		if (!lf_targeting_cycle(lf_targeting_get_for_session(self->session), LF_TARGET_FILTER_HOSTILE, FALSE))
+			post(self, "There is no one to target.");
+		return LINE_NEXT;
+	}
 	return cmd_target(self, run, task, "", error);
 }
 
@@ -708,6 +783,9 @@ cmd_cleartarget(
 	(void)argument;
 	(void)error;
 	lf_macro_runner_set_target(self, NULL);
+	/* tab targeting: a player's or a person's body is a target too */
+	if (self->session != NULL && lf_targeting_get_for_session(self->session) != NULL)
+		lf_targeting_clear_target(lf_targeting_get_for_session(self->session));
 	return LINE_NEXT;
 }
 
@@ -965,6 +1043,34 @@ start_script(
 	}
 }
 
+/* the command of a line: an override, a built-in, a registered one */
+static LineResult
+dispatch_line(
+	LfMacroRunner  *self,
+	const gchar    *command,
+	const gchar    *argument,
+	MacroRun       *run,
+	LrgScriptTask  *task,
+	GError        **error
+){
+	Command *registered;
+	gint builtin;
+
+	/* an override (lf_macro_runner_override_command()) comes first */
+	registered = (Command *)g_hash_table_lookup(self->commands, command);
+	if (registered != NULL && registered->overrides)
+		return registered->func(self, command, argument, registered->user_data, error) ? LINE_NEXT
+		                                                                              : LINE_FAIL;
+	builtin = builtin_index(command);
+	if (builtin >= 0)
+		return builtins[builtin].func(self, run, task, argument, error);
+	if (registered != NULL)
+		return registered->func(self, command, argument, registered->user_data, error) ? LINE_NEXT
+		                                                                              : LINE_FAIL;
+	g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "unknown command /%s", command);
+	return LINE_FAIL;
+}
+
 /* one line of a run (run and task NULL: a typed line) */
 static LineResult
 run_line(
@@ -982,8 +1088,7 @@ run_line(
 	const gchar *argument;
 	const gchar *unit;
 	LfMacroState state;
-	Command *registered;
-	gint builtin;
+	LineResult result;
 
 	command = lf_macro_program_get_command(program, line);
 
@@ -1014,19 +1119,11 @@ run_line(
 	    strcmp(unit, "player") != 0)
 		argument = unit;
 
-	/* an override (lf_macro_runner_override_command()) comes first */
-	registered = (Command *)g_hash_table_lookup(self->commands, command);
-	if (registered != NULL && registered->overrides)
-		return registered->func(self, command, argument, registered->user_data, error) ? LINE_NEXT
-		                                                                              : LINE_FAIL;
-	builtin = builtin_index(command);
-	if (builtin >= 0)
-		return builtins[builtin].func(self, run, task, argument, error);
-	if (registered != NULL)
-		return registered->func(self, command, argument, registered->user_data, error) ? LINE_NEXT
-		                                                                              : LINE_FAIL;
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "unknown command /%s", command);
-	return LINE_FAIL;
+	/* tab targeting: the unit the conditions chose ("/cast [@focus] Heal") */
+	self->line_unit = unit;
+	result = dispatch_line(self, command, argument, run, task, error);
+	self->line_unit = NULL;
+	return result;
 }
 
 /* the step of a run's task: lines until a wait, the end, or a frame's worth */

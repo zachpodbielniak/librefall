@@ -15,6 +15,7 @@ The combat layer (=src/combat/=) turns the player's attack input into swings, re
 | [[file:first-person-widgets.org][first-person-widgets.org]] | =LfFpWidgets= (M14, U14.5): the shield in the off hand, the handheld torch and its flicker, the condition bars |
 | [[file:blood-decals.org][blood-decals.org]] | =LfDecals= (M14, U14.5): blood sprays, splats on walls and floors, ageing and the cap |
 | [[file:death.org][death.org]] | =lf_death_handle()=: corpses, the =player-died= hook, the death flow; =LfSpirit= (M21, U21.6): the WoW style death (=death.mode spirit=): release, ghost, spirit healers, resurrection stones |
+| [[file:targeting.org][targeting.org]] | =LfTargeting= (tab targeting, =combat.tab-targeting=): the target, the focus, Tab, the click that selects, auto-attack with Daggerfall's own swings, aiming, the macros, the realm's target ids, the option's keys |
 | [[file:spells.org][spells.org]] | =LfSpellCast=, =LfMissile=, enemy spells (M5, U5.3): the cast animation, release by target type, missiles, areas, touch, spell lights, particle trails |
 | [[file:feel.org][feel.org]] | =LfCombatFeel= (M11, U11.5): the death-penalty respawn, recoverable arrows and fletching, readied hands, both hands drawn, the hit flash and impact sprays, the wallet, the healing supply and repair kits |
 | [[file:tactics.org][tactics.org]] | M12 (U12.2): the enemy tactics layer (=ai.tactics=: strike tokens, the ring, recovering, backing off, allies, cover), props as cover (=ai.prop-cover=, =LfPropCover=), telegraphed blows (=combat.telegraphs=) |
@@ -39,6 +40,9 @@ Camera recoil (=lf_camera_rig_add_recoil()=) is documented with the rig in [[fil
 | =src/effects/lf-weapon-glow.{h,c}=, =lf-decals.{h,c}=, =lf-fp-widgets.{h,c}= | the M14 effects (U14.5): the glow's schools and colours, =LfDecals=, =LfFpWidgets= (owned by =LfGame=, =src/game/lf-game-uifx.c=) | yes but drawing |
 | =src/combat/lf-casting.c=, =lf-casting-private.h= | casting helpers the tests use: CIF names, hand layout, missile archives, sounds, colours, entity sweeps, aim, areas (M5) | yes |
 | =src/combat/lf-poise.{h,c}= | =LfPoise= (M12) | yes |
+| =src/combat/lf-targeting.{h,c}= | =LfTargeting=, =LfTargetUnit= (tab targeting) | yes |
+| =src/online/lf-targeting-online.c=, =lf-targeting-online-private.h= | tab targeting on a realm: the other players as units, the target by id | yes |
+| =src/game/lf-game-targeting.c= | tab targeting in the window: the keys, the selecting click, Escape, the rings | input and drawing |
 | =src/combat/lf-weapon-technique.{h,c}= | the technique table (M12) | yes |
 | =src/entity/lf-enemy-tactics.c=, =lf-enemy-tactics-private.h= | the tactics layer the enemy AI asks (M12) | yes |
 | =src/physics/lf-prop-cover.{h,c}= | =LfPropCover= (M12) | yes |

@@ -347,6 +347,34 @@ lf_melee_attack_technique(
 	LfSwingDirection  direction
 );
 
+/* --- tab targeting --- */
+
+/**
+ * lf_melee_set_aim_target:
+ * @self: an #LfMelee
+ * @target: (nullable): the entity a swing's hit prefers
+ *
+ * With `combat.tab-targeting` the targeting sets its hostile target here
+ * every frame: a swing's hit lands on it when it is alive, within the
+ * swing's reach, within %LF_TARGETING_FACING_DEGREES of the look and not
+ * behind a wall; otherwise the swing picks along the look as always.
+ * The attack roll and the damage are the swing's own.  Held weakly.
+ */
+void
+lf_melee_set_aim_target(
+	LfMelee  *self,
+	LfEntity *target
+);
+
+/**
+ * lf_melee_get_aim_target:
+ * @self: an #LfMelee
+ *
+ * Returns: (transfer none) (nullable): the entity a swing prefers
+ */
+LfEntity *
+lf_melee_get_aim_target(LfMelee *self);
+
 G_END_DECLS
 
 #endif /* LF_MELEE_H */

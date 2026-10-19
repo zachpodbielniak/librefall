@@ -46,6 +46,29 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =quick-loot-take= / =quick-loot-take-all= | Y / P | with =ui.quick-loot=, while the plaque of a pile or body in reach shows: take the selected item / everything (M8) |
 | =quick-loot-next= / =quick-loot-previous= | PageDown / PageUp | the plaque's next / previous item; the mouse wheel without a modifier too (M8) |
 
+** Tab targeting
+
+With =combat.tab-targeting= (or =--tab-targeting=; [[file:../combat/targeting.org][combat/targeting.org]]) these actions get keys; off, they are unbound and do nothing.
+
+| Action | Keys (option on) | Notes |
+|--------+------------------+-------|
+| =attack= | left mouse button | on a foe, a person or a player under the crosshair (or, with the pointer free, under the pointer) that is not your target: targets it (no swing); on your target or on nothing: swings as always (=combat.tab-targeting-click-swings=: always swings) |
+| =target-next= | Tab | the next enemy in front (nearest and most in front first); Shift+Tab (Run held) the previous one, Control+Tab (Sneak held) the next friend |
+| =target-previous= | none | the previous enemy |
+| =target-friend= | none | the next friendly unit (party members, allies) |
+| =target-last= | none | the last target again |
+| =clear-target= | none | no target; Escape does it too while you have a target (a second Escape frees the pointer as before) |
+| =auto-attack= | right mouse button | on a foe under the crosshair: target it and auto-attack; on your target: auto-attack on or off.  Auto-attack swings Daggerfall's own swings one after the other while the target is in reach and in front |
+| =focus-target= | first side mouse button (=MouseSide=) | your target becomes your focus; pressed on your focus, the focus goes |
+| =target-focus= | none | your focus becomes your target |
+
+*Which keys move.*  Every letter, digit and function key already has an action and the binding catalogue has no keyboard chords, so the option takes keys only while it is on, and says what it moved (on the message line when it is turned on in play, and in =lf.target.key_notes()=):
+
+- Tab is the mode wheel's (=interaction-wheel=): while the option is on Tab is =target-next= and the mode wheel moves to keypad 0 (=KP0=, free).  The modifiers stay what they are: Shift+Tab and Control+Tab read the Run and Sneak keys held with Tab.
+- The right mouse button and the first side button (=MouseSide=) were free.
+- With the pad bound for the world (the "Use controller" setup below) the right stick's click is =target-next= and =toggle-camera= moves to RB held + the right stick's click; LB held + the right stick's click is =target-previous=, RB held + the left stick's click =auto-attack=, LB held + the left stick's click =focus-target=.
+- An action you bound yourself on that device keeps your key.  Turning the option off gives every moved action its keys back, unless you rebound it meanwhile.
+
 ** Magic
 
 | Action | Keys | Notes |
@@ -128,7 +151,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =transport= | T |
 | =pause= | Escape |
 
-Every letter but F and G (kept for mods until M13), every digit and every function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  M12's one key, =delve-board=, is keypad plus (=KPAdd=): U12.5 chose RightShift, which is free as an action key but is also a Shift for Shift and the mouse wheel over an action bar, so a page turn with the right Shift would have opened the delve window.  M13 takes the last two letters and the spare keys the earlier milestones left: =fish= on F and =professions= on G, then keypad 1 .. 8 for =materials-bag=, =world-quests=, =hunt-board=, =estate=, =survival-use=, =camp=, =campfire= and =law=, and Enter for =activities= (its units chose CapsLock, KPAdd, KPSubtract, RightAlt, RightShift and RightControl, all taken; the estate's window action is =estate=, since M10's =holdings= is the steeds' window).  The M13 gaps unit added =furniture-move= on keypad 9; keypad 0 and RightShift are still free.  M21's two actions, =collections= and =transmog=, are unbound by default (every free key is taken and the binding catalogue has no chords): bind them in the key binding window (K).  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
+Every letter but F and G (kept for mods until M13), every digit and every function key already has an action, so the four M10 keys sit on the spare keys: =follow-road= on RightAlt, =travel-view= on keypad minus (=KPSubtract=), =holdings= on keypad Enter (=KPEnter=) and =call-steed= on Pause.  The units first chose Apostrophe and CapsLock for both pairs; those two keys went to M11.  M11's three keys are spare keys too: =loot-codex= on Apostrophe, =quick-heal= on CapsLock and =fletch-arrows= on RightControl (the key binding catalogue binds single keys, no Shift or Control chords, so a modifier on its own is a key like any other; the left modifiers stay with =run= (LeftShift), =sneak= (LeftControl) and =slide= (LeftAlt)).  M12's one key, =delve-board=, is keypad plus (=KPAdd=): U12.5 chose RightShift, which is free as an action key but is also a Shift for Shift and the mouse wheel over an action bar, so a page turn with the right Shift would have opened the delve window.  M13 takes the last two letters and the spare keys the earlier milestones left: =fish= on F and =professions= on G, then keypad 1 .. 8 for =materials-bag=, =world-quests=, =hunt-board=, =estate=, =survival-use=, =camp=, =campfire= and =law=, and Enter for =activities= (its units chose CapsLock, KPAdd, KPSubtract, RightAlt, RightShift and RightControl, all taken; the estate's window action is =estate=, since M10's =holdings= is the steeds' window).  The M13 gaps unit added =furniture-move= on keypad 9; keypad 0 and RightShift are still free (keypad 0 takes the mode wheel while =combat.tab-targeting= is on, see "Tab targeting" above).  M21's two actions, =collections= and =transmog=, are unbound by default (every free key is taken and the binding catalogue has no chords): bind them in the key binding window (K).  On a keyboard without a keypad or a Pause key, bind them in the key binding window (K) or under =input:= in the configuration.
 
 At a ship's helm (M15, =sea.enabled=) the movement keys steer her instead of you: Forward / Back pull and back the oars (on a ship without oars they set and take in sail), Run held with Forward / Back sets and takes in sail, Strafe (and Turn) left / right put the helm over, Jump drops or weighs the anchor and Activate leaves the helm.  With =sea.detailed-ships= (walkable decks) Activate away from a free berth steps you onto her deck beside the helm instead, and Activate on her deck takes the helm again (at the door under a quarterdeck it goes below to the cabin); =ship-helm= still leaves the old way (ashore, or over the side).  The four sailing actions start unbound, since every spare key is taken; bind them in the key binding window (K) if you want them ([[file:../sea/ships.org][sea/ships.org]]).  With =sea.combat= (M15 U15.2) Crouch at the helm fires the broadside on the side you look at and Activate with a ship alongside throws the grapples; =naval-fire-port=, =naval-fire-starboard= and =naval-grapple= start unbound for the same reason ([[file:../sea/naval.org][sea/naval.org]]).
 
@@ -239,6 +262,10 @@ Names are the Xbox ones; the other families' glyphs for the same button are in t
 | RB held + d-pad up / down | character sheet / rest | =character-sheet=, =rest= |
 | RB held + View | photo mode | =photo-mode= |
 | LB held + View | resurrect (a ghost, =death.mode spirit=) | =spirit= |
+| right stick click (=combat.tab-targeting=) | next enemy target (the camera toggle moves to RB held + right stick click) | =target-next= |
+| LB held + right stick click (=combat.tab-targeting=) | previous enemy target | =target-previous= |
+| RB held + left stick click (=combat.tab-targeting=) | auto-attack the target | =auto-attack= |
+| LB held + left stick click (=combat.tab-targeting=) | focus the target | =focus-target= |
 
 "Held + button" is a chord: a binding written =PadLB+PadA= ("Pad" names are the Xbox positions; the key binding window takes chords too).  While a chord is held its button does not also act on its own, so LB and A fire the action bar button, not a jump.
 

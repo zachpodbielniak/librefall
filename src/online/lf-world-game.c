@@ -1532,6 +1532,36 @@ follow_doors(
 	}
 }
 
+/*
+ * tab targeting: a puppet is the realm's foe; the targeting sees it
+ * hostile (the town watch's friendly) with the realm's entity id, so the
+ * target goes over the wire by id and /assist finds the same foe.
+ */
+static void
+amend_puppet(
+	LfTargeting  *targeting,
+	LfTargetUnit *unit,
+	gpointer      user_data
+){
+	LfWorldGame *self;
+	guint64 realm;
+
+	(void)targeting;
+	self = (LfWorldGame *)user_data;
+	if (unit->kind != LF_TARGET_KIND_ENTITY || unit->id == LF_ENTITY_PLAYER_LOAD_ID)
+		return;
+	realm = puppet_entity(self, unit->id);
+	if (realm == 0)
+		return;
+	unit->realm_id = realm;
+	unit->reaction = g_hash_table_contains(self->allies, &realm) ? LF_TARGET_REACTION_FRIENDLY
+	                                                             : LF_TARGET_REACTION_HOSTILE;
+	/* the puppet's own mind is not the realm's: what it fights comes from
+	 * the realm (unit-target, lf-targeting-online.c) */
+	unit->target_kind = LF_TARGET_KIND_NONE;
+	unit->target_id = 0;
+}
+
 /* the session's foes leave and puppets stand where the server's are */
 static void
 follow_foes(
@@ -2446,6 +2476,9 @@ detach(LfWorldGame *self)
 		/* the gaps unit: the realm id <-> body lookups end with the session */
 		if (g_object_get_data(G_OBJECT(self->session), LF_WORLD_GAME_SESSION_KEY) == self)
 			g_object_set_data(G_OBJECT(self->session), LF_WORLD_GAME_SESSION_KEY, NULL);
+		/* tab targeting: the puppets are plain entities again */
+		if (lf_targeting_get_for_session(self->session) != NULL)
+			lf_targeting_remove_owner(lf_targeting_get_for_session(self->session), LF_WORLD_SLASH_OWNER);
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
 	}
@@ -2498,6 +2531,8 @@ attach(
 	self->session = session;
 	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
 	g_object_set_data(G_OBJECT(session), LF_WORLD_GAME_SESSION_KEY, self);
+	/* tab targeting: the realm's foes by their realm ids */
+	lf_targeting_add_source(lf_targeting_attach(session), LF_WORLD_SLASH_OWNER, NULL, amend_puppet, self, NULL);
 	self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 	/* late: after the rules changed the amount, before it is applied */
 	self->damage_id = lf_hook_bus_connect(self->hooks, LF_HOOK_DAMAGE, on_damage, self, NULL,

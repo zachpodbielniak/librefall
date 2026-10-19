@@ -59,6 +59,8 @@ The unit of a group is =@target= (the default for =exists=, =dead=, =harm=, =hel
 
 M16 (U16.4) adds named units: =@Brienne= or =target=Brienne= names a member of the player's online group by display name or account (case does not matter), =@party2= the second member other than the player.  For a named unit =exists= is "the member is online", =dead= "its health is 0", =help= holds for every member and =harm= for none; a name that is not a member does not exist.  A group with a named unit and no conditions always holds, as in World of Warcraft.  When the alternative chosen has a named unit and no argument, the name is the argument: =/invite [@Carl,nomember]= invites Carl when he is not in the group yet, =/follow [@Aldric,nofollow]= follows Aldric.  A unit name is up to 32 characters without =[];,=@/\= or quotes; a bad one is a parse error.  When a member is the party target and no entity is targeted, the default unit is that member (=exists=, =dead=, =help= and =member= see it).
 
+Tab targeting (=combat.tab-targeting=, [[file:../combat/targeting.org][combat/targeting.org]]) adds the units =@focus=, =@targettarget=, =@focustarget= and =@mouseover= (the unit under the crosshair), and makes =@party1= .. =@party4= and other players' and people's names the targeting's units when no member answers.  With the option on the default unit is the targeting's target (a foe, a person, another player); a realm foe's puppet is hostile.  =/cast [@focus] Heal= aims the spell at the focus.
+
 ** Commands
 
 | Command | Does |
@@ -69,8 +71,12 @@ M16 (U16.4) adds named units: =@Brienne= or =target=Brienne= names a member of t
 | =/stop= | stops every running macro and its scripts |
 | =/stopmacro= | ends this macro |
 | =/say Text= (=/s=, =/echo=) | shows a line on the message line |
-| =/target [Name]=, =/targetenemy=, =/cleartarget= | a member of the online group (the party target, M16) or else the nearest foe (of that name), the nearest hostile one, none (also the party target) |
-| =/follow [Name]=, =/stopfollow=, =/assist [Name]=, =/multibox= | online (M16): walk after a member, stop, target what a member targets, the local broadcast group ([[file:../online/multiboxing.org][online/multiboxing.org]]) |
+| =/target [Name]=, =/targetenemy=, =/cleartarget= | a member of the online group (the party target, M16) or else the nearest foe (of that name), the nearest hostile one (with =combat.tab-targeting=: the next in the Tab order), none (also the party target and any tab target) |
+| =/follow [Name]=, =/stopfollow=, =/multibox= | online (M16): walk after a member, stop, the local broadcast group ([[file:../online/multiboxing.org][online/multiboxing.org]]) |
+| =/assist [Name]= | targets what the unit targets (the target without a name): a foe's own target, another player's target as the realm relays it by id, else what a member told its group (M16) |
+| =/targetfriend=, =/targetlasttarget= | the next friendly unit; the last target (tab targeting) |
+| =/focus [unit]=, =/clearfocus=, =/targetfocus= | the target (or the unit) becomes the focus; no focus; the focus becomes the target (tab targeting) |
+| =/startattack [unit]=, =/stopattack= | auto-attack the target (that unit first); stop (tab targeting: needs =combat.tab-targeting=) |
 | =/wait Seconds= | pauses the macro (our extension; 0 .. 3600) |
 | =/macro Name= | runs another macro and waits for it (=LF_MACRO_RUNNER_MAX_DEPTH= deep) |
 | =/page next=, =previous=, =N= (=/changeactionbar=) | turns the first action bar's page |
