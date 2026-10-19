@@ -2090,6 +2090,9 @@ GType lf_save_upgrade_status_get_type(void) G_GNUC_CONST;
  *   (M16, U16.2)
  * @LF_UI_WINDOW_KIND_ROSTER: the roster window: who is online, friends,
  *   ignores (M16, U16.2)
+ * @LF_UI_WINDOW_KIND_MARKET: the auction house window (M18, U18.1)
+ * @LF_UI_WINDOW_KIND_PLAYER_TRADE: the trade window between two players
+ *   (M18, U18.1)
  *
  * The built-in windows (lf_ui_windows_open()).  Values are append-only.
  */
@@ -2168,7 +2171,9 @@ typedef enum {
 	LF_UI_WINDOW_KIND_HARBOURMASTER,
 	LF_UI_WINDOW_KIND_ONLINE,
 	LF_UI_WINDOW_KIND_CHAT,
-	LF_UI_WINDOW_KIND_ROSTER
+	LF_UI_WINDOW_KIND_ROSTER,
+	LF_UI_WINDOW_KIND_MARKET,
+	LF_UI_WINDOW_KIND_PLAYER_TRADE
 } LfUiWindowKind;
 
 GType lf_ui_window_kind_get_type(void) G_GNUC_CONST;

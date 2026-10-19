@@ -778,6 +778,124 @@ lf_server_config_get_spell_range(LfServerConfig *self);
  */
 GStrv
 lf_server_config_list_bots_rooms(LfServerConfig *self);
+/* --- M18 (U18.1): trade and the auction houses --- */
+
+/**
+ * lf_server_config_get_market:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the realm runs player trade and the auction houses (default %TRUE)
+ */
+gboolean
+lf_server_config_get_market(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the regional houses' cut of a sale, per mille
+ */
+guint
+lf_server_config_get_market_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_realm_cut:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the realm-wide house's cut, per mille
+ */
+guint
+lf_server_config_get_market_realm_cut(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_deposit:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the deposit of a 12-hour lot, per mille of its minimum bid
+ */
+guint
+lf_server_config_get_market_deposit(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_min_deposit:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the smallest deposit of a 12-hour lot
+ */
+guint
+lf_server_config_get_market_min_deposit(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_max_listings:
+ * @self: an #LfServerConfig
+ *
+ * Returns: open lots per account in all houses
+ */
+guint
+lf_server_config_get_market_max_listings(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_house_listings:
+ * @self: an #LfServerConfig
+ *
+ * Returns: open lots per house
+ */
+guint
+lf_server_config_get_market_house_listings(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_max_price:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the highest price in gold
+ */
+guint
+lf_server_config_get_market_max_price(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_price_factor:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the highest price as a multiple of the item value, 0 for none
+ */
+guint
+lf_server_config_get_market_price_factor(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_max_deposit_gold:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the most gold one purse deposit brings
+ */
+guint
+lf_server_config_get_market_max_deposit_gold(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_rate:
+ * @self: an #LfServerConfig
+ *
+ * Returns: market and trade requests per second a player regains
+ */
+gdouble
+lf_server_config_get_market_rate(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_market_burst:
+ * @self: an #LfServerConfig
+ *
+ * Returns: market and trade requests a player may make at once
+ */
+guint
+lf_server_config_get_market_burst(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_trade_distance:
+ * @self: an #LfServerConfig
+ *
+ * Returns: how close two traders stand, in metres
+ */
+gdouble
+lf_server_config_get_trade_distance(LfServerConfig *self);
 
 G_END_DECLS
 

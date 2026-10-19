@@ -1,5 +1,5 @@
 #+title: Playing online
-#+description: Playing librefall on a realm server (M16): enabling online play, the online window, accounts, guests and passwords, the HUD indicator, what a realm shares in M16, hosting your own
+#+description: Playing librefall on a realm server (M16, M18): enabling online play, the online window, accounts, guests and passwords, the HUD indicator, trading with other players and the auction houses, what a realm shares, hosting your own
 #+authors: Zach Podbielniak
 #+categories: librefall manual online m16
 #+created: 2026-10-18T00:00:00-04:00
@@ -121,6 +121,31 @@ A realm may run bots (its host decides: [[file:../online/bots.org][online/bots.o
 * What a realm shares in M16
 
 M16's first unit is the wire and the server: you log in, the realm knows which space you are in (a map pixel outside, a dungeon or a building) and where, and it replicates the players and objects near you.  Your movement is predicted locally and checked by the server: a move faster than the realm allows is cut short and the game puts you where the server says.  The other players' bodies and names, chat, emotes, dice, friends and the staff's tools are in [[file:chat.org][chat.org]], parties and raid groups above; the shared foes, doors and loot came with M17 (above).  Your save stays on your computer: quests and the rest of your game are your own; the realm keeps its realm character beside it.
+
+* Trading and the auction houses
+
+Logged in with an account (guests cannot trade), you have a *purse* on the realm: gold you put into it at an auctioneer is what you bid, buy and trade with, and what you sell for arrives there.
+
+** Trading with another player
+
+Stand next to the player (in the same place, within =trade-distance=, 5 m on a default realm) and press the =trade= action (it has no default key; bind it like =online=): the nearest player gets an invitation and the trade window opens on both sides.  The invited player clicks *Accept* (or *Decline*).  Then:
+
+- *Offer item* lists your pack's tradable items (carried, not worn, not gold, no quest items; *More* shows the next six); click one to put it into your offer.  Click an item of your offer to take it back.
+- *Gold* gives gold from your purse.
+- *Agree* when both offers are right.  Any change to either offer takes both agreements back.  When both agree, everything changes hands at once, or nothing does.
+- *Cancel* (or *Close*, or walking off the realm) ends the trade: your offered items come back to your pack by themselves.
+
+** The auction houses
+
+The banker of a region's capital (the city named like the region, else its first city) is its *auctioneer* while you are online: talking to them opens the auction house window instead of the bank (its *Bank* button opens the bank).  Every region has its own house; *Region* / *Realm* switches to the one house every auctioneer shares.
+
+- *Browse*: the house's lots, eight a page (*<* / *>*).  *Find* searches words in the name; *Tier*, *Slot* and *By* filter by gear tier and slot and sort by price, buyout, time left, name or tier.  Select a lot, then *Bid* (at least the price shown; your gold is held until someone outbids you, then it is back in your purse), *Buy out* or *Prices* (what that kind of item sold for here).
+- *Sell*: your tradable items.  Select one, *List*, give the lowest first bid and a buy-out price (0 for none).  *Runs* sets how long it runs: 12 h, 24 h or 48 h; the auctioneer keeps a small deposit (2 % of the first bid by default, twice for 24 h, four times for 48 h) that you get back when it sells.  The house takes a cut of the sale (5 % in a region, 7.5 % in the realm's house by default).
+- *Mine*: your lots and the lots you lead on.  *Withdraw lot* takes back a lot nobody bid on (the deposit stays with the house).
+- *Mailbox*: what waits for you: items you won, items that did not sell or came back from a trade, and notes of sales.  *Collect* or *Collect all* puts them into your pack.  Traded and returned items are collected by themselves.
+- *Deposit* and *Withdraw* move gold between your pack and your purse.
+
+If the connection drops, or the game stops or crashes, in the middle of a sale, a deposit or a collect, the game puts nothing back until that account is online again and has asked the realm what happened: nothing is lost or doubled.  Meanwhile the unanswered requests wait in a small journal file in the =online= folder next to your saves (=market-REALM-ACCOUNT.journal=); leave it there.
 
 * Hosting a realm
 

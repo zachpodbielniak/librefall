@@ -106,6 +106,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =follow= | unbound (=/follow= the party target, with =features: online=; any other key of yours stops it; M16) |
 | =assist= | unbound (=/assist= the party target: target what that member targets; M16) |
 | =multibox-broadcast= | unbound (turns the leader client's key broadcast off and on, with =multibox.broadcast=; never broadcast itself; M16) |
+| =trade= | unbound (asks the nearest player near enough to trade, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

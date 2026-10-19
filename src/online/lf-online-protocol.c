@@ -73,7 +73,11 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_LIST, "cloud-list"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CLOUD_SAVE, "cloud-save"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_WEATHER, "weather"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_JOURNEY, "journey"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_JOURNEY, "journey"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TRADE, "trade"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MARKET, "market"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_TRADE_STATE, "trade-state"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_MARKET_REPLY, "market-reply"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -132,6 +136,13 @@ G_DEFINE_QUARK(lf-online-refusal-quark, lf_online_refusal)
 /* the largest coordinate a message may carry (libregnum's replicator
  * takes far more; nothing in Daggerfall's map comes close) */
 #define COORD_LIMIT (1.0e7)
+
+/* M18: one item state and its arguments; the offered items of a trade */
+#define MARKET_ITEM_LIMIT (16 * 1024)
+#define TRADE_ITEMS_TYPE  "a(sa{sv})"
+
+/* the most keys a market request's or reply's dictionary may hold */
+#define MARKET_MAX_KEYS (64)
 
 typedef struct {
 	guint        opcode;
@@ -208,7 +219,14 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_CLOUD_LIST,  "(a(sxsuu))",  32 * 1024, FALSE },
 	{ LF_ONLINE_OPCODE_CLOUD_SAVE,  "(sxuuay)",    LF_WORLD_CLOUD_CHUNK + 1024, FALSE },
 	{ LF_ONLINE_OPCODE_WEATHER,     "(xay)",       64, FALSE },
-	{ LF_ONLINE_OPCODE_JOURNEY,     "(ttsuub)",    512, FALSE }
+	{ LF_ONLINE_OPCODE_JOURNEY,     "(ttsuub)",    512, FALSE },
+	/* M18 (U18.1): trade and the auction houses; an item state is a few
+	 * hundred bytes, a browse page fifty listings */
+	{ LF_ONLINE_OPCODE_TRADE,   "(usxa{sv})",  MARKET_ITEM_LIMIT, TRUE },
+	{ LF_ONLINE_OPCODE_MARKET,  "(tua{sv})",   MARKET_ITEM_LIMIT, TRUE },
+	{ LF_ONLINE_OPCODE_TRADE_STATE, "(tussx" TRADE_ITEMS_TYPE "x" TRADE_ITEMS_TYPE "bbs)",
+	  2 * LF_TRADE_MAX_ITEMS * MARKET_ITEM_LIMIT + 4096, FALSE },
+	{ LF_ONLINE_OPCODE_MARKET_REPLY, "(tuua{sv})", 512 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1052,6 +1070,109 @@ validate_mods_message(
 	}
 }
 
+/*
+ * dict_ok:
+ * A market dictionary: at most MARKET_MAX_KEYS keys of 1 .. 32 ASCII
+ * letters, digits and '-', every string inside valid UTF-8 of bounded
+ * length, every double finite, nested dictionaries checked to @depth.
+ * The receiver still reads every field with a typed lookup.
+ */
+static gboolean
+value_ok(
+	GVariant *value,
+	guint     depth
+);
+
+static gboolean
+dict_ok(
+	GVariant *dict,
+	guint     depth
+){
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *value;
+	guint count;
+
+	if (!g_variant_is_of_type(dict, G_VARIANT_TYPE_VARDICT))
+		return FALSE;
+	count = 0;
+	g_variant_iter_init(&iter, dict);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+		gsize i;
+		gsize len;
+		gboolean ok;
+
+		len = strlen(key);
+		ok = ++count <= MARKET_MAX_KEYS && len > 0 && len <= 32;
+		for (i = 0; ok && i < len; i++)
+			ok = g_ascii_isalnum(key[i]) || key[i] == '-';
+		ok = ok && value_ok(value, depth);
+		g_variant_unref(value);
+		if (!ok)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static gboolean
+value_ok(
+	GVariant *value,
+	guint     depth
+){
+	const GVariantType *type;
+
+	type = g_variant_get_type(value);
+	if (g_variant_type_equal(type, G_VARIANT_TYPE_STRING))
+		return string_ok(g_variant_get_string(value, NULL), LF_ONLINE_MAX_TEXT);
+	if (g_variant_type_equal(type, G_VARIANT_TYPE_DOUBLE))
+		return isfinite(g_variant_get_double(value));
+	if (g_variant_type_is_basic(type))
+		return TRUE;
+	if (depth == 0)
+		return FALSE;
+	if (g_variant_type_equal(type, G_VARIANT_TYPE_VARDICT))
+		return dict_ok(value, depth - 1);
+	if (g_variant_type_is_container(type)) {
+		GVariantIter iter;
+		GVariant *child;
+
+		g_variant_iter_init(&iter, value);
+		while ((child = g_variant_iter_next_value(&iter)) != NULL) {
+			gboolean ok;
+
+			/* every level of nesting spends depth, variant boxes too */
+			ok = value_ok(child, depth - 1);
+			g_variant_unref(child);
+			if (!ok)
+				return FALSE;
+		}
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* the offered items of a trade state: at most LF_TRADE_MAX_ITEMS */
+static gboolean
+trade_items_ok(GVariant *items)
+{
+	GVariantIter iter;
+	const gchar *id;
+	GVariant *state;
+	guint count;
+
+	count = 0;
+	g_variant_iter_init(&iter, items);
+	while (g_variant_iter_next(&iter, "(&s@a{sv})", &id, &state)) {
+		gboolean ok;
+
+		ok = ++count <= LF_TRADE_MAX_ITEMS && lf_online_account_is_valid(id) && dict_ok(state, 5);
+		g_variant_unref(state);
+		if (!ok)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 gboolean
 lf_online_validate(
 	guint      opcode,
@@ -1188,6 +1309,79 @@ lf_online_validate(
 			invalid(error, "bad state", opcode);
 		g_clear_pointer(&page, g_variant_unref);
 		return ok;
+	}
+	case LF_ONLINE_OPCODE_TRADE: {
+		guint32 action;
+		const gchar *target;
+		gint64 number;
+		GVariant *item;
+		gboolean ok;
+
+		g_variant_get(payload, "(u&sx@a{sv})", &action, &target, &number, &item);
+		ok = action <= LF_TRADE_ACTION_CANCEL && (target[0] == '\0' ||
+		     lf_online_account_is_valid(target)) && number >= 0 &&
+		     number <= LF_ONLINE_MAX_COINS && dict_ok(item, 5);
+		g_variant_unref(item);
+		if (!ok)
+			return invalid(error, "bad trade action", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_MARKET: {
+		guint64 request;
+		guint32 action;
+		GVariant *args;
+		gboolean ok;
+
+		g_variant_get(payload, "(tu@a{sv})", &request, &action, &args);
+		/* NOTIFY is the server's; RESOLVE comes after it */
+		ok = request != 0 && action != LF_MARKET_ACTION_NOTIFY &&
+		     action <= LF_MARKET_ACTION_RESOLVE && dict_ok(args, 6);
+		g_variant_unref(args);
+		if (!ok)
+			return invalid(error, "bad market request", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_TRADE_STATE: {
+		guint64 id;
+		guint32 state;
+		const gchar *partner;
+		const gchar *name;
+		const gchar *message;
+		GVariant *mine;
+		GVariant *theirs;
+		gint64 my_gold;
+		gint64 their_gold;
+		gboolean ok;
+
+		g_variant_get(payload, "(tu&s&sx@" TRADE_ITEMS_TYPE "x@" TRADE_ITEMS_TYPE "bb&s)",
+		              &id, &state, &partner, &name, &my_gold, &mine, &their_gold, &theirs,
+		              NULL, NULL, &message);
+		(void)id;
+		ok = state <= LF_TRADE_STATE_CANCELLED && (partner[0] == '\0' ||
+		     lf_online_account_is_valid(partner)) && string_ok(name, LF_ONLINE_MAX_DISPLAY_NAME) &&
+		     string_ok(message, LF_ONLINE_MAX_TEXT) && my_gold >= 0 && their_gold >= 0 &&
+		     trade_items_ok(mine) && trade_items_ok(theirs);
+		g_variant_unref(mine);
+		g_variant_unref(theirs);
+		if (!ok)
+			return invalid(error, "bad trade state", opcode);
+		return TRUE;
+	}
+	case LF_ONLINE_OPCODE_MARKET_REPLY: {
+		guint64 request;
+		guint32 action;
+		guint32 status;
+		GVariant *body;
+		gboolean ok;
+
+		g_variant_get(payload, "(tuu@a{sv})", &request, &action, &status, &body);
+		(void)request;
+		ok = action <= LF_MARKET_ACTION_RESOLVE && status <= LF_MARKET_STATUS_FAILED &&
+		     dict_ok(body, 8);
+		g_variant_unref(body);
+		if (!ok)
+			return invalid(error, "bad market reply", opcode);
+		return TRUE;
 	}
 	case LF_ONLINE_OPCODE_NOTICE: {
 		guint32 kind;

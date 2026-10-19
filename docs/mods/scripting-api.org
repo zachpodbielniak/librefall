@@ -1774,6 +1774,26 @@ function roll(account, argument) return account .. " rolls " .. math.random(6) e
 lf.server.command("roll", "roll", "roll a die")
 #+end_src
 
+** lf.market (=src/scripting/lf-script-api-market.c=, M18 U18.1; [[file:../online/market.org][online/market.org]])
+
+Player trade and the auction houses through the session's =LfOnlineGoods= (left by the =online= feature).  The server answers later: the functions that send return the request id (0 when nothing was sent) or whether the action was sent; the goods move the items and gold when the answers arrive.  Without the feature =state()= is ="disabled"= and the rest return 0, ="" or =false=.  Items are named by their uid (=lf.items=).
+
+| Function | Returns |
+|----------+---------|
+| =state()= | ="disabled"= or the client's state (="online"=, ...) |
+| =purse()= | the gold in the purse as last reported, -1 before any report |
+| =pending()= | the goods-moving requests not answered yet |
+| =deposit(gold)= / =withdraw(gold)= | the request id; gold leaves the pack at once (deposit) or arrives with the answer (withdraw) |
+| =sell(uid, house, minimum[, buyout[, duration]])= | the request id; the item leaves the pack (=house=: ="realm"= or ="region-N"=; =duration=: ="short"=, ="medium"=, ="long"=) |
+| =collect_all()= | the id of the mailbox request; every delivery is collected into the pack |
+| =trade(action[, arg])= | whether it was sent: ="invite"= [account, "" for the nearest], ="accept"=, ="decline"=, ="gold"= amount, ="remove"= index, ="confirm"=, ="cancel"= (an unknown action raises) |
+| =offer(uid)= | whether the item left the pack into the open trade's offer |
+| =trade_state()= | the trade's state: ="none"=, ="inviting"=, ="invited"=, ="open"=, ="done"=, ="cancelled"= |
+| =open([region])= | whether the auction house window opened on that region's house (the realm's without one) |
+| =click(part)= / =trade_click(part)= | whether a shown button of the auction house / trade window was clicked (="Browse"=, ="Row0"=, ="Action0"=, ="Deposit"=, ... / ="Accept"=, ="Offer"=, ="Mine0"=, ="Confirm"=, ...) |
+| =row(i)= | the text of row =i= of the auction house window, "" |
+| =status()= | the auction house window's status line, "" |
+
 ** Script files: lf_mod_host_load_script_file()
 
 =librefall --script FILE= (at =world-ready=, or with the front end; see lf.frontend above) loads one file outside the mod directories through =lf_mod_host_load_script_file()=, after handing the host the session (=lf_mod_host_set_session()=) and, in a windowed run, the game (=lf_mod_host_set_game()=, for =lf.ui=, =lf.test.screenshot= and the M1 game calls): the backend comes from the extension (=.lua=, =.py=, =.js=, =.c=; native modules are not accepted), the file's directory is the context's search path, crispy builds cache under =$XDG_CACHE_HOME/librefall/scripts=, the owner tag is =script:<basename>= (the hook bus default owner while it loads), then the top level runs, followed by =lrg_mod_init()= when the file defines it (crispy C).  A failing file is unloaded with every handler it connected.  =lf_mod_host_get_scripting()= and =lf_mod_host_unload_mod()= accept the owner tag; disposing the host unloads scripts first.

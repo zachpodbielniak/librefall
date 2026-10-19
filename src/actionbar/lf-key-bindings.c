@@ -146,6 +146,8 @@ static const struct {
 	{ "follow", "Follow the party target", "interaction" },
 	{ "assist", "Assist the party target", "interaction" },
 	{ "multibox-broadcast", "Key broadcast on / off", "interface" },
+	/* M18 (U18.1): unbound by default (features: online) */
+	{ "trade", "Trade with the nearest player", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },
