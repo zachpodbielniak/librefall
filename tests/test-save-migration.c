@@ -1160,7 +1160,7 @@ test_upgrade_directory(
 	/* the format step, movement 1 -> 2 (M10), M11's five item steps,
 	 * the foe step (U11.2), the player's skills step (U11.4), the world
 	 * step (U13.4), M21's five item steps (layout 3) */
-	g_assert_cmpuint(result->steps, ==, 15);
+	g_assert_cmpuint(result->steps, ==, 16);
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1278,9 +1278,10 @@ test_describe(
 	 * the five item sections, the entities' foe step (U11.2), the
 	 * player's skills step (U11.4), the world's custom dungeon (U13.4) and
 	 * M21's item layout 3 in the five item sections */
-	g_assert_nonnull(strstr(text, "conversion:  15 steps"));
+	g_assert_nonnull(strstr(text, "conversion:  16 steps"));
 	g_assert_nonnull(strstr(text, "section \"player\" 3 -> 4"));
 	g_assert_nonnull(strstr(text, "section \"entities\" 3 -> 4"));
+	g_assert_nonnull(strstr(text, "section \"entities\" 4 -> 5"));
 	g_assert_nonnull(strstr(text, "section \"loot\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "section \"economy\" 2 -> 3"));
 	g_assert_nonnull(strstr(text, "section \"transport\" 2 -> 3"));
@@ -1599,7 +1600,7 @@ test_v2_foe_states(
 	name = g_strdup(lf_entity_get_name(alive));
 	g_assert_true(lf_save_game_save(f->save, "brood", LF_SAVE_KIND_MANUAL, "Elite", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 4);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 5);
 	path = slot_file(f->dir, "brood");
 	{
 		g_autoptr(GVariant) state = NULL;
@@ -1619,6 +1620,74 @@ test_v2_foe_states(
 	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(alive)), ==, LF_FOE_RANK_ELITE);
 	g_assert_cmpstr(lf_entity_get_name(alive), ==, name);
 	g_assert_cmpstr(lf_enemy_get_kind_name(LF_ENEMY(alive)), ==, "TestMonster0");
+}
+
+/*
+ * test_v2_champion_clocks:
+ * tests/fixtures/saves/v2/champion.yaml (format 2, entities at version 4:
+ * a living summoner champion whose "foe" has no power clocks, and a
+ * slain plain rat) loads through the entities step 4 -> 5: the champion
+ * has its clocks seeded as a fresh one's (the summoner's a third of the
+ * way into a fight), the rat none; the next save writes version 5 with
+ * the champion's clocks, and a clock run on comes back from it.
+ */
+static void
+test_v2_champion_clocks(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	LfEntityManager *entities;
+	LfEntity *champion;
+	LfEntity *plain;
+	const guint64 champion_id = G_GUINT64_CONSTANT(18446462598732840961);
+	const guint64 plain_id = G_GUINT64_CONSTANT(18446462598732840962);
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "champion", "champion");
+	g_assert_true(lf_save_game_load(f->save, "champion", &error));
+	g_assert_no_error(error);
+	assert_wren(f);
+
+	entities = lf_session_get_entities(f->session);
+	champion = lf_entity_manager_find(entities, champion_id);
+	plain = lf_entity_manager_find(entities, plain_id);
+	g_assert_nonnull(champion);
+	g_assert_nonnull(plain);
+	g_assert_cmpint(lf_enemy_get_rank(LF_ENEMY(champion)), ==, LF_FOE_RANK_CHAMPION);
+	g_assert_true(lf_enemy_has_affix(LF_ENEMY(champion), LF_FOE_AFFIX_SUMMONER));
+	g_assert_cmpint(lf_entity_get_health(champion), ==, 7);
+
+	/* the step seeded the champion's clocks; the plain rat has none */
+	g_assert_true(lf_enemy_get_powers_started(LF_ENEMY(champion)));
+	g_assert_cmpfloat_with_epsilon(lf_enemy_get_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON),
+	                               20.0 / 3.0, 1e-9);
+	g_assert_cmpfloat(lf_enemy_get_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SHIELD), ==, 0.0);
+	g_assert_false(lf_enemy_get_powers_started(LF_ENEMY(plain)));
+
+	/* a clock run on, saved at version 5, comes back */
+	lf_enemy_set_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON, 9.25);
+	g_assert_true(lf_save_game_save(f->save, "champion", LF_SAVE_KIND_MANUAL, "Clocks", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 5);
+	path = slot_file(f->dir, "champion");
+	{
+		g_autoptr(GVariant) state = NULL;
+		g_autofree gchar *text = NULL;
+
+		state = read_section(path, "entities");
+		text = g_variant_print(state, FALSE);
+		g_assert_nonnull(strstr(text, "'clocks'"));
+	}
+	lf_enemy_set_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON, 0.5);
+	g_assert_true(lf_save_game_load(f->save, "champion", &error));
+	g_assert_no_error(error);
+	champion = lf_entity_manager_find(lf_session_get_entities(f->session), champion_id);
+	g_assert_nonnull(champion);
+	g_assert_cmpfloat_with_epsilon(lf_enemy_get_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON), 9.25, 1e-9);
 }
 
 /*
@@ -1752,7 +1821,7 @@ test_v2_item_layout_3(
 		g_assert_null(strstr(text, "'look'"));
 	}
 	g_assert_cmpuint(file_section_version(path, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
-	g_assert_cmpuint(file_section_version(path, "entities"), ==, 4);
+	g_assert_cmpuint(file_section_version(path, "entities"), ==, 5);
 	g_assert_cmpuint(file_section_version(path, "loot"), ==, 3);
 	g_assert_cmpuint(file_section_version(path, "economy"), ==, 3);
 	g_assert_cmpuint(file_section_version(path, "transport"), ==, 3);
@@ -2324,6 +2393,7 @@ main(
 	ADD("/save-migration/v1/item-states", test_v1_item_states);
 	ADD("/save-migration/steeds-cargo", test_steeds_cargo);
 	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
+	ADD("/save-migration/v2/champion-clocks", test_v2_champion_clocks);
 	ADD("/save-migration/v2/world-custom-dungeon", test_v2_world_custom_dungeon);
 	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
 	ADD("/save-migration/v2/world-bosses-lockouts", test_v2_world_bosses_lockouts);

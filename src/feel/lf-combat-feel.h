@@ -153,13 +153,17 @@ GType lf_respawn_kind_get_type(void) G_GNUC_CONST;
  * @LF_IMPACT_KIND_BLOOD: red blood (blood index 0)
  * @LF_IMPACT_KIND_DUST: bone dust (skeletons; blood index 1)
  * @LF_IMPACT_KIND_SPARKS: sparks (atronachs and constructs; blood index 2)
+ * @LF_IMPACT_KIND_FLAME: embers rising (a champion's fire aura)
+ * @LF_IMPACT_KIND_WARD: a pale blue shimmer (a champion's raised shield)
  *
  * The spray a hit throws (combat.impact-sprays).
  */
 typedef enum {
 	LF_IMPACT_KIND_BLOOD = 0,
 	LF_IMPACT_KIND_DUST,
-	LF_IMPACT_KIND_SPARKS
+	LF_IMPACT_KIND_SPARKS,
+	LF_IMPACT_KIND_FLAME,
+	LF_IMPACT_KIND_WARD
 } LfImpactKind;
 
 GType lf_impact_kind_get_type(void) G_GNUC_CONST;
@@ -611,6 +615,16 @@ lf_combat_feel_update_sprays(
 	LfCombatFeel *self,
 	gfloat        delta
 );
+
+/**
+ * lf_combat_feel_get_foe_arrow_count:
+ * @self: an #LfCombatFeel
+ *
+ * Returns: how many recovered arrows are drawn in living foes right now
+ *   (entries of dead foes go at the next draw)
+ */
+guint
+lf_combat_feel_get_foe_arrow_count(LfCombatFeel *self);
 
 /**
  * lf_combat_feel_draw:

@@ -105,6 +105,37 @@ G_BEGIN_DECLS
 #define LF_FOES_TELEPORT_LANDING (2.0f)
 
 /**
+ * LF_FOES_TELEPORT_STEP_UP:
+ *
+ * How far above the player's feet the blink's ground probe starts, metres.
+ */
+#define LF_FOES_TELEPORT_STEP_UP (1.0f)
+
+/**
+ * LF_FOES_TELEPORT_DROP:
+ *
+ * How far below the landing's start the probe still finds ground, metres;
+ * a landing over a deeper drop is drawn in towards the player.
+ */
+#define LF_FOES_TELEPORT_DROP (4.0f)
+
+/**
+ * LF_FOES_ELITE_DUNGEON_ELITE:
+ *
+ * Per mille of a marked dungeon's eligible spawns promoted to an elite
+ * (the Elite Dungeons option, %LF_SPACE_DUNGEON only).
+ */
+#define LF_FOES_ELITE_DUNGEON_ELITE (500)
+
+/**
+ * LF_FOES_ELITE_DUNGEON_CHAMPION:
+ *
+ * Per mille of a marked dungeon's eligible spawns promoted to a champion
+ * (drawn first).
+ */
+#define LF_FOES_ELITE_DUNGEON_CHAMPION (200)
+
+/**
  * LF_FOES_SWIFT_SPEED:
  * Speed a swift champion gains (its live Speed is capped at 100).
  */
@@ -273,6 +304,28 @@ guint
 lf_foes_count_summons(
 	LfFoes  *self,
 	LfEnemy *enemy
+);
+
+/**
+ * lf_foes_is_elite_dungeon:
+ * @self: an #LfFoes
+ * @map_x: the dungeon's world map pixel X
+ * @map_y: the dungeon's world map pixel Y
+ *
+ * Elite Dungeons (option %foes-elite-dungeons): whether the dungeon at a
+ * map pixel is one of the marked ones, a stable draw per dungeon and
+ * game seed against %foes-elite-dungeon-chance (per mille).  In a marked
+ * dungeon the spawns are promoted by lf_foes_roll_rank() at
+ * %LF_FOES_ELITE_DUNGEON_ELITE and %LF_FOES_ELITE_DUNGEON_CHAMPION per
+ * mille.
+ *
+ * Returns: %TRUE when the dungeon is marked
+ */
+gboolean
+lf_foes_is_elite_dungeon(
+	LfFoes *self,
+	gint    map_x,
+	gint    map_y
 );
 
 /**

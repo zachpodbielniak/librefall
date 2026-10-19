@@ -21,7 +21,6 @@
 #include <string.h>
 
 #define FOES_DATA_KEY     "lf-foes"
-#define POWERS_DATA_KEY   "lf-foes-powers"
 #define CITY_WATCH_ID     (146)
 
 /* hook priorities: before mods see a spawn, a hit or a body; the cap last */
@@ -60,15 +59,10 @@ enum {
 
 static guint signals[N_SIGNALS];
 
-/* a champion's power clocks (object data of the enemy; not saved: a
- * reload starts its cycles again) */
+/* a champion's power clocks live on the enemy (lf_enemy_get_power_clock():
+ * saved with the foe, entities section 5), so a reload keeps its cycles */
 typedef struct {
-	gdouble  shield_clock;
-	gboolean shield_up;
-	gdouble  aura_clock;
-	gdouble  summon_clock;
-	gdouble  teleport_clock;
-	guint    summoned;     /* minions called, for their spread */
+	LfEnemy *enemy;
 } Powers;
 
 struct _LfFoes {
@@ -212,20 +206,14 @@ distance_between(
 	return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
-/* a champion's clocks, made on first use */
-static Powers *
-powers_of(LfEnemy *enemy)
+/* a champion's clocks, seeded on first use (the first summon comes a
+ * third of the way into a fight) */
+static void
+seed_powers(LfEnemy *enemy)
 {
-	Powers *powers;
-
-	powers = (Powers *)g_object_get_data(G_OBJECT(enemy), POWERS_DATA_KEY);
-	if (powers == NULL) {
-		powers = g_new0(Powers, 1);
-		/* the first summon comes a third of the way into a fight */
-		powers->summon_clock = LF_FOES_SUMMON_SECONDS * 2.0 / 3.0;
-		g_object_set_data_full(G_OBJECT(enemy), POWERS_DATA_KEY, powers, g_free);
-	}
-	return powers;
+	if (lf_enemy_get_powers_started(enemy))
+		return;
+	lf_enemy_set_power_clock(enemy, LF_ENEMY_CLOCK_SUMMON, LF_FOES_SUMMON_SECONDS * 2.0 / 3.0);
 }
 
 static void
@@ -234,7 +222,25 @@ emit_power(
 	LfEnemy    *enemy,
 	LfFoeAffix  affix
 ){
+	LfCombatFeel *feel;
+	gfloat centre[3];
+
 	g_signal_emit(self, signals[SIGNAL_POWER], 0, enemy, (gint)affix);
+
+	/* --- the presentation: embers and a roar for the fire aura, a
+	 * shimmer and a hum for the ward (headless runs ignore the sound) --- */
+	if (self->session == NULL || (affix != LF_FOE_AFFIX_FIRE_AURA && affix != LF_FOE_AFFIX_SHIELDING))
+		return;
+	lf_entity_get_position(LF_ENTITY(enemy), centre);
+	centre[1] += 0.9f;
+	feel = lf_combat_feel_get_for_session(self->session);
+	if (feel != NULL)
+		lf_combat_feel_spray(feel, affix == LF_FOE_AFFIX_FIRE_AURA ? LF_IMPACT_KIND_FLAME : LF_IMPACT_KIND_WARD,
+		                     centre);
+	lf_session_play_sound(self->session,
+		                      affix == LF_FOE_AFFIX_FIRE_AURA ? lf_magic_cast_sound(LF_EFFECT_ELEMENT_FIRE)
+		                                                      : LF_MAGIC_CAST_SOUND_MAGIC,
+		                      centre, affix == LF_FOE_AFFIX_FIRE_AURA ? 0.5f : 0.7f);
 }
 
 /* =========================================================================
@@ -256,6 +262,44 @@ eligible(
 	return TRUE;
 }
 
+gboolean
+lf_foes_is_elite_dungeon(
+	LfFoes *self,
+	gint    map_x,
+	gint    map_y
+){
+	guint32 hash;
+	gint chance;
+
+	g_return_val_if_fail(LF_IS_FOES(self), FALSE);
+
+	/* a stable draw per dungeon and game: an integer hash of the game's
+	 * seed and the dungeon's map pixel, so the same dungeon is elite on
+	 * every visit and after a reload */
+	chance = option_int(self, "foes-elite-dungeon-chance", 100);
+	hash = (guint32)map_x * 73856093u ^ (guint32)map_y * 19349663u ^
+	       (self->session != NULL ? (guint32)lf_session_get_seed(self->session) : 0u) * 83492791u;
+	hash ^= hash >> 16;
+	hash *= 0x45d9f3bu;
+	hash ^= hash >> 16;
+	return (gint)(hash % 1000u) < chance;
+}
+
+/* is the player in a dungeon the Elite Dungeons option marked? */
+static gboolean
+in_elite_dungeon(LfFoes *self)
+{
+	LfWorld *world;
+	gint x;
+	gint y;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON ||
+	    !lf_world_get_map_pixel(world, &x, &y))
+		return FALSE;
+	return lf_foes_is_elite_dungeon(self, x, y);
+}
+
 LfFoeRank
 lf_foes_roll_rank(
 	LfFoes   *self,
@@ -274,6 +318,12 @@ lf_foes_roll_rank(
 		*out_affixes = 0;
 	if (!eligible(self, enemy))
 		return LF_FOE_RANK_PLAIN;
+	/* --- Elite Dungeons: in a marked dungeon a half of the foes are
+	 * elite and a fifth champions, whatever the per spawn chances say --- */
+	if (option_bool(self, "foes-elite-dungeons", FALSE) && in_elite_dungeon(self))
+		return lf_foe_roll_rank(lf_entity_get_level(LF_ENTITY(enemy)), option_int(self, "foes-min-level", 3),
+		                        LF_FOES_ELITE_DUNGEON_ELITE, LF_FOES_ELITE_DUNGEON_CHAMPION, random,
+		                        out_affixes);
 	elite = option_bool(self, "foes-elites", FALSE) ? option_int(self, "foes-elite-chance", 50) : 0;
 	champion = option_bool(self, "foes-champions", FALSE) ? option_int(self, "foes-champion-chance", 15) : 0;
 	return lf_foe_roll_rank(lf_entity_get_level(LF_ENTITY(enemy)), option_int(self, "foes-min-level", 3),
@@ -450,6 +500,74 @@ lf_foes_promote(
 	return TRUE;
 }
 
+/* the Meaner Monsters option went on mid-game: the rows apply to the
+ * monsters already standing too (the mod rewrites its table at start, so
+ * every monster of the game has it) */
+static void
+on_meaner_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfFoes *self;
+	LfEntityManager *entities;
+	LfRandom *random;
+	guint i;
+
+	(void)config;
+	(void)pspec;
+	self = LF_FOES(user_data);
+	entities = entities_of(self);
+	random = random_of(self);
+	if (entities == NULL || random == NULL || !option_bool(self, "foes-meaner-monsters", FALSE))
+		return;
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (!LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) || lf_enemy_is_meaner(LF_ENEMY(entity)) ||
+		    lf_enemy_get_rank(LF_ENEMY(entity)) != LF_FOE_RANK_PLAIN)
+			continue;
+		if (lf_enemy_apply_meaner_monsters(LF_ENEMY(entity), random))
+			lf_foes_apply_look(self, LF_ENEMY(entity));
+	}
+}
+
+/*
+ * apply_tough_dungeon:
+ * Tougher dungeons past 100 (foes.tough-dungeons): a foe spawned in a
+ * dungeon takes up to double health and a half more damage as the best
+ * skill of the character climbs from 100 to 200.  Applied once, at the
+ * spawn; the scaled health and damage scale are saved with the foe.
+ */
+static void
+apply_tough_dungeon(
+	LfFoes  *self,
+	LfEnemy *enemy
+){
+	LfWorld *world;
+	LfMastery *mastery;
+	gdouble share;
+	gint health;
+
+	if (!option_bool(self, "foes-tough-dungeons", FALSE) || self->session == NULL)
+		return;
+	world = lf_session_get_world(self->session);
+	mastery = lf_mastery_get_for_session(self->session);
+	if (world == NULL || mastery == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON ||
+	    !lf_enemy_is_hostile(enemy) || lf_enemy_get_mobile_id(enemy) == CITY_WATCH_ID)
+		return;
+	share = CLAMP((gdouble)(lf_mastery_get_best_base(mastery) - 100) / 100.0, 0.0, 1.0);
+	if (share <= 0.0)
+		return;
+	health = (gint)CLAMP(round((gdouble)lf_entity_get_max_health(LF_ENTITY(enemy)) * (1.0 + share)), 1.0,
+	                     1000000.0);
+	lf_entity_set_max_health(LF_ENTITY(enemy), health);
+	lf_entity_set_health(LF_ENTITY(enemy), health);
+	lf_enemy_set_rank(enemy, lf_enemy_get_rank(enemy), lf_enemy_get_affixes(enemy),
+	                  lf_enemy_get_damage_scale(enemy) * (1.0 + share / 2.0));
+}
+
 /* entity-spawned: Meaner Monsters, then the promotion roll; restored
  * foes only get their look back */
 static gboolean
@@ -474,6 +592,7 @@ on_spawned(
 		rank = lf_foes_roll_rank(self, enemy, random, &affixes);
 		if (rank != LF_FOE_RANK_PLAIN)
 			lf_foes_promote(self, enemy, rank, affixes);
+		apply_tough_dungeon(self, enemy);
 	}
 	lf_foes_apply_look(self, enemy);
 	return FALSE;
@@ -482,6 +601,43 @@ on_spawned(
 /* =========================================================================
  * Damage: a special foe's blows, a raised shield
  * ========================================================================= */
+
+/*
+ * share_aggro:
+ * A summoner and its minions are one band: when any of them is struck
+ * the rest turn hostile and take the attacker for their target.  An
+ * attacker that is not a living entity (a trap, a fall) wakes nobody.
+ */
+static void
+share_aggro(
+	LfFoes   *self,
+	LfEnemy  *struck,
+	LfEntity *attacker
+){
+	LfEntityManager *entities;
+	guint64 root;
+	guint i;
+
+	entities = entities_of(self);
+	if (entities == NULL || attacker == NULL || LF_IS_ENEMY(attacker) || lf_entity_is_dead(attacker))
+		return;
+	root = lf_enemy_get_summoner(struck) != 0 ? lf_enemy_get_summoner(struck)
+	                                          : lf_entity_get_load_id(LF_ENTITY(struck));
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity;
+		LfEnemy *member;
+
+		entity = lf_entity_manager_get_entity(entities, i);
+		if (!LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) || entity == LF_ENTITY(struck))
+			continue;
+		member = LF_ENEMY(entity);
+		if (lf_entity_get_load_id(entity) != root && lf_enemy_get_summoner(member) != root)
+			continue;
+		lf_enemy_set_hostile(member, TRUE);
+		if (lf_enemy_get_ai(member) != NULL)
+			lf_enemy_ai_set_target(lf_enemy_get_ai(member), attacker);
+	}
+}
 
 static gboolean
 on_damage(
@@ -517,6 +673,12 @@ on_damage(
 
 	if (scaled != (gdouble)amount)
 		lf_hook_event_set_int(event, "amount", (gint64)MAX(scaled > 0.0 ? 1.0 : 0.0, round(scaled)));
+
+	/* --- a summoner and its minions share their aggro --- */
+	if (entities != NULL && subject != NULL && LF_IS_ENEMY(subject) &&
+	    lf_hook_event_has_field(event, "attacker-load-id"))
+		share_aggro(self, LF_ENEMY(subject),
+		            lf_entity_manager_find(entities, (guint64)lf_hook_event_get_int(event, "attacker-load-id", 0)));
 	return FALSE;
 }
 
@@ -705,15 +867,12 @@ lf_foes_is_shield_up(
 	LfFoes  *self,
 	LfEnemy *enemy
 ){
-	Powers *powers;
-
 	g_return_val_if_fail(LF_IS_FOES(self), FALSE);
 	g_return_val_if_fail(LF_IS_ENEMY(enemy), FALSE);
 
 	if (!lf_enemy_has_affix(enemy, LF_FOE_AFFIX_SHIELDING) || lf_entity_is_dead(LF_ENTITY(enemy)))
 		return FALSE;
-	powers = (Powers *)g_object_get_data(G_OBJECT(enemy), POWERS_DATA_KEY);
-	return powers != NULL && powers->shield_up;
+	return lf_enemy_get_power_clock(enemy, LF_ENEMY_CLOCK_SHIELD_UP) > 0.5;
 }
 
 guint
@@ -762,11 +921,11 @@ static void
 summon(
 	LfFoes   *self,
 	LfEnemy  *champion,
-	Powers   *powers,
 	LfEntity *player
 ){
 	LfEntityManager *entities;
 	LfEnemy *minion;
+	gdouble called;
 	gfloat feet[3];
 	gfloat angle;
 
@@ -775,7 +934,8 @@ summon(
 		return;
 	lf_entity_get_position(LF_ENTITY(champion), feet);
 	/* spread round it, a quarter turn apart */
-	angle = (gfloat)powers->summoned * (gfloat)G_PI * 0.5f;
+	called = lf_enemy_get_power_clock(champion, LF_ENEMY_CLOCK_SUMMONED);
+	angle = (gfloat)called * (gfloat)G_PI * 0.5f;
 	feet[0] += cosf(angle) * 1.5f;
 	feet[2] += sinf(angle) * 1.5f;
 	self->summoning = TRUE;
@@ -786,7 +946,7 @@ summon(
 	self->summoning = FALSE;
 	if (minion == NULL)
 		return;
-	powers->summoned++;
+	lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_SUMMONED, called + 1.0);
 	lf_enemy_set_summoner(minion, lf_entity_get_load_id(LF_ENTITY(champion)));
 	lf_enemy_set_hostile(minion, TRUE);
 	if (lf_enemy_get_ai(minion) != NULL && player != NULL)
@@ -809,6 +969,7 @@ blink(
 	gfloat dir[3];
 	gfloat length;
 	gfloat reach;
+	gboolean landed;
 
 	lf_entity_get_position(player, from);
 	lf_entity_get_position(LF_ENTITY(champion), to);
@@ -835,9 +996,48 @@ blink(
 		if (lf_collision_world_raycast(collision, eye, dir, reach, &hit))
 			reach = MAX(hit.distance - 0.5f, 0.5f);
 	}
-	to[0] = from[0] + dir[0] * reach;
+	/* --- the ground probe: land only on walkable ground; a landing over
+	 * a drop or a void is drawn in towards the player a step at a time,
+	 * and no ground at all keeps the blink from happening --- */
+	landed = FALSE;
 	to[1] = from[1];
-	to[2] = from[2] + dir[2] * reach;
+	/* a world with no ground even under the player's feet (a bare test
+	 * world, the player in the air or swimming) cannot be probed: the
+	 * blink lands where the ray ended, as it always did */
+	if (collision != NULL) {
+		gfloat under[3];
+		gfloat floor_height;
+
+		under[0] = from[0];
+		under[1] = from[1] + LF_FOES_TELEPORT_STEP_UP;
+		under[2] = from[2];
+		if (!lf_collision_world_probe_ground(collision, under, LF_FOES_TELEPORT_STEP_UP + LF_FOES_TELEPORT_DROP,
+		                                     &floor_height))
+			collision = NULL;
+	}
+	while (reach >= 0.5f) {
+		gfloat above[3];
+		gfloat ground;
+
+		to[0] = from[0] + dir[0] * reach;
+		to[2] = from[2] + dir[2] * reach;
+		if (collision == NULL) {
+			landed = TRUE;
+			break;
+		}
+		above[0] = to[0];
+		above[1] = from[1] + LF_FOES_TELEPORT_STEP_UP;
+		above[2] = to[2];
+		if (lf_collision_world_probe_ground(collision, above, LF_FOES_TELEPORT_STEP_UP + LF_FOES_TELEPORT_DROP,
+		                                    &ground)) {
+			to[1] = ground;
+			landed = TRUE;
+			break;
+		}
+		reach -= 0.5f;
+	}
+	if (!landed)
+		return;
 	lf_entity_set_position(LF_ENTITY(champion), to);
 	emit_power(self, champion, LF_FOE_AFFIX_TELEPORTER);
 }
@@ -850,12 +1050,11 @@ run_powers(
 	LfEntity *player,
 	gdouble   delta
 ){
-	Powers *powers;
 	gboolean engaged;
 	gboolean alive;
 	gfloat distance;
 
-	powers = powers_of(champion);
+	seed_powers(champion);
 	alive = player != NULL && !lf_entity_is_dead(player);
 	distance = alive ? distance_between(LF_ENTITY(champion), player) : G_MAXFLOAT;
 	engaged = alive && lf_enemy_is_hostile(champion) && distance <= LF_FOES_ENGAGE_RANGE;
@@ -864,15 +1063,18 @@ run_powers(
 	if (lf_enemy_has_affix(champion, LF_FOE_AFFIX_SHIELDING)) {
 		gboolean up;
 
+		gdouble clock;
+
+		clock = lf_enemy_get_power_clock(champion, LF_ENEMY_CLOCK_SHIELD);
 		if (engaged) {
-			up = fmod(powers->shield_clock, LF_FOES_SHIELD_CYCLE) < LF_FOES_SHIELD_SECONDS;
-			powers->shield_clock += delta;
+			up = fmod(clock, LF_FOES_SHIELD_CYCLE) < LF_FOES_SHIELD_SECONDS;
+			lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_SHIELD, clock + delta);
 		} else {
 			up = FALSE;
-			powers->shield_clock = 0.0;
+			lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_SHIELD, 0.0);
 		}
-		if (up != powers->shield_up) {
-			powers->shield_up = up;
+		if (up != (lf_enemy_get_power_clock(champion, LF_ENEMY_CLOCK_SHIELD_UP) > 0.5)) {
+			lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_SHIELD_UP, up ? 1.0 : 0.0);
 			lf_foes_apply_look(self, champion);
 			if (up)
 				emit_power(self, champion, LF_FOE_AFFIX_SHIELDING);
@@ -881,9 +1083,12 @@ run_powers(
 
 	/* --- fire aura: a burn a second within reach, fighting or not --- */
 	if (lf_enemy_has_affix(champion, LF_FOE_AFFIX_FIRE_AURA)) {
-		powers->aura_clock += delta;
-		if (powers->aura_clock >= LF_FOES_AURA_SECONDS) {
-			powers->aura_clock = fmod(powers->aura_clock, LF_FOES_AURA_SECONDS);
+		gdouble clock;
+
+		clock = lf_enemy_get_power_clock(champion, LF_ENEMY_CLOCK_AURA) + delta;
+		lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_AURA, clock);
+		if (clock >= LF_FOES_AURA_SECONDS) {
+			lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_AURA, fmod(clock, LF_FOES_AURA_SECONDS));
 			if (alive && distance <= LF_FOES_AURA_RANGE) {
 				lf_entity_damage(player, 1 + lf_entity_get_level(LF_ENTITY(champion)) / 3,
 				                 LF_DAMAGE_SOURCE_SPELL, LF_ENTITY(champion));
@@ -894,19 +1099,25 @@ run_powers(
 
 	/* --- summoner: a minion every so often, two at a time --- */
 	if (lf_enemy_has_affix(champion, LF_FOE_AFFIX_SUMMONER) && engaged) {
-		powers->summon_clock += delta;
-		if (powers->summon_clock >= LF_FOES_SUMMON_SECONDS) {
-			powers->summon_clock -= LF_FOES_SUMMON_SECONDS;
+		gdouble clock;
+
+		clock = lf_enemy_get_power_clock(champion, LF_ENEMY_CLOCK_SUMMON) + delta;
+		lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_SUMMON, clock);
+		if (clock >= LF_FOES_SUMMON_SECONDS) {
+			lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_SUMMON, clock - LF_FOES_SUMMON_SECONDS);
 			if (lf_foes_count_summons(self, champion) < LF_FOES_SUMMON_MAX)
-				summon(self, champion, powers, player);
+				summon(self, champion, player);
 		}
 	}
 
 	/* --- teleporter: to the player's side when kept at a distance --- */
 	if (lf_enemy_has_affix(champion, LF_FOE_AFFIX_TELEPORTER) && engaged) {
-		powers->teleport_clock += delta;
-		if (powers->teleport_clock >= LF_FOES_TELEPORT_SECONDS) {
-			powers->teleport_clock = 0.0;
+		gdouble clock;
+
+		clock = lf_enemy_get_power_clock(champion, LF_ENEMY_CLOCK_TELEPORT) + delta;
+		lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_TELEPORT, clock);
+		if (clock >= LF_FOES_TELEPORT_SECONDS) {
+			lf_enemy_set_power_clock(champion, LF_ENEMY_CLOCK_TELEPORT, 0.0);
 			if (distance > LF_FOES_TELEPORT_MIN_DISTANCE)
 				blink(self, champion, player);
 		}
@@ -1025,6 +1236,9 @@ lf_foes_attach(LfSession *session)
 	self->session = session;
 	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
 	g_object_set_data_full(G_OBJECT(session), FOES_DATA_KEY, self, g_object_unref);
+	if (lf_session_get_config(session) != NULL)
+		g_signal_connect_object(lf_session_get_config(session), "notify::foes-meaner-monsters",
+		                        G_CALLBACK(on_meaner_changed), self, 0);
 	if (lf_session_get_hooks(session) != NULL) {
 		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
 		self->hook_ids[HOOK_SPAWNED] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ENTITY_SPAWNED,

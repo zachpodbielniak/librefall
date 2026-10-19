@@ -424,7 +424,8 @@ on_impact(
 	self = LF_DECALS(user_data);
 	enabled = FALSE;
 	g_object_get(self->config, "video-blood-decals", &enabled, NULL);
-	if (!enabled || point == NULL)
+	/* embers and wards (a champion's powers) leave no marks */
+	if (!enabled || point == NULL || kind > (gint)LF_IMPACT_KIND_SPARKS)
 		return;
 	session = (LfSession *)g_weak_ref_get(&self->session);
 	if (session == NULL)

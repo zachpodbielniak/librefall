@@ -22,6 +22,7 @@
 #include "entity/lf-entity-private.h"
 
 #include <math.h>
+#include <string.h>
 
 /* the city watch: levelled above the player (DFU MobileTypes.Knight_CityWatch) */
 #define LF_ENEMY_CITY_WATCH_ID (146)
@@ -48,6 +49,8 @@ struct _LfEnemy {
 	gchar             *kind_name;    /* the catalog's name, before any special name */
 	gboolean           defender;     /* a town watch defender (U12.4) */
 	gboolean           hidden;       /* M19: not drawn (lf_enemy_set_drawn()) */
+	gdouble            power_clocks[LF_ENEMY_CLOCK_COUNT]; /* champion power cycles (saved) */
+	gboolean           powers_started; /* the clocks were seeded */
 };
 
 G_DEFINE_FINAL_TYPE(LfEnemy, lf_enemy, LF_TYPE_ENTITY)
@@ -111,6 +114,11 @@ foe_state(LfEnemy *self)
 	g_variant_dict_insert(&foe, "meaner", "b", self->meaner);
 	g_variant_dict_insert(&foe, "summoner", "t", self->summoner);
 	g_variant_dict_insert(&foe, "kind-name", "s", self->kind_name != NULL ? self->kind_name : "");
+	/* the champions' power clocks (entities 5): only once seeded */
+	if (self->powers_started)
+		g_variant_dict_insert_value(&foe, "clocks",
+		                            g_variant_new_fixed_array(G_VARIANT_TYPE_DOUBLE, self->power_clocks,
+		                                                      LF_ENEMY_CLOCK_COUNT, sizeof(gdouble)));
 	return g_variant_dict_end(&foe);
 }
 
@@ -137,6 +145,9 @@ restore_foe(
 	gdouble scale;
 	gboolean meaner;
 	guint64 summoner;
+	gdouble clocks[LF_ENEMY_CLOCK_COUNT];
+	gboolean have_clocks;
+	g_autoptr(GVariant) clock_list = NULL;
 
 	foe = g_variant_dict_lookup_value(dict, "foe", G_VARIANT_TYPE_VARDICT);
 	if (foe == NULL) {
@@ -177,12 +188,39 @@ restore_foe(
 		summoner = 0;
 	if (!g_variant_lookup(foe, "kind-name", "&s", &kind_name))
 		kind_name = "";
+	have_clocks = FALSE;
+	clock_list = g_variant_lookup_value(foe, "clocks", G_VARIANT_TYPE("ad"));
+	if (clock_list != NULL) {
+		gsize n;
+		const gdouble *values;
+		guint c;
+
+		values = (const gdouble *)g_variant_get_fixed_array(clock_list, &n, sizeof(gdouble));
+		if (n != LF_ENEMY_CLOCK_COUNT) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "enemy state: %" G_GSIZE_FORMAT " power clocks, wanted %d", n, LF_ENEMY_CLOCK_COUNT);
+			return FALSE;
+		}
+		for (c = 0; c < LF_ENEMY_CLOCK_COUNT; c++) {
+			if (!isfinite(values[c]) || values[c] < 0.0 || values[c] > 1e7) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "enemy state: power clock %u out of range", c);
+				return FALSE;
+			}
+			clocks[c] = values[c];
+		}
+		have_clocks = TRUE;
+	}
 
 	/* --- apply --- */
 	self->rank = (LfFoeRank)rank;
 	self->affixes = rank == LF_FOE_RANK_CHAMPION ? affixes : 0;
 	self->damage_scale = scale;
 	self->summoner = summoner;
+	if (have_clocks) {
+		memcpy(self->power_clocks, clocks, sizeof(clocks));
+		self->powers_started = TRUE;
+	}
 	if (kind_name[0] != '\0') {
 		g_free(self->kind_name);
 		self->kind_name = g_strdup(kind_name);
@@ -649,4 +687,36 @@ lf_enemy_set_summoner(
 	g_return_if_fail(LF_IS_ENEMY(self));
 
 	self->summoner = load_id;
+}
+
+gdouble
+lf_enemy_get_power_clock(
+	LfEnemy *self,
+	guint    slot
+){
+	g_return_val_if_fail(LF_IS_ENEMY(self), 0.0);
+
+	return slot < LF_ENEMY_CLOCK_COUNT ? self->power_clocks[slot] : 0.0;
+}
+
+void
+lf_enemy_set_power_clock(
+	LfEnemy *self,
+	guint    slot,
+	gdouble  value
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	if (slot >= LF_ENEMY_CLOCK_COUNT || !isfinite(value) || value < 0.0)
+		return;
+	self->power_clocks[slot] = value;
+	self->powers_started = TRUE;
+}
+
+gboolean
+lf_enemy_get_powers_started(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+
+	return self->powers_started;
 }

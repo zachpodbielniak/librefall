@@ -414,9 +414,9 @@ plain_foe_record(GVariant *record)
 }
 
 static GVariant *
-entities_2_to_3(
+map_entity_records(
 	GVariant  *state,
-	gpointer   user_data,
+	GVariant *(*convert)(GVariant *record),
 	GError   **error
 ){
 	g_autoptr(GVariant) spaces = NULL;
@@ -426,7 +426,6 @@ entities_2_to_3(
 	const gchar *space;
 	GVariant *records;
 
-	(void)user_data;
 	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
 		            g_variant_get_type_string(state));
@@ -458,13 +457,65 @@ entities_2_to_3(
 			g_autoptr(GVariant) converted = NULL;
 
 			converted = g_variant_is_of_type(owned_record, G_VARIANT_TYPE_VARDICT)
-			            ? plain_foe_record(owned_record) : g_variant_ref(owned_record);
+			            ? convert(owned_record) : g_variant_ref(owned_record);
 			g_variant_builder_add(&out_records, "{sv}", key, converted);
 		}
 		g_variant_builder_add(&out_spaces, "{sv}", space, g_variant_builder_end(&out_records));
 	}
 	g_variant_dict_insert_value(&dict, "spaces", g_variant_builder_end(&out_spaces));
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+static GVariant *
+entities_2_to_3(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	return map_entity_records(state, plain_foe_record, error);
+}
+
+/*
+ * G9 gaps (U11.2): entities 4 -> 5.
+ *
+ * A champion's "foe" dictionary gained "clocks" (ad, six doubles: the
+ * ward's cycle, whether it is up, the aura's, the summoner's, the
+ * teleporter's and the minions called) so a reload keeps its cycles.  A
+ * champion of an older save starts its cycles again, which is what a
+ * reload always did: the step seeds the clocks the way a fresh champion
+ * has them (the summoner's a third of the way into a fight).  Records of
+ * other ranks are copied as they are.
+ */
+static GVariant *
+champion_clocks_record(GVariant *record)
+{
+	GVariantDict dict;
+	GVariantDict foe;
+	g_autoptr(GVariant) foe_value = NULL;
+	const gchar *rank;
+	gdouble clocks[6] = { 0.0, 0.0, 0.0, 20.0 / 3.0, 0.0, 0.0 };
+
+	g_variant_dict_init(&dict, record);
+	foe_value = g_variant_dict_lookup_value(&dict, "foe", G_VARIANT_TYPE_VARDICT);
+	if (foe_value == NULL || !g_variant_lookup(foe_value, "rank", "&s", &rank) ||
+	    g_strcmp0(rank, "champion") != 0 || g_variant_lookup_value(foe_value, "clocks", NULL) != NULL)
+		return g_variant_ref_sink(g_variant_dict_end(&dict));
+	g_variant_dict_init(&foe, foe_value);
+	g_variant_dict_insert_value(&foe, "clocks",
+	                            g_variant_new_fixed_array(G_VARIANT_TYPE_DOUBLE, clocks, 6, sizeof(gdouble)));
+	g_variant_dict_insert_value(&dict, "foe", g_variant_dict_end(&foe));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+static GVariant *
+entities_4_to_5(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	return map_entity_records(state, champion_clocks_record, error);
 }
 
 /*
@@ -747,6 +798,9 @@ static const SectionStep section_steps[] = {
 	{ LF_TRANSPORT_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_STEEDS_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_ACTIVITIES_SAVE_SECTION, 1, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	/* the gaps unit G9 (combat and foes) */
+	{ "entities", 4, "every champion gains its saved power clocks, seeded (combat gaps, G9)",
+	  entities_4_to_5, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 
