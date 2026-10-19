@@ -19,7 +19,8 @@
 --    keeper the same way.  A foe the walk cannot reach (behind a door
 --    the story opens, a flyer over water) is given up on; when only such
 --    foes stand between the player and the objective, the harness slays
---    the nearest one (logged and counted; at most a third of the kills).
+--    the nearest one (logged and counted; at most a third of the kills);
+--    once the keeper is up and out of reach, the keeper itself.
 -- 3. The keeper's fall completes the run: rewards, journey and companion
 --    experience.  The agent walks out (lf.agent.exit, the delve's exit
 --    door; lf.delves.leave if the door is out of reach).
@@ -106,7 +107,16 @@ local function clear_run(label)
 			local before = lf.delves.kills()
 			lf.agent.fight(20)
 			if lf.delves.kills() == before and not lf.delves.complete() and lf.delves.in_run() then
-				any = nearest_foe({ any = true })
+				-- once the keeper is up only it stands between the player
+				-- and the end: an out-of-reach keeper (one that dropped off
+				-- a ledge to a floor the walk grid cannot reach) is the one
+				-- slain, not the foes beside the way
+				local keeper = lf.delves.keeper()
+				if keeper ~= nil and not lf.entity.is_dead(keeper) then
+					any = keeper
+				else
+					any = nearest_foe({ any = true })
+				end
 				if any ~= nil then
 					note(label .. ": assisted kill of " .. lf.entity.name(any) .. " (out of reach)")
 					lf.entity.kill(any)
