@@ -35,6 +35,8 @@
  */
 
 #include "librefall.h"
+
+#include <math.h>
 #include "professions/lf-professions-private.h"
 
 #include <string.h>
@@ -98,6 +100,10 @@ struct _LfServerCrafting {
 	gint64              last_sweep;
 	gchar              *nonce;
 	guint64             serial;
+	/* the integration's seam: where gathers and crafts happen */
+	LfServerCraftingWorld *world;  /* owned, nullable */
+	GHashTable         *rooms;      /* room key -> GVariant description (NULL: unknown) */
+	GHashTable         *spots;      /* "room#spot" -> gint64*: when it has grown back (Unix s) */
 };
 
 G_DEFINE_FINAL_TYPE(LfServerCrafting, lf_server_crafting, G_TYPE_OBJECT)
@@ -1396,6 +1402,220 @@ do_material_move(
 }
 
 /* ------------------------------------------------------------------ */
+/* Where: gather spots and stations (the integration's seam)          */
+
+void
+lf_server_crafting_set_world(
+	LfServerCrafting      *self,
+	LfServerCraftingWorld *world
+){
+	g_return_if_fail(LF_IS_SERVER_CRAFTING(self));
+	g_return_if_fail(world == NULL || LF_IS_SERVER_CRAFTING_WORLD(world));
+
+	g_set_object(&self->world, world);
+	g_hash_table_remove_all(self->rooms);
+}
+
+/*
+ * room_of:
+ * The description of the room @account plays in (remembered once asked;
+ * a world's malformed answer is logged and counts as unknown), with its
+ * key; NULL without a world, outside a room or for a room the world does
+ * not know.
+ */
+static GVariant *
+room_of(
+	LfServerCrafting  *self,
+	const gchar       *account,
+	const gchar      **out_room
+){
+	g_autoptr(GVariant) described = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *room;
+	gpointer known;
+
+	*out_room = NULL;
+	if (self->world == NULL)
+		return NULL;
+	room = lf_server_get_player_room(self->server, account);
+	if (room == NULL)
+		return NULL;
+	*out_room = room;
+	if (g_hash_table_lookup_extended(self->rooms, room, NULL, &known))
+		return (GVariant *)known;
+	described = lf_server_crafting_world_describe_room(self->world, room, &error);
+	if (described != NULL && !lf_server_crafting_description_check(described, &error))
+		g_clear_pointer(&described, g_variant_unref);
+	if (error != NULL)
+		g_warning("online crafting: the world does not describe %s: %s", room, error->message);
+	/* an unknown room is remembered as NULL: it is not asked again */
+	g_hash_table_insert(self->rooms, g_strdup(room),
+	                    described != NULL ? g_variant_ref(described) : NULL);
+	return described;
+}
+
+/* how many real seconds a node takes to grow back on the realm: its game
+ * hours on the realm clock (world-time-scale), at least the cool-down */
+static gint64
+regrow_seconds(
+	LfServerCrafting *self,
+	const LfPtNode   *node
+){
+	gdouble scale;
+	gint64 seconds;
+
+	scale = MAX(lf_server_config_get_world_time_scale(self->config), 1.0);
+	seconds = (gint64)llround(node->respawn_hours * 3600.0 / scale);
+	return MAX(seconds, (gint64)lf_server_config_get_crafting_gather_cooldown(self->config));
+}
+
+/*
+ * gather_where:
+ * Checks where a gather happens.  With an "offset" (the node from the
+ * player's feet, ddd) the node must be in reach; in a room the world
+ * describes its kind must grow in that place and, when the room names
+ * its spots, a spot must lie there and must have grown back (*@out_spot:
+ * its timer's key, for the caller to set).  A described room where the
+ * node grows refuses a gather of a placed node without its offset.
+ * Corpses (skinning) are not checked: the realm does not run the beasts
+ * of exteriors.  Returns FALSE with @message (static) when refused.
+ */
+static gboolean
+gather_where(
+	LfServerCrafting  *self,
+	const gchar       *account,
+	const LfPtNode    *node,
+	GVariant          *args,
+	gchar            **out_spot,
+	const gchar      **message
+){
+	g_autoptr(GVariant) spots = NULL;
+	GVariant *room;
+	const gchar *key;
+	const gchar *place;
+	gboolean offset;
+	gdouble off[3];
+	gdouble feet[3];
+	gdouble at[3];
+	guint bit;
+
+	*out_spot = NULL;
+	offset = g_variant_lookup(args, "offset", "(ddd)", &off[0], &off[1], &off[2]);
+	if (offset) {
+		gdouble reach;
+
+		reach = LF_PROFESSIONS_REACH + LF_SERVER_CRAFTING_SPOT_SLACK;
+		if (!isfinite(off[0]) || !isfinite(off[1]) || !isfinite(off[2]) ||
+		    off[0] * off[0] + off[1] * off[1] + off[2] * off[2] > reach * reach) {
+			*message = "That is out of your reach";
+			return FALSE;
+		}
+	}
+	/* skinning a corpse: the beast is the game's */
+	if ((node->places & (LF_PT_PLACE_DUNGEON | LF_PT_PLACE_EXTERIOR)) == 0)
+		return TRUE;
+	room = room_of(self, account, &key);
+	if (room == NULL)
+		return TRUE;
+	g_variant_lookup(room, "place", "&s", &place);
+	bit = g_strcmp0(place, "dungeon") == 0 ? LF_PT_PLACE_DUNGEON
+	      : g_strcmp0(place, "exterior") == 0 ? LF_PT_PLACE_EXTERIOR : 0;
+	if ((node->places & bit) == 0) {
+		*message = "Nothing like that grows here";
+		return FALSE;
+	}
+	if (!offset) {
+		*message = "Which node? (the realm needs where it is)";
+		return FALSE;
+	}
+	spots = g_variant_lookup_value(room, "spots", G_VARIANT_TYPE("a(ddd)"));
+	if (spots == NULL)
+		return TRUE;
+	if (!lf_server_get_player_position(self->server, account, feet)) {
+		*message = "You are not in a room";
+		return FALSE;
+	}
+	at[0] = feet[0] + off[0];
+	at[1] = feet[1] + off[1];
+	at[2] = feet[2] + off[2];
+	{
+		GVariantIter iter;
+		gdouble x;
+		gdouble y;
+		gdouble z;
+		gdouble best;
+		gint found;
+		gint i;
+
+		/* the nearest spot within the slack (heights a step apart) */
+		found = -1;
+		best = LF_SERVER_CRAFTING_SPOT_SLACK * LF_SERVER_CRAFTING_SPOT_SLACK;
+		i = 0;
+		g_variant_iter_init(&iter, spots);
+		while (g_variant_iter_next(&iter, "(ddd)", &x, &y, &z)) {
+			gdouble flat;
+
+			flat = (x - at[0]) * (x - at[0]) + (z - at[2]) * (z - at[2]);
+			if (flat <= best && fabs(y - at[1]) <= 2.5) {
+				best = flat;
+				found = i;
+			}
+			i++;
+		}
+		if (found < 0) {
+			*message = "There is nothing to gather there";
+			return FALSE;
+		}
+		*out_spot = g_strdup_printf("%s#%d", key, found);
+	}
+	{
+		gint64 *ready;
+
+		ready = (gint64 *)g_hash_table_lookup(self->spots, *out_spot);
+		if (ready != NULL && now_seconds(self) < *ready) {
+			g_clear_pointer(out_spot, g_free);
+			*message = "That has not grown back yet";
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/*
+ * station_refusal:
+ * Whether @account may use @recipe's station here: in a room the world
+ * describes only a building that holds the station counts (the realm
+ * knows no placed stations); elsewhere, as without a world, it is not
+ * required.  Returns a newly allocated refusal, NULL when allowed.
+ */
+static gchar *
+station_refusal(
+	LfServerCrafting *self,
+	const gchar      *account,
+	const gchar      *recipe
+){
+	const LfPtRecipe *r;
+	const LfPtStation *station;
+	GVariant *room;
+	const gchar *key;
+	gint32 building;
+
+	r = lf_professions_table_find_recipe(self->table, recipe);
+	if (r == NULL || r->station == NULL)
+		return NULL;
+	station = lf_professions_table_find_station(self->table, r->station);
+	if (station == NULL)
+		return NULL;
+	room = room_of(self, account, &key);
+	if (room == NULL)
+		return NULL;
+	g_variant_lookup(room, "building", "i", &building);
+	if (building >= 0 && building < 64 && (station->buildings & (G_GUINT64_CONSTANT(1) << building)) != 0)
+		return NULL;
+	return g_strdup_printf("You need a %s for that", station->name);
+}
+
+/* ------------------------------------------------------------------ */
 /* Requests: gathering and crafting                                   */
 
 static void
@@ -1412,11 +1632,14 @@ do_gather(
 	g_autofree gchar *op = NULL;
 	g_autofree gchar *message = NULL;
 	g_autofree gchar *text = NULL;
+	g_autofree gchar *spot = NULL;
 	GVariantBuilder yields;
 	GVariantDict body;
 	LfMarketStatus status;
+	const LfPtNode *kind;
 	const gchar *intent;
 	const gchar *node;
+	const gchar *where;
 	gint64 *last;
 	gint64 now;
 	gint units;
@@ -1429,8 +1652,18 @@ do_gather(
 	}
 	if (answer_repeat(self, account, request, LF_CRAFT_ACTION_GATHER, crafter, intent))
 		return;
+	kind = lf_professions_table_find_node(self->table, node);
+	where = NULL;
+	if (!gather_where(self, account, kind, args, &spot, &where)) {
+		refuse(self, account, request, LF_CRAFT_ACTION_GATHER,
+		       g_strcmp0(where, "That has not grown back yet") == 0 ? LF_MARKET_STATUS_RATE_LIMITED
+		                                                            : LF_MARKET_STATUS_DENIED,
+		       where);
+		return;
+	}
 	now = now_seconds(self);
-	last = (gint64 *)g_hash_table_lookup(crafter->gathered, node);
+	/* a spot the realm found has its own timer; the cool-down bounds the rest */
+	last = spot == NULL ? (gint64 *)g_hash_table_lookup(crafter->gathered, node) : NULL;
 	if (last != NULL && now - *last < (gint64)lf_server_config_get_crafting_gather_cooldown(self->config) &&
 	    now >= *last) {
 		refuse(self, account, request, LF_CRAFT_ACTION_GATHER, LF_MARKET_STATUS_RATE_LIMITED,
@@ -1484,6 +1717,12 @@ do_gather(
 	if (status != LF_MARKET_STATUS_OK) {
 		refuse(self, account, request, LF_CRAFT_ACTION_GATHER, status, message);
 		return;
+	}
+	if (spot != NULL) {
+		gint64 ready;
+
+		ready = now + regrow_seconds(self, kind);
+		g_hash_table_replace(self->spots, g_steal_pointer(&spot), g_memdup2(&ready, sizeof(ready)));
 	}
 	answer_repeat(self, account, request, LF_CRAFT_ACTION_GATHER, crafter, intent);
 }
@@ -1647,6 +1886,11 @@ do_craft(
 	}
 	if (answer_repeat(self, account, request, LF_CRAFT_ACTION_CRAFT, crafter, intent))
 		return;
+	message = station_refusal(self, account, recipe);
+	if (message != NULL) {
+		refuse(self, account, request, LF_CRAFT_ACTION_CRAFT, LF_MARKET_STATUS_DENIED, message);
+		return;
+	}
 	snapshot = g_variant_ref_sink(lf_professions_save_state(crafter->professions));
 	op = derived_id("cr", account, intent);
 	ticket = derived_id("c", account, intent);
@@ -1805,6 +2049,11 @@ do_writ(
 	if (recipe == NULL || !lrg_mmo_market_has_operation(self->ledger, op, &done, NULL) || done) {
 		refuse(self, account, request, LF_CRAFT_ACTION_WRIT, LF_MARKET_STATUS_DENIED,
 		       recipe == NULL ? "No writ for you there today" : "That writ is done for today");
+		return;
+	}
+	message = station_refusal(self, account, recipe);
+	if (message != NULL) {
+		refuse(self, account, request, LF_CRAFT_ACTION_WRIT, LF_MARKET_STATUS_DENIED, message);
 		return;
 	}
 	snapshot = g_variant_ref_sink(lf_professions_save_state(crafter->professions));
@@ -2266,6 +2515,11 @@ do_fulfil(
 		refuse(self, account, request, LF_CRAFT_ACTION_FULFIL, LF_MARKET_STATUS_DENIED, "You do not hold that order");
 		return;
 	}
+	message = station_refusal(self, account, order->recipe);
+	if (message != NULL) {
+		refuse(self, account, request, LF_CRAFT_ACTION_FULFIL, LF_MARKET_STATUS_DENIED, message);
+		return;
+	}
 	order_id = g_strdup(order->id);
 	requester = g_strdup(order->requester);
 	snapshot = g_variant_ref_sink(lf_professions_save_state(crafter->professions));
@@ -2723,6 +2977,14 @@ load_board(
 /* ------------------------------------------------------------------ */
 /* Object                                                             */
 
+/* a remembered room description; NULL stands for an unknown room */
+static void
+description_free(gpointer data)
+{
+	if (data != NULL)
+		g_variant_unref((GVariant *)data);
+}
+
 static void
 lf_server_crafting_dispose(GObject *object)
 {
@@ -2736,6 +2998,7 @@ lf_server_crafting_dispose(GObject *object)
 	g_clear_object(&self->config);
 	g_clear_object(&self->table);
 	g_clear_object(&self->random);
+	g_clear_object(&self->world);
 	G_OBJECT_CLASS(lf_server_crafting_parent_class)->dispose(object);
 }
 
@@ -2749,6 +3012,8 @@ lf_server_crafting_finalize(GObject *object)
 	g_ptr_array_unref(self->orders);
 	g_hash_table_unref(self->pending);
 	g_hash_table_unref(self->buckets);
+	g_hash_table_unref(self->rooms);
+	g_hash_table_unref(self->spots);
 	g_free(self->nonce);
 	G_OBJECT_CLASS(lf_server_crafting_parent_class)->finalize(object);
 }
@@ -2772,6 +3037,8 @@ lf_server_crafting_init(LfServerCrafting *self)
 	self->buckets = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->nonce = g_uuid_string_random();
 	self->last_sweep = -1;
+	self->rooms = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, description_free);
+	self->spots = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 }
 
 LfServerCrafting *

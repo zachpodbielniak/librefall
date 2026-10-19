@@ -102,6 +102,9 @@ struct _LfProfessions {
 	/* M18 (U18.2): online professions */
 	gboolean                 stations_anywhere;
 	LfProfessionsGatherFunc  gather_func;
+	/* M18 integration: the placed node a gather is taking, while it does */
+	gboolean                 gathering_placed;
+	gfloat                   gathering_at[3];
 	gpointer                 gather_data;
 	GDestroyNotify           gather_notify;
 	gboolean                 delegated;   /* the last gather went to the handler */
@@ -1043,7 +1046,11 @@ lf_professions_gather_node(
 		            (left + 3599) / 3600);
 		return -1;
 	}
+	/* the gather handler may ask where the node stands */
+	self->gathering_placed = TRUE;
+	memcpy(self->gathering_at, placed->position, sizeof(self->gathering_at));
 	gathered = lf_professions_gather(self, placed->node, random, error);
+	self->gathering_placed = FALSE;
 	if (gathered < 0)
 		return -1;
 	n = lf_professions_table_find_node(self->table, placed->node);
@@ -2680,4 +2687,18 @@ lf_professions_get_for_session(LfSession *session)
 {
 	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
 	return (LfProfessions *)g_object_get_data(G_OBJECT(session), PROFESSIONS_DATA_KEY);
+}
+
+gboolean
+lf_professions_get_gathering_position(
+	LfProfessions *self,
+	gfloat        *out_position
+){
+	g_return_val_if_fail(LF_IS_PROFESSIONS(self), FALSE);
+	g_return_val_if_fail(out_position != NULL, FALSE);
+
+	if (!self->gathering_placed)
+		return FALSE;
+	memcpy(out_position, self->gathering_at, 3 * sizeof(gfloat));
+	return TRUE;
 }

@@ -10,7 +10,9 @@
  * board, writs or state reply said), pages them on the client, reloads
  * the tab after every answer that changed something and asks recipes,
  * fees and counts through the input box.  Crafts here are graded "good"
- * (the timing act is the recipes window's, offline).
+ * (the timing act is the recipes window's, offline).  Posting an order
+ * picks its recipe from a list of every recipe of the professions table
+ * (the M18 integration's picker); "By id" still asks it by its id.
  */
 
 #include "librefall.h"
@@ -58,6 +60,7 @@ typedef struct {
 	gchar    *status;
 	gchar    *recipe;        /* an order being posted: its recipe */
 	gulong    reply_id;
+	gboolean  picking;       /* the Board's recipe picker shows its rows */
 } CwState;
 
 static const gchar *const tab_parts[] = { "Board", "Mine", "Writs", "Crafter", "Materials" };
@@ -189,6 +192,39 @@ recipe_rows(GVariant *body)
 			g_variant_dict_insert(&row, "name", "s",
 			                      table != NULL ? lf_professions_table_get_name(table, recipes[i]) : recipes[i]);
 			g_variant_builder_add_value(&rows, g_variant_dict_end(&row));
+		}
+	}
+	return g_variant_ref_sink(g_variant_builder_end(&rows));
+}
+
+/* the picker's rows: every recipe of the table, profession by
+ * profession, each by its required skill */
+static GVariant *
+picker_rows(void)
+{
+	g_auto(GStrv) professions = NULL;
+	LfProfessionsTable *table;
+	GVariantBuilder rows;
+	guint i;
+	guint j;
+
+	table = lf_professions_table_get_default();
+	g_variant_builder_init(&rows, G_VARIANT_TYPE("aa{sv}"));
+	if (table != NULL) {
+		professions = lf_professions_table_get_profession_ids(table);
+		for (i = 0; professions[i] != NULL; i++) {
+			g_auto(GStrv) recipes = lf_professions_table_get_recipe_ids(table, professions[i]);
+
+			for (j = 0; recipes[j] != NULL; j++) {
+				GVariantDict row;
+
+				g_variant_dict_init(&row, NULL);
+				g_variant_dict_insert(&row, "recipe", "s", recipes[j]);
+				g_variant_dict_insert(&row, "name", "s", lf_professions_table_get_name(table, recipes[j]));
+				g_variant_dict_insert(&row, "profession", "s",
+				                      lf_professions_table_get_name(table, professions[i]));
+				g_variant_builder_add_value(&rows, g_variant_dict_end(&row));
+			}
 		}
 	}
 	return g_variant_ref_sink(g_variant_builder_end(&rows));
@@ -334,14 +370,20 @@ cw_refresh(LfUiWindows *w)
 		g_autofree gchar *name = NULL;
 		g_autofree gchar *text = NULL;
 		g_autofree gchar *shown = NULL;
+		const gchar *profession;
 		guint index;
 
 		name = g_strdup_printf(LF_UI_CRAFTING_WINDOW_NAME "Row%u", i);
 		index = state->page * LF_UI_CRAFTING_WINDOW_ROWS + i;
 		if (index < total) {
 			g_autoptr(GVariant) row = g_variant_get_child_value(state->rows, index);
+			const gchar *recipe_name;
 
-			text = row_text(state->tab, row);
+			if (state->picking && g_variant_lookup(row, "profession", "&s", &profession) &&
+			    g_variant_lookup(row, "name", "&s", &recipe_name))
+				text = g_strdup_printf("%s  (%s)", recipe_name, profession);
+			else
+				text = row_text(state->tab, row);
 			if (g_utf8_strlen(text, -1) > ROW_CHARS) {
 				gchar *cut = g_utf8_substring(text, 0, ROW_CHARS);
 
@@ -354,6 +396,13 @@ cw_refresh(LfUiWindows *w)
 	}
 
 	record = selected_record(state);
+	if (state->picking) {
+		set_button(w, LF_UI_CRAFTING_WINDOW_NAME "Action0", LF_TR("Order it"), record != NULL);
+		set_button(w, LF_UI_CRAFTING_WINDOW_NAME "Action1", LF_TR("By id"), TRUE);
+		set_button(w, LF_UI_CRAFTING_WINDOW_NAME "Action2", LF_TR("Back"), TRUE);
+		lf_ui_win_set_text(w, LF_UI_CRAFTING_WINDOW_NAME "Status", state->status != NULL ? state->status : "");
+		return;
+	}
 	switch (state->tab) {
 	case TAB_BOARD:
 		set_button(w, LF_UI_CRAFTING_WINDOW_NAME "Action0", LF_TR("Claim"),
@@ -423,8 +472,8 @@ on_reply(
 	if (!g_variant_lookup(body, "text", "&s", &text) && !g_variant_lookup(body, "message", "&s", &text))
 		text = NULL;
 
-	/* the rows of the shown tab */
-	if (request != 0 && request == state->loading) {
+	/* the rows of the shown tab (the picker keeps its own) */
+	if (request != 0 && request == state->loading && !state->picking) {
 		state->loading = 0;
 		g_clear_pointer(&state->rows, g_variant_unref);
 		if (status != LF_MARKET_STATUS_OK) {
@@ -457,9 +506,26 @@ on_reply(
 		set_status(ui, text != NULL ? text : (status == LF_MARKET_STATUS_OK ? LF_TR("Done.") : NULL));
 		break;
 	}
-	/* something changed: the tab again */
-	load_tab(ui);
+	/* something changed: the tab again (not under the picker) */
+	if (!state->picking)
+		load_tab(ui);
 	cw_refresh_open(ui);
+}
+
+/* leaves the recipe picker for the Board's own rows */
+static void
+picker_close(LfUiManager *ui)
+{
+	CwState *state;
+
+	state = cw_state(ui);
+	if (!state->picking)
+		return;
+	state->picking = FALSE;
+	state->page = 0;
+	state->selected = -1;
+	g_clear_pointer(&state->rows, g_variant_unref);
+	load_tab(ui);
 }
 
 /* ------------------------------------------------------------------ */
@@ -488,6 +554,7 @@ on_post_fee(
 	} else {
 		set_status(ui, LF_TR("Posting the order..."));
 	}
+	picker_close(ui);
 	cw_refresh_open(ui);
 }
 
@@ -619,6 +686,7 @@ cw_action(
 		return;
 	}
 	if (id >= CW_TAB0 && id < CW_TAB0 + N_TABS) {
+		state->picking = FALSE;
 		state->tab = (CwTab)(id - CW_TAB0);
 		state->page = 0;
 		state->selected = -1;
@@ -629,6 +697,26 @@ cw_action(
 		return;
 	}
 	record = selected_record(state);
+	/* the recipe picker: order the row's recipe, ask an id, or go back */
+	if (state->picking && (id == CW_ACTION0 || id == CW_ACTION1 || id == CW_ACTION2)) {
+		if (id == CW_ACTION0) {
+			if (record == NULL || !g_variant_lookup(record, "recipe", "&s", &value))
+				return;
+			g_free(state->recipe);
+			state->recipe = g_strdup(value);
+			lf_ui_input_box_open(w->ui, LF_TR("The crafter's fee in gold"), "10", 12, on_post_fee, NULL, NULL);
+			return;
+		}
+		if (id == CW_ACTION1) {
+			lf_ui_input_box_open(w->ui, LF_TR("The recipe to order (its id)"), NULL, 64, on_post_recipe, NULL,
+			                     NULL);
+			return;
+		}
+		picker_close(w->ui);
+		set_status(w->ui, NULL);
+		cw_refresh(w);
+		return;
+	}
 	switch (id) {
 	case CW_PREV:
 		if (state->page > 0)
@@ -678,9 +766,15 @@ cw_action(
 	case CW_ACTION1:
 		switch (state->tab) {
 		case TAB_BOARD:
-			lf_ui_input_box_open(w->ui, LF_TR("The recipe to order (its id)"), NULL, 64, on_post_recipe, NULL,
-			                     NULL);
-			return;
+			/* the picker: every recipe, paged like the board */
+			state->picking = TRUE;
+			state->loading = 0;
+			state->page = 0;
+			state->selected = -1;
+			g_clear_pointer(&state->rows, g_variant_unref);
+			state->rows = picker_rows();
+			set_status(w->ui, LF_TR("Pick the recipe to order."));
+			break;
 		case TAB_MINE:
 			if (record != NULL && g_variant_lookup(record, "order", "&s", &value))
 				lf_online_crafting_simple(crafting, LF_CRAFT_ACTION_RELEASE, "order", value, 0);
@@ -905,6 +999,7 @@ lf_ui_crafting_window_open(LfUiManager *ui)
 	}
 	state = cw_state(ui);
 	state->tab = TAB_BOARD;
+	state->picking = FALSE;
 	state->page = 0;
 	state->selected = -1;
 	g_clear_pointer(&state->rows, g_variant_unref);

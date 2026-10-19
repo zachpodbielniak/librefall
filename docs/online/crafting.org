@@ -30,12 +30,27 @@ The realm materials are ledger balances named =m-MATERIAL-TIER= (=lf_craft_mater
 
 * Gathers and crafts the server rolls
 
-- *Gather* (=node=): the account's professions gather the node kind (=lf_professions_gather()=: the skill check, every yield's chance, count and tier, the skill-up); the yields are credited to the realm materials.  One gather of a node kind per =crafting-gather-cooldown= seconds per account: the server cannot see the node, so the cool-down bounds what a modified game could ask for.  With the option =online.professions= on, the game sends every gather of a placed node and every skinning to the realm while online (=lf_professions_set_gather_handler()=), keeps the node's respawn timer, and rolls nothing itself.
+- *Gather* (=node=, and for a placed node =offset=: where it stands from the player's feet, =(ddd)=): the account's professions gather the node kind (=lf_professions_gather()=: the skill check, every yield's chance, count and tier, the skill-up); the yields are credited to the realm materials.  Where the realm knows the room (below, "Where") the spot is checked and has its own regrowth; elsewhere one gather of a node kind per =crafting-gather-cooldown= seconds per account bounds what a modified game could ask for.  With the option =online.professions= on, the game sends every gather of a placed node and every skinning to the realm while online (=lf_professions_set_gather_handler()=), keeps the node's respawn timer, and rolls nothing itself.
 - *Craft* (=recipe=, =grade=): the reagents are taken from the realm materials, the best tiers first, and the outcome is rolled exactly as offline (=lf_professions_roll_craft()=: masterwork, a specialist's double, the reagents' mean tier, a miss one lower, a masterwork one higher, the skill-up).  A material product is credited to the realm materials.  An item, potion or gem product becomes a *product ticket*.
 
 A product ticket (=lf_craft_ticket_new()=) is the item state of a decided craft: the recipe, the tier, the count, whether a masterwork, the seed of the affix rolls and the crafter's name, under a =product= key no real item state has.  The server mints it as a unique market item (definition =crafted=) and delivers it to the mailbox as a =crafted= entry (=LF_MARKET_DELIVERY_CRAFTED=); the game's goods collect it by themselves and make the item from its ticket with the game's own item data (=lf_professions_make_product()=: the same seed gives the same affixes).  The server never needs ARENA2: item templates and potion effects are the game's.
 
 The timing grade of a craft is the game's word (=grade=: =miss=, =good=, =perfect=); the window always sends =good=.
+
+* Where: gather spots and stations
+
+With a *crafting world* (=LfServerCraftingWorld=, =src/online/lf-server-crafting-world.h=, set with =lf_server_crafting_set_world()=) the server checks where gathers and crafts happen instead of taking the game's word.  The world describes a room (=lf_server_crafting_world_describe_room()=, an =a{sv}=, checked field by field and remembered once asked): its =place= (=dungeon=, =exterior=, =interior=), its =building= (an interior's =LfBuildingType=, -1 elsewhere) and, optionally, its gather =spots= (=a(ddd)=, in the room's frame).
+
+| The world | Where it comes from |
+|-----------+---------------------|
+| =LfServerSessionSource= | =librefall-server= with its own =arena2=: a dungeon's spots are the floors under its foes' spawn points, probed like the game's own placement (=place_dungeon()= in =lf-professions.c=); an interior is entered for its building type; an exterior is known by its place, without spots; a custom interior is unknown |
+| =LfServerCraftingPlaces= | rooms given as data (tests, server mods): =lf_server_crafting_places_set_room()= |
+
+In a room the world describes:
+- A gather of a placed node needs its =offset=: the node must be within =LF_PROFESSIONS_REACH= plus =LF_SERVER_CRAFTING_SPOT_SLACK= (1.5) of the player's authoritative position, its kind must grow in the room's place (veins in dungeons, herbs outside, nothing in a building), and in a room with spots a spot must lie within the slack of it (heights within 2.5).  The spot then has its own timer on the server: the node's =respawn= game hours on the realm clock (=world-time-scale=), at least the cool-down; until then a gather there is refused ("That has not grown back yet").  A gather without an offset is refused.  Skinning a corpse is not checked (the beasts outside are the game's).
+- A craft, a writ or an order's fulfilment whose recipe needs a station is refused unless the room is a building that holds the station (the professions table's =buildings=): the realm knows no stations placed by scripts.
+
+Rooms the world does not describe, and every room without a world, are checked as before: the cool-down, no stations required.  The game sends the offset of every placed node it gathers for the realm (=lf_professions_get_gathering_position()=).  The timing grade of a craft stays the game's word.
 
 * The notice board: crafting orders
 
@@ -80,6 +95,6 @@ On the client only deposits and withdrawals move goods between the game and the 
 * Limits and what is left
 
 - Before M17's realm characters (U17.1) the server cannot prove what a game deposits: material deposits are bounded (=crafting-max-materials=, known materials only) like the market's gold deposits.  =LfServerItemAuthority= gained =claim_materials= / =release_materials= for U17.1 to implement on realm characters.
-- The server cannot see gather nodes or stations: gathers are bounded by the cool-down, stations are not required online.  The timing grade is the client's word.
+- Gather spots are checked in dungeons (the server's own ARENA2) and rooms given as data; outside the realm checks only the place and the reach the game reports (the herbs stand around each player's own game), and corpses are not checked.  Stations count only in the buildings that hold them; stations scripts place are unknown to the realm.  Without =arena2= nothing is checked by place.  The timing grade is the client's word.
 - Potions are made from tickets by the receiving game's magic registry; a game without magic cannot make a potion ticket (the delivery is collected and logged loudly).
 - No buy orders for materials; the board has no search beyond the profession and "mine".

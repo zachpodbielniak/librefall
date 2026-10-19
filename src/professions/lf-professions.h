@@ -976,6 +976,24 @@ lf_professions_set_gather_handler(
 );
 
 /**
+ * lf_professions_get_gathering_position:
+ * @self: an #LfProfessions
+ * @out_position: (out caller-allocates) (array fixed-size=3): where the
+ *   placed node stands
+ *
+ * For the gather handler (M18): the position of the placed node being
+ * gathered while lf_professions_gather_node() runs.
+ *
+ * Returns: %FALSE outside a placed node's gather (a corpse,
+ *   lf_professions_gather())
+ */
+gboolean
+lf_professions_get_gathering_position(
+	LfProfessions *self,
+	gfloat        *out_position
+);
+
+/**
  * lf_professions_get_last_delegated:
  * @self: an #LfProfessions
  *

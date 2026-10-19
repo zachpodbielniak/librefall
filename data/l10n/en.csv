@@ -731,6 +731,8 @@ No realm professions yet: Learn one.,No realm professions yet: Learn one.
 %s  %s g,%s  %s g
 The notice board,The notice board
 Purse %s g,Purse %s g
+Order it,Order it
+By id,By id
 Claim,Claim
 Post order,Post order
 Refresh,Refresh
@@ -750,8 +752,9 @@ The crafter's fee in gold,The crafter's fee in gold
 You carry no materials bag.,You carry no materials bag.
 The bag goes to the realm...,The bag goes to the realm...
 The bag is empty.,The bag is empty.
-Units to take into the bag,Units to take into the bag
 The recipe to order (its id),The recipe to order (its id)
+Units to take into the bag,Units to take into the bag
+Pick the recipe to order.,Pick the recipe to order.
 The profession to learn (its id),The profession to learn (its id)
 The profession to train (its id),The profession to train (its id)
 ending,ending
