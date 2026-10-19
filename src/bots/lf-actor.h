@@ -565,8 +565,9 @@ lf_actor_get_heal_cost(LfActor *self);
  * @target: who is healed (the caster itself, a party member)
  * @error: return location for a #GError
  *
- * A Heal-Health spell (magnitude 5 .. 10, plus 1 .. 3 per caster level)
- * at range, paid in the caster's spell points (the game's cost
+ * A Heal-Health spell (the strongest one of the caster's own spellbook,
+ * G2; else the realm's Mend: magnitude 5 .. 10, plus 1 .. 3 per caster
+ * level, at range), paid in the caster's spell points (the game's cost
  * formula, lf_magic_total_costs(), at range) and assigned to the
  * target's effect manager as a caster-only bundle, without saving
  * throw, reflection or resistance (a friend's spell is welcome; the

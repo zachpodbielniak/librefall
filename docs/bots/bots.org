@@ -53,7 +53,7 @@ The realm server runs its rooms without a session, so U17.3 ([[file:../online/bo
 
 ** The player actor
 
-=LfPlayerActor= walks with =LfAgent='s point goal (walk grid paths through doors inside, rays and the freest side outside, the stuck handling), issued again only when the destination moved more than 0.75 m so the agent keeps its path.  Engaged and within reach (=LF_MELEE_REACH= x 0.8) it stops walking, faces the foe's chest and swings with the player's melee (ready first), in the agent's swing order.  The aim error turns the look by =aim_error x sin(n x golden angle)= degrees on swing =n=: an even, deterministic spread without random draws.  Out of reach the brain walks it to the foe.
+=LfPlayerActor= walks with =LfAgent='s point goal (walk grid paths through doors inside, rays and the freest side outside, the stuck handling), issued again only when the destination moved more than 0.75 m so the agent keeps its path.  Engaged and within reach (=LF_MELEE_REACH= x 0.8) it stops walking, faces the foe's chest and swings with the player's melee (ready first), in the agent's swing order.  The aim error turns the look by =aim_error x sin(n x golden angle)= degrees on swing =n=: an even, deterministic spread without random draws.  Out of reach the brain walks it to the foe.  Since the gaps unit (G2) it fights at range too: with a bow in hand it stands, faces the foe and looses (the melee's attack shoots with a bow) within 25 m, and with an offensive spell of its spellbook (a single target or an area at range with a =Damage-= effect, one =lf_player_actions_can_cast()= allows) it casts it within 18 m every 2 s (=lf_player_actions_cast_spell()=), both only at a foe its eye sees; =lf_player_actor_get_range()= tells the brain (which then keeps its distance, as a ranged body does), =lf_player_actor_get_shots()=, =lf_player_actor_get_casts()=.  A brain that rests the player starts the session's rest until healed (=lf_rest_start()=; Daggerfall's rules may refuse: foes near, a town's streets), cancelled when the brain moves on (=lf_player_actor_get_rests()=).
 
 ** The body actor and the commanded AI
 
@@ -63,6 +63,7 @@ The realm server runs its rooms without a session, so U17.3 ([[file:../online/bo
 - =lf_enemy_ai_command_move(point, tolerance, run)= walks like a pursuit (straight when the way is clear, along the walk grid otherwise, with the obstacle checks and detours) and replaces the fight while it is set; =NULL= ends it.  A run is 1.35 times the pursuit's pace.
 - =lf_enemy_ai_set_aim_error(degrees)=: each melee hit the attack roll grants misses with the chance =degrees / 90= (one draw from the manager's random source, only for a commanded AI with an error, so classic rolls are untouched).
 - Blows from its own side (the player or another ally) do not turn a commanded ally hostile.
+- G2: a piece the brain loots that beats what the body wears in the item's slot (more armour points; a weapon of a better material, else a higher value; no bow for a body that does not shoot; nothing cursed or locked) is put on by the body (its armour values follow) instead of going to the player (=lf_body_actor_get_upgrades()=).
 
 A second change to the enemy AI makes companions worth having: a hostile enemy may now always take on the player's allies.  The comment of =may_target()= always said so ("without [infighting] no enemy unless allied with the player"), but the code only let foes fight allies with =enhancements.enemy-infighting=; now foes fight back against companions (and charmed enemies) in a plain run too, as in Daggerfall Unity.
 
@@ -70,7 +71,7 @@ A second change to the enemy AI makes companions worth having: a hostile enemy m
 
 =LfBot= thinks at most every =LF_BOT_THINK_SECONDS= (0.1 s, and only when =LfBots= gives it a turn), in order of need:
 
-1. *Perceive*: the living hostile enemies within =LF_BOT_SENSE_RADIUS= (20 m, at most 6 m above or below) of the bot or of its leader, and passive ones whose AI fights a member.  A foe counts as noticed once it was perceived for the reaction time; one that leaves and comes back takes the reaction time again.
+1. *Perceive*: the living hostile enemies within =LF_BOT_SENSE_RADIUS= (20 m, at most 6 m above or below) of the bot or of its leader that the one near them sees (G2: in a session a chest-high line of the collision world from its eye; a server body's own senses list only what it sees), the ones that fight a member wherever they stand in that radius, and passive ones whose AI fights a member.  A foe counts as noticed once it was perceived for the reaction time; one that leaves and comes back takes the reaction time again.
 2. *Flee*: below the flee threshold with a noticed foe within 10 m: a healing potion when it carries one (at most every 5 s), else run (towards the leader when the leader is farther from the foe, else 5 m straight away), until a margin of 0.15 above the threshold.  Non-chatty bots still shout when they start to flee.
 3. *Heal* (healers): the member (the bot itself included) lowest below the heal threshold, walked to within 90 % of the heal's reach, then the heal spell at most every 1.5 s plus the reaction time.  A healer without spell points drinks a potion for itself or fights on.
 4. *Fight*: the foes the command allows, then the role's best target, kept a second (=RETARGET=) unless it is no longer allowed; when re-picked among several, with the chance =1 - decision= one of the others at random.
@@ -177,7 +178,6 @@ The bodies never enter the entity manager's space records: =snapshot_active()= s
 
 * Left
 
-- No line of sight in the perception (radius and height only); the commanded AI's own sight still decides whether it can hit.
-- The player actor has no ranged fighting (bows, spells) and does not rest through the rest system; companions do not cast offensive spells on command (their enemy spells cast as the AI decides) and heal only with the brain's heal spell.
-- Companions' gear is the class body's (emptied loot); they cannot be traded with or equipped.
+- Companions do not cast offensive spells on command (their enemy spells cast as the AI decides); the healer heals with the strongest Heal-Health spell of its own spellbook, else the realm's Mend (=lf_actor_cast_heal()=, G2).
+- Companions cannot be traded with; they put on better pieces they loot themselves (G2), nothing hands them gear.
 - Server bots are U17.3's ([[file:../online/bots.org][online/bots.org]]): =LfServerActor= implements the actor on the server's bodies; nothing here needs the M16 transport.

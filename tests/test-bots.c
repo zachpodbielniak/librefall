@@ -1141,6 +1141,138 @@ test_player_bot(
 	g_assert_cmpuint(lf_bot_get_kills(bot), >=, 1);
 }
 
+/* --- G2: gear, heals from the spellbook, the player at range --- */
+
+/* a piece better than what it wears: the companion puts it on, the player gets nothing */
+static void
+test_gear(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfContainer) pile = NULL;
+	LfItemTemplateTable *templates;
+	LfEquipTable *equipment;
+	LfItem *helm;
+	LfItem *rags;
+	LfBot *bot;
+	LfEntity *body;
+	guint player_items;
+	gfloat feet[3];
+
+	(void)data;
+	go_outside(f);
+	bot = recruit(f, LF_BOT_ROLE_DAMAGE, LF_BOT_DIFFICULTY_EXPERT, LF_BOT_PERSONALITY_NONE);
+	body = body_of(bot);
+	templates = lf_session_get_item_templates(f->session);
+	/* a daedric helm (DFU Armor 5, ArmorMaterialTypes.Daedric 0x0208) */
+	helm = lf_item_new_armor(templates, 5, 0x0208, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(helm);
+	lf_entity_get_position(body, feet);
+	pile = lf_container_new(LF_CONTAINER_KIND_RANDOM_TREASURE, G_GUINT64_CONSTANT(5150), feet);
+	lf_item_collection_add(lf_container_get_items(pile), helm);
+	player_items = lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session))));
+	g_assert_true(lf_actor_take(lf_bot_get_actor(bot), pile, helm));
+	equipment = lf_entity_get_equipment(body);
+	g_assert_true(lf_equip_table_get_item(equipment, lf_item_get_equip_slot(helm)) == helm);
+	g_assert_cmpuint(lf_body_actor_get_upgrades(LF_BODY_ACTOR(lf_bot_get_actor(bot))), ==, 1);
+	g_assert_cmpint(lf_entity_get_armor_value(body, LF_BODY_PART_HEAD), <, 100);
+	g_assert_cmpuint(lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)))),
+	                 ==, player_items);
+	g_object_unref(helm);
+
+	/* a worse one (leather) goes to the player as before */
+	rags = lf_item_new_armor(templates, 5, 0, &error);
+	g_assert_no_error(error);
+	lf_item_collection_add(lf_container_get_items(pile), rags);
+	g_assert_true(lf_actor_take(lf_bot_get_actor(bot), pile, rags));
+	g_assert_cmpuint(lf_body_actor_get_upgrades(LF_BODY_ACTOR(lf_bot_get_actor(bot))), ==, 1);
+	g_assert_cmpuint(lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(lf_session_get_player(f->session)))),
+	                 ==, player_items + 1);
+	g_object_unref(rags);
+}
+
+/* a healer with a stronger heal of its own casts that one */
+static void
+test_heal_spellbook(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	LfEffectSettings effect;
+	LfEntity *player;
+	LfEntity *body;
+	LfBot *healer;
+	gint mend;
+	gint healed;
+
+	(void)data;
+	go_outside(f);
+	g_object_set(f->world.config, "debug-god-mode", FALSE, NULL);
+	healer = recruit(f, LF_BOT_ROLE_HEALER, LF_BOT_DIFFICULTY_EXPERT, LF_BOT_PERSONALITY_NONE);
+	body = body_of(healer);
+	player = LF_ENTITY(lf_session_get_player(f->session));
+	mend = lf_actor_get_heal_cost(lf_bot_get_actor(healer));
+	spell = lf_effect_bundle_settings_new(LF_BUNDLE_TYPE_SPELL, LF_EFFECT_TARGET_TOUCH, LF_EFFECT_ELEMENT_MAGIC);
+	lf_effect_bundle_settings_set_name(spell, "Great Mending");
+	lf_effect_settings_init_default(&effect);
+	effect.magnitude_base_min = 40;
+	effect.magnitude_base_max = 40;
+	lf_effect_bundle_settings_add_effect(spell, LF_EFFECT_KEY_HEAL_HEALTH, &effect);
+	lf_spellbook_add_spell(lf_entity_get_spellbook(body), spell);
+	g_assert_cmpint(lf_actor_get_heal_cost(lf_bot_get_actor(healer)), >, mend);
+	lf_entity_set_max_magicka(body, 500);
+	lf_entity_set_magicka(body, 500);
+	place(body, f, 2.0f, 180.0f);
+	lf_entity_set_health(player, 1);
+	healed = lf_actor_cast_heal(lf_bot_get_actor(healer), player, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(healed, >=, MIN(40, lf_entity_get_max_health(player) - 1));
+}
+
+/* the driven player shoots a bow and casts at a foe beyond the swing */
+static void
+test_player_at_range(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfEffectBundleSettings) bolt = NULL;
+	LfEffectSettings effect;
+	LfPlayerActor *actor;
+	LfEntity *player;
+	LfBot *bot;
+	LfEnemy *rat;
+
+	(void)data;
+	go_outside(f);
+	bot = lf_bots_attach_player(f->bots, LF_BOT_ROLE_DAMAGE, &error);
+	g_assert_no_error(error);
+	actor = LF_PLAYER_ACTOR(lf_bot_get_actor(bot));
+	player = LF_ENTITY(lf_session_get_player(f->session));
+	g_assert_cmpfloat(lf_player_actor_get_range(actor), ==, 0.0f);
+
+	/* --- a spell at range: the brain keeps its distance and casts --- */
+	bolt = lf_effect_bundle_settings_new(LF_BUNDLE_TYPE_SPELL, LF_EFFECT_TARGET_SINGLE_AT_RANGE,
+	                                     LF_EFFECT_ELEMENT_FIRE);
+	lf_effect_bundle_settings_set_name(bolt, "Spark");
+	lf_effect_settings_init_default(&effect);
+	effect.magnitude_base_min = 30;
+	effect.magnitude_base_max = 30;
+	lf_effect_bundle_settings_add_effect(bolt, "Damage-Health", &effect);
+	lf_spellbook_add_spell(lf_entity_get_spellbook(player), bolt);
+	lf_entity_set_max_magicka(player, 1000);
+	lf_entity_set_magicka(player, 1000);
+	g_assert_cmpfloat(lf_player_actor_get_range(actor), >, 0.0f);
+	rat = spawn_rat(f, 9.0f, 0.0f);
+	lf_bot_set_difficulty(bot, LF_BOT_DIFFICULTY_EXPERT);
+	run(f, 20.0);
+	g_assert_cmpuint(lf_player_actor_get_casts(actor), >, 0);
+	(void)rat;
+}
+
 /* --- the script functions and the slash command --- */
 
 static gboolean
@@ -1284,6 +1416,9 @@ main(
 	g_test_add("/bots/budget", Fx, NULL, fx_setup, test_budget, fx_teardown);
 	g_test_add("/bots/save-and-spaces", Fx, NULL, fx_setup, test_save_and_spaces, fx_teardown);
 	g_test_add("/bots/player-bot", Fx, NULL, fx_setup, test_player_bot, fx_teardown);
+	g_test_add("/bots/gear", Fx, NULL, fx_setup, test_gear, fx_teardown);
+	g_test_add("/bots/heal-spellbook", Fx, NULL, fx_setup, test_heal_spellbook, fx_teardown);
+	g_test_add("/bots/player-at-range", Fx, NULL, fx_setup, test_player_at_range, fx_teardown);
 	g_test_add("/bots/script-and-slash", Fx, NULL, fx_setup, test_script_and_slash, fx_teardown);
 	return g_test_run();
 }

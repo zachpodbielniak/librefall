@@ -27,6 +27,12 @@
 /* the golden angle in radians: an even spread of aim errors */
 #define GOLDEN_ANGLE (2.39996323)
 
+/* G2: the player actor shoots a bow from at most this far, casts its
+ * offensive spells from at most this far, at most this often */
+#define BOW_RANGE      (25.0f)
+#define SPELL_RANGE    (18.0f)
+#define CAST_SECONDS   (2.0)
+
 struct _LfPlayerActor {
 	GObject    parent_instance;
 
@@ -37,6 +43,10 @@ struct _LfPlayerActor {
 	gfloat     walk_point[3];
 	gfloat     walk_tolerance;
 	guint      swings;
+	guint      shots;        /* G2: arrows loosed */
+	guint      casts;        /* G2: spells cast at foes */
+	gdouble    clock;
+	gdouble    next_cast;
 	gboolean   rested;       /* G2: the rest running is ours */
 	guint      rests;
 };
@@ -196,6 +206,153 @@ face(
 	                           (gfloat)(atan2(dy, sqrt(dx * dx + dz * dz)) * 180.0 / G_PI));
 }
 
+/*
+ * offensive_spell:
+ * G2: the player's spell to cast at a foe: the first of the spellbook
+ * at range (a single target or an area) with a Damage- effect that the
+ * player may cast now (spell points, silence: lf_player_actions_can_cast()).
+ */
+static LfEffectBundleSettings *
+offensive_spell(LfPlayerActor *self)
+{
+	LfSpellbook *book;
+	LfEntity *player;
+	guint i;
+	guint k;
+
+	player = player_get_entity(LF_ACTOR(self));
+	book = player != NULL ? lf_entity_get_spellbook(player) : NULL;
+	for (i = 0; book != NULL && i < lf_spellbook_get_count(book); i++) {
+		LfEffectBundleSettings *spell;
+		gboolean harms;
+
+		spell = lf_spellbook_get_spell(book, i);
+		if (spell == NULL || (spell->target != LF_EFFECT_TARGET_SINGLE_AT_RANGE &&
+		                      spell->target != LF_EFFECT_TARGET_AREA_AT_RANGE))
+			continue;
+		harms = FALSE;
+		for (k = 0; k < lf_effect_bundle_settings_get_effect_count(spell); k++) {
+			const LfEffectEntry *entry;
+
+			entry = lf_effect_bundle_settings_get_effect(spell, k);
+			harms = harms || (entry != NULL && g_str_has_prefix(entry->key, "Damage-"));
+		}
+		if (harms && lf_player_actions_can_cast(self->session, spell, NULL))
+			return spell;
+	}
+	return NULL;
+}
+
+/* G2: whether the player's eye sees @chest (no wall of the space between) */
+static gboolean
+sees(
+	LfPlayerActor *self,
+	const gfloat  *feet,
+	const gfloat  *chest
+){
+	LfCollisionWorld *collision;
+	gfloat eye[3];
+	gfloat direction[3];
+	gfloat length;
+	guint k;
+
+	collision = lf_session_get_world(self->session) != NULL
+	            ? lf_world_get_collision(lf_session_get_world(self->session)) : NULL;
+	if (collision == NULL)
+		return TRUE;
+	memcpy(eye, feet, sizeof(eye));
+	eye[1] += 1.5f;
+	for (k = 0; k < 3; k++)
+		direction[k] = chest[k] - eye[k];
+	length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+	if (length < 1e-3f)
+		return TRUE;
+	for (k = 0; k < 3; k++)
+		direction[k] /= length;
+	return !lf_collision_world_raycast(collision, eye, direction, MAX(length - 0.5f, 0.0f), NULL);
+}
+
+gfloat
+lf_player_actor_get_range(LfPlayerActor *self)
+{
+	LfMelee *melee;
+	gfloat range;
+
+	g_return_val_if_fail(LF_IS_PLAYER_ACTOR(self), 0.0f);
+
+	if (self->session == NULL)
+		return 0.0f;
+	range = 0.0f;
+	melee = lf_session_get_melee(self->session);
+	if (melee != NULL && lf_melee_get_weapon_type(melee) == LF_WEAPON_TYPE_BOW)
+		range = BOW_RANGE;
+	if (range == 0.0f && offensive_spell(self) != NULL)
+		range = SPELL_RANGE;
+	return range;
+}
+
+/*
+ * ranged_turn:
+ * G2: a foe beyond the swing in sight: a spell at it within SPELL_RANGE
+ * (one every CAST_SECONDS), else the bow drawn and loosed within
+ * BOW_RANGE (lf_melee_attack() shoots with a bow); the player stands to
+ * do it.  FALSE when it has nothing to do at range.
+ */
+static gboolean
+ranged_turn(
+	LfPlayerActor *self,
+	LfMelee       *melee,
+	const gfloat  *feet,
+	const gfloat  *chest,
+	gfloat         distance
+){
+	LfEffectBundleSettings *spell;
+	gdouble error_yaw;
+
+	if (!sees(self, feet, chest))
+		return FALSE;
+	error_yaw = (gdouble)self->aim_error * sin((gdouble)(self->swings + self->shots + self->casts) * GOLDEN_ANGLE);
+	spell = distance <= SPELL_RANGE ? offensive_spell(self) : NULL;
+	if (spell != NULL && self->clock >= self->next_cast) {
+		g_autoptr(GError) error = NULL;
+
+		stop_walking(self);
+		lf_session_set_player_input(self->session, NULL);
+		face(self, chest, error_yaw);
+		self->next_cast = self->clock + CAST_SECONDS;
+		if (lf_player_actions_cast_spell(self->session, spell, &error))
+			self->casts++;
+		else
+			g_debug("player actor: no cast: %s", error->message);
+		return TRUE;
+	}
+	if (lf_melee_get_weapon_type(melee) == LF_WEAPON_TYPE_BOW && distance <= BOW_RANGE) {
+		stop_walking(self);
+		lf_session_set_player_input(self->session, NULL);
+		face(self, chest, error_yaw);
+		if (!lf_melee_is_ready(melee))
+			lf_melee_toggle_ready(melee);
+		if (!lf_melee_is_swinging(melee) && lf_melee_attack(melee, LF_SWING_DIRECTION_DOWN))
+			self->shots++;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+guint
+lf_player_actor_get_shots(LfPlayerActor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_ACTOR(self), 0);
+	return self->shots;
+}
+
+guint
+lf_player_actor_get_casts(LfPlayerActor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_ACTOR(self), 0);
+	return self->casts;
+}
+
 /* the fight: in reach, stand, face the chest (with the aim error) and swing */
 static void
 player_tick(
@@ -213,8 +370,9 @@ player_tick(
 	gfloat chest[3];
 	gdouble error_yaw;
 
-	(void)delta;
 	self = LF_PLAYER_ACTOR(actor);
+	if (isfinite(delta) && delta > 0.0)
+		self->clock += delta;
 	foe = player_get_engaged(actor);
 	if (self->session == NULL || foe == NULL || lf_session_is_player_dead(self->session))
 		return;
@@ -223,8 +381,15 @@ player_tick(
 		return;
 	lf_session_get_player_position(self->session, feet);
 	lf_entity_get_position(foe, chest);
-	if (flat_distance(feet, chest) > SWING_DISTANCE)
+	if (flat_distance(feet, chest) > SWING_DISTANCE) {
+		gfloat aim[3];
+
+		/* G2: beyond the swing, a bow or a spell */
+		memcpy(aim, chest, sizeof(aim));
+		aim[1] += 0.9f;
+		(void)ranged_turn(self, melee, feet, aim, flat_distance(feet, chest));
 		return;
+	}
 	stop_walking(self);
 	lf_session_set_player_input(self->session, NULL);
 	chest[1] += 0.9f;

@@ -85,6 +85,20 @@ lf_body_actor_set_body(
 void
 lf_body_actor_release(LfBodyActor *self);
 
+/**
+ * lf_body_actor_get_upgrades:
+ * @self: an #LfBodyActor
+ *
+ * The gaps unit (G2): a piece the brain loots that beats what the body
+ * wears in its slot (more armour points, a weapon of a better material
+ * or value; no bow for a melee body, nothing cursed) is put on by the
+ * body instead of going to the player.
+ *
+ * Returns: the pieces it put on so far
+ */
+guint
+lf_body_actor_get_upgrades(LfBodyActor *self);
+
 G_END_DECLS
 
 #endif /* LF_BODY_ACTOR_H */

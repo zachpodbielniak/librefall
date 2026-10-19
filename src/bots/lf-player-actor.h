@@ -60,6 +60,38 @@ lf_player_actor_get_swings(LfPlayerActor *self);
 guint
 lf_player_actor_get_rests(LfPlayerActor *self);
 
+/**
+ * lf_player_actor_get_range:
+ * @self: an #LfPlayerActor
+ *
+ * The gaps unit (G2): how far the driven player fights from: a bow's
+ * range with a bow in hand, a spell's with an offensive spell at range
+ * it may cast, 0 in melee.  Beyond the swing the actor shoots or casts
+ * at the engaged foe it sees.
+ *
+ * Returns: the range in metres, 0 for melee only
+ */
+gfloat
+lf_player_actor_get_range(LfPlayerActor *self);
+
+/**
+ * lf_player_actor_get_shots:
+ * @self: an #LfPlayerActor
+ *
+ * Returns: the arrows loosed since the actor was made
+ */
+guint
+lf_player_actor_get_shots(LfPlayerActor *self);
+
+/**
+ * lf_player_actor_get_casts:
+ * @self: an #LfPlayerActor
+ *
+ * Returns: the spells cast at foes since the actor was made
+ */
+guint
+lf_player_actor_get_casts(LfPlayerActor *self);
+
 G_END_DECLS
 
 #endif /* LF_PLAYER_ACTOR_H */

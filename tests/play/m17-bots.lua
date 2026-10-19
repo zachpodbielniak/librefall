@@ -14,9 +14,13 @@
 --    party; the brains fight them (the tank taunts, the healer heals
 --    whoever falls low) together with the Hold's own vermin until the
 --    thieves are dead;
--- 3. the companions loot what is near, then the player's brain is taken
---    off and lf.agent.exit() walks the player out of the Hold: the
---    companions follow into the exterior (they get bodies there);
+-- 3. the player steps to the first body and the companions loot what is
+--    near (the gaps unit G2: their loot rule
+--    is "all", the thieves' bodies hold only cheap clothes and tools the
+--    default "valuables" rule leaves; at least one stack must be taken),
+--    then the player's brain is taken off and lf.agent.exit() walks the
+--    player out of the Hold: the companions follow into the exterior
+--    (they get bodies there);
 -- 4. both companions are alive outside.
 -- Quits 0.
 
@@ -89,6 +93,8 @@ function on_tick(ev)
 		healer = lf.bots.spawn("healer", "hard")
 		player_bot = lf.bots.attach_player("damage")
 		lf.bots.difficulty(player_bot, "expert")
+		lf.bots.loot_rule(tank, "all")
+		lf.bots.loot_rule(healer, "all")
 		lf.bots.command(player_bot, "attack")
 		lf.test.assert_eq(lf.bots.count(), 3, "two companions and the player's brain")
 		note("tank " .. lf.bots.name(tank) .. ", healer " .. lf.bots.name(healer))
@@ -109,6 +115,9 @@ function on_tick(ev)
 		if all_dead() then
 			note("thieves dead: tank kills " .. lf.bots.kills(tank) .. ", taunts " .. lf.bots.taunts(tank) ..
 			     ", healer heals " .. lf.bots.heals(healer) .. ", player kills " .. lf.bots.kills(player_bot))
+			-- the leader stands by the first body (the brains loot within
+			-- 15 m of their leader: G2)
+			lf.player.teleport(lf.entity.x(thieves[1]), lf.entity.y(thieves[1]), lf.entity.z(thieves[1]))
 			next_phase("loot")
 			return
 		end
@@ -119,11 +128,15 @@ function on_tick(ev)
 
 	if phase == "loot" then
 		lf.test.assert(companions_alive(), "the companions live through the loot")
-		if seconds_in_phase() < 15 then
+		-- the party finishes off the Hold's vermin near, then the companions
+		-- loot (G2): up to two minutes for a stack taken
+		if seconds_in_phase() < 15 or
+		   (lf.bots.looted(tank) + lf.bots.looted(healer) == 0 and seconds_in_phase() < 120) then
 			return
 		end
 		note("looted: tank " .. lf.bots.looted(tank) .. ", healer " .. lf.bots.looted(healer) ..
 		     ", player " .. lf.bots.looted(player_bot))
+		lf.test.assert(lf.bots.looted(tank) + lf.bots.looted(healer) > 0, "the companions looted the bodies")
 		lf.bots.remove(player_bot)
 		lf.test.assert_eq(lf.bots.count(), 2, "the player's brain is off")
 		lf.agent.set_timeout(600)
