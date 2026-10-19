@@ -522,3 +522,4 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |
 | =ai.climb-ladders= | boolean | =false= |  | Foes and companions climb a dungeon's ladders on their way to a target (ai.navigation navmesh); classic walkers never do |
 | =foes.revenant-companion= | boolean | =false= |  | A spared revenant that becomes your ally fights at your side (a companion with a bot brain) until it falls or you leave the place (off: it leaves at once, as M12) |
+| =steeds.combat= | boolean | =false= |  | Following horses kick the foes near them and are hurt by them; a horse beaten down stops until it mends (off: classic, horses never fight) |

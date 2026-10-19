@@ -1279,6 +1279,98 @@ test_windows(
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
 }
 
+/*
+ * G2: steeds.combat.  Off (classic): a rat at the horse's hooves, the
+ * horse neither kicks nor is hurt.  On: rounds kick the rat and it bites
+ * back; a horse beaten to no health stops (parked) and refuses to follow
+ * or answer a call until it mended back to LF_STEED_LAME_HEALTH, and a
+ * hurt horse rides slower.
+ */
+static void
+test_horse_combat(
+	St            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfEnemy *rat;
+	gfloat at[3];
+	gdouble lost;
+	guint horse;
+	guint i;
+
+	(void)data;
+	horse = own_horse(t, "Thunder", LF_HORSE_COAT_BAY);
+	for (i = 0; i < 30; i++)
+		lf_session_step(t->session, DT);
+	g_assert_true(lf_steeds_get_position(t->steeds, horse, at));
+	rat = lf_entity_manager_spawn_enemy(lf_session_get_entities(t->session), 0, at, &error);
+	g_assert_no_error(error);
+	lf_enemy_set_hostile(rat, TRUE);
+	lf_entity_set_max_health(LF_ENTITY(rat), 500);
+	lf_entity_set_health(LF_ENTITY(rat), 500);
+
+	/* --- off: classic --- */
+	{
+		g_autoptr(LfSteed) h = NULL;
+		gboolean on;
+
+		g_object_get(t->world.config, "steeds-combat", &on, NULL);
+		g_assert_false(on);
+		for (i = 0; i < 300; i++) {
+			lf_entity_set_position(LF_ENTITY(rat), at);
+			lf_session_step(t->session, DT);
+			g_assert_true(lf_steeds_get_position(t->steeds, horse, at));
+		}
+		h = lf_steeds_get(t->steeds, horse);
+		g_assert_cmpfloat(h->health, ==, 100.0);
+		g_assert_cmpuint(lf_steeds_get_kicks(t->steeds), ==, 0);
+	}
+
+	/* --- on: the rounds of the tick --- */
+	g_object_set(t->world.config, "steeds-combat", TRUE, NULL);
+	for (i = 0; i < 600; i++) {
+		lf_entity_set_position(LF_ENTITY(rat), at);
+		lf_session_step(t->session, DT);
+		g_assert_true(lf_steeds_get_position(t->steeds, horse, at));
+	}
+	g_assert_cmpuint(lf_steeds_get_kicks(t->steeds), >, 0);
+	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(rat)), <, 500);
+
+	/* --- rounds until it is down (a rat bites one in two) --- */
+	lost = 0.0;
+	for (i = 0; i < 2000; i++) {
+		g_autoptr(LfSteed) h = lf_steeds_get(t->steeds, horse);
+
+		if (h->state != LF_STEED_STATE_FOLLOWING)
+			break;
+		lf_entity_set_health(LF_ENTITY(rat), 500);
+		lf_entity_set_position(LF_ENTITY(rat), at);
+		lost += lf_steeds_fight_round(t->steeds, horse, lf_session_get_random(t->session));
+	}
+	g_assert_cmpfloat(lost, >, 0.0);
+	{
+		g_autoptr(LfSteed) h = lf_steeds_get(t->steeds, horse);
+
+		g_assert_cmpfloat(h->health, ==, 0.0);
+		g_assert_cmpint(h->state, ==, LF_STEED_STATE_PARKED);
+		g_assert_cmpfloat(lf_steed_get_speed_factor(h), <, 0.6);
+	}
+	lf_entity_manager_remove(lf_session_get_entities(t->session), LF_ENTITY(rat));
+	g_assert_false(lf_steeds_follow(t->steeds, horse, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpuint(lf_steeds_call(t->steeds), ==, 0);
+
+	/* --- six game hours mend it enough to go on --- */
+	lf_steeds_simulate(t->steeds, 6.0, 0.0);
+	g_assert_true(lf_steeds_follow(t->steeds, horse, &error));
+	g_assert_no_error(error);
+	/* a wagon never fights; an unknown steed neither */
+	g_assert_cmpfloat(lf_steeds_fight_round(t->steeds, own_wagon(t, LF_WAGON_SIZE_SMALL),
+	                                        lf_session_get_random(t->session)), ==, 0.0);
+	g_assert_cmpfloat(lf_steeds_fight_round(t->steeds, 999, lf_session_get_random(t->session)), ==, 0.0);
+}
+
 int
 main(
 	int    argc,
@@ -1300,5 +1392,6 @@ main(
 	g_test_add("/steeds/save-round-trip", St, NULL, st_setup, test_save_round_trip, st_teardown);
 	g_test_add("/steeds/disabled", St, NULL, st_setup_off, test_disabled, st_teardown);
 	g_test_add("/steeds/windows", St, NULL, st_setup, test_windows, st_teardown);
+	g_test_add("/steeds/horse-combat", St, NULL, st_setup, test_horse_combat, st_teardown);
 	return g_test_run();
 }

@@ -714,6 +714,55 @@ naval_1_to_2(
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
+/*
+ * steeds_3_to_4:
+ * The gaps unit (G2): a horse has health (steeds.combat); every steed of
+ * a version 3 section was whole.  Refuses a section that is no a{sv} or
+ * whose steeds are no aa{sv}.
+ */
+static GVariant *
+steeds_3_to_4(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) steeds = NULL;
+	GVariantBuilder whole;
+	GVariantDict dict;
+	GVariantIter iter;
+	GVariant *steed;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	steeds = g_variant_lookup_value(state, "steeds", NULL);
+	if (steeds != NULL && !g_variant_is_of_type(steeds, G_VARIANT_TYPE("aa{sv}"))) {
+		g_variant_dict_clear(&dict);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "steeds: the steeds are no aa{sv} (%s)",
+		            g_variant_get_type_string(steeds));
+		return NULL;
+	}
+	if (steeds != NULL) {
+		g_variant_builder_init(&whole, G_VARIANT_TYPE("aa{sv}"));
+		g_variant_iter_init(&iter, steeds);
+		while ((steed = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = steed;
+			GVariantDict one;
+
+			g_variant_dict_init(&one, owned);
+			if (!g_variant_dict_contains(&one, "health"))
+				g_variant_dict_insert(&one, "health", "d", 100.0);
+			g_variant_builder_add_value(&whole, g_variant_dict_end(&one));
+		}
+		g_variant_dict_insert_value(&dict, "steeds", g_variant_builder_end(&whole));
+	}
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -747,6 +796,8 @@ static const SectionStep section_steps[] = {
 	{ LF_TRANSPORT_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_STEEDS_SAVE_SECTION, 2, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
 	{ LF_ACTIVITIES_SAVE_SECTION, 1, ITEMS_STEP_3, items_2_to_3, "a{sv}" },
+	/* the gaps unit (G2): a horse's health */
+	{ LF_STEEDS_SAVE_SECTION, 3, "every horse whole: its health 100 (steeds.combat, G2)", steeds_3_to_4, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

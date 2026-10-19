@@ -500,6 +500,8 @@ steeds:
   care: true
   # A stable and a wagon yard beside every town's tavern, placed through the world data (needs mods.world-data) (M10)
   yards: true
+  # Following horses kick the foes near them and are hurt by them; a horse beaten down stops until it mends (off: classic, horses never fight)
+  combat: false
 
 loot:
   # Gear tiers in World of Warcraft's colours on the loot of piles and bodies: item levels, affixes, legendaries, sockets, sets, the loot codex and the item services (M11; false: Daggerfall's loot)

@@ -75,7 +75,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_SKILL_GAINS    (1)   /* character/lf-skill-tracker.c (U8.5) */
 #define LF_SAVE_VERSION_MAP_PINS       (1)   /* explore/lf-map-pins.c (U8.8) */
 #define LF_SAVE_VERSION_JOURNEY        (1)   /* travel/lf-journey.c (U10.2) */
-#define LF_SAVE_VERSION_STEEDS         (3)   /* steeds/lf-steeds.c (U10.3); M11: item states at layout 2; 3: item states at layout 3 (M21) */
+#define LF_SAVE_VERSION_STEEDS         (4)   /* steeds/lf-steeds.c (U10.3); M11: item states at layout 2; 3: item states at layout 3 (M21); 4: a horse's health (G2) */
 #define LF_SAVE_VERSION_GEAR           (1)   /* gear/lf-gear.c (U11.1) */
 #define LF_SAVE_VERSION_MASTERY        (1)   /* mastery/lf-mastery.c (U11.4) */
 #define LF_SAVE_VERSION_COMBAT         (1)   /* feel/lf-combat-feel.c (U11.5) */

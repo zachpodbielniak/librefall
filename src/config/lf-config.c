@@ -661,6 +661,7 @@ enum {
 	/* the gaps unit G2 (navigation, non-combatants, followers) */
 	PROP_AI_CLIMB_LADDERS,
 	PROP_FOES_REVENANT_COMPANION,
+	PROP_STEEDS_COMBAT,
 
 	N_PROPS
 };
@@ -6271,6 +6272,15 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_FOES_REVENANT_COMPANION] = g_param_spec_boolean("foes-revenant-companion", NULL,
 		"A spared revenant that becomes your ally fights at your side (a companion with a bot brain) until it falls or you leave the place (off: it leaves at once, as M12)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:steeds-combat:
+	 *
+	 * The gaps unit (G2): following horses fight and get hurt.
+	 */
+	properties[PROP_STEEDS_COMBAT] = g_param_spec_boolean("steeds-combat", NULL,
+		"Following horses kick the foes near them and are hurt by them; a horse beaten down stops until it mends (off: classic, horses never fight)",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
