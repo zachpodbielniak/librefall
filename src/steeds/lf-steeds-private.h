@@ -59,6 +59,8 @@ struct _LfSteeds {
 
 	/* the presentation (lf-steeds-draw.c) */
 	gpointer         view;
+	gboolean         view_third_person;  /* gaps G8: the rider seen from behind */
+	gfloat           view_yaw;           /* the rider's look yaw (the camera rig's) */
 	GDestroyNotify   view_free;
 };
 
@@ -67,6 +69,36 @@ G_GNUC_INTERNAL LfSteed *
 lf_steeds_find(
 	LfSteeds *self,
 	guint     id
+);
+
+/*
+ * lf_steeds_set_rider_view:
+ * gaps G8: whether the player is seen in third person and the yaw the
+ * rider faces (the camera rig's: 0 looks along +Z, 90 along +X), for the
+ * next lf_steeds_draw(): a wagon ridden in cart mode is then drawn behind
+ * the player, its harness on the horse under them, trailing the way the
+ * player last moved (the look yaw until they move).
+ */
+void
+lf_steeds_set_rider_view(
+	LfSteeds *self,
+	gboolean  third_person,
+	gfloat    yaw
+);
+
+/*
+ * lf_steeds_rider_wagon_pose:
+ * Where the wagon ridden behind a player standing at @feet and facing @yaw
+ * (the camera rig's yaw) stands: its heading the rider's, its singletree
+ * LF_STEEDS_RIDDEN_HITCH metres behind the player's feet, on their ground.
+ */
+#define LF_STEEDS_RIDDEN_HITCH (1.4f)
+void
+lf_steeds_rider_wagon_pose(
+	const gfloat *feet,
+	gfloat        yaw,
+	LfWagonSize   size,
+	gpointer      out_pose
 );
 
 /* the player's feet outside (engine), FALSE elsewhere */

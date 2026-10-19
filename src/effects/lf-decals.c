@@ -14,7 +14,10 @@
  */
 
 #include "librefall.h"
+#include "world/lf-lighting-private.h"
+#include "effects/lf-decals-private.h"
 
+#include <libregnum.h>
 #include <math.h>
 #include <string.h>
 
@@ -679,11 +682,60 @@ lf_decals_set_shade(
 	self->shade = CLAMP(shade, 0.15f, 1.0f);
 }
 
+/*
+ * decal_light:
+ * Gaps G8 (U14.5): the light a decal's surface receives, per channel:
+ * the light set's own model (ambient, the sun with its Lambert term on
+ * the decal's normal, the point lights of the last selection, the soft
+ * limit) evaluated at the splat's centre, so a splat in a torch's reach is
+ * brighter on the side the torch faces, one under a night sky nearly
+ * black and one in a lit window warm.  Without a light set the uniform
+ * @shade stands in.
+ */
+void
+lf_decals_light_at(
+	const LfDecal *decal,
+	LrgLightSet   *lights,
+	gfloat         shade,
+	gfloat        *out
+){
+	if (lights != NULL) {
+		GrlVector3 position;
+		GrlVector3 normal;
+		guint k;
+
+		position.x = decal->position[0];
+		position.y = decal->position[1];
+		position.z = decal->position[2];
+		normal.x = decal->normal[0];
+		normal.y = decal->normal[1];
+		normal.z = decal->normal[2];
+		lrg_light_set_sample(lights, &position, &normal, out);
+		/* a splat on a wall faces the light it is hit by from either side:
+		 * it is drawn double sided, so take the brighter of the two faces */
+		{
+			GrlVector3 flipped;
+			gfloat other[3];
+
+			flipped.x = -normal.x;
+			flipped.y = -normal.y;
+			flipped.z = -normal.z;
+			lrg_light_set_sample(lights, &position, &flipped, other);
+			for (k = 0; k < 3; k++)
+				out[k] = MAX(out[k], other[k]);
+		}
+		for (k = 0; k < 3; k++)
+			out[k] = CLAMP(out[k], 0.05f, 1.0f);
+		return;
+	}
+	out[0] = out[1] = out[2] = shade;
+}
+
 /* one splat: a lumpy disc and a few droplets in the surface's plane */
 static void
 draw_splat(
 	const LfDecal *decal,
-	gfloat         shade
+	const gfloat  *light
 ){
 	GrlVector3 rim[SPLAT_SEGMENTS];
 	GrlVector3 centre;
@@ -715,19 +767,19 @@ draw_splat(
 	/* blood, bone dust and scorch marks */
 	switch (decal->kind) {
 	case 1:
-		color.r = (guint8)(168.0f * shade);
-		color.g = (guint8)(160.0f * shade);
-		color.b = (guint8)(140.0f * shade);
+		color.r = (guint8)(168.0f * light[0]);
+		color.g = (guint8)(160.0f * light[1]);
+		color.b = (guint8)(140.0f * light[2]);
 		break;
 	case 2:
-		color.r = (guint8)(30.0f * shade);
-		color.g = (guint8)(26.0f * shade);
-		color.b = (guint8)(24.0f * shade);
+		color.r = (guint8)(30.0f * light[0]);
+		color.g = (guint8)(26.0f * light[1]);
+		color.b = (guint8)(24.0f * light[2]);
 		break;
 	default:
-		color.r = (guint8)(118.0f * shade);
-		color.g = (guint8)(8.0f * shade);
-		color.b = (guint8)(10.0f * shade);
+		color.r = (guint8)(118.0f * light[0]);
+		color.g = (guint8)(8.0f * light[1]);
+		color.b = (guint8)(10.0f * light[2]);
 		break;
 	}
 	color.a = (guint8)(lf_decals_get_alpha(decal) * 0.88f * 255.0f);
@@ -786,11 +838,19 @@ lf_decals_draw(
 	LfDecals     *self,
 	const gfloat *eye
 ){
+	g_autoptr(LfSession) session = NULL;
+	LrgLightSet *lights;
 	gfloat reach;
 	guint i;
 
 	g_return_if_fail(LF_IS_DECALS(self));
 	g_return_if_fail(eye != NULL);
+
+	/* the session's lights, when it has a lighting with a light set */
+	lights = NULL;
+	session = (LfSession *)g_weak_ref_get(&self->session);
+	if (session != NULL && lf_session_get_lighting(session) != NULL)
+		lights = lf_lighting_get_light_set(lf_session_get_lighting(session));
 
 	reach = LF_DECALS_DRAW_DISTANCE * LF_DECALS_DRAW_DISTANCE;
 	for (i = 0; i < self->decals->len; i++) {
@@ -798,6 +858,7 @@ lf_decals_draw(
 		gfloat dx;
 		gfloat dy;
 		gfloat dz;
+		gfloat light[3];
 
 		decal = &g_array_index(self->decals, LfDecal, i);
 		dx = decal->position[0] - eye[0];
@@ -805,7 +866,8 @@ lf_decals_draw(
 		dz = decal->position[2] - eye[2];
 		if (dx * dx + dy * dy + dz * dz > reach)
 			continue;
-		draw_splat(decal, self->shade);
+		lf_decals_light_at(decal, lights, self->shade, light);
+		draw_splat(decal, light);
 	}
 }
 

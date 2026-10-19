@@ -8,8 +8,9 @@
  * lighting plans this frame's shadow passes for the view the 3D pass is
  * about to use (the rig's eye and target, or the travel view's lifted
  * camera) and each pass draws the shadow casters: outside the overworld's
- * terrain and pixel scenes, inside the shown scene's models (billboards,
- * the sky and the actors do not cast).  The lighting then samples the
+ * terrain and pixel scenes, inside the shown scene's models (gaps G8:
+ * with video.billboard-shadows the scenes' flats and trees and the entity
+ * layers' billboards too; the sky does not cast).  The lighting then samples the
  * atlases in its begin_draw.  See docs/world/shadows.org.
  */
 
@@ -69,6 +70,8 @@ lf_game_draw_shadows(
 		} else if (game->shown != NULL) {
 			lf_scene_draw(game->shown, eye);
 		}
+		/* gaps G8: the foes, people and loot of the last frame */
+		lf_lighting_draw_actor_shadows(eye);
 		lf_lighting_end_shadow_pass(lighting);
 	}
 	lf_perf_end(LF_PERF_SHADOWS);

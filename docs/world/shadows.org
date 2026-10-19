@@ -47,9 +47,19 @@ The game window draws the passes first in its =pre_draw= (=src/game/lf-game-ligh
 
 The renderer's pass cache (=SHADOW_REFRESH_FRAMES=, 8): a pass whose light and camera have not moved since its tile was drawn is reused (=lf_lighting_shadow_pass_is_current()=); still key lights and a still player cost nothing, moving casters (doors) show within 8 frames.  New lights (another space, streamed pixels) invalidate every tile.
 
+** Billboard shadows (gaps G8, =video.billboard-shadows=)
+
+A scene's billboard batch (its flats: trees, lights, signs) is drawn into the sun's and the moon's cascade passes (not a torch's cube faces: they would draw a town pixel's thousands of flats six times for a few metres of shadow) by =lrg_billboard_batch_draw_shadow()=: every quad stands upright facing the light, cut out at alpha 0.5, with the wind's sway.  The same batch receives (=lrg_billboard_batch_set_receive_shadows()=): the fragment shader takes the sun's share of the quad's light away where the cascades hide it and where a cloud's shadow lies, with the lookup pulled 0.6 m toward the sun so a quad does not shadow itself.  The settled GPU quads (a scene's tens of thousands of plants and flats) do the cascade and cloud lookups per corner in the vertex stage: per fragment over that much overdraw they cost a few milliseconds on ultra (see the measurements below); a quad's shade is the blend of its corners'.  Swaying quads (the plants) also take the ground overlay's snow on their upper corners (60 % of the ground's cover).  Loose quads (the ones that moved, or a batch that has not settled) receive per fragment.
+
+The entity layers' own batches cast and receive too: the foes (=LfMobileBillboard=), the people (=LfNpcManager=), the loot piles (=LfLootSystem=), the parties on the roads, the player's own body in third person and the horses each call =lf_lighting_billboard_actor()= before they draw.  It sets the batch to receive (the option's value) and notes it; at the next frame's =lf_lighting_prepare_shadows()= the notes become that frame's casters, which =lf_game_draw_shadows()= draws into every pass it renders (=lf_lighting_draw_actor_shadows()=).  They cast one frame late (the shadow passes run before the entity layers draw) and, like every caster, only into passes that re-render: a still view refreshes its passes every =SHADOW_REFRESH_FRAMES= (8) frames, so a walking foe's shadow follows in steps of up to eight frames.  These batches are few quads, all loose, so they receive per fragment.  The option is on by default and inert without =video.shadows=; =lf_lighting_get_billboard_shadows()= reads it at each pass.  =tests/window/g8-render.lua= takes the screenshots (shadows high, the option on and off, four directions).
+
+** Staggered refresh (gaps G8)
+
+A still view's passes all come due on the same frame once their tiles are 8 frames old (at night the moon's three cascades and the torch's six faces).  The renderer now renders at most =ceil (passes / refresh)= of the stale-by-age passes per frame, oldest first; the rest keep their tile until their turn (never past twice the refresh).  A pass whose light or camera changed still renders at once.
+
 ** Limits
 
-- Billboards (trees, flats, foes, NPCs, loot) neither cast nor receive shadows: they face the eye, not the light.  Billboard shadows (Daggerfall Unity's =GeneralBillboardShadows=, =NatureBillboardShadows=, =MobileNPCShadows=) need sprites turned to the light in the pass; left for U14.3's low-poly trees.
+- Billboards: the scenes' flats and trees, and the foes, people, loot, road parties, horses and the player's third-person body, cast and receive since the gaps pass (=video.billboard-shadows=, below); the moving ones' shadows follow at the passes' refresh.
 - The torch sits at the eye, so its shadows lie behind what the player sees: they show as darker corners beside pillars and doorways and on the far side of objects when the camera is in third person.  Spell lights and key lights throw the visible shadows.
 
 * Volumetric air (=video.volumetric-air=)

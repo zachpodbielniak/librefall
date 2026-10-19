@@ -666,6 +666,8 @@ lf_sky_view_sync(
 		self->cover = MAX(target_cover, self->cover - COVER_RATE * (gfloat)delta);
 	}
 	lrg_cloud_layer_set_coverage(self->clouds, self->clouds_on ? self->cover : 0.0f);
+	/* gaps G8: the raymarched deck */
+	lrg_cloud_layer_set_volume(self->clouds, option(config, "video-sky-cloud-volume"));
 	{
 		gfloat speed;
 		gdouble drift;

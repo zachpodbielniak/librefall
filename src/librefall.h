@@ -478,6 +478,7 @@
 
 /* M9 (U9.1): Daggerfall Unity loose files, replacement packs, the Overhauls window */
 #include "audio/lf-ogg.h"
+#include "audio/lf-mp3.h"
 #include "replace/lf-dfu-loose.h"
 #include "replace/lf-overhauls.h"
 #include "ui/windows/overhauls/lf-ui-overhauls-window.h"

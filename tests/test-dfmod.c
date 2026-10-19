@@ -383,10 +383,11 @@ test_extract(void)
 	g_assert_cmpuint(n, ==, 44 + 128);
 	g_free(data);
 
-	/* the Vorbis clip cannot be rebuilt */
+	/* the Vorbis clip cannot be rebuilt: the fixture's bank has no
+	 * VORBISDATA chunk naming a setup header (gaps G8) */
 	ogg = g_build_filename(dir, "MUSIC.ogg", NULL);
 	g_assert_false(lf_dfmod_extract(mod, asset(mod, "MUSIC"), ogg, &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 	g_assert_false(g_file_test(ogg, G_FILE_TEST_EXISTS));
 }
 
@@ -495,7 +496,7 @@ test_fsb5(void)
 	bank = lf_test_fsb5(LF_FSB5_VORBIS, 2, 8, frames, sizeof(frames));
 	p = (const guint8 *)g_bytes_get_data(bank, &n);
 	g_assert_null(lf_fsb5_extract(p, n, NULL, &codec, &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);   /* no VORBISDATA chunk (G8) */
 	g_assert_cmpuint(codec, ==, LF_FSB5_VORBIS);
 	g_clear_error(&error);
 	g_bytes_unref(bank);
@@ -725,6 +726,68 @@ test_library(void)
 	}
 }
 
+/* gaps G8: a Texture2DArray named "302-TexArray" is exposed layer by
+ * layer as TEXTURE.302's records, each decoding to its own layer; an
+ * array of another name or format is listed with a reason */
+static void
+test_texture_array(void)
+{
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GBytes) layer_pixels = NULL;
+	g_autoptr(GError) error = NULL;
+	LfTestDfmodAsset a[3];
+	LfDfmodAsset *layer;
+	guint8 pixels[3 * 2 * 2 * 4];
+	const guint8 *p;
+	guint w;
+	guint h;
+	guint i;
+
+	/* three 2x2 RGBA layers whose red is 10, 20, 30 */
+	for (i = 0; i < sizeof(pixels); i++)
+		pixels[i] = (i % 4 == 0) ? (guint8)(10 * (1 + i / 16)) : 255;
+	memset(a, 0, sizeof(a));
+	a[0].kind = LF_TEST_DFMOD_TEXTURE_ARRAY;
+	a[0].name = "302-TexArray";
+	a[0].container = "assets/game/mods/testmod/textures/302-texarray.asset";
+	a[0].format = 8;                        /* GraphicsFormat R8G8B8A8_UNorm */
+	a[0].width = 2;
+	a[0].height = 2;
+	a[0].depth = 3;
+	a[0].data = g_bytes_new_static(pixels, sizeof(pixels));
+	a[1] = a[0];
+	a[1].name = "Clouds";
+	a[1].container = "assets/game/mods/testmod/textures/clouds.asset";
+	a[2] = a[0];
+	a[2].name = "303-TexArray";
+	a[2].container = "assets/game/mods/testmod/textures/303-texarray.asset";
+	a[2].format = 140;                      /* a format the decoder does not read */
+	bytes = lf_test_dfmod_build(NULL, a, 3);
+	mod = lf_dfmod_new_from_bytes(bytes, "arrays", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(mod);
+
+	layer = asset(mod, "302_1-0");
+	g_assert_cmpint(lf_dfmod_asset_get_kind(layer), ==, LF_DFMOD_ASSET_TEXTURE);
+	g_assert_cmpstr(lf_dfmod_asset_get_vfs_path(layer), ==, "Textures/302_1-0.png");
+	layer_pixels = lf_dfmod_decode_texture(mod, layer, &w, &h, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(w, ==, 2);
+	g_assert_cmpuint(h, ==, 2);
+	p = (const guint8 *)g_bytes_get_data(layer_pixels, NULL);
+	g_assert_cmpuint(p[0], ==, 20);
+	g_assert_nonnull(lf_dfmod_find_asset_by_name(mod, "302_0-0"));
+	g_assert_nonnull(lf_dfmod_find_asset_by_name(mod, "302_2-0"));
+	g_assert_null(lf_dfmod_find_asset_by_name(mod, "302_3-0"));
+	g_assert_null(lf_dfmod_asset_get_vfs_path(asset(mod, "302-TexArray")));
+
+	/* another name, another format: listed with the reason */
+	g_assert_nonnull(strstr(lf_dfmod_asset_get_reason(asset(mod, "Clouds")), "nnn-TexArray"));
+	g_assert_nonnull(strstr(lf_dfmod_asset_get_reason(asset(mod, "303-TexArray")), "format"));
+	g_bytes_unref(a[0].data);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -741,6 +804,7 @@ main(int argc, char **argv)
 	g_test_add_func("/dfmod/unsupported", test_unsupported);
 	g_test_add_func("/dfmod/malformed", test_malformed);
 	g_test_add_func("/dfmod/library", test_library);
+	g_test_add_func("/dfmod/texture-array", test_texture_array);
 
 	return g_test_run();
 }

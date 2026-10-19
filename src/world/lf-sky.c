@@ -20,6 +20,7 @@
  */
 
 #include "librefall.h"
+#include "replace/lf-dfu-sidecars-private.h"
 #include "world/lf-sky-private.h"
 
 #include <string.h>
@@ -161,6 +162,50 @@ row_mean(
 	}
 }
 
+/*
+ * replaced_pair:
+ * gaps G8: a pack's or mod's sky pictures (DaggerfallSky's
+ * TryLoadDayTextures() / TryLoadNightSkyTextures() names): both read, of
+ * one size, as RGBA rows top-down.  A broken or mismatched pair is a
+ * warning and the game's own sky is used.
+ */
+static gboolean
+replaced_pair(
+	LfSky       *self,
+	const gchar *east_path,
+	const gchar *west_path,
+	GBytes     **out_east,
+	GBytes     **out_west
+){
+	g_autoptr(GrlImage) east = NULL;
+	g_autoptr(GrlImage) west = NULL;
+	g_autoptr(GError) error = NULL;
+	const guint8 *pixels;
+	gsize size;
+
+	east = lf_assets_load_replacement_png(east_path, NULL, &error);
+	if (east != NULL)
+		west = lf_assets_load_replacement_png(west_path, NULL, &error);
+	if (east == NULL || west == NULL) {
+		g_warning("sky: replacement ignored: %s", error->message);
+		return FALSE;
+	}
+	if (grl_image_get_width(east) != grl_image_get_width(west) ||
+	    grl_image_get_height(east) != grl_image_get_height(west)) {
+		g_warning("sky: %s and %s differ in size; replacement ignored", east_path, west_path);
+		return FALSE;
+	}
+	size = 0;
+	pixels = grl_image_get_pixels(east, &size);
+	*out_east = g_bytes_new(pixels, size);
+	size = 0;
+	pixels = grl_image_get_pixels(west, &size);
+	*out_west = g_bytes_new(pixels, size);
+	self->width = (guint)grl_image_get_width(west);
+	self->height = (guint)grl_image_get_height(west);
+	return TRUE;
+}
+
 /* a SKY??.DAT frame of both records (LoadVanillaDaySky) */
 static gboolean
 decode_day(
@@ -176,6 +221,17 @@ decode_day(
 	g_autoptr(LfPalette) palette = NULL;
 	g_autoptr(LfIndexedImage) east = NULL;
 	g_autoptr(LfIndexedImage) west = NULL;
+
+	/* gaps G8: a pack's SKYnn_0-f.DAT / SKYnn_1-f.DAT pictures first */
+	{
+		g_autofree gchar *east_path = NULL;
+		g_autofree gchar *west_path = NULL;
+
+		if (lf_dfu_find_day_sky(self->vfs, selection->sky_index, selection->frame, &east_path,
+		                        &west_path) &&
+		    replaced_pair(self, east_path, west_path, out_east, out_west))
+			return TRUE;
+	}
 
 	name = lf_sky_file_index_to_filename((guint)MAX(selection->sky_index, 0));
 	bytes = lf_vfs_map_arena2(self->vfs, name, error);
@@ -207,6 +263,7 @@ decode_night(
 	LfSky                *self,
 	const LfSkySelection *selection,
 	GBytes              **out_picture,
+	GBytes              **out_east,
 	GError              **error
 ){
 	g_autofree gchar *name = NULL;
@@ -227,6 +284,18 @@ decode_night(
 	guint h;
 	guint i;
 	guint y;
+
+	/* gaps G8: a pack's night pictures first (drawn as they are: no stars
+	 * are sprinkled over them, as Daggerfall Unity does) */
+	{
+		g_autofree gchar *east_path = NULL;
+		g_autofree gchar *west_path = NULL;
+
+		if (lf_dfu_find_night_sky(self->vfs, selection->night_sky, selection->sky_index,
+		                          &east_path, &west_path) &&
+		    replaced_pair(self, east_path, west_path, out_east, out_picture))
+			return TRUE;
+	}
 
 	name = g_strdup_printf("NITE%02dI0.IMG", selection->night_sky);
 	bytes = lf_vfs_map_arena2(self->vfs, name, error);
@@ -312,9 +381,11 @@ lf_sky_set_selection(
 
 	/* 2. decode; the night sky shows one picture on both halves */
 	if (selection->night) {
-		if (!decode_night(self, selection, &west, error))
+		if (!decode_night(self, selection, &west, &east, error))
 			return FALSE;
-		east = g_bytes_ref(west);
+		/* the game's own night shows one picture on both halves */
+		if (east == NULL)
+			east = g_bytes_ref(west);
 	} else if (!decode_day(self, selection, &east, &west, error)) {
 		return FALSE;
 	}

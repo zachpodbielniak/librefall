@@ -1,6 +1,6 @@
 /*
  * lf-steeds-draw.c - the steeds in the 3D view: horses as Daggerfall's
- * horse billboard in their coat, wagons as plain wooden boxes
+ * horse billboard in their coat, wagons as our own procedural model
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,14 +8,16 @@
  * M10 unit U10.3 (docs/steeds/steeds.org, "Presentation").  A horse is
  * TEXTURE.201 record 0 of the player's own data, recoloured through its
  * coat's palette (lf_horse_coat_recolour_palette()) when the textures
- * are uploaded, its four frames walked while it moves.  Wagons are
- * placeholders drawn from boxes until a model of our own exists: a bed,
- * four wheels, and on the caravan a canvas roof.  Ridden steeds are not
- * drawn (the riding view shows them).
+ * are uploaded, its four frames walked while it moves.  Wagons are drawn
+ * by lf_wagon_model_draw() (gaps G8): a bed with boards, spoked wheels that
+ * turn, a tongue, the caravan's canvas roof and a rope harness to the horse
+ * in front.  Ridden steeds are not drawn (the riding view shows them).
  */
 
 #include "librefall.h"
 #include "steeds/lf-steeds-private.h"
+#include "steeds/lf-wagon-model-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -26,12 +28,23 @@
 #define HORSE_FRAMES  (4)
 #define FRAME_SECONDS (0.15)
 
+static void
+wagon_state_free(gpointer data)
+{
+	lf_wagon_state_clear((LfWagonState *)data);
+	g_free(data);
+}
+
 typedef struct {
 	LrgBillboardBatch *batch;      /* owned */
 	GHashTable        *textures;   /* coat * HORSE_FRAMES + frame + 1 -> GrlTexture */
 	GHashTable        *last;       /* id -> gfloat[3], where it was drawn */
+	GHashTable        *wagons;     /* id -> LfWagonState: wheels and harness (gaps G8) */
 	gdouble            clock;
 	gint               frame;
+	gboolean           have_rider;     /* gaps G8: the rider's way, for a ridden wagon */
+	gfloat             rider_last[3];
+	gfloat             rider_yaw;
 } SteedsView;
 
 static void
@@ -43,6 +56,7 @@ view_free(gpointer data)
 	g_clear_object(&view->batch);
 	g_clear_pointer(&view->textures, g_hash_table_unref);
 	g_clear_pointer(&view->last, g_hash_table_unref);
+	g_clear_pointer(&view->wagons, g_hash_table_unref);
 	g_free(view);
 }
 
@@ -55,6 +69,7 @@ view_of(LfSteeds *self)
 		view = g_new0(SteedsView, 1);
 		view->textures = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_object_unref);
 		view->last = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+		view->wagons = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, wagon_state_free);
 		self->view = view;
 		self->view_free = view_free;
 	}
@@ -116,82 +131,92 @@ coat_texture(
 	return texture;
 }
 
-/* a box centred at @centre, @long_side along the facing's main axis */
-static void
-draw_box(
-	const gfloat   *centre,
-	gfloat          width,
-	gfloat          height,
-	gfloat          length,
-	gboolean        along_x,
-	const GrlColor *color
-){
-	GrlVector3 position;
-
-	position.x = centre[0];
-	position.y = centre[1];
-	position.z = centre[2];
-	if (along_x)
-		grl_draw_cube(&position, length, height, width, color);
-	else
-		grl_draw_cube(&position, width, height, length, color);
-}
-
-/* the placeholder wagon: bed, wheels, the caravan's roof */
-static void
-draw_wagon(
+/*
+ * puller_of:
+ * The horse standing nearest the wagon's hitch, not ridden and within
+ * 7 m of it: the one the harness runs to.  FALSE when none.
+ */
+static gboolean
+puller_of(
+	LfSteeds      *self,
 	const LfSteed *wagon,
-	const gfloat  *feet
+	const gfloat  *hitch,
+	gfloat        *out_feet
 ){
-	GrlColor wood = { 120, 82, 46, 255 };
-	GrlColor dark = { 60, 40, 24, 255 };
-	GrlColor canvas = { 214, 204, 170, 255 };
-	gfloat length;
-	gfloat width;
-	gfloat centre[3];
-	gfloat rad;
-	gboolean along_x;
-	gint i;
+	gfloat best;
+	gboolean found;
+	guint i;
 
-	length = wagon->size == LF_WAGON_SIZE_SMALL ? 2.2f : wagon->size == LF_WAGON_SIZE_MEDIUM ? 3.0f : 4.0f;
-	width = wagon->size == LF_WAGON_SIZE_SMALL ? 1.4f : 1.8f;
-	rad = (gfloat)wagon->heading * (gfloat)(G_PI / 180.0);
-	along_x = fabsf(sinf(rad)) > fabsf(cosf(rad));
-	if (wagon->condition <= 0.0) {
-		wood.r = 90;
-		wood.g = 70;
-		wood.b = 55;
-	}
+	best = 7.0f * 7.0f;
+	found = FALSE;
+	for (i = 0; i < self->steeds->len; i++) {
+		LfSteed *horse;
+		gfloat feet[3];
+		gfloat dx;
+		gfloat dz;
+		gfloat d;
 
-	/* the bed */
-	centre[0] = feet[0];
-	centre[1] = feet[1] + 0.9f;
-	centre[2] = feet[2];
-	draw_box(centre, width, 0.5f, length, along_x, &wood);
-	/* the wheels: dark slabs at the four corners */
-	for (i = 0; i < 4; i++) {
-		gfloat along;
-		gfloat across;
-
-		along = (i < 2 ? -0.35f : 0.35f) * length;
-		across = (i % 2 == 0 ? -0.55f : 0.55f) * width;
-		centre[1] = feet[1] + 0.45f;
-		if (along_x) {
-			centre[0] = feet[0] + along;
-			centre[2] = feet[2] + across;
-			draw_box(centre, 0.15f, 0.9f, 0.9f, TRUE, &dark);
-		} else {
-			centre[0] = feet[0] + across;
-			centre[2] = feet[2] + along;
-			draw_box(centre, 0.15f, 0.9f, 0.9f, FALSE, &dark);
+		horse = (LfSteed *)g_ptr_array_index(self->steeds, i);
+		if (horse == wagon || horse->kind != LF_STEED_KIND_HORSE ||
+		    horse->state == LF_STEED_STATE_RIDDEN || !lf_steeds_resolve(self, horse, feet))
+			continue;
+		dx = feet[0] - hitch[0];
+		dz = feet[2] - hitch[2];
+		d = dx * dx + dz * dz;
+		if (d < best) {
+			best = d;
+			memcpy(out_feet, feet, sizeof(gfloat) * 3);
+			found = TRUE;
 		}
 	}
-	/* the caravan's canvas */
-	if (lf_wagon_size_has_caravan(wagon->size)) {
-		centre[0] = feet[0];
-		centre[1] = feet[1] + 1.9f;
-		centre[2] = feet[2];
-		draw_box(centre, width * 0.95f, 1.5f, length * 0.9f, along_x, &canvas);
+	return found;
+}
+
+void
+lf_steeds_set_rider_view(
+	LfSteeds *self,
+	gboolean  third_person,
+	gfloat    yaw
+){
+	g_return_if_fail(LF_IS_STEEDS(self));
+
+	self->view_third_person = third_person;
+	self->view_yaw = yaw;
+}
+
+void
+lf_steeds_rider_wagon_pose(
+	const gfloat *feet,
+	gfloat        yaw,
+	LfWagonSize   size,
+	gpointer      out_pose
+){
+	LfWagonPose *pose;
+	gfloat left[3];
+	gfloat right[3];
+	gfloat forward[2];
+	guint k;
+
+	g_return_if_fail(feet != NULL && out_pose != NULL);
+
+	pose = (LfWagonPose *)out_pose;
+	/* the rig looks along (sin yaw, cos yaw); the model's heading is
+	 * 0 north (-Z), 90 east (+X) */
+	forward[0] = sinf(yaw * (gfloat)G_PI / 180.0f);
+	forward[1] = cosf(yaw * (gfloat)G_PI / 180.0f);
+	memcpy(pose->feet, feet, sizeof(pose->feet));
+	pose->heading = 180.0f - yaw;
+	pose->size = size;
+	pose->ruined = FALSE;
+	/* move the wagon so its singletree lies behind the rider */
+	lf_wagon_model_hitch_points(pose, left, right);
+	for (k = 0; k < 3; k += 2) {
+		gfloat hitch;
+		gfloat want;
+
+		hitch = (left[k] + right[k]) * 0.5f;
+		want = feet[k] - forward[k / 2] * LF_STEEDS_RIDDEN_HITCH;
+		pose->feet[k] += want - hitch;
 	}
 }
 
@@ -249,7 +274,30 @@ lf_steeds_draw(
 		memcpy(last, feet, sizeof(gfloat) * 3);
 
 		if (steed->kind == LF_STEED_KIND_WAGON) {
-			draw_wagon(steed, feet);
+			LfWagonPose pose;
+			LfWagonState *state;
+			gfloat left[3];
+			gfloat right[3];
+			gfloat hitch[3];
+			gfloat puller[3];
+			guint k;
+
+			/* gaps G8: our own wagon model, the wheels turning with the
+			 * distance and a rope harness to the horse standing in front */
+			memcpy(pose.feet, feet, sizeof(pose.feet));
+			pose.heading = (gfloat)steed->heading;
+			pose.size = steed->size;
+			pose.ruined = steed->condition <= 0.0;
+			state = (LfWagonState *)g_hash_table_lookup(view->wagons, GUINT_TO_POINTER(steed->id));
+			if (state == NULL) {
+				state = g_new0(LfWagonState, 1);
+				g_hash_table_insert(view->wagons, GUINT_TO_POINTER(steed->id), state);
+			}
+			lf_wagon_model_hitch_points(&pose, left, right);
+			for (k = 0; k < 3; k++)
+				hitch[k] = (left[k] + right[k]) * 0.5f;
+			lf_wagon_model_draw(&pose, state, puller_of(self, steed, hitch, puller) ? puller : NULL,
+			                    height, delta);
 		} else {
 			GrlTexture *texture;
 			GrlVector3 position;
@@ -269,11 +317,52 @@ lf_steeds_draw(
 			lrg_billboard_batch_add(view->batch, material, &position, width, height);
 		}
 	}
+	/* gaps G8: in cart mode, seen from behind, the ridden wagon follows
+	 * the player with its harness on the horse under them */
+	if (self->view_third_person) {
+		LfSteed *wagon;
+		gfloat feet[3];
+
+		wagon = lf_steeds_find(self, self->active_wagon);
+		if (wagon != NULL && wagon->kind == LF_STEED_KIND_WAGON &&
+		    wagon->state == LF_STEED_STATE_RIDDEN && lf_steeds_player_outside(self, feet)) {
+			LfWagonPose pose;
+			LfWagonState *state;
+
+			/* the wagon trails the way the rider goes (the camera may
+			 * look elsewhere); standing still keeps the last way */
+			if (!view->have_rider) {
+				view->rider_yaw = self->view_yaw;
+				memcpy(view->rider_last, feet, sizeof(view->rider_last));
+				view->have_rider = TRUE;
+			} else {
+				gfloat dx = feet[0] - view->rider_last[0];
+				gfloat dz = feet[2] - view->rider_last[2];
+
+				if (dx * dx + dz * dz > 0.25f * 0.25f) {
+					view->rider_yaw = atan2f(dx, dz) * 180.0f / (gfloat)G_PI;
+					memcpy(view->rider_last, feet, sizeof(view->rider_last));
+				}
+			}
+			lf_steeds_rider_wagon_pose(feet, view->rider_yaw, wagon->size, &pose);
+			pose.ruined = wagon->condition <= 0.0;
+			state = (LfWagonState *)g_hash_table_lookup(view->wagons, GUINT_TO_POINTER(wagon->id));
+			if (state == NULL) {
+				state = g_new0(LfWagonState, 1);
+				g_hash_table_insert(view->wagons, GUINT_TO_POINTER(wagon->id), state);
+			}
+			lf_wagon_model_draw(&pose, state, feet, height, delta);
+		} else {
+			view->have_rider = FALSE;
+		}
+	}
 	if (!any_moving)
 		view->clock = 0.0;
 	camera.x = eye[0];
 	camera.y = eye[1];
 	camera.z = eye[2];
+	/* gaps G8: receives the sun's shadows and casts next frame */
+	lf_lighting_billboard_actor(view->batch);
 	lrg_billboard_batch_draw(view->batch, &camera);
 }
 

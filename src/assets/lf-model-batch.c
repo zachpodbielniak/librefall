@@ -18,6 +18,7 @@
  */
 
 #include "librefall.h"
+#include "formats/lf-mesh-private.h"
 #include "world/lf-lighting-private.h"
 #include "world/lf-frustum-private.h"
 #include "world/lf-scene-private.h"
@@ -30,6 +31,9 @@ typedef struct {
 	guint     archive;
 	guint     record;
 	GrlImage *image;     /* own texture of a replacement material, nullable */
+	GrlImage *maps[LF_MESH_MAP_COUNT];  /* its normal, metallic-gloss, height and emission maps (G8) */
+	gboolean  emits;     /* its own emission colour (glTF emissiveFactor, G8) */
+	gfloat    emission[3];
 	gchar    *material;  /* its key */
 	gboolean  cutout;
 	gboolean  window;    /* M14 (U14.3): window glass with its mask set */
@@ -61,6 +65,12 @@ material_key_clear(gpointer data)
 
 	mk = (MaterialKey *)data;
 	g_clear_object(&mk->image);
+	{
+		guint k;
+
+		for (k = 0; k < LF_MESH_MAP_COUNT; k++)
+			g_clear_object(&mk->maps[k]);
+	}
 	g_clear_pointer(&mk->material, g_free);
 }
 
@@ -241,10 +251,13 @@ image_material_for(
 	LfModelBatch *self,
 	const gchar  *material,
 	GrlImage     *image,
-	gboolean      cutout
+	gboolean      cutout,
+	LfMesh       *mesh,
+	guint         submesh
 ){
 	gpointer stored;
 	MaterialKey mk;
+	guint k;
 
 	stored = g_hash_table_lookup(self->image_materials, material);
 	if (stored != NULL)
@@ -254,6 +267,14 @@ image_material_for(
 	mk.archive = LF_MESH_NO_TEXTURE;
 	mk.record = LF_MESH_NO_TEXTURE;
 	mk.image = (GrlImage *)g_object_ref(image);
+	for (k = 0; k < LF_MESH_MAP_COUNT; k++) {
+		GrlImage *map;
+
+		map = lf_mesh_get_submesh_map(mesh, submesh, k);
+		if (map != NULL)
+			mk.maps[k] = (GrlImage *)g_object_ref(map);
+	}
+	mk.emits = lf_mesh_get_submesh_emission(mesh, submesh, mk.emission);
 	mk.material = g_strdup(material);
 	mk.cutout = cutout;
 	g_array_append_val(self->keys, mk);
@@ -296,6 +317,7 @@ lf_model_batch_add_mesh(
 		g_autofree gfloat *normals = NULL;
 		g_autofree gfloat *texcoords = NULL;
 		g_autofree guint8 *colors = NULL;
+		const guint8 *point_colors;
 		GrlImage *image;
 		const gchar *material_key;
 		gboolean cutout;
@@ -315,7 +337,7 @@ lf_model_batch_add_mesh(
 			/* a replacement's own texture: UVs are already 0 .. 1 */
 			w = 1;
 			h = 1;
-			material = image_material_for(self, material_key, image, cutout);
+			material = image_material_for(self, material_key, image, cutout, mesh, s);
 		} else {
 			lf_assets_get_texture_size(self->assets, archive, record, &w, &h, NULL);
 			material = material_for(self, drawn_archive(self, archive, record), record);
@@ -345,12 +367,20 @@ lf_model_batch_add_mesh(
 		}
 
 		/* a replacement material's base colour, as vertex colours (the
-		 * batch keys chunks by texture alone) */
+		 * batch keys chunks by texture alone), times the points' own
+		 * colours (glTF COLOR_0, gaps G8) */
 		lf_mesh_get_submesh_color(mesh, s, rgba);
-		if (rgba[0] != 255 || rgba[1] != 255 || rgba[2] != 255 || rgba[3] != 255) {
+		point_colors = lf_mesh_get_submesh_colors(mesh, s);
+		if (point_colors != NULL || rgba[0] != 255 || rgba[1] != 255 || rgba[2] != 255 ||
+		    rgba[3] != 255) {
 			colors = g_new(guint8, (gsize)n_points * 4);
-			for (i = 0; i < n_points; i++)
-				memcpy(&colors[i * 4], rgba, 4);
+			for (i = 0; i < n_points; i++) {
+				guint c;
+
+				for (c = 0; c < 4; c++)
+					colors[i * 4 + c] = point_colors == NULL ? rgba[c] :
+					                    (guint8)(((guint)point_colors[i * 4 + c] * rgba[c] + 127u) / 255u);
+			}
 		}
 
 		if (!lrg_static_batch_add_mesh(self->batch, positions, normals, texcoords, colors,
@@ -449,6 +479,7 @@ lf_model_batch_upload(
 		MaterialKey *mk;
 		GrlTexture *texture;
 		g_autoptr(GError) tex_error = NULL;
+		guint k;
 
 		mk = &g_array_index(self->keys, MaterialKey, m);
 		if (mk->image != NULL) {
@@ -458,6 +489,47 @@ lf_model_batch_upload(
 				g_warning("model batch: %s: %s", mk->material, tex_error->message);
 			else
 				lrg_static_batch_set_material_texture(self->batch, m, texture);
+
+			/* gaps G8: the material's normal, metallic-gloss and height maps are
+			 * the lit shader's slots (bilinear: they are not pixel art) */
+			for (k = 0; k < LF_MESH_MAP_COUNT; k++) {
+				g_autofree gchar *map_key = NULL;
+				g_autoptr(GError) map_error = NULL;
+				GrlTexture *map;
+
+				if (mk->maps[k] == NULL)
+					continue;
+				map_key = g_strdup_printf("%s#map%u", mk->material, k);
+				map = lf_assets_get_image_texture(self->assets, map_key, mk->maps[k], FALSE,
+				                                  &map_error);
+				if (map == NULL) {
+					g_warning("model batch: %s: %s", map_key, map_error->message);
+					continue;
+				}
+				grl_texture_set_filter(map, GRL_TEXTURE_FILTER_BILINEAR);
+				if (k == LF_MESH_MAP_NORMAL)
+					lrg_static_batch_set_material_normal(self->batch, m, map);
+				else if (k == LF_MESH_MAP_METALLIC)
+					lrg_static_batch_set_material_metallic(self->batch, m, map);
+				else if (k == LF_MESH_MAP_EMISSION)
+					lrg_static_batch_set_material_emission(self->batch, m, map);
+				else
+					lrg_static_batch_set_material_height(self->batch, m, map);
+			}
+			/* glTF emission glows in its own colour (the map, or the
+			 * whole material without one, times emissiveFactor) */
+			if (mk->emits) {
+				GrlColor colour;
+				gfloat peak;
+
+				/* the colour's bytes carry the hue, the strength its peak */
+				peak = MAX(mk->emission[0], MAX(mk->emission[1], mk->emission[2]));
+				colour.r = (guint8)CLAMP(mk->emission[0] / peak * 255.0f + 0.5f, 0.0f, 255.0f);
+				colour.g = (guint8)CLAMP(mk->emission[1] / peak * 255.0f + 0.5f, 0.0f, 255.0f);
+				colour.b = (guint8)CLAMP(mk->emission[2] / peak * 255.0f + 0.5f, 0.0f, 255.0f);
+				colour.a = 255;
+				lrg_static_batch_set_material_emission_color(self->batch, m, &colour, peak);
+			}
 			continue;
 		}
 		texture = lf_assets_get_texture(self->assets, mk->archive, mk->record, 0,
@@ -468,6 +540,25 @@ lf_model_batch_upload(
 			continue;
 		}
 		lrg_static_batch_set_material_texture(self->batch, m, texture);
+
+		/* a pack's normal, height and metallic-gloss maps (U9.1) are the
+		 * lit shader's material slots */
+		{
+			GrlTexture *map;
+
+			map = lf_assets_get_material_map(self->assets, mk->archive, mk->record, 0,
+			                                 LF_DFU_TEXTURE_MAP_NORMAL);
+			if (map != NULL)
+				lrg_static_batch_set_material_normal(self->batch, m, map);
+			map = lf_assets_get_material_map(self->assets, mk->archive, mk->record, 0,
+			                                 LF_DFU_TEXTURE_MAP_METALLIC_GLOSS);
+			if (map != NULL)
+				lrg_static_batch_set_material_metallic(self->batch, m, map);
+			map = lf_assets_get_material_map(self->assets, mk->archive, mk->record, 0,
+			                                 LF_DFU_TEXTURE_MAP_HEIGHT);
+			if (map != NULL)
+				lrg_static_batch_set_material_height(self->batch, m, map);
+		}
 
 		/* window glass glows (MaterialReader window emission); the
 		 * lighting sets the colour by day, night and space */

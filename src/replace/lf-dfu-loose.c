@@ -163,8 +163,9 @@ lf_dfu_find_sound(
 	g_autofree gchar *name = NULL;
 	g_autofree gchar *wav = NULL;
 	g_autofree gchar *ogg = NULL;
+	g_autofree gchar *mp3 = NULL;
 	g_autofree gchar *legacy = NULL;
-	const gchar *candidates[4];
+	const gchar *candidates[5];
 	guint n;
 
 	g_return_val_if_fail(LF_IS_VFS(vfs), NULL);
@@ -179,8 +180,10 @@ lf_dfu_find_sound(
 	if (name != NULL) {
 		wav = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.wav", name);
 		ogg = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.ogg", name);
+		mp3 = g_strdup_printf(LF_DFU_SOUND_DIR "/%s.mp3", name);
 		candidates[n++] = wav;
 		candidates[n++] = ogg;
+		candidates[n++] = mp3;
 	}
 	legacy = g_strdup_printf("sound/%d.wav", clip);
 	candidates[n++] = legacy;

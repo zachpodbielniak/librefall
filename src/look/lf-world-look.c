@@ -21,11 +21,13 @@
  */
 
 #include "librefall.h"
+#include "look/lf-world-look-private.h"
 #include "world/lf-lighting-private.h"
 #include "world/lf-scene-private.h"
 #include "world/lf-sky-private.h"
 #include "util/lf-perf-private.h"
 #include "world/lf-frustum-private.h"
+#include "world/lf-terrain-rivers-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -33,6 +35,10 @@
 #include <rlgl.h>
 
 #define TDIM            (LF_TERRAIN_TILEMAP_DIM)
+#define HDIM_LOOK       (LF_TERRAIN_HEIGHTMAP_DIM)
+#define RIVER_MIN_DEPTH (0.05f)   /* metres of water a cell needs at one corner (G8) */
+#define RIVER_LIFT      (0.03f)   /* the river surface over its level, against z-fighting */
+#define RAISED_WATER_MARGIN (0.25f) /* water tiles this far over the sea are drawn on their ground (G8) */
 #define N_TILES         ((gsize)TDIM * TDIM)
 
 /* CLIMATE.PAK values (MapsFile.Climates) */
@@ -186,6 +192,9 @@ typedef struct {
 	gboolean         has_water;
 	LrgStaticBatch  *trees;       /* NULL without low-poly trees */
 	guint            n_trees;
+	gfloat          *river_y;     /* gaps G8: river water, engine Y per height sample in draw
+	                               * order (rows southward), NaN dry; NULL without */
+	guint8          *river_cells; /* TDIM x TDIM wet cells, same order */
 } LookPixel;
 
 struct _LfWorldLook {
@@ -193,6 +202,8 @@ struct _LfWorldLook {
 
 	LfConfig            *config;
 	LfWorldLookSettings  settings;
+
+	gboolean             water_deferred;   /* the game draws the sea after the actors (G8) */
 
 	/* the frame (lf_world_look_prepare()) */
 	gdouble              time;
@@ -223,6 +234,11 @@ struct _LfWorldLook {
 	gdouble              water_origin[3];
 	guint                water_serial;
 	gfloat               water_reach;
+	/* gaps G8: the water in the river beds */
+	LrgWaterSurface     *rivers;
+	gboolean             rivers_built;
+	gdouble              rivers_origin[3];
+	guint                rivers_serial;
 
 	/* grass */
 	LrgGrassField       *grass;
@@ -570,6 +586,8 @@ look_pixel_free(gpointer data)
 	g_clear_object(&pixel->trees);
 	g_free(pixel->tiles);
 	g_free(pixel->shore);
+	g_free(pixel->river_y);
+	g_free(pixel->river_cells);
 	g_free(pixel);
 }
 
@@ -583,6 +601,7 @@ lf_world_look_dispose(GObject *object)
 	g_clear_pointer(&self->tree_meshes, g_hash_table_unref);
 	g_clear_object(&self->water_near);
 	g_clear_object(&self->water_far);
+	g_clear_object(&self->rivers);
 	g_clear_object(&self->grass);
 	g_clear_pointer(&self->blades, g_array_unref);
 	g_clear_object(&self->ring);
@@ -814,6 +833,13 @@ lf_world_look_pixel_loaded(
 			for (c = 0; c < TDIM; c++)
 				pixel->shore[(gsize)r * TDIM + c] = lf_world_look_shore_factor(pixel->tiles, c, r);
 	}
+	/* gaps G8: the water the river beds hold */
+	g_clear_pointer(&pixel->river_y, g_free);
+	g_clear_pointer(&pixel->river_cells, g_free);
+	(void)lf_world_look_river_water(sample, &pixel->river_y, &pixel->river_cells);
+	/* and the water tiles that lie above the sea: a harbour in a town's
+	 * flattened ground, a stream's tiles on a hillside */
+	(void)lf_world_look_raised_water(sample, &pixel->river_y, &pixel->river_cells);
 	self->serial++;
 }
 
@@ -1305,6 +1331,203 @@ build_water(
 	self->water_reach = reach;
 }
 
+guint
+lf_world_look_river_water(
+	LfTerrainSample  *sample,
+	gfloat          **out_y,
+	guint8          **out_cells
+){
+	const gfloat *levels;
+	const gfloat *heights;
+	g_autofree gfloat *y = NULL;
+	g_autofree guint8 *cells = NULL;
+	gfloat scale;
+	guint wet;
+	gint k;
+	gint c;
+
+	g_return_val_if_fail(sample != NULL, 0);
+	g_return_val_if_fail(out_y != NULL && out_cells != NULL, 0);
+
+	*out_y = NULL;
+	*out_cells = NULL;
+	levels = lf_terrain_sample_get_river_water(sample);
+	heights = lf_terrain_sample_get_heights(sample, NULL);
+	if (levels == NULL || heights == NULL)
+		return 0;
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	/* draw order: row k from the north edge is the heights' row HDIM - 1 - k */
+	y = g_new(gfloat, (gsize)HDIM_LOOK * HDIM_LOOK);
+	for (k = 0; k < HDIM_LOOK; k++)
+		for (c = 0; c < HDIM_LOOK; c++)
+			y[(gsize)k * HDIM_LOOK + c] = levels[(gsize)(HDIM_LOOK - 1 - k) * HDIM_LOOK + c] * scale;
+	/* a cell holds water when its corners are in the channel and the water
+	 * stands above the ground at one of them at least */
+	cells = g_new0(guint8, N_TILES);
+	wet = 0;
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gboolean in_channel;
+			gboolean above;
+			gint corner;
+
+			in_channel = TRUE;
+			above = FALSE;
+			for (corner = 0; corner < 4; corner++) {
+				gint ck = k + corner / 2;
+				gint cc = c + corner % 2;
+				gsize at = (gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + (gsize)cc;
+
+				if (isnan(levels[at])) {
+					in_channel = FALSE;
+					break;
+				}
+				if ((levels[at] - heights[at]) * scale > RIVER_MIN_DEPTH)
+					above = TRUE;
+			}
+			if (in_channel && above) {
+				cells[(gsize)k * TDIM + c] = 1;
+				wet++;
+			}
+		}
+	}
+	if (wet == 0)
+		return 0;
+	*out_y = (gfloat *)g_steal_pointer(&y);
+	*out_cells = (guint8 *)g_steal_pointer(&cells);
+	return wet;
+}
+
+guint
+lf_world_look_raised_water(
+	LfTerrainSample  *sample,
+	gfloat          **inout_y,
+	guint8          **inout_cells
+){
+	const guint8 *tiles;
+	const gfloat *heights;
+	gfloat scale;
+	gfloat sea;
+	guint added;
+	gsize n_tiles;
+	gint k;
+	gint c;
+
+	g_return_val_if_fail(sample != NULL, 0);
+	g_return_val_if_fail(inout_y != NULL && inout_cells != NULL, 0);
+
+	tiles = lf_terrain_sample_get_tilemap(sample, &n_tiles);
+	heights = lf_terrain_sample_get_heights(sample, NULL);
+	if (tiles == NULL || heights == NULL || n_tiles != N_TILES)
+		return 0;
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	sea = LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample);
+	added = 0;
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gfloat lowest;
+			gint corner;
+
+			/* draw order row k is the tilemap's row TDIM - 1 - k */
+			if ((tiles[(gsize)(TDIM - 1 - k) * TDIM + c] & LF_TERRAIN_TILE_RECORD_MASK) !=
+			    LF_TERRAIN_TILE_WATER)
+				continue;
+			lowest = G_MAXFLOAT;
+			for (corner = 0; corner < 4; corner++) {
+				gint ck = k + corner / 2;
+				gint cc = c + corner % 2;
+
+				lowest = MIN(lowest, heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale);
+			}
+			if (lowest <= sea + RAISED_WATER_MARGIN)
+				continue;   /* the sea's own water */
+			if (*inout_y == NULL) {
+				gsize i;
+
+				*inout_y = g_new(gfloat, (gsize)HDIM_LOOK * HDIM_LOOK);
+				for (i = 0; i < (gsize)HDIM_LOOK * HDIM_LOOK; i++)
+					(*inout_y)[i] = NAN;
+				*inout_cells = g_new0(guint8, N_TILES);
+			}
+			/* the water lies on the tile's own ground (a river's level wins) */
+			for (corner = 0; corner < 4; corner++) {
+				gint ck = k + corner / 2;
+				gint cc = c + corner % 2;
+				gsize at = (gsize)ck * HDIM_LOOK + (gsize)cc;
+
+				if (isnan((*inout_y)[at]))
+					(*inout_y)[at] = heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale;
+			}
+			if ((*inout_cells)[(gsize)k * TDIM + c] == 0) {
+				(*inout_cells)[(gsize)k * TDIM + c] = 1;
+				added++;
+			}
+		}
+	}
+	return added;
+}
+
+/*
+ * draw_rivers:
+ * gaps G8 (U14.3 / U10.2): the water in the river beds of every streamed
+ * pixel, one heightfield patch a pixel that draws its wet cells only,
+ * with a gentle ripple; rebuilt when a pixel streams or the origin moves.
+ * Drawn after the sea so the frame it reflects holds the sea too.
+ */
+static void
+draw_rivers(
+	LfWorldLook  *self,
+	LfOverworld  *overworld,
+	const gfloat *eye
+){
+	gdouble origin[3];
+
+	lf_streaming_plan_get_absolute_origin(lf_overworld_get_streaming_plan(overworld), origin);
+	if (!self->rivers_built || self->serial != self->rivers_serial ||
+	    memcmp(origin, self->rivers_origin, sizeof(origin)) != 0) {
+		GHashTableIter iter;
+		gpointer value;
+
+		if (self->rivers == NULL) {
+			self->rivers = new_sea(TRUE);
+			lrg_water_surface_set_wave_scale(self->rivers, 0.15f);
+		}
+		lrg_water_surface_clear(self->rivers);
+		lrg_water_surface_set_origin(self->rivers, origin[0], origin[2]);
+		g_hash_table_iter_init(&iter, self->pixels);
+		while (g_hash_table_iter_next(&iter, NULL, &value)) {
+			LookPixel *pixel = (LookPixel *)value;
+			g_autofree gfloat *lifted = NULL;
+			g_autoptr(GError) error = NULL;
+			gfloat x0;
+			gfloat z0;
+			gsize i;
+
+			if (pixel->river_y == NULL)
+				continue;
+			x0 = (gfloat)((gdouble)pixel->x * LF_TERRAIN_SIZE - origin[0]);
+			z0 = (gfloat)((gdouble)pixel->y * LF_TERRAIN_SIZE - origin[2]);
+			lifted = g_new(gfloat, (gsize)HDIM_LOOK * HDIM_LOOK);
+			for (i = 0; i < (gsize)HDIM_LOOK * HDIM_LOOK; i++)
+				lifted[i] = isnan(pixel->river_y[i]) ? (gfloat)(-1000.0 - origin[1]) :
+				            pixel->river_y[i] + RIVER_LIFT - (gfloat)origin[1];
+			if (!lrg_water_surface_add_heightfield(self->rivers, x0, z0, x0 + (gfloat)LF_TERRAIN_SIZE,
+			                                       z0 + (gfloat)LF_TERRAIN_SIZE, TDIM, TDIM, lifted,
+			                                       pixel->river_cells, NULL, NULL, &error))
+				g_warning("world look: river water (%d, %d): %s", pixel->x, pixel->y,
+				          error->message);
+		}
+		self->rivers_built = TRUE;
+		self->rivers_serial = self->serial;
+		memcpy(self->rivers_origin, origin, sizeof(origin));
+	}
+	if (lrg_water_surface_get_patch_count(self->rivers) == 0)
+		return;
+	water_frame(self, self->rivers);
+	(void)lrg_water_surface_capture_scene(self->rivers);
+	lrg_water_surface_draw(self->rivers, eye, (gfloat)fmod(self->time, 3600.0));
+}
+
 static void
 draw_water(
 	LfWorldLook  *self,
@@ -1611,6 +1834,56 @@ ring_sample(
 	return TRUE;
 }
 
+gfloat
+lf_world_look_far_ground(
+	LfWoodsFile *woods,
+	gfloat       terrain_scale,
+	gdouble      x,
+	gdouble      z
+){
+	guint8 src[25];
+	gdouble fx;
+	gdouble fz;
+	gdouble tx;
+	gdouble tz;
+	gfloat h00;
+	gfloat h10;
+	gfloat h01;
+	gfloat h11;
+	gfloat base;
+	gfloat scaled;
+	guint sum;
+	guint i;
+	guint j;
+	gint px;
+	gint py;
+
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), 0.0f);
+
+	/* ring_sample()'s heights, without its colours and cache */
+	fx = x / (gdouble)LF_TERRAIN_SIZE - 0.5;
+	fz = z / (gdouble)LF_TERRAIN_SIZE - 0.5;
+	px = (gint)floor(fx);
+	py = (gint)floor(fz);
+	tx = fx - (gdouble)px;
+	tz = fz - (gdouble)py;
+	h00 = (gfloat)lf_woods_file_get_height_value(woods, px, py);
+	h10 = (gfloat)lf_woods_file_get_height_value(woods, px + 1, py);
+	h01 = (gfloat)lf_woods_file_get_height_value(woods, px, py + 1);
+	h11 = (gfloat)lf_woods_file_get_height_value(woods, px + 1, py + 1);
+	base = (gfloat)((h00 * (1.0 - tx) + h10 * tx) * (1.0 - tz) + (h01 * (1.0 - tx) + h11 * tx) * tz);
+	px = CLAMP((gint)floor(x / (gdouble)LF_TERRAIN_SIZE), 0, LF_MAP_PIXEL_WIDTH - 1);
+	py = CLAMP((gint)floor(z / (gdouble)LF_TERRAIN_SIZE), 0, LF_MAP_PIXEL_HEIGHT - 1);
+	lf_woods_file_get_large_map_data(woods, px, py, src);
+	sum = 0;
+	for (j = 1; j < 4; j++)
+		for (i = 1; i < 4; i++)
+			sum += src[j * 5 + i];
+	scaled = base * LF_TERRAIN_BASE_HEIGHT_SCALE + ((gfloat)sum / 9.0f) * LF_TERRAIN_NOISE_MAP_SCALE;
+	scaled = MAX(scaled, LF_TERRAIN_OCEAN_ELEVATION);
+	return MIN(scaled, LF_TERRAIN_MAX_HEIGHT) * terrain_scale;
+}
+
 static void
 draw_horizon(
 	LfWorldLook *self,
@@ -1783,9 +2056,43 @@ lf_world_look_draw(
 		g_array_set_size(self->blades, 0);
 		lrg_grass_field_set_blades(self->grass, NULL, 0);
 	}
+	if (self->settings.water == LF_WATER_LOOK_SHADER && !self->water_deferred)
+		draw_water(self, overworld, eye);
+	/* gaps G8: river water, whatever the sea's look (the beds have no
+	 * classic water tiles), after the actors when the sea is deferred */
+	if (!self->water_deferred)
+		draw_rivers(self, overworld, eye);
+	lf_perf_end(LF_PERF_WORLD_LOOK);
+}
+
+void
+lf_world_look_set_water_deferred(
+	LfWorldLook *self,
+	gboolean     deferred
+){
+	g_return_if_fail(LF_IS_WORLD_LOOK(self));
+
+	self->water_deferred = deferred;
+}
+
+gboolean
+lf_world_look_draw_water(
+	LfWorldLook  *self,
+	LfOverworld  *overworld,
+	const gfloat *eye
+){
+	g_return_val_if_fail(LF_IS_WORLD_LOOK(self), FALSE);
+	g_return_val_if_fail(LF_IS_OVERWORLD(overworld), FALSE);
+	g_return_val_if_fail(eye != NULL, FALSE);
+
+	if (!self->water_deferred)
+		return FALSE;
+	lf_perf_begin(LF_PERF_WORLD_LOOK);
 	if (self->settings.water == LF_WATER_LOOK_SHADER)
 		draw_water(self, overworld, eye);
+	draw_rivers(self, overworld, eye);
 	lf_perf_end(LF_PERF_WORLD_LOOK);
+	return self->settings.water == LF_WATER_LOOK_SHADER;
 }
 
 /* ================================================================== */

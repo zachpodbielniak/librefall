@@ -17,6 +17,9 @@
 
 #include "librefall.h"
 #include "world/lf-terrain-random-private.h"
+#include "world/lf-terrain-rivers-private.h"
+
+#include <math.h>
 
 #define TDIM (LF_TERRAIN_TILEMAP_DIM)
 #define HDIM (LF_TERRAIN_HEIGHTMAP_DIM)
@@ -48,6 +51,7 @@ lf_world_nature_layout(
 	LfUnityRandom rng;
 	const guint8 *tilemap;
 	const gfloat *heights;
+	const gfloat *river;
 	gboolean use_rect;
 	gfloat elevation_scale;
 	gfloat climate_scale;
@@ -85,6 +89,7 @@ lf_world_nature_layout(
 	archive = (guint)lf_terrain_sample_get_nature_archive(sample, winter);
 	tilemap = lf_terrain_sample_get_tilemap(sample, NULL);
 	heights = lf_terrain_sample_get_heights(sample, NULL);
+	river = lf_terrain_sample_get_river_water(sample);
 	lf_terrain_sample_get_map_pixel(sample, &map_pixel_x, &map_pixel_y);
 	lf_unity_random_init(&rng, (guint32)lf_terrain_make_key(map_pixel_x, map_pixel_y));
 
@@ -130,6 +135,13 @@ lf_world_nature_layout(
 			if (height < LF_TERRAIN_BEACH_ELEVATION)
 				continue;
 
+			flat.record = (guint)lf_unity_random_range_int(&rng, 1, 32);
+			flat.frame_seed = lf_unity_random_next(&rng);
+			/* gaps G8: nothing grows where a river bed holds water (the
+			 * draws above are made anyway, so the other flats stay put) */
+			if (river != NULL && !isnan(river[hy * HDIM + hx]) &&
+			    river[hy * HDIM + hx] > heights[hy * HDIM + hx])
+				continue;
 			flat.archive = archive;
 			flat.position[0] = (gfloat)x * LF_TERRAIN_TILE_SIZE;
 			flat.position[1] = lf_terrain_sample_sample_height(sample, u, v) -
@@ -137,8 +149,6 @@ lf_world_nature_layout(
 			flat.position[2] = -((gfloat)y * LF_TERRAIN_TILE_SIZE);
 			flat.tile_x = x;
 			flat.tile_y = y;
-			flat.record = (guint)lf_unity_random_range_int(&rng, 1, 32);
-			flat.frame_seed = lf_unity_random_next(&rng);
 			g_array_append_val(flats, flat);
 		}
 	}

@@ -9,6 +9,7 @@
  */
 
 #include "librefall.h"
+#include "look/lf-world-look-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -225,6 +226,9 @@ lf_travel_view_far_places(
 	LfStreamingPlan *plan;
 	LfTravel *travel;
 	LfMapsFile *maps;
+	LfWoodsFile *woods;
+	gdouble origin[3];
+	gfloat scale;
 	gfloat feet[3];
 	gint px;
 	gint py;
@@ -243,6 +247,9 @@ lf_travel_view_far_places(
 	maps = lf_world_get_maps(world);
 	lf_session_get_player_position(session, feet);
 	(void)lf_streaming_plan_engine_to_map_pixel(plan, feet, &px, &py);
+	lf_streaming_plan_get_absolute_origin(plan, origin);
+	woods = lf_terrain_sampler_get_woods(lf_overworld_get_sampler(ov));
+	scale = lf_terrain_sampler_get_terrain_scale(lf_overworld_get_sampler(ov));
 	grid = lf_streaming_plan_get_view_distance(plan);
 	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
 		g_autoptr(LfRegion) region = NULL;
@@ -276,7 +283,12 @@ lf_travel_view_far_places(
 			wx = (gdouble)list[i].longitude * 256.0;
 			wz = (gdouble)list[i].latitude * 256.0;
 			lf_streaming_plan_world_to_engine(plan, wx, wz, p->position);
-			p->position[1] = feet[1];
+			/* gaps G8: on the far ground (the horizon ring's heights),
+			 * not at the player's height */
+			p->position[1] = woods != NULL
+				? lf_world_look_far_ground(woods, scale, (gdouble)p->position[0] + origin[0],
+				                           (gdouble)p->position[2] + origin[2]) - (gfloat)origin[1]
+				: feet[1];
 			p->distance = hypot((gdouble)(p->position[0] - feet[0]), (gdouble)(p->position[2] - feet[2]));
 			g_ptr_array_add(out, p);
 		}
@@ -312,4 +324,131 @@ lf_travel_view_click(
 	return lf_journey_travel_to_point(journey, wx, wz,
 	                                  transport != NULL && lf_transport_has_horse(transport)
 	                                  ? LF_JOURNEY_MODE_RIDE : LF_JOURNEY_MODE_WALK, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* Impostors (gaps G8)                                                  */
+
+guint
+lf_travel_view_impostor_size(
+	LfLocationType  type,
+	gfloat         *out_width,
+	gfloat         *out_height
+){
+	gfloat width;
+	guint kind;
+
+	switch (type) {
+	case LF_LOCATION_TYPE_TOWN_CITY:
+		width = 220.0f;
+		kind = 0;
+		break;
+	case LF_LOCATION_TYPE_TOWN_HAMLET:
+		width = 130.0f;
+		kind = 1;
+		break;
+	case LF_LOCATION_TYPE_TOWN_VILLAGE:
+		width = 80.0f;
+		kind = 1;
+		break;
+	default:
+		width = 60.0f;
+		kind = 2;
+		break;
+	}
+	if (out_width != NULL)
+		*out_width = width;
+	if (out_height != NULL)
+		*out_height = width * 0.5f;
+	return kind;
+}
+
+#define IMP_W (64)
+#define IMP_H (32)
+
+/* fills the rectangle [x0, x1) x [y0, y1) (y down) */
+static void
+imp_fill(
+	guint8       *rgba,
+	gint          x0,
+	gint          y0,
+	gint          x1,
+	gint          y1,
+	const guint8 *colour
+){
+	gint x;
+	gint y;
+
+	for (y = MAX(y0, 0); y < MIN(y1, IMP_H); y++)
+		for (x = MAX(x0, 0); x < MIN(x1, IMP_W); x++)
+			memcpy(rgba + ((gsize)y * IMP_W + (gsize)x) * 4, colour, 4);
+}
+
+/* a roof: a triangle from (x0, base) to (x1, base) with its top at @top */
+static void
+imp_roof(
+	guint8       *rgba,
+	gint          x0,
+	gint          x1,
+	gint          base,
+	gint          top,
+	const guint8 *colour
+){
+	gint y;
+
+	for (y = top; y < base; y++) {
+		gfloat t = (gfloat)(y - top) / (gfloat)MAX(base - top, 1);
+		gint half = (gint)((gfloat)(x1 - x0) * 0.5f * t + 0.5f);
+		gint mid = (x0 + x1) / 2;
+
+		imp_fill(rgba, mid - half, y, mid + half + 1, y + 1, colour);
+	}
+}
+
+GrlImage *
+lf_travel_view_impostor_image(guint kind)
+{
+	static const guint8 stone[4] = { 118, 112, 104, 255 };
+	static const guint8 dark[4] = { 70, 66, 62, 255 };
+	static const guint8 roof[4] = { 122, 66, 46, 255 };
+	static const guint8 wood[4] = { 104, 84, 60, 255 };
+	g_autofree guint8 *rgba = NULL;
+	gint x;
+
+	if (kind >= LF_TRAVEL_VIEW_IMPOSTOR_KINDS)
+		return NULL;
+	rgba = g_new0(guint8, (gsize)IMP_W * IMP_H * 4);
+	switch (kind) {
+	case 0:
+		/* houses behind, then the curtain wall with merlons, three towers */
+		for (x = 6; x < 58; x += 9) {
+			imp_fill(rgba, x, 12, x + 7, 22, wood);
+			imp_roof(rgba, x - 1, x + 8, 12, 7, roof);
+		}
+		imp_fill(rgba, 0, 20, IMP_W, IMP_H, stone);
+		for (x = 0; x < IMP_W; x += 4)
+			imp_fill(rgba, x, 18, x + 2, 20, stone);
+		for (x = 4; x < IMP_W; x += 26) {
+			imp_fill(rgba, x, 8, x + 7, IMP_H, dark);
+			imp_roof(rgba, x - 1, x + 8, 8, 1, roof);
+		}
+		break;
+	case 1:
+		/* a handful of houses, a taller hall in the middle */
+		for (x = 4; x < 60; x += 11) {
+			gint h = (x == 26) ? 14 : 20;
+
+			imp_fill(rgba, x, h, x + 9, IMP_H, wood);
+			imp_roof(rgba, x - 1, x + 10, h, h - 6, roof);
+		}
+		break;
+	default:
+		/* a keep: a broad tower with a broken crown and a low wall */
+		imp_fill(rgba, 20, 6, 44, IMP_H, dark);
+		for (x = 20; x < 44; x += 5)
+			imp_fill(rgba, x, (x / 5) % 2 == 0 ? 2 : 4, x + 3, 6, dark);
+		imp_fill(rgba, 6, 22, 58, IMP_H, stone);
+		break;
+	}
+	return grl_image_new_from_pixels(IMP_W, IMP_H, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, rgba);
 }

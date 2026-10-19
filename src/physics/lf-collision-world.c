@@ -1213,6 +1213,48 @@ lf_collision_world_raycast_solid(
 	return raycast_internal(self, origin, direction, max_distance, FALSE, out_hit);
 }
 
+guint
+lf_collision_world_count_walls(
+	LfCollisionWorld *self,
+	const gfloat     *from,
+	const gfloat     *to,
+	guint             max_walls
+){
+	gfloat origin[3];
+	gfloat direction[3];
+	gfloat remaining;
+	guint walls;
+	guint k;
+
+	g_return_val_if_fail(LF_IS_COLLISION_WORLD(self), 0);
+	g_return_val_if_fail(from != NULL && to != NULL, 0);
+
+	for (k = 0; k < 3; k++) {
+		origin[k] = from[k];
+		direction[k] = to[k] - from[k];
+	}
+	remaining = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] +
+	                  direction[2] * direction[2]);
+	if (remaining < 1e-4f)
+		return 0;
+	for (k = 0; k < 3; k++)
+		direction[k] /= remaining;
+
+	walls = 0;
+	while (walls < max_walls && remaining > 0.25f) {
+		LfCollisionHit hit;
+
+		if (!raycast_internal(self, origin, direction, remaining, FALSE, &hit))
+			break;
+		walls++;
+		/* step past the surface (a bit more than a wall's thickness) */
+		for (k = 0; k < 3; k++)
+			origin[k] += direction[k] * (hit.distance + 0.2f);
+		remaining -= hit.distance + 0.2f;
+	}
+	return walls;
+}
+
 /* --- capsule --- */
 
 gboolean

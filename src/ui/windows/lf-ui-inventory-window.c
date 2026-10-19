@@ -41,6 +41,8 @@
 #include "ui/windows/lf-ui-windows-private.h"
 #include "ui/windows/lootfilter/lf-ui-loot-filter-private.h"
 #include "ui/windows/gear/lf-ui-gear-private.h"
+#include "replace/lf-dfu-sidecars-private.h"
+#include "items/lf-items-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -937,16 +939,39 @@ lf_ui_win_doll_refresh(
 		LfItem *item;
 		gint archive;
 		gint record;
+		gint dye;
 
 		item = (LfItem *)g_ptr_array_index(worn, i);
 		item_icon(item, TRUE, &archive, &record);
 		if (!lf_ui_win_texture_offset(w, archive, record, &x, &y, &width, &height))
 			continue;
+		dye = lf_item_get_dye(item);
+		/* gaps G8: a pack's rectangle for the item (OverridePaperdollItemRect) */
+		if (session != NULL && lf_session_get_assets(session) != NULL) {
+			gfloat rect[4];
+
+			rect[0] = (gfloat)x;
+			rect[1] = (gfloat)y;
+			rect[2] = (gfloat)width;
+			rect[3] = (gfloat)height;
+			if (lf_dfu_get_paperdoll_rect(lf_assets_get_vfs(lf_session_get_assets(session)),
+			                              (guint)archive, (guint)record, 0, dye, rect) &&
+			    rect[2] >= 1.0f && rect[3] >= 1.0f) {
+				x = (gint)floorf(rect[0] + 0.5f);
+				y = (gint)floorf(rect[1] + 0.5f);
+				width = (guint)(rect[2] + 0.5f);
+				height = (guint)(rect[3] + 0.5f);
+			}
+		}
 		suffix = g_strdup_printf("Item%u", shown);
 		layer = doll_part(w, prefix, suffix);
 		if (!doll_place(layer, x, y, width, height))
 			continue;
-		source = g_strdup_printf("texture:%d/%d/0", archive, record);
+		/* gaps G8: a dyed item asks for its dye's picture */
+		if (lf_dfu_dye_name(dye) != NULL)
+			source = g_strdup_printf("texture:%d/%d/0?dye=%d", archive, record, dye);
+		else
+			source = g_strdup_printf("texture:%d/%d/0", archive, record);
 		lf_ui_texture_set_source(LF_UI_TEXTURE(layer), source);
 		lf_ui_frame_show(layer);
 		if (rects != NULL) {

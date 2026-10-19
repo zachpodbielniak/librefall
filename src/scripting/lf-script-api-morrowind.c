@@ -22,6 +22,10 @@
  *   kind(arms, slot) -> string|nil  skin, clothing or armor there
  *   effect(arms) -> number      seconds the spell effect still shows
  *   npc_bodies() -> int         townspeople drawn as bodies
+ *   quiver(arms) -> int         arrows shown in the quiver (gaps G8)
+ *   nocked(arms) -> bool        an arrow is on the bow (gaps G8)
+ *   blocking(arms) -> bool      the shield is raised (gaps G8)
+ *   played(arms) -> number      seconds the group has played (gaps G8)
  */
 
 #include "librefall.h"
@@ -290,6 +294,87 @@ host_morrowind_npc_bodies(
 	return TRUE;
 }
 
+/* gaps G8: quiver(arms) -> the arrows shown in the quiver */
+static gboolean
+host_morrowind_quiver(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMwActor *actor;
+
+	(void)scripting;
+	if (!find_actor(user_data, "lf.morrowind.quiver", n_args, args, 0, 1, &actor, error))
+		return FALSE;
+	lf_script_return_int(return_value, actor != NULL ? (gint64)lf_mw_actor_get_quiver_count(actor) : 0);
+	return TRUE;
+}
+
+/* gaps G8: nocked(arms) -> an arrow is on the bow */
+static gboolean
+host_morrowind_nocked(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMwActor *actor;
+	gfloat matrix[16];
+
+	(void)scripting;
+	if (!find_actor(user_data, "lf.morrowind.nocked", n_args, args, 0, 1, &actor, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, actor != NULL && lf_mw_actor_get_arrow_matrix(actor, matrix));
+	return TRUE;
+}
+
+/* gaps G8: blocking(arms) -> the shield is raised */
+static gboolean
+host_morrowind_blocking(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMwActor *actor;
+
+	(void)scripting;
+	if (!find_actor(user_data, "lf.morrowind.blocking", n_args, args, 0, 1, &actor, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, actor != NULL && lf_mw_actor_is_blocking(actor));
+	return TRUE;
+}
+
+/* gaps G8: played(arms) -> seconds since the playing range's start */
+static gboolean
+host_morrowind_played(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfMwActor *actor;
+	gfloat start;
+	gfloat now;
+
+	(void)scripting;
+	if (!find_actor(user_data, "lf.morrowind.played", n_args, args, 0, 1, &actor, error))
+		return FALSE;
+	start = 0.0f;
+	now = actor != NULL ? lf_mw_actor_get_time(actor, &start, NULL) : 0.0f;
+	lf_script_return_double(return_value, actor != NULL ? (gdouble)(now - start) : 0.0);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_morrowind_functions[] = {
 	{ "lf_morrowind_active", host_morrowind_active },
 	{ "lf_morrowind_error", host_morrowind_error },
@@ -302,5 +387,9 @@ const LfHostFunction lf_script_api_morrowind_functions[] = {
 	{ "lf_morrowind_kind", host_morrowind_kind },
 	{ "lf_morrowind_effect", host_morrowind_effect },
 	{ "lf_morrowind_npc_bodies", host_morrowind_npc_bodies },
+	{ "lf_morrowind_quiver", host_morrowind_quiver },
+	{ "lf_morrowind_nocked", host_morrowind_nocked },
+	{ "lf_morrowind_blocking", host_morrowind_blocking },
+	{ "lf_morrowind_played", host_morrowind_played },
 	{ NULL, NULL }
 };

@@ -7,8 +7,11 @@
 --
 -- Run by `make test-window` (tests/window/README.org).  The quick start,
 -- then Daggerfall at noon, god mode, the clock still.  One PNG per step:
---   01-following         a black horse and the caravan (placeholder boxes)
+--   01-following         a black horse and the caravan (our own model, a rope harness)
 --                        that followed the player, seen from ahead
+--   01b-cart-ridden      in cart mode, third person: the caravan behind the
+--                        player, its traces on the horse under them (gaps G8)
+--   01c-cart-walk        back on foot (no screenshot worth keeping)
 --   02-coats             two more horses in their coats (palomino, grey)
 --                        beside the black one: palette recolours
 --   03-yard-stable       the stable's window: three horses for sale, the
@@ -71,6 +74,24 @@ local steps = {
 		lf.test.assert(lf.steeds.near(horse, 8), "the horse followed")
 		lf.test.assert(lf.steeds.near(wagon, 14), "the caravan followed")
 		look_at(horse, 9, 3)
+	end },
+
+	-- gaps G8: in cart mode, seen from behind, the ridden caravan follows
+	-- the player with its harness on the horse under them
+	{ name = "01b-cart-ridden", wait = 40, act = function()
+		lf.steeds.place_beside(horse)
+		lf.steeds.place_beside(wagon)
+		lf.steeds.ride("cart")
+		lf.set_camera_mode("third-person")
+		-- drive on 6 m northward, then look back over the caravan
+		lf.player.teleport(lf.player.x(), lf.player.y() + 0.2, lf.player.z() - 6)
+	end, before_shot = function()
+		lf.player.look(20, -18)
+		lf.test.assert(lf.steeds.steed(wagon):find("\tridden\t") ~= nil, "the caravan is ridden")
+	end },
+	{ name = "01c-cart-walk", wait = 10, act = function()
+		lf.steeds.ride("foot")
+		lf.set_camera_mode("first-person")
 	end },
 
 	{ name = "02-coats", wait = 30, act = function()

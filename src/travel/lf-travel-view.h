@@ -66,8 +66,9 @@ G_BEGIN_DECLS
  * @type: its location type
  * @map_x: its map pixel X
  * @map_y: its map pixel Y
- * @position: (array fixed-size=3): its engine position (at the player's
- *   height)
+ * @position: (array fixed-size=3): its engine position, on the far ground
+ *   as the horizon ring builds it from WOODS.WLD (gaps G8; the player's
+ *   height before)
  * @distance: metres from the player
  * A far place the view marks.  Reference-counted.
  */
@@ -206,6 +207,46 @@ lf_travel_view_click(
 	const gfloat  *point,
 	GError       **error
 );
+
+/**
+ * LF_TRAVEL_VIEW_IMPOSTOR_KINDS:
+ * The number of impostor pictures (gaps G8): 0 a walled city, 1 a
+ * village or hamlet, 2 a dungeon's keep.
+ */
+#define LF_TRAVEL_VIEW_IMPOSTOR_KINDS (3)
+
+/**
+ * lf_travel_view_impostor_size:
+ * @type: a far place's location type
+ * @out_width: (out) (optional): the impostor's width, metres
+ * @out_height: (out) (optional): its height, metres
+ *
+ * Gaps G8: the stand-in a far place past the streamed grid is drawn as in
+ * the travel view (an upright picture on the far ground): a city 220 m
+ * wide, a hamlet 130 m, a village 80 m, a dungeon 60 m.
+ *
+ * Returns: the picture's kind, below %LF_TRAVEL_VIEW_IMPOSTOR_KINDS
+ */
+guint
+lf_travel_view_impostor_size(
+	LfLocationType  type,
+	gfloat         *out_width,
+	gfloat         *out_height
+);
+
+/**
+ * lf_travel_view_impostor_image:
+ * @kind: a picture kind below %LF_TRAVEL_VIEW_IMPOSTOR_KINDS
+ *
+ * Gaps G8: the impostor's picture, our own and drawn here (no art is
+ * read): a walled city's walls, towers and roofs, a village's houses, a
+ * keep's broken tower, as a 64 x 32 RGBA image transparent around the
+ * silhouette.  Headless.
+ *
+ * Returns: (transfer full) (nullable): the image, %NULL for another kind
+ */
+GrlImage *
+lf_travel_view_impostor_image(guint kind);
 
 G_END_DECLS
 

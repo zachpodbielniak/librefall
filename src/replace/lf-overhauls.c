@@ -153,7 +153,7 @@ classify(const gchar *relative)
 		if (g_str_has_prefix(base, "song_") &&
 		    (has_suffix_ci(base, ".ogg") || has_suffix_ci(base, ".mid")))
 			return LF_PACK_CONTENT_MUSIC;
-		if (has_suffix_ci(base, ".wav") || has_suffix_ci(base, ".ogg"))
+		if (has_suffix_ci(base, ".wav") || has_suffix_ci(base, ".ogg") || has_suffix_ci(base, ".mp3"))
 			return LF_PACK_CONTENT_SOUNDS;
 		return LF_PACK_CONTENT_NONE;
 	}

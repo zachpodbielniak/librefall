@@ -32,6 +32,7 @@
 #include "util/lf-perf-private.h"
 #include "world/lf-frustum-private.h"
 #include "world/lf-scene-private.h"
+#include "world/lf-terrain-rivers-private.h"
 #include "world/lf-sky-private.h"
 
 #include <libregnum.h>
@@ -351,6 +352,22 @@ overworld_new(
 	 * pixel on (video.landforms applies to overworlds made after it
 	 * changes: the next game or load) */
 	lf_terrain_sampler_set_landform_relief(self->sampler, lf_world_look_get_landform_relief(config));
+	{
+		gdouble river_depth;
+
+		river_depth = 0.0;
+		g_object_get(config, "video-river-beds", &river_depth, NULL);
+		lf_terrain_sampler_set_river_depth(self->sampler, river_depth);
+	}
+	{
+		gboolean streams;
+
+		/* gaps G8: Basic Roads' streams, generated */
+		streams = FALSE;
+		g_object_get(config, "travel-streams", &streams, NULL);
+		if (streams)
+			lf_terrain_sampler_set_streams(self->sampler, TRUE);
+	}
 	self->look = lf_world_look_new(config);
 	self->plan = lf_streaming_plan_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);

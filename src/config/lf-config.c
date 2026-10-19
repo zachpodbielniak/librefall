@@ -693,6 +693,14 @@ enum {
 	PROP_COMBAT_TAB_TARGETING_CLICK_SWINGS,
 	/* wallet: the gaps unit (G4) */
 	PROP_WALLET_BANK_VAULT,
+	/* gaps G8: rendering */
+	PROP_VIDEO_BILLBOARD_SHADOWS,
+	PROP_VIDEO_SHARPEN,
+	PROP_AUDIO_OCCLUSION,
+	PROP_VIDEO_SKY_CLOUD_VOLUME,
+	PROP_VIDEO_RIVER_BEDS,
+	PROP_TRAVEL_STREAMS,
+	PROP_DFMOD_VORBIS_SETUPS,
 
 	N_PROPS
 };
@@ -6590,6 +6598,82 @@ lf_config_class_init(LfConfigClass *klass)
 		"the bank's window (Daggerfall's banks keep gold and letters of credit only; what is in a vault "
 		"can always be taken out, also with this off) (the gaps unit)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-billboard-shadows:
+	 *
+	 * Trees, flats and actors in the shadow maps.
+	 */
+	properties[PROP_VIDEO_BILLBOARD_SHADOWS] = g_param_spec_boolean("video-billboard-shadows", NULL,
+		"Trees, flats and actors cast and receive the sun's shadows and the clouds' shadows "
+		"(with video.shadows on; the quads stand upright facing the light) (gaps G8)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sharpen:
+	 *
+	 * The contrast-adaptive sharpening pass.
+	 */
+	properties[PROP_VIDEO_SHARPEN] = g_param_spec_double("video-sharpen", NULL,
+		"Strength of the contrast-adaptive sharpening pass over the 3D view, 0 (off) to 1; it "
+		"pays back the softness of video.render-scale below 1 and leaves flat areas and "
+		"full-range edges alone (gaps G8)",
+		0.0, 1.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-occlusion:
+	 *
+	 * Sounds behind walls are muffled.
+	 */
+	properties[PROP_AUDIO_OCCLUSION] = g_param_spec_boolean("audio-occlusion", NULL,
+		"Positional sound effects behind walls are muffled and quieter, per voice (one wall: a "
+		"low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4), decided when "
+		"the voice starts; needs audio.positional-sfx (gaps G8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-sky-cloud-volume:
+	 *
+	 * The clouds raymarched as a volume.
+	 */
+	properties[PROP_VIDEO_SKY_CLOUD_VOLUME] = g_param_spec_boolean("video-sky-cloud-volume", NULL,
+		"Draw the clouds as a raymarched volume (twelve samples through the deck along the eye ray, "
+		"Beer's-law absorption, sun shading) instead of stacked slices; needs video.sky-clouds "
+		"(gaps G8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-river-beds:
+	 *
+	 * River beds cut into the landforms.
+	 */
+	properties[PROP_VIDEO_RIVER_BEDS] = g_param_spec_double("video-river-beds", NULL,
+		"Depth in metres of the river beds cut into the land along meandering lines (0: none), "
+		"filled with water to a little over their middle; applies from the next game or load, "
+		"as video.landforms does; roads on hillsides are cut into benches whenever video.landforms is on (gaps G8)",
+		0.0, 40.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-streams:
+	 *
+	 * Streams generated from the map and painted into the terrain (gaps G8).
+	 */
+	properties[PROP_TRAVEL_STREAMS] = g_param_spec_boolean("travel-streams", NULL,
+		"Streams running from the uplands down to the sea, generated from the map's heights and "
+		"painted into the terrain as water in a shallow bed (Basic Roads' streams; applies from "
+		"the next game or load) (gaps G8)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:dfmod-vorbis-setups:
+	 *
+	 * Where the Vorbis setup headers of .dfmod AudioClips are (gaps G8).
+	 */
+	properties[PROP_DFMOD_VORBIS_SETUPS] = g_param_spec_string("dfmod-vorbis-setups", NULL,
+		"A directory of Vorbis setup headers (setup_XXXXXXXX.bin, named by their CRC-32) that "
+		"Vorbis AudioClips in .dfmod bundles are rebuilt with; FMOD keeps only the header's CRC "
+		"(null: <your data directory>/librefall/vorbis-setups) (gaps G8)",
+		NULL, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

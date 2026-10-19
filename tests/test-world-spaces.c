@@ -22,6 +22,7 @@
 
 #include <librefall.h>
 #include "fixtures/lf-test-data.h"
+#include "formats/lf-mesh-private.h"
 #include "fixtures/lf-test-maps.h"
 #include "fixtures/lf-test-world.h"
 
@@ -473,6 +474,81 @@ test_dungeon_start(
 		g_assert_cmpfloat_with_epsilon(arrival.position[1], eye[1] - LF_CAMERA_RIG_EYE_HEIGHT, EPS);
 	else
 		g_assert_cmpfloat(arrival.position[1], <=, eye[1]);
+}
+
+/*
+ * gaps G8: a model placed after the dungeon's collision went to the
+ * collision world (lf.models.place) is solid from the next update.
+ */
+static void
+test_dungeon_late_model_collision(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfMesh) mesh = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	static const guint8 white[4] = { 255, 255, 255, 255 };
+	LfMeshPoint face[4];
+	LfCollisionHit hit;
+	LfCollisionWorld *collision;
+	LfTransform engine;
+	gfloat from[3];
+	gfloat toward[3] = { 1.0f, 0.0f, 0.0f };
+	gfloat feet[3];
+	gfloat offset[3];
+	guint before;
+	guint submesh;
+	gint index;
+	guint k;
+
+	(void)data;
+	g_assert_true(lf_world_enter_dungeon(f->world, f->castle, FALSE, &error));
+	g_assert_no_error(error);
+	collision = lf_world_get_collision(f->world);
+	before = lf_collision_world_get_triangle_count(collision);
+
+	/* a wall two metres east of a spot clear of the dungeon, 2 m high and 2 m wide:
+	 * Daggerfall's Y points down, 40 units a metre */
+	memset(face, 0, sizeof(face));
+	face[0].x = 80.0f;  face[0].y = 0.0f;   face[0].z = -40.0f;
+	face[1].x = 80.0f;  face[1].y = 0.0f;   face[1].z = 40.0f;
+	face[2].x = 80.0f;  face[2].y = -80.0f; face[2].z = 40.0f;
+	face[3].x = 80.0f;  face[3].y = -80.0f; face[3].z = -40.0f;
+	for (k = 0; k < 4; k++)
+		face[k].nx = -1.0f;
+	image = grl_image_new_from_pixels(1, 1, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, white);
+	mesh = lf_mesh_new(7000, 0.0f);
+	submesh = lf_mesh_submesh_for_image(mesh, "late-wall", image, white, FALSE);
+	lf_mesh_add_face(mesh, submesh, face, 4);
+	lf_transform_identity(&engine);
+	engine.m[12] = 1000.0f;                 /* far from the dungeon's own walls */
+	engine.m[13] = 500.0f;
+	engine.m[14] = 1000.0f;
+	index = lf_scene_add_model_mesh(lf_world_get_scene(f->world), mesh, &engine, TRUE, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(index, >=, 0);
+
+	/* the scene's geometry has it; the world does not yet */
+	from[0] = 1000.0f;
+	from[1] = 501.0f;
+	from[2] = 1000.0f;
+	g_assert_false(lf_collision_world_raycast(collision, from, toward, 10.0f, &hit));
+	g_assert_cmpuint(lf_collision_world_get_triangle_count(collision), ==, before);
+
+	/* the next update hands the new triangles over */
+	feet[0] = 0.0f;
+	feet[1] = 0.0f;
+	feet[2] = 0.0f;
+	lf_world_update(f->world, feet, 0.0, offset);
+	g_assert_cmpuint(lf_collision_world_get_triangle_count(collision), >, before);
+	g_assert_true(lf_collision_world_raycast(collision, from, toward, 10.0f, &hit));
+	g_assert_cmpfloat_with_epsilon(hit.distance, 2.0f, 0.01f);
+
+	/* nothing is added twice by later updates */
+	before = lf_collision_world_get_triangle_count(collision);
+	lf_world_update(f->world, feet, 0.0, offset);
+	g_assert_cmpuint(lf_collision_world_get_triangle_count(collision), ==, before);
 }
 
 /* walking in prefers the enter marker; without one, the start marker */
@@ -1059,6 +1135,7 @@ main(
 
 	ADD("/world-spaces/initial", test_initial);
 	ADD("/world-spaces/dungeon/start", test_dungeon_start);
+	ADD("/world-spaces/dungeon/late-model-collision", test_dungeon_late_model_collision);
 	ADD("/world-spaces/dungeon/enter-marker-fallback", test_dungeon_enter_marker_fallback);
 	ADD("/world-spaces/dungeon/missing", test_dungeon_missing);
 	ADD("/world-spaces/dungeon/exit", test_dungeon_exit);

@@ -47,6 +47,7 @@
  *   yard_take(index) -> bool              windowed: as a click and Take
  *   open_holdings([cargo]) -> bool        windowed
  *   holdings_lines() -> string            the open tab's rows, "\n" joined
+ *   ride(mode) -> bool                    lf_transport_set_mode(); refusals raise (G8)
  */
 
 #include "librefall.h"
@@ -437,6 +438,30 @@ HOST(host_speed)
 		return FALSE;
 	}
 	lf_script_return_double(return_value, lf_transport_get_ride_speed(transport, mode));
+	return TRUE;
+}
+
+/* lf.steeds.ride(mode) -> bool (gaps G8): the transport's mode, "foot",
+ * "horse", "cart" or "ship" */
+HOST(host_ride)
+{
+	LfSession *session;
+	LfTransport *transport;
+	LfTransportMode mode;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.steeds.ride", n_args, 1, 1, error) ||
+	    (session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.steeds.ride", error)) == NULL ||
+	    !require_mode("lf.steeds.ride", args, &mode, error))
+		return FALSE;
+	transport = lf_transport_get_for_session(session);
+	if (transport == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "lf.steeds.ride: no transport");
+		return FALSE;
+	}
+	if (!lf_transport_set_mode(transport, mode, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, TRUE);
 	return TRUE;
 }
 
@@ -836,5 +861,6 @@ const LfHostFunction lf_script_api_steeds_functions[] = {
 	{ "lf_steeds_yard_take", host_yard_take },
 	{ "lf_steeds_open_holdings", host_open_holdings },
 	{ "lf_steeds_holdings_lines", host_holdings_lines },
+	{ "lf_steeds_ride", host_ride },
 	{ NULL, NULL }
 };

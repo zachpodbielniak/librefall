@@ -26,6 +26,8 @@
 #include "world/lf-scene-private.h"
 #include "world/lf-scene-geometry-private.h"
 #include "world/lf-lighting-private.h"
+#include "world/lf-mesh-rig-private.h"
+#include "formats/lf-mesh-private.h"
 #include "util/lf-perf-private.h"
 
 #include <libregnum.h>
@@ -66,6 +68,7 @@ typedef struct {
 	LfMesh      *mesh;       /* referenced */
 	LfTransform  transform;  /* engine space */
 	gboolean     visible;
+	gdouble      clock;      /* seconds into the rig's clip (a moving glTF, G8) */
 } ModelProp;
 
 typedef struct {
@@ -967,6 +970,15 @@ lf_scene_update(
 
 	g_return_if_fail(LF_IS_SCENE(self));
 
+	/* gaps G8: the moving glTF props keep their own clocks */
+	for (i = 0; i < self->props->len; i++) {
+		ModelProp *prop;
+
+		prop = &g_array_index(self->props, ModelProp, i);
+		if (lf_mesh_get_rig(prop->mesh) != NULL)
+			prop->clock += delta;
+	}
+
 	/* advance in whole frames; every animated flat steps together */
 	self->anim_time += delta;
 	steps = (guint)(self->anim_time * LF_SCENE_FLAT_FPS);
@@ -1084,6 +1096,7 @@ draw_props(LfScene *self)
 	for (i = 0; i < self->props->len; i++) {
 		const ModelProp *prop;
 		LfModelBatch *batch;
+		LfMeshRig *rig;
 
 		prop = &g_array_index(self->props, ModelProp, i);
 		if (!prop->visible)
@@ -1094,7 +1107,13 @@ draw_props(LfScene *self)
 			continue;
 		grl_rlgl_push_matrix();
 		grl_rlgl_mult_matrixf(prop->transform.m);
-		lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
+		rig = lf_mesh_get_rig(prop->mesh);
+		if (rig != NULL) {
+			/* gaps G8: a moving glTF is drawn posed by its own clock */
+			lf_mesh_rig_draw(rig, self->assets, prop->clock);
+		} else {
+			lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
+		}
 		grl_rlgl_pop_matrix();
 	}
 }
@@ -1162,14 +1181,29 @@ lf_scene_draw(
 	eye.y = camera_position[1];
 	eye.z = camera_position[2];
 
-	/* M14: a shadow pass draws the static models only (billboards face
-	 * the eye, not the light) */
+	/* M14: a shadow pass draws the static models; gaps G8: the flats and
+	 * trees too, upright and facing the light (video.billboard-shadows) */
 	if (lf_lighting_is_shadow_pass()) {
+		LrgShadowRenderer *renderer;
+
 		lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
 		draw_objects(self);
 		draw_props(self);
+		renderer = lf_lighting_get_pass_renderer();
+		if (renderer != NULL && lf_lighting_get_billboard_shadows()) {
+			gint mode;
+
+			/* the sun's and the moon's cascades only: a torch's cube
+			 * faces would draw a town pixel's thousands of flats six
+			 * times for a few metres of shadow (about a millisecond at
+			 * night on ultra); the actors still cast into them */
+			mode = 0;
+			if (lrg_shadow_renderer_get_pass_state(renderer, &mode, NULL, NULL) && mode == 0)
+				lrg_billboard_batch_draw_shadow(self->billboards, renderer, &eye);
+		}
 		return;
 	}
+	lrg_billboard_batch_set_receive_shadows(self->billboards, lf_lighting_get_billboard_shadows());
 
 	mark_emissive_flats(self);
 	lf_perf_begin(LF_PERF_MODELS);

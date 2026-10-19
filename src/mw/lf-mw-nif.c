@@ -80,6 +80,8 @@ block_clear(NifBlock *b)
 		g_free(b->geom);
 	}
 	g_free(b->file_name);
+	g_clear_pointer(&b->px_data, g_bytes_unref);
+	g_clear_pointer(&b->palette_data, g_bytes_unref);
 	g_clear_pointer(&b->bones, g_array_unref);
 	if (b->skin_info != NULL) {
 		for (i = 0; i < b->skin_info->n_bones; i++) {
@@ -103,6 +105,22 @@ block_clear(NifBlock *b)
 		g_array_unref(b->text_keys);
 	}
 	g_free(b->string_value);
+	if (b->float_keys != NULL) {
+		key_group_clear(b->float_keys);
+		g_free(b->float_keys);
+	}
+	if (b->uv_groups != NULL) {
+		for (i = 0; i < 4; i++)
+			key_group_clear(&b->uv_groups[i]);
+		g_free(b->uv_groups);
+	}
+	g_clear_pointer(&b->vis_keys, g_array_unref);
+	for (i = 0; i < b->n_morphs; i++) {
+		key_group_clear(&b->morphs[i].weights);
+		g_free(b->morphs[i].offsets);
+	}
+	g_free(b->morphs);
+	g_free(b->emitter);
 }
 
 static void
@@ -736,23 +754,46 @@ pixel_data(
 ){
 	guint32 n_mips;
 	guint32 n_pixels;
+	guint32 first[3];
+	gsize at;
+	guint i;
 
-	(void)b;
-	lf_bin_reader_u32(&c->r);  /* pixel format */
-	skip(c, 16);               /* red, green, blue, alpha masks */
-	lf_bin_reader_u32(&c->r);  /* bits per pixel */
+	b->px_format = lf_bin_reader_u32(&c->r);
+	for (i = 0; i < 4; i++)
+		b->px_masks[i] = lf_bin_reader_u32(&c->r);
+	b->px_bpp = lf_bin_reader_u32(&c->r);
 	skip(c, 8);                /* fast compare */
-	read_ref(c);               /* palette */
+	b->px_palette = read_ref(c);
 	n_mips = lf_bin_reader_u32(&c->r);
 	lf_bin_reader_u32(&c->r);  /* bytes per pixel */
 	if (!need(c, n_mips, 12))
 		return FALSE;
-	skip(c, (gsize)n_mips * 12);
+	/* the first level: width, height, offset into the pixels */
+	first[0] = first[1] = first[2] = 0;
+	for (i = 0; i < n_mips; i++) {
+		guint32 w = lf_bin_reader_u32(&c->r);
+		guint32 h = lf_bin_reader_u32(&c->r);
+		guint32 o = lf_bin_reader_u32(&c->r);
+
+		if (i == 0) {
+			first[0] = w;
+			first[1] = h;
+			first[2] = o;
+		}
+	}
 	n_pixels = lf_bin_reader_u32(&c->r);
 	if (!need(c, n_pixels, 1))
 		return FALSE;
+	at = c->r.pos;
 	skip(c, n_pixels);
-	return ok(c);
+	if (!ok(c))
+		return FALSE;
+	/* keep the first mip's bytes when they lie inside the pixels */
+	b->px_width = first[0];
+	b->px_height = first[1];
+	if (n_mips > 0 && first[2] <= n_pixels)
+		b->px_data = g_bytes_new(c->r.data + at + first[2], (gsize)n_pixels - first[2]);
+	return TRUE;
 }
 
 static gboolean
@@ -761,14 +802,18 @@ palette(
 	NifBlock *b
 ){
 	guint32 n;
+	gsize at;
 
-	(void)b;
 	lf_bin_reader_u8(&c->r);
 	n = lf_bin_reader_u32(&c->r);
 	if (!need(c, n, 4))
 		return FALSE;
+	at = c->r.pos;
 	skip(c, (gsize)n * 4);
-	return ok(c);
+	if (!ok(c))
+		return FALSE;
+	b->palette_data = g_bytes_new(c->r.data + at, (gsize)n * 4);
+	return TRUE;
 }
 
 /* --- extra data --- */
@@ -939,19 +984,26 @@ keyframe_data(
 	return key_group(c, &k->scales, 1);
 }
 
-/* NiFloatData, NiPosData, NiColorData: one key group, not kept */
+/* NiFloatData, NiPosData, NiColorData: one key group (gaps G8: kept for
+ * the alpha, material colour and particle colour controllers) */
+static gboolean
+keep_group(
+	Ctx      *c,
+	NifBlock *b,
+	guint     ncomp
+){
+	if (b->float_keys == NULL)
+		b->float_keys = g_new0(NifKeyGroup, 1);
+	b->key_comps = ncomp;
+	return key_group(c, b->float_keys, ncomp);
+}
+
 static gboolean
 float_data(
 	Ctx      *c,
 	NifBlock *b
 ){
-	NifKeyGroup group = { 0, NULL };
-	gboolean result;
-
-	(void)b;
-	result = key_group(c, &group, 1);
-	key_group_clear(&group);
-	return result;
+	return keep_group(c, b, 1);
 }
 
 static gboolean
@@ -959,13 +1011,7 @@ pos_data(
 	Ctx      *c,
 	NifBlock *b
 ){
-	NifKeyGroup group = { 0, NULL };
-	gboolean result;
-
-	(void)b;
-	result = key_group(c, &group, 3);
-	key_group_clear(&group);
-	return result;
+	return keep_group(c, b, 3);
 }
 
 static gboolean
@@ -973,15 +1019,10 @@ color_data(
 	Ctx      *c,
 	NifBlock *b
 ){
-	NifKeyGroup group = { 0, NULL };
-	gboolean result;
-
-	(void)b;
-	result = key_group(c, &group, 4);
-	key_group_clear(&group);
-	return result;
+	return keep_group(c, b, 4);
 }
 
+/* NiUVData: four float groups (u, v offsets, u, v tilings) */
 static gboolean
 uv_data(
 	Ctx      *c,
@@ -989,8 +1030,9 @@ uv_data(
 ){
 	guint i;
 
+	b->uv_groups = g_new0(NifKeyGroup, 4);
 	for (i = 0; i < 4 && ok(c); i++) {
-		if (!float_data(c, b))
+		if (!key_group(c, &b->uv_groups[i], 1))
 			return FALSE;
 	}
 	return ok(c);
@@ -1002,12 +1044,19 @@ vis_data(
 	NifBlock *b
 ){
 	guint32 n;
+	guint32 i;
 
-	(void)b;
 	n = lf_bin_reader_u32(&c->r);
 	if (!need(c, n, 5))
 		return FALSE;
-	skip(c, (gsize)n * 5);  /* time, visible byte */
+	b->vis_keys = g_array_sized_new(FALSE, TRUE, sizeof(NifVisKey), n);
+	for (i = 0; i < n && ok(c); i++) {
+		NifVisKey key;
+
+		key.time = lf_bin_reader_f32(&c->r);
+		key.visible = lf_bin_reader_u8(&c->r) != 0;
+		g_array_append_val(b->vis_keys, key);
+	}
 	return ok(c);
 }
 
@@ -1020,31 +1069,40 @@ morph_data(
 	guint32 n_vertices;
 	guint32 m;
 
-	(void)b;
 	n_morphs = lf_bin_reader_u32(&c->r);
 	n_vertices = lf_bin_reader_u32(&c->r);
-	lf_bin_reader_u8(&c->r);  /* relative targets */
+	b->morph_relative = lf_bin_reader_u8(&c->r) != 0;
 	if (!need(c, n_morphs, 8))
 		return FALSE;
+	if (n_vertices > 65535)
+		return fail(c, "a morph of %u vertices", n_vertices);
+	b->morphs = g_new0(NifMorph, MAX(n_morphs, 1u));
+	b->morph_vertices = n_vertices;
 	for (m = 0; m < n_morphs && ok(c); m++) {
+		NifMorph *morph = &b->morphs[m];
 		guint32 n_keys;
 		guint32 type;
 		guint32 i;
 
+		b->n_morphs = m + 1;
 		n_keys = lf_bin_reader_u32(&c->r);
 		type = lf_bin_reader_u32(&c->r);
 		if (n_keys > 0 && !key_type_valid(type))
 			return fail(c, "unknown morph key type %u", type);
 		if (!need(c, n_keys, 8))
 			return FALSE;
+		morph->weights.interpolation = type;
+		morph->weights.keys = g_array_sized_new(FALSE, TRUE, sizeof(NifKey), n_keys);
 		for (i = 0; i < n_keys && ok(c); i++) {
 			NifKey key;
 
 			read_key(c, &key, 1, type);
+			g_array_append_val(morph->weights.keys, key);
 		}
 		if (!need(c, n_vertices, 12))
 			return FALSE;
-		skip(c, (gsize)n_vertices * 12);
+		morph->offsets = g_new(gfloat, (gsize)n_vertices * 3 + 1);
+		read_floats(c, morph->offsets, n_vertices * 3);
 	}
 	return ok(c);
 }
@@ -1150,24 +1208,41 @@ particle_system_controller(
 	NifBlock *b
 ){
 	guint16 n_particles;
+	NifEmitter *e;
 
 	time_controller(c, b);
-	skip(c, 6 * 4);    /* speed, variation, declination, variation, planar angle, variation */
-	skip(c, 12 + 16);  /* initial normal, initial colour */
-	skip(c, 3 * 4);    /* initial size, emit start, emit stop */
+	/* gaps G8: the emitter is kept for the particle effects */
+	e = g_new0(NifEmitter, 1);
+	b->emitter = e;
+	e->speed = lf_bin_reader_f32(&c->r);
+	e->speed_variation = lf_bin_reader_f32(&c->r);
+	e->declination = lf_bin_reader_f32(&c->r);
+	e->declination_variation = lf_bin_reader_f32(&c->r);
+	e->planar_angle = lf_bin_reader_f32(&c->r);
+	e->planar_angle_variation = lf_bin_reader_f32(&c->r);
+	read_floats(c, e->initial_normal, 3);
+	read_floats(c, e->initial_color, 4);
+	e->initial_size = lf_bin_reader_f32(&c->r);
+	e->emit_start = lf_bin_reader_f32(&c->r);
+	e->emit_stop = lf_bin_reader_f32(&c->r);
 	lf_bin_reader_u8(&c->r);  /* reset particle system */
-	skip(c, 3 * 4);    /* birth rate, lifetime, lifetime variation */
-	skip(c, 2);        /* use birth rate, spawn on death */
-	skip(c, 12);       /* emitter dimensions */
-	read_ref(c);       /* emitter */
+	e->birth_rate = lf_bin_reader_f32(&c->r);
+	e->lifetime = lf_bin_reader_f32(&c->r);
+	e->lifetime_variation = lf_bin_reader_f32(&c->r);
+	e->use_birth_rate = lf_bin_reader_u8(&c->r) != 0;
+	e->spawn_on_death = lf_bin_reader_u8(&c->r) != 0;
+	read_floats(c, e->emitter_dimensions, 3);
+	e->emitter = read_ref(c);
 	skip(c, 2 + 4 + 2 + 4 + 4);  /* spawn generations, percentage, multiplier, speed and direction chaos */
 	n_particles = lf_bin_reader_u16(&c->r);
+	e->max_particles = n_particles;
 	lf_bin_reader_u16(&c->r);    /* valid */
 	if (!need(c, n_particles, 40))
 		return FALSE;
 	skip(c, (gsize)n_particles * 40);
 	read_ref(c);       /* emitter modifier */
 	b->data = read_ref(c);  /* first particle modifier */
+	e->modifier = b->data;
 	read_ref(c);       /* collider */
 	lf_bin_reader_u8(&c->r);  /* static target bound */
 	return ok(c);
@@ -1190,9 +1265,10 @@ gravity(
 	NifBlock *b
 ){
 	particle_modifier(c, b);
-	skip(c, 8);               /* decay, force */
-	lf_bin_reader_u32(&c->r); /* field type */
-	skip(c, 24);              /* position, direction */
+	b->modifier[0] = lf_bin_reader_f32(&c->r);           /* decay */
+	b->modifier[1] = lf_bin_reader_f32(&c->r);           /* force */
+	b->modifier[2] = (gfloat)lf_bin_reader_u32(&c->r);   /* 0 point, 1 planar */
+	read_floats(c, b->modifier + 3, 6);                  /* position, direction */
 	return ok(c);
 }
 
@@ -1202,7 +1278,8 @@ grow_fade(
 	NifBlock *b
 ){
 	particle_modifier(c, b);
-	skip(c, 8);
+	b->modifier[0] = lf_bin_reader_f32(&c->r);  /* grow time */
+	b->modifier[1] = lf_bin_reader_f32(&c->r);  /* fade time */
 	return ok(c);
 }
 
@@ -1555,6 +1632,7 @@ check_refs(
 		       ref_ok(self, b->target) && ref_ok(self, b->next_extra);
 		for (s = 0; s < NIF_TEX_SLOTS; s++)
 			good = good && ref_ok(self, b->textures[s].source);
+		good = good && (b->emitter == NULL || ref_ok(self, b->emitter->emitter));
 		if (!good) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 			            "%s: block %u (%s) references a block that does not exist",
@@ -1601,6 +1679,7 @@ block_defaults(NifBlock *b)
 	b->data = -1;
 	b->skin = -1;
 	b->pixel_data = -1;
+	b->px_palette = -1;
 	b->skin_data = -1;
 	b->skeleton_root = -1;
 	b->next_controller = -1;

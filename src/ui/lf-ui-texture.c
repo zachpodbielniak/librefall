@@ -226,6 +226,20 @@ parse_alpha(
 	return TRUE;
 }
 
+/* "dye=N" (gaps G8) */
+static gboolean
+parse_dye(
+	const gchar       *text,
+	LfUiTextureSource *source
+){
+	gint64 dye;
+
+	if (!g_str_has_prefix(text, "dye=") || !parse_number(text + 4, 0, 255, &dye))
+		return FALSE;
+	source->dye = (gint)dye;
+	return TRUE;
+}
+
 /*
  * lf_ui_texture_source_parse:
  * "<prefix>:<body>[?alpha=N][#x,y,w,h]"; the prefix is matched ignoring
@@ -266,9 +280,20 @@ lf_ui_texture_source_parse(
 		return NULL;
 	}
 
-	/* "?alpha=N": another transparent palette index (classic and cif) */
+	/* "?alpha=N": another transparent palette index (classic and cif);
+	 * gaps G8: "?dye=N" a texture source's dye */
 	source->alpha_index = LF_TRANSPARENT_INDEX;
+	source->dye = -1;
 	query = strchr(body, '?');
+	if (query != NULL && g_ascii_strcasecmp(prefix, "texture") == 0) {
+		*query = '\0';
+		if (!parse_dye(query + 1, source)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "texture source '%s': a texture source takes '?dye=N' (0 .. 255)", spec);
+			return NULL;
+		}
+		query = NULL;
+	}
 	if (query != NULL) {
 		*query = '\0';
 		if ((g_ascii_strcasecmp(prefix, "classic") != 0 &&
@@ -328,6 +353,9 @@ lf_ui_texture_source_get_key(const LfUiTextureSource *source)
 			                       source->frame, source->alpha_index);
 		return g_strdup_printf("cif:%s/%u/%u", source->file, source->record, source->frame);
 	case LF_UI_TEXTURE_SOURCE_TEXTURE:
+		if (source->dye >= 0)
+			return g_strdup_printf("texture:%u/%u/%u?dye=%d", source->archive, source->record,
+			                       source->frame, source->dye);
 		return g_strdup_printf("texture:%u/%u/%u", source->archive, source->record,
 		                       source->frame);
 	case LF_UI_TEXTURE_SOURCE_MOD:

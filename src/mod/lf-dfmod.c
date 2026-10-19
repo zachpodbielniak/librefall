@@ -54,6 +54,8 @@ struct _LfDfmodAsset {
 	gint              tex_format;
 	guint             width;
 	guint             height;
+	gint              slice;          /* gaps G8: a Texture2DArray's layer, -1 otherwise */
+	guint             depth;          /* its array's layer count */
 };
 
 G_DEFINE_BOXED_TYPE(LfDfmodAsset, lf_dfmod_asset, lf_dfmod_asset_ref, lf_dfmod_asset_unref)
@@ -347,6 +349,7 @@ asset_new(
 	a->file_index = file_index;
 	a->container = g_strdup(container);
 	a->kind = LF_DFMOD_ASSET_OTHER;
+	a->slice = -1;
 	return a;
 }
 
@@ -440,6 +443,117 @@ classify_texture(
 	a->vfs_path = texture_path(file);
 }
 
+/*
+ * array_format:
+ * gaps G8: a Texture2DArray's m_Format is a GraphicsFormat (Unity 2019);
+ * the TextureFormat the decoder reads for it, -1 for one it does not.
+ */
+static gint
+array_format(gint64 graphics)
+{
+	switch (graphics) {
+	case 4:   /* R8G8B8A8_SRGB */
+	case 8:   /* R8G8B8A8_UNorm */
+		return LF_UNITY_TEX_RGBA32;
+	case 3:   /* R8G8B8_SRGB */
+	case 7:   /* R8G8B8_UNorm */
+		return LF_UNITY_TEX_RGB24;
+	case 57:  /* B8G8R8A8_SRGB */
+	case 59:  /* B8G8R8A8_UNorm */
+		return LF_UNITY_TEX_BGRA32;
+	case 66:  /* R4G4B4A4_UNormPack16 */
+		return LF_UNITY_TEX_RGBA4444;
+	case 68:  /* R5G6B5_UNormPack16 */
+		return LF_UNITY_TEX_RGB565;
+	case 96:  /* RGBA_DXT1_SRGB */
+	case 97:  /* RGBA_DXT1_UNorm */
+		return LF_UNITY_TEX_DXT1;
+	case 100: /* RGBA_DXT5_SRGB */
+	case 101: /* RGBA_DXT5_UNorm */
+		return LF_UNITY_TEX_DXT5;
+	default:
+		return -1;
+	}
+}
+
+/*
+ * classify_texture_array:
+ * gaps G8: Daggerfall Unity's terrain and model texture arrays
+ * (TextureReplacement.GetNameTexArray(): "nnn-TexArray", and
+ * "nnn-TexArray_Normal" ... for the other maps) are exposed layer by
+ * layer as the archive's records, Textures/nnn_r-0[_Map].png, so every
+ * consumer of single textures finds them.  Returns the layers as new
+ * assets (the array itself stays listed with its detail); NULL when the
+ * name or the format is not one.
+ */
+static GPtrArray *
+classify_texture_array(
+	LfDfmodAsset        *a,
+	LfUnityValue        *v,
+	const LfUnityObject *object
+){
+	g_autoptr(GPtrArray) layers = NULL;
+	const gchar *suffix;
+	gchar *end;
+	guint64 archive;
+	gint64 graphics;
+	gint64 depth;
+	gint format;
+	guint w;
+	guint h;
+	guint r;
+
+	a->kind = LF_DFMOD_ASSET_OTHER;
+	w = (guint)CLAMP(lf_unity_value_get_int(v, "m_Width", 0), 0, G_MAXINT);
+	h = (guint)CLAMP(lf_unity_value_get_int(v, "m_Height", 0), 0, G_MAXINT);
+	depth = lf_unity_value_get_int(v, "m_Depth", 0);
+	graphics = lf_unity_value_get_int(v, "m_Format", -1);
+	format = array_format(graphics);
+	a->detail = g_strdup_printf("texture array %ux%u x %" G_GINT64_FORMAT, w, h, depth);
+
+	/* "nnn-TexArray" [ "_Map" ] */
+	end = NULL;
+	archive = g_ascii_strtoull(a->name, &end, 10);
+	if (end == a->name || end == NULL || g_ascii_strncasecmp(end, "-TexArray", 9) != 0 ||
+	    archive > 999) {
+		a->reason = g_strdup("texture arrays are read when named nnn-TexArray (Daggerfall "
+		                     "Unity's GetNameTexArray())");
+		return NULL;
+	}
+	suffix = end + 9;
+	if (*suffix != '\0' && *suffix != '_') {
+		a->reason = g_strdup_printf("%s is not a texture array name", a->name);
+		return NULL;
+	}
+	if (format < 0 || depth <= 0 || depth > 512 ||
+	    lf_unity_texture_level_size(format, w, h) == 0) {
+		a->reason = g_strdup_printf("texture array format %" G_GINT64_FORMAT " (%ux%u x %"
+		                            G_GINT64_FORMAT ") is not decoded", graphics, w, h, depth);
+		return NULL;
+	}
+
+	layers = g_ptr_array_new_with_free_func((GDestroyNotify)lf_dfmod_asset_unref);
+	for (r = 0; r < (guint)depth; r++) {
+		g_autofree gchar *name = NULL;
+		g_autofree gchar *file = NULL;
+		LfDfmodAsset *layer;
+
+		name = g_strdup_printf("%03u_%u-0%s", (guint)archive, r, suffix);
+		file = g_strconcat(name, ".png", NULL);
+		layer = asset_new(name, object, a->file_index, a->container);
+		layer->kind = LF_DFMOD_ASSET_TEXTURE;
+		layer->tex_format = format;
+		layer->width = w;
+		layer->height = h;
+		layer->slice = (gint)r;
+		layer->depth = (guint)depth;
+		layer->detail = g_strdup_printf("layer %u of %s", r, a->name);
+		layer->vfs_path = g_strconcat("Textures/", file, NULL);
+		g_ptr_array_add(layers, layer);
+	}
+	return (GPtrArray *)g_steal_pointer(&layers);
+}
+
 /* classifies an AudioClip; peeks its FSB5 codec through @self's bundle */
 static void
 classify_audio(
@@ -499,9 +613,32 @@ classify_audio(
 		g_autofree gchar *file = g_strconcat(safe, ".mp3", NULL);
 
 		a->vfs_path = g_strconcat("Sound/", file, NULL);
+	} else if (codec >= LF_FSB5_GCADPCM && codec <= LF_FSB5_HEVAG) {
+		/* gaps G8: the ADPCM codecs are decoded to PCM WAV */
+		g_autofree gchar *file = g_strconcat(safe, ".wav", NULL);
+
+		a->vfs_path = g_strconcat("Sound/", file, NULL);
 	} else if (codec == LF_FSB5_VORBIS) {
-		a->reason = g_strdup("Vorbis AudioClips cannot be rebuilt (FMOD strips the Vorbis "
-		                     "setup header); import the clip as PCM or ship it as a loose file");
+		g_autoptr(GBytes) headers = NULL;
+		g_autofree gchar *setup = NULL;
+
+		/* gaps G8: rebuilt when the setup header FMOD names is at hand */
+		headers = lf_unity_bundle_read_node_range(self->bundle, (guint)node, (guint64)offset,
+		                                          (guint64)MIN(size, 0x1000), NULL);
+		if (headers != NULL)
+			setup = lf_fsb5_vorbis_setup_path((const guint8 *)g_bytes_get_data(headers, NULL),
+			                                  g_bytes_get_size(headers));
+		if (setup != NULL && g_file_test(setup, G_FILE_TEST_IS_REGULAR)) {
+			g_autofree gchar *file = g_strconcat(safe, ".wav", NULL);
+
+			a->vfs_path = g_strconcat("Sound/", file, NULL);
+		} else {
+			a->reason = g_strdup_printf("Vorbis AudioClips are rebuilt with the Vorbis setup header "
+			                            "FMOD strips (it keeps the header's CRC); %s is not there "
+			                            "(dfmod.vorbis-setups); import the clip as PCM or ship it "
+			                            "as a loose file",
+			                            setup != NULL ? setup : "the clip's VORBISDATA chunk");
+		}
 	} else {
 		a->reason = g_strdup_printf("AudioClip codec %s is not extracted", lf_fsb5_codec_name(codec));
 	}
@@ -655,14 +792,17 @@ catalogue_file(
 		g_autofree gchar *name = NULL;
 		const gchar *path;
 		LfDfmodAsset *a;
+		GPtrArray *layers;
 		gboolean decoded;
 
+		layers = NULL;
 		o = &g_array_index(file->objects, LfUnityObject, i);
 		path = (const gchar *)g_hash_table_lookup(container, &o->path_id);
 		decoded = o->class_id == LF_UNITY_CLASS_TEXTURE2D ||
 		          o->class_id == LF_UNITY_CLASS_TEXT_ASSET ||
 		          o->class_id == LF_UNITY_CLASS_AUDIO_CLIP ||
-		          o->class_id == LF_UNITY_CLASS_MONO_SCRIPT;
+		          o->class_id == LF_UNITY_CLASS_MONO_SCRIPT ||
+		          o->class_id == LF_UNITY_CLASS_TEXTURE2D_ARRAY;
 		/* listed: what we decode, plus whatever the author put in the container */
 		if (!decoded && path == NULL)
 			continue;
@@ -687,6 +827,7 @@ catalogue_file(
 			a->kind = o->class_id == LF_UNITY_CLASS_MONO_SCRIPT ? LF_DFMOD_ASSET_SCRIPT :
 			          o->class_id == LF_UNITY_CLASS_TEXTURE2D ? LF_DFMOD_ASSET_TEXTURE :
 			          o->class_id == LF_UNITY_CLASS_AUDIO_CLIP ? LF_DFMOD_ASSET_AUDIO :
+			          o->class_id == LF_UNITY_CLASS_TEXTURE2D_ARRAY ? LF_DFMOD_ASSET_OTHER :
 			          LF_DFMOD_ASSET_TEXT;
 			a->reason = g_strdup(error->message);
 		} else {
@@ -696,6 +837,9 @@ catalogue_file(
 				break;
 			case LF_UNITY_CLASS_AUDIO_CLIP:
 				classify_audio(self, a, v);
+				break;
+			case LF_UNITY_CLASS_TEXTURE2D_ARRAY:
+				layers = classify_texture_array(a, v, o);
 				break;
 			case LF_UNITY_CLASS_TEXT_ASSET:
 				classify_text(a, v);
@@ -730,6 +874,26 @@ catalogue_file(
 			}
 		}
 		g_ptr_array_add(self->assets, a);
+
+		/* gaps G8: a texture array's layers, each at its record's path */
+		if (layers != NULL) {
+			guint k;
+
+			for (k = 0; k < layers->len; k++) {
+				LfDfmodAsset *layer = lf_dfmod_asset_ref(g_ptr_array_index(layers, k));
+				g_autofree gchar *key = g_utf8_strdown(layer->vfs_path, -1);
+
+				if (g_hash_table_contains(self->exposed, key)) {
+					layer->reason = g_strdup_printf("%s is already provided by another asset",
+					                                layer->vfs_path);
+					g_clear_pointer(&layer->vfs_path, g_free);
+				} else {
+					g_hash_table_insert(self->exposed, g_steal_pointer(&key), layer);
+				}
+				g_ptr_array_add(self->assets, layer);
+			}
+			g_clear_pointer(&layers, g_ptr_array_unref);
+		}
 	}
 }
 
@@ -1116,6 +1280,21 @@ lf_dfmod_decode_texture(
 	}
 
 	p = (const guint8 *)g_bytes_get_data(pixels, &n);
+	/* gaps G8: a texture array's layer: the data holds the layers one
+	 * after another, each with its mip chain */
+	if (asset->slice >= 0) {
+		gsize layer;
+
+		layer = asset->depth > 0 ? n / asset->depth : 0;
+		if (layer == 0 || (gsize)asset->slice * layer + layer > n) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "texture array layer %s: %" G_GSIZE_FORMAT " bytes for %u layers",
+			            asset->name, n, asset->depth);
+			return NULL;
+		}
+		p += (gsize)asset->slice * layer;
+		n = layer;
+	}
 	if (out_width != NULL)
 		*out_width = asset->width;
 	if (out_height != NULL)

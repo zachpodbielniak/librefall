@@ -27,7 +27,7 @@ A decal lasts =LF_DECALS_LIFETIME= (120 s); over its last =LF_DECALS_FADE= (20 s
 
 * Drawing
 
-=lf_decals_draw(decals, eye)= draws every decal within =LF_DECALS_DRAW_DISTANCE= (48 m) as a dark red splat in the surface's plane: a lumpy disc of 14 rim points (radius 62 .. 100 % of the size, from the seed) and four droplets just past the rim, as triangles of both windings so either side shows.  The splats are not lit by the light set, so =LfGame= darkens them with the space's ambient light (=lf_decals_set_shade()=, clamped to 0.15 .. 1).  No texture is used: the shape is generated.
+=lf_decals_draw(decals, eye)= draws every decal within =LF_DECALS_DRAW_DISTANCE= (48 m) as a dark red splat in the surface's plane: a lumpy disc of 14 rim points (radius 62 .. 100 % of the size, from the seed) and four droplets just past the rim, as triangles of both windings so either side shows.  Each splat is lit through the session's light set since the gaps pass (=lf_decals_light_at()=, =src/effects/lf-decals-private.h=): libregnum's CPU model (=lrg_light_set_sample()=: ambient, the sun with its Lambert term on the decal's normal, the point lights of the last selection, the soft limit) at the splat's centre, the brighter of its two faces because it is drawn double sided, per channel and clamped to 0.05 .. 1, so a torch lights a wall splat warm on the side it faces and a night sky leaves it nearly black.  Shadows are not looked up (the CPU model has none).  Without a lighting the uniform =lf_decals_set_shade()= (the space's ambient, 0.15 .. 1) stands in.  =tests/test-uifx.c= (=/uifx/decal-light=).  No texture is used: the shape is generated.
 
 * Script functions
 

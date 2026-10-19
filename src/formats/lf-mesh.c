@@ -20,6 +20,10 @@ typedef struct {
 	gchar    *material;  /* its key, nullable */
 	guint8    color[4];  /* base colour, white for ARCH3D submeshes */
 	gboolean  cutout;
+	GrlImage *maps[LF_MESH_MAP_COUNT];  /* normal, metallic-gloss, height (G8), nullable */
+	GArray   *colors;    /* guint8 x 4 per point (glTF COLOR_0, G8), nullable: white */
+	gboolean  emits;     /* an own emission colour (glTF emissiveFactor, G8) */
+	gfloat    emission[3];
 } Submesh;
 
 struct _LfMesh {
@@ -33,6 +37,7 @@ struct _LfMesh {
 	LfMesh          *original;   /* the ARCH3D model a replacement stands for, nullable */
 	gchar           *source;     /* the replacement file, nullable */
 	LfMeshCollision  collision;
+	LfMeshRig       *rig;        /* the moving glTF behind a rest-pose mesh, nullable (G8) */
 };
 
 G_DEFINE_BOXED_TYPE(LfMesh, lf_mesh, lf_mesh_ref, lf_mesh_unref)
@@ -46,12 +51,16 @@ static void
 submesh_clear(gpointer data)
 {
 	Submesh *s;
+	guint i;
 
 	s = (Submesh *)data;
 	g_array_unref(s->points);
 	g_array_unref(s->faces);
+	g_clear_pointer(&s->colors, g_array_unref);
 	g_clear_object(&s->image);
 	g_free(s->material);
+	for (i = 0; i < LF_MESH_MAP_COUNT; i++)
+		g_clear_object(&s->maps[i]);
 }
 
 LfMesh *
@@ -87,6 +96,7 @@ lf_mesh_unref(LfMesh *self)
 		return;
 	g_array_unref(self->submeshes);
 	g_clear_pointer(&self->original, lf_mesh_unref);
+	g_clear_pointer(&self->rig, lf_mesh_rig_unref);
 	g_free(self->source);
 	g_free(self);
 }
@@ -195,6 +205,13 @@ lf_mesh_add_face(
 	s = &g_array_index(self->submeshes, Submesh, submesh);
 	g_array_append_vals(s->points, points, n_points);
 	g_array_append_val(s->faces, n_points);
+	/* a submesh with vertex colours keeps one per point: white here */
+	if (s->colors != NULL) {
+		static const guint8 white[4] = { 255, 255, 255, 255 };
+
+		for (i = 0; i < n_points; i++)
+			g_array_append_vals(s->colors, white, 4);
+	}
 
 	for (i = 0; i < n_points; i++) {
 		const gfloat p[3] = { points[i].x, points[i].y, points[i].z };
@@ -208,6 +225,91 @@ lf_mesh_add_face(
 		}
 		self->has_bounds = TRUE;
 	}
+}
+
+void
+lf_mesh_add_face_colored(
+	LfMesh            *self,
+	guint              submesh,
+	const LfMeshPoint *points,
+	const guint8      *colors,
+	guint              n_points
+){
+	Submesh *s;
+	guint before;
+
+	g_return_if_fail(submesh < self->submeshes->len);
+	g_return_if_fail(n_points >= 3);
+	g_return_if_fail(colors != NULL);
+
+	s = &g_array_index(self->submeshes, Submesh, submesh);
+	before = s->points->len;
+	if (s->colors == NULL) {
+		guint i;
+
+		/* the points added before had no colour: white */
+		s->colors = g_array_sized_new(FALSE, FALSE, 1, (before + n_points) * 4);
+		for (i = 0; i < before * 4; i++) {
+			guint8 full = 255;
+
+			g_array_append_val(s->colors, full);
+		}
+	}
+	lf_mesh_add_face(self, submesh, points, n_points);
+	/* add_face appended white for these points: overwrite them */
+	memcpy(&g_array_index(s->colors, guint8, before * 4), colors, (gsize)n_points * 4);
+}
+
+const guint8 *
+lf_mesh_get_submesh_colors(
+	LfMesh *self,
+	guint   submesh
+){
+	Submesh *s;
+
+	g_return_val_if_fail(self != NULL, NULL);
+
+	if (submesh >= self->submeshes->len)
+		return NULL;
+	s = &g_array_index(self->submeshes, Submesh, submesh);
+	return s->colors != NULL ? (const guint8 *)s->colors->data : NULL;
+}
+
+void
+lf_mesh_set_submesh_emission(
+	LfMesh       *self,
+	guint         submesh,
+	const gfloat *rgb
+){
+	Submesh *s;
+
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(submesh < self->submeshes->len);
+
+	s = &g_array_index(self->submeshes, Submesh, submesh);
+	s->emits = rgb != NULL && (rgb[0] > 0.0f || rgb[1] > 0.0f || rgb[2] > 0.0f);
+	if (s->emits)
+		memcpy(s->emission, rgb, sizeof(s->emission));
+	else
+		memset(s->emission, 0, sizeof(s->emission));
+}
+
+gboolean
+lf_mesh_get_submesh_emission(
+	LfMesh *self,
+	guint   submesh,
+	gfloat *out_rgb
+){
+	Submesh *s;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+
+	if (submesh >= self->submeshes->len)
+		return FALSE;
+	s = &g_array_index(self->submeshes, Submesh, submesh);
+	if (s->emits && out_rgb != NULL)
+		memcpy(out_rgb, s->emission, sizeof(s->emission));
+	return s->emits;
 }
 
 guint32
@@ -469,4 +571,58 @@ lf_mesh_get_collision_mesh(LfMesh *self)
 	default:
 		return self;
 	}
+}
+
+/* --- gaps G8: material maps and the rig of a moving glTF --- */
+
+void
+lf_mesh_set_submesh_map(
+	LfMesh   *self,
+	guint     submesh,
+	guint     kind,
+	GrlImage *image
+){
+	Submesh *s;
+
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(kind < LF_MESH_MAP_COUNT);
+	g_return_if_fail(submesh < self->submeshes->len);
+
+	s = &g_array_index(self->submeshes, Submesh, submesh);
+	g_clear_object(&s->maps[kind]);
+	if (image != NULL)
+		s->maps[kind] = (GrlImage *)g_object_ref(image);
+}
+
+GrlImage *
+lf_mesh_get_submesh_map(
+	LfMesh *self,
+	guint   submesh,
+	guint   kind
+){
+	g_return_val_if_fail(self != NULL, NULL);
+	g_return_val_if_fail(kind < LF_MESH_MAP_COUNT, NULL);
+
+	if (submesh >= self->submeshes->len)
+		return NULL;
+	return g_array_index(self->submeshes, Submesh, submesh).maps[kind];
+}
+
+void
+lf_mesh_set_rig(
+	LfMesh    *self,
+	LfMeshRig *rig
+){
+	g_return_if_fail(self != NULL);
+
+	g_clear_pointer(&self->rig, lf_mesh_rig_unref);
+	self->rig = rig;
+}
+
+LfMeshRig *
+lf_mesh_get_rig(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	return self->rig;
 }

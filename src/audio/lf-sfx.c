@@ -18,12 +18,21 @@
  */
 
 #include "librefall.h"
+#include "audio/lf-audio-muffle-private.h"
+#include "physics/lf-physics-private.h"
 
+#include <math.h>
 #include <string.h>
 #include <libregnum.h>
 
 /* the bank of decoded clips inside the private audio manager */
 #define LF_SFX_BANK "librefall-sfx"
+
+/* gaps G8: the occluded voices' low-pass cut-offs and volumes */
+#define LF_SFX_MUFFLE_ONE_WALL       (900.0f)
+#define LF_SFX_MUFFLE_TWO_WALLS      (400.0f)
+#define LF_SFX_MUFFLE_ONE_WALL_GAIN  (0.65f)
+#define LF_SFX_MUFFLE_TWO_WALLS_GAIN (0.4f)
 
 struct _LfSfx {
 	GObject          parent_instance;
@@ -369,6 +378,90 @@ ensure_clip(
 	return TRUE;
 }
 
+#ifdef LRG_AUDIO_HAS_POSITIONAL
+/*
+ * walls_between:
+ * Gaps G8 (U14.6): the solid surfaces (0 .. 2) between the listener and a
+ * positional sound, when audio.occlusion is on and the session has a
+ * collision world.  The emitter's side is pulled 0.25 m toward the
+ * listener and lifted 0.4 m so the wall or ground it stands on does not
+ * count.
+ */
+static guint
+walls_between(
+	LfSfx        *self,
+	const gfloat *position
+){
+	LfWorld *world;
+	LfCollisionWorld *collision;
+	gfloat target[3];
+	gfloat toward[3];
+	gfloat length;
+	gboolean on;
+	guint k;
+
+	on = FALSE;
+	g_object_get(self->config, "audio-occlusion", &on, NULL);
+	if (!on || self->session == NULL)
+		return 0;
+	world = lf_session_get_world(self->session);
+	collision = world != NULL ? lf_world_get_collision(world) : NULL;
+	if (collision == NULL)
+		return 0;
+
+	for (k = 0; k < 3; k++)
+		toward[k] = self->listener_position[k] - position[k];
+	length = sqrtf(toward[0] * toward[0] + toward[1] * toward[1] + toward[2] * toward[2]);
+	if (length < 0.5f)
+		return 0;
+	for (k = 0; k < 3; k++)
+		target[k] = position[k] + toward[k] / length * 0.25f;
+	target[1] += 0.4f;
+	return lf_collision_world_count_walls(collision, self->listener_position, target, 2);
+}
+
+/*
+ * ensure_muffled:
+ * The clip's muffled copy for @walls (1 or 2) in the bank under
+ * "<clip>~m<walls>", made once; FALSE when it cannot be built (the
+ * voice then plays unfiltered).
+ */
+static gboolean
+ensure_muffled(
+	LfSfx       *self,
+	gint         clip,
+	guint        walls,
+	const gchar *name
+){
+	g_autoptr(GBytes) wav = NULL;
+	g_autoptr(LrgWaveData) wave = NULL;
+	g_autoptr(LrgWaveData) muffled = NULL;
+	g_autoptr(GError) error = NULL;
+	const guint8 *data;
+	gsize size;
+
+	if (lrg_sound_bank_contains(self->bank, name))
+		return TRUE;
+	wav = lf_sound_library_get_wav(self->library, clip, &error);
+	if (wav == NULL)
+		return FALSE;
+	data = (const guint8 *)g_bytes_get_data(wav, &size);
+	if (size <= LF_SND_WAV_HEADER_SIZE)
+		return FALSE;
+	wave = lrg_wave_data_new_from_memory(".wav", data, size, &error);
+	if (wave == NULL)
+		return FALSE;
+	muffled = lf_audio_muffle_wave(wave, walls == 1 ? LF_SFX_MUFFLE_ONE_WALL : LF_SFX_MUFFLE_TWO_WALLS,
+	                               &error);
+	if (muffled == NULL || !lrg_sound_bank_add_from_wave(self->bank, name, muffled)) {
+		g_debug("sfx: clip %d cannot be muffled: %s", clip,
+		        error != NULL ? error->message : "no samples");
+		return FALSE;
+	}
+	return TRUE;
+}
+#endif
+
 /*
  * lf_sfx_play:
  * Computes the volume (config x request x attenuation), skips silent
@@ -405,11 +498,28 @@ lf_sfx_play(
 		LrgAudioAttenuation attenuation;
 		gboolean positional;
 
+		const gchar *played;
+		g_autofree gchar *muffled_name = NULL;
+		gfloat level;
+		guint walls;
+
 		sfx_attenuation(&attenuation);
 		positional = position != NULL && positional_enabled(self);
-		voice = lrg_audio_manager_play_sound_at(self->manager, LF_SFX_BANK, name,
-		                                        positional ? position : NULL,
-		                                        CLAMP(volume, 0.0f, 1.0f) * configured_volume(self),
+
+		/* gaps G8: a voice behind walls starts from a muffled copy, quieter */
+		played = name;
+		level = CLAMP(volume, 0.0f, 1.0f) * configured_volume(self);
+		walls = positional ? walls_between(self, position) : 0;
+		if (walls > 0) {
+			muffled_name = g_strdup_printf("%s~m%u", name, walls);
+			if (ensure_muffled(self, clip, walls, muffled_name)) {
+				played = muffled_name;
+				level *= walls == 1 ? LF_SFX_MUFFLE_ONE_WALL_GAIN : LF_SFX_MUFFLE_TWO_WALLS_GAIN;
+				effective *= walls == 1 ? LF_SFX_MUFFLE_ONE_WALL_GAIN : LF_SFX_MUFFLE_TWO_WALLS_GAIN;
+			}
+		}
+		voice = lrg_audio_manager_play_sound_at(self->manager, LF_SFX_BANK, played,
+		                                        positional ? position : NULL, level,
 		                                        &attenuation);
 		if (voice == 0)
 			return FALSE;

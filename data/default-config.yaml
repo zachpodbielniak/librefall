@@ -106,6 +106,14 @@ video:
   dither: false
   # Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14)
   aspect-correct: false
+  # Trees, flats and actors cast and receive the sun's shadows and the clouds' shadows (with video.shadows on; the quads stand upright facing the light) (gaps G8)
+  billboard-shadows: true
+  # Strength of the contrast-adaptive sharpening pass over the 3D view, 0 (off) to 1; it pays back the softness of video.render-scale below 1 and leaves flat areas and full-range edges alone (gaps G8) [0 .. 1]
+  sharpen: 0
+  # Draw the clouds as a raymarched volume (twelve samples through the deck along the eye ray, Beer's-law absorption, sun shading) instead of stacked slices; needs video.sky-clouds (gaps G8)
+  sky-cloud-volume: false
+  # Depth in metres of the river beds cut into the land along meandering lines (0: none), filled with water to a little over their middle; applies from the next game or load, as video.landforms does; roads on hillsides are cut into benches whenever video.landforms is on (gaps G8) [0 .. 40]
+  river-beds: 0
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -224,6 +232,8 @@ travel:
   carriages: false
   # Roleplay and Realism's ship ports: a ship, hired or owned, sails only from a port town to a port town (G9)
   ship-ports: false
+  # Streams running from the uplands down to the sea, generated from the map's heights and painted into the terrain as water in a shallow bed (Basic Roads' streams; applies from the next game or load) (gaps G8)
+  streams: false
 
 map:
   # Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) [1 .. 1000]
@@ -268,6 +278,8 @@ audio:
   sound-bed-volume: 0.59999999999999998
   # Send the music to a system MIDI port instead of the SoundFont synthesizer: an ALSA sequencer port ("128:0", a client name such as "FLUID Synth") or "auto" (null: the synthesizer)
   midi-out: null
+  # Positional sound effects behind walls are muffled and quieter, per voice (one wall: a low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4), decided when the voice starts; needs audio.positional-sfx (gaps G8)
+  occlusion: false
 
 ui:
   # UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once [classic, modern, plus]
@@ -1138,6 +1150,8 @@ dfmod:
   autodetect: false
   # .dfmod bundles (file names without .dfmod, any case) that are never loaded
   disabled: []
+  # A directory of Vorbis setup headers (setup_XXXXXXXX.bin, named by their CRC-32) that Vorbis AudioClips in .dfmod bundles are rebuilt with; FMOD keeps only the header's CRC (null: <your data directory>/librefall/vorbis-setups) (gaps G8)
+  vorbis-setups: null
 
 morrowind:
   # Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on)

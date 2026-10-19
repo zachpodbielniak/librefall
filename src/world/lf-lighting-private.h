@@ -293,6 +293,45 @@ lf_lighting_get_torch_intensity(LfLighting *self);
 gboolean
 lf_lighting_is_shadow_pass(void);
 
+/*
+ * gaps G8: lf_lighting_get_pass_renderer:
+ * The shadow renderer of the open pass (NULL outside one), for casters
+ * that bring their own program (the billboard batches).
+ */
+LrgShadowRenderer *
+lf_lighting_get_pass_renderer(void);
+
+/*
+ * lf_lighting_get_billboard_shadows:
+ * video.billboard-shadows as of the last shadow pass: billboards cast
+ * into the passes and receive the sun's shadows.
+ */
+gboolean
+lf_lighting_get_billboard_shadows(void);
+
+/*
+ * lf_lighting_billboard_actor:
+ * gaps G8: an entity layer's billboard batch (foes, people, loot, road
+ * parties) about to draw in the 3D view: it receives the sun's shadows
+ * when video.billboard-shadows is on, and its quads cast in the next
+ * frame's shadow passes (the batch is referenced until then).  Call it
+ * outside a shadow pass, before lrg_billboard_batch_draw().
+ */
+void
+lf_lighting_billboard_actor(LrgBillboardBatch *batch);
+
+/*
+ * lf_lighting_draw_actor_shadows:
+ * Inside an open shadow pass: casts the batches noted by
+ * lf_lighting_billboard_actor() during the last frame from @eye.
+ */
+void
+lf_lighting_draw_actor_shadows(const gfloat *eye);
+
+/* how many batches the open frame casts (tests) */
+guint
+lf_lighting_get_actor_caster_count(void);
+
 void
 lf_lighting_scene_add_window(
 	LfScene      *scene,

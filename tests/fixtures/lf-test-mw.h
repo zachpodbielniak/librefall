@@ -82,6 +82,23 @@ GBytes *lf_test_mw_nif_quad(void);
 GBytes *lf_test_mw_nif_skinned(void);
 
 /*
+ * gaps G8: a mesh whose parts move without a skeleton: "Scene Root" holds
+ * the NiTriShape "Scroll" (the quad's vertices and UVs) with an
+ * NiUVController (u offset 0 -> 1 over 0 .. 1 s, looping), an
+ * NiVisController (shown at 0, hidden from 1 s, looping over 0 .. 2 s)
+ * and an NiGeomMorpherController (target 1 lifts every vertex by z 1,
+ * weight 0 -> 1 over 0 .. 1 s, clamped), its NiMaterialProperty an
+ * NiAlphaController (1 -> 0 over 0 .. 2 s, clamped); the
+ * NiAutoNormalParticles "Sparks" with an NiParticleSystemController
+ * (speed 10 straight up the emitter's axis, size 2, lifetime 1 s, 4 at
+ * most, emitting 0 .. 5 s at 8 a second, its controller clamped over
+ * 0 .. 10 s) from the node "Emitter" at
+ * z 5, and the modifiers planar gravity (force 2, -Z), grow / fade
+ * (0.5 s each) and a colour modifier (red -> blue, opaque -> clear)
+ */
+GBytes *lf_test_mw_nif_effects(void);
+
+/*
  * a KF: NiSequenceStreamHelper with text keys "Idle: Start" (0),
  * "Idle: Stop" (2), "Walk: Start" (2), "Walk: Stop" (4), and tracks
  * "Bone A" (linear translation 0 -> 10 over 0 .. 2 s, quaternion
@@ -141,11 +158,20 @@ GBytes *lf_test_mw_nif_effect(void);
  * (4), Chop Hit (4.5), "WeaponOneHand: Chop Small Follow Stop" with the
  * continuation line "Slash Start" (5), Slash Hit (5.5), Slash Small
  * Follow Stop (6) (no thrust), SpellCast Target Start (7), Target
- * Release (7.5), Target Stop (8), Jump (8 .. 9); tracks "Bip01"
+ * Release (7.5), Target Stop (8), Jump (8 .. 9), and (gaps G8)
+ * WeaponOneHand Equip Start (10) and Equip Stop (10.5), BowAndArrow
+ * Shoot Start (11), Shoot Attach (11.25), Shoot Release (11.75), Shoot
+ * Follow Stop (12), Shield Block Start (13) and Block Stop (14); tracks "Bip01"
  * (constant translation 5 0 0) and "Bip01 R UpperArm" (rotation
  * identity at 0, 90 degrees about X at 4.5, identity at 9)
  */
 GBytes *lf_test_mw_kf_biped(void);
+
+/*
+ * gaps G8: a bow: the root "Bone01" holds the node "ArrowBone" at (0, 5,
+ * 0) and the rigid triangle "W_Test_Bow" (texture "tx_test_part.tga")
+ */
+GBytes *lf_test_mw_nif_bow(void);
 
 /*
  * a master for the body tests: RACE "Breton" (playable) and "Khajiit"

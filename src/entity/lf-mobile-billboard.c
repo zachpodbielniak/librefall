@@ -25,6 +25,7 @@
 
 #include "librefall.h"
 #include "entity/lf-entity-private.h"
+#include "world/lf-lighting-private.h"
 
 #include <libregnum.h>
 #include <math.h>
@@ -1069,6 +1070,8 @@ lf_mobile_billboard_draw(
 	} else if (self->outline != NULL) {
 		g_clear_object(&self->outline);
 	}
+	/* gaps G8: receives the sun's shadows and casts next frame */
+	lf_lighting_billboard_actor(self->batch);
 	lrg_billboard_batch_draw(self->batch, &camera);
 }
 

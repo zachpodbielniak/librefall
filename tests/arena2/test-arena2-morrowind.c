@@ -17,6 +17,7 @@
  */
 
 #include <librefall.h>
+#include "mw/lf-tga-private.h"
 #include <math.h>
 #include <string.h>
 
@@ -366,6 +367,71 @@ test_textures(void)
 	g_assert_cmpuint(decoded, >, 10);
 }
 
+/*
+ * gaps G8 (U9.4): every TGA of the archives decodes with our own reader
+ * (lf_tga_decode()), to the size and, where graylib's loader also reads
+ * the file, the pixels it gives.
+ */
+static void
+test_tga_textures(void)
+{
+	g_autoptr(LfMwVfs) vfs = NULL;
+	g_auto(GStrv) names = NULL;
+	guint decoded = 0;
+	guint compared = 0;
+	guint ours_only = 0;
+	guint i;
+
+	if (require_install() == NULL)
+		return;
+	vfs = open_vfs();
+	names = lf_mw_vfs_list(vfs, "textures/", ".tga");
+	for (i = 0; names[i] != NULL; i++) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GBytes) bytes = NULL;
+		g_autoptr(GrlImage) ours = NULL;
+		g_autoptr(GrlImage) theirs = NULL;
+
+		bytes = lf_mw_vfs_open(vfs, names[i], &error);
+		g_assert_no_error(error);
+		ours = lf_tga_decode(bytes, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(ours);
+		decoded++;
+
+		theirs = grl_image_new_from_memory(".tga", (const guint8 *)g_bytes_get_data(bytes, NULL),
+		                                   g_bytes_get_size(bytes));
+		if (theirs != NULL && grl_image_is_valid(theirs)) {
+			const guint8 *a;
+			const guint8 *b;
+			gsize size_a = 0;
+			gsize size_b = 0;
+			gsize k;
+			gsize wrong = 0;
+
+			grl_image_set_format(theirs, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+			g_assert_cmpint(grl_image_get_width(ours), ==, grl_image_get_width(theirs));
+			g_assert_cmpint(grl_image_get_height(ours), ==, grl_image_get_height(theirs));
+			a = grl_image_get_pixels(ours, &size_a);
+			b = grl_image_get_pixels(theirs, &size_b);
+			g_assert_cmpuint(size_a, ==, size_b);
+			for (k = 0; k < size_a; k += 4)
+				if (abs((gint)a[k] - (gint)b[k]) > 1 || abs((gint)a[k + 1] - (gint)b[k + 1]) > 1 ||
+				    abs((gint)a[k + 2] - (gint)b[k + 2]) > 1)
+					wrong++;
+			if (wrong > 0)
+				g_test_message("%s: %" G_GSIZE_FORMAT " of %" G_GSIZE_FORMAT " pixels differ",
+				               names[i], wrong, size_a / 4);
+			g_assert_cmpuint(wrong, ==, 0);
+			compared++;
+		} else {
+			ours_only++;
+		}
+	}
+	g_test_message("decoded %u TGA textures, %u compared with graylib's loader, %u only ours",
+	               decoded, compared, ours_only);
+}
+
 gint
 main(
 	gint    argc,
@@ -387,6 +453,7 @@ main(
 	g_test_add_func("/arena2/morrowind/bind-pose", test_bind_pose);
 	g_test_add_func("/arena2/morrowind/masters", test_masters);
 	g_test_add_func("/arena2/morrowind/textures", test_textures);
+	g_test_add_func("/arena2/morrowind/tga-textures", test_tga_textures);
 
 	return g_test_run();
 }

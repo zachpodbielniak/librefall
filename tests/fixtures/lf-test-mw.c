@@ -829,6 +829,220 @@ key_group_header(
 }
 
 GBytes *
+lf_test_mw_nif_effects(void)
+{
+	static const gfloat vertices[12] = { 0, 0, 0,  1, 0, 0,  1, 1, 0,  0, 1, 0 };
+	static const gfloat uvs[8] = { 0, 0,  1, 0,  1, 1,  0, 1 };
+	static const gfloat up5[3] = { 0, 0, 5 };
+	static const gint32 root_children[3] = { 1, 7, 12 };
+	static const gint32 scroll_props[1] = { 2 };
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+	GByteArray *b;
+	guint i;
+
+	nif = lf_test_mw_nif_new();
+	b = nif->b;
+
+	/* 0 */
+	node(nif, "NiNode", "Scene Root", 0, NULL, NULL, 0, NULL, 3, root_children);
+
+	/* 1: the shape, its controllers from 3 */
+	lf_test_mw_nif_block(nif, "NiTriShape");
+	lf_test_mw_nif_av(b, "Scroll", -1, 3, 0, NULL, NULL, 1.0f, 1, scroll_props);
+	lf_tw_i32(b, 4);
+	lf_tw_i32(b, -1);
+
+	/* 2: the material, its alpha controller 5 */
+	lf_test_mw_nif_block(nif, "NiMaterialProperty");
+	object_net(b, "Material", -1, 5);
+	lf_tw_u16(b, 1);
+	for (i = 0; i < 12; i++)
+		lf_tw_f32(b, 1.0f);            /* ambient, diffuse, specular, emissive */
+	lf_tw_f32(b, 10.0f);
+	lf_tw_f32(b, 1.0f);
+
+	/* 3: UV scroll, looping 0 .. 1, data 8; next the visibility 6 */
+	lf_test_mw_nif_block(nif, "NiUVController");
+	lf_test_mw_nif_time_controller(b, 6, 0x8, 0.0f, 1.0f, 1);
+	lf_tw_u16(b, 0);
+	lf_tw_i32(b, 8);
+
+	/* 4: the quad's data */
+	lf_test_mw_nif_block(nif, "NiTriShapeData");
+	lf_test_mw_nif_geometry_data(b, 4, vertices, NULL, NULL, uvs);
+	lf_tw_u16(b, 2);
+	lf_tw_u32(b, 6);
+	lf_tw_u16(b, 0);
+	lf_tw_u16(b, 1);
+	lf_tw_u16(b, 2);
+	lf_tw_u16(b, 0);
+	lf_tw_u16(b, 2);
+	lf_tw_u16(b, 3);
+	lf_tw_u16(b, 0);
+
+	/* 5: alpha 1 -> 0 over 0 .. 2, clamped, data 9 */
+	lf_test_mw_nif_block(nif, "NiAlphaController");
+	lf_test_mw_nif_time_controller(b, -1, 0x8 | (2 << 1), 0.0f, 2.0f, 2);
+	lf_tw_i32(b, 9);
+
+	/* 6: visibility looping 0 .. 2, data 11; next the morph 10 */
+	lf_test_mw_nif_block(nif, "NiVisController");
+	lf_test_mw_nif_time_controller(b, 10, 0x8, 0.0f, 2.0f, 1);
+	lf_tw_i32(b, 11);
+
+	/* 7: the particles, controller 13, data 14 */
+	lf_test_mw_nif_block(nif, "NiAutoNormalParticles");
+	lf_test_mw_nif_av(b, "Sparks", -1, 13, 0, NULL, NULL, 1.0f, 0, NULL);
+	lf_tw_i32(b, 14);
+	lf_tw_i32(b, -1);
+
+	/* 8: u offset 0 -> 1 linear; the other three groups empty */
+	lf_test_mw_nif_block(nif, "NiUVData");
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 1);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_f32(b, 1.0f);
+	for (i = 0; i < 3; i++)
+		lf_tw_u32(b, 0);
+
+	/* 9: 1 -> 0 linear over 0 .. 2 */
+	lf_test_mw_nif_block(nif, "NiFloatData");
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 1);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_f32(b, 2.0f);
+	lf_tw_f32(b, 0.0f);
+
+	/* 10: the morph, clamped 0 .. 1, data 15 */
+	lf_test_mw_nif_block(nif, "NiGeomMorpherController");
+	lf_test_mw_nif_time_controller(b, -1, 0x8 | (2 << 1), 0.0f, 1.0f, 1);
+	lf_tw_i32(b, 15);
+	lf_tw_u8(b, 0);
+
+	/* 11: shown at 0, hidden at 1 */
+	lf_test_mw_nif_block(nif, "NiVisData");
+	lf_tw_u32(b, 2);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_u8(b, 1);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_u8(b, 0);
+
+	/* 12: the emitter, 5 up */
+	node(nif, "NiNode", "Emitter", 0, up5, NULL, 0, NULL, 0, NULL);
+
+	/* 13: the particle system controller (clamped 0 .. 10), emitting 0 .. 5 */
+	lf_test_mw_nif_block(nif, "NiParticleSystemController");
+	lf_test_mw_nif_time_controller(b, -1, 0x8 | (2 << 1), 0.0f, 10.0f, 7);
+	lf_tw_f32(b, 10.0f);               /* speed */
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);                /* declination: straight up */
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);                /* planar angle */
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);                /* initial normal */
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	for (i = 0; i < 4; i++)
+		lf_tw_f32(b, 1.0f);            /* initial colour */
+	lf_tw_f32(b, 2.0f);                /* initial size */
+	lf_tw_f32(b, 0.0f);                /* emit start */
+	lf_tw_f32(b, 5.0f);                /* emit stop */
+	lf_tw_u8(b, 0);
+	lf_tw_f32(b, 8.0f);                /* birth rate */
+	lf_tw_f32(b, 1.0f);                /* lifetime */
+	lf_tw_f32(b, 0.0f);
+	lf_tw_u8(b, 1);                    /* use the birth rate */
+	lf_tw_u8(b, 0);
+	for (i = 0; i < 3; i++)
+		lf_tw_f32(b, 0.0f);            /* a point emitter */
+	lf_tw_i32(b, 12);
+	lf_tw_zeros(b, 2 + 4 + 2 + 4 + 4);
+	lf_tw_u16(b, 4);                   /* particle records */
+	lf_tw_u16(b, 0);
+	lf_tw_zeros(b, 4 * 40);
+	lf_tw_i32(b, -1);
+	lf_tw_i32(b, 16);                  /* the first modifier */
+	lf_tw_i32(b, -1);
+	lf_tw_u8(b, 0);
+
+	/* 14: the particles' data (4 records at the origin) */
+	lf_test_mw_nif_block(nif, "NiAutoNormalParticlesData");
+	lf_test_mw_nif_geometry_data(b, 4, NULL, NULL, NULL, NULL);
+	lf_tw_u16(b, 4);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_u16(b, 0);
+	lf_tw_u32(b, 0);
+
+	/* 15: two targets: the base, then every vertex z + 1 */
+	lf_test_mw_nif_block(nif, "NiMorphData");
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 4);
+	lf_tw_u8(b, 1);
+	lf_tw_u32(b, 0);
+	lf_tw_u32(b, 1);
+	for (i = 0; i < 12; i++)
+		lf_tw_f32(b, vertices[i]);
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 1);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_f32(b, 1.0f);
+	for (i = 0; i < 4; i++) {
+		lf_tw_f32(b, 0.0f);
+		lf_tw_f32(b, 0.0f);
+		lf_tw_f32(b, 1.0f);
+	}
+
+	/* 16: planar gravity, force 2 along -Z; next 17 */
+	lf_test_mw_nif_block(nif, "NiGravity");
+	lf_tw_i32(b, 17);
+	lf_tw_i32(b, 13);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 2.0f);
+	lf_tw_u32(b, 1);
+	for (i = 0; i < 3; i++)
+		lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, -1.0f);
+
+	/* 17: grow and fade, half a second each; next 18 */
+	lf_test_mw_nif_block(nif, "NiParticleGrowFade");
+	lf_tw_i32(b, 18);
+	lf_tw_i32(b, 13);
+	lf_tw_f32(b, 0.5f);
+	lf_tw_f32(b, 0.5f);
+
+	/* 18: the colour modifier, data 19 */
+	lf_test_mw_nif_block(nif, "NiParticleColorModifier");
+	lf_tw_i32(b, -1);
+	lf_tw_i32(b, 13);
+	lf_tw_i32(b, 19);
+
+	/* 19: opaque red -> clear blue over the particle's life */
+	lf_test_mw_nif_block(nif, "NiColorData");
+	lf_tw_u32(b, 2);
+	lf_tw_u32(b, 1);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 0.0f);
+	lf_tw_f32(b, 1.0f);
+	lf_tw_f32(b, 0.0f);
+
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+GBytes *
 lf_test_mw_kf(void)
 {
 	static const gint32 roots[1] = { 0 };
@@ -1242,6 +1456,26 @@ lf_test_mw_nif_rigid(const gchar *name)
 }
 
 GBytes *
+lf_test_mw_nif_bow(void)
+{
+	static const gfloat vertices[9] = { 0, -10, 0,  0, 10, 0,  -1, 0, 0 };
+	static const gfloat arrow_at[3] = { 0, 5, 0 };
+	static const gint32 root_children[2] = { 1, 2 };
+	static const gint32 props[1] = { 4 };
+	static const gint32 roots[1] = { 0 };
+	LfTestMwNif *nif;
+
+	nif = lf_test_mw_nif_new();
+	node(nif, "NiNode", "Bone01", 0, NULL, NULL, 0, NULL, 2, root_children);   /* 0 */
+	node(nif, "NiNode", "ArrowBone", 0, arrow_at, NULL, 0, NULL, 0, NULL);     /* 1 */
+	shape(nif, "NiTriShape", "W_Test_Bow", 0, 1, props, 3, -1);                /* 2 */
+	triangle_data(nif, vertices);                                              /* 3 */
+	texturing(nif, 5);                                                         /* 4 */
+	source_texture(nif, "tx_test_part.tga");                                   /* 5 */
+	return lf_test_mw_nif_finish(nif, 1, roots);
+}
+
+GBytes *
 lf_test_mw_nif_effect(void)
 {
 	static const gint32 props[1] = { 1 };
@@ -1274,7 +1508,16 @@ lf_test_mw_kf_biped(void)
 		{ 7.0f, "SpellCast: Target Start" },
 		{ 7.5f, "SpellCast: Target Release" },
 		{ 8.0f, "SpellCast: Target Stop\r\nJump: Start" },
-		{ 9.0f, "Jump: Stop" }
+		{ 9.0f, "Jump: Stop" },
+		/* gaps G8: the held weapon, a bow's shot, the shield's block */
+		{ 10.0f, "WeaponOneHand: Equip Start" },
+		{ 10.5f, "WeaponOneHand: Equip Stop" },
+		{ 11.0f, "BowAndArrow: Shoot Start" },
+		{ 11.25f, "BowAndArrow: Shoot Attach" },
+		{ 11.75f, "BowAndArrow: Shoot Release" },
+		{ 12.0f, "BowAndArrow: Shoot Follow Stop" },
+		{ 13.0f, "Shield: Block Start" },
+		{ 14.0f, "Shield: Block Stop" }
 	};
 	static const gint32 roots[1] = { 0 };
 	LfTestMwNif *nif;

@@ -17,6 +17,7 @@
  */
 
 #include <librefall.h>
+#include "look/lf-world-look-private.h"
 #include <libregnum.h>
 #include <glib/gstdio.h>
 #include <math.h>
@@ -797,6 +798,21 @@ test_view(
 	places = lf_travel_view_far_places(f->session, 300);
 	g_assert_cmpuint(places->len, ==, 1);
 	g_assert_cmpstr(((LfTravelViewPlace *)g_ptr_array_index(places, 0))->name, ==, "castle TEST");
+	/* gaps G8: it stands on the far ground the horizon ring is built from */
+	{
+		LfTravelViewPlace *p = (LfTravelViewPlace *)g_ptr_array_index(places, 0);
+		LfOverworld *ov = lf_world_get_overworld(lf_session_get_world(f->session));
+		LfTerrainSampler *sampler = lf_overworld_get_sampler(ov);
+		gdouble origin[3];
+		gfloat ground;
+
+		lf_streaming_plan_get_absolute_origin(lf_overworld_get_streaming_plan(ov), origin);
+		ground = lf_world_look_far_ground(lf_terrain_sampler_get_woods(sampler),
+		                                  lf_terrain_sampler_get_terrain_scale(sampler),
+		                                  (gdouble)p->position[0] + origin[0],
+		                                  (gdouble)p->position[2] + origin[2]) - (gfloat)origin[1];
+		g_assert_cmpfloat_with_epsilon(p->position[1], ground, 1e-3f);
+	}
 
 	/* the click on the ground sets out to the spot */
 	{
@@ -993,6 +1009,44 @@ test_lua(
 	g_value_unset(&value);
 }
 
+/* gaps G8: the impostors' sizes by type and their pictures (opaque
+ * silhouettes, transparent around them; no picture for an unknown kind) */
+static void
+test_impostors(void)
+{
+	gfloat w;
+	gfloat h;
+	guint k;
+
+	g_assert_cmpuint(lf_travel_view_impostor_size(LF_LOCATION_TYPE_TOWN_CITY, &w, &h), ==, 0);
+	g_assert_cmpfloat(w, ==, 220.0f);
+	g_assert_cmpfloat(h, ==, 110.0f);
+	g_assert_cmpuint(lf_travel_view_impostor_size(LF_LOCATION_TYPE_TOWN_VILLAGE, &w, NULL), ==, 1);
+	g_assert_cmpfloat(w, ==, 80.0f);
+	g_assert_cmpuint(lf_travel_view_impostor_size(LF_LOCATION_TYPE_DUNGEON_RUIN, &w, NULL), ==, 2);
+	for (k = 0; k < LF_TRAVEL_VIEW_IMPOSTOR_KINDS; k++) {
+		g_autoptr(GrlImage) image = lf_travel_view_impostor_image(k);
+		const guint8 *px;
+		gsize size;
+		guint opaque;
+		gsize i;
+
+		g_assert_nonnull(image);
+		g_assert_cmpint(grl_image_get_width(image), ==, 64);
+		g_assert_cmpint(grl_image_get_height(image), ==, 32);
+		size = 0;
+		px = grl_image_get_pixels(image, &size);
+		g_assert_cmpuint(size, ==, 64 * 32 * 4);
+		g_assert_cmpuint(px[3], ==, 0);                     /* the top-left corner is sky */
+		g_assert_cmpuint(px[(31 * 64 + 32) * 4 + 3], ==, 255);   /* the bottom middle is built */
+		opaque = 0;
+		for (i = 0; i < size / 4; i++)
+			opaque += px[i * 4 + 3] == 255;
+		g_assert_cmpuint(opaque, >, 200);
+	}
+	g_assert_null(lf_travel_view_impostor_image(LF_TRAVEL_VIEW_IMPOSTOR_KINDS));
+}
+
 gint
 main(
 	gint    argc,
@@ -1011,5 +1065,6 @@ main(
 	g_test_add("/journey/view", Fixture, NULL, fixture_setup, test_view, fixture_teardown);
 	g_test_add("/journey/save", Fixture, NULL, fixture_setup, test_save, fixture_teardown);
 	g_test_add("/journey/lua", Fixture, NULL, fixture_setup, test_lua, fixture_teardown);
+	g_test_add_func("/journey/impostors", test_impostors);
 	return g_test_run();
 }

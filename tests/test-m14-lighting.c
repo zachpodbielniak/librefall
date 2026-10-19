@@ -689,6 +689,48 @@ test_headless(
 	lf_lighting_release_gpu(lighting);
 }
 
+/* gaps G8: the entity layers' batches noted in one frame cast in the next
+ * frame's passes (once each, even when a VR frame draws twice), the notes
+ * drop with video.billboard-shadows off, and the batch receives as the
+ * option says */
+static void
+test_actor_casters(
+	SessionFixture *f,
+	gconstpointer   data
+){
+	const gfloat eye[3] = { 0.0f, 1.7f, 0.0f };
+	const gfloat forward[3] = { 0.0f, 0.0f, -1.0f };
+	const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	g_autoptr(LrgBillboardBatch) foe = lrg_billboard_batch_new();
+	g_autoptr(LrgBillboardBatch) loot = lrg_billboard_batch_new();
+	LfLighting *lighting;
+
+	(void)data;
+	lighting = lf_session_get_lighting(f->session);
+	(void)lf_lighting_prepare_shadows(lighting, eye, forward, up, 65.0f, 1.6f);
+	g_assert_cmpuint(lf_lighting_get_actor_caster_count(), ==, 0);
+	lf_lighting_billboard_actor(foe);
+	lf_lighting_billboard_actor(loot);
+	lf_lighting_billboard_actor(foe);
+	g_assert_true(lrg_billboard_batch_get_receive_shadows(foe));
+	/* this frame casts nothing yet; the next one casts both */
+	g_assert_cmpuint(lf_lighting_get_actor_caster_count(), ==, 0);
+	(void)lf_lighting_prepare_shadows(lighting, eye, forward, up, 65.0f, 1.6f);
+	g_assert_cmpuint(lf_lighting_get_actor_caster_count(), ==, 2);
+	/* a frame that drew none casts none after it */
+	(void)lf_lighting_prepare_shadows(lighting, eye, forward, up, 65.0f, 1.6f);
+	g_assert_cmpuint(lf_lighting_get_actor_caster_count(), ==, 0);
+	/* the option off: received no more, noted no more */
+	g_object_set(lf_session_get_config(f->session), "video-billboard-shadows", FALSE, NULL);
+	(void)lf_lighting_prepare_shadows(lighting, eye, forward, up, 65.0f, 1.6f);
+	lf_lighting_billboard_actor(foe);
+	g_assert_false(lrg_billboard_batch_get_receive_shadows(foe));
+	(void)lf_lighting_prepare_shadows(lighting, eye, forward, up, 65.0f, 1.6f);
+	g_assert_cmpuint(lf_lighting_get_actor_caster_count(), ==, 0);
+	g_object_set(lf_session_get_config(f->session), "video-billboard-shadows", TRUE, NULL);
+	(void)lf_lighting_prepare_shadows(lighting, eye, forward, up, 65.0f, 1.6f);
+}
+
 int
 main(
 	int   argc,
@@ -705,6 +747,8 @@ main(
 	g_test_add_func("/m14-lighting/luts", test_luts);
 	g_test_add("/m14-lighting/interior", SessionFixture, NULL,
 	           session_setup, test_interior, session_teardown);
+	g_test_add("/m14-lighting/actor-casters", SessionFixture, NULL,
+	           session_setup, test_actor_casters, session_teardown);
 	g_test_add("/m14-lighting/headless", SessionFixture, NULL,
 	           session_setup, test_headless, session_teardown);
 

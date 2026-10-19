@@ -656,8 +656,8 @@ tbc_tangents(
 }
 
 /* evaluates a scalar or vector key group at @time into @out */
-static gboolean
-sample_group(
+gboolean
+lf_mw_key_group_sample(
 	const NifKeyGroup *group,
 	guint              ncomp,
 	gfloat             time,
@@ -803,7 +803,7 @@ sample_rotation(
 		guint axis;
 
 		for (axis = 0; axis < 3; axis++)
-			any = sample_group(&k->xyz[axis], 1, time, &angle[axis]) || any;
+			any = lf_mw_key_group_sample(&k->xyz[axis], 1, time, &angle[axis]) || any;
 		if (!any)
 			return FALSE;
 		quat_from_euler(angle[0], angle[1], angle[2], out);
@@ -849,7 +849,7 @@ lf_mw_animation_sample(
 	k = g_array_index(self->tracks, Track, track).keys;
 
 	written = LF_MW_CHANNEL_NONE;
-	if (sample_group(&k->translations, 3, time, t)) {
+	if (lf_mw_key_group_sample(&k->translations, 3, time, t)) {
 		written |= LF_MW_CHANNEL_TRANSLATION;
 		if (out_translation != NULL)
 			memcpy(out_translation, t, sizeof(gfloat) * 3);
@@ -859,7 +859,7 @@ lf_mw_animation_sample(
 		if (out_rotation != NULL)
 			memcpy(out_rotation, q, sizeof(gfloat) * 4);
 	}
-	if (sample_group(&k->scales, 1, time, s)) {
+	if (lf_mw_key_group_sample(&k->scales, 1, time, s)) {
 		written |= LF_MW_CHANNEL_SCALE;
 		if (out_scale != NULL)
 			*out_scale = s[0];

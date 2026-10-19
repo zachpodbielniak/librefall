@@ -21,6 +21,7 @@
 #include "formats/lf-texture-file.h"
 #include "formats/lf-arch3d-file.h"
 #include "assets/lf-model-registry.h"
+#include "replace/lf-dfu-loose.h"
 
 G_BEGIN_DECLS
 
@@ -290,6 +291,32 @@ lf_assets_load_window_mask(
 	guint      record,
 	guint      frame,
 	GError   **error
+);
+
+/**
+ * lf_assets_get_material_map:
+ * @self: an #LfAssets
+ * @archive: texture archive number
+ * @record: record index
+ * @frame: frame index
+ * @map: %LF_DFU_TEXTURE_MAP_NORMAL, %LF_DFU_TEXTURE_MAP_HEIGHT or
+ *   %LF_DFU_TEXTURE_MAP_METALLIC_GLOSS
+ *
+ * The DFU loose-file material map (`<archive>_<record>-<frame>_Normal.png`
+ * and so on) of a texture, uploaded once and cached (a missing one is
+ * cached too).  The lit shader draws the three as material slots.
+ * Requires a graphics context.
+ *
+ * Returns: (transfer none) (nullable): the map texture, or %NULL when no
+ *   pack or loose file carries one
+ */
+GrlTexture *
+lf_assets_get_material_map(
+	LfAssets         *self,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map
 );
 
 /**

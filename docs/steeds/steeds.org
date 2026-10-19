@@ -115,7 +115,7 @@ The restore checks everything first (an id of 0 or twice, a missing kind or stat
 
 * Presentation
 
-=lf_steeds_draw()= (the game window, after the world): horses outside that are not ridden as Daggerfall's horse billboard in their coat (its four frames walk while it moves), wagons as placeholder boxes (a bed, four wheels, the caravan's canvas roof; a broken wagon greyed) until a model of our own exists.  Ridden steeds are not drawn: Daggerfall's riding view shows them.  =lf_steeds_release_gpu()= drops the uploaded coats when the window closes.
+=lf_steeds_draw()= (the game window, after the world): horses outside that are not ridden as Daggerfall's horse billboard in their coat (its four frames walk while it moves), wagons as our own procedural model since the gaps pass (=lf_wagon_model_draw()=, =src/steeds/lf-wagon-model.c=; no art is read or shipped): a bed with side and end boards, axles, spoked wheels that turn with the distance travelled (two on the light cart, four on the wagon and the caravan), a tongue with its singletree that rises to the horse's collar or rests on a prop, a driver's bench, goods on the wagon's bed, the caravan's arched canvas roof on five hoops; a broken wagon darker.  A horse standing within 7 m of the singletree (not ridden) is the puller: two traces, libregnum's =LrgRope= (verlet, ten segments, a little longer than the way across, resting on the ground), run from the singletree's ends to its collar and settle when it stops; a horse or wagon that jumps starts a fresh rope.  =tests/test-wagon-model.c= checks the dimensions, the hitch points for headings north, east and others, and the state; the look is reviewed in =tests/window/m10-steeds.lua= (screenshot 01).  Ridden steeds are not drawn in first person: Daggerfall's riding view shows them.  In third person a wagon ridden in cart mode is drawn behind the player (gaps G8, =lf_steeds_set_rider_view()=, =lf_steeds_rider_wagon_pose()=): it trails the way the player last moved (the look yaw until they move), its singletree 1.4 m behind the player's feet, the traces running to the horse under them.  Since the gaps pass the steeds are drawn inside the lighting (the horses are lit by the light set like the other billboards, cast and receive billboard shadows) and before the water, so the sea and the rivers reflect them.  =lf.steeds.ride(mode)= sets the transport's mode from a script (=tests/window/m10-steeds.lua=, screenshot 01b).  =lf_steeds_release_gpu()= drops the uploaded coats when the window closes.
 
 * Scripts
 
@@ -134,6 +134,6 @@ gfloat speed = lf_transport_get_ride_speed(lf_transport_get_for_session(session)
 
 * Not yet
 
-- Wagons are placeholder boxes; a wagon model of our own (and a cart drawn behind a ridden horse in third person) is left for the bodies of M14.
+- The ridden horse itself is not drawn in third person (the player's body stands in for the rider; Daggerfall has no mounted body art).
 - Following steeds walk round a whole block only as far as a local turn takes them (the gaps unit G2 gave them collision, below); a path round a town is the exterior planner's (the gaps unit G7).
 - There is no horse armour or saddlebags beyond the wagons; a ridden horse is not struck (its rider is).

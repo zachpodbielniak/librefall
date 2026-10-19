@@ -17,6 +17,8 @@
 
 #include "librefall.h"
 #include "ui/lf-ui-private.h"
+#include "replace/lf-dfu-sidecars-private.h"
+#include "formats/lf-fnt-ttf-private.h"
 
 #include <libregnum.h>
 #include <stdio.h>
@@ -615,6 +617,20 @@ get_image(
 		/* the asset store applies TEXTURE replacements itself */
 		image = lf_assets_load_texture_image(self->assets, source->archive, source->record,
 		                                     source->frame, TRUE, &local);
+		/* gaps G8: a dyed item's own picture (Textures/nnn_r-f_Dye.png) */
+		if (source->dye >= 0) {
+			g_autofree gchar *dyed = NULL;
+			g_autoptr(GError) dye_error = NULL;
+			const gchar *owner = NULL;
+
+			dyed = lf_dfu_find_texture_dyed(lf_assets_get_vfs(self->assets), source->archive,
+			                                source->record, source->frame, source->dye, &owner);
+			if (dyed != NULL) {
+				replacement = lf_assets_load_replacement_png(dyed, owner, &dye_error);
+				if (replacement == NULL)
+					g_warning("replacements: %s", dye_error->message);
+			}
+		}
 		break;
 	case LF_UI_TEXTURE_SOURCE_MOD:
 		image = decode_mod(self, source, &local);
@@ -632,12 +648,23 @@ get_image(
 	/* a pack's art replaces the pixels; the layout keeps the original's
 	 * size (or the replacement's own when ARENA2 lacks the file) */
 	if (replacement != NULL) {
+		gint xml_width;
+		gint xml_height;
+
 		if (image != NULL) {
 			g_hash_table_insert(self->original, g_strdup(key),
 			                    GUINT_TO_POINTER((guint)grl_image_get_width(image) << 16 |
 			                                     (guint)grl_image_get_height(image)));
 			g_object_unref(image);
 		}
+		/* gaps G8: Textures/Img/NAME.IMG.xml lays the image out at its
+		 * <width> x <height> (TextureReplacement.GetSize()) */
+		if (source->kind == LF_UI_TEXTURE_SOURCE_CLASSIC &&
+		    lf_dfu_get_image_size(lf_assets_get_vfs(self->assets), source->file, &xml_width,
+		                          &xml_height))
+			g_hash_table_insert(self->original, g_strdup(key),
+			                    GUINT_TO_POINTER((guint)MIN(xml_width, 0xffff) << 16 |
+			                                     (guint)MIN(xml_height, 0xffff)));
 		image = replacement;
 		g_clear_error(&local);
 	}
@@ -992,6 +1019,59 @@ load_replacement_font(
 }
 
 /*
+ * load_outline_font:
+ * gaps G8: Daggerfall Unity's `Fonts/FONTnnnn-SDF.ttf` (or `.otf`), the
+ * smooth variant of a classic font, rasterised into the FNT layout at
+ * @original's line height and space width (lf_fnt_bytes_from_ttf());
+ * NULL when there is none or it does not load (a warning).
+ */
+static LfFntFile *
+load_outline_font(
+	LfVfs       *vfs,
+	const gchar *name,
+	LfFntFile   *original
+){
+	static const gchar *const extensions[] = { "ttf", "otf" };
+	g_autofree gchar *stem = NULL;
+	guint k;
+
+	if (original == NULL)
+		return NULL;
+	/* "FONT0003.FNT" -> "FONT0003-SDF.ttf" */
+	stem = g_strndup(name, strlen(name) > 4 ? strlen(name) - 4 : strlen(name));
+	for (k = 0; k < G_N_ELEMENTS(extensions); k++) {
+		g_autofree gchar *file = g_strdup_printf("%s-SDF.%s", stem, extensions[k]);
+		g_autofree gchar *path = NULL;
+		g_autofree gchar *contents = NULL;
+		g_autoptr(GBytes) ttf = NULL;
+		g_autoptr(GBytes) fnt_bytes = NULL;
+		g_autoptr(GError) error = NULL;
+		const gchar *owner = NULL;
+		gsize size;
+		LfFntFile *fnt;
+
+		path = lf_dfu_find_font(vfs, file, &owner);
+		if (path == NULL)
+			continue;
+		fnt = NULL;
+		if (g_file_get_contents(path, &contents, &size, &error)) {
+			ttf = g_bytes_new_take(g_steal_pointer(&contents), size);
+			fnt_bytes = lf_fnt_bytes_from_ttf(ttf, (guint)lf_fnt_file_get_fixed_height(original),
+			                                  (guint)lf_fnt_file_get_fixed_width(original), &error);
+			if (fnt_bytes != NULL)
+				fnt = lf_fnt_file_new_from_bytes(fnt_bytes, &error);
+		}
+		if (fnt != NULL) {
+			g_debug("classic UI skin: %s from the outline font %s", name, path);
+			return fnt;
+		}
+		g_warning("replacements: %s (from %s) is not a usable font: %s; using the original",
+		          path, owner != NULL ? owner : "?", error != NULL ? error->message : "unreadable");
+	}
+	return NULL;
+}
+
+/*
  * classic_load:
  * Keeps the asset store and loads FONT0000.FNT .. FONT0004.FNT (a
  * pack's or mod's Fonts/ replacement first, else ARENA2); missing fonts are skipped except the default one, corrupt
@@ -1041,6 +1121,16 @@ classic_load(
 			g_propagate_prefixed_error(error, g_steal_pointer(&local),
 			                           "classic UI skin: %s: ", name);
 			return FALSE;
+		}
+		/* gaps G8: a pack's outline font at the original's size */
+		{
+			LfFntFile *outline = load_outline_font(lf_assets_get_vfs(assets), name, fnt);
+
+			if (outline != NULL) {
+				lf_ui_skin_classic_add_font(self, name, outline);
+				g_object_unref(outline);
+				continue;
+			}
 		}
 		lf_ui_skin_classic_add_font(self, name, fnt);
 	}

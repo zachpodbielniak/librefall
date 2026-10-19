@@ -223,6 +223,89 @@ draw_far_places(
 	}
 }
 
+/* --- gaps G8: the far places' impostors --- */
+
+#define IMPOSTORS_KEY "lf-game-travel-impostors"
+
+typedef struct {
+	LrgBillboardBatch *batch;
+	GrlTexture        *textures[LF_TRAVEL_VIEW_IMPOSTOR_KINDS];
+	gboolean           tried;
+} Impostors;
+
+static void
+impostors_free(gpointer data)
+{
+	Impostors *imp = (Impostors *)data;
+	guint k;
+
+	g_clear_object(&imp->batch);
+	for (k = 0; k < LF_TRAVEL_VIEW_IMPOSTOR_KINDS; k++)
+		g_clear_object(&imp->textures[k]);
+	g_free(imp);
+}
+
+void
+lf_game_draw_world_travel(
+	LfGame       *game,
+	const gfloat *eye
+){
+	g_autoptr(GPtrArray) places = NULL;
+	Impostors *imp;
+	GrlVector3 camera;
+	guint i;
+
+	g_return_if_fail(LF_IS_GAME(game));
+	g_return_if_fail(eye != NULL);
+
+	if (game->session == NULL || !view_of(game)->open)
+		return;
+	imp = (Impostors *)g_object_get_data(G_OBJECT(game), IMPOSTORS_KEY);
+	if (imp == NULL) {
+		imp = g_new0(Impostors, 1);
+		g_object_set_data_full(G_OBJECT(game), IMPOSTORS_KEY, imp, impostors_free);
+	}
+	if (!imp->tried) {
+		guint k;
+
+		/* our own pictures, uploaded once */
+		imp->tried = TRUE;
+		imp->batch = lrg_billboard_batch_new();
+		for (k = 0; k < LF_TRAVEL_VIEW_IMPOSTOR_KINDS; k++) {
+			g_autoptr(GrlImage) image = lf_travel_view_impostor_image(k);
+
+			imp->textures[k] = image != NULL ? grl_texture_new_from_image(image) : NULL;
+			if (imp->textures[k] != NULL)
+				lrg_billboard_batch_set_material_texture(imp->batch, k, imp->textures[k]);
+		}
+	}
+	lrg_billboard_batch_clear(imp->batch);
+	/* standing on the far ground; the horizon ring and the near terrain
+	 * hide those behind a hill (depth test) */
+	places = lf_travel_view_far_places(game->session, LF_TRAVEL_VIEW_FAR_RADIUS);
+	for (i = 0; i < places->len; i++) {
+		const LfTravelViewPlace *p = (const LfTravelViewPlace *)g_ptr_array_index(places, i);
+		GrlVector3 position;
+		gfloat width;
+		gfloat height;
+		guint kind;
+
+		kind = lf_travel_view_impostor_size(p->type, &width, &height);
+		if (imp->textures[kind] == NULL)
+			continue;
+		position.x = p->position[0];
+		position.y = p->position[1];
+		position.z = p->position[2];
+		(void)lrg_billboard_batch_add(imp->batch, kind, &position, width, height);
+	}
+	if (lrg_billboard_batch_get_count(imp->batch) == 0)
+		return;
+	camera.x = eye[0];
+	camera.y = eye[1];
+	camera.z = eye[2];
+	lrg_billboard_batch_draw(imp->batch, &camera);
+}
+
 /* the journey's strip across the top of the screen */
 static void
 draw_strip(

@@ -254,8 +254,9 @@ lf_dfu_find_song(
  * @font: an ARENA2 font such as "FONT0003.FNT"
  * @out_owner: (out) (optional) (transfer none): the pack or mod
  *
- * `Fonts/FONT0003.FNT`: a replacement classic bitmap font.  (Daggerfall
- * Unity's `Fonts/FONT0003-SDF.ttf` outline fonts are not read here.)
+ * `Fonts/FONT0003.FNT`: a replacement classic bitmap font; also any other
+ * file of `Fonts/` by name (gaps G8: the classic skin asks for Daggerfall
+ * Unity's `FONT0003-SDF.ttf` outline fonts through it).
  *
  * Returns: (transfer full) (nullable): the file, or %NULL
  */

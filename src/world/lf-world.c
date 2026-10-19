@@ -91,6 +91,10 @@ typedef struct {
 typedef struct {
 	guint      chunk_id;    /* 0 when the collision world refused it */
 	GPtrArray *proxies;     /* LfSceneObject in engine space */
+	gint       x;           /* the pixel */
+	gint       y;
+	guint      published;   /* triangles of the scene's geometry in the world (gaps G8) */
+	GArray    *late;        /* guint chunk ids of models placed after the pixel was added */
 } ExteriorChunk;
 
 struct _LfWorld {
@@ -117,6 +121,7 @@ struct _LfWorld {
 
 	/* dungeon / interior */
 	LfScene          *scene;        /* owned */
+	guint             published;    /* triangles of the scene's geometry in the world (gaps G8) */
 	LfLocation       *location;     /* owned */
 	gint              map_x;
 	gint              map_y;
@@ -528,7 +533,100 @@ chunk_free(gpointer data)
 
 	chunk = (ExteriorChunk *)data;
 	g_ptr_array_unref(chunk->proxies);
+	g_clear_pointer(&chunk->late, g_array_unref);
 	g_free(chunk);
+}
+
+/*
+ * tail_chunk:
+ * Gaps G8: the triangles @geometry gained since @published of them were
+ * handed to the collision world (a model placed with lf.models.place, a
+ * flat swapped for a 3D replacement after the space was built), added as
+ * one more static chunk at @origin (NULL: none).  Returns the chunk id,
+ * 0 when there was nothing to add or the world refused it; @published
+ * follows the geometry either way.
+ */
+static guint
+tail_chunk(
+	LfWorld             *self,
+	LfCollisionGeometry *geometry,
+	guint               *published,
+	const gfloat        *origin
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfCollisionGeometry) tail = NULL;
+	const gfloat *vertices;
+	const guint32 *tags;
+	guint n_floats;
+	guint n_tags;
+	guint count;
+	guint t;
+	guint id;
+
+	count = lf_collision_geometry_get_triangle_count(geometry);
+	if (count <= *published) {
+		/* a rebuilt scene shrank: follow it */
+		*published = count;
+		return 0;
+	}
+	vertices = lf_collision_geometry_get_vertices(geometry, &n_floats);
+	tags = lf_collision_geometry_get_tags(geometry, &n_tags);
+	if (vertices == NULL || n_floats < count * 9) {
+		*published = count;
+		return 0;
+	}
+	tail = lf_collision_geometry_new();
+	for (t = *published; t < count; t++)
+		lf_collision_geometry_append_triangle(tail, vertices + t * 9, vertices + t * 9 + 3,
+		                                      vertices + t * 9 + 6,
+		                                      tags != NULL && t < n_tags ? tags[t]
+		                                                                : LF_COLLISION_TAG_STATIC);
+	*published = count;
+	if (lf_collision_geometry_get_triangle_count(tail) == 0)
+		return 0;
+	id = lf_collision_world_add_static(self->collision, tail, origin, &error);
+	report_collision("late model geometry", error);
+	return id;
+}
+
+/*
+ * sync_late_collision:
+ * Each update: models placed into the attached scene (or an exterior
+ * pixel's scene) after its geometry went to the collision world become
+ * solid too.
+ */
+static void
+sync_late_collision(LfWorld *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	if (self->space == LF_SPACE_EXTERIOR && self->attached && self->overworld != NULL) {
+		g_hash_table_iter_init(&iter, self->chunks);
+		while (g_hash_table_iter_next(&iter, NULL, &value)) {
+			ExteriorChunk *chunk;
+			LfScene *scene;
+			gfloat origin[3];
+			guint id;
+
+			chunk = (ExteriorChunk *)value;
+			scene = lf_overworld_get_pixel_scene(self->overworld, chunk->x, chunk->y);
+			if (scene == NULL ||
+			    !lf_overworld_get_pixel_scene_origin(self->overworld, chunk->x, chunk->y, origin))
+				continue;
+			id = tail_chunk(self, lf_scene_get_collision_geometry(scene), &chunk->published,
+			                origin);
+			if (id != 0) {
+				if (chunk->late == NULL)
+					chunk->late = g_array_new(FALSE, FALSE, sizeof(guint));
+				g_array_append_val(chunk->late, id);
+			}
+		}
+	} else if ((self->space == LF_SPACE_DUNGEON || self->space == LF_SPACE_INTERIOR) &&
+	           self->scene != NULL) {
+		(void)tail_chunk(self, lf_scene_get_collision_geometry(self->scene), &self->published,
+		                 NULL);
+	}
 }
 
 /*
@@ -586,9 +684,12 @@ chunk_add(
 
 	chunk = g_new0(ExteriorChunk, 1);
 	chunk->proxies = g_ptr_array_new_with_free_func(g_object_unref);
+	chunk->x = x;
+	chunk->y = y;
 	g_hash_table_insert(self->chunks, pixel_key(x, y), chunk);
 
 	geometry = lf_scene_get_collision_geometry(scene);
+	chunk->published = lf_collision_geometry_get_triangle_count(geometry);
 	if (lf_collision_geometry_get_triangle_count(geometry) > 0) {
 		chunk->chunk_id = lf_collision_world_add_static(self->collision, geometry, origin, &error);
 		report_collision("exterior chunk", error);
@@ -626,6 +727,8 @@ chunk_remove(
 		return;
 	if (chunk->chunk_id != 0)
 		lf_collision_world_remove_static(self->collision, chunk->chunk_id);
+	for (i = 0; chunk->late != NULL && i < chunk->late->len; i++)
+		lf_collision_world_remove_static(self->collision, g_array_index(chunk->late, guint, i));
 	for (i = 0; i < chunk->proxies->len; i++)
 		lf_collision_world_remove_object(self->collision,
 		                                 LF_SCENE_OBJECT(g_ptr_array_index(chunk->proxies, i)));
@@ -1027,6 +1130,7 @@ attach_scene(LfWorld *self)
 		lf_collision_world_clear(self->collision);
 
 	geometry = lf_scene_get_collision_geometry(self->scene);
+	self->published = lf_collision_geometry_get_triangle_count(geometry);
 	if (lf_collision_geometry_get_triangle_count(geometry) > 0 &&
 	    !lf_collision_world_set_static(self->collision, geometry, &error)) {
 		report_collision("scene static geometry", error);
@@ -1998,6 +2102,7 @@ lf_world_update(
 	default:
 		break;
 	}
+	sync_late_collision(self);
 
 	if (out_offset != NULL)
 		copy3(out_offset, offset);
