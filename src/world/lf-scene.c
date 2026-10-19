@@ -1190,8 +1190,17 @@ lf_scene_draw(
 		draw_objects(self);
 		draw_props(self);
 		renderer = lf_lighting_get_pass_renderer();
-		if (renderer != NULL && lf_lighting_get_billboard_shadows())
-			lrg_billboard_batch_draw_shadow(self->billboards, renderer, &eye);
+		if (renderer != NULL && lf_lighting_get_billboard_shadows()) {
+			gint mode;
+
+			/* the sun's and the moon's cascades only: a torch's cube
+			 * faces would draw a town pixel's thousands of flats six
+			 * times for a few metres of shadow (about a millisecond at
+			 * night on ultra); the actors still cast into them */
+			mode = 0;
+			if (lrg_shadow_renderer_get_pass_state(renderer, &mode, NULL, NULL) && mode == 0)
+				lrg_billboard_batch_draw_shadow(self->billboards, renderer, &eye);
+		}
 		return;
 	}
 	lrg_billboard_batch_set_receive_shadows(self->billboards, lf_lighting_get_billboard_shadows());

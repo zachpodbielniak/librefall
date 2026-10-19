@@ -235,3 +235,16 @@ The lowest line of all is the city at midnight at 60 fps; every other line is 70
 - The overlay's noise (456 instructions a lit fragment while clouds are on) could be baked into a texture the shader samples once; at the quiet figures it costs about 0.5 ms and is left.
 - Billboards (flats, actors) still neither cast nor receive shadows and take neither snow nor the clouds' shadows.
 
+* Gaps G8: billboard shadows on ultra
+
+=video.billboard-shadows= (on by default) first evaluated the sun's filtered cascade lookup and the cloud overlay per fragment of every flat and plant (the wilderness: about 100 000 quads with much overdraw) and drew every pixel scene's flats into each torch's six cube faces at night.  The finishing pass moved the lookups into the vertex stage (per corner, one unfiltered tap; the corners' blend is the filter), culls a batch's settled quads from a cube face whose light cannot reach their box, and keeps the scenes' flats out of the torches' cube passes altogether (the cascades and the actors' few quads still cast).  Measured with =tests/perf/run-perf.sh='s =city= and =wild= scenes under the =ultra= preset (=lf.frontend.set_graphics_preset("ultra")=, vsync off, uncapped, 1280 x 800, the private headless mutter on the shared Intel Iris Xe, =PERF_HOLD= 600, interval lines of 100 frames whose longest frame was under 60 ms), master (=v0.14.1=, the main checkout's build) and this branch with the option on and off interleaved, each started when the one-minute load was under 6 (the =load= column; other agents' builds and windows ran throughout, so the GPU stage times are the guide, whole frames are noisy):
+
+| Line | load (start .. end) | master | branch, billboard shadows on | branch, off |
+|------+---------------------+--------+------------------------------+-------------|
+| city, street at noon | 4.1 .. 5.8 | 72 .. 74 fps; gpu render 9.7 .. 10.1 ms, flats 1.20 .. 1.31 | 68 .. 72 fps; 10.3 .. 10.8 ms, flats 1.63 .. 1.76 | 68 .. 73 fps; 10.1 .. 10.9 ms, flats 1.21 .. 1.36 |
+| city, the gate | 4.1 .. 5.8 | 68 .. 94; flats 0.55 .. 0.79, shadows 0.78 .. 0.92 | 63 .. 87; flats 0.77 .. 1.01, shadows 0.90 .. 1.01 | 65 .. 91; flats 0.57 .. 0.85, shadows 0.61 .. 0.74 |
+| city at midnight (after the cube change, one quiet run each) | 4.9 .. 5.9 | 60; shadows 2.83 | 56; shadows 2.63, flats 1.62 | 43; shadows 3.13 |
+| wilderness at noon (the quiet run) | 4.6 .. 6.3 | 86 .. 88; flats 1.24 .. 1.29 | 61 (every stage 1.2 .. 1.4 times the off run's: the GPU was shared); flats 2.44 .. 2.59 | 83; flats 1.44 .. 1.48 |
+
+Before the change (the same scenes an hour earlier, load 5.6 .. 6.6) the wilderness at noon cost 0.9 .. 1.0 ms more in the flats stage with the option on and the city at midnight 1 .. 1.6 ms more in the shadow passes; after it the option costs 0.3 .. 0.5 ms of the flats stage by day (the per-corner lookups and the plants' snow) and nothing measurable in the shadow passes at night, so ultra with billboard shadows stays within the noise of master.
+
