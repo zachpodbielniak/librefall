@@ -1834,6 +1834,56 @@ ring_sample(
 	return TRUE;
 }
 
+gfloat
+lf_world_look_far_ground(
+	LfWoodsFile *woods,
+	gfloat       terrain_scale,
+	gdouble      x,
+	gdouble      z
+){
+	guint8 src[25];
+	gdouble fx;
+	gdouble fz;
+	gdouble tx;
+	gdouble tz;
+	gfloat h00;
+	gfloat h10;
+	gfloat h01;
+	gfloat h11;
+	gfloat base;
+	gfloat scaled;
+	guint sum;
+	guint i;
+	guint j;
+	gint px;
+	gint py;
+
+	g_return_val_if_fail(LF_IS_WOODS_FILE(woods), 0.0f);
+
+	/* ring_sample()'s heights, without its colours and cache */
+	fx = x / (gdouble)LF_TERRAIN_SIZE - 0.5;
+	fz = z / (gdouble)LF_TERRAIN_SIZE - 0.5;
+	px = (gint)floor(fx);
+	py = (gint)floor(fz);
+	tx = fx - (gdouble)px;
+	tz = fz - (gdouble)py;
+	h00 = (gfloat)lf_woods_file_get_height_value(woods, px, py);
+	h10 = (gfloat)lf_woods_file_get_height_value(woods, px + 1, py);
+	h01 = (gfloat)lf_woods_file_get_height_value(woods, px, py + 1);
+	h11 = (gfloat)lf_woods_file_get_height_value(woods, px + 1, py + 1);
+	base = (gfloat)((h00 * (1.0 - tx) + h10 * tx) * (1.0 - tz) + (h01 * (1.0 - tx) + h11 * tx) * tz);
+	px = CLAMP((gint)floor(x / (gdouble)LF_TERRAIN_SIZE), 0, LF_MAP_PIXEL_WIDTH - 1);
+	py = CLAMP((gint)floor(z / (gdouble)LF_TERRAIN_SIZE), 0, LF_MAP_PIXEL_HEIGHT - 1);
+	lf_woods_file_get_large_map_data(woods, px, py, src);
+	sum = 0;
+	for (j = 1; j < 4; j++)
+		for (i = 1; i < 4; i++)
+			sum += src[j * 5 + i];
+	scaled = base * LF_TERRAIN_BASE_HEIGHT_SCALE + ((gfloat)sum / 9.0f) * LF_TERRAIN_NOISE_MAP_SCALE;
+	scaled = MAX(scaled, LF_TERRAIN_OCEAN_ELEVATION);
+	return MIN(scaled, LF_TERRAIN_MAX_HEIGHT) * terrain_scale;
+}
+
 static void
 draw_horizon(
 	LfWorldLook *self,

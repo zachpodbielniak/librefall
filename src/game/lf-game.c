@@ -1008,6 +1008,8 @@ lf_game_draw_world_scene(
 			                    lf_session_get_assets(game->session), eye);
 		/* M13 (U13.6): the parties on the roads near the player */
 		lf_game_draw_world_living(game, eye);
+		/* gaps G8: the travel view's impostors of the far places */
+		lf_game_draw_world_travel(game, eye);
 		/* M5: missiles, trails, impacts (U5.3) */
 		if (lf_session_get_spell_cast(game->session) != NULL)
 			lf_spell_cast_draw(lf_session_get_spell_cast(game->session),

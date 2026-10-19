@@ -660,6 +660,13 @@ lf_game_draw_ui_travel(
 	gint    height
 );
 
+/* gaps G8: the far places' impostors in the 3D pass while the travel view is open */
+G_GNUC_INTERNAL void
+lf_game_draw_world_travel(
+	LfGame       *game,
+	const gfloat *eye
+);
+
 /*
  * M13 (U13.6), lf-game-living.c: the bodies of the parties near the
  * player (in the actors' pass) and the caravans' trade window.

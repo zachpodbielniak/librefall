@@ -73,6 +73,22 @@ lf_world_look_raised_water(
 	guint8          **inout_cells
 );
 
+/*
+ * lf_world_look_far_ground:
+ * gaps G8: the height of the far land at absolute engine position (@x,
+ * @z) as the horizon ring builds it from WOODS.WLD alone (the small height
+ * map bilinear, the large map's relief of the pixel; the sea's level at
+ * least), absolute engine units: the ground a far place's impostor stands
+ * on without sampling its pixel.
+ */
+gfloat
+lf_world_look_far_ground(
+	LfWoodsFile *woods,
+	gfloat       terrain_scale,
+	gdouble      x,
+	gdouble      z
+);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_LOOK_PRIVATE_H */
