@@ -22,6 +22,8 @@
 #include "librefall.h"
 #include "save/lf-save-migrations-private.h"
 
+#include <libregnum.h>
+
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -266,6 +268,8 @@ struct _LfWorldBosses {
 	GHashTable  *bosses;        /* GINT_TO_POINTER(region + 1) -> LfWorldBoss * (mutable, ours) */
 	GHashTable  *fallen;        /* guint64 * load id -> LfWorldBoss * copy at its death (until its loot) */
 	gboolean     spawning;      /* our own adds and bosses are being spawned */
+	LrgMmoLockout *lockout;     /* M19: the weekly loot lockout, in game seconds */
+	GHashTable  *mounts;        /* GINT_TO_POINTER(region + 1): the mounts won */
 };
 
 G_DEFINE_FINAL_TYPE(LfWorldBosses, lf_world_bosses, G_TYPE_OBJECT)
@@ -300,6 +304,8 @@ lf_world_bosses_finalize(GObject *object)
 	self = LF_WORLD_BOSSES(object);
 	g_hash_table_unref(self->bosses);
 	g_hash_table_unref(self->fallen);
+	g_hash_table_unref(self->mounts);
+	g_clear_object(&self->lockout);
 	G_OBJECT_CLASS(lf_world_bosses_parent_class)->finalize(object);
 }
 
@@ -331,6 +337,9 @@ lf_world_bosses_init(LfWorldBosses *self)
 	                                     (GDestroyNotify)lf_world_boss_unref);
 	self->fallen = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free,
 	                                     (GDestroyNotify)lf_world_boss_unref);
+	self->mounts = g_hash_table_new(g_direct_hash, g_direct_equal);
+	/* the weekly lockout counts game seconds: a week of the game's own clock */
+	self->lockout = lrg_mmo_lockout_new(NULL, LRG_RESET_PERIOD_WEEKLY);
 }
 
 /* --- helpers --- */
@@ -349,6 +358,22 @@ option_int(
 ){
 	LfConfig *config;
 	gint value;
+
+	config = config_of(self);
+	if (config == NULL)
+		return fallback;
+	g_object_get(config, name, &value, NULL);
+	return value;
+}
+
+static gboolean
+option_bool(
+	LfWorldBosses *self,
+	const gchar   *name,
+	gboolean       fallback
+){
+	LfConfig *config;
+	gboolean value;
 
 	config = config_of(self);
 	if (config == NULL)
@@ -1055,6 +1080,53 @@ on_died(
 }
 
 /*
+ * roll_mount:
+ * The boss's rare mount (M19): world-bosses.mount-chance per mille of the
+ * kills that pay, once per region: a horse in one of the rarest coats
+ * named for the boss, added to the player's stable.  With steeds off
+ * there is no stable: the mount is not won (nothing is marked) and the
+ * log says so.
+ */
+static void
+roll_mount(
+	LfWorldBosses *self,
+	LfWorldBoss   *boss
+){
+	g_autoptr(LfSteed) horse = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *mount = NULL;
+	g_autofree gchar *text = NULL;
+	LfRandom *random;
+	LfSteeds *steeds;
+	const gchar *coat;
+	gint coat_value;
+	gint chance;
+
+	chance = option_int(self, "world-bosses-mount-chance", 50);
+	random = lf_session_get_random(self->session);
+	if (chance <= 0 || random == NULL || g_hash_table_contains(self->mounts, GINT_TO_POINTER(boss->region + 1)))
+		return;
+	if (lf_random_range(random, 0, 1000) >= chance)
+		return;
+	steeds = lf_steeds_get_for_session(self->session);
+	if (steeds == NULL || !lf_steeds_is_enabled(steeds)) {
+		g_message("world bosses: %s's mount is not won: steeds are off", boss->name);
+		return;
+	}
+	mount = lf_server_raids_make_mount(boss->name, boss->region, &coat);
+	if (!lf_enum_from_nick(LF_TYPE_HORSE_COAT, coat, &coat_value))
+		coat_value = LF_HORSE_COAT_WHITE;
+	horse = lf_steed_new_horse(mount, (LfHorseCoat)coat_value);
+	if (lf_steeds_add(steeds, horse, &error) == 0) {
+		g_message("world bosses: %s's mount is not won: %s", boss->name, error->message);
+		return;
+	}
+	g_hash_table_add(self->mounts, GINT_TO_POINTER(boss->region + 1));
+	text = g_strdup_printf("%s drops %s: a rare charger joins your stable!", boss->name, mount);
+	announce(self, text);
+}
+
+/*
  * on_loot:
  * A boss's body (before gear tiers roll, priority -1500): two more
  * pieces for the tiers to roll as a boss's, and the signature legendary
@@ -1076,6 +1148,7 @@ on_loot(
 	guint64 load_id;
 	gint region;
 	gint chance;
+	gboolean locked;
 
 	self = LF_WORLD_BOSSES(user_data);
 	if (g_strcmp0(lf_hook_event_get_string(event, "kind"), "corpse") != 0 ||
@@ -1109,10 +1182,31 @@ on_loot(
 			lf_item_collection_add(items, armor);
 	}
 
+	/*
+	 * The weekly lockout (M19): the signature and the mount pay once per
+	 * region per game week; a kill in the same week drops the body's pieces
+	 * above and nothing more.
+	 */
+	locked = FALSE;
+	if (option_bool(self, "world-bosses-weekly-lockout", FALSE)) {
+		g_autofree gchar *key = NULL;
+
+		key = lf_server_raids_lockout_key(LF_RAID_KIND_WORLD_BOSS, boss->region);
+		if (!lrg_mmo_lockout_lock(self->lockout, LF_WORLD_BOSSES_SOLO, key, (gint64)now_of(self))) {
+			g_autofree gchar *text = NULL;
+
+			locked = TRUE;
+			text = g_strdup_printf("%s's hoard is out of your reach until the week turns.", boss->name);
+			announce(self, text);
+		}
+	}
+	if (!locked)
+		roll_mount(self, boss);
+
 	/* the signature: the region's first kill, then the chance */
 	chance = option_int(self, "world-bosses-signature-chance", 250);
 	gear = lf_gear_get_for_session(self->session);
-	if (gear != NULL && templates != NULL && boss->signature != NULL && *boss->signature != '\0' &&
+	if (!locked && gear != NULL && templates != NULL && boss->signature != NULL && *boss->signature != '\0' &&
 	    (boss->defeats <= 1 || (random != NULL && lf_random_range(random, 0, 1000) < chance))) {
 		g_autoptr(GError) error = NULL;
 		g_autoptr(LfItem) legendary = NULL;
@@ -1186,10 +1280,19 @@ section_load(
 	return TRUE;
 }
 
+static gint
+compare_ints(
+	gconstpointer a,
+	gconstpointer b
+){
+	return *(const gint *)a - *(const gint *)b;
+}
+
 GVariant *
 lf_world_bosses_save_state(LfWorldBosses *self)
 {
 	GVariantBuilder bosses;
+	GVariantBuilder mounts;
 	GVariantDict dict;
 	GHashTableIter iter;
 	gpointer value;
@@ -1222,8 +1325,27 @@ lf_world_bosses_save_state(LfWorldBosses *self)
 		g_variant_dict_insert(&one, "signature", "s", boss->signature);
 		g_variant_builder_add_value(&bosses, g_variant_dict_end(&one));
 	}
+	g_variant_builder_init(&mounts, G_VARIANT_TYPE("ai"));
+	{
+		g_autoptr(GArray) regions = NULL;
+		guint i;
+
+		regions = g_array_new(FALSE, FALSE, sizeof(gint));
+		g_hash_table_iter_init(&iter, self->mounts);
+		while (g_hash_table_iter_next(&iter, &value, NULL)) {
+			gint region;
+
+			region = GPOINTER_TO_INT(value) - 1;
+			g_array_append_val(regions, region);
+		}
+		g_array_sort(regions, compare_ints);
+		for (i = 0; i < regions->len; i++)
+			g_variant_builder_add(&mounts, "i", (gint32)g_array_index(regions, gint, i));
+	}
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert_value(&dict, "bosses", g_variant_builder_end(&bosses));
+	g_variant_dict_insert_value(&dict, "lockouts", lrg_mmo_lockout_to_variant(self->lockout));
+	g_variant_dict_insert_value(&dict, "mounts", g_variant_builder_end(&mounts));
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
@@ -1249,7 +1371,11 @@ lf_world_bosses_restore_state(
 	GError        **error
 ){
 	g_autoptr(GHashTable) bosses = NULL;
+	g_autoptr(GHashTable) mounts = NULL;
 	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GVariant) lockouts = NULL;
+	g_autoptr(GVariant) list_mounts = NULL;
+	g_autoptr(LrgMmoLockout) probe = NULL;
 	GVariantIter iter;
 	GVariant *child;
 
@@ -1339,10 +1465,45 @@ lf_world_bosses_restore_state(
 		g_hash_table_replace(bosses, GINT_TO_POINTER(region + 1), g_steal_pointer(&boss));
 	}
 
+	/* M19 (version 2): the weekly lockouts and the mounts won, checked before anything changes */
+	probe = lrg_mmo_lockout_new(NULL, LRG_RESET_PERIOD_WEEKLY);
+	lockouts = g_variant_lookup_value(state, "lockouts", NULL);
+	if (lockouts != NULL) {
+		g_autoptr(GError) local = NULL;
+
+		if (!lrg_mmo_lockout_restore(probe, lockouts, &local)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "world bosses state: lockouts: %s",
+			            local->message);
+			return FALSE;
+		}
+	}
+	mounts = g_hash_table_new(g_direct_hash, g_direct_equal);
+	list_mounts = g_variant_lookup_value(state, "mounts", NULL);
+	if (list_mounts != NULL) {
+		gint32 region;
+
+		if (!g_variant_is_of_type(list_mounts, G_VARIANT_TYPE("ai"))) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "world bosses state: \"mounts\" is not ai");
+			return FALSE;
+		}
+		g_variant_iter_init(&iter, list_mounts);
+		while (g_variant_iter_next(&iter, "i", &region)) {
+			if (region < 0) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "world bosses state: a mount of region %d", region);
+				return FALSE;
+			}
+			g_hash_table_add(mounts, GINT_TO_POINTER(region + 1));
+		}
+	}
+
 	/* commit */
 	g_hash_table_unref(self->bosses);
 	self->bosses = (GHashTable *)g_steal_pointer(&bosses);
 	g_hash_table_remove_all(self->fallen);
+	lrg_mmo_lockout_restore(self->lockout, lockouts, NULL);
+	g_hash_table_unref(self->mounts);
+	self->mounts = (GHashTable *)g_steal_pointer(&mounts);
 	return TRUE;
 }
 
@@ -1352,6 +1513,8 @@ lf_world_bosses_reset(LfWorldBosses *self)
 	g_return_if_fail(LF_IS_WORLD_BOSSES(self));
 	g_hash_table_remove_all(self->bosses);
 	g_hash_table_remove_all(self->fallen);
+	g_hash_table_remove_all(self->mounts);
+	lrg_mmo_lockout_clear(self->lockout);
 }
 
 /* --- the public object --- */
@@ -1408,6 +1571,29 @@ lf_world_bosses_get_session(LfWorldBosses *self)
 {
 	g_return_val_if_fail(LF_IS_WORLD_BOSSES(self), NULL);
 	return self->session;
+}
+
+gint64
+lf_world_bosses_get_lockout_until(
+	LfWorldBosses *self,
+	gint           region
+){
+	g_autofree gchar *key = NULL;
+
+	g_return_val_if_fail(LF_IS_WORLD_BOSSES(self), 0);
+
+	key = lf_server_raids_lockout_key(LF_RAID_KIND_WORLD_BOSS, region);
+	return lrg_mmo_lockout_get_reset(self->lockout, LF_WORLD_BOSSES_SOLO, key, (gint64)now_of(self));
+}
+
+gboolean
+lf_world_bosses_has_mount(
+	LfWorldBosses *self,
+	gint           region
+){
+	g_return_val_if_fail(LF_IS_WORLD_BOSSES(self), FALSE);
+
+	return g_hash_table_contains(self->mounts, GINT_TO_POINTER(region + 1));
 }
 
 gboolean

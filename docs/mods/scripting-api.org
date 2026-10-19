@@ -1329,6 +1329,8 @@ Offline world bosses.  Most functions take an optional region (the player's regi
 | =find(id)= | load id | the region of the standing boss with that id, -1 | |
 | =tag(region, party)= | region, a party name | =true= when the party tagged it now | the first tag wins |
 | =leash([region])= | region | =true= when a standing boss broke off | =lf_world_bosses_leash_boss()=: back at its site, whole, first phase, adds and tag gone; the tick does it past =world-bosses.leash= metres and at the player's death |
+| =lockout_until([region])= | region | world seconds the region's weekly lockout ends at, 0 none | =world-bosses.weekly-lockout= (M19 U19.3) |
+| =has_mount([region])= | region | =true= when the player won the region's boss's mount | =world-bosses.mount-chance= (M19 U19.3) |
 
 ** lf.survival (=src/scripting/lf-script-api-survival.c=, M13 U13.7; [[file:../survival/survival.org][survival/survival.org]])
 
@@ -1698,6 +1700,8 @@ The online feature's state and window.  The client belongs to the =online= featu
 | =chat_click(part)=, =roster_click(part)= | whether a shown button of that window was clicked (="Type"=, ="TabWhisper"=, ="Row0"=, ="Friend"=, ...; U16.2) |
 
 The chat commands themselves are slash commands of the macro runner while the =online= feature is active (owner =online=), so =lf.macro.execute("/y Help!")= works too ([[file:../online/presence.org][online/presence.org]]).
+| =raids()= | M19: how many of the realm's raids stand (its =raid-site= news), 0 offline |
+| =raid_mark()= | M19: ="x,y,z,what"= in engine space where the compass's raid mark points (=what=: the raid's kind, =world-boss=, =gate=, =town=, or =sigil= in a gate's plane), =nil= when no raid stands where the player is ([[file:../online/raids.org][online/raids.org]]) |
 
 ** lf.party (=src/scripting/lf-script-api-party.c=, M16 U16.3; [[file:../online/parties.org][online/parties.org]])
 

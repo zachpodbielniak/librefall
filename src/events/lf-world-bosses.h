@@ -18,7 +18,8 @@
  * to a party size (world-bosses.party-size: 1 offline); the first party
  * to hurt a boss tags it and is credited with the kill (offline the
  * player's "solo"), the API the M19 raid form builds on.  Saved as
- * section %LF_WORLD_BOSSES_SAVE_SECTION (version 1).
+ * section %LF_WORLD_BOSSES_SAVE_SECTION (version 2: M19 added the weekly
+ * lockouts and the mounts won).
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -37,7 +38,7 @@ G_BEGIN_DECLS
 /**
  * LF_WORLD_BOSSES_SAVE_SECTION:
  *
- * The save section of the world bosses (version 1): every region's
+ * The save section of the world bosses (version 2): every region's
  * boss, its timer, site, name, phase, tag and kills.
  */
 #define LF_WORLD_BOSSES_SAVE_SECTION "world-bosses"
@@ -470,6 +471,39 @@ lf_world_bosses_tag(
 	LfWorldBosses *self,
 	gint           region,
 	const gchar   *party
+);
+
+/**
+ * lf_world_bosses_get_lockout_until:
+ * @self: an #LfWorldBosses
+ * @region: a region index
+ *
+ * With world-bosses.weekly-lockout a kill pays its signature legendary
+ * and its mount once per game week (a week of the world clock, resetting
+ * as #LrgResetSchedule's default: Tuesday 00:00): the single-player form
+ * of an online realm's weekly loot lockout (#LfServerRaids).
+ *
+ * Returns: the world seconds the region's lockout ends at, 0 when the
+ *   region is not locked
+ */
+gint64
+lf_world_bosses_get_lockout_until(
+	LfWorldBosses *self,
+	gint           region
+);
+
+/**
+ * lf_world_bosses_has_mount:
+ * @self: an #LfWorldBosses
+ * @region: a region index
+ *
+ * Returns: whether the player won the region's boss's mount (world-bosses.mount-chance;
+ *   once per region)
+ */
+gboolean
+lf_world_bosses_has_mount(
+	LfWorldBosses *self,
+	gint           region
 );
 
 /**

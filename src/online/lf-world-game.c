@@ -38,7 +38,15 @@
  *             on the realm; a fetched save becomes a new local slot,
  *             never overwriting one;
  *   commands  /realm, /renown, /inspect, /loot, /take, /mail, /equip,
- *             /unequip, /cloud.
+ *             /unequip, /cloud, /raids;
+ *   raids     (M19) the news as lines; a boss's mount into the stable;
+ *             puppets for a raid's foes outside (in the pixel's frame, on
+ *             the ground; the town watch's guards as allies nobody
+ *             strikes); a gate's portal walked into or activated asks the
+ *             realm for its plane, which is built from the player's own
+ *             BLOCKS.BSA and entered; the sigil stone there is taken with
+ *             the activate key; a plane whose gate closed is left; the
+ *             doors of buildings a lost raid wrecked stay shut.
  *
  * The player's own movement stays predicted by the client (M16).
  */
@@ -106,6 +114,13 @@ struct _LfWorldGame {
 	gint            travel_y;
 	LfTravelOptions travel_options;
 	gchar          *last_download;
+	/* M19: raids */
+	gulong          locked_id;
+	gint64          asked_us;    /* the last plane or sigil asked for (monotonic) */
+	gchar          *plane;       /* the gate's plane room the player entered */
+	gint            told_key;    /* the wrecked building last told of */
+	gchar          *puppet_space; /* the session's space the puppets stand in */
+	GHashTable     *allies;      /* guint64* entity -> TRUE: puppets of the town watch */
 };
 
 static LfSession *
@@ -133,6 +148,32 @@ player_entity(LfWorldGame *self)
 
 	player = self->session != NULL ? lf_session_get_player(self->session) : NULL;
 	return player != NULL ? LF_ENTITY(player) : NULL;
+}
+
+/*
+ * The engine offset of the room the client is in: outside, the realm's
+ * positions are relative to the map pixel's scene origin (as the online
+ * feature reports the player's); TRUE there, FALSE (a zero offset) in a
+ * dungeon or interior.
+ */
+static gboolean
+room_frame(
+	LfWorldGame *self,
+	LfSession   *session,
+	gfloat      *origin
+){
+	LfOnlineSpaceKind kind;
+	LfWorld *world;
+	gint x;
+	gint y;
+
+	memset(origin, 0, 3 * sizeof(gfloat));
+	if (!lf_online_room_key_parse(lf_online_client_get_room(self->client), &kind, &x, &y) ||
+	    kind != LF_ONLINE_SPACE_EXTERIOR)
+		return FALSE;
+	world = session != NULL ? lf_session_get_world(session) : NULL;
+	return world != NULL && lf_world_get_overworld(world) != NULL &&
+	       lf_overworld_get_pixel_scene_origin(lf_world_get_overworld(world), x, y, origin);
 }
 
 /* the server governs health: set it, never killing the local player */
@@ -202,6 +243,113 @@ on_journey(
 	/* the journey moved the session's clock: the realm's time is the time */
 	self->clock_dirty = TRUE;
 	post(self, line);
+}
+
+/*
+ * A world boss's mount (M19): a horse of the coat the realm names, added
+ * to the player's stable.  With steeds off, or a full stable, the line
+ * says so and nothing is added (the realm remembers the mount as won).
+ */
+static void
+add_mount(
+	LfWorldGame *self,
+	const gchar *name,
+	const gchar *coat
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfSteed) horse = NULL;
+	g_autofree gchar *line = NULL;
+	LfSteeds *steeds;
+	gint coat_value;
+
+	steeds = self->session != NULL ? lf_steeds_get_for_session(self->session) : NULL;
+	if (steeds == NULL || !lf_steeds_is_enabled(steeds)) {
+		line = g_strdup_printf(LF_TR("%s is yours, but steeds are off in this game: turn on "
+		                             "steeds.enabled to keep it."), name);
+		post(self, line);
+		return;
+	}
+	if (!lf_enum_from_nick(LF_TYPE_HORSE_COAT, coat != NULL ? coat : "", &coat_value))
+		coat_value = LF_HORSE_COAT_WHITE;
+	horse = lf_steed_new_horse(name, (LfHorseCoat)coat_value);
+	if (lf_steeds_add(steeds, horse, &error) == 0) {
+		line = g_strdup_printf(LF_TR("%s is yours, but your stable cannot take it: %s"), name,
+		                       error->message);
+		post(self, line);
+		return;
+	}
+	line = g_strdup_printf(LF_TR("%s joins your stable."), name);
+	post(self, line);
+}
+
+/*
+ * M19: the realm let the player into a gate's plane ("X,Y,Z#PLANE", the
+ * room key in @room): the plane is built from the player's own
+ * BLOCKS.BSA at the town's pixel and entered from the street (the way
+ * back leads to where the player stood); the game's room is then the
+ * plane's, which the realm runs.
+ */
+static void
+enter_plane(
+	LfWorldGame *self,
+	const gchar *room,
+	const gchar *text
+){
+	g_autoptr(LfCustomDungeon) plane = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *expected = NULL;
+	g_autofree gchar *line = NULL;
+	const gchar *description;
+	LfWorld *world;
+	LfLocation *location;
+	gint map_x;
+	gint map_y;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	description = text != NULL ? strchr(text, '#') : NULL;
+	if (world == NULL || description == NULL || lf_world_get_space(world) != LF_SPACE_EXTERIOR ||
+	    !lf_world_get_map_pixel(world, &map_x, &map_y))
+		return;
+	plane = lf_custom_dungeon_new_from_text(description + 1, &error);
+	if (plane == NULL || !lf_custom_dungeon_validate(plane, lf_world_get_blocks(world), &error)) {
+		line = g_strdup_printf(LF_TR("The gate's plane cannot be built here: %s"), error->message);
+		post(self, line);
+		return;
+	}
+	/* the room the realm runs must be the one this game will report */
+	expected = g_strdup_printf("dungeon:%d,%d:%s", map_x, map_y, lf_custom_dungeon_get_tag(plane));
+	location = lf_world_get_location(world);
+	if (g_strcmp0(expected, room) != 0 || location == NULL) {
+		post(self, LF_TR("The gate's plane belongs to another town."));
+		return;
+	}
+	if (!lf_world_enter_custom_dungeon(world, location, plane, &error)) {
+		line = g_strdup_printf(LF_TR("The gate's plane cannot be entered: %s"), error->message);
+		post(self, line);
+		return;
+	}
+	g_free(self->plane);
+	self->plane = g_strdup(room);
+	post(self, LF_TR("You step through the gate into its Oblivion plane."));
+}
+
+/* the plane's gate closed (or the player asked): back to the street */
+static void
+leave_plane(LfWorldGame *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *key = NULL;
+	LfWorld *world;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	key = world != NULL ? lf_world_get_space_key(world) : NULL;
+	if (world != NULL && g_strcmp0(key, self->plane) == 0) {
+		if (lf_world_exit_interior(world, &error))
+			post(self, LF_TR("The plane fades: you stand in the street again."));
+		else
+			g_message("online: leaving the gate's plane: %s", error->message);
+	}
+	g_clear_pointer(&self->plane, g_free);
 }
 
 static void
@@ -323,6 +471,22 @@ on_event(
 		       ? g_strdup_printf(LF_TR("Cloud save %s deleted."), name)
 		       : g_strdup_printf(LF_TR("Cloud save %s stored on the realm."), name);
 		break;
+	case LF_WORLD_EVENT_RAID:
+		/* M19: the news of the realm's raids (announced, phases, waves, rewards, lockouts) */
+		line = text != NULL && text[0] != '\0' ? g_strdup(text) : NULL;
+		break;
+	case LF_WORLD_EVENT_MOUNT:
+		add_mount(self, name, text);
+		break;
+	case LF_WORLD_EVENT_PLANE:
+		enter_plane(self, name, text);
+		break;
+	case LF_WORLD_EVENT_RAID_SITE:
+		/* a gate closed or collapsed: whoever is in its plane is back in the street */
+		if (number == 0 && self->plane != NULL)
+			leave_plane(self);
+		break;
+	case LF_WORLD_EVENT_TOWN:
 	case LF_WORLD_EVENT_MISSED:
 	case LF_WORLD_EVENT_DOOR:
 	default:
@@ -429,6 +593,28 @@ puppet_entity(
 	return 0;
 }
 
+/*
+ * Whether the puppets still stand in the session's space: a space change
+ * (a door, a gate's plane, a load) drops the old space's entities in the
+ * entity manager, so the puppets of that space are forgotten without
+ * being touched (the table keeps a reference, never a dangling pointer).
+ */
+static void
+puppets_check_space(LfWorldGame *self)
+{
+	g_autofree gchar *key = NULL;
+	LfWorld *world;
+
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	key = world != NULL ? lf_world_get_space_key(world) : NULL;
+	if (g_strcmp0(key, self->puppet_space) == 0)
+		return;
+	g_hash_table_remove_all(self->puppets);
+	g_hash_table_remove_all(self->allies);
+	g_free(self->puppet_space);
+	self->puppet_space = g_steal_pointer(&key);
+}
+
 static void
 drop_puppets(LfWorldGame *self)
 {
@@ -436,12 +622,14 @@ drop_puppets(LfWorldGame *self)
 	gpointer value;
 	LfEntityManager *entities;
 
+	puppets_check_space(self);
 	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
 	g_hash_table_iter_init(&iter, self->puppets);
 	while (g_hash_table_iter_next(&iter, NULL, &value))
 		if (entities != NULL)
 			lf_entity_manager_remove(entities, LF_ENTITY(value));
 	g_hash_table_remove_all(self->puppets);
+	g_hash_table_remove_all(self->allies);
 }
 
 /* the distance from the player's feet to @entity's */
@@ -495,6 +683,9 @@ on_damage(
 	lf_hook_event_set_int(event, "amount", 0);
 	source = lf_hook_event_get_string(event, "source");
 	puppet = (LfEnemy *)g_hash_table_lookup(self->puppets, &entity);
+	/* M19: the town watch fights on the player's side: no blow is sent */
+	if (g_hash_table_contains(self->allies, &entity))
+		return FALSE;
 	if (attacker == LF_ENTITY_PLAYER_LOAD_ID &&
 	    (g_strcmp0(source, "melee") == 0 || g_strcmp0(source, "hand-to-hand") == 0) &&
 	    player_distance(self, LF_ENTITY(puppet)) <= LF_MELEE_REACH + 1.0)
@@ -817,23 +1008,29 @@ follow_doors(
 static void
 follow_foes(
 	LfWorldGame *self,
-	LfSession   *session
+	LfSession   *session,
+	gboolean     replace_own
 ){
 	g_autoptr(GArray) ids = NULL;
 	g_autoptr(GPtrArray) gone = NULL;
 	g_autoptr(GHashTable) seen = NULL;
 	LfEntityManager *entities;
+	LfOverworld *overworld;
 	GHashTableIter iter;
 	gpointer key;
 	gpointer value;
+	gfloat origin[3];
+	gboolean exterior;
 	guint i;
 
 	entities = lf_session_get_entities(session);
 	if (entities == NULL)
 		return;
-	/* the session's own enemies: the server runs this room's foes */
+	puppets_check_space(self);
+	/* the session's own enemies: the server runs this room's foes (an exterior keeps its own:
+	 * only the raids' foes are the server's there) */
 	gone = g_ptr_array_new();
-	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+	for (i = 0; replace_own && i < lf_entity_manager_get_count(entities); i++) {
 		LfEntity *entity;
 
 		entity = lf_entity_manager_get_entity(entities, i);
@@ -846,6 +1043,9 @@ follow_foes(
 	for (i = 0; i < gone->len; i++)
 		lf_entity_manager_remove(entities, LF_ENTITY(g_ptr_array_index(gone, i)));
 
+	/* outside, the realm's positions are relative to the pixel's scene origin */
+	exterior = room_frame(self, session, origin);
+	overworld = exterior ? lf_world_get_overworld(lf_session_get_world(session)) : NULL;
 	seen = g_hash_table_new(g_int64_hash, g_int64_equal);
 	ids = lf_online_client_list_entities(self->client);
 	for (i = 0; i < ids->len; i++) {
@@ -856,14 +1056,20 @@ follow_foes(
 		guint64 *id;
 		LfEnemy *puppet;
 		gfloat feet[3];
+		gfloat ground;
 
 		id = &g_array_index(ids, guint64, i);
 		if (!lf_online_client_get_entity(self->client, *id, &kind, NULL, pos, &yaw, &flags) ||
 		    kind != LF_ONLINE_ENTITY_FOE)
 			continue;
-		feet[0] = (gfloat)pos[0];
-		feet[1] = (gfloat)pos[1];
-		feet[2] = (gfloat)pos[2];
+		feet[0] = (gfloat)pos[0] + origin[0];
+		feet[1] = (gfloat)pos[1] + origin[1];
+		feet[2] = (gfloat)pos[2] + origin[2];
+		/* the realm walks its foes in straight lines: outside they keep to the terrain here */
+		if (overworld != NULL && lf_overworld_get_ground_height(overworld, feet[0], feet[2], &ground))
+			feet[1] = ground;
+		if ((flags & LF_WORLD_FOE_ALLY) != 0)
+			g_hash_table_replace(self->allies, g_memdup2(id, sizeof(*id)), GINT_TO_POINTER(TRUE));
 		puppet = (LfEnemy *)g_hash_table_lookup(self->puppets, id);
 		if (puppet == NULL) {
 			g_autoptr(GError) error = NULL;
@@ -875,10 +1081,12 @@ follow_foes(
 			if (puppet == NULL)
 				continue;
 			lf_enemy_set_hostile(puppet, FALSE);
+			/* a puppet is never remembered with its space: it stands for the realm's foe only */
+			lf_entity_set_saved(LF_ENTITY(puppet), FALSE);
 			/* a puppet carries nothing: the loot is the server's */
 			lf_item_collection_clear(lf_entity_get_items(LF_ENTITY(puppet)));
 			lf_entity_set_gold(LF_ENTITY(puppet), 0);
-			g_hash_table_insert(self->puppets, g_memdup2(id, sizeof(*id)), puppet);
+			g_hash_table_insert(self->puppets, g_memdup2(id, sizeof(*id)), g_object_ref(puppet));
 		}
 		lf_entity_set_position(LF_ENTITY(puppet), feet);
 		g_hash_table_add(seen, id);
@@ -888,6 +1096,7 @@ follow_foes(
 	while (g_hash_table_iter_next(&iter, &key, &value)) {
 		if (g_hash_table_contains(seen, key))
 			continue;
+		g_hash_table_remove(self->allies, key);
 		lf_entity_manager_remove(entities, LF_ENTITY(value));
 		g_hash_table_iter_remove(&iter);
 	}
@@ -1127,6 +1336,147 @@ follow_loot(
  * realm's (consumed here): steal mode picks the lock (pick), any other
  * mode opens or shuts it (use).
  */
+/* whether the look ray passes through a standing column at @foot (an offline gate's test) */
+static gboolean
+ray_hits_column(
+	const gfloat *eye,
+	const gfloat *direction,
+	const gfloat *foot,
+	gfloat        radius,
+	gfloat        height,
+	gfloat        reach
+){
+	guint step;
+
+	for (step = 0; step <= 40; step++) {
+		gfloat t;
+		gfloat p[3];
+		gfloat dx;
+		gfloat dz;
+
+		t = reach * (gfloat)step / 40.0f;
+		p[0] = eye[0] + direction[0] * t;
+		p[1] = eye[1] + direction[1] * t;
+		p[2] = eye[2] + direction[2] * t;
+		dx = p[0] - foot[0];
+		dz = p[2] - foot[2];
+		if (dx * dx + dz * dz <= radius * radius && p[1] >= foot[1] - 0.5f && p[1] <= foot[1] + height)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * M19: the gate's portal of the player's town (in the realm's news), in
+ * engine space, standing on the ground; FALSE when none stands here.
+ */
+static gboolean
+raid_portal(
+	LfWorldGame *self,
+	gfloat      *out_foot
+){
+	g_autoptr(LfRaid) raid = NULL;
+	gboolean sigil;
+
+	/* the raid mark the compass shows: a gate's portal near the player, in engine space */
+	if (self->session == NULL || self->client == NULL ||
+	    lf_world_get_space(lf_session_get_world(self->session)) != LF_SPACE_EXTERIOR ||
+	    !lf_online_world_get_raid_mark(self->world, self->session, &sigil, out_foot, &raid))
+		return FALSE;
+	return !sigil && raid != NULL && raid->kind == LF_RAID_KIND_GATE;
+}
+
+/* asks the realm for a gate's plane or its sigil, at most once a second */
+static void
+raid_ask(
+	LfWorldGame *self,
+	const gchar *what
+){
+	gint64 now;
+
+	now = g_get_monotonic_time();
+	if (self->asked_us != 0 && now - self->asked_us < G_USEC_PER_SEC)
+		return;
+	self->asked_us = now;
+	lf_online_world_request(self->world, LF_WORLD_ACTION_RAID, 0, what, 0);
+}
+
+/* the activate key on a gate's portal (step in) or on its plane's sigil stone (take it) */
+static gboolean
+raid_activate(LfWorldGame *self)
+{
+	gdouble sigil[3];
+	gfloat eye[3];
+	gfloat direction[3];
+	gfloat foot[3];
+
+	if (self->session == NULL || self->client == NULL ||
+	    lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE ||
+	    !lf_session_get_player_ray(self->session, eye, direction))
+		return FALSE;
+	if (lf_online_world_get_sigil(self->world, lf_online_client_get_room(self->client), sigil)) {
+		foot[0] = (gfloat)sigil[0];
+		foot[1] = (gfloat)sigil[1] - 1.0f;
+		foot[2] = (gfloat)sigil[2];
+		if (!ray_hits_column(eye, direction, foot, 0.6f, 2.0f, LF_GATES_REACH))
+			return FALSE;
+		raid_ask(self, "sigil");
+		return TRUE;
+	}
+	if (raid_portal(self, foot) &&
+	    ray_hits_column(eye, direction, foot, LF_GATES_PORTAL_RADIUS, LF_GATES_PORTAL_HEIGHT,
+	                    LF_GATES_REACH + LF_GATES_PORTAL_RADIUS)) {
+		raid_ask(self, "enter");
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* M19: walking into a gate's portal steps through it, as offline */
+static void
+raid_walk_in(LfWorldGame *self)
+{
+	gfloat foot[3];
+	gfloat feet[3];
+	gfloat dx;
+	gfloat dz;
+
+	if (self->session == NULL || !raid_portal(self, foot))
+		return;
+	lf_session_get_player_position(self->session, feet);
+	dx = feet[0] - foot[0];
+	dz = feet[2] - foot[2];
+	if (dx * dx + dz * dz <= LF_GATES_ENTER_RADIUS * LF_GATES_ENTER_RADIUS &&
+	    fabsf(feet[1] - foot[1]) < LF_GATES_PORTAL_HEIGHT)
+		raid_ask(self, "enter");
+}
+
+/*
+ * M19: the doors of a building a lost raid wrecked stay shut until the
+ * town rebuilt it (the realm's town damage); the first try says why.
+ */
+static gboolean
+on_building_locked(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfWorldGame *self;
+	gint key;
+
+	self = (LfWorldGame *)user_data;
+	if (self->client == NULL || lf_online_client_get_state(self->client) != LF_ONLINE_STATE_ONLINE)
+		return FALSE;
+	key = (gint)lf_hook_event_get_int(event, "building-key", -1);
+	if (!lf_online_world_is_wrecked(self->world, lf_online_client_get_room(self->client), key))
+		return FALSE;
+	lf_hook_event_vote(event, LF_HOOK_DECISION_DENY);
+	if (self->told_key != key) {
+		self->told_key = key;
+		post(self, LF_TR("This building was wrecked by raiders; the town is rebuilding it."));
+	}
+	return FALSE;
+}
+
 static gboolean
 on_activate(
 	LfHookEvent *event,
@@ -1139,6 +1489,9 @@ on_activate(
 	guint64 door;
 
 	self = (LfWorldGame *)user_data;
+	/* M19: a gate's portal or its plane's sigil stone in front of the player */
+	if (raid_activate(self))
+		return TRUE;
 	if (!self->deferring)
 		return FALSE;
 	object = LF_IS_SCENE_OBJECT(lf_hook_event_get_subject(event))
@@ -1250,27 +1603,41 @@ realm_weather(
 		g_warning("online world: the realm's weather: %s", error->message);
 }
 
-/* whether the server runs the room the client is in */
-static gboolean
-room_is_run(LfWorldGame *self)
+/*
+ * How much of the room the server runs: 0 nothing (the session's own
+ * world), 1 everything (a dungeon or interior with the server's foes,
+ * doors or loot) and 2 the foes of a raid in an exterior (M19: the
+ * session's own world stays, a puppet stands for each of the server's
+ * foes).
+ */
+static gint
+room_mode(LfWorldGame *self)
 {
 	g_autoptr(GArray) ids = NULL;
 	const gchar *room;
+	gboolean exterior;
 	guint i;
 
 	room = lf_online_client_get_room(self->client);
-	if (room == NULL || g_str_has_prefix(room, "exterior:"))
-		return FALSE;
+	if (room == NULL)
+		return 0;
+	exterior = g_str_has_prefix(room, "exterior:");
 	ids = lf_online_client_list_entities(self->client);
 	for (i = 0; i < ids->len; i++) {
 		LfOnlineEntityKind kind;
 
-		if (lf_online_client_get_entity(self->client, g_array_index(ids, guint64, i), &kind, NULL,
-		                                NULL, NULL, NULL) && kind != LF_ONLINE_ENTITY_PLAYER &&
-		    kind != LF_ONLINE_ENTITY_OBJECT)
-			return TRUE;
+		if (!lf_online_client_get_entity(self->client, g_array_index(ids, guint64, i), &kind, NULL,
+		                                 NULL, NULL, NULL))
+			continue;
+		if (exterior) {
+			/* the raids put foes (and their bodies) here; nothing else of an exterior is the server's */
+			if (kind == LF_ONLINE_ENTITY_FOE)
+				return 2;
+		} else if (kind != LF_ONLINE_ENTITY_PLAYER && kind != LF_ONLINE_ENTITY_OBJECT) {
+			return 1;
+		}
 	}
-	return FALSE;
+	return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1299,6 +1666,7 @@ detach(LfWorldGame *self)
 		lf_hook_bus_disconnect(self->hooks, self->door_id);
 		lf_hook_bus_disconnect(self->hooks, self->travel_id);
 		lf_hook_bus_disconnect(self->hooks, self->activate_id);
+		lf_hook_bus_disconnect(self->hooks, self->locked_id);
 		g_clear_object(&self->hooks);
 	}
 	if (self->loot != NULL) {
@@ -1345,6 +1713,9 @@ attach(
 	/* early: the realm's doors are worked before anything local runs */
 	self->activate_id = lf_hook_bus_connect(self->hooks, LF_HOOK_ACTIVATE, on_activate, self, NULL,
 	                                        LF_HOOK_PRIORITY_EARLY);
+	/* M19: the doors of wrecked buildings; late: after the classic rules voted */
+	self->locked_id = lf_hook_bus_connect(self->hooks, LF_HOOK_BUILDING_LOCKED, on_building_locked, self,
+	                                      NULL, LF_HOOK_PRIORITY_LATE);
 	self->loot = lf_session_get_loot(session);
 	if (self->loot != NULL) {
 		g_object_add_weak_pointer(G_OBJECT(self->loot), (gpointer *)&self->loot);
@@ -1363,7 +1734,7 @@ lf_world_game_update(
 	LfWorldGame *self,
 	LfSession   *session
 ){
-	gboolean run;
+	gint mode;
 
 	g_return_if_fail(self != NULL);
 
@@ -1400,8 +1771,11 @@ lf_world_game_update(
 
 	realm_weather(self, session);
 
-	run = room_is_run(self);
-	if (!run) {
+	/* M19: the gate's portal in the street */
+	raid_walk_in(self);
+
+	mode = room_mode(self);
+	if (mode == 0) {
 		if (self->deferring) {
 			drop_puppets(self);
 			drop_proxies(self);
@@ -1410,6 +1784,11 @@ lf_world_game_update(
 		return;
 	}
 	self->deferring = TRUE;
+	if (mode == 2) {
+		/* a raid in an exterior: puppets for the server's foes beside the session's own world */
+		follow_foes(self, session, FALSE);
+		return;
+	}
 	/* the room's containers are the server's: the session's own leave once */
 	if (g_strcmp0(self->cleared, lf_online_client_get_room(self->client)) != 0 &&
 	    lf_session_get_loot(session) != NULL) {
@@ -1417,7 +1796,7 @@ lf_world_game_update(
 		g_free(self->cleared);
 		self->cleared = g_strdup(lf_online_client_get_room(self->client));
 	}
-	follow_foes(self, session);
+	follow_foes(self, session, TRUE);
 	follow_doors(self, session);
 	follow_loot(self, session);
 }
@@ -1793,6 +2172,20 @@ cmd_world(
 		}
 		return lf_online_world_request(world, LF_WORLD_ACTION_MAIL_LIST, 0, NULL, 0);
 	}
+	if (g_strcmp0(command, "raids") == 0) {
+		const gchar *what;
+
+		/* M19: the realm's raids; the server answers with notices */
+		what = words[0] == NULL || words[0][0] == '\0' ? "list" : words[0];
+		if (g_strcmp0(what, "list") != 0 && g_strcmp0(what, "status") != 0 &&
+		    g_strcmp0(what, "lockouts") != 0 && g_strcmp0(what, "enter") != 0 &&
+		    g_strcmp0(what, "sigil") != 0 && g_strcmp0(what, "towns") != 0) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			                    LF_TR("/raids [list | status | lockouts | enter | sigil | towns]"));
+			return FALSE;
+		}
+		return lf_online_world_request(world, LF_WORLD_ACTION_RAID, 0, what, 0);
+	}
 	if (g_strcmp0(command, "bots") == 0) {
 		g_autoptr(GString) roles = NULL;
 		guint64 count;
@@ -1842,6 +2235,9 @@ static const struct {
 	{ "mail", "/mail [send NAME [gold=N] [item=ID] TEXT | take ID]: your letters" },
 	{ "cloud", "/cloud [list | save SLOT | load SLOT | delete SLOT]: your saves on the realm" },
 	{ "bots", "/bots [fill [N] [ROLE ...] | dismiss | list]: bots for your party" },
+	/* M19: "/raid" is the party's (U16.3: a party becomes a raid group); the world's raids are /raids */
+	{ "raids", "/raids [list | status | lockouts | enter | sigil | towns]: the realm's world raids, the one "
+	           "you are at, your lockouts, a gate's plane, its sigil stone, the wrecked towns" },
 };
 
 void
@@ -1882,10 +2278,12 @@ lf_world_game_new(LfOnlineClient *client)
 	self->client = client;
 	g_object_add_weak_pointer(G_OBJECT(client), (gpointer *)&self->client);
 	self->world = (LfOnlineWorld *)g_object_ref(lf_online_world_get_for_client(client));
-	self->puppets = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->puppets = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	self->echoes = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->proxies = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	self->proxy_items = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->allies = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->told_key = -1;
 	self->weather_dirty = TRUE;
 	self->event_id = g_signal_connect(self->world, "event", G_CALLBACK(on_event), self);
 	self->granted_id = g_signal_connect(self->world, "granted", G_CALLBACK(on_granted), self);
@@ -1916,5 +2314,8 @@ lf_world_game_free(LfWorldGame *self)
 	g_hash_table_unref(self->echoes);
 	g_hash_table_unref(self->proxies);
 	g_hash_table_unref(self->proxy_items);
+	g_hash_table_unref(self->allies);
+	g_free(self->plane);
+	g_free(self->puppet_space);
 	g_free(self);
 }

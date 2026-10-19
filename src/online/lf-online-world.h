@@ -25,6 +25,7 @@
 
 #include "lf-types.h"
 #include "online/lf-online-client.h"
+#include "online/lf-server-raids.h"
 
 G_BEGIN_DECLS
 
@@ -71,6 +72,14 @@ G_BEGIN_DECLS
  * Flag bit of a replicated foe: the foe is dead (its body is a container).
  */
 #define LF_WORLD_FOE_DEAD (1u << 0)
+
+/**
+ * LF_WORLD_FOE_ALLY:
+ * Flag bit of a replicated foe (M19, U19.3): a defender of the town (the
+ * town watch the raids call): it fights the other foes and is never
+ * attacked; the game shows it as a guard on the player's side.
+ */
+#define LF_WORLD_FOE_ALLY (1u << 2)
 
 /**
  * LF_WORLD_DOOR_OPEN:
@@ -159,6 +168,13 @@ G_BEGIN_DECLS
  *   realm character's skills, paid in its spell points, silence, range,
  *   a clear line, resistances and the effects run on the server (nick
  *   "cast"; U17.5)
+ * @LF_WORLD_ACTION_RAID: ask about the realm's raids: @text "list" (the
+ *   open raids and the bosses' timers), "status" (the raid the player is
+ *   in), "lockouts" (the player's lockouts and when they end), "enter"
+ *   (step into the plane of the gate whose portal the player stands at),
+ *   "sigil" (take the sigil stone of the plane the player is in), "towns"
+ *   (the damage raided towns carry) (nick "raid"; M19 U19.3, answered by
+ *   #LfServerRaids)
  * What a world-action message asks of the server.
  */
 typedef enum {
@@ -184,7 +200,9 @@ typedef enum {
 	LF_WORLD_ACTION_BOTS,
 	/* U17.5: server combat */
 	LF_WORLD_ACTION_SHOOT,
-	LF_WORLD_ACTION_CAST
+	LF_WORLD_ACTION_CAST,
+	/* M19 (U19.3): world raids */
+	LF_WORLD_ACTION_RAID
 } LfWorldAction;
 
 GType lf_world_action_get_type(void) G_GNUC_CONST;
@@ -244,6 +262,24 @@ GType lf_world_action_get_type(void) G_GNUC_CONST;
  *   "resisted", "absorbed", "reflected" or "landed") and to a player it
  *   reached (entity the caster, name the caster's name, number the health
  *   lost, text the spell's name) (nick "spell"; U17.5)
+ * @LF_WORLD_EVENT_RAID: a world raid's news: entity the raid's id (0 for
+ *   a line about no raid), name the raid's name, text the line, number
+ *   the #LfRaidNotice (nick "raid"; M19 U19.3)
+ * @LF_WORLD_EVENT_MOUNT: the player won a mount: name its name, text its
+ *   coat's nick (#LfHorseCoat), number the raid's id (nick "mount"; M19
+ *   U19.3: the game adds the steed)
+ * @LF_WORLD_EVENT_RAID_SITE: where a raid stands: entity its id, name
+ *   its name, text "KIND|ROOM|X|Y|Z|PLANE" (the site in the room's
+ *   frame, a gate's plane room or ""), number 1 while it stands, 0 when
+ *   it is over (nick "raid-site"; M19 U19.3: the map mark, the compass,
+ *   a gate's portal)
+ * @LF_WORLD_EVENT_PLANE: the player may step into a gate's Oblivion
+ *   plane: entity the raid's id, name the plane's room key, text
+ *   "X,Y,Z#PLANE": the sigil stone, then the plane
+ *   (lf_custom_dungeon_to_text()) (nick "plane"; M19 U19.3)
+ * @LF_WORLD_EVENT_TOWN: a raided town's lasting damage: name the town's
+ *   room key, text "TOWN|KEY,...|DEAD" (its wrecked buildings' keys and
+ *   its dead), number the wrecked buildings (nick "town"; M19 U19.3)
  * What a world-event message tells the player.
  */
 typedef enum {
@@ -269,7 +305,13 @@ typedef enum {
 	LF_WORLD_EVENT_CLOUD,
 	/* U17.5: server combat */
 	LF_WORLD_EVENT_SHOT,
-	LF_WORLD_EVENT_SPELL
+	LF_WORLD_EVENT_SPELL,
+	/* M19 (U19.3): world raids */
+	LF_WORLD_EVENT_RAID,
+	LF_WORLD_EVENT_MOUNT,
+	LF_WORLD_EVENT_RAID_SITE,
+	LF_WORLD_EVENT_PLANE,
+	LF_WORLD_EVENT_TOWN
 } LfWorldEventKind;
 
 GType lf_world_event_kind_get_type(void) G_GNUC_CONST;
@@ -824,6 +866,125 @@ lf_world_cloud_decompress(
  *   contents, receipt), as an unsigned integer
  * The view changed.
  */
+
+/**
+ * lf_online_world_list_raids:
+ * @self: an #LfOnlineWorld
+ *
+ * M19 (U19.3): the realm's raids that stand, as its raid-site events
+ * told them (their rooms, sites and gates' planes), by id.
+ *
+ * Returns: (transfer container) (element-type LfRaid): the raids
+ */
+GPtrArray *
+lf_online_world_list_raids(LfOnlineWorld *self);
+
+/**
+ * lf_online_world_is_wrecked:
+ * @self: an #LfOnlineWorld
+ * @room: (nullable): a town's room key ("exterior:X,Y")
+ * @building_key: a building key (lf_building_directory_make_key())
+ *
+ * M19 (U19.3): whether a lost raid left the building wrecked (the realm's
+ * town events); the game keeps its doors shut.
+ *
+ * Returns: %TRUE when it lies wrecked
+ */
+gboolean
+lf_online_world_is_wrecked(
+	LfOnlineWorld *self,
+	const gchar   *room,
+	gint           building_key
+);
+
+/**
+ * lf_online_world_get_wrecked_count:
+ * @self: an #LfOnlineWorld
+ * @room: (nullable): a town's room key
+ *
+ * Returns: the town's wrecked buildings the realm told of
+ */
+guint
+lf_online_world_get_wrecked_count(
+	LfOnlineWorld *self,
+	const gchar   *room
+);
+
+/**
+ * lf_online_world_find_raid:
+ * @self: an #LfOnlineWorld
+ * @room: (nullable): a room key
+ *
+ * M19 (U19.3): the standing raid fought in @room (its site's room or its
+ * gate's plane), the oldest when several are.
+ *
+ * Returns: (transfer full) (nullable): the raid, %NULL for none
+ */
+LfRaid *
+lf_online_world_find_raid(
+	LfOnlineWorld *self,
+	const gchar   *room
+);
+
+/**
+ * lf_online_world_get_sigil:
+ * @self: an #LfOnlineWorld
+ * @room: (nullable): a gate's plane room key
+ * @out: (out caller-allocates) (array fixed-size=3): the sigil stone's
+ *   centre in the plane
+ *
+ * M19 (U19.3): where the sigil stone of a gate's plane stands, as the
+ * realm told when the player stepped in.
+ *
+ * Returns: %TRUE when known
+ */
+gboolean
+lf_online_world_get_sigil(
+	LfOnlineWorld *self,
+	const gchar   *room,
+	gdouble       *out
+);
+
+/**
+ * lf_online_world_get_for_session:
+ * @session: a session
+ *
+ * M19 (U19.3): the realm's view of the session's online client while it
+ * plays on a realm (the HUD, the travel map and the game window read the
+ * raids from it).
+ *
+ * Returns: (transfer none) (nullable): the view, %NULL offline
+ */
+LfOnlineWorld *
+lf_online_world_get_for_session(LfSession *session);
+
+/**
+ * lf_online_world_get_raid_mark:
+ * @self: an #LfOnlineWorld
+ * @session: the player's session
+ * @out_sigil: (out) (optional): %TRUE when the mark is a gate's sigil
+ *   stone (the player is in its plane), %FALSE for a raid's site
+ * @out: (out caller-allocates) (array fixed-size=3): the mark in engine
+ *   space (a site outside stands on the terrain)
+ * @out_raid: (out) (optional) (transfer full) (nullable): the raid marked
+ *
+ * M19 (U19.3): what the compass and the game window mark of the realm's
+ * raids where the player is: the sigil stone of the gate's plane the
+ * player is in, else the site of a raid standing in the player's room,
+ * else, outside, the nearest raid standing in a map pixel loaded round
+ * the player (a boss's spot, a gate's portal south of its town, a raided
+ * town's site).
+ *
+ * Returns: %TRUE when there is one
+ */
+gboolean
+lf_online_world_get_raid_mark(
+	LfOnlineWorld *self,
+	LfSession     *session,
+	gboolean      *out_sigil,
+	gfloat        *out,
+	LfRaid       **out_raid
+);
 
 G_END_DECLS
 

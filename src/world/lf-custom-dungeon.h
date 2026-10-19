@@ -240,6 +240,35 @@ lf_custom_dungeon_new_from_variant(
 	GError   **error
 );
 
+/**
+ * lf_custom_dungeon_to_text:
+ * @self: a custom dungeon
+ *
+ * M19 (U19.3): the short text form a realm sends its players (an online
+ * gate's Oblivion plane): "TAG|x,z,s,NAME;...|mobile,...|load=mobile,..."
+ * (s: 1 for the starting block).  A plane of a dozen blocks fits a world
+ * event's text.
+ *
+ * Returns: (transfer full): the text
+ */
+gchar *
+lf_custom_dungeon_to_text(LfCustomDungeon *self);
+
+/**
+ * lf_custom_dungeon_new_from_text:
+ * @text: a text of lf_custom_dungeon_to_text()
+ * @error: return location for a #GError
+ *
+ * Returns: (transfer full) (nullable): the dungeon, %NULL with
+ *   %LF_ERROR_INVALID_DATA for a malformed text (any field, a taken
+ *   cell, not exactly one starting block)
+ */
+LfCustomDungeon *
+lf_custom_dungeon_new_from_text(
+	const gchar  *text,
+	GError      **error
+);
+
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfCustomDungeon, lf_custom_dungeon_unref)
 
 G_END_DECLS

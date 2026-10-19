@@ -418,6 +418,52 @@ test_custom_dungeon_record(void)
 			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 		}
 	}
+
+	/* M19: the short text form a realm sends, there and back, and its refusals */
+	{
+		g_autofree gchar *text = NULL;
+		g_autofree gchar *again = NULL;
+		g_autoptr(LfCustomDungeon) parsed = NULL;
+		static const gchar * const bad_texts[] = {
+			"",
+			"plane-1",
+			"bad tag|0,0,1,A.RDB||",
+			"p|0,0,1,A.RDB|",
+			"p|0,0,2,A.RDB||",
+			"p|0,0,1,A.RDB;0,0,0,B.RDB||",
+			"p|0,0,0,A.RDB||",
+			"p|200,0,1,A.RDB||",
+			"p|x,0,1,A.RDB||",
+			"p|0,0,1,A.RDB|-3|",
+			"p|0,0,1,A.RDB||99",
+			"p|0,0,1,A.RDB||99=x",
+			NULL
+		};
+
+		g_clear_error(&error);
+		text = lf_custom_dungeon_to_text(dungeon);
+		g_assert_true(g_str_has_prefix(text, "plane-4|"));
+		/* a plane of twenty blocks and its roster fit a world event's text */
+		g_assert_cmpuint(strlen(text), <, 1024);
+		parsed = lf_custom_dungeon_new_from_text(text, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(parsed);
+		again = lf_custom_dungeon_to_text(parsed);
+		g_assert_cmpstr(again, ==, text);
+		blocks = lf_custom_dungeon_get_blocks(parsed, &n);
+		g_assert_cmpuint(n, ==, 20);
+		g_assert_true(blocks[0].is_starting_block);
+		g_assert_cmpint(lf_custom_dungeon_pick_enemy(parsed, 99), ==, 31);
+		g_assert_cmpint(lf_custom_dungeon_pick_enemy(parsed, 977), ==, lf_custom_dungeon_pick_enemy(dungeon, 977));
+		for (i = 0; bad_texts[i] != NULL; i++) {
+			g_autoptr(LfCustomDungeon) none = NULL;
+
+			g_clear_error(&error);
+			none = lf_custom_dungeon_new_from_text(bad_texts[i], &error);
+			g_assert_null(none);
+			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		}
+	}
 }
 
 /* =========================================================================

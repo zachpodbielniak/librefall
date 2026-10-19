@@ -615,7 +615,7 @@ test_session_save(
 	save = lf_session_get_save_game(f->session);
 	g_assert_true(lf_save_game_save(save, "bosses", LF_SAVE_KIND_MANUAL, "Boss", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(save, LF_WORLD_BOSSES_SAVE_SECTION), ==, 1);
+	g_assert_cmpuint(lf_save_game_get_section_version(save, LF_WORLD_BOSSES_SAVE_SECTION), ==, 2);
 	lf_entity_die(LF_ENTITY(enemy), player(f));
 	g_assert_true(lf_save_game_load(save, "bosses", &error));
 	g_assert_no_error(error);
@@ -663,6 +663,214 @@ test_session_save(
 			g_assert_cmpstr(text, ==, printed);
 		}
 	}
+}
+
+/* =========================================================================
+ * The weekly lockout and the mount (M19, U19.3)
+ * ========================================================================= */
+
+/* the legendary a boss's body holds, if any */
+static gboolean
+body_has_signature(LfEnemy *enemy)
+{
+	LfContainer *corpse;
+	LfItemCollection *items;
+	guint i;
+
+	corpse = lf_enemy_get_corpse(enemy);
+	g_assert_nonnull(corpse);
+	items = lf_container_get_items(corpse);
+	for (i = 0; i < lf_item_collection_get_count(items); i++)
+		if (lf_item_get_tier(lf_item_collection_get_item(items, i)) == LF_ITEM_TIER_LEGENDARY)
+			return TRUE;
+	return FALSE;
+}
+
+/* stirs the region's boss, stands it up beside the player and kills it */
+static LfEnemy *
+kill_boss(
+	Fx   *f,
+	gint  region
+){
+	g_autoptr(LfWorldBoss) boss = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEnemy *enemy;
+
+	boss = lf_world_bosses_get(f->bosses, region);
+	if (boss == NULL || boss->state == LF_WORLD_BOSS_STATE_WAITING) {
+		g_clear_pointer(&boss, lf_world_boss_unref);
+		boss = lf_world_bosses_stir(f->bosses, region, &error);
+		g_assert_no_error(error);
+	}
+	enemy = lf_world_bosses_spawn_near_player(f->bosses, 6.0f, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(enemy);
+	lf_entity_die(LF_ENTITY(enemy), player(f));
+	return enemy;
+}
+
+/*
+ * With world-bosses.weekly-lockout the signature drops once per game week:
+ * the second kill of the same week drops the body's pieces and nothing
+ * more, and the week's end opens the loot again.  Off, nothing changes.
+ */
+static void
+test_session_lockout(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GVariant) back = NULL;
+	g_autofree gchar *printed = NULL;
+	LfWorldTime *clock;
+	LfEnemy *enemy;
+	gint64 until;
+	gint region;
+
+	(void)data;
+	clock = lf_session_get_world_time(f->session);
+	region = lf_world_bosses_get_player_region(f->bosses);
+	/* every kill that is paid drops the signature; mounts are not in this test */
+	g_object_set(f->world.config, "world-bosses-enabled", TRUE, "loot-tiers", TRUE,
+	             "world-bosses-signature-chance", 1000, "world-bosses-mount-chance", 0, NULL);
+
+	/* off (the default): kill after kill, a signature each time and no lockout */
+	g_assert_true(body_has_signature(kill_boss(f, region)));
+	g_assert_true(body_has_signature(kill_boss(f, region)));
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(f->bosses, region), ==, 0);
+
+	/* on: the first kill pays and locks; the second of the same week pays nothing */
+	g_object_set(f->world.config, "world-bosses-weekly-lockout", TRUE, NULL);
+	enemy = kill_boss(f, region);
+	g_assert_true(body_has_signature(enemy));
+	until = lf_world_bosses_get_lockout_until(f->bosses, region);
+	g_assert_cmpint(until, >, (gint64)lf_world_time_to_seconds(clock));
+	g_assert_cmpint(until, <=, (gint64)lf_world_time_to_seconds(clock) + 7 * 86400);
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(f->bosses, region + 1), ==, 0);
+	enemy = kill_boss(f, region);
+	g_assert_false(body_has_signature(enemy));
+	/* the body's pieces still drop: a weapon and an armour piece */
+	g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(lf_enemy_get_corpse(enemy))), >=, 2);
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(f->bosses, region), ==, until);
+
+	/* the lockout is saved and loads back, whole */
+	state = lf_world_bosses_save_state(f->bosses);
+	printed = g_variant_print(state, FALSE);
+	g_assert_nonnull(strstr(printed, "'lockouts': <[('solo', 'boss:"));
+	lf_world_bosses_reset(f->bosses);
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(f->bosses, region), ==, 0);
+	g_assert_true(lf_world_bosses_restore_state(f->bosses, state, NULL));
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(f->bosses, region), ==, until);
+	back = lf_world_bosses_save_state(f->bosses);
+	g_assert_true(g_variant_equal(state, back));
+
+	/* the week turns: the loot is open again */
+	lf_world_time_from_seconds(clock, (guint64)until + 60);
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(f->bosses, region), ==, 0);
+	g_assert_true(body_has_signature(kill_boss(f, region)));
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(f->bosses, region), >, until);
+}
+
+/* a lockout or mount list the section cannot read is refused whole */
+static void
+test_session_lockout_refusals(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GVariant) before = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *printed = NULL;
+	static const gchar * const broken[] = {
+		"{'bosses': <@aa{sv} []>, 'lockouts': <'no'>}",
+		"{'bosses': <@aa{sv} []>, 'lockouts': <[('', 'boss:0', int64 3)]>}",
+		"{'bosses': <@aa{sv} []>, 'lockouts': <[('solo', 'boss:0', int64 3), ('solo', 'boss:0', int64 4)]>}",
+		"{'bosses': <@aa{sv} []>, 'mounts': <[int32 -1]>}",
+		"{'bosses': <@aa{sv} []>, 'mounts': <['x']>}",
+		NULL
+	};
+	guint i;
+
+	(void)data;
+	g_object_set(f->world.config, "world-bosses-enabled", TRUE, NULL);
+	g_assert_true(lf_world_bosses_restore_state(f->bosses,
+	    g_variant_ref_sink(g_variant_parse(NULL, "{'bosses': <@aa{sv} []>, "
+	                                       "'lockouts': <[('solo', 'boss:2', int64 5)]>, "
+	                                       "'mounts': <[int32 2]>}", NULL, NULL, &error)), NULL));
+	g_assert_no_error(error);
+	before = lf_world_bosses_save_state(f->bosses);
+	printed = g_variant_print(before, FALSE);
+	g_assert_true(lf_world_bosses_has_mount(f->bosses, 2));
+	for (i = 0; broken[i] != NULL; i++) {
+		g_autoptr(GVariant) bad = NULL;
+		g_autoptr(GVariant) after = NULL;
+		g_autofree gchar *text = NULL;
+
+		bad = g_variant_ref_sink(g_variant_parse(NULL, broken[i], NULL, NULL, &error));
+		g_assert_no_error(error);
+		g_assert_false(lf_world_bosses_restore_state(f->bosses, bad, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		g_clear_error(&error);
+		after = lf_world_bosses_save_state(f->bosses);
+		text = g_variant_print(after, FALSE);
+		g_assert_cmpstr(text, ==, printed);
+	}
+	/* a state without the two lists (a section converted by hand) is a book with none */
+	g_assert_true(lf_world_bosses_restore_state(f->bosses,
+	    g_variant_ref_sink(g_variant_parse(NULL, "{'bosses': <@aa{sv} []>}", NULL, NULL, &error)), NULL));
+	g_assert_false(lf_world_bosses_has_mount(f->bosses, 2));
+}
+
+/*
+ * The rare mount: world-bosses.mount-chance per mille of the paying kills,
+ * once per region, a horse named for the boss added to the stable when
+ * steeds are on; with steeds off nothing is won and nothing marked.
+ */
+static void
+test_session_mount(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) owned = NULL;
+	g_autofree gchar *expected = NULL;
+	g_autoptr(LfWorldBoss) boss = NULL;
+	LfSteeds *steeds;
+	LfSteed *horse;
+	LfEnemy *enemy;
+	const gchar *coat;
+	gint coat_value;
+	gint region;
+
+	(void)data;
+	region = lf_world_bosses_get_player_region(f->bosses);
+	steeds = lf_steeds_get_for_session(f->session);
+	g_assert_nonnull(steeds);
+	g_object_set(f->world.config, "world-bosses-enabled", TRUE, "world-bosses-mount-chance", 1000, NULL);
+
+	/* steeds off: no stable, the mount is not won */
+	g_assert_false(lf_steeds_is_enabled(steeds));
+	kill_boss(f, region);
+	g_assert_false(lf_world_bosses_has_mount(f->bosses, region));
+
+	/* steeds on: the horse comes, named for the boss, in a rare coat; once */
+	g_object_set(f->world.config, "steeds-enabled", TRUE, NULL);
+	boss = lf_world_bosses_stir(f->bosses, region, NULL);
+	g_assert_nonnull(boss);
+	enemy = lf_world_bosses_spawn_near_player(f->bosses, 6.0f, NULL);
+	g_assert_nonnull(enemy);
+	expected = lf_server_raids_make_mount(boss->name, region, &coat);
+	lf_entity_die(LF_ENTITY(enemy), player(f));
+	g_assert_true(lf_world_bosses_has_mount(f->bosses, region));
+	g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 1);
+	owned = lf_steeds_list(steeds);
+	horse = (LfSteed *)g_ptr_array_index(owned, 0);
+	g_assert_cmpstr(horse->name, ==, expected);
+	g_assert_true(lf_enum_from_nick(LF_TYPE_HORSE_COAT, coat, &coat_value));
+	g_assert_cmpint(horse->coat, ==, coat_value);
+	kill_boss(f, region);
+	g_assert_cmpuint(lf_steeds_get_count(steeds, LF_STEED_KIND_HORSE), ==, 1);
+
+	/* another region's boss has its own mount */
+	g_assert_false(lf_world_bosses_has_mount(f->bosses, region + 1));
 }
 
 /* =========================================================================
@@ -747,6 +955,9 @@ main(
 	ADD("/world-bosses/session/site", test_session_site);
 	ADD("/world-bosses/session/leash", test_session_leash);
 	ADD("/world-bosses/session/save", test_session_save);
+	ADD("/world-bosses/session/lockout", test_session_lockout);
+	ADD("/world-bosses/session/lockout-refusals", test_session_lockout_refusals);
+	ADD("/world-bosses/session/mount", test_session_mount);
 	ADD("/world-bosses/script", test_script);
 #undef ADD
 

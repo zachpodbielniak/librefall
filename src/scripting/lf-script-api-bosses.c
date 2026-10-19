@@ -306,6 +306,53 @@ host_bosses_leash(
 	return TRUE;
 }
 
+/* lf.bosses.lockout_until([region]) -> world seconds the region's weekly lockout ends at, 0 none */
+static gboolean
+host_bosses_lockout_until(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfWorldBosses *bosses;
+	gint region;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.bosses.lockout_until", n_args, 0, 1, error))
+		return FALSE;
+	bosses = require_bosses(user_data, "lf.bosses.lockout_until", error);
+	if (bosses == NULL ||
+	    !region_argument(bosses, "lf.bosses.lockout_until", n_args, args, 0, &region, error))
+		return FALSE;
+	lf_script_return_double(return_value, (gdouble)lf_world_bosses_get_lockout_until(bosses, region));
+	return TRUE;
+}
+
+/* lf.bosses.has_mount([region]) -> true when the player won the region's boss's mount */
+static gboolean
+host_bosses_has_mount(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfWorldBosses *bosses;
+	gint region;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.bosses.has_mount", n_args, 0, 1, error))
+		return FALSE;
+	bosses = require_bosses(user_data, "lf.bosses.has_mount", error);
+	if (bosses == NULL || !region_argument(bosses, "lf.bosses.has_mount", n_args, args, 0, &region, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, lf_world_bosses_has_mount(bosses, region));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_bosses_functions[] = {
 	{ "lf_bosses_enabled", host_bosses_enabled },
 	{ "lf_bosses_region", host_bosses_region },
@@ -326,5 +373,7 @@ const LfHostFunction lf_script_api_bosses_functions[] = {
 	{ "lf_bosses_find", host_bosses_find },
 	{ "lf_bosses_tag", host_bosses_tag },
 	{ "lf_bosses_leash", host_bosses_leash },
+	{ "lf_bosses_lockout_until", host_bosses_lockout_until },
+	{ "lf_bosses_has_mount", host_bosses_has_mount },
 	{ NULL, NULL }
 };

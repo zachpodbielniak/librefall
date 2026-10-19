@@ -135,6 +135,22 @@ lf_ui_explore_get_pin_mark(
 );
 
 /**
+ * lf_ui_explore_get_raid_mark:
+ * @ui: the UI manager
+ * @out_lerp: (out) (optional): where on the compass, 0 .. 1
+ *
+ * M19 (U19.3): online, the mark of the realm's raid where the player is
+ * (its site, or the sigil stone of the gate's plane).
+ *
+ * Returns: %TRUE when it shows
+ */
+gboolean
+lf_ui_explore_get_raid_mark(
+	LfUiManager *ui,
+	gfloat      *out_lerp
+);
+
+/**
  * lf_ui_explore_get_pin_label:
  * @ui: the UI manager
  *

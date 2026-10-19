@@ -695,10 +695,13 @@ lf_online_display_name_is_valid(const gchar *name);
  * @map_x: (out) (optional): the map pixel X (0 for a custom interior)
  * @map_y: (out) (optional): the map pixel Y (0 for a custom interior)
  *
- * Parses a room key: "exterior:X,Y", "dungeon:X,Y",
- * "interior:X,Y:BX,BY:R" or "interior:custom:NAME", with the map pixel
- * inside Daggerfall's 1000 x 500 map, block numbers and the record below
- * 1024, and a custom name of 1 to 64 letters, digits, '_', '-' or '.'.
+ * Parses a room key: "exterior:X,Y", "dungeon:X,Y", "dungeon:X,Y:TAG"
+ * (M19: an instance of the dungeon at the pixel: a group finder
+ * instance, an online gate's Oblivion plane, a super dungeon's wing; TAG
+ * as lf_online_instance_tag_is_valid()), "interior:X,Y:BX,BY:R" or
+ * "interior:custom:NAME", with the map pixel inside Daggerfall's 1000 x
+ * 500 map, block numbers and the record below 1024, and a custom name of
+ * 1 to 64 letters, digits, '_', '-' or '.'.
  * The server accepts no other room.
  *
  * Returns: %TRUE when @key is a valid room key
@@ -896,7 +899,7 @@ lf_online_rule_is_valid(const gchar *hook);
  *
  * The longest instance tag of a dungeon room key.
  */
-#define LF_ONLINE_MAX_INSTANCE_TAG (32)
+#define LF_ONLINE_MAX_INSTANCE_TAG (48)
 
 /**
  * lf_online_room_key_get_instance:
@@ -904,7 +907,8 @@ lf_online_rule_is_valid(const gchar *hook);
  *
  * The instance tag of a dungeon instance's room key
  * ("dungeon:<x>,<y>:<tag>": the group finder's instances and M12's
- * delves; the tag is letters, digits and '-').
+ * delves, the Oblivion planes of world raids, the wings of super
+ * dungeons; the tag is letters, digits, '-', '_' and '.').
  *
  * Returns: (transfer none) (nullable): the tag inside @key, %NULL for a
  *   room that is no instance or a bad key
@@ -928,7 +932,7 @@ lf_online_room_key_get_base(const gchar *key);
  * @tag: (nullable): an instance tag
  *
  * Returns: whether @tag is 1 to %LF_ONLINE_MAX_INSTANCE_TAG letters,
- *   digits and '-'
+ *   digits, '-', '_' or '.'
  */
 gboolean
 lf_online_instance_tag_is_valid(const gchar *tag);

@@ -67,7 +67,9 @@ G_BEGIN_DECLS
  *   containers, the living foes' places and spell points (U17.5), when
  *   it lapses) (nick "room")
  * @LF_SERVER_RECORD_WORLD: the shared world (U17.1): sections "clock"
- *   (v2, with the realm's weather) and "receipts" (v1) (nick "world")
+ *   (v2, with the realm's weather) and "receipts" (v1), and (M19 U19.3) "raids" (v2:
+ *   boss timers, weekly lockouts, mounts won, the damage of raided towns,
+ *   the rewards owed to players away) (nick "world")
  * @LF_SERVER_RECORD_CLOUD: an account's cloud saves (U17.1): section
  *   "cloud" (v2: the slots, each a whole save file of the game, kept
  *   compressed in its part records and converted by the game's own save

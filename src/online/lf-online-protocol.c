@@ -423,7 +423,9 @@ lf_online_room_key_parse(
 		p = key + strlen("dungeon:");
 		if (!parse_pixel(&p, &x, &y))
 			return FALSE;
-		/* U19.1: an instance of the dungeon ends in ":<tag>" */
+		/* M19: an instance of the dungeon (U19.1's finder instances,
+		 * U19.3's Oblivion planes, U19.4's super dungeon wings) ends in
+		 * ":<tag>" */
 		if (*p == ':' && !lf_online_instance_tag_is_valid(p + 1))
 			return FALSE;
 		if (*p != '\0' && *p != ':')
@@ -479,7 +481,7 @@ lf_online_instance_tag_is_valid(const gchar *tag)
 	if (tag == NULL || tag[0] == '\0' || strlen(tag) > LF_ONLINE_MAX_INSTANCE_TAG)
 		return FALSE;
 	for (i = 0; tag[i] != '\0'; i++) {
-		if (!g_ascii_isalnum(tag[i]) && tag[i] != '-')
+		if (!g_ascii_isalnum(tag[i]) && tag[i] != '-' && tag[i] != '_' && tag[i] != '.')
 			return FALSE;
 	}
 	return TRUE;

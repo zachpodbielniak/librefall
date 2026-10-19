@@ -54,7 +54,11 @@ Each tick a living foe keeps its target while that player is in the room, alive 
 
 A player strikes with =world-action attack= on the foe's entity: refused when dead, when the foe is not a living foe of the player's room, beyond =melee-reach= of the player's authoritative position, or sooner than =attack-interval= after the last blow.  On a foe of the enemy catalog the blow is the session's melee formula with the realm character's weapon, skills and attributes (U17.5, [[file:combat.org][combat.org]]); on a foe of an unknown mobile its armor is the miss chance and a blow does =1 + d(3 + level) + (strength - 50) / 10= (at least 1) by the realm character's level and strength, rolled by the server's dice (=lf_server_world_set_seed()= for tests).  Arrows and spells are =shoot= and =cast= (U17.5).  A foe struck while it fights nobody turns on the striker.
 
-When a foe falls every player who hurt it gets a kill (=kills=), the killing blow renown equal to the foe's level, the others half (at least 1); every player in the room hears =killed=; =LfServerWorld::foe-died= fires for the event systems.  Its body holds its gold and items (and the gold of any player it killed).
+When a foe falls every player who hurt it gets a kill (=kills=), the killing blow renown equal to the foe's level, the others half (at least 1); every player in the room hears =killed=; =LfServerWorld::foe-died= fires for the event systems (its killer account is "" when another foe slew it).  Its body holds its gold and items (and the gold of any player it killed).
+
+*Allies* (M19, U19.3): a plan entry with =ally= =TRUE= (the raids' town watch) is a foe on the players' side: it fights the nearest living foe of the other side within twice =foe-aggro-radius= (and walks home without one), with the same hit chance, damage roll and armor as a foe on a player; a foe that has no player within =foe-aggro-radius= turns on a near ally instead, and a foe struck by an ally while it fights nobody turns on it.  An ally is published with =LF_WORLD_FOE_ALLY= (bit 2), is never struck or taunted by a player ("that is a guard of the town watch"), never counts as combat for rest and is left out of =lf_server_world_foreach_foe()= (the bots' view).  A foe slain by another names its slayer in =killed= and nobody gets the killing blow.  A room's tick walks its foes by id, so a fall that ends a raid (which takes the raid's foes out of the room) never breaks it.
+
+The raids (=lf-server-raids.c=) also stand *transient* foes (=transient= =TRUE=: never kept in the room's memory, never respawning) through the world's foe providers (=lf_server_world_add_foe_provider()=, asked whenever a room opens) and =lf_server_world_add_foes()=, follow =LfServerWorld::foe-hurt= (room, id, account, damage, health) and keep a section of the world record (=lf_server_world_add_section_provider()=).
 
 ** Doors and containers
 
@@ -140,6 +144,8 @@ Renown is realm-wide and only the server changes it: kills (above), deaths (-5),
 * Mail
 
 =mail= (recipient, subject, text, gold, up to four realm item ids) goes to a playing player (account or display name) or to a stored realm character by account; guests have no mailbox.  Refused: an unknown recipient, oneself, more gold than the character has, an item it does not hold, wears or attaches twice, a full mailbox (32 letters).  The gold and items leave the sender at once (the =mail-send= receipt); if the mailbox cannot be written they stay.  The letter is delivered after =mail-delay= seconds: a playing recipient hears =mail=; =world-action mail-list= answers =mailbox= with the delivered letters; =mail-take= removes the letter first, then grants its gold and items with =mail-take= receipts, so a second take finds nothing.  Mailboxes are =mailbox= records ([[file:state.org][state.org]]).
+
+*Letters of the realm* (M19, =lf_server_world_mail_reward()=): a reward for a stored realm character that is not playing (a raid won while it was away) is a letter from "The realm" with gold and items (plan items given the realm's uids), delivered at once and never refused for a full mailbox; its receipts are signed when it is taken.  A guest or a bot has no mailbox.
 
 * The game's side
 

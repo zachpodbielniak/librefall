@@ -172,6 +172,31 @@ enum {
 	PROP_PVP_WIN_HONOR,
 	PROP_PVP_LOSS_HONOR,
 	PROP_PVP_SEASON_HONOR,
+	PROP_RAIDS_ENABLED,
+	PROP_RAIDS_SITES,
+	PROP_RAIDS_TAG_RANGE,
+	PROP_RAIDS_TAG_SECONDS,
+	PROP_RAIDS_MIN_SHARE,
+	PROP_RAIDS_BOSS_INTERVAL_HOURS,
+	PROP_RAIDS_GATE_INTERVAL_HOURS,
+	PROP_RAIDS_GATE_CHANCE,
+	PROP_RAIDS_GATE_LIFETIME_HOURS,
+	PROP_RAIDS_GATE_WAVE_SECONDS,
+	PROP_RAIDS_GATE_WAVES,
+	PROP_RAIDS_TOWN_INTERVAL_HOURS,
+	PROP_RAIDS_TOWN_CHANCE,
+	PROP_RAIDS_TOWN_LIMIT_SECONDS,
+	PROP_RAIDS_TOWN_WAVES,
+	PROP_RAIDS_WAVE_SIZE,
+	PROP_RAIDS_HEALTH_BASE,
+	PROP_RAIDS_HEALTH_PER_LEVEL,
+	PROP_RAIDS_RESET_SECONDS,
+	PROP_RAIDS_LOCKOUT_DAY,
+	PROP_RAIDS_LOCKOUT_HOUR,
+	PROP_RAIDS_MOUNT_CHANCE,
+	PROP_RAIDS_TOWN_WATCH,
+	PROP_RAIDS_REPAIR_HOURS,
+	PROP_RAIDS_PLANE_BLOCKS,
 	N_PROPS
 };
 
@@ -1257,6 +1282,134 @@ lf_server_config_class_init(LfServerConfigClass *klass)
 		"Honour for every player who played a rated match when a season ends (U19.2)",
 		0, 100000, 100, RW_FLAGS);
 
+	/* LfServerConfig:raids-enabled (U19.3) */
+	properties[PROP_RAIDS_ENABLED] = g_param_spec_boolean("raids-enabled", NULL,
+		"Whether the realm runs world raids: a boss per region, Oblivion gates, town raids (M19 U19.3)",
+		FALSE, RW_FLAGS);
+
+	/* LfServerConfig:raids-sites (U19.3) */
+	properties[PROP_RAIDS_SITES] = g_param_spec_string("raids-sites", NULL,
+		"The raid sites, separated by semicolons: boss|REGION|Region name|Town|ROOM|X|Y|Z|LEVEL and town|Town|ROOM|X|Y|Z|LEVEL (M19 U19.3)",
+		"", RW_FLAGS);
+
+	/* LfServerConfig:raids-tag-range (U19.3) */
+	properties[PROP_RAIDS_TAG_RANGE] = g_param_spec_double("raids-tag-range", NULL,
+		"Units from a raid's anchor within which a player counts as fighting it (tags it, scales it) (M19 U19.3)",
+		0.0, 1000.0, 60.0, RW_FLAGS);
+
+	/* LfServerConfig:raids-tag-seconds (U19.3) */
+	properties[PROP_RAIDS_TAG_SECONDS] = g_param_spec_double("raids-tag-seconds", NULL,
+		"Seconds in range that earn a player a raid's rewards without a blow (M19 U19.3)",
+		0.0, 3600.0, 6.0, RW_FLAGS);
+
+	/* LfServerConfig:raids-min-share (U19.3) */
+	properties[PROP_RAIDS_MIN_SHARE] = g_param_spec_uint("raids-min-share", NULL,
+		"Percent of a raid's damage that earns a player its rewards (M19 U19.3)",
+		0, 100, 2, RW_FLAGS);
+
+	/* LfServerConfig:raids-boss-interval-hours (U19.3) */
+	properties[PROP_RAIDS_BOSS_INTERVAL_HOURS] = g_param_spec_uint("raids-boss-interval-hours", NULL,
+		"Game hours after a kill before the region's next world boss stirs (M19 U19.3)",
+		1, 8760, 120, RW_FLAGS);
+
+	/* LfServerConfig:raids-gate-interval-hours (U19.3) */
+	properties[PROP_RAIDS_GATE_INTERVAL_HOURS] = g_param_spec_uint("raids-gate-interval-hours", NULL,
+		"Game hours of one window in which an Oblivion gate may open (M19 U19.3)",
+		1, 8760, 72, RW_FLAGS);
+
+	/* LfServerConfig:raids-gate-chance (U19.3) */
+	properties[PROP_RAIDS_GATE_CHANCE] = g_param_spec_uint("raids-gate-chance", NULL,
+		"Per mille of windows that open a gate (M19 U19.3)",
+		0, 1000, 600, RW_FLAGS);
+
+	/* LfServerConfig:raids-gate-lifetime-hours (U19.3) */
+	properties[PROP_RAIDS_GATE_LIFETIME_HOURS] = g_param_spec_uint("raids-gate-lifetime-hours", NULL,
+		"Game hours before an unclosed gate collapses (M19 U19.3)",
+		1, 8760, 168, RW_FLAGS);
+
+	/* LfServerConfig:raids-gate-wave-seconds (U19.3) */
+	properties[PROP_RAIDS_GATE_WAVE_SECONDS] = g_param_spec_uint("raids-gate-wave-seconds", NULL,
+		"Real seconds between two waves of Daedra from an open gate (M19 U19.3)",
+		5, 3600, 60, RW_FLAGS);
+
+	/* LfServerConfig:raids-gate-waves (U19.3) */
+	properties[PROP_RAIDS_GATE_WAVES] = g_param_spec_uint("raids-gate-waves", NULL,
+		"Waves of Daedra a gate sends while its warden stands (M19 U19.3)",
+		1, 16, 4, RW_FLAGS);
+
+	/* LfServerConfig:raids-town-interval-hours (U19.3) */
+	properties[PROP_RAIDS_TOWN_INTERVAL_HOURS] = g_param_spec_uint("raids-town-interval-hours", NULL,
+		"Game hours of one window in which a town may be raided (M19 U19.3)",
+		1, 8760, 96, RW_FLAGS);
+
+	/* LfServerConfig:raids-town-chance (U19.3) */
+	properties[PROP_RAIDS_TOWN_CHANCE] = g_param_spec_uint("raids-town-chance", NULL,
+		"Per mille of windows that raid a town (M19 U19.3)",
+		0, 1000, 500, RW_FLAGS);
+
+	/* LfServerConfig:raids-town-limit-seconds (U19.3) */
+	properties[PROP_RAIDS_TOWN_LIMIT_SECONDS] = g_param_spec_uint("raids-town-limit-seconds", NULL,
+		"Real seconds the town has to beat the raiders and their captain (M19 U19.3)",
+		30, 86400, 900, RW_FLAGS);
+
+	/* LfServerConfig:raids-town-waves (U19.3) */
+	properties[PROP_RAIDS_TOWN_WAVES] = g_param_spec_uint("raids-town-waves", NULL,
+		"Waves of raiders a town raid sends before its captain (M19 U19.3)",
+		1, 8, 3, RW_FLAGS);
+
+	/* LfServerConfig:raids-wave-size (U19.3) */
+	properties[PROP_RAIDS_WAVE_SIZE] = g_param_spec_uint("raids-wave-size", NULL,
+		"Foes of a wave before the scaling by the players present (M19 U19.3)",
+		1, 32, 3, RW_FLAGS);
+
+	/* LfServerConfig:raids-health-base (U19.3) */
+	properties[PROP_RAIDS_HEALTH_BASE] = g_param_spec_uint("raids-health-base", NULL,
+		"A raid boss's health at level 0 before the scaling by the players present (M19 U19.3)",
+		1, 50000, 200, RW_FLAGS);
+
+	/* LfServerConfig:raids-health-per-level (U19.3) */
+	properties[PROP_RAIDS_HEALTH_PER_LEVEL] = g_param_spec_uint("raids-health-per-level", NULL,
+		"Health a boss gains per level (M19 U19.3)",
+		0, 5000, 60, RW_FLAGS);
+
+	/* LfServerConfig:raids-reset-seconds (U19.3) */
+	properties[PROP_RAIDS_RESET_SECONDS] = g_param_spec_uint("raids-reset-seconds", NULL,
+		"Real seconds without a player near before a wounded raid boss heals and the raid resets (M19 U19.3)",
+		1, 3600, 45, RW_FLAGS);
+
+	/* LfServerConfig:raids-lockout-day (U19.3) */
+	properties[PROP_RAIDS_LOCKOUT_DAY] = g_param_spec_uint("raids-lockout-day", NULL,
+		"The weekday (1 Monday .. 7 Sunday) the weekly world boss lockout resets on, UTC (M19 U19.3)",
+		1, 7, 2, RW_FLAGS);
+
+	/* LfServerConfig:raids-lockout-hour (U19.3) */
+	properties[PROP_RAIDS_LOCKOUT_HOUR] = g_param_spec_uint("raids-lockout-hour", NULL,
+		"The hour (UTC) of the weekly lockout reset (M19 U19.3)",
+		0, 23, 4, RW_FLAGS);
+
+	/* LfServerConfig:raids-mount-chance (U19.3) */
+	properties[PROP_RAIDS_MOUNT_CHANCE] = g_param_spec_uint("raids-mount-chance", NULL,
+		"Per mille of paid players that win the region's mount from a world boss, once per mount (M19 U19.3)",
+		0, 1000, 100, RW_FLAGS);
+
+	/* LfServerConfig:raids-town-watch (U19.3) */
+	properties[PROP_RAIDS_TOWN_WATCH] = g_param_spec_uint("raids-town-watch", NULL,
+		"Guards of the town watch a town sends against a town raid or a gate's Daedra, less its dead "
+		"not yet replaced (M19 U19.3; 0: no watch)",
+		0, 12, 4, RW_FLAGS);
+
+	/* LfServerConfig:raids-repair-hours (U19.3) */
+	properties[PROP_RAIDS_REPAIR_HOURS] = g_param_spec_uint("raids-repair-hours", NULL,
+		"Game hours of the realm clock a raided town takes to rebuild one wrecked building or replace "
+		"one of its dead (M19 U19.3)",
+		1, 8760, 24, RW_FLAGS);
+
+	/* LfServerConfig:raids-plane-blocks (U19.3) */
+	properties[PROP_RAIDS_PLANE_BLOCKS] = g_param_spec_uint("raids-plane-blocks", NULL,
+		"Dungeon blocks of an Oblivion gate's plane, its sigil keep included, when the realm has its own "
+		"ARENA2 (M19 U19.3; 0: the gate is fought at its portal)",
+		0, 8, 5, RW_FLAGS);
+
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 }
 
@@ -1562,6 +1715,9 @@ lf_server_config_validate(
 		            lf_server_config_get_max_players(self));
 		return FALSE;
 	}
+	/* M19 (U19.3): the raid sites */
+	if (!lf_server_raids_check_sites(lf_server_config_get_raids_sites(self), error))
+		return FALSE;
 	/* U17.3: the bots' words and rooms */
 	{
 		g_auto(GStrv) rooms = NULL;
@@ -2002,3 +2158,28 @@ UINT_GETTER(lf_server_config_get_pvp_rating_k, PROP_PVP_RATING_K)
 UINT_GETTER(lf_server_config_get_pvp_win_honor, PROP_PVP_WIN_HONOR)
 UINT_GETTER(lf_server_config_get_pvp_loss_honor, PROP_PVP_LOSS_HONOR)
 UINT_GETTER(lf_server_config_get_pvp_season_honor, PROP_PVP_SEASON_HONOR)
+BOOL_GETTER(lf_server_config_get_raids_enabled, PROP_RAIDS_ENABLED)
+STRING_GETTER(lf_server_config_get_raids_sites, PROP_RAIDS_SITES)
+DOUBLE_GETTER(lf_server_config_get_raids_tag_range, PROP_RAIDS_TAG_RANGE)
+DOUBLE_GETTER(lf_server_config_get_raids_tag_seconds, PROP_RAIDS_TAG_SECONDS)
+UINT_GETTER(lf_server_config_get_raids_min_share, PROP_RAIDS_MIN_SHARE)
+UINT_GETTER(lf_server_config_get_raids_boss_interval_hours, PROP_RAIDS_BOSS_INTERVAL_HOURS)
+UINT_GETTER(lf_server_config_get_raids_gate_interval_hours, PROP_RAIDS_GATE_INTERVAL_HOURS)
+UINT_GETTER(lf_server_config_get_raids_gate_chance, PROP_RAIDS_GATE_CHANCE)
+UINT_GETTER(lf_server_config_get_raids_gate_lifetime_hours, PROP_RAIDS_GATE_LIFETIME_HOURS)
+UINT_GETTER(lf_server_config_get_raids_gate_wave_seconds, PROP_RAIDS_GATE_WAVE_SECONDS)
+UINT_GETTER(lf_server_config_get_raids_gate_waves, PROP_RAIDS_GATE_WAVES)
+UINT_GETTER(lf_server_config_get_raids_town_interval_hours, PROP_RAIDS_TOWN_INTERVAL_HOURS)
+UINT_GETTER(lf_server_config_get_raids_town_chance, PROP_RAIDS_TOWN_CHANCE)
+UINT_GETTER(lf_server_config_get_raids_town_limit_seconds, PROP_RAIDS_TOWN_LIMIT_SECONDS)
+UINT_GETTER(lf_server_config_get_raids_town_waves, PROP_RAIDS_TOWN_WAVES)
+UINT_GETTER(lf_server_config_get_raids_wave_size, PROP_RAIDS_WAVE_SIZE)
+UINT_GETTER(lf_server_config_get_raids_health_base, PROP_RAIDS_HEALTH_BASE)
+UINT_GETTER(lf_server_config_get_raids_health_per_level, PROP_RAIDS_HEALTH_PER_LEVEL)
+UINT_GETTER(lf_server_config_get_raids_reset_seconds, PROP_RAIDS_RESET_SECONDS)
+UINT_GETTER(lf_server_config_get_raids_lockout_day, PROP_RAIDS_LOCKOUT_DAY)
+UINT_GETTER(lf_server_config_get_raids_lockout_hour, PROP_RAIDS_LOCKOUT_HOUR)
+UINT_GETTER(lf_server_config_get_raids_mount_chance, PROP_RAIDS_MOUNT_CHANCE)
+UINT_GETTER(lf_server_config_get_raids_town_watch, PROP_RAIDS_TOWN_WATCH)
+UINT_GETTER(lf_server_config_get_raids_repair_hours, PROP_RAIDS_REPAIR_HOURS)
+UINT_GETTER(lf_server_config_get_raids_plane_blocks, PROP_RAIDS_PLANE_BLOCKS)

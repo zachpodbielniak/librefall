@@ -121,6 +121,7 @@ The hello names the client's librefall version (=LF_VERSION_STRING=) and protoco
 |-----+-------|
 | =exterior:X,Y= | the map pixel X (0 .. 999), Y (0 .. 499) of the overworld |
 | =dungeon:X,Y= | the dungeon of that pixel |
+| =dungeon:X,Y:TAG= | a custom dungeon at that pixel (M19: an online gate's Oblivion plane =plane-<raid>=, a delve's instance), TAG 1 to 32 of letters, digits, =-= and =_= (the space key a game gives it) |
 | =interior:X,Y:BX,BY:R= | the building of block BX, BY (0 .. 1023), record R (0 .. 1023) at the pixel |
 | =interior:custom:NAME= | a custom interior (the large wagon), NAME 1 to 64 of letters, digits, =_ - . : /= |
 

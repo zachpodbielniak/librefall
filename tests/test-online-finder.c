@@ -696,8 +696,10 @@ test_rules(void)
 	base = lf_online_room_key_get_base("dungeon:101,200:delve-3");
 	g_assert_cmpstr(base, ==, DUNGEON);
 	g_assert_false(lf_online_room_key_parse("dungeon:101,200:", NULL, NULL, NULL));
-	g_assert_false(lf_online_room_key_parse("dungeon:101,200:f_1", NULL, NULL, NULL));
-	g_assert_false(lf_online_instance_tag_is_valid("0123456789012345678901234567890123"));
+	g_assert_false(lf_online_room_key_parse("dungeon:101,200:f 1", NULL, NULL, NULL));
+	g_assert_true(lf_online_instance_tag_is_valid("f_1.wing-2"));
+	g_assert_true(lf_online_instance_tag_is_valid("012345678901234567890123456789012345678901234567"));
+	g_assert_false(lf_online_instance_tag_is_valid("0123456789012345678901234567890123456789012345678"));
 
 	/* --- finder-raids --- */
 	config = lf_server_config_new();

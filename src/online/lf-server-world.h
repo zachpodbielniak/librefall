@@ -399,6 +399,22 @@ lf_server_world_unschedule(
 	const gchar   *name
 );
 
+/**
+ * lf_server_world_skip_wall_clock:
+ * @self: an #LfServerWorld
+ * @seconds: Unix seconds to move on
+ *
+ * Moves the world's wall clock (what receipts, mail, respawns and the
+ * raids' weekly lockouts read) on by @seconds without running a tick:
+ * the tests' and administrators' way across a week.  The realm clock
+ * of game time is not moved (lf_server_world_set_world_seconds()).
+ */
+void
+lf_server_world_skip_wall_clock(
+	LfServerWorld *self,
+	guint64        seconds
+);
+
 /* --- receipts --- */
 
 /**

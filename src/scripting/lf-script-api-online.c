@@ -448,6 +448,70 @@ host_online_roster_click(
 	                    return_value, user_data, error);
 }
 
+/* M19: lf.online.raids() -> how many raids of the realm stand (its raid-site news) */
+static gboolean
+host_online_raids(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(GPtrArray) raids = NULL;
+	LfScriptApi *self;
+	LfOnlineWorld *world;
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.online.raids", n_args, 0, 0, error))
+		return FALSE;
+	self = LF_SCRIPT_API(user_data);
+	world = self->session != NULL ? lf_online_world_get_for_session(self->session) : NULL;
+	if (world != NULL)
+		raids = lf_online_world_list_raids(world);
+	g_value_init(return_value, G_TYPE_INT64);
+	g_value_set_int64(return_value, raids != NULL ? (gint64)raids->len : 0);
+	return TRUE;
+}
+
+/*
+ * M19: lf.online.raid_mark() -> "x,y,z,what" (engine space; what is the
+ * raid's kind, or "sigil" in a gate's plane) where the compass points,
+ * or nil when no raid stands where the player is
+ */
+static gboolean
+host_online_raid_mark(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autoptr(LfRaid) raid = NULL;
+	LfScriptApi *self;
+	LfOnlineWorld *world;
+	gboolean sigil;
+	gfloat at[3];
+
+	(void)scripting;
+	(void)args;
+	if (!lf_script_check_arity("lf.online.raid_mark", n_args, 0, 0, error))
+		return FALSE;
+	self = LF_SCRIPT_API(user_data);
+	world = self->session != NULL ? lf_online_world_get_for_session(self->session) : NULL;
+	if (world == NULL || !lf_online_world_get_raid_mark(world, self->session, &sigil, at, &raid))
+		return TRUE;
+	g_value_init(return_value, G_TYPE_STRING);
+	g_value_take_string(return_value,
+	                    g_strdup_printf("%.2f,%.2f,%.2f,%s", (gdouble)at[0], (gdouble)at[1], (gdouble)at[2],
+	                                    sigil ? "sigil"
+	                                          : raid != NULL ? lf_enum_to_nick(LF_TYPE_RAID_KIND, (gint)raid->kind)
+	                                                         : "raid"));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_online_functions[] = {
 	{ "lf_online_state", host_online_state },
 	{ "lf_online_status", host_online_status },
@@ -464,5 +528,7 @@ const LfHostFunction lf_script_api_online_functions[] = {
 	{ "lf_online_open_roster", host_online_open_roster },
 	{ "lf_online_chat_click", host_online_chat_click },
 	{ "lf_online_roster_click", host_online_roster_click },
+	{ "lf_online_raids", host_online_raids },
+	{ "lf_online_raid_mark", host_online_raid_mark },
 	{ NULL, NULL }
 };

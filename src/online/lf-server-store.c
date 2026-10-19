@@ -57,6 +57,11 @@
  *               every foe at its plan's place with full spell points)
  *     "clock" v2: weather-day x and weather ay (the realm's climate
  *               weathers; v1 had none: -1 and empty)
+ *               "raids" v1 (M19 U19.3: the raids' boss timers, weekly lockouts,
+ *               mounts won; new in the world record, a record without it loads
+ *               with the defaults); v2 adds towns a(saiut) (the damage of lost
+ *               raids) and owed a(sia(ss)as) (rewards of players away), both
+ *               empty for a v1 section
  *   cloud records (U17.1)
  *     "cloud" v1 {slots aa{sv}}: each slot a whole save file of the
  *               game (zlib) inline; v2 keeps the save in "cloud-part"
@@ -180,6 +185,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define COMPLETIONS_SECTION_VERSION (1)
 /* M19 (U19.2): player against player */
 #define SEASON_SECTION_VERSION      (2)
+/* M19 (U19.3): the world record's raids */
+#define RAIDS_SECTION_VERSION       (2)
 
 /* how many record kinds there are (the migrators' table) */
 #define RECORD_KINDS ((guint)LF_SERVER_RECORD_PVP + 1)
@@ -819,6 +826,36 @@ clock_section_1_to_2(
 }
 
 /*
+ * raids v1 -> v2 (M19 U19.3): the damage raided towns carry and the
+ * rewards owed to players who were away.  v1 kept neither: both start
+ * empty.  A v1 section that names either was never written: refused.
+ */
+static GVariant *
+raids_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) with_towns = NULL;
+	g_autoptr(GVariant) towns = NULL;
+	g_autoptr(GVariant) owed = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "raids v1 is not a dictionary");
+		return NULL;
+	}
+	towns = g_variant_lookup_value(state, "towns", NULL);
+	owed = g_variant_lookup_value(state, "owed", NULL);
+	if (towns != NULL || owed != NULL) {
+		step_failed(error, "raids v1 cannot hold towns or owed rewards");
+		return NULL;
+	}
+	with_towns = dict_set(state, "towns", g_variant_new_array(G_VARIANT_TYPE("(saiut)"), NULL, 0));
+	return dict_set(with_towns, "owed", g_variant_new_array(G_VARIANT_TYPE("(sia(ss)as)"), NULL, 0));
+}
+
+/*
  * cloud v1 -> v2: a cloud save lives in part records (a store record
  * holds a MiB at most).  A v1 slot held its save inline in "data": the
  * step keeps it there and says so ("parts" 0, "generation" 0); the
@@ -1207,12 +1244,18 @@ build_migrator(LfServerRecordKind kind)
 	} else if (kind == LF_SERVER_RECORD_WORLD) {
 		lrg_save_migrator_set_section_version(migrator, "clock", CLOCK_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "receipts", RECEIPTS_SECTION_VERSION);
+		/* M19 (U19.3): "raids" was new at version 1 (a world record from
+		 * before has none); 2 adds the towns' damage and the owed rewards */
+		lrg_save_migrator_set_section_version(migrator, "raids", RAIDS_SECTION_VERSION);
 		ok = lrg_save_migrator_add_document_step(migrator, 3,
 		         "world: format 4 (no change to its sections)",
 		         world_document_3_to_4, (gpointer)"clock", NULL, &error) &&
 		     lrg_save_migrator_add_section_step(migrator, "clock", 1,
 		         "clock: the realm's weather",
 		         clock_section_1_to_2, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "raids", 1,
+		         "raids: the towns' damage and the rewards owed to players away (M19)",
+		         raids_section_1_to_2, NULL, NULL, &error) &&
 		     add_unchanged_steps(migrator, "world", 4, 0, &error);
 	} else if (kind == LF_SERVER_RECORD_CLOUD) {
 		/* new at version 1; the saves inside convert with the game's own
@@ -2406,6 +2449,7 @@ static const SectionInfo pvp_sections[] = {
 static const SectionInfo world_sections[] = {
 	{ "clock", CLOCK_SECTION_VERSION },
 	{ "receipts", RECEIPTS_SECTION_VERSION },
+	{ "raids", RAIDS_SECTION_VERSION },
 	{ NULL, 0 }
 };
 static const SectionInfo cloud_sections[] = {

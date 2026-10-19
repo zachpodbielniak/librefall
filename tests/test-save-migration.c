@@ -1989,6 +1989,81 @@ test_v2_m13_gaps(
 	g_test_message("refused: %s", error->message);
 }
 
+/*
+ * test_v2_world_bosses_lockouts:
+ * M19 (U19.3): the world-bosses section 1 -> 2.  tests/fixtures/saves/v2/
+ * gorgon.yaml holds a version 1 section (one waiting boss killed twice):
+ * it loads through the step with the boss as it was, nobody locked out
+ * and no mount won, and the save writes version 2 with "lockouts" and
+ * "mounts" empty.  A version 1 section that already holds "lockouts" (no
+ * such save was ever written) is refused by the step and the load fails
+ * as a whole, leaving the game as it was.
+ */
+static void
+test_v2_world_bosses_lockouts(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfWorldBoss) boss = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *broken = NULL;
+	LfWorldBosses *bosses;
+	gchar *at;
+
+	(void)data;
+	start_game(f);
+	copy = install_fixture(f->dir, 2, "gorgon", "gorgon");
+	g_assert_true(lf_save_game_load(f->save, "gorgon", &error));
+	g_assert_no_error(error);
+	bosses = lf_world_bosses_get_for_session(f->session);
+	g_assert_nonnull(bosses);
+	boss = lf_world_bosses_get(bosses, 0);
+	g_assert_nonnull(boss);
+	g_assert_cmpuint(boss->defeats, ==, 2);
+	g_assert_cmpuint(boss->cycle, ==, 2);
+	g_assert_cmpstr(boss->name, ==, "Vorgath the Ashen");
+	g_assert_cmpint(lf_world_bosses_get_lockout_until(bosses, 0), ==, 0);
+	g_assert_false(lf_world_bosses_has_mount(bosses, 0));
+
+	g_assert_true(lf_save_game_save(f->save, "gorgon", LF_SAVE_KIND_MANUAL, "Gorgon", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, LF_WORLD_BOSSES_SAVE_SECTION), ==, 2);
+	path = slot_file(f->dir, "gorgon");
+	{
+		g_autoptr(GVariant) sections = NULL;
+		g_autoptr(GVariant) state = NULL;
+		g_autoptr(GVariant) lockouts = NULL;
+		g_autoptr(GVariant) mounts = NULL;
+
+		/* a feature's section is a member of the file's "sections" dictionary */
+		sections = read_section(path, "sections");
+		state = g_variant_lookup_value(sections, LF_WORLD_BOSSES_SAVE_SECTION, G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(state);
+		lockouts = g_variant_lookup_value(state, "lockouts", G_VARIANT_TYPE("a(ssx)"));
+		mounts = g_variant_lookup_value(state, "mounts", G_VARIANT_TYPE("ai"));
+		g_assert_nonnull(lockouts);
+		g_assert_nonnull(mounts);
+		g_assert_cmpuint(g_variant_n_children(lockouts), ==, 0);
+		g_assert_cmpuint(g_variant_n_children(mounts), ==, 0);
+	}
+
+	/* a version 1 section that names lockouts cannot be */
+	at = strstr(copy, "'bosses': <[{'region'");
+	g_assert_nonnull(at);
+	broken = g_strdup_printf("%.*s'lockouts': <@a(ssx) []>, %s", (gint)(at - copy), copy, at);
+	{
+		g_autofree gchar *target = NULL;
+
+		target = slot_file(f->dir, "gorgon-broken");
+		g_assert_true(g_file_set_contents(target, broken, -1, NULL));
+	}
+	g_assert_false(lf_save_game_load(f->save, "gorgon-broken", &error));
+	g_assert_nonnull(error);
+	g_test_message("refused: %s", error->message);
+}
+
 gint
 main(
 	gint    argc,
@@ -2017,6 +2092,7 @@ main(
 	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
 	ADD("/save-migration/v2/world-custom-dungeon", test_v2_world_custom_dungeon);
 	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
+	ADD("/save-migration/v2/world-bosses-lockouts", test_v2_world_bosses_lockouts);
 
 #undef ADD
 	return g_test_run();

@@ -33,6 +33,7 @@
 
 #include "lf-types.h"
 #include "world/lf-custom-dungeon.h"
+#include "formats/lf-blocks-file.h"
 #include "look/lf-colour-grade.h"
 
 G_BEGIN_DECLS
@@ -326,6 +327,84 @@ lf_gates_plane_is_connected(
 	LfCustomDungeon      *plane,
 	const gchar * const  *borders,
 	GError              **error
+);
+
+/**
+ * lf_gates_make_plane:
+ * @blocks: BLOCKS.BSA
+ * @seed: the plane's seed
+ * @tag: the custom dungeon's tag ("plane-3")
+ * @level: the gate's level (the roster of its Daedra)
+ * @n_blocks: interior blocks, the sigil keep included (at least 2)
+ * @out_keep_x: (out) (optional): the sigil keep's grid column
+ * @out_keep_z: (out) (optional): the sigil keep's grid row
+ * @error: return location for a #GError
+ *
+ * A whole plane as an open gate grows it on its first visit: BLOCKS.BSA's
+ * plain dungeon blocks (no water or special blocks while plain ones
+ * exist) and its border blocks into lf_gates_generate_plane(), and the
+ * roster of @level (lf_gates_roster_for_level()).  The same arguments
+ * give the same plane, so a realm (M19's online gates) and its players'
+ * games grow the same one.
+ *
+ * Returns: (transfer full) (nullable): the plane, %NULL with
+ *   %LF_ERROR_NOT_FOUND when BLOCKS.BSA has no dungeon blocks
+ */
+LfCustomDungeon *
+lf_gates_make_plane(
+	LfBlocksFile  *blocks,
+	guint32        seed,
+	const gchar   *tag,
+	gint           level,
+	guint          n_blocks,
+	gint          *out_keep_x,
+	gint          *out_keep_z,
+	GError       **error
+);
+
+/**
+ * lf_gates_locate_sigil:
+ * @world: a world in the plane (a custom dungeon entered)
+ * @keep_x: the sigil keep's grid column
+ * @keep_z: the sigil keep's grid row
+ * @out_sigil: (out caller-allocates) (array fixed-size=3): the stone's
+ *   centre (chest height over its floor), engine space of the plane
+ * @out_approach: (out caller-allocates) (array fixed-size=3) (optional):
+ *   open floor before the stone (feet)
+ *
+ * Where a plane's sigil stone stands: on the floor at the keep block's
+ * marker nearest the middle of its markers, else the markers farthest
+ * from the arrival, else the arrival; its approach as
+ * lf_gates_get_sigil_approach() describes.  An open gate places its
+ * stone with it; M19's server places the online raid's stone and warden
+ * with it in its own headless session.
+ *
+ * Returns: %TRUE when the world has a scene and an arrival
+ */
+gboolean
+lf_gates_locate_sigil(
+	LfWorld *world,
+	gint     keep_x,
+	gint     keep_z,
+	gfloat  *out_sigil,
+	gfloat  *out_approach
+);
+
+/**
+ * lf_gates_warden_feet:
+ * @sigil: (array fixed-size=3): the stone's centre (lf_gates_locate_sigil())
+ * @approach: (array fixed-size=3): its approach
+ * @out_feet: (out caller-allocates) (array fixed-size=3): where the
+ *   warden stands
+ *
+ * The warden's spot: on the floor between the stone and its approach,
+ * 1.8 m before the stone (less when the approach is nearer).
+ */
+void
+lf_gates_warden_feet(
+	const gfloat *sigil,
+	const gfloat *approach,
+	gfloat       *out_feet
 );
 
 /* --- a session's gates --- */

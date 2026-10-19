@@ -85,7 +85,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_WORLD_QUESTS   (2)   /* worldquests/lf-world-quests.c (U13.2; 2: pending rare mounts, U13.11) */
 #define LF_SAVE_VERSION_HUNTS          (1)   /* hunts/lf-hunts.c (U13.3) */
 #define LF_SAVE_VERSION_GATES          (1)   /* events/lf-gates.c (U13.4) */
-#define LF_SAVE_VERSION_WORLD_BOSSES   (1)   /* events/lf-world-bosses.c (U13.4) */
+#define LF_SAVE_VERSION_WORLD_BOSSES   (2)   /* events/lf-world-bosses.c (U13.4); 2: lockouts, mounts (U19.3) */
 #define LF_SAVE_VERSION_ESTATE         (1)   /* estate/lf-estate.c (U13.5) */
 #define LF_SAVE_VERSION_BUSINESSES     (1)   /* estate/lf-business.c (U13.5) */
 #define LF_SAVE_VERSION_INVESTMENTS    (1)   /* estate/lf-investments.c (U13.5) */

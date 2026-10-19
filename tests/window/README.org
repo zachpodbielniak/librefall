@@ -99,6 +99,25 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 | =m14-gaps.lua= | U14.10, the M14 gaps: =01-roofs-bare= and =01b-roofs-bare= (Daggerfall in summer, from the street and from above), =02-roofs-snow= (snow lying in summer: the roofs and the wall tops white, the walls not), =03-cloud-shadows= and =03b-no-cloud-shadows= (13:00 cloudy, with and without =video.sky-cloud-shadows=: the shadows fall on the houses too), =04-decals= (a blood spray from =lf.combat.spray()= marks the grass; asserts decals), =05-decals-dust= (bone dust beside it, pale; asserts more decals), =06-felt-haze= (Sentinel at 14:00 with survival on: the haze from the felt temperature; asserts it is warm or hotter and still the afternoon) |
 | =m14-world.lua= | U14.3 ([[file:../../docs/look/world-look.org][docs/look/world-look.org]]), =window-start: --new-game --quick-start -s video.landforms=true -s video.trees=low-poly=, summer, sunny: =01-arrive= (Daggerfall), =02-coast-classic= / =02b-coast-classic= (on the bay, hovering, the classic tiles), =03-coast-shader= (=video.water= shader), =04-water-low=, =05-windows-day= / =05b-windows-day= (=video.windows= real, above the city), =06-windows-night= (22:00: the rooms lit), =07-horizon-off= / =08-horizon-ring= (high above the land), =09-wild-trees= (landforms, low-poly trees), =10-wild-grass= (=video.grass=), =11-desert-haze= (Sentinel at 14:00, =video.heat-haze=) |
 | =m19-pvp.lua= | U19.2 ([[file:../../docs/online/pvp.org][docs/online/pvp.org]]), offline: for each match map its points laid out on its hall's walkable floor (=lf.pvp.layout=; asserts 2, 4, 5, 5 points), the hall entered (=lf.pvp.preview=), the player on the first base looking at the other: =01-arena= (a fighters' hall), =02-capture-the-flag= (a castle's hall), =03-resource-control= (a temple), =04-iliac-siege= (a palace) |
+| =m19-raids.lua= | U19.3 ([[file:../../docs/online/raids.org][docs/online/raids.org]]): needs a realm (below); skipped (quits 0) when the online feature is off, as under =make test-window=.  God mode, the game connects as a guest: =01-portal= (Daggerfall's street fourteen metres south of the online gate's portal: the burning ring and its column of light, the first wave's Daedra and the town watch as the realm's puppets; asserts the compass marks the gate), =02-plane= (through the portal: the plane the realm sent, built from the player's own BLOCKS.BSA; asserts the dungeon space and the sigil's mark), =03-sigil= (three metres before the sigil stone: the ember, its halo, the warden; asserts the realm's foes near) |
+
+=m19-raids.lua= runs against a real realm, outside =make test-window=: a =librefall-server= with its own ARENA2 and a gate that opens at Daggerfall at once, and a game configuration that reaches it:
+
+#+begin_src sh
+librefall-server --generate-cert localhost --tls-cert /tmp/realm/cert.pem --tls-key /tmp/realm/key.pem
+librefall-server --realm "Raid Test" --bind 127.0.0.1 --port 17719 --store /tmp/realm/realm.db \
+	--tls-cert /tmp/realm/cert.pem --tls-key /tmp/realm/key.pem --set arena2=/path/to/ARENA2 \
+	--set raids-enabled=true --set "raids-sites=town|Daggerfall|exterior:207,213|409.6|0|-24|5" \
+	--set raids-gate-interval-hours=1 --set raids-gate-chance=1000 --set raids-town-chance=0 \
+	--set world-time-scale=1000 --set raids-plane-blocks=3 &
+# /tmp/raids.yaml: features: {online: true}
+#                  online: {server: "127.0.0.1:17719", ca-file: /tmp/realm/cert.pem, auto-connect: true}
+cd /tmp/shots && tests/window/run-display.sh headless timeout 400 build/release/librefall --config /tmp/raids.yaml \
+	--no-c-config --no-mods --seed 1 --saves-dir "$(mktemp -d)" --new-game --quick-start \
+	--script tests/window/m19-raids.lua
+#+end_src
+
+The site is Daggerfall's pixel (=207,213=), its portal 24 m inside the middle of the town's south edge (the realm sets it on the terrain).  Add =--set foe-aggro-radius=0= to the server so the realm's foes leave the scripted player alone (its god mode is local: the realm decides deaths), and =--set max-speed=100000=; the script glides half a metre a frame because a local teleport in a realm room is taken back by the online correction.  On 2026-10-18 =03-sigil= came out black (the glide stopped 2.8 m from the stone).
 
 =make tests= compiles every script here (=/script-play/play/scripts-compile=) so a syntax error is caught without data or display.
 

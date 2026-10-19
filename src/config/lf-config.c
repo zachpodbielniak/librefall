@@ -320,13 +320,6 @@ enum {
 	PROP_SUPPLY_BANDAGE_HEAL,
 	PROP_SUPPLY_REPAIR_KITS,
 	PROP_SUPPLY_REPAIR_AMOUNT,
-	/* bots: (M17, U17.2) */
-	PROP_BOTS_ENABLED,
-	PROP_BOTS_COMPANIONS,
-	PROP_BOTS_MAX_COMPANIONS,
-	PROP_BOTS_DIFFICULTY,
-	PROP_BOTS_THINKS_PER_FRAME,
-	PROP_BOTS_CHAT,
 
 	/* ai: (M12) */
 	PROP_AI_NAVIGATION,
@@ -351,6 +344,13 @@ enum {
 	PROP_HUNTS_MAP_MARKS,
 	PROP_HUNTS_BOARD_ANYWHERE,
 
+	/* bots: (M17, U17.2) */
+	PROP_BOTS_ENABLED,
+	PROP_BOTS_COMPANIONS,
+	PROP_BOTS_MAX_COMPANIONS,
+	PROP_BOTS_DIFFICULTY,
+	PROP_BOTS_THINKS_PER_FRAME,
+	PROP_BOTS_CHAT,
 	/* gates: (M13, U13.4) */
 	PROP_GATES_ENABLED,
 	PROP_GATES_INTERVAL_HOURS,
@@ -372,6 +372,8 @@ enum {
 	PROP_WORLD_BOSSES_SIGNATURE_CHANCE,
 	PROP_WORLD_BOSSES_PARTY_SIZE,
 	PROP_WORLD_BOSSES_LEASH,
+	PROP_WORLD_BOSSES_WEEKLY_LOCKOUT,
+	PROP_WORLD_BOSSES_MOUNT_CHANCE,
 
 	/* saves: */
 	PROP_SAVES_DIR,
@@ -3809,6 +3811,64 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:bots-enabled:
+	 *
+	 * Bot brains for scripts and the player's own character.
+	 */
+	properties[PROP_BOTS_ENABLED] = g_param_spec_boolean("bots-enabled", NULL,
+		"Bot brains (roles, difficulty, personality) that scripts attach to the player's own "
+		"character or to other actors: lf.bots.attach_player, lf.bots.add (M17)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-companions:
+	 *
+	 * Bot companions in single player.
+	 */
+	properties[PROP_BOTS_COMPANIONS] = g_param_spec_boolean("bots-companions", NULL,
+		"Recruit bot companions (tank, healer, damage) that follow, fight, heal and loot beside "
+		"the player: /companion recruit, lf.bots.spawn (M17)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-max-companions:
+	 *
+	 * How many companions at once.
+	 */
+	properties[PROP_BOTS_MAX_COMPANIONS] = g_param_spec_int("bots-max-companions", NULL,
+		"With bots.companions, how many companions the party holds at once (M17)",
+		1, 8, 3, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-difficulty:
+	 *
+	 * The difficulty new bots get.
+	 */
+	properties[PROP_BOTS_DIFFICULTY] = g_param_spec_enum("bots-difficulty", NULL,
+		"The difficulty of new bots: easy, normal, hard or expert (reaction time, aim error, "
+		"decision quality) (M17)",
+		LF_TYPE_BOT_DIFFICULTY, LF_BOT_DIFFICULTY_NORMAL, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-thinks-per-frame:
+	 *
+	 * The bots' budget per frame.
+	 */
+	properties[PROP_BOTS_THINKS_PER_FRAME] = g_param_spec_int("bots-thinks-per-frame", NULL,
+		"At most this many bots decide in one frame; the others wait for the next (M17)",
+		1, 256, 8, RW_FLAGS);
+
+	/**
+	 * LfConfig:bots-chat:
+	 *
+	 * Bots say their lines.
+	 */
+	properties[PROP_BOTS_CHAT] = g_param_spec_boolean("bots-chat", NULL,
+		"Bots greet, acknowledge commands and (chatty ones) remark on fights on the message "
+		"line (M17)",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:gates-enabled:
 	 *
 	 * Oblivion gates open near towns.
@@ -4033,6 +4093,28 @@ lf_config_class_init(LfConfigClass *klass)
 		"Bots greet, acknowledge commands and (chatty ones) remark on fights on the message "
 		"line (M17)",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-weekly-lockout:
+	 *
+	 * One boss reward per region per game week.
+	 */
+	properties[PROP_WORLD_BOSSES_WEEKLY_LOCKOUT] = g_param_spec_boolean("world-bosses-weekly-lockout", NULL,
+		"A region's world boss pays its signature legendary and its mount once per game week: a kill in "
+		"the same week still drops the body's pieces, nothing more (the single-player form of an online "
+		"realm's weekly loot lockout) (M19)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-bosses-mount-chance:
+	 *
+	 * The rare mount of a world boss.
+	 */
+	properties[PROP_WORLD_BOSSES_MOUNT_CHANCE] = g_param_spec_int("world-bosses-mount-chance", NULL,
+		"Per mille of kills of a region's boss that drop its mount, once per region: a horse in one of "
+		"the rarest coats named for the boss, added to the player's stable when steeds are on "
+		"(M19; 0: never)",
+		0, 1000, 50, RW_FLAGS);
 
 	/**
 	 * LfConfig:saves-dir:

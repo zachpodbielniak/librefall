@@ -894,3 +894,4 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =online/lf-online-pvp.h= | [[file:../online/pvp.org][online/pvp.org]] |
 | =online/lf-server-pvp.h= | [[file:../online/pvp.org][online/pvp.org]] |
 | =ui/windows/online/lf-ui-pvp-window.h= | [[file:../manual/online.org][manual/online.org]] |
+| =online/lf-server-raids.h= | [[file:../online/raids.org][online/raids.org]] |

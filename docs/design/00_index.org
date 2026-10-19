@@ -30,3 +30,4 @@ Each milestone starts with a contract unit (=Ux.0=) that fixes the shared interf
 - [[file:dfu-parity.org][dfu-parity.org]]: the Daggerfall Unity parity audit: every gameplay window and feature, its librefall equivalent and the verdict (M7 U7.3)
 - [[file:dfo-gap.org][dfo-gap.org]]: the Daggerfall Online gap analysis: every DFO addition beyond the base game, librefall's status, its licence verdict, what it needs and the milestone that takes it ([[file:../roadmap.org][roadmap.org]])
 - [[file:lane-requests/00_index.org][lane-requests/]]: what parallel lanes need from the next contract (shared files they may not edit); the nine requests are applied (M6 and M7 contracts)
+- [[file:m19-contract.org][m19-contract.org]]: M19 "Group content": the units (group finder, PvP, world raids, big content, integration), rules, and what each unit landed (U19.3: world raids)

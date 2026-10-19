@@ -744,6 +744,9 @@
 #include "online/lf-server-pvp.h"
 #include "ui/windows/online/lf-ui-pvp-window.h"
 
+/* M19 (U19.3): world raids */
+#include "online/lf-server-raids.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

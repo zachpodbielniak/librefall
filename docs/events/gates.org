@@ -90,6 +90,10 @@ There is no town watch on this branch: the raiders fight the player.  When the g
 
 Everything in a plane and a raid scales to the gate's level and to =gates.party-size= (1 offline) with =lf_gates_scale()=: 4 % more health a level past the first and 3 % more damage every 2 levels; each player past the first adds 70 % health and 10 % damage.  The online raid form (M19) sets the party size; the hooks carry =party-size=.
 
+* Online (M19)
+
+A realm runs its own gates as world raids ([[file:../online/raids.org][online/raids.org]]).  It grows their planes with the same functions a player's gate uses: =lf_gates_make_plane()= (the blocks and the roster of =ensure_plane()=, for any =LfBlocksFile=, seed and tag), =lf_gates_locate_sigil()= (the sigil and its approach in any world that entered the plane) and =lf_gates_warden_feet()= (the warden's spot), so the realm and every player's game build the same plane from the same description.
+
 * Hooks
 
 | Hook | When | Fields |

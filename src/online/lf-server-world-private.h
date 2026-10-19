@@ -263,6 +263,15 @@ lf_server_world_equip_guest(
 	const guint8  *skills
 );
 
+/* sets the skills (35) of a playing realm character, stored or a guest
+ * (the tests' fighters against classic bodies); FALSE when not playing */
+gboolean
+lf_server_world_set_skills(
+	LfServerWorld *self,
+	const gchar   *account,
+	const guint8  *skills
+);
+
 /* the spell points the realm character's cast of @spell costs, -1 when
  * it does not play or the spell does not parse */
 gint
@@ -560,6 +569,172 @@ lf_server_world_refuse(
 	const gchar   *account,
 	const gchar   *why
 );
+
+/* --- M19: what the raids (lf-server-raids.c) read and set --- */
+
+/*
+ * A provider of foes: called when a room opens (and its sim is built)
+ * with the room's key, it returns an aa{sv} of plan entries (floating or
+ * full reference; see "Room plans" in docs/online/world.org) to stand in
+ * the room, or NULL.  Entries with "transient" TRUE are never
+ * remembered in the room's memory and never respawn.
+ */
+typedef GVariant *(*LfServerFoeProvider) (const gchar *key,
+                                          gpointer     user_data);
+
+void
+lf_server_world_add_foe_provider(
+	LfServerWorld       *self,
+	LfServerFoeProvider  func,
+	gpointer             user_data,
+	GDestroyNotify       destroy
+);
+
+/* takes a provider away again (its owner goes) */
+void
+lf_server_world_remove_foe_provider(
+	LfServerWorld       *self,
+	LfServerFoeProvider  func,
+	gpointer             user_data
+);
+
+/*
+ * Stands @foes (an aa{sv} of plan entries, floating reference consumed)
+ * in the running room @key now: an open room that plans nothing runs
+ * from now on; a room nobody has open is left to the providers.  The
+ * whole list is refused (LF_ERROR_INVALID_DATA) when a plan check fails
+ * or an id is taken.
+ */
+gboolean
+lf_server_world_add_foes(
+	LfServerWorld  *self,
+	const gchar    *key,
+	GVariant       *foes,
+	GError        **error
+);
+
+/* takes a foe out of the running room (its body does not remain) */
+gboolean
+lf_server_world_remove_foe(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+);
+
+/* new maximum health and damage of a living foe: its wounds keep their share */
+gboolean
+lf_server_world_rescale_foe(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id,
+	guint          max_health,
+	guint          damage_min,
+	guint          damage_max
+);
+
+/* a living foe back to full health, forgetting who hurt it and who it fights */
+gboolean
+lf_server_world_heal_foe(
+	LfServerWorld *self,
+	const gchar   *key,
+	guint32        id
+);
+
+/* the foe @id of the running room @key (strings borrowed for the call) */
+gboolean
+lf_server_world_find_foe(
+	LfServerWorld   *self,
+	const gchar     *key,
+	guint32          id,
+	LfServerFoeView *out
+);
+
+/* a world event to one playing account */
+void
+lf_server_world_notify(
+	LfServerWorld    *self,
+	const gchar      *account,
+	LfWorldEventKind  kind,
+	guint64           entity,
+	const gchar      *name,
+	const gchar      *text,
+	gint              number
+);
+
+/* a world event to every playing person (bots are not told) */
+void
+lf_server_world_broadcast(
+	LfServerWorld    *self,
+	LfWorldEventKind  kind,
+	guint64           entity,
+	const gchar      *name,
+	const gchar      *text,
+	gint              number
+);
+
+/*
+ * Pays a reward to a playing account: @gold into the realm character and
+ * @items (an a(syuay) of plan items, floating reference consumed, may be
+ * NULL) into its inventory, each with a signed "reward" receipt naming
+ * @reason.  A dead player is paid as well.  FALSE when the account is
+ * not playing (nothing paid), or the items are not a(syuay).
+ */
+gboolean
+lf_server_world_grant_reward(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	GVariant      *items,
+	const gchar   *reason
+);
+
+/*
+ * A provider of one more section of the world record (a{sv}, floating
+ * reference) written with every save of the world; its owner reads it
+ * back from the store itself when it starts (the raids' "raids").
+ */
+typedef GVariant *(*LfServerSectionFunc) (gpointer user_data);
+
+void
+lf_server_world_add_section_provider(
+	LfServerWorld        *self,
+	const gchar          *name,
+	LfServerSectionFunc   func,
+	gpointer              user_data,
+	GDestroyNotify        destroy
+);
+
+/* takes a section provider away again */
+void
+lf_server_world_remove_section_provider(
+	LfServerWorld *self,
+	const gchar   *name
+);
+
+/*
+ * M19: a reward for a stored realm character that is not playing: a
+ * letter from @from_name with @gold and @items (a(syuay) plan items,
+ * floating reference consumed, may be NULL) in its mailbox, delivered at
+ * once and never refused for a full mailbox; the gold and items arrive
+ * (with their signed receipts) when the player takes the letter (/mail).
+ * LF_ERROR_NOT_FOUND for an account without a stored character (a guest,
+ * a bot), or the store's error.
+ */
+gboolean
+lf_server_world_mail_reward(
+	LfServerWorld  *self,
+	const gchar    *account,
+	const gchar    *from_name,
+	const gchar    *subject,
+	const gchar    *text,
+	guint           gold,
+	GVariant       *items,
+	GError        **error
+);
+
+/* the world's wall clock in Unix seconds (moved on by lf_server_world_advance()) */
+gint64
+lf_server_world_unix_now(LfServerWorld *self);
 
 G_END_DECLS
 
