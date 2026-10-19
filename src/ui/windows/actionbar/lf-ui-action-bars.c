@@ -587,13 +587,38 @@ icon_source(
 	return g_strdup(icon);
 }
 
-/* the gamepad glyph's colour (A green, B red, X blue, Y yellow, grey) */
+/*
+ * the gamepad glyph's colour: Xbox style (A green, B red, X blue, Y
+ * yellow), or PlayStation's (Cross blue, Circle red, Square pink,
+ * Triangle green) while a PlayStation pad is connected; grey otherwise.
+ * A chord takes its button's colour.
+ */
 static void
 glyph_colour(
+	LfUiManager *ui,
 	const gchar *key,
 	gfloat      *rgb
 ){
+	LfController *controller;
+	const gchar *plus;
+
+	controller = lf_controller_get_for_ui(ui);
+	plus = key != NULL ? strchr(key, '+') : NULL;
+	if (plus != NULL)
+		key = plus + 1;
 	rgb[0] = rgb[1] = rgb[2] = 0.45f;
+	if (controller != NULL && lf_controller_family_is_playstation(lf_controller_get_family(controller))) {
+		if (g_strcmp0(key, "PadA") == 0) {
+			rgb[0] = 0.25f; rgb[1] = 0.5f; rgb[2] = 0.9f;
+		} else if (g_strcmp0(key, "PadB") == 0) {
+			rgb[0] = 0.85f; rgb[1] = 0.25f; rgb[2] = 0.3f;
+		} else if (g_strcmp0(key, "PadX") == 0) {
+			rgb[0] = 0.85f; rgb[1] = 0.45f; rgb[2] = 0.7f;
+		} else if (g_strcmp0(key, "PadY") == 0) {
+			rgb[0] = 0.2f; rgb[1] = 0.75f; rgb[2] = 0.55f;
+		}
+		return;
+	}
 	if (g_strcmp0(key, "PadA") == 0) {
 		rgb[0] = 0.2f; rgb[1] = 0.7f; rgb[2] = 0.25f;
 	} else if (g_strcmp0(key, "PadB") == 0) {
@@ -727,7 +752,7 @@ update_slot(
 
 	/* --- the key (a glyph's disc for a gamepad key) --- */
 	key = slot_key(session, input, bar, index);
-	key_label = key != NULL ? lf_key_bindings_key_label(key) : NULL;
+	key_label = key != NULL ? lf_controller_ui_key_label(ui, key, TRUE) : NULL;
 	set_text(slot_part(ui, bar, index, LF_N("Key")), key_label);
 	part = slot_part(ui, bar, index, LF_N("Glyph"));
 	if (part != NULL && LF_IS_UI_TEXTURE(part)) {
@@ -737,7 +762,7 @@ update_slot(
 		if (glyph) {
 			gfloat rgb[3];
 
-			glyph_colour(key, rgb);
+			glyph_colour(ui, key, rgb);
 			lf_ui_texture_set_color(LF_UI_TEXTURE(part), rgb[0], rgb[1], rgb[2], 0.9f);
 		}
 		show(part, glyph);

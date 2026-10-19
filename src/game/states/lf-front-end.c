@@ -55,6 +55,7 @@ enum {
 	TITLE_NEW_GAME,
 	TITLE_EXIT,
 	TITLE_OPTIONS,
+	TITLE_CONTROLLER,
 	MENU_CLASSIC = 50,
 	MENU_ITEM = 100
 };
@@ -599,6 +600,83 @@ open_window(
 }
 
 /*
+ * use_controller:
+ * M21 (U21.1): the title's and the full menu's "Use controller" button:
+ * the one-click setup for the pad that is connected (lf_controller_apply_for_pad(),
+ * saved to the user's file); the message line says how it went.
+ */
+static void
+use_controller(LfFrontEnd *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *note = NULL;
+	LfController *controller;
+
+	controller = self->ui != NULL ? lf_controller_get_for_ui(self->ui) : NULL;
+	if (controller == NULL || !lf_controller_is_connected(controller)) {
+		set_message(self, LF_TR("No controller found: plug one in."));
+		return;
+	}
+	if (!lf_controller_apply_for_pad(controller, &error)) {
+		note = g_strdup_printf(LF_TR("Controller: %s"), error->message);
+		set_message(self, note);
+		return;
+	}
+	note = g_strdup_printf(LF_TR("%s set up for librefall."),
+	                       lf_controller_family_get_display_name(lf_controller_get_family(controller)));
+	set_message(self, note);
+}
+
+/*
+ * on_controller_update:
+ * OnUpdate of the title and menu panels: their "Use controller" button
+ * shows while a pad is connected, and reads "Controller set up" once a
+ * profile is applied (a click applies it again).
+ */
+static void
+on_controller_update(
+	LfUiFrame   *frame,
+	LfUiScript   slot,
+	LfHookEvent *args,
+	gpointer     user_data
+){
+	g_autoptr(LfFrontEnd) self = NULL;
+	g_autofree gchar *profile = NULL;
+	LfController *controller;
+	LfUiFrame *button;
+	const gchar *name;
+	gboolean connected;
+	gint state;
+
+	(void)slot;
+	(void)args;
+	self = (LfFrontEnd *)g_weak_ref_get(&((TitleClick *)user_data)->front_end);
+	if (self == NULL || self->ui == NULL)
+		return;
+	name = lf_ui_frame_get_name(frame);
+	button = lf_ui_manager_get_frame(self->ui, g_strcmp0(name, "TitleMenuPanel") == 0
+	                                           ? "TitleMenuController" : "MainMenuController");
+	if (button == NULL)
+		return;
+	controller = lf_controller_get_for_ui(self->ui);
+	connected = controller != NULL && lf_controller_is_connected(controller);
+	profile = connected ? lf_controller_get_profile(lf_session_get_config(self->session)) : NULL;
+
+	/* shown, and the label, only when the state changed */
+	state = connected ? (profile != NULL ? 2 : 1) : 0;
+	if (GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "lf-pad-state")) == state + 1)
+		return;
+	g_object_set_data(G_OBJECT(button), "lf-pad-state", GINT_TO_POINTER(state + 1));
+	if (!connected) {
+		lf_ui_frame_hide(button);
+		return;
+	}
+	lf_ui_button_set_text(LF_UI_BUTTON(button),
+	                      profile != NULL ? LF_TR("Controller set up") : LF_TR("Use controller"));
+	lf_ui_frame_show(button);
+}
+
+/*
  * title_activate:
  * A title button (clicked or by its hotkey): only on the title stage
  * and only while no window covers the menu.
@@ -631,6 +709,9 @@ title_activate(
 		break;
 	case TITLE_OPTIONS:
 		open_window(self, LF_UI_WINDOW_KIND_OPTIONS, "options");
+		break;
+	case TITLE_CONTROLLER:
+		use_controller(self);
 		break;
 	case MENU_CLASSIC:
 		lf_front_end_set_menu_style(self, LF_MAIN_MENU_STYLE_CLASSIC);
@@ -889,6 +970,14 @@ build_title(
 	/* librefall: the options window has no classic button */
 	make_button(self, panel, "TitleMenuOptions", 115.0f, 166.0f, 61.0f, 12.0f,
 	            TITLE_OPTIONS, LF_N("Options"), &local);
+	/* M21 (U21.1): the one-click pad setup, shown while a pad is connected */
+	make_button(self, panel, "TitleMenuController", 6.0f, 184.0f, 90.0f, 12.0f,
+	            TITLE_CONTROLLER, LF_N("Use controller"), &local);
+	if (panel != NULL && local == NULL) {
+		lf_ui_frame_hide(lf_ui_manager_get_frame(self->ui, "TitleMenuController"));
+		lf_ui_frame_set_script(panel, LF_UI_SCRIPT_ON_UPDATE, on_controller_update,
+		                       title_click_new(self, -1), title_click_free);
+	}
 
 	child = make_frame(self->ui, "FontString", "TitleMenuMessage", panel, &local);
 	if (child != NULL) {
@@ -1017,6 +1106,15 @@ build_main_menu(
 		            MENU_ITEM + (gint)menu_right[i], lf_front_end_get_item_label(menu_right[i]), &local);
 	}
 	make_button(self, panel, "MainMenuClassic", 262.0f, 182.0f, 52.0f, 12.0f, MENU_CLASSIC, "Classic", &local);
+	/* M21 (U21.1): the one-click pad setup under the columns, shown while a pad is connected */
+	make_button(self, panel, "MainMenuController", MENU_LEFT_X + (MENU_RIGHT_X - MENU_LEFT_X) / 2.0f,
+	            MENU_TOP_Y + MENU_STEP_Y * 6.0f, MENU_BUTTON_W, 13.0f, TITLE_CONTROLLER,
+	            LF_N("Use controller"), &local);
+	if (panel != NULL && local == NULL) {
+		lf_ui_frame_hide(lf_ui_manager_get_frame(self->ui, "MainMenuController"));
+		lf_ui_frame_set_script(panel, LF_UI_SCRIPT_ON_UPDATE, on_controller_update,
+		                       title_click_new(self, -1), title_click_free);
+	}
 
 	child = make_frame(self->ui, "FontString", "MainMenuMessage", panel, &local);
 	if (child != NULL) {

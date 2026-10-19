@@ -244,6 +244,8 @@ LF_SCRIPT_API_DECLARE_HOST(lf_script_test_give_gold)
 /* M7 polish: keys through the game's input (lf-script-api-test-input.c) */
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_press_key)
 LF_SCRIPT_API_DECLARE_HOST(lf_script_test_keys_held)
+/* M21 (U21.1): a made-up pad (lf-script-api-test-input.c) */
+LF_SCRIPT_API_DECLARE_HOST(lf_script_test_controller)
 
 /*
  * lets lf.mod.* read and change mod settings (U8.7): the mod host hands

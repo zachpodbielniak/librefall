@@ -4140,6 +4140,47 @@ GType lf_fp_light_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_FP_LIGHT_KIND (lf_fp_light_kind_get_type())
 
 /**
+ * LfControllerFamily:
+ * @LF_CONTROLLER_FAMILY_UNKNOWN: no controller connected
+ * @LF_CONTROLLER_FAMILY_GENERIC: a controller that matches no family (the
+ *   Xbox glyphs)
+ * @LF_CONTROLLER_FAMILY_XBOX_360: Xbox 360 controller (also the pad Steam
+ *   Input and xpad present for any controller away from a Deck)
+ * @LF_CONTROLLER_FAMILY_XBOX_ONE: Xbox One controller
+ * @LF_CONTROLLER_FAMILY_XBOX_SERIES: Xbox Series X|S or Elite Series 2
+ * @LF_CONTROLLER_FAMILY_DUALSHOCK4: Sony DualShock 4
+ * @LF_CONTROLLER_FAMILY_DUALSENSE: Sony DualSense
+ * @LF_CONTROLLER_FAMILY_DUALSENSE_EDGE: Sony DualSense Edge
+ * @LF_CONTROLLER_FAMILY_SWITCH_PRO: Nintendo Switch Pro controller
+ * @LF_CONTROLLER_FAMILY_STEAM_CONTROLLER: Valve's original Steam Controller
+ * @LF_CONTROLLER_FAMILY_STEAM_DECK: the Steam Deck's built-in controls
+ * @LF_CONTROLLER_FAMILY_STEAM_FRAME: the Steam Frame's controllers
+ *
+ * The family of the connected controller (M21, U21.1): the glyphs shown,
+ * the preset applied.  Mirrors libregnum's LrgControllerFamily value for
+ * value (the nicks are the same: "xbox-series", "dualsense", "steam-deck",
+ * ... and the values of `controller.family` besides "auto").  Values are
+ * append-only.
+ */
+typedef enum {
+	LF_CONTROLLER_FAMILY_UNKNOWN,
+	LF_CONTROLLER_FAMILY_GENERIC,
+	LF_CONTROLLER_FAMILY_XBOX_360,
+	LF_CONTROLLER_FAMILY_XBOX_ONE,
+	LF_CONTROLLER_FAMILY_XBOX_SERIES,
+	LF_CONTROLLER_FAMILY_DUALSHOCK4,
+	LF_CONTROLLER_FAMILY_DUALSENSE,
+	LF_CONTROLLER_FAMILY_DUALSENSE_EDGE,
+	LF_CONTROLLER_FAMILY_SWITCH_PRO,
+	LF_CONTROLLER_FAMILY_STEAM_CONTROLLER,
+	LF_CONTROLLER_FAMILY_STEAM_DECK,
+	LF_CONTROLLER_FAMILY_STEAM_FRAME
+} LfControllerFamily;
+
+GType lf_controller_family_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_CONTROLLER_FAMILY (lf_controller_family_get_type())
+
+/**
  * lf_enum_from_nick:
  * @enum_type: a #GType derived from %G_TYPE_ENUM
  * @nick: a value nick, e.g. "third-person"

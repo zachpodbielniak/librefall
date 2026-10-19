@@ -16,6 +16,15 @@
  *                                       "Escape") for @frames polls
  *                                       (default 1), then releases it
  *   keys_held() -> int                  injected keys still held
+ *   controller(family) -> string        (M21, U21.1) stands a made-up pad of
+ *                                       @family ("dualsense", "xbox-series",
+ *                                       "steam-deck", ...; "none" takes it
+ *                                       away) in for the game's controller
+ *                                       watch and returns the family nick it
+ *                                       reports from the next frame on; pad
+ *                                       buttons are press_key() names ("PadA",
+ *                                       "PadLB+PadA" is not one: hold PadLB
+ *                                       and PadA together)
  *
  * Needs a windowed game (the input exists only with the window); the
  * hook bus sees the press as input-action like a real key.
@@ -87,5 +96,48 @@ lf_script_test_keys_held(
 	if (game == NULL)
 		return FALSE;
 	lf_script_return_int(return_value, (gint64)lf_input_get_injected_count(lf_game_get_input(game)));
+	return TRUE;
+}
+
+/*
+ * lf.test.controller(family): a made-up pad for the game's LfController
+ * (window scripts show the prompts and glyphs of each family without
+ * hardware).  "none" disconnects it; an unknown nick raises.
+ */
+gboolean
+lf_script_test_controller(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfGame *game;
+	LfController *controller;
+	LfControllerFamily family;
+	const gchar *nick;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.test.controller", n_args, 1, 1, error))
+		return FALSE;
+	nick = lf_script_require_string("lf.test.controller", args, 0, error);
+	if (nick == NULL)
+		return FALSE;
+	game = lf_script_api_require_game(LF_SCRIPT_API(user_data), "lf.test.controller", error);
+	if (game == NULL)
+		return FALSE;
+	controller = lf_game_get_controller(game);
+	if (g_strcmp0(nick, "none") == 0) {
+		lf_controller_set_test_pad(controller, LF_CONTROLLER_FAMILY_UNKNOWN, FALSE);
+		lf_script_return_string(return_value, "none");
+		return TRUE;
+	}
+	if (!lf_controller_family_from_nick(nick, &family) || family == LF_CONTROLLER_FAMILY_UNKNOWN) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "lf.test.controller: unknown family '%s'", nick);
+		return FALSE;
+	}
+	lf_controller_set_test_pad(controller, family, TRUE);
+	lf_script_return_string(return_value, lf_controller_family_get_nick(family));
 	return TRUE;
 }

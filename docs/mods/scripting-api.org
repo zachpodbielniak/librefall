@@ -192,6 +192,7 @@ The active space's objects are, inside, the objects of the dungeon or interior s
 | =give_gold(amount)= (M7) | gold, 0 .. 1073741823 | the player's new gold | a certification's purse for priced services (=tests/certify/cert-daedra.lua= pays the Daedra summoning, 100000 gold and more); an explicit shortcut, never used by play scripts to skip a game rule |
 | =press_key(name [, frames])= (M7, U7.4) | a key name as =config.yaml= writes it (="V"=, ="F5"=, ="Escape"=, ="MouseLeft"=); polls to hold it, 1 .. 600, default 1 | =true= | windowed only (=src/scripting/lf-script-api-test-input.c=): =lf_input_inject_key()= holds the key in the game's =LfInput=, so the next frames see a real press: the bindings, =input-action=, the game's window routing; unknown names raise |
 | =keys_held()= (M7, U7.4) | none | injected keys still held | windowed only |
+| =controller(family)= (M21, U21.1) | a controller family nick (="dualsense"=, ="xbox-series"=, ="steam-deck"=, ... or ="none"=) | the nick the game's controller watch reports | windowed only (=src/scripting/lf-script-api-test-input.c=): a made-up pad of that family replaces the real input in =LfController=, so the glyphs, the prompt line, the offer and the menus' "Use controller" button show without hardware; =press_key("PadA")= presses its buttons; an unknown family raises |
 
 Lua is LuaJIT (Lua 5.1): =math.atan= takes one argument and silently ignores a second, so a two-argument arctangent is =math.atan2= (=local atan2 = math.atan2 or math.atan= works on both).
 

@@ -757,6 +757,10 @@
 #include "bigcontent/lf-big-content.h"
 #include "bigcontent/lf-server-content.h"
 
+/* M21 (U21.1): controllers, the one-click setup, the pad's window navigation */
+#include "controller/lf-controller.h"
+#include "ui/lf-ui-nav.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

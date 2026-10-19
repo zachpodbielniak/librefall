@@ -98,6 +98,12 @@ struct _LfGame {
 	gboolean         pad_pointer;      /* the pad has the UI pointer */
 	gfloat           pad_pointer_at[2];
 	guint            pad_clicks_down;  /* ui-click .. ui-middle-click bits */
+	/* M21 (U21.1): the controller watch, the real gamepad source it reads,
+	 * the rumble hook, and the offer waiting for the UI (lf-game-pad.c) */
+	LrgInput        *pad_source;
+	LfController    *controller;
+	guint            pad_damage_hook;
+	gboolean         pad_offer_pending;
 	gfloat           frame_delta;      /* this presented frame's seconds */
 
 	/* M7 acceptance: video.retro-mode's low-resolution 3D target */
@@ -847,6 +853,42 @@ G_GNUC_INTERNAL void
 lf_game_input_bigcontent(
 	LfGame   *game,
 	gboolean  ui_consumed
+);
+
+/*
+ * M21 (U21.1), lf-game-pad.c: the controller watch (and the one-time offer
+ * of the "Use controller" setup), the pad's window navigation split into
+ * its two halves of lf_game_route_ui_input(), and the focus ring, the
+ * prompt line and the on-screen keyboard hint drawn last.
+ */
+G_GNUC_INTERNAL void
+lf_game_pad_init(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_pad_shutdown(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_pad_frame(LfGame *game);
+
+G_GNUC_INTERNAL void
+lf_game_pad_nav_input(
+	LfGame *game,
+	gfloat  mouse_x,
+	gfloat  mouse_y
+);
+
+G_GNUC_INTERNAL void
+lf_game_pad_nav_pointer(
+	LfGame *game,
+	gfloat *x,
+	gfloat *y
+);
+
+G_GNUC_INTERNAL void
+lf_game_draw_ui_pad(
+	LfGame *game,
+	gint    width,
+	gint    height
 );
 
 G_END_DECLS

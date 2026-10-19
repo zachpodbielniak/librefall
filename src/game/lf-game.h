@@ -21,6 +21,7 @@
 #include "game/lf-input.h"
 #include "game/lf-camera-rig.h"
 #include "session/lf-session.h"
+#include "controller/lf-controller.h"
 #include "ui/lf-ui-manager.h"
 #include "vr/lf-vr.h"
 
@@ -158,6 +159,18 @@ lf_game_get_rig(LfGame *self);
  */
 LfInput *
 lf_game_get_input(LfGame *self);
+
+/**
+ * lf_game_get_controller:
+ * @self: an #LfGame
+ *
+ * M21 (U21.1).
+ *
+ * Returns: (transfer none): the controller watch (the pad's family, the
+ *   "Use controller" setup)
+ */
+LfController *
+lf_game_get_controller(LfGame *self);
 
 /**
  * lf_game_get_title:

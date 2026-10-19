@@ -172,7 +172,15 @@ static const struct {
 	{ "ui-click", "Pointer click", "gamepad" },
 	{ "ui-right-click", "Pointer right click", "gamepad" },
 	{ "ui-middle-click", "Pointer middle click", "gamepad" },
-	{ "ui-back", "Back", "gamepad" }
+	{ "ui-back", "Back", "gamepad" },
+	/* M21 (U21.1): the pad's window navigation (the d-pad moves the focus
+	 * ring, the bumpers cycle the tabs; Pointer click confirms) */
+	{ "ui-nav-up", "Focus up", "gamepad" },
+	{ "ui-nav-down", "Focus down", "gamepad" },
+	{ "ui-nav-left", "Focus left", "gamepad" },
+	{ "ui-nav-right", "Focus right", "gamepad" },
+	{ "ui-tab-previous", "Previous tab", "gamepad" },
+	{ "ui-tab-next", "Next tab", "gamepad" }
 };
 
 struct _LfKeyBindings {
@@ -432,7 +440,7 @@ lf_key_bindings_bind(
 		            action != NULL ? action : "");
 		return FALSE;
 	}
-	if (key == NULL || !lf_input_parse_key(key, &device, &code)) {
+	if (key == NULL || !lf_input_parse_binding(key, &device, &code, NULL)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "'%s' is not a key name", key != NULL ? key : "");
 		return FALSE;
 	}
@@ -516,7 +524,7 @@ lf_key_bindings_register_action(
 			LfInputDevice device;
 			gint code;
 
-			if (!lf_input_parse_key(keys[i], &device, &code)) {
+			if (!lf_input_parse_binding(keys[i], &device, &code, NULL)) {
 				g_message("key bindings: %s: '%s' is not a key name", action, keys[i]);
 				continue;
 			}

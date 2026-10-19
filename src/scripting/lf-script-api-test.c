@@ -43,6 +43,7 @@
  *
  * M7 polish (lf-script-api-test-input.c): press_key(name[, frames]),
  * keys_held() - keys through the game's input, windowed runs only.
+ * controller(family) - a made-up pad of a family (M21), windowed runs only.
  *
  * There are no coroutines and no waits: a script registers
  * lf.on("post-update", fn) and advances its own state machine one tick at
@@ -635,6 +636,8 @@ const LfHostFunction lf_script_api_test_functions[] = {
 	/* M7 polish: keys through the input (lf-script-api-test-input.c) */
 	{ "lf_test_press_key", lf_script_test_press_key },
 	{ "lf_test_keys_held", lf_script_test_keys_held },
+	/* M21 (U21.1): a made-up pad for the controller watch */
+	{ "lf_test_controller", lf_script_test_controller },
 	/* M10 (U10.4) */
 	{ "lf_test_set_skill", host_test_set_skill },
 	/* M19 (U19.4) */

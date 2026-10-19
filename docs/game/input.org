@@ -79,6 +79,8 @@ Daggerfall Unity's analog look and movement (=JoystickLookSensitivity=, =Joystic
 | center-view        | Home            | levels the view (M7, DFU CenterView) |
 | switch-hand        | H               | =lf_melee_switch_hand()= (M7, DFU SwitchHand) |
 | ui-click, ui-right-click, ui-middle-click, ui-back | PadA, PadY, PadX, PadB | the pad's window pointer: its buttons and Escape (M7, DFU JoystickUIActions) |
+| ui-nav-up, ui-nav-down, ui-nav-left, ui-nav-right | PadUp, PadDown, PadLeft, PadRight | the focus ring of the pad's window navigation: the d-pad (M21, U21.1; [[file:controller.org][controller.org]], [[file:../ui/gamepad-navigation.org][ui/gamepad-navigation.org]]) |
+| ui-tab-previous, ui-tab-next | PadLB, PadRB | the bumpers cycle a window's tabs (M21, U21.1) |
 | camera-zoom-in, camera-zoom-out | (none) | one notch of the camera zoom (M8, U8.4; [[file:camera.org][camera.org]]) |
 | quick-loot-take, quick-loot-take-all | Y, P | the quick-loot plaque: take the selected item, take everything (M8, U8.4; =ui.quick-loot=) |
 | quick-loot-next, quick-loot-previous | PageDown, PageUp | the plaque's selection (M8) |
@@ -93,6 +95,8 @@ Daggerfall Unity's analog look and movement (=JoystickLookSensitivity=, =Joystic
 - Sticks: =lf_input_get_stick(input, axis)= reports graylib's four stick axes (left X, left Y, right X, right Y; Y grows downwards) as of the last poll, 0 with =controls.enable-controller= off, without a pad or with a test reader; =lf_input_inject_stick()= holds a lean for tests.  The dead zone applies to a stick's whole lean (=controls.joystick-deadzone=).  The left stick walks in its direction at =min(lean / controls.joystick-movement-threshold, 1)=; the right stick turns and pitches at 120 degrees per second times =controls.joystick-look-sensitivity= (=camera.invert-y= applies).  Stick directions bound as keys (=PadLeftStickUp= ...) still act as keys and add up, clamped to 1.
 - Mouse look goes through =lf_controls_add_mouse_look()= and =lf_controls_take_mouse_look()=: with =controls.mouse-smoothing= 0 all of it applies in the frame (classic); otherwise =PlayerMouseLook.ApplySmoothing=: the share applied per frame is =1 - c / (60 * delta + c)= with =c = s / (1 - s)=, so the look converges at the same speed at any frame rate.
 - The pad's window pointer, =lf_controls_pointer()= (=lf_game_route_ui_input()=): while the pointer is free, a left stick past the dead zone takes the pointer over from where the mouse is and moves it at 600 pixels per second times =controls.joystick-cursor-sensitivity=, kept in the window; =ui-click=, =ui-right-click= and =ui-middle-click= press and release buttons 0, 1 and 2 at it and =ui-back= sends Escape to the focused window.  The game draws a small arrow there; moving the mouse takes the pointer back.
+
+M21 (U21.1) adds to the pad: *chords* (a key written =PadLB+PadA=: two different gamepad buttons, the first held, =lf_input_parse_binding()=; an active chord claims its button so the plain binding of that button is silent meanwhile), *the window mode* (=lf_input_set_pad_ui_mode()=: while a window or menu is up every gamepad binding of an action not named "ui-" reads as not held, so the d-pad navigates instead of opening windows), the focus ring that makes =ui-click= click the focused button, =controller.look-curve= and =controller.invert-look-y= on the right stick, and the one-click preset that binds all of it ([[file:controller.org][controller.org]]).
 
 =tests/test-controls.c= covers all of it with a reader that holds named keys and injected sticks.
 

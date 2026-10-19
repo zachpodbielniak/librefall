@@ -1,0 +1,76 @@
+#+title: Controllers
+#+description: Controller families, the one-click setup, the pad's profile, rumble and the Steam Deck layout
+#+categories: librefall game controller
+#+authors: Zach Podbielniak
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 1.0.0
+
+M21, unit U21.1.  The player-facing description is the "Gamepads and controllers" section of [[file:../manual/controls.org][manual/controls.org]]; this page is how it is built.  Generic parts live in libregnum (=src/input/lrg-controller.h=, =lrg-controller-rumble.h=, its =docs/modules/input/controller.org=): the family enum, detection from the name and the USB ids, glyph names, preset roles, the family monitor and rumble.  librefall adds =LfController= (=src/controller/lf-controller.h=), the window navigation ([[file:../ui/gamepad-navigation.org][ui/gamepad-navigation.org]]) and the wiring in =src/game/lf-game-pad.c=.
+
+* The watch
+
+=LfController= wraps an =LrgControllerMonitor= on gamepad 0 of an =LrgInput= (the game gives it libregnum's real =LrgInputGamepad=; tests give an =LrgInputMock= with a name and USB ids).  =lf_controller_poll()= runs once per frame from =lf_game_pad_frame()= and emits =family-changed(old, new)= whenever a pad appears, is swapped or leaves, and =connected(family)= when none was connected before.  =controller.family= (a nick, or =auto=) overrides the detection; the environment variable =LRG_CONTROLLER_FAMILY= does the same for hardware the tables do not know yet.  =lf_controller_set_test_pad()= stands a made-up pad in for the input (the =lf.test.controller()= script function, [[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+Detection (libregnum): the USB ids first (the real source reads them from Linux sysfs by the name raylib reports; Bluetooth, USB and Steam Input pads all work), then the name, then the Steam Deck rule (on a Deck host the virtual Xbox 360 shaped pad Steam Input presents, or a pad nothing matched, is the Deck).  Known ids and the Steam Frame's uncertainty are in libregnum's input page.
+
+* The preset
+
+=lf_controller_apply_preset()= binds the pad's keys of every action in =lf_controller_preset_get_actions()= (the world's actions, the twelve buttons of the first action bar and its pages, and the window navigation) and nothing else.  The rows of the table in =lf-controller.c= name roles of libregnum's preset (=lrg_controller_preset_lookup()=), so a family's differences (the Switch Pro's confirm and cancel) are data, not code.  What it changes, in order:
+
+1. for each preset action: its keyboard and mouse keys stay, its gamepad keys (names starting "Pad", chords included) are replaced by the preset's;
+2. any other action that held one of the same pad keys loses it (no button does two things);
+3. =controls.enable-controller=, =controller.vibration=, =controller.offered= go on and =controller.profile= records the family nick.
+
+=lf_controller_save_profile()= then writes exactly those options and the preset actions' bindings into the user's YAML file (=lf_config_get_user_yaml_path()=): the file as it is on disk (or the first configuration found, or the defaults) with only these values replaced, so command line overrides of the run are never saved and a file that does not parse is never overwritten (the call fails, the preset stays applied in memory).  The profile therefore lives in the configuration, not in a save.  =lf_controller_clear_preset()= puts the pad keys of those actions back to a fresh configuration's (the pointer and navigation defaults).
+
+* Chords and the window mode of the input map
+
+=LfInput= (=src/game/lf-input.c=) gained two things for the pad:
+
+- *chords*: a binding may be written =PadLB+PadA= (=lf_input_parse_binding()=): two different gamepad buttons, the first held.  An active chord claims its button: a plain binding of the same button reads as up while the chord is held, so LB and A fire the action bar button and not a jump.  Chord names are accepted by =lf_key_bindings_bind()= and the key binding window, and count as gamepad keys (=lf_key_bindings_key_is_gamepad()=).
+- *the window mode* (=lf_input_set_pad_ui_mode()=): while a window or a menu is up the game sets it, and every gamepad binding of an action whose name does not start with "ui-" reads as not held.  The d-pad that opens the inventory in the world is the focus ring's in a window; keyboard and mouse bindings are not affected.
+
+The six new actions =ui-nav-up=, =ui-nav-down=, =ui-nav-left=, =ui-nav-right=, =ui-tab-previous= and =ui-tab-next= are bound to the d-pad and the bumpers in the defaults and listed in the key binding window's "Gamepad" group.
+
+* In the game window
+
+=src/game/lf-game-pad.c=:
+
+- =lf_game_pad_frame()=: polls the watch, sets the window mode, and makes the offer (=lf_controller_offer()=: a message box, Yes / No; either answer sets =controller.offered= and saves it, Yes applies the preset) as soon as the UI can show a message box;
+- =lf_game_pad_nav_input()= and =lf_game_pad_nav_pointer()=: the two halves of the pad's part of =lf_game_route_ui_input()=: the mouse moving or the stick's pointer clears the ring, the d-pad moves it, the bumpers cycle the tabs (or send PageUp / PageDown to a window without tabs), =ui-back= closes the top window, and a ring on a frame hands the UI the frame's centre as the pointer so the existing =ui-click=, =ui-right-click= and =ui-middle-click= press and release there;
+- =lf_game_draw_ui_pad()=: the focus ring, the bottom line of prompts (=lf_controller_get_prompt_line()=, =controller.prompts=) and the top line pointing at Steam's on-screen keyboard while a text field of a window has the focus and the pad was used last on a Steam family (=lf_controller_get_keyboard_hint()=, =controller.keyboard-hint=).
+
+The title menu and the full main menu each have a *Use controller* button (=TitleMenuController=, =MainMenuController=) that shows while a pad is connected; the options window's Controls page has the *Use controller* row (">" sets up, "<" resets) and the *Controller type* row.  The labels the action bars, the world tooltip and the quick-loot plaque show for a pad key come from =lf_controller_ui_key_label()=, the connected family's glyphs (the PlayStation family also gets PlayStation's colours on the face button discs).
+
+* The stick
+
+=controller.invert-look-y= flips the right stick's vertical look (=camera.invert-y= also flips it, as before; both on cancel) and =controller.look-curve= raises the lean to a power (1 is linear) before the speed is applied; the dead zone and speeds are the =controls.joystick-*= options.
+
+* Rumble
+
+=lf_controller_handle_damage()= hangs on =LF_HOOK_DAMAGE_APPLIED=: a hit the player takes rumbles with a strength by the share of the maximum health lost (120 .. 720 ms), a hit the player lands is a 60 ms tap, both scaled by =controller.vibration-strength= and only with =controller.vibration= on.  The motors are driven by libregnum's =LrgControllerRumble= (Linux force feedback on the pad's =/dev/input/eventN=, found by name through sysfs).  Raylib and GLFW have no rumble API, so nothing else can reach them.  It fails soft: no device, no permission, no force feedback, not Linux, or a Steam family pad (Steam Input owns the Deck's and the Frame's motors) each give one log line and no further tries for that pad.
+
+* The Steam Deck
+
+=lf_controller_apply_deck_layout()= (called by =lf_game_run()= before the window opens): on a Deck host with =controller.steam-deck-layout= on and =video.width=, =video.height= and =ui.hud-text-scale= still at their defaults (1280, 720, 1.0) it sets 1280x800 and 1.25 in memory only.  The classic 320x200 screen fits 1280x800 exactly four times, so =ui.scale= 0 (auto) picks 4 with no borders.
+
+* Tests
+
+=tests/test-controller.c= (the watch per family, the preset, labels and prompts, chords, the window mode, the stick, the Deck layout, rumble's soft failures, the offer), =tests/test-ui-nav.c= (the focus ring on a synthetic window and the real windows, the options window's rows, the menus' buttons), the config keys in =tests/test-config.c= style within test-controller, and libregnum's =tests/test-controller.c=.  No pad hardware is attached where they run; the families and rumble that could not be tried on real devices are listed in [[file:../design/m21-contract.org][design/m21-contract.org]].
+
+* Not verified on hardware
+
+No game pad of any kind was attached to the machine this was written on, so nothing below the mock input has been tried on a real device.  Everything is covered by the hermetic tests (a mock input with a name and USB ids, fake sysfs and device trees) and the window script, which shows each family's prompts on a made-up pad.  Per family:
+
+| Family | State |
+|--------+-------|
+| Xbox 360, One, Series | names and product ids taken from the Linux =xpad= driver's tables and the published USB ids; untried on a pad |
+| DualShock 4, DualSense, DualSense Edge | names and ids from the =hid-playstation= / =hid-sony= drivers (the DualShock 3 shares the DualShock 4 labels); untried on a pad; the touchpad and mute button are glyph-only |
+| Switch Pro | the Nintendo confirm / cancel swap is a rule of the preset; untried; Joy-Con pairs count as the Pro family |
+| Steam Controller | ids 28de:1102 and 28de:1142 from the =hid-steam= driver; untried |
+| Steam Deck | =SteamDeck=1= and the DMI names Jupiter / Galileo, id 28de:1205; the virtual-pad rule is the documented Steam Input behaviour; untried on a Deck; the 1280x800 layout is arithmetic (four times 320x200), not seen |
+| Steam Frame | matched by name only; Valve's product ids for its controllers and the exact set of its buttons were not available, so the glyphs (L1/L2/R1/R2, grips) follow the Deck's and are a best guess; inside Steam Input it shows up as the virtual pad, so =controller.family= must say =steam-frame= by hand |
+| Rumble | the force feedback calls (=EVIOCSFF=, =EV_FF= events) are written to the evdev interface and tested only on their failure paths; untried on a pad that rumbles; pads Steam owns are skipped by design |
+
+If a pad is detected as the wrong family, =controller.family= (or the *Controller type* row) fixes the glyphs and the preset, and the environment variable =LRG_CONTROLLER_FAMILY= does it for every game started from that shell; =librefall= logs nothing about ids, so =cat /sys/class/input/input*/id/{vendor,product}= next to =name= is the way to see what the kernel reports for a new device (a line for libregnum's id table is welcome).

@@ -19,7 +19,7 @@ M8 unit U8.3 ([[file:../design/m8-contract.org][m8-contract.org]]).  The game re
 | =interface= | the windows (inventory .. quest log, =macros=, =keybindings=), quicksave, screenshot, pause |
 | =camera= | first / third person, the free camera |
 | =action-bars= | =action-bar-page-next=, =action-bar-page-previous= and =action-bar-B-S= for every slot of every bar ("Bar 2, button 3") |
-| =gamepad= | the pad pointer's clicks and back |
+| =gamepad= | the pad pointer's clicks and back, and (M21) the focus ring's four directions and the previous / next tab |
 | =mods= | actions mods register |
 | =other= | anything else the configuration binds |
 
@@ -52,7 +52,7 @@ Changes made elsewhere (the options window, a YAML load) reach the catalogue thr
 
 * Labels and gamepad glyphs
 
-=lf_key_bindings_key_label()= gives a key a button-sized label ("1", "-", "=", "Sh", "M1", "K7"); gamepad inputs get their glyph's name ("A", "B", "X", "Y", "LB", "RT", "DU" for the d-pad's up, "LSU" for the left stick up).  =lf_key_bindings_get_key_for_device()= picks an action's first keyboard or gamepad key; the action bars show the gamepad's while it is the last device used (=lf_input_get_last_device()=: the device of the last bound press, or the gamepad when a stick leaned past the dead zone; moving the mouse makes it the keyboard again) and draw the glyph on its colour.
+=lf_key_bindings_key_label()= gives a key a button-sized label ("1", "-", "=", "Sh", "M1", "K7"); gamepad inputs get their glyph's name ("A", "B", "X", "Y", "LB", "RT", "DU" for the d-pad's up, "LSU" for the left stick up).  M21 (U21.1): a gamepad key may be a chord, =PadLB+PadA= (two different gamepad buttons, the first held; =lf_input_parse_binding()=; the window takes chords as any key name), and the labels follow the connected controller family: =lf_controller_ui_key_label()= reads "Cross" or "Cr" for =PadA= on a PlayStation pad, "L1 + Square" or "L1+Sq" for =PadLB+PadX=, and the world tooltip and the quick-loot plaque name the pad's buttons while the pad was last used ([[file:../game/controller.org][game/controller.org]]).  =lf_key_bindings_get_key_for_device()= picks an action's first keyboard or gamepad key; the action bars show the gamepad's while it is the last device used (=lf_input_get_last_device()=: the device of the last bound press, or the gamepad when a stick leaned past the dead zone; moving the mouse makes it the keyboard again) and draw the glyph on its colour.
 
 * Tests
 

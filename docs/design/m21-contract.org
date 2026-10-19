@@ -1,0 +1,47 @@
+#+title: M21 contract: controllers, appearance, tooltips, loot filters, photo mode and death
+#+description: Units and shared rules of milestone 21 (v0.15.0): gamepads and controllers, transmog and the appearance collection, item tooltips, the loot filter, photo mode, and death, release and spirit healers; and what each unit landed
+#+authors: Zach Podbielniak
+#+categories: librefall design m21
+#+created: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-18T00:00:00-04:00
+#+version: 0.1.0
+
+M21 is "Milestone 21" of the [[file:../roadmap.org][roadmap]]: six units that run in parallel worktrees (=trees/m21-<unit>= on =feat/m21-<unit>=, from master), each building against libregnum read-only unless it changes it (then =trees/m21-<unit>-lrg= on the same branch name), appending to the shared lists (=src/lf-enums.h=, =src/config/lf-config.c= + =make regen=, =src/librefall.h=, the key binding catalogue, the docs indexes) only at their ends so the integrator can merge them.  New options default to classic behaviour unless a unit says otherwise.  This file is created by whichever unit lands first; every unit keeps its own part self-contained.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U21.1 | =m21-controllers= | Gamepads and controllers: family detection (Xbox 360 / One / Series, DualShock 4, DualSense, DualSense Edge, Switch Pro, Steam Controller, Steam Deck, Steam Frame), glyphs, preset maps, the one-click "Use controller" setup and its offer, every window navigable by pad, action bars on a pad, stick options, vibration, the Steam Deck layout |
+| U21.2 | =m21-transmog= | Transmog and the appearance collection |
+| U21.3 | =m21-tooltips= | World of Warcraft style item tooltips with mod-extensible lines |
+| U21.4 | =m21-lootfilter= | The loot filter |
+| U21.5 | =m21-photo= | Photo mode |
+| U21.6 | =m21-death= | World of Warcraft style death, release and spirit healers |
+
+* Landed
+
+** U21.1 controllers (=feat/m21-controllers=, libregnum =feat/m21-controllers=)
+
+*** libregnum (generic)
+
+- =src/input/lrg-controller.h= (=LrgControllerFamily=, =LrgControllerControl=, both registered enums with stable nicks): =lrg_controller_family_detect()= (USB ids, then names, then the Steam Deck rule), =lrg_controller_probe_usb_ids()= (Linux sysfs by controller name), =lrg_controller_is_steam_deck_host()= (=SteamDeck=1= or the DMI name), glyph names per family (=lrg_controller_get_glyph()=, =_get_button_glyph()=, =_get_axis_glyph()=, =_has_control()=: A / Cross, the Deck's L4 R4 L5 R5 and QAM, the Frame's grips, the Edge's paddles), preset roles per family (=lrg_controller_preset_lookup()=, =lrg_controller_preset_new_map()=), and =LrgControllerMonitor= (the =family-changed= signal, family and host overrides, =LRG_CONTROLLER_FAMILY= in the environment).
+- =src/input/lrg-controller-rumble.h=: =LrgControllerRumble=, Linux force feedback through the pad's evdev node.
+- =LrgInput= gained the =get_gamepad_name= and =get_gamepad_ids= vfuncs (the real gamepad source reports raylib's name and the sysfs ids; =LrgInputMock= has =lrg_input_mock_set_gamepad_name()= and =_set_gamepad_ids()=); =lrg_input_gamepad_detect_family()=.
+- Tests: libregnum =tests/test-controller.c=; docs: =docs/modules/input/controller.org= and the input index.
+
+*** librefall
+
+- Types: =LfController= (=src/controller/lf-controller.h=: the watch, glyph labels, the preset, saving the profile, the offer, rumble, the Deck layout), =LfUiNav= functions (=src/ui/lf-ui-nav.h=: the focus ring), =src/game/lf-game-pad.c=.
+- Input: chord bindings (=PadLB+PadA=, =lf_input_parse_binding()=), the pad's window mode (=lf_input_set_pad_ui_mode()=); new actions =ui-nav-up=, =ui-nav-down=, =ui-nav-left=, =ui-nav-right=, =ui-tab-previous=, =ui-tab-next= (bound to the d-pad and the bumpers by default, group "Gamepad" of the key binding catalogue).
+- Options (new section =controller=, all in =docs/manual/options.org=): =controller.family=, =controller.profile=, =controller.offer=, =controller.offered=, =controller.invert-look-y=, =controller.look-curve=, =controller.vibration=, =controller.vibration-strength=, =controller.prompts=, =controller.steam-deck-layout=, =controller.keyboard-hint=.  None changes a plain run without a pad (vibration is off, the offer only appears when a pad is connected, the Deck layout only on a Deck).
+- UI: the *Use controller* button of the title menu and the full menu, the *Use controller* and *Controller type* rows (and the other controller rows) on the options window's Controls page, the message box offer when a pad first connects, the prompt line, the keyboard hint, glyph labels and PlayStation colours on the action bars, pad glyphs in the world tooltip and the quick-loot plaque.
+- Script API: =lf.test.controller(family)= (a made-up pad for window scripts).
+- Saved sections: none.  The controller profile is in the configuration (the user's =config.yaml=), never in a save.
+- Docs: =docs/manual/controls.org= (the controller section with each family), =docs/manual/options.org=, =docs/game/controller.org=, =docs/ui/gamepad-navigation.org=, =docs/game/input.org=, =docs/ui/key-bindings.org=.
+- Tests: =tests/test-controller.c=, =tests/test-ui-nav.c=; window script =tests/window/m21-controller.lua=.
+- Seams for the other M21 units: the key binding catalogue and the default bindings table each gained rows at their ends; nothing else shared.  Photo mode (U21.5) should read pad input through the same actions and keep its own bindings out of the window mode's ui- prefix rule only if it wants the pad while its overlay is open.
+
+*** What is left
+
+See "Not verified on hardware" in [[file:../game/controller.org][game/controller.org]]: no pad of any family was attached where this was written, so everything above is verified against the mock input and fake sysfs trees only.

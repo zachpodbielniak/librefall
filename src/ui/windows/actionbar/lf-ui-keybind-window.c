@@ -134,8 +134,10 @@ reload(
 		state->first = 0;
 }
 
+/* M21 (U21.1): a gamepad key reads as the connected family's glyph ("Cross", "L1 + Square") while a pad is connected */
 static void
 key_text(
+	LfUiManager   *ui,
 	LfKeyBindings *bindings,
 	const gchar   *action,
 	guint          slot,
@@ -148,7 +150,7 @@ key_text(
 	if (waiting)
 		*out = g_strdup("...");
 	else if (keys != NULL && g_strv_length((gchar **)keys) > slot)
-		*out = g_strdup(keys[slot]);
+		*out = lf_controller_ui_key_text(ui, keys[slot]);
 	else
 		*out = g_strdup("-");
 }
@@ -193,8 +195,8 @@ refresh(LfUiWindows *w)
 			gboolean waiting;
 
 			waiting = state->capturing && g_strcmp0(state->capture_action, state->actions[index]) == 0;
-			key_text(bindings, state->actions[index], 0, waiting && state->capture_slot == 0, &first);
-			key_text(bindings, state->actions[index], 1, waiting && state->capture_slot == 1, &second);
+			key_text(w->ui, bindings, state->actions[index], 0, waiting && state->capture_slot == 0, &first);
+			key_text(w->ui, bindings, state->actions[index], 1, waiting && state->capture_slot == 1, &second);
 			frame = lf_ui_win_get(w, key1, LF_TYPE_UI_BUTTON);
 			if (frame != NULL)
 				lf_ui_button_set_text(LF_UI_BUTTON(frame), first);

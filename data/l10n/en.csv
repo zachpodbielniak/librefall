@@ -30,6 +30,13 @@ The star %s goes dark and its points are yours again.,The star %s goes dark and 
 The run is abandoned.,The run is abandoned.
 No run to abandon.,No run to abandon.
 /content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon],/content [status|sigils|attune ID|unattune ID|firmament|unlock ID|refund ID|respec|dungeons|enter ID [WING]|abandon|elite GRADE|serpent ID|harpoon]
+Select,Select
+Back,Back
+Tabs,Tabs
+Press Steam + X for the on-screen keyboard,Press Steam + X for the on-screen keyboard
+%s found.,%s found.
+<ce>Set it up for librefall?,<ce>Set it up for librefall?
+"<ce>(buttons for movement, combat, windows and action bars; keyboard keys stay)","<ce>(buttons for movement, combat, windows and action bars; keyboard keys stay)"
 Your companion reached level %d.,Your companion reached level %d.
 Delve journey level %d: %d gold%s%s.,Delve journey level %d: %d gold%s%s.
 ", a key",", a key"
@@ -44,6 +51,11 @@ Your companion is back on its feet.,Your companion is back on its feet.
 The delve stirs anew.,The delve stirs anew.
 Caravan merchant bound for %s,Caravan merchant bound for %s
 The %s window is not available.,The %s window is not available.
+No controller found: plug one in.,No controller found: plug one in.
+Controller: %s,Controller: %s
+%s set up for librefall.,%s set up for librefall.
+Controller set up,Controller set up
+Use controller,Use controller
 Options,Options
 %s sends its brood after you!,%s sends its brood after you!
 A curse of %s drags at your legs. You are hobbled.,A curse of %s drags at your legs. You are hobbled.
@@ -448,7 +460,6 @@ Glow,Glow
 Key,Key
 Glyph,Glyph
 Count,Count
-Back,Back
 Face,Face
 Key bindings,Key bindings
 "Quick bind: point at a button and press a key. Delete clears, Escape ends.","Quick bind: point at a button and press a key. Delete clears, Escape ends."
@@ -752,6 +763,15 @@ Bow drawback,Bow drawback
 Stick look speed,Stick look speed
 Stick pointer speed,Stick pointer speed
 Stick full speed at,Stick full speed at
+Controller type,Controller type
+Invert stick look,Invert stick look
+Stick look curve,Stick look curve
+Vibration,Vibration
+Vibration strength,Vibration strength
+Pad prompts,Pad prompts
+Keyboard hint,Keyboard hint
+Offer pad setup,Offer pad setup
+Steam Deck layout,Steam Deck layout
 Start in dungeon,Start in dungeon
 Skip intro and title,Skip intro and title
 Random character,Random character
@@ -822,6 +842,7 @@ Trees,Trees
 Morrowind bodies,Morrowind bodies
 Morrowind arms,Morrowind arms
 Morrowind townspeople,Morrowind townspeople
+Set up,Set up
 On,On
 Off,Off
 Auto,Auto
@@ -853,6 +874,10 @@ Cancelled.,Cancelled.
 %s: %s; saved.,%s: %s; saved.
 * takes effect on the next start,* takes effect on the next start
 "Click an action, then press its new key.","Click an action, then press its new key."
+Controller bindings reset; keyboard keys untouched.,Controller bindings reset; keyboard keys untouched.
+"No controller found: plug one in, or pick its type below.","No controller found: plug one in, or pick its type below."
+%s set up and saved.,%s set up and saved.
+"Set up, but not saved: %s","Set up, but not saved: %s"
 Overhauls,Overhauls
 You cannot save now.,You cannot save now.
 "Key bindings: Options, Keys page.","Key bindings: Options, Keys page."

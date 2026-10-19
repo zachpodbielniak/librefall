@@ -902,3 +902,5 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =bigcontent/lf-super-wing.h= | [[file:../bigcontent/super-dungeons.org][bigcontent/super-dungeons.org]] |
 | =bigcontent/lf-big-content.h= | [[file:../bigcontent/overview.org][bigcontent/overview.org]] |
 | =bigcontent/lf-server-content.h= | [[file:../bigcontent/server.org][bigcontent/server.org]] |
+| =controller/lf-controller.h= | [[file:../game/controller.org][game/controller.org]] |
+| =ui/lf-ui-nav.h= | [[file:../ui/gamepad-navigation.org][ui/gamepad-navigation.org]] |

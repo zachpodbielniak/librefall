@@ -165,6 +165,47 @@ lf_input_parse_key(
 	return FALSE;
 }
 
+/*
+ * lf_input_parse_binding:
+ * A chord is two gamepad button names joined by "+": the first is the
+ * modifier held, the second the button pressed.  Anything else is one
+ * key as lf_input_parse_key() reads it.
+ */
+gboolean
+lf_input_parse_binding(
+	const gchar   *name,
+	LfInputDevice *device,
+	gint          *code,
+	gint          *mod_code
+){
+	g_autofree gchar *first = NULL;
+	LfInputDevice mod_device;
+	const gchar *plus;
+	gint modifier;
+
+	g_return_val_if_fail(device != NULL && code != NULL, FALSE);
+
+	if (mod_code != NULL)
+		*mod_code = -1;
+	if (name == NULL)
+		return FALSE;
+	plus = strchr(name, '+');
+	if (plus == NULL)
+		return lf_input_parse_key(name, device, code);
+
+	/* the modifier is a gamepad button, the main input another one */
+	first = g_strndup(name, (gsize)(plus - name));
+	if (!lf_input_parse_key(first, &mod_device, &modifier) ||
+	    mod_device != LF_INPUT_DEVICE_GAMEPAD || modifier >= LF_INPUT_GAMEPAD_AXIS_BASE)
+		return FALSE;
+	if (!lf_input_parse_key(plus + 1, device, code) || *device != LF_INPUT_DEVICE_GAMEPAD ||
+	    *code == modifier)
+		return FALSE;
+	if (mod_code != NULL)
+		*mod_code = modifier;
+	return TRUE;
+}
+
 /* lf_input_key_name: letters, digits, F and keypad keys, then the table */
 gchar *
 lf_input_key_name(gint code)
@@ -187,6 +228,9 @@ lf_input_key_name(gint code)
 typedef struct {
 	LfInputDevice device;
 	gint          code;
+	/* M21 (U21.1): a chord ("PadLB+PadA"): the gamepad button held with
+	 * it, -1 for a plain binding */
+	gint          mod_code;
 } Binding;
 
 typedef struct {
@@ -232,6 +276,10 @@ struct _LfInput {
 	/* the gaps unit: actions another program holds down (a multibox
 	 * leader's held keys), read as if their key were down */
 	GHashTable     *held;
+
+	/* M21 (U21.1): while a window is open the pad's buttons navigate it:
+	 * pad bindings of every action but the "ui-" ones read as up */
+	gboolean        pad_ui_mode;
 };
 
 G_DEFINE_FINAL_TYPE(LfInput, lf_input, G_TYPE_OBJECT)
@@ -345,7 +393,7 @@ resolve_bindings(
 	for (k = 0; keys != NULL && keys[k] != NULL; k++) {
 		Binding binding;
 
-		if (!lf_input_parse_key(keys[k], &binding.device, &binding.code)) {
+		if (!lf_input_parse_binding(keys[k], &binding.device, &binding.code, &binding.mod_code)) {
 			g_warning("input: unknown key '%s' for action '%s' ignored",
 			          keys[k], action);
 			continue;
@@ -543,13 +591,83 @@ injected_down(
 	return FALSE;
 }
 
+/* whether a physical input is held this poll (the reader or an injection) */
+static gboolean
+input_held(
+	LfInput       *self,
+	LfInputDevice  device,
+	gint           code
+){
+	if (device == LF_INPUT_DEVICE_GAMEPAD && !self->gamepad_enabled)
+		return FALSE;
+	return self->reader(device, code, self->reader_data) || injected_down(self, device, code);
+}
+
+/*
+ * binding_down:
+ * Whether @binding is held.  A chord needs its modifier and its button;
+ * a plain gamepad button that an active chord holds (LB held with A
+ * makes "PadLB+PadA", not A) reads as up, so the chord never also fires
+ * the plain action.  In the pad's window mode every gamepad binding but
+ * the "ui-" actions' reads as up (the buttons navigate the window).
+ */
+static gboolean
+binding_down(
+	LfInput       *self,
+	Action        *action,
+	Binding       *binding,
+	const Binding *claimed,
+	guint          n_claimed
+){
+	guint c;
+
+	if (binding->device == LF_INPUT_DEVICE_GAMEPAD) {
+		if (!self->gamepad_enabled)
+			return FALSE;
+		if (self->pad_ui_mode && !g_str_has_prefix(action->name, "ui-"))
+			return FALSE;
+	}
+	if (binding->mod_code >= 0) {
+		return input_held(self, LF_INPUT_DEVICE_GAMEPAD, binding->mod_code) &&
+		       input_held(self, binding->device, binding->code);
+	}
+	if (binding->device == LF_INPUT_DEVICE_GAMEPAD) {
+		for (c = 0; c < n_claimed; c++)
+			if (claimed[c].code == binding->code)
+				return FALSE;
+	}
+	return input_held(self, binding->device, binding->code);
+}
+
 void
 lf_input_poll(LfInput *self)
 {
+	/* the pad buttons chords hold this poll (at most one per chord) */
+	Binding claimed[64];
+	guint n_claimed;
 	guint i;
 
 	g_return_if_fail(LF_IS_INPUT(self));
 
+	/* chunk 1: which gamepad buttons an active chord claims */
+	n_claimed = 0;
+	for (i = 0; i < self->actions->len && n_claimed < G_N_ELEMENTS(claimed); i++) {
+		Action *a;
+		guint b;
+
+		a = (Action *)g_ptr_array_index(self->actions, i);
+		for (b = 0; b < a->bindings->len && n_claimed < G_N_ELEMENTS(claimed); b++) {
+			Binding *binding;
+
+			binding = &g_array_index(a->bindings, Binding, b);
+			if (binding->mod_code >= 0 && self->gamepad_enabled &&
+			    input_held(self, LF_INPUT_DEVICE_GAMEPAD, binding->mod_code) &&
+			    input_held(self, LF_INPUT_DEVICE_GAMEPAD, binding->code))
+				claimed[n_claimed++] = *binding;
+		}
+	}
+
+	/* chunk 2: every action's state, the hook for its changes */
 	for (i = 0; i < self->actions->len; i++) {
 		Action *a;
 		gboolean down;
@@ -557,16 +675,9 @@ lf_input_poll(LfInput *self)
 
 		a = (Action *)g_ptr_array_index(self->actions, i);
 		down = FALSE;
-		for (b = 0; b < a->bindings->len && !down; b++) {
-			Binding *binding;
-
-			binding = &g_array_index(a->bindings, Binding, b);
-			/* M7 parity: a switched-off gamepad holds nothing */
-			if (binding->device == LF_INPUT_DEVICE_GAMEPAD && !self->gamepad_enabled)
-				continue;
-			down = self->reader(binding->device, binding->code, self->reader_data) ||
-			       injected_down(self, binding->device, binding->code);
-		}
+		for (b = 0; b < a->bindings->len && !down; b++)
+			down = binding_down(self, a, &g_array_index(a->bindings, Binding, b),
+			                    claimed, n_claimed);
 		/* the gaps unit: held by another program, bound or not */
 		if (!down && g_hash_table_size(self->held) > 0 && g_hash_table_contains(self->held, a->name))
 			down = TRUE;
@@ -583,9 +694,7 @@ lf_input_poll(LfInput *self)
 				Binding *binding;
 
 				binding = &g_array_index(a->bindings, Binding, b);
-				if ((binding->device != LF_INPUT_DEVICE_GAMEPAD || self->gamepad_enabled) &&
-				    (self->reader(binding->device, binding->code, self->reader_data) ||
-				     injected_down(self, binding->device, binding->code))) {
+				if (binding_down(self, a, binding, claimed, n_claimed)) {
 					self->last_device = binding->device;
 					break;
 				}
@@ -829,4 +938,26 @@ lf_input_gamepad_name(gint code)
 			return g_strdup(pad_names[i].name);
 	}
 	return NULL;
+}
+
+/*
+ * lf_input_set_pad_ui_mode:
+ * Takes effect at the next poll.
+ */
+void
+lf_input_set_pad_ui_mode(
+	LfInput  *self,
+	gboolean  ui_mode
+){
+	g_return_if_fail(LF_IS_INPUT(self));
+
+	self->pad_ui_mode = ui_mode;
+}
+
+gboolean
+lf_input_get_pad_ui_mode(LfInput *self)
+{
+	g_return_val_if_fail(LF_IS_INPUT(self), FALSE);
+
+	return self->pad_ui_mode;
 }
