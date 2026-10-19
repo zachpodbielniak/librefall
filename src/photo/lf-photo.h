@@ -347,6 +347,18 @@ const gchar *
 lf_photo_get_message(LfPhoto *self);
 
 /**
+ * lf_photo_get_last_path:
+ * @self: an #LfPhoto
+ *
+ * Gaps (G10): the last photo as it was written, after photo.format turned
+ * libregnum's PNG into a JPEG or a WebP.
+ *
+ * Returns: (transfer none) (nullable): its path, %NULL before the first
+ */
+const gchar *
+lf_photo_get_last_path(LfPhoto *self);
+
+/**
  * lf_photo_finish_capture:
  * @self: an #LfPhoto
  * @image: the rendered photo
@@ -354,7 +366,8 @@ lf_photo_get_message(LfPhoto *self);
  *
  * Finishes the capture the mode asked for (see
  * lrg_photo_mode_finish_capture()): the frame is baked, the PNG
- * written under lf_photo_get_directory() and the panel's message set.
+ * written under lf_photo_get_directory() (then turned into a JPEG or a
+ * WebP by photo.format, gaps) and the panel's message set.
  * The look was already drawn through the shaders by the game window.
  *
  * Returns: (transfer full): the path, or %NULL with @error set

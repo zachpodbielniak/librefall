@@ -1771,7 +1771,7 @@ lf_player_motor_set_parkour(
 ){
 	g_return_if_fail(LF_IS_PLAYER_MOTOR(self));
 
-	flags &= LF_PARKOUR_ALL | LF_PARKOUR_X_AIR_CLIMB;
+	flags &= LF_PARKOUR_ALL | LF_PARKOUR_X_ALL;
 	if (flags == self->parkour_flags)
 		return;
 	self->parkour_flags = flags;

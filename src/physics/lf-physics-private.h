@@ -25,6 +25,27 @@ G_BEGIN_DECLS
 #define LF_PARKOUR_X_AIR_CLIMB (1u << 7)
 
 /*
+ * LF_PARKOUR_X_CRACKS / _EAVE_SHIMMY / _WALL_RUN:
+ * Gaps (G10, M10 U10.4): Parkour-Arc's crack scans (a free climber's hands
+ * in a seam, a recess or an inside corner rest the grip and climb a
+ * little faster), the shimmy along an eave's edge, and the wall run (a
+ * running jump alongside a wall runs on along it for a moment).
+ */
+#define LF_PARKOUR_X_CRACKS      (1u << 8)
+#define LF_PARKOUR_X_EAVE_SHIMMY (1u << 9)
+#define LF_PARKOUR_X_WALL_RUN    (1u << 10)
+
+/* every gaps flag beyond LfParkourFlags (what lf_player_motor_set_parkour() keeps) */
+#define LF_PARKOUR_X_ALL (LF_PARKOUR_X_AIR_CLIMB | LF_PARKOUR_X_CRACKS | LF_PARKOUR_X_EAVE_SHIMMY | LF_PARKOUR_X_WALL_RUN)
+
+/*
+ * lf_player_motor_get_parkour_crack:
+ * Gaps (G10): whether the free climber's hands found a crack this step.
+ */
+gboolean
+lf_player_motor_get_parkour_crack(LfPlayerMotor *self);
+
+/*
  * lf_player_motor_set_parkour_gate / _take_gate_refusal:
  * Gaps (G10): the climbing gate of Roleplay and Realism: the free climb
  * starts only with a Climbing skill of @gate or more (0: no gate).  The

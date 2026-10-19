@@ -19,6 +19,7 @@
 #include "lf-enums.h"
 #include "physics/lf-parkour.h"
 #include "mw/lf-mw-skeleton.h"
+#include "entity/lf-player-body.h"
 
 G_BEGIN_DECLS
 
@@ -261,6 +262,38 @@ lf_mw_motion_apply_pose(
  */
 const gchar *
 lf_mw_sheath_get_bone(LfMwStance stance);
+
+/**
+ * lf_mw_body_pose_apply:
+ * @skeleton: a biped skeleton, already posed by its group (the idle)
+ * @pose: photo mode's pose (gaps, G10)
+ *
+ * The photo poses on a Morrowind body, turned bones in the character's
+ * frame on top of the idle: a bow from the waist, sitting on the ground
+ * with the legs out and the hands behind, both arms up in a cheer, a
+ * slump of the back and head, the right hand raised in a wave, at ease
+ * leaning back with the hands behind the back.  %LF_BODY_POSE_STAND
+ * turns nothing.  The body cannot change its expression: Morrowind's
+ * heads are rigid meshes without face morphs (and Daggerfall's bodies
+ * are sprites).
+ *
+ * Returns: the number of bones turned
+ */
+guint
+lf_mw_body_pose_apply(
+	LfMwSkeleton *skeleton,
+	LfBodyPose    pose
+);
+
+/**
+ * lf_mw_body_pose_get_drop:
+ * @pose: a pose
+ *
+ * Returns: how far the body is lowered for @pose, as a share of its
+ *   height (sitting on the ground: the hips come down to it)
+ */
+gfloat
+lf_mw_body_pose_get_drop(LfBodyPose pose);
 
 /**
  * lf_mw_sheath_compute:

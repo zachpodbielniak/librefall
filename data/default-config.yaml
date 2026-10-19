@@ -106,6 +106,8 @@ video:
   dither: false
   # Show the 3D view at 4:3 in the middle of the window; with video.retro-mode it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14)
   aspect-correct: false
+  # With video.aspect-correct, the HUD and the windows go into the same 4:3 rectangle, their pixels 1.2 times as tall as wide (the classic art as a 1990s monitor showed it), the pointer mapped along (gaps)
+  aspect-correct-ui: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -430,6 +432,12 @@ enhancements:
   parkour-feel: false
   # Parkour moves sound: a hand slap on a catch, a footfall on top, a swing for a vault or a leap, handholds while climbing (Daggerfall's own clips) (gaps)
   parkour-sounds: false
+  # With the free climb, a hand in a crack (a seam or a recess in the face, an inside corner) rests the grip and climbs a little faster (Parkour-Arc's crack scans) (gaps)
+  parkour-cracks: false
+  # Hanging from an eave, Left and Right shimmy along its edge (up and down a rake) until it ends (gaps)
+  parkour-eave-shimmy: false
+  # A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by Jumping; Jump kicks off it (gaps)
+  parkour-wall-run: false
 
 magic:
   # SPELLS.STD to read the standard spells from (null: ARENA2/SPELLS.STD, then the DAGGER directory above it; not found: a message and no standard spells)
@@ -1078,6 +1086,10 @@ photo:
   grid: true
   # Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) [0 .. 60]
   timer: 0
+  # The file a photo is saved as: png (lossless, always there), jpeg or webp (smaller; need libjpeg / libwebp at build time, else the PNG is kept); the photo's text entries go along (gaps) [png, jpeg, webp]
+  format: png
+  # The quality of a JPEG or WebP photo, 1 (smallest) .. 100 (best) (gaps) [1 .. 100]
+  quality: 92
 
 saves:
   # Directory of save games (null: $XDG_DATA_HOME/librefall/saves)

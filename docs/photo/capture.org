@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall photo m21
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-19T16:00:00-04:00
 #+version: 1.0.0
 
 * The view in photo mode
@@ -38,4 +38,7 @@ PNG text chunks (readable with =exiftool= or =identify -verbose=, or =lrg_screen
 * Gaps (G10): the weather overlays
 
 - *The 2D weather overlays are in the photo.*  The lightning flash and the fog veil, which the window draws over the view (=lf_weather_view_draw()=), are drawn into the capture's render texture at its size after the post passes (=lf_game_photo_capture_view()=), so a photo of a storm holds its flash.  The rain and snow were always in the 3D pass.
-- *JPEG and WebP are not offered.*  raylib is built without its JPEG writer (=SUPPORT_FILEFORMAT_JPG= is off in the vendored build, which may not be modified), and no WebP encoder is among the game's libraries; photos stay PNG.
+- *JPEG and WebP files* (=photo.format=, =photo.quality=; =src/photo/lf-photo-export.c=).  raylib's vendored build has no JPEG writer (=SUPPORT_FILEFORMAT_JPG= is off, and it may not be modified), so libregnum's photo mode always writes the PNG; with =photo.format= =jpeg= or =webp= =lf_photo_finish_capture()= then turns it into the format beside it (=lf_photo_export_convert()=: the PNG read back with =grl_image_new_from_file()=, encoded, the PNG removed) and =lf_photo_get_last_path()= names the new file.  The encoders are the system's libjpeg (libjpeg-turbo, pkg-config =libjpeg=) and libwebp (=libwebp=), optional build dependencies probed by =config.mk= (=LF_HAS_JPEG=, =LF_HAS_WEBP=; the =photo-export= group of =packaging/deps.yaml=).  A build without one keeps the PNG and the panel says "kept as PNG" and why (=lf_photo_format_is_available()=).
+  - The text entries travel along: in a JPEG one COM segment per entry, =key<TAB>value= (cut at a character at 65533 bytes); in a WebP, which libwebp writes in its simple lossy layout, the file is rewrapped in the extended layout (a =VP8X= chunk with the XMP flag and the canvas size, the =VP8= chunk as it was, then an =XMP = chunk with an =rdf:Bag= of =rdf:li lfp:key= / =lfp:value= pairs in the namespace =LF_PHOTO_XMP_NAMESPACE=).  No libwebpmux or EXIF library is needed for either.
+  - =lf_photo_export_read_metadata()= reads all three (PNG tEXt, JPEG COM, WebP XMP, told by the first bytes); =lf.photo.metadata(path)= uses it.
+  - Tests: =/photo/capture/jpeg=, =/photo/capture/webp= (the file's signature, the PNG gone, =Game=, =Camera.Position= and =Software= read back; with the library missing, the PNG kept and the message), =/photo/capture/export-failures= (junk and a truncated JPEG refused with =LF_ERROR_INVALID_DATA=, a missing PNG).

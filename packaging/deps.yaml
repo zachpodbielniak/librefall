@@ -96,6 +96,12 @@ groups:
     fedora: "lz4-devel xz-devel"
     arch: "lz4 xz"
     ubuntu: "liblz4-dev liblzma-dev"
+  photo-export:
+    purpose: "Photo mode's JPEG and WebP files (libjpeg-turbo, libwebp; PNG needs nothing)"
+    kind: optional
+    fedora: "libjpeg-turbo-devel libwebp-devel"
+    arch: "libjpeg-turbo libwebp"
+    ubuntu: "libjpeg-dev libwebp-dev"
   vr:
     purpose: "VR (the OpenXR loader; a runtime such as Monado or SteamVR to play)"
     kind: optional

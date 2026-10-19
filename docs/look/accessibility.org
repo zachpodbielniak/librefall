@@ -18,6 +18,7 @@ M14 unit U14.8 ([[file:../design/m14-contract.org][m14-contract.org]]) adds the 
 | =a11y.high-contrast= | the high-contrast theme of both skins, a larger crosshair, a large pointer |
 | =video.palettize=, =video.dither= | the 3D view in Daggerfall's 256 colours, with an ordered dither |
 | =video.aspect-correct= | the 3D view at 4:3; in retro mode Daggerfall's 320 x 200 grid with pixels 1.2 tall |
+| =video.aspect-correct-ui= | with it, the HUD and the windows too: in the same 4:3 rectangle with pixels 1.2 tall (gaps) |
 
 The questions the game asks are pure functions of =LfConfig= in =src/look/lf-accessibility.h= (=lf_a11y_*=), so the game window, the HUD, the weather, the skins and any later effect get the same answers; the colour arithmetic is libregnum's (=LrgColorblindFilter=, =LrgPalettize=: [[file:../../deps/libregnum/docs/modules/postprocess/accessibility.org][postprocess/accessibility.org]], [[file:../../deps/libregnum/docs/modules/postprocess/palettize.org][postprocess/palettize.org]]), the same steps in each effect's shader and its CPU reference, so what the tests check is what the screen shows.
 
@@ -83,6 +84,10 @@ The HUD and windows are drawn after the view, at the window's resolution (they g
 | 1920 x 1080 | aspect-correct, render-scale 0.5 | 720 x 540 | x 240, 1440 x 1080 | target's |
 | 1920 x 1080 | aspect-correct, retro 320x200 | 320 x 200, point | x 240, 1440 x 1080 | 4:3 |
 | 800 x 1000 | aspect-correct | 800 x 600 | y 200, 800 x 600 | target's |
+
+** The HUD and windows stretched (gaps, G10)
+
+With =video.aspect-correct= and =video.aspect-correct-ui= the frames (HUD and windows) are laid out for a screen as wide as the view's 4:3 rectangle and 1.2 times less tall (=LF_GAME_UI_PIXEL_ASPECT=; a 1440 x 1080 rectangle gives 1440 x 900, Daggerfall's 16:10), drawn into a render texture of that size, point sampled, and stretched into the rectangle (=draw_ui_frames()= in =lf-game.c=): each UI pixel 1.2 tall, as the classic art looked on a 4:3 monitor, and the HUD and windows inside the bars with the view.  The pad's focus ring and prompts are drawn in the same pass.  The pointer is mapped back before the UI sees it (=lf_game_ui_map_pointer()=: less the rectangle's corner, the height divided by 1.2), after the pad's pointer moved (it is drawn on the window) and before the focus ring's and the action bars' snaps (they work in the UI's pixels); a pointer on the bars lands off the canvas.  The front end (title, creation), photo mode and the headset's panel are not stretched; scripts' pointers (=lf.ui.hover=) are already in the UI's pixels.
 
 * Subtitles and remapping
 

@@ -1058,6 +1058,118 @@ test_capture_path(
 	lf_photo_exit(t->photo);
 }
 
+/* gaps (G10): photo.format jpeg / webp turn the PNG into the format with its text entries */
+static void
+capture_as(
+	Ph            *t,
+	LfPhotoFormat  format,
+	const gchar   *extension,
+	const guint8  *magic,
+	gsize          magic_len
+){
+	g_autoptr(LrgCamera3D) camera = camera_at(0, 2, 0);
+	g_autoptr(GrlImage) image = make_image(160, 90, 128);
+	g_autoptr(GHashTable) meta = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *png = NULL;
+	g_autofree gchar *data = NULL;
+	gsize size;
+
+	g_object_set(t->world.config, "photo-format", format, "photo-quality", 80, NULL);
+	g_assert_true(lf_photo_enter(t->photo, camera, NULL));
+	g_assert_true(lf_photo_row_activate(t->photo, LF_PHOTO_ROW_SHOOT));
+	path = lf_photo_finish_capture(t->photo, image, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(path);
+	g_assert_cmpstr(lf_photo_get_last_path(t->photo), ==, path);
+	if (!lf_photo_format_is_available(format)) {
+		/* without the encoder the PNG stays and the panel says why */
+		g_assert_true(g_str_has_suffix(path, ".png"));
+		g_assert_nonnull(strstr(lf_photo_get_message(t->photo), "kept as PNG"));
+		lf_photo_exit(t->photo);
+		return;
+	}
+	g_assert_true(g_str_has_suffix(path, extension));
+	g_assert_true(g_file_get_contents(path, &data, &size, NULL));
+	g_assert_cmpuint(size, >, magic_len);
+	g_assert_cmpmem(data, magic_len, magic, magic_len);
+	/* the PNG it came from is gone */
+	png = g_strndup(path, strlen(path) - strlen(extension));
+	{
+		g_autofree gchar *png_path = g_strconcat(png, ".png", NULL);
+
+		g_assert_false(g_file_test(png_path, G_FILE_TEST_EXISTS));
+	}
+	/* the text entries went along */
+	meta = lf_photo_export_read_metadata(path, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(meta);
+	g_assert_true(g_str_has_prefix(g_hash_table_lookup(meta, "Game"), "librefall "));
+	g_assert_nonnull(g_hash_table_lookup(meta, "Camera.Position"));
+	g_assert_cmpstr(g_hash_table_lookup(meta, "Software"), ==, "librefall " LF_VERSION_STRING);
+	g_assert_true(g_str_has_prefix(lf_photo_get_message(t->photo), "Saved "));
+	lf_photo_exit(t->photo);
+}
+
+static void
+test_capture_jpeg(
+	Ph            *t,
+	gconstpointer  data
+){
+	static const guint8 magic[3] = { 0xFF, 0xD8, 0xFF };
+
+	(void)data;
+	capture_as(t, LF_PHOTO_FORMAT_JPEG, ".jpg", magic, sizeof(magic));
+}
+
+static void
+test_capture_webp(
+	Ph            *t,
+	gconstpointer  data
+){
+	(void)data;
+	capture_as(t, LF_PHOTO_FORMAT_WEBP, ".webp", (const guint8 *)"RIFF", 4);
+}
+
+/* the readers refuse what is not a photo, and a direct conversion of a missing file fails cleanly */
+static void
+test_export_failures(void)
+{
+	g_autofree gchar *dir = g_dir_make_tmp("lf-photo-export-XXXXXX", NULL);
+	g_autofree gchar *junk = g_build_filename(dir, "junk.jpg", NULL);
+	g_autofree gchar *cut = g_build_filename(dir, "cut.jpg", NULL);
+	g_autofree gchar *missing = g_build_filename(dir, "missing.png", NULL);
+	static const guint8 truncated[] = { 0xFF, 0xD8, 0xFF, 0xFE, 0x40, 0x00, 'a' };
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *out = NULL;
+	GHashTable *meta;
+
+	g_assert_true(g_file_set_contents(junk, "not a picture", -1, NULL));
+	meta = lf_photo_export_read_metadata(junk, &error);
+	g_assert_null(meta);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_true(g_file_set_contents(cut, (const gchar *)truncated, sizeof(truncated), NULL));
+	meta = lf_photo_export_read_metadata(cut, &error);
+	g_assert_null(meta);
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	out = lf_photo_export_convert(missing, LF_PHOTO_FORMAT_JPEG, 90, &error);
+	g_assert_null(out);
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	/* PNG is no conversion at all */
+	out = lf_photo_export_convert(missing, LF_PHOTO_FORMAT_PNG, 90, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(out, ==, missing);
+	g_assert_cmpstr(lf_photo_format_get_extension(LF_PHOTO_FORMAT_JPEG), ==, "jpg");
+	g_assert_true(lf_photo_format_is_available(LF_PHOTO_FORMAT_PNG));
+	g_unlink(junk);
+	g_unlink(cut);
+	g_rmdir(dir);
+}
+
 static void
 test_capture_failures(
 	Ph            *t,
@@ -1187,6 +1299,9 @@ main(
 	g_test_add("/photo/camera/collision-is-optional", Ph, NULL, ph_setup, test_collision_is_optional, ph_teardown);
 	g_test_add("/photo/capture/path", Ph, NULL, ph_setup, test_capture_path, ph_teardown);
 	g_test_add("/photo/capture/failures", Ph, NULL, ph_setup, test_capture_failures, ph_teardown);
+	g_test_add("/photo/capture/jpeg", Ph, NULL, ph_setup, test_capture_jpeg, ph_teardown);
+	g_test_add("/photo/capture/webp", Ph, NULL, ph_setup, test_capture_webp, ph_teardown);
+	g_test_add_func("/photo/capture/export-failures", test_export_failures);
 	g_test_add("/photo/capture/timer-and-size", Ph, NULL, ph_setup, test_timer_and_capture_size, ph_teardown);
 	g_test_add("/photo/panel/choices-kept", Ph, NULL, ph_setup, test_choices_kept, ph_teardown);
 	g_test_add("/photo/world/dropped-while-entered", Ph, NULL, ph_setup, test_dropped_while_entered, ph_teardown);

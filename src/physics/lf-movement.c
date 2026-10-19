@@ -52,7 +52,10 @@ static const struct {
 	{ "enhancements-parkour-climb-down", LF_PARKOUR_CLIMB_DOWN },
 	{ "enhancements-parkour-leaps", LF_PARKOUR_LEAPS },
 	{ "enhancements-parkour-hands", LF_PARKOUR_HANDS },
-	{ "enhancements-parkour-air-climb", (LfParkourFlags)LF_PARKOUR_X_AIR_CLIMB }
+	{ "enhancements-parkour-air-climb", (LfParkourFlags)LF_PARKOUR_X_AIR_CLIMB },
+	{ "enhancements-parkour-cracks", (LfParkourFlags)LF_PARKOUR_X_CRACKS },
+	{ "enhancements-parkour-eave-shimmy", (LfParkourFlags)LF_PARKOUR_X_EAVE_SHIMMY },
+	{ "enhancements-parkour-wall-run", (LfParkourFlags)LF_PARKOUR_X_WALL_RUN }
 };
 
 struct _LfMovement {

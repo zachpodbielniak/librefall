@@ -31,6 +31,12 @@
 --   07-collections     the collections window with a weapon look picked,
 --                      the weapon drawn: the doll and the weapon in hand
 --                      show the look
+--   08-aspect-hud      video.aspect-correct with video.aspect-correct-ui:
+--                      the view and the HUD in the 4:3 rectangle, the
+--                      UI's pixels 1.2 tall
+--   08-aspect-ui       the inventory the same way
+--   09-photo-jpeg      photo.format jpeg: a .jpg photo with its entries
+--   10-photo-webp      photo.format webp: a .webp photo with its entries
 -- Windows hold the simulation, so the script advances from draw-hud,
 -- once the quick start's message boxes are closed.
 
@@ -225,6 +231,47 @@ local steps = {
 	end, check = function()
 		lf.log("preview row", lf.transmog.line("collections", "row", 0))
 		lf.ui.close("collections")
+	end },
+
+	{ name = "08-aspect-hud", wait = 30, act = function()
+		lf.config_set("video.aspect-correct", true)
+		lf.config_set("video.aspect-correct-ui", true)
+	end },
+
+	{ name = "08-aspect-ui", wait = 20, act = function()
+		lf.test.assert(lf.ui.open("inventory"), "the inventory")
+	end, check = function()
+		lf.ui.close("inventory")
+		lf.config_set("video.aspect-correct-ui", false)
+		lf.config_set("video.aspect-correct", false)
+	end },
+
+	{ name = "09-photo-jpeg", wait = 30, act = function()
+		lf.config_set("photo.format", "jpeg")
+		lf.test.assert(lf.photo.enter(), "photo mode again")
+		lf.test.assert(lf.photo.shoot(), "a JPEG photo")
+		swings = 0
+	end, ready = function()
+		swings = swings + 1
+		return swings > 10 and not lf.photo.pending()
+	end, check = function()
+		local path = lf.photo.last_path()
+		lf.log("jpeg", path, lf.photo.message())
+		lf.test.assert(string.match(path, "%.jpg$") ~= nil, "the photo is a JPEG: " .. tostring(path))
+		local meta = lf.photo.metadata(path)
+		lf.test.assert(string.find(meta, "Camera.Mode", 1, true) ~= nil, "its text entries")
+		lf.config_set("photo.format", "webp")
+		lf.test.assert(lf.photo.shoot(), "a WebP photo")
+	end },
+
+	{ name = "10-photo-webp", wait = 30, ready = function()
+		return not lf.photo.pending() and string.match(tostring(lf.photo.last_path()), "%.webp$") ~= nil
+	end, check = function()
+		local path = lf.photo.last_path()
+		lf.log("webp", path)
+		lf.test.assert(string.find(lf.photo.metadata(path), "Game\tlibrefall", 1, true) ~= nil, "its text entries")
+		lf.test.assert(lf.photo.exit(), "photo mode left")
+		lf.config_set("photo.format", "png")
 	end },
 }
 

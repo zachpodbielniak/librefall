@@ -104,6 +104,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.palettize= | =false= | boolean | Draw the 3D view with the 256 colours of Daggerfall's palette (ART_PAL.COL), each pixel the nearest colour, after the colour grade (M14; [[file:../look/accessibility.org][look/accessibility.org]]) |
 | =video.dither= | =false= | boolean | With =video.palettize=, an ordered (8 x 8 Bayer) dither before the palette, so gradients become patterns instead of bands (M14) |
 | =video.aspect-correct= | =false= | boolean | Show the 3D view at 4:3 in the middle of the window; with =video.retro-mode= it is drawn at Daggerfall's 320x200 (or 640x400) and stretched, each pixel 1.2 times as tall as wide, as on a 1990s monitor (M14) |
+| =video.aspect-correct-ui= | =false= | boolean | With =video.aspect-correct=, the HUD and the windows go into the same 4:3 rectangle, their pixels 1.2 times as tall as wide (the classic art as a 1990s monitor showed it), the pointer mapped along (gaps) |
 | =video.dungeon-textures= | =classic= | classic, climate, climate-all, random, random-all | How each dungeon's texture set is chosen: classic (classic Daggerfall's own table for the dungeon, from its location id and climate), climate (by climate, the main story dungeons classic), climate-all (by climate everywhere), random (from every set, the main story classic) or random-all; the next dungeon entered uses it (Daggerfall Unity RandomDungeonTextures) |
 | =video.sky-bodies= | =false= | boolean | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky (M14; [[file:../world/enhanced-sky.org][world/enhanced-sky.org]]) |
 | =video.sky-procedural= | =false= | boolean | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) (M14) |
@@ -335,6 +336,9 @@ Daggerfall Unity's optional gameplay enhancements and librefall's own, each name
 | =enhancements.parkour-leaps= | =true= | boolean | Parkour: Jump from a hang leaps up, sideways or back off the wall; a running Jump at an edge is a long leap, scaled by Jumping |
 | =enhancements.parkour-hands= | =true= | boolean | Parkour: first-person hands on the ledge while climbing, in place of the weapon |
 | =enhancements.parkour-air-climb= | =false= | boolean | With =enhancements.parkour-free-climb=: a sheer wall grasped in a jump or a fall (Forward and Jump held) starts the free climb too, not only from the ground (gaps) |
+| =enhancements.parkour-cracks= | =false= | boolean | With the free climb, a hand in a crack (a seam or a recess in the face, an inside corner) rests the grip and climbs a little faster (Parkour-Arc's crack scans) (gaps) |
+| =enhancements.parkour-eave-shimmy= | =false= | boolean | Hanging from an eave, Left and Right shimmy along its edge (up and down a rake) until it ends (gaps) |
+| =enhancements.parkour-wall-run= | =false= | boolean | A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by Jumping; Jump kicks off it (gaps) |
 | =enhancements.parkour-climb-gate= | =0= | 0 .. 100 | The Climbing skill the free climb asks for before it takes hold of a wall (0: none; Roleplay and Realism's climbing gate) (gaps) |
 | =enhancements.parkour-feel= | =false= | boolean | The view sways a little as parkour moves catch, land on top and leap (gaps) |
 | =enhancements.parkour-sounds= | =false= | boolean | Parkour moves sound: a hand slap on a catch, a footfall on top, a swing for a vault or a leap, handholds while climbing (gaps) |
@@ -1004,6 +1008,8 @@ Photo mode (M21, the =photo-mode= action, unbound by default: [[file:photo-mode.
 | =photo.collision= | =true= | boolean | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
 | =photo.grid= | =true= | boolean | Photo mode starts with the rule of thirds grid over the view; a grid is never in the photo (M21) |
 | =photo.timer= | =0.0= | 0 .. 60 | Seconds the shutter waits before the photo is taken (0: at once) (M21) |
+| =photo.format= | =png= | =png=, =jpeg=, =webp= | The file a photo is saved as: =png= (lossless, always there), =jpeg= or =webp= (smaller; they need libjpeg / libwebp when the game is built, else the PNG is kept and the panel says why); the photo's text entries go along (gaps) |
+| =photo.quality= | =92= | 1 .. 100 | The quality of a JPEG or WebP photo, 1 (smallest) .. 100 (best) (gaps) |
 
 ** =input=
 

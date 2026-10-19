@@ -72,6 +72,22 @@
 #define CLIMB_GROUND       (0.12f)
 /* ClimbingMotor's chance to start a climb (lf-motor-climb.c START_CLIMB_CHANCE) */
 #define START_CLIMB_CHANCE (70)
+/* gaps (G10): the crack scan, the eave shimmy and the wall run */
+#define CRACK_DEPTH        (0.05f)   /* a seam or a recess at least this deep */
+#define CRACK_REACH        (0.35f)   /* the hands' reach to either side */
+#define CRACK_SPEED        (1.2f)    /* the climb's pace with a hand in a crack */
+#define EAVE_EDGE_SPAN     (0.3f)    /* the eave's edge searched this far in and out */
+#define EAVE_EDGE_RISE     (0.35f)   /* an eave's edge rises or falls at most this a step (a rake) */
+#define EAVE_EDGE_BISECT   (7)
+#define WALLRUN_MIN_SPEED  (3.0f)    /* m/s along the wall to start */
+#define WALLRUN_SIDE       (0.45f)   /* the wall beside the body within this */
+#define WALLRUN_ALONG      (0.5735764f) /* sin 35: the run's way at most 35 degrees off the wall */
+#define WALLRUN_GRAVITY    (0.35f)   /* the share of gravity on the wall */
+#define WALLRUN_LIFT       (1.2f)    /* m/s up as the feet take the wall */
+#define WALLRUN_MIN_S      (0.6f)    /* the run's length at Jumping 0 .. */
+#define WALLRUN_MAX_S      (1.4f)    /* .. and at 100 */
+#define WALLRUN_KICK_OUT   (3.5f)    /* a kick off the wall: out .. */
+#define WALLRUN_KICK_UP    (4.5f)    /* .. and up */
 /*
  * Fatigue: a move costs a jump's loss (PlayerEntity's JumpingFatigueLoss);
  * holding on by the hands costs a climbing minute's loss every second
@@ -1038,6 +1054,93 @@ shimmy(
 	(void)shimmy_outside(self, t);
 }
 
+static gboolean eave_top(LfPlayerMotor *self, gfloat x, gfloat z, gfloat low, gfloat high, gfloat *out_y,
+                         gfloat *out_ny);
+
+/* the roof under the hands at @at (x, z) near the held eave's height */
+static gboolean
+eave_roof_at(
+	LfPlayerMotor *self,
+	const gfloat  *at,
+	gfloat        *out_y
+){
+	return eave_top(self, at[0], at[2], self->pk_hold.lip_y - EAVE_EDGE_RISE, self->pk_hold.lip_y + EAVE_EDGE_RISE,
+	                out_y, NULL);
+}
+
+/*
+ * shimmy_eave:
+ * Gaps (G10): along an eave's edge.  The hands move along the wall's way;
+ * at the new place the edge is found again on a line out from the wall
+ * (roof inside, air outside, bisected), the lead hand a span on must find
+ * roof too; a rake rises or falls with the edge.  The edge ending (a
+ * gable, a corner) stops the shimmy.
+ */
+static void
+shimmy_eave(
+	LfPlayerMotor *self,
+	gfloat         side,
+	gfloat         delta
+){
+	LfLedge grip;
+	gfloat t[3];
+	gfloat at[3];
+	gfloat probe[3];
+	gfloat lo;
+	gfloat hi;
+	gfloat y;
+	gfloat lip_y;
+	gfloat dist;
+	const gfloat *n;
+	guint i;
+	guint k;
+
+	if (self->collision == NULL)
+		return;
+	n = self->pk_hold.normal;
+	hands_right(n, t);
+	for (k = 0; k < 3; k++)
+		t[k] *= side;
+	dist = lf_parkour_shimmy_speed(climb_skill(self)) * delta;
+	at[0] = self->pk_hold.face[0] + t[0] * dist;
+	at[1] = self->pk_hold.lip_y;
+	at[2] = self->pk_hold.face[2] + t[2] * dist;
+	/* roof inside the edge and the lead hand's roof a span on */
+	for (k = 0; k < 3; k++)
+		probe[k] = at[k] - n[k] * EAVE_EDGE_SPAN + t[k] * HAND_SPAN;
+	if (!eave_roof_at(self, probe, &y))
+		return;
+	for (k = 0; k < 3; k++)
+		probe[k] = at[k] - n[k] * EAVE_EDGE_SPAN;
+	if (!eave_roof_at(self, probe, &lip_y))
+		return;
+	for (k = 0; k < 3; k++)
+		probe[k] = at[k] + n[k] * EAVE_EDGE_SPAN;
+	if (eave_roof_at(self, probe, &y))
+		return;   /* no edge here: the roof runs on outward */
+	lo = -EAVE_EDGE_SPAN;
+	hi = EAVE_EDGE_SPAN;
+	for (i = 0; i < EAVE_EDGE_BISECT; i++) {
+		gfloat m = 0.5f * (lo + hi);
+
+		for (k = 0; k < 3; k++)
+			probe[k] = at[k] + n[k] * m;
+		if (eave_roof_at(self, probe, &y)) {
+			lo = m;
+			lip_y = y;
+		} else {
+			hi = m;
+		}
+	}
+	grip = self->pk_hold;
+	grip.face[0] = at[0] + n[0] * lo;
+	grip.face[1] = lip_y;
+	grip.face[2] = at[2] + n[2] * lo;
+	grip.lip_y = lip_y;
+	grip.height = lip_y - self->feet[1];
+	(void)hang_at(self, &grip);
+}
+
 static gboolean
 hang_step(
 	LfPlayerMotor      *self,
@@ -1081,9 +1184,12 @@ hang_step(
 		set_state(self, LF_PARKOUR_STATE_CLIMB);
 		return TRUE;
 	}
-	/* the shimmy follows lips with a face under them, not eaves */
+	/* the shimmy follows lips with a face under them; eaves with
+	 * enhancements.parkour-eave-shimmy (gaps) */
 	if (fabsf(input->right) > 0.1f && !self->pk_hold.eave)
 		shimmy(self, input->right > 0.0f ? 1.0f : -1.0f, delta);
+	else if (fabsf(input->right) > 0.1f && (self->parkour_flags & LF_PARKOUR_X_EAVE_SHIMMY) != 0)
+		shimmy_eave(self, input->right > 0.0f ? 1.0f : -1.0f, delta);
 	return TRUE;
 }
 
@@ -1284,6 +1390,67 @@ wall_contact(
 	return TRUE;
 }
 
+/*
+ * crack_near:
+ * Gaps (G10, Parkour-Arc's crack scan): level rays into the wall at the
+ * hands' height, 0.2 and 0.35 to either side of the body, look for a
+ * hold better than the flat face: a seam or a recess CRACK_DEPTH deeper
+ * than the face before the body, or an inside corner (a face turned more
+ * than 30 degrees from the one climbed).
+ */
+static gboolean
+crack_near(LfPlayerMotor *self)
+{
+	static const gfloat offsets[4] = { -CRACK_REACH, -0.2f, 0.2f, CRACK_REACH };
+	LfCollisionHit hit;
+	gfloat origin[3];
+	gfloat into[3];
+	gfloat t[3];
+	gfloat centre;
+	guint i;
+
+	into[0] = -self->pk_hold.normal[0];
+	into[1] = 0.0f;
+	into[2] = -self->pk_hold.normal[2];
+	hands_right(self->pk_hold.normal, t);
+	origin[0] = self->feet[0];
+	origin[1] = self->feet[1] + self->height * 0.85f;
+	origin[2] = self->feet[2];
+	if (!lf_collision_world_raycast_solid(self->collision, origin, into, R + CONTACT + 0.4f, &hit))
+		return FALSE;
+	centre = hit.distance;
+	for (i = 0; i < G_N_ELEMENTS(offsets); i++) {
+		gfloat side[3];
+		gfloat len;
+
+		side[0] = origin[0] + t[0] * offsets[i];
+		side[1] = origin[1];
+		side[2] = origin[2] + t[2] * offsets[i];
+		/* the hand's way out to the side must be free */
+		if (lf_collision_world_raycast_solid(self->collision, origin, t, fabsf(offsets[i]), NULL) &&
+		    offsets[i] > 0.0f)
+			continue;
+		if (!lf_collision_world_raycast_solid(self->collision, side, into, R + CONTACT + 0.4f, &hit))
+			continue;
+		len = sqrtf(hit.normal[0] * hit.normal[0] + hit.normal[2] * hit.normal[2]);
+		if (len > 1e-4f && fabsf(hit.normal[1]) < 0.5f &&
+		    fabsf(hit.normal[0] * self->pk_hold.normal[0] + hit.normal[2] * self->pk_hold.normal[2]) / len <
+		    FACE_FOLLOW)
+			return TRUE;   /* an inside corner */
+		if (hit.distance - centre >= CRACK_DEPTH && hit.distance - centre <= 0.4f)
+			return TRUE;   /* a seam or a recess */
+	}
+	return FALSE;
+}
+
+gboolean
+lf_player_motor_get_parkour_crack(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+
+	return self->parkour == LF_PARKOUR_STATE_CLIMB && self->pk_crack;
+}
+
 static gboolean
 climb_step(
 	LfPlayerMotor      *self,
@@ -1307,7 +1474,9 @@ climb_step(
 		return FALSE;
 	}
 	still = input->forward == 0.0f && input->right == 0.0f;
-	self->pk_grip -= (still ? GRIP_REST : 1.0f) * delta /
+	/* gaps (G10): a hand in a crack rests the grip (wedged and still: not spent at all) */
+	self->pk_crack = (self->parkour_flags & LF_PARKOUR_X_CRACKS) != 0 && crack_near(self);
+	self->pk_grip -= (self->pk_crack ? (still ? 0.0f : GRIP_REST) : (still ? GRIP_REST : 1.0f)) * delta /
 	                 lf_parkour_grip_seconds(climb_skill(self), fatigue_share(self));
 	bill(self, (still ? 0.5f : 1.0f) * HOLD_FATIGUE_S * delta);
 	if (self->pk_grip <= 0.0f || fatigue_spent(self) || (input->crouch && !self->pk_crouch_spent)) {
@@ -1326,6 +1495,8 @@ climb_step(
 
 	/* the classic climb's pace (doubled under the effect) times the skill's share */
 	speed = lf_motor_climbing_speed(self) * lerpf(CLIMB_MIN, CLIMB_MAX, (gfloat)climb_skill(self) / 100.0f);
+	if (self->pk_crack)
+		speed *= CRACK_SPEED;
 	hands_right(self->pk_hold.normal, t);
 	old_y = self->feet[1];
 	for (k = 0; k < 3; k++)
@@ -1541,13 +1712,257 @@ try_lower(
 }
 
 /* ------------------------------------------------------------------ */
+/* the wall run (gaps, G10)                                            */
+
+/*
+ * try_wall_run:
+ * A running jump beside a wall (Jump held, Forward held, in the first
+ * half second off the ground, at least WALLRUN_MIN_SPEED along the wall):
+ * level rays to either side at the waist and the head find a wall within
+ * WALLRUN_SIDE whose face runs within 35 degrees of the body's way.  The
+ * body takes the wall: its way along it, its speed, a small lift.
+ */
+static gboolean
+try_wall_run(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input
+){
+	LfCollisionHit hit;
+	gfloat origin[3];
+	gfloat side[3];
+	gfloat way[3];
+	gfloat n[3];
+	gfloat speed;
+	gfloat along;
+	gfloat len;
+	gint s;
+
+	if ((self->parkour_flags & LF_PARKOUR_X_WALL_RUN) == 0 || self->collision == NULL || self->grounded ||
+	    !self->pk_was_running || self->pk_off_ground > 0.5f || !input->jump_held || input->forward <= 0.5f ||
+	    self->pk_quiet > 0.0f || self->pk_grip < GRIP_MIN || fatigue_spent(self))
+		return FALSE;
+	speed = sqrtf(self->velocity[0] * self->velocity[0] + self->velocity[2] * self->velocity[2]);
+	if (speed < WALLRUN_MIN_SPEED)
+		return FALSE;
+	way[0] = self->velocity[0] / speed;
+	way[1] = 0.0f;
+	way[2] = self->velocity[2] / speed;
+	for (s = -1; s <= 1; s += 2) {
+		/* the body's left (-1) or right (+1) */
+		side[0] = -way[2] * (gfloat)s;
+		side[1] = 0.0f;
+		side[2] = way[0] * (gfloat)s;
+		origin[0] = self->feet[0];
+		origin[1] = self->feet[1] + self->height * 0.5f;
+		origin[2] = self->feet[2];
+		if (!lf_collision_world_raycast_solid(self->collision, origin, side, R + WALLRUN_SIDE, &hit) ||
+		    fabsf(hit.normal[1]) > 0.3f)
+			continue;
+		len = sqrtf(hit.normal[0] * hit.normal[0] + hit.normal[2] * hit.normal[2]);
+		if (len < 1e-4f)
+			continue;
+		n[0] = hit.normal[0] / len;
+		n[1] = 0.0f;
+		n[2] = hit.normal[2] / len;
+		if (n[0] * side[0] + n[2] * side[2] > 0.0f) {
+			n[0] = -n[0];
+			n[2] = -n[2];
+		}
+		/* the way runs along the face, not into it */
+		if (fabsf(n[0] * way[0] + n[2] * way[2]) > WALLRUN_ALONG)
+			continue;
+		/* a wall, not a rail: it is there at the head too */
+		origin[1] = self->feet[1] + self->height * 0.9f;
+		if (!lf_collision_world_raycast_solid(self->collision, origin, side, R + WALLRUN_SIDE + 0.1f, NULL))
+			continue;
+		/* the way along the face, the speed it keeps */
+		along = way[0] * n[0] + way[2] * n[2];
+		self->pk_wr_dir[0] = way[0] - n[0] * along;
+		self->pk_wr_dir[1] = 0.0f;
+		self->pk_wr_dir[2] = way[2] - n[2] * along;
+		len = sqrtf(self->pk_wr_dir[0] * self->pk_wr_dir[0] + self->pk_wr_dir[2] * self->pk_wr_dir[2]);
+		if (len < 1e-4f)
+			continue;
+		self->pk_wr_dir[0] /= len;
+		self->pk_wr_dir[2] /= len;
+		self->pk_wr_speed = speed * len;
+		if (self->pk_wr_speed < WALLRUN_MIN_SPEED)
+			continue;
+		self->pk_wr_vy = MAX(self->velocity[1], 0.0f) * 0.5f + WALLRUN_LIFT;
+		self->pk_wr_time = 0.0f;
+		self->pk_wr_max = lerpf(WALLRUN_MIN_S, WALLRUN_MAX_S, (gfloat)jump_skill(self) / 100.0f);
+		memset(&self->pk_hold, 0, sizeof(self->pk_hold));
+		memcpy(self->pk_hold.normal, n, sizeof(n));
+		memcpy(self->pk_hold.face, hit.position, sizeof(hit.position));
+		self->pk_hold.lip_y = hit.position[1];
+		lf_motor_cancel_movement(self);
+		self->grounded = FALSE;
+		self->grounded_time = 0.0f;
+		self->jumping = FALSE;
+		self->falling = FALSE;
+		set_state(self, LF_PARKOUR_STATE_WALL_RUN);
+		tally(self, LF_SKILL_JUMPING);
+		bill(self, MOVE_FATIGUE);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* the wall run ends: the body flies on with the run's velocity (@kick: off the wall) */
+static void
+wall_run_off(
+	LfPlayerMotor *self,
+	gboolean       kick
+){
+	const gfloat *n;
+
+	n = self->pk_hold.normal;
+	let_go(self);
+	if (kick) {
+		self->move[0] = self->pk_wr_dir[0] * self->pk_wr_speed * 0.7f + n[0] * WALLRUN_KICK_OUT;
+		self->move[1] = WALLRUN_KICK_UP;
+		self->move[2] = self->pk_wr_dir[2] * self->pk_wr_speed * 0.7f + n[2] * WALLRUN_KICK_OUT;
+		self->jumping = TRUE;
+		self->falling = FALSE;
+		self->pk_quiet = EJECT_QUIET_S;
+		tally(self, LF_SKILL_JUMPING);
+		bill(self, MOVE_FATIGUE);
+	} else {
+		self->move[0] = self->pk_wr_dir[0] * self->pk_wr_speed;
+		self->move[1] = MIN(self->pk_wr_vy, 0.0f);
+		self->move[2] = self->pk_wr_dir[2] * self->pk_wr_speed;
+		self->pk_quiet = QUIET_S;
+	}
+	set_state(self, LF_PARKOUR_STATE_FLIGHT);
+}
+
+/*
+ * wall_run_step:
+ * Along the wall at the run's speed, the rise falling under
+ * WALLRUN_GRAVITY of gravity, a hair off the face.  It ends after its
+ * time, when Forward is let go, the wall ends or something stands in the
+ * way (a fall with the run's velocity), on the ground, or with Jump (a
+ * kick off the wall, up and out).
+ */
+static gboolean
+wall_run_step(
+	LfPlayerMotor      *self,
+	const LfMotorInput *input,
+	gfloat              delta,
+	gboolean            fresh_jump
+){
+	LfCollisionMove mv;
+	LfCollisionHit hit;
+	gfloat motion[3];
+	gfloat origin[3];
+	gfloat into[3];
+	gfloat start[3];
+	gfloat planned;
+	gfloat moved;
+	gfloat ground;
+	gfloat len;
+
+	if (self->collision == NULL) {
+		let_go(self);
+		return FALSE;
+	}
+	if (fresh_jump) {
+		self->pk_jump_spent = TRUE;
+		wall_run_off(self, TRUE);
+		return FALSE;
+	}
+	self->pk_wr_time += delta;
+	if (self->pk_wr_time >= self->pk_wr_max || input->forward <= 0.0f || (input->crouch && !self->pk_crouch_spent) ||
+	    fatigue_spent(self)) {
+		wall_run_off(self, FALSE);
+		return FALSE;
+	}
+	self->pk_wr_vy -= 9.81f * WALLRUN_GRAVITY * delta;
+	motion[0] = self->pk_wr_dir[0] * self->pk_wr_speed * delta;
+	motion[1] = self->pk_wr_vy * delta;
+	motion[2] = self->pk_wr_dir[2] * self->pk_wr_speed * delta;
+	memset(self->move, 0, sizeof(self->move));
+	memcpy(start, self->feet, sizeof(start));
+	/* lf_motor_move() moves the feet itself */
+	lf_motor_move(self, motion, 0.0f, FALSE, &mv);
+	planned = sqrtf(motion[0] * motion[0] + motion[2] * motion[2]);
+	moved = sqrtf((self->feet[0] - start[0]) * (self->feet[0] - start[0]) +
+	              (self->feet[2] - start[2]) * (self->feet[2] - start[2]));
+	/* something in the way along the wall */
+	if (moved < 0.5f * planned) {
+		wall_run_off(self, FALSE);
+		return FALSE;
+	}
+	/* the feet found the ground */
+	if (self->pk_wr_vy < 0.0f && lf_collision_world_probe_ground(self->collision, self->feet, CLIMB_GROUND, &ground)) {
+		self->feet[1] = ground;
+		let_go(self);
+		self->falling = FALSE;
+		self->grounded = TRUE;
+		self->grounded_time = 0.0f;
+		return FALSE;
+	}
+	/* keep to the wall: it ends, and the run with it */
+	into[0] = -self->pk_hold.normal[0];
+	into[1] = 0.0f;
+	into[2] = -self->pk_hold.normal[2];
+	origin[0] = self->feet[0];
+	origin[1] = self->feet[1] + self->height * 0.5f;
+	origin[2] = self->feet[2];
+	if (!lf_collision_world_raycast_solid(self->collision, origin, into, R + WALLRUN_SIDE + 0.1f, &hit) ||
+	    fabsf(hit.normal[1]) > 0.3f) {
+		wall_run_off(self, FALSE);
+		return FALSE;
+	}
+	len = sqrtf(hit.normal[0] * hit.normal[0] + hit.normal[2] * hit.normal[2]);
+	if (len > 1e-4f) {
+		gfloat n[3];
+		gfloat gap;
+		gfloat held[3];
+		gfloat along;
+
+		n[0] = hit.normal[0] / len;
+		n[1] = 0.0f;
+		n[2] = hit.normal[2] / len;
+		if (n[0] * into[0] + n[2] * into[2] > 0.0f) {
+			n[0] = -n[0];
+			n[2] = -n[2];
+		}
+		/* a face that turns more than 30 degrees ends the run */
+		if (n[0] * self->pk_hold.normal[0] + n[2] * self->pk_hold.normal[2] < FACE_FOLLOW) {
+			wall_run_off(self, FALSE);
+			return FALSE;
+		}
+		memcpy(self->pk_hold.normal, n, sizeof(n));
+		memcpy(self->pk_hold.face, hit.position, sizeof(hit.position));
+		/* the way follows the face's gentle turns */
+		along = self->pk_wr_dir[0] * n[0] + self->pk_wr_dir[2] * n[2];
+		self->pk_wr_dir[0] -= n[0] * along;
+		self->pk_wr_dir[2] -= n[2] * along;
+		len = sqrtf(self->pk_wr_dir[0] * self->pk_wr_dir[0] + self->pk_wr_dir[2] * self->pk_wr_dir[2]);
+		if (len > 1e-4f) {
+			self->pk_wr_dir[0] /= len;
+			self->pk_wr_dir[2] /= len;
+		}
+		/* a hair off the face */
+		gap = (self->feet[0] - hit.position[0]) * n[0] + (self->feet[2] - hit.position[2]) * n[2];
+		held[0] = self->feet[0] + n[0] * (R + UP_GAP - gap);
+		held[1] = self->feet[1];
+		held[2] = self->feet[2] + n[2] * (R + UP_GAP - gap);
+		if (fabsf(R + UP_GAP - gap) > 1e-3f && fits(self, held, self->height))
+			memcpy(self->feet, held, sizeof(held));
+	}
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
 /* the step                                                            */
 
 gboolean
 lf_motor_parkour_holds(LfPlayerMotor *self)
 {
 	return self->pk_moving || self->parkour == LF_PARKOUR_STATE_HANG ||
-	       self->parkour == LF_PARKOUR_STATE_CLIMB;
+	       self->parkour == LF_PARKOUR_STATE_CLIMB || self->parkour == LF_PARKOUR_STATE_WALL_RUN;
 }
 
 void
@@ -1614,6 +2029,9 @@ lf_motor_parkour_step(
 		return hang_step(self, input, delta, fresh_jump);
 	case LF_PARKOUR_STATE_CLIMB:
 		return climb_step(self, input, delta, fresh_jump);
+	case LF_PARKOUR_STATE_WALL_RUN:
+		/* gaps (G10) */
+		return wall_run_step(self, input, delta, fresh_jump);
 	case LF_PARKOUR_STATE_FLIGHT:
 		if (self->grounded) {
 			set_state(self, LF_PARKOUR_STATE_NONE);
@@ -1659,6 +2077,9 @@ lf_motor_parkour_step(
 		return FALSE;
 	}
 	if ((input->jump_held || request) && self->pk_quiet <= 0.0f && try_catch(self, input))
+		return TRUE;
+	/* gaps (G10): a running jump beside a wall runs on along it */
+	if (try_wall_run(self, input))
 		return TRUE;
 	/* gaps (G10): a wall grasped in the air starts the free climb too (Forward and Jump held) */
 	if ((self->parkour_flags & LF_PARKOUR_X_AIR_CLIMB) != 0 && input->jump_held && input->forward > 0.0f &&

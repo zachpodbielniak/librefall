@@ -38,6 +38,8 @@ G_BEGIN_DECLS
  * @LF_PARKOUR_STATE_LEAP: leaping from a hold to another hold
  * @LF_PARKOUR_STATE_FLIGHT: airborne after a leap off a wall or a running
  *   leap off an edge; a lip in reach is caught
+ * @LF_PARKOUR_STATE_WALL_RUN: running along a wall after a running jump
+ *   beside it (gaps, `enhancements.parkour-wall-run`); Jump kicks off it
  *
  * The parkour sub-state of %LF_MOTOR_MODE_PARKOUR (every state but
  * @LF_PARKOUR_STATE_NONE runs in that mode, except @LF_PARKOUR_STATE_FLIGHT
@@ -53,7 +55,8 @@ typedef enum {
 	LF_PARKOUR_STATE_CLIMB,
 	LF_PARKOUR_STATE_LOWER,
 	LF_PARKOUR_STATE_LEAP,
-	LF_PARKOUR_STATE_FLIGHT
+	LF_PARKOUR_STATE_FLIGHT,
+	LF_PARKOUR_STATE_WALL_RUN
 } LfParkourState;
 
 GType lf_parkour_state_get_type(void) G_GNUC_CONST;

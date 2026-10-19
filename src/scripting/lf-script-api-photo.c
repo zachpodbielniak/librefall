@@ -30,7 +30,8 @@
  *   pending() -> bool                      a photo is requested and not yet rendered
  *   last_path() -> string                  the last photo written, or nil
  *   message() -> string                    the panel's last line, or nil
- *   metadata(path) -> string               "key\tvalue" lines of a PNG's text chunks
+ *   metadata(path) -> string               "key\tvalue" lines of a photo's text entries
+ *                                          (PNG, JPEG or WebP)
  */
 
 #include "librefall.h"
@@ -403,7 +404,10 @@ HOST(host_last_path)
 	(void)args;
 	if ((photo = require_photo(user_data, "lf.photo.last_path", n_args, 0, 0, error)) == NULL)
 		return FALSE;
-	path = lrg_photo_mode_get_last_path(lf_photo_get_mode(photo));
+	/* gaps (G10): the file as written (a JPEG or a WebP under photo.format) */
+	path = lf_photo_get_last_path(photo);
+	if (path == NULL)
+		path = lrg_photo_mode_get_last_path(lf_photo_get_mode(photo));
 	if (path != NULL)
 		lf_script_return_string(return_value, path);
 	return TRUE;
@@ -451,7 +455,8 @@ HOST(host_metadata)
 	path = lf_script_require_string("lf.photo.metadata", args, 0, error);
 	if (path == NULL)
 		return FALSE;
-	table = lrg_screenshot_read_png_metadata(path, error);
+	/* gaps (G10): PNG text chunks, JPEG comments or WebP XMP */
+	table = lf_photo_export_read_metadata(path, error);
 	if (table == NULL)
 		return FALSE;
 	/* sorted, so a script sees the same lines every run */

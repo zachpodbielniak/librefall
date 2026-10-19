@@ -142,6 +142,11 @@ struct _LfGame {
 	GrlRenderTexture *vr_keyboard_target; /* the virtual keyboard's texture, nullable (gaps) */
 	GrlRenderTexture *vr_hands_target; /* the weapon and the casting hand, nullable (gaps) */
 	gboolean          vr_eye_pass;     /* drawing an eye, not the desktop */
+	/* gaps (G10, U14.8): video.aspect-correct-ui, the HUD and windows in
+	 * the 4:3 rectangle with pixels 1.2 tall (lf_game_ui_stretch()) */
+	GrlRenderTexture *ui_stretch_target; /* nullable */
+	gboolean          ui_stretched;    /* this frame's UI went through it */
+	gfloat            ui_stretch_rect[4]; /* x, y, width, height on the window */
 };
 
 struct _LfGameWindow {
@@ -563,6 +568,19 @@ lf_game_look_draw_view(
 	GrlTexture         *texture,
 	const GrlRectangle *source,
 	const GrlRectangle *dest
+);
+
+/* gaps (G10, U14.8): video.aspect-correct-ui's pixels are this many times
+ * as tall as wide (Daggerfall's 320x200 on a 4:3 monitor) */
+#define LF_GAME_UI_PIXEL_ASPECT (1.2f)
+
+/* gaps (G10, U14.8): a window position to the stretched UI's pixels
+ * (lf-game.c; unchanged while the UI draws straight to the window) */
+void
+lf_game_ui_map_pointer(
+	LfGame *game,
+	gfloat *x,
+	gfloat *y
 );
 
 /*

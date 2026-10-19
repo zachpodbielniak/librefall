@@ -83,12 +83,12 @@ G_BEGIN_DECLS
  *   recalibrate)
  * @swing: a swing of the main hand, %LF_SWING_DIRECTION_NONE for none
  * @vignette: the comfort vignette, 0 (open) .. 1 (closed)
- * @teleport_aiming: (gaps, vr.locomotion teleport) the movement stick is
+ * @teleport_aiming: gaps, vr.locomotion teleport: the movement stick is
  *   pushed forward: the arc from the off hand is up
  * @teleport: the stick came back after aiming: go to the arc's end
  * @teleport_origin: the off hand's ray origin while @teleport_aiming
  * @teleport_direction: its unit direction
- * @room_walk: (gaps, vr.room-scale) the head's step away from the body in
+ * @room_walk: gaps, vr.room-scale: the head's step away from the body in
  *   the world's X and Z this frame (Y 0); lf_vr_apply() walks the body there
  *
  * One frame of headset input, as lf_vr_update() reads it.

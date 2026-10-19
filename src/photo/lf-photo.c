@@ -107,6 +107,7 @@ struct _LfPhoto {
 
 	gdouble       flash;
 	gchar        *message;
+	gchar        *last_path;       /* gaps: the last photo as written (PNG, JPEG or WebP) */
 };
 
 static void lf_photo_host_init(LrgPhotoHostInterface *iface);
@@ -450,6 +451,7 @@ static void
 lf_photo_finalize(GObject *object)
 {
 	g_free(LF_PHOTO(object)->message);
+	g_free(LF_PHOTO(object)->last_path);
 	g_free(LF_PHOTO(object)->choices_file);
 	G_OBJECT_CLASS(lf_photo_parent_class)->finalize(object);
 }
@@ -905,6 +907,14 @@ lf_photo_get_flash(LfPhoto *self)
 }
 
 const gchar *
+lf_photo_get_last_path(LfPhoto *self)
+{
+	g_return_val_if_fail(LF_IS_PHOTO(self), NULL);
+
+	return self->last_path;
+}
+
+const gchar *
 lf_photo_get_message(LfPhoto *self)
 {
 	g_return_val_if_fail(LF_IS_PHOTO(self), NULL);
@@ -934,11 +944,43 @@ lf_photo_finish_capture(
 		g_propagate_error(error, (GError *)g_steal_pointer(&local));
 		return NULL;
 	}
+	/* gaps (G10): photo.format jpeg or webp: the PNG is turned into it,
+	 * its text entries along; a build without the encoder keeps the PNG */
+	{
+		g_autoptr(GError) convert_error = NULL;
+		gchar *converted;
+		gint format;
+		gint quality;
+
+		format = LF_PHOTO_FORMAT_PNG;
+		quality = 92;
+		if (self->config != NULL)
+			g_object_get(self->config, "photo-format", &format, "photo-quality", &quality, NULL);
+		if (format != LF_PHOTO_FORMAT_PNG) {
+			converted = lf_photo_export_convert(path, (LfPhotoFormat)format, quality, &convert_error);
+			if (converted != NULL) {
+				g_free(path);
+				path = converted;
+			} else {
+				g_autofree gchar *line = g_strdup_printf("Saved %s (kept as PNG: %s)", path,
+				                                         convert_error->message);
+
+				g_warning("photo: %s", line);
+				set_message(self, line);
+				g_free(self->last_path);
+				self->last_path = g_strdup(path);
+				self->flash = 1.0;
+				return path;
+			}
+		}
+	}
 	{
 		g_autofree gchar *line = g_strdup_printf("Saved %s", path);
 
 		set_message(self, line);
 	}
+	g_free(self->last_path);
+	self->last_path = g_strdup(path);
 	self->flash = 1.0;
 	return path;
 }

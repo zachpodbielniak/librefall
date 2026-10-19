@@ -688,6 +688,12 @@ enum {
 	PROP_ENH_PARKOUR_CLIMB_GATE,
 	PROP_ENH_PARKOUR_FEEL,
 	PROP_ENH_PARKOUR_SOUNDS,
+	PROP_PHOTO_FORMAT,
+	PROP_PHOTO_QUALITY,
+	PROP_VIDEO_ASPECT_CORRECT_UI,
+	PROP_ENH_PARKOUR_CRACKS,
+	PROP_ENH_PARKOUR_EAVE_SHIMMY,
+	PROP_ENH_PARKOUR_WALL_RUN,
 
 	N_PROPS
 };
@@ -6571,6 +6577,65 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_PHOTO_TIMER] = g_param_spec_double("photo-timer", NULL,
 		"Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21)",
 		0.0, 60.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-format:
+	 *
+	 * The file a photo is saved as.
+	 */
+	properties[PROP_PHOTO_FORMAT] = g_param_spec_enum("photo-format", NULL,
+		"The file a photo is saved as: png (lossless, always there), jpeg or webp (smaller; need libjpeg / "
+		"libwebp at build time, else the PNG is kept); the photo's text entries go along (gaps)",
+		LF_TYPE_PHOTO_FORMAT, LF_PHOTO_FORMAT_PNG, RW_FLAGS);
+
+	/**
+	 * LfConfig:photo-quality:
+	 *
+	 * The JPEG and WebP quality.
+	 */
+	properties[PROP_PHOTO_QUALITY] = g_param_spec_int("photo-quality", NULL,
+		"The quality of a JPEG or WebP photo, 1 (smallest) .. 100 (best) (gaps)",
+		1, 100, 92, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-aspect-correct-ui:
+	 *
+	 * The HUD and windows at 4:3 with pixels 1.2 tall too.
+	 */
+	properties[PROP_VIDEO_ASPECT_CORRECT_UI] = g_param_spec_boolean("video-aspect-correct-ui", NULL,
+		"With video.aspect-correct, the HUD and the windows go into the same 4:3 rectangle, their "
+		"pixels 1.2 times as tall as wide (the classic art as a 1990s monitor showed it), the pointer "
+		"mapped along (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-cracks:
+	 *
+	 * The free climb's crack scan.
+	 */
+	properties[PROP_ENH_PARKOUR_CRACKS] = g_param_spec_boolean("enhancements-parkour-cracks", NULL,
+		"With the free climb, a hand in a crack (a seam or a recess in the face, an inside corner) rests the "
+		"grip and climbs a little faster (Parkour-Arc's crack scans) (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-eave-shimmy:
+	 *
+	 * The shimmy along an eave.
+	 */
+	properties[PROP_ENH_PARKOUR_EAVE_SHIMMY] = g_param_spec_boolean("enhancements-parkour-eave-shimmy", NULL,
+		"Hanging from an eave, Left and Right shimmy along its edge (up and down a rake) until it ends (gaps)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-parkour-wall-run:
+	 *
+	 * The wall run.
+	 */
+	properties[PROP_ENH_PARKOUR_WALL_RUN] = g_param_spec_boolean("enhancements-parkour-wall-run", NULL,
+		"A running jump beside a wall, Jump and Forward held, runs on along the wall for 0.6 .. 1.4 s by "
+		"Jumping; Jump kicks off it (gaps)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

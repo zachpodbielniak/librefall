@@ -37,6 +37,7 @@
 #include <math.h>
 #include <string.h>
 #include <raylib.h>
+#include <rlgl.h>
 
 #define LF_GAME_FAR_CLIP   (2000.0f)
 #define LF_GAME_NEAR_CLIP  (0.05f)
@@ -1314,6 +1315,7 @@ lf_game_window_shutdown(LrgGameTemplate *template)
 	lf_game_shutdown_vr(self->game);
 	lf_game_shutdown_parkour_feel(self->game);
 	g_clear_object(&self->game->retro_target);
+	g_clear_object(&self->game->ui_stretch_target);
 	g_clear_object(&self->game->colour_grade);
 	lf_game_look_shutdown(self->game);
 	if (self->game->overworld != NULL)
@@ -1502,13 +1504,17 @@ lf_game_route_ui_input(LfGame *game)
 		                                        game->frame_delta, x, y, width, height, &x, &y);
 		game->pad_pointer_at[0] = x;
 		game->pad_pointer_at[1] = y;
+		/* gaps (U14.8): from here on the UI's own pixels (the pointer
+		 * itself is drawn on the window) */
+		lf_game_ui_map_pointer(game, &x, &y);
 		/* M21 (U21.1): a focus ring hands the UI the focused frame's centre */
 		lf_game_pad_nav_pointer(game, &x, &y);
 		/* M8 (U8.3): the pointer snaps onto a near action bar button
 		 * (only what the UI sees: the pointer itself keeps moving) */
 		lf_game_assist_pointer_m8(game, &x, &y);
 	}
-	/* M21 (U21.3): a script's pointer (lf.ui.hover) replaces both */
+	/* M21 (U21.3): a script's pointer (lf.ui.hover) replaces both (it is
+	 * in the UI's own pixels already) */
 	if (game->script_pointer) {
 		x = game->script_pointer_at[0];
 		y = game->script_pointer_at[1];
@@ -2171,19 +2177,189 @@ emit_draw_hud(
 	lf_hook_bus_emit(game->hooks, hud);
 }
 
+/*
+ * ui_stretch_rect:
+ * Gaps (G10, U14.8): with video.aspect-correct and
+ * video.aspect-correct-ui the HUD and the windows are laid out on a
+ * canvas 1.2 times wider than tall per pixel and shown in the view's
+ * 4:3 rectangle, so the classic art's pixels are 1.2 tall as on a 1990s
+ * monitor.  Fills the rectangle (window pixels) and the UI's own size;
+ * FALSE when the UI draws straight to the window.
+ */
+static gboolean
+ui_stretch_rect(
+	LfGame *game,
+	gint    width,
+	gint    height,
+	gfloat *rect,
+	gint   *ui_width,
+	gint   *ui_height
+){
+	LfViewFrame frame;
+	gboolean aspect;
+	gboolean ui;
+
+	if (game->config == NULL || width <= 0 || height <= 0)
+		return FALSE;
+	aspect = FALSE;
+	ui = FALSE;
+	g_object_get(game->config, "video-aspect-correct", &aspect, "video-aspect-correct-ui", &ui, NULL);
+	if (!aspect || !ui)
+		return FALSE;
+	(void)lf_a11y_get_view_frame(TRUE, LF_RETRO_MODE_OFF, 1.0, width, height, &frame);
+	rect[0] = frame.x;
+	rect[1] = frame.y;
+	rect[2] = frame.width;
+	rect[3] = frame.height;
+	*ui_width = MAX((gint)(frame.width + 0.5f), 1);
+	*ui_height = MAX((gint)(frame.height / LF_GAME_UI_PIXEL_ASPECT + 0.5f), 1);
+	return TRUE;
+}
+
+/*
+ * lf_game_ui_map_pointer:
+ * Gaps (G10, U14.8): a window position to the stretched UI's own
+ * pixels (the inverse of its blit); unchanged when the UI is not
+ * stretched.  Outside the 4:3 rectangle the point lands off the canvas.
+ */
+void
+lf_game_ui_map_pointer(
+	LfGame *game,
+	gfloat *x,
+	gfloat *y
+){
+	if (!game->ui_stretched || game->ui_stretch_rect[2] <= 0.0f)
+		return;
+	*x = *x - game->ui_stretch_rect[0];
+	*y = (*y - game->ui_stretch_rect[1]) / LF_GAME_UI_PIXEL_ASPECT;
+}
+
+/*
+ * hands_stretch_begin / _end:
+ * Gaps (G10, U14.8): under video.aspect-correct-ui the first-person
+ * weapon and hands go into the view's 4:3 rectangle with the UI's 1.2
+ * tall pixels too: drawn for a screen of the rectangle's width and
+ * 1/1.2 of its height, translated and scaled by the current matrix.
+ * Returns whether a matrix was pushed; @width and @height become the
+ * size to draw for.
+ */
+static gboolean
+hands_stretch_begin(
+	LfGame *game,
+	gint   *width,
+	gint   *height
+){
+	gfloat rect[4];
+	gint uw;
+	gint uh;
+
+	if (!ui_stretch_rect(game, *width, *height, rect, &uw, &uh))
+		return FALSE;
+	rlDrawRenderBatchActive();
+	rlPushMatrix();
+	rlTranslatef(rect[0], rect[1], 0.0f);
+	rlScalef(rect[2] / (gfloat)uw, rect[3] / (gfloat)uh, 1.0f);
+	*width = uw;
+	*height = uh;
+	return TRUE;
+}
+
+static void
+hands_stretch_end(gboolean pushed)
+{
+	if (!pushed)
+		return;
+	rlDrawRenderBatchActive();
+	rlPopMatrix();
+}
+
+/* lays out and draws the HUD and windows, stretched (above) or straight */
+static void
+draw_ui_frames(
+	LfGame *game,
+	gint    width,
+	gint    height
+){
+	GrlRectangle src;
+	GrlRectangle dst;
+	GrlVector2 origin;
+	GrlColor white;
+	gfloat rect[4];
+	gint uw;
+	gint uh;
+
+	if (!ui_stretch_rect(game, width, height, rect, &uw, &uh)) {
+		game->ui_stretched = FALSE;
+		g_clear_object(&game->ui_stretch_target);
+		lf_ui_manager_layout(game->ui, width, height);
+		lf_ui_manager_draw(game->ui, width, height);
+		return;
+	}
+	if (game->ui_stretch_target != NULL && (grl_render_texture_get_width(game->ui_stretch_target) != uw ||
+	                                        grl_render_texture_get_height(game->ui_stretch_target) != uh))
+		g_clear_object(&game->ui_stretch_target);
+	if (game->ui_stretch_target == NULL) {
+		game->ui_stretch_target = grl_render_texture_new(uw, uh);
+		if (game->ui_stretch_target != NULL && grl_render_texture_is_valid(game->ui_stretch_target))
+			grl_texture_set_filter(grl_render_texture_get_texture(game->ui_stretch_target),
+			                       GRL_TEXTURE_FILTER_POINT);
+	}
+	if (game->ui_stretch_target == NULL || !grl_render_texture_is_valid(game->ui_stretch_target)) {
+		game->ui_stretched = FALSE;
+		lf_ui_manager_layout(game->ui, width, height);
+		lf_ui_manager_draw(game->ui, width, height);
+		return;
+	}
+	memcpy(game->ui_stretch_rect, rect, sizeof(rect));
+	game->ui_stretched = TRUE;
+	grl_render_texture_begin(game->ui_stretch_target);
+	{
+		g_autoptr(GrlColor) clear = grl_color_new(0, 0, 0, 0);
+
+		grl_draw_clear_background(clear);
+	}
+	lf_ui_manager_layout(game->ui, uw, uh);
+	lf_ui_manager_draw(game->ui, uw, uh);
+	/* the pad's focus ring and prompts are drawn on the frames' rectangles */
+	lf_game_draw_ui_pad(game, uw, uh);
+	grl_render_texture_end(game->ui_stretch_target);
+	/* render textures are stored bottom up */
+	src.x = 0.0f;
+	src.y = 0.0f;
+	src.width = (gfloat)uw;
+	src.height = -(gfloat)uh;
+	dst.x = rect[0];
+	dst.y = rect[1];
+	dst.width = rect[2];
+	dst.height = rect[3];
+	origin.x = 0.0f;
+	origin.y = 0.0f;
+	white.r = 255;
+	white.g = 255;
+	white.b = 255;
+	white.a = 255;
+	grl_draw_texture_pro(grl_render_texture_get_texture(game->ui_stretch_target), &src, &dst, &origin, 0.0f,
+	                     &white);
+}
+
 static void
 lf_game_window_draw_ui(LrgGame3DTemplate *template)
 {
 	LfGameWindow *self;
 	gfloat weapon_offset;
 	gboolean mw_arms;
+	gboolean hands_pushed;
 	gint width;
 	gint height;
+	gint hw;
+	gint hh;
 
 	self = LF_GAME_WINDOW(template);
 	lrg_game_template_get_window_size(LRG_GAME_TEMPLATE(template), &width, &height);
 	/* M7: the retro mode's low-resolution 3D view, under everything */
 	end_retro(self->game, width, height);
+	/* gaps (U14.8): set again by draw_ui_frames() when the frames are stretched */
+	self->game->ui_stretched = FALSE;
 
 	/* M4: the front end draws its own screen (videos, title art) under
 	 * the UI frames (menus, creation windows); draw-hud still fires
@@ -2250,8 +2426,13 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	/* M3: the first-person weapon under the HUD, standing above a docked
 	 * large HUD (post-M7; the offset uses the last frame's UI layout) */
 	weapon_offset = self->game->ui != NULL ? lf_ui_hud_extras_get_weapon_offset(self->game->ui) : 0.0f;
-	/* M14 (U14.4): the Morrowind arms hold the weapon, the ledge and the spell */
+	/* gaps (U14.8): in the 4:3 rectangle with tall pixels under video.aspect-correct-ui */
+	hw = width;
+	hh = height;
+	/* M14 (U14.4): the Morrowind arms hold the weapon, the ledge and the spell
+	 * (a 3D pass of their own: never stretched) */
 	mw_arms = lf_game_draw_ui_mw(self->game, width, height);
+	hands_pushed = hands_stretch_begin(self->game, &hw, &hh);
 	/* M10 (U10.4): while climbing the hands are on the ledge, not on the weapon */
 	if (!mw_arms) {
 		LfParkourHandPose hands;
@@ -2264,26 +2445,28 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		                                             (gfloat)((gdouble)g_get_monotonic_time() / 1e6),
 		                                             &hands);
 		if (show_hands)
-			lf_parkour_hands_draw(&hands, width, height);
+			lf_parkour_hands_draw(&hands, hw, hh);
 		else if (self->game->weapon_view != NULL) {
 			lf_weapon_view_set_bottom_offset(self->game->weapon_view, weapon_offset);
 			/* M11 (U11.5): the weapon lowers while the casting hands are readied */
 			lf_weapon_view_set_readied(self->game->weapon_view, lf_game_hands_readied_m11(self->game));
-			lf_weapon_view_draw(self->game->weapon_view, width, height);
+			lf_weapon_view_draw(self->game->weapon_view, hw, hh);
 		}
 		/* M14 (U14.5): the shield or the handheld light, the condition bars */
-		lf_game_draw_ui_uifx(self->game, width, height, weapon_offset, !show_hands);
+		lf_game_draw_ui_uifx(self->game, hw, hh, weapon_offset, !show_hands);
 	}
 	/* M5: the casting hand (U5.3) */
 	if (!mw_arms && self->game->session != NULL && lf_session_get_spell_cast(self->game->session) != NULL) {
 		lf_spell_cast_set_hand_offset(lf_session_get_spell_cast(self->game->session), weapon_offset);
 		lf_spell_cast_draw_hand(lf_session_get_spell_cast(self->game->session),
-		                        lf_session_get_assets(self->game->session), width, height);
+		                        lf_session_get_assets(self->game->session), hw, hh);
 		/* M11 (U11.5): the readied hands while a spell waits to be cast */
 		if (lf_game_hands_readied_m11(self->game))
 			lf_spell_cast_draw_readied_hands(lf_session_get_spell_cast(self->game->session),
-			                                 lf_session_get_assets(self->game->session), width, height);
+			                                 lf_session_get_assets(self->game->session), hw, hh);
 	}
+
+	hands_stretch_end(hands_pushed);
 
 	/* M8 (U8.8): what the sense pulse and the lever echo show, under the frames */
 	lf_game_draw_ui_look(self->game, width, height);
@@ -2296,15 +2479,16 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 	/* M19 (U19.4): the serpent's health */
 	lf_game_draw_ui_bigcontent(self->game, width, height);
 
-	/* the frames (HUD, windows) first, the draw-hud hook on top */
-	if (self->game->ui != NULL) {
-		lf_ui_manager_layout(self->game->ui, width, height);
-		lf_ui_manager_draw(self->game->ui, width, height);
-	}
+	/* the frames (HUD, windows) first, the draw-hud hook on top; gaps
+	 * (U14.8): stretched into the 4:3 view under video.aspect-correct-ui */
+	if (self->game->ui != NULL)
+		draw_ui_frames(self->game, width, height);
 
 	emit_draw_hud(self->game, width, height, FALSE);
-	/* M21 (U21.1): the focus ring, the pad's prompts, the keyboard hint */
-	lf_game_draw_ui_pad(self->game, width, height);
+	/* M21 (U21.1): the focus ring, the pad's prompts, the keyboard hint
+	 * (in the stretched pass when the UI is stretched) */
+	if (!self->game->ui_stretched)
+		lf_game_draw_ui_pad(self->game, width, height);
 	if (lf_a11y_get_high_contrast(self->game->config))
 		draw_access_pointer(self->game, height);
 	else {

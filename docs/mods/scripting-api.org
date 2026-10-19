@@ -716,7 +716,7 @@ The player motor's parkour.  Without a session or a motor every call raises an e
 
 | Function | Returns |
 |----------+---------|
-| =state()= | the parkour state: ="none"=, ="mantle"=, ="clamber"=, ="vault"=, ="hang"=, ="climb"=, ="lower"=, ="leap"=, ="flight"= |
+| =state()= | the parkour state: ="none"=, ="mantle"=, ="clamber"=, ="vault"=, ="hang"=, ="climb"=, ="lower"=, ="leap"=, ="flight"=, ="wall-run"= (gaps) |
 | =enabled()= | parkour is on for the motor |
 | =set_enabled(on)= | =true=; sets =enhancements.parkour= for this run (not saved) and applies it at once |
 | =grip()=, =set_grip(g)= | the grip left (0 .. 1); =set_grip= returns =true= |
@@ -1987,7 +1987,7 @@ Photo mode.  =enter= and =exit= need the windowed game (=LF_ERROR_UNSUPPORTED= h
 | =set_time(hour)=, =set_weather(id)= | =true= when the world has the clock or lists the weather |
 | =shoot()=, =pending()= | =true= (the shutter; a refusal raises: not entered, one already on its way); a photo is requested and not rendered yet |
 | =last_path()=, =message()= | the last photo written, or =nil=; the panel's last line, or =nil= |
-| =metadata(path)= | ="key\tvalue"= lines of a PNG's text chunks, sorted (an unreadable or non-PNG file raises) |
+| =metadata(path)= | ="key\tvalue"= lines of a photo's text entries, sorted: PNG tEXt, JPEG COM or WebP XMP (gaps; an unreadable file or another format raises) |
 
 ** lf.spirit (=src/scripting/lf-script-api-spirit.c=, M21 U21.6; [[file:../combat/death.org][combat/death.org]])
 

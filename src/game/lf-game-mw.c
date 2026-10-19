@@ -525,8 +525,13 @@ lf_game_update_mw(
 	drawn = lf_session_get_melee(game->session) != NULL && lf_melee_is_ready(lf_session_get_melee(game->session));
 
 	if (option(game, "morrowind-bodies")) {
-		if (refresh_actor(state, &state->body, &state->body_key, &look, FALSE) != NULL)
+		if (refresh_actor(state, &state->body, &state->body_key, &look, FALSE) != NULL) {
+			/* gaps (G10): photo mode's pose on the third-person body */
+			LfPhoto *photo = lf_photo_get_for_session(game->session);
+
+			lf_mw_actor_set_body_pose(state->body, photo != NULL ? lf_photo_get_pose(photo) : LF_BODY_POSE_STAND);
 			step_actor(state->body, motion, phase, drawn, option(game, "morrowind-sheathing"), delta);
+		}
 	} else
 		g_clear_object(&state->body);
 	if (option(game, "morrowind-first-person")) {
@@ -641,6 +646,9 @@ lf_game_draw_world_mw(
 		return;
 	lf_camera_rig_get_player_position(game->rig, feet);
 	lf_camera_rig_get_look(game->rig, &yaw, NULL);
+	/* gaps (G10): a seated pose brings the hips down to the ground */
+	feet[1] -= lf_mw_body_pose_get_drop(lf_mw_actor_get_body_pose(state->body)) * LF_PLAYER_MOTOR_STANDING_HEIGHT *
+	           race_scale(state, state->body);
 	placement(feet, yaw, 0.0f, race_scale(state, state->body), origin, &model);
 	lf_perf_begin(LF_PERF_MW);
 	lf_mw_actor_draw(state->body, &model);

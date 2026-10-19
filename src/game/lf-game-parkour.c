@@ -96,6 +96,7 @@ on_post_update(
 		case LF_PARKOUR_STATE_VAULT:
 		case LF_PARKOUR_STATE_LEAP:
 		case LF_PARKOUR_STATE_FLIGHT:
+		case LF_PARKOUR_STATE_WALL_RUN:
 			if (sounds)
 				sound(game, 106, 0.3f);
 			break;

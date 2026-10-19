@@ -376,6 +376,29 @@ lf_mw_actor_set_pose_phase(
 );
 
 /**
+ * lf_mw_actor_set_body_pose:
+ * @self: an #LfMwActor
+ * @pose: photo mode's pose, %LF_BODY_POSE_STAND for none
+ *
+ * Gaps (G10): a pose turned over the playing group at the next
+ * lf_mw_actor_update_pose() (lf_mw_body_pose_apply()).
+ */
+void
+lf_mw_actor_set_body_pose(
+	LfMwActor  *self,
+	LfBodyPose  pose
+);
+
+/**
+ * lf_mw_actor_get_body_pose:
+ * @self: an #LfMwActor
+ *
+ * Returns: the pose set
+ */
+LfBodyPose
+lf_mw_actor_get_body_pose(LfMwActor *self);
+
+/**
  * lf_mw_actor_update_pose:
  * @self: an #LfMwActor
  *

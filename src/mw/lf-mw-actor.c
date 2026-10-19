@@ -66,6 +66,7 @@ struct _LfMwActor {
 	gboolean       one_shot;
 	LfMwMotion     return_motion;
 	gfloat         phase;
+	LfBodyPose     body_pose;   /* photo mode's pose (gaps, G10) */
 };
 
 G_DEFINE_FINAL_TYPE(LfMwActor, lf_mw_actor, G_TYPE_OBJECT)
@@ -963,6 +964,22 @@ lf_mw_actor_set_pose_phase(
 	self->phase = CLAMP(phase, 0.0f, 1.0f);
 }
 
+void
+lf_mw_actor_set_body_pose(
+	LfMwActor  *self,
+	LfBodyPose  pose
+){
+	g_return_if_fail(LF_IS_MW_ACTOR(self));
+	self->body_pose = (guint)pose < LF_BODY_POSE_COUNT ? pose : LF_BODY_POSE_STAND;
+}
+
+LfBodyPose
+lf_mw_actor_get_body_pose(LfMwActor *self)
+{
+	g_return_val_if_fail(LF_IS_MW_ACTOR(self), LF_BODY_POSE_STAND);
+	return self->body_pose;
+}
+
 /* --- posing --- */
 
 static void
@@ -1028,6 +1045,9 @@ lf_mw_actor_update_pose(LfMwActor *self)
 	lf_mw_skeleton_update(self->skeleton);
 	if (lf_mw_motion_has_pose(self->motion))
 		lf_mw_motion_apply_pose(self->skeleton, self->motion, self->phase);
+	/* gaps (G10): photo mode's pose over the idle */
+	if (self->body_pose != LF_BODY_POSE_STAND)
+		lf_mw_body_pose_apply(self->skeleton, self->body_pose);
 
 	for (i = 0; i < self->parts->len; i++)
 		pose_part(self, (Part *)g_ptr_array_index(self->parts, i), NULL);
