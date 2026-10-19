@@ -54,11 +54,11 @@ librefall is a native engine for *The Elder Scrolls II: Daggerfall* (the user's 
 
 4. **Ask the running game what it offers.** Commands are generated from its registry and grow with the game: `librefallctl help` / `librefallctl help walk-to`, or the MCP `tools/list` (each tool carries its JSON schema). Do not rely on memory for parameter names.
 
-5. **Observe first.** `status`, `nearby`, `inventory`, `quests` (or the resources `librefall://character`, `location`, `nearby`, `quests`, `inventory`). Note health / fatigue / magicka against their maxima, encumbrance, the place, and every hostile creature with its distance and bearing (degrees clockwise from where the character faces).
+5. **Observe first.** `status`, `nearby`, `inventory`, `quests` (the resources `librefall://status`, `nearby`, ... hold exactly the same JSON). Note health / fatigue / magicka against their maxima, the place, and every unit whose `reaction` is hostile with its distance.
 
-6. **Play in a loop: observe → decide → act → read events.** One command per step. Commands that take game time (`walk-to`, `approach`, `fight`, `rest`, `travel`, ...) answer at once and complete later: over MCP the answer is `{"pending": true, "call": ...}` and the outcome is a `command-completed` event; with `librefallctl` the command waits for completion unless told not to. Read new events (`events` with `since`, or `librefallctl subscribe`) before deciding again: deaths, hits, loot, levels, quest steps and messages arrive there.
+6. **Play in a loop: observe → decide → act → read events.** One command per step. Commands that take game time (`walk-to`, `approach`, `attack`, `fight`, `loot-all`, `rest`, `travel`, ...) answer when they end, over MCP and with `librefallctl` alike (the game keeps running meanwhile; cancelling the call stops the command). Read new events (`events` with `since`, or `librefallctl subscribe`) before deciding again: deaths, hits, loot, levels, quest steps and messages arrive there.
 
-7. **Keep the character alive** (`references/playing.md` has the full table): below half health stop attacking and rest or drink a potion once nothing hostile is within 20 m; below a quarter flee (bearing + 180, the way you came) and leave the dungeon if needed; never fight foes far above the character's level or several at once in the open; rest when fatigue is low; sell or drop junk past 80 % encumbrance; save after every quest step, level or good find; never commit crimes (attacking townspeople or guards, stealing, trespassing). A `refused` error (resting with enemies near, a menu open, dead) is the game saying "not now": change the situation instead of retrying.
+7. **Keep the character alive** (`references/playing.md` has the full table): below half health stop attacking and rest or drink a potion once nothing hostile is within 20 m; below a quarter flee (`walk-to` a point away from the nearest hostile unit's position, the way you came, or `exit`) and leave the dungeon if needed; never fight foes far above the character's level or several at once in the open; rest when fatigue is low; sell or drop junk past 80 % encumbrance; save after every quest step, level or good find; never commit crimes (attacking townspeople or guards, stealing, trespassing). A `refused` error (resting with enemies near, a menu open, dead) is the game saying "not now": change the situation instead of retrying.
 
 8. **Make progress through quests.** The journal (`quests`) says whom to see and where; `follow-waypoint` walks the active quest's guidance; `travel` crosses the map (it costs days and gold). Level the skills the class uses; repair gear below half condition; join the guilds that suit the class.
 
@@ -94,13 +94,14 @@ If `--list` shows nothing, the game was started without `--mcp`: ask the user to
 ### Example: one careful step of play over MCP
 
 ```text
-resource {"name": "nearby"}      -> creatures: [{"name":"Giant Rat","hostile":true,"distance":7.5,"bearing":-20,"health":8, ...}]
-resource {"name": "character"}   -> health 37/37, level 1
-fight {"radius": 20}              -> {"pending": true, "call": "c3", "since": 41}
-events {"since": 41, "kinds": ["command-completed", "entity-died", "player-died"]}
-                                  -> [{"event":"entity-died","data":{"name":"Giant Rat",...}},
-                                      {"event":"command-completed","data":{"call":"c3","ok":true,...}}]
-loot-all {"radius": 15}           -> {"pending": true, "call": "c4", ...}
+status {}                         -> {"character":{"name":"Nameless","level":1,...},"vitals":{"health":37,"max_health":37,...},...}
+nearby {"radius": 30, "filter": "hostile"}
+                                  -> {"units":[{"id":6617534122109077126,"name":"Rat","reaction":"hostile","distance":10.7,...}],...}
+attack {"target": "6617534122109077126"}
+                                  -> (answered when it is dead) {"killed":true,"swings":4,"seconds":3.8,...}
+events {"since": 41, "kinds": ["combat", "death"]}
+                                  -> [{"event":"combat","data":{"hook":"entity-died","name":"Rat","killer-load-id":1,...}}]
+loot-all {"radius": 15}           -> (answered when done) {"status":"done","looted":2,...}
 ```
 
 ### Example: a headless character of the agent's own, from a shell

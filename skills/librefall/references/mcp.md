@@ -19,25 +19,29 @@ Claude Code: `claude mcp add librefall-wren -- librefall-mcp --instance wren`, o
 ## Tools
 
 - **Every command of the game's command registry** is a tool (the same commands `librefallctl` runs), generated with the command's JSON schema. Names: the command name with `.` replaced by `_` (`window.focus` becomes `window_focus`). Read-only commands carry `readOnlyHint`, destructive ones (quit, loading over the running game) `destructiveHint`.
-- **Commands that take game time** (walking, attacking, resting, travelling) answer at once: `{"pending": true, "call": "c7", "command": "walk-to", "since": 41}`. The outcome arrives later as a `command-completed` event `{"call": "c7", "ok": true, "result": {...}}` (or `"ok": false, "error": "..."`). Wait for it with `events` (`since` = the `since` from the pending answer, `kinds` = `["command-completed"]`), observing between polls.
-- **`resource`** `{"name": "character"}`: any `librefall://` resource as JSON, for hosts that do not show resources to the model.
+- **Commands that take game time** (`walk-to`, `approach`, `attack`, `fight`, `loot-all`, `rest`, `wait`, `travel`, ...) answer when they end: `walk-to` on arrival, `attack` with `{"killed": true, ...}`, `fight` when no foe is left. The game keeps running meanwhile; with a progress token the server sends a progress notification every second ("walk-to: still running (4 s)"). Cancelling the request (or disconnecting) stops the command. Each outcome is also a `command-completed` event in the `events` stream.
+- **`resource`** `{"name": "status"}`: any `librefall://` resource as JSON, for hosts that do not show resources to the model.
 - **`events`** `{"since": N, "kinds": [...], "limit": 50}`: what happened after sequence number `N`. Pass the returned `next` as `since` next time. `missed: true` means older events were dropped (the record keeps 256): observe afresh.
 - A command named like one of these two is served as `game_<name>`.
 - A failed call is `isError` with the message and the error kind (`refused`, `not-found`, `invalid-params`, `unsupported`, ...). `refused` is the game saying "not now" (dead, in a menu, enemies near when resting): change the situation, do not retry blindly.
 
 ## Resources
 
+Each resource is **exactly the result of the read-only command of the same name** (the same JSON as the tool and `librefallctl -j`), so there is one shape to learn:
+
 | URI | Use it for |
 |---|---|
-| `librefall://character` | health / fatigue / magicka against their maxima, level, gold, attributes, skills, `dead` |
-| `librefall://inventory` | items with `index`, `equipped` slot, value, weight, condition, `junk`; `encumbrance` vs `max_encumbrance` |
-| `librefall://quests` | quest runs and the journal's lines: where to go next |
-| `librefall://location` | space (exterior / dungeon / interior), place, region, position, facing, date, `daytime` |
-| `librefall://nearby` | creatures (hostile?, health, level), people, loot within 40 m with `distance` and `bearing` |
-| `librefall://messages` | the last 64 on-screen messages and chat lines |
-| `librefall://instance` | which game this is: instance, pid, socket, tick, game time, last event number |
+| `librefall://status` | the first read: `character` (name, class, level, gold), `vitals`, `position`, `place`, `time`, `weather`, `nearby`, `target`, `autoplay`, `paused` |
+| `librefall://vitals` | `health` / `fatigue` / `magicka` against their maxima, `dead`, `level` |
+| `librefall://nearby` | `units` (foes, people, players: `id`, `name`, `reaction`, `health`, `level`, `position`, `distance`) and `loot`, nearest first |
+| `librefall://inventory` | the items (`uid`, `name`, `value`, `weight`, `condition`, `equipped`) and the gold |
+| `librefall://equipment`, `librefall://spells` | what is worn and wielded; the spellbook |
+| `librefall://quests` | quest runs, the newest journal lines, the waypoint: where to go next |
+| `librefall://position`, `librefall://map` | the feet and look; space, location, region, map pixel, the quest's next step |
+| `librefall://messages`, `librefall://party`, `librefall://time`, `librefall://info` | HUD messages; the group; date and hour; this instance |
+| `librefall://mcp` | this MCP server (its own shape): instance, socket, clients, the last event number |
 
-`bearing` is degrees clockwise from where the character faces: 0 ahead, 90 to the right, -90 to the left, 180 behind. Subscribe (`resources/subscribe`) to get `notifications/resources/updated` when one changes.
+Subscribe (`resources/subscribe`) to get `notifications/resources/updated` when one changes.
 
 ## Prompts
 
@@ -49,4 +53,4 @@ Each ends with the character's state at the moment it was asked for.
 
 ## Notifications
 
-Every event is sent as an MCP log message (`notifications/message`, logger `librefall`, `data` = `{"seq", "event", "tick", "time", "data"}`; level `warning` for `player-died`). Kinds include `message`, `chat-received`, `player-died`, `level-up`, `skill-raised`, `entity-died`, `item-picked-up`, `quest-started`, `quest-ended`, `quest-task-set`, `location-enter`, `dungeon-enter`, `rest-end`, `arrested`, `autoplay-changed`, `command-completed`, and the topics the game's command layer publishes. Most agent hosts do not show these to the model: poll `events` instead.
+Every event is sent as an MCP log message (`notifications/message`, logger `librefall`, `data` = `{"seq", "event", "tick", "time", "data"}`; level `warning` for `player-died`). Kinds: the command layer's topics (`messages`, `chat`, `combat`, `death`, `level-up`, `quest`, `location`, `autoplay`, `control`; hook events carry the hook's name in `data.hook`), the hook points it does not cover (`item-picked-up`, `item-bought`, `item-sold`, `inventory-changed`, `rest-start`, `rest-end`, `talk-started`, `travel-started`, `crime-committed`, `arrested`, `achievement-unlocked`, `save-slot-written`, ...), and `command-completed`. Most agent hosts do not show these to the model: poll `events` instead.

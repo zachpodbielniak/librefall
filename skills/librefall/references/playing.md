@@ -4,9 +4,9 @@ Daggerfall rewards caution. A character that dies loses everything since the las
 
 ## The loop
 
-1. **Observe.** `status` (or the `librefall://character` and `librefall://location` resources) and `nearby`. Note health, fatigue, magicka, encumbrance, the place and what is hostile within 30-40 m.
-2. **Decide one step.** One goal at a time: "kill the rat at bearing 40", "loot the body", "walk to the exit", "rest to full". Write the reason in a sentence before acting; it keeps long sessions coherent.
-3. **Act once.** One command. Commands that take game time (walking, fighting, resting, travelling) answer at once with a pending call; their outcome arrives as an event.
+1. **Observe.** `status` (or the `librefall://status` resource, the same JSON) and `nearby`. Note health, fatigue, magicka, encumbrance, the place and what is hostile within 30-40 m.
+2. **Decide one step.** One goal at a time: "kill the rat 10 m away", "loot the body", "walk to the exit", "rest to full". Write the reason in a sentence before acting; it keeps long sessions coherent.
+3. **Act once.** One command. Commands that take game time (walking, fighting, resting, travelling) answer when they end; the world keeps moving meanwhile.
 4. **Read what happened.** `events` since the last sequence number you saw (or `librefallctl subscribe`). Deaths, hits, loot, level-ups and quest steps all arrive there. Then observe again.
 
 Never queue many actions blind: the world moves between calls (foes approach, guards notice crimes).
@@ -16,7 +16,7 @@ Never queue many actions blind: the world moves between calls (foes approach, gu
 | Situation | Do |
 |---|---|
 | health below 50 % | stop attacking; back off; rest or drink a healing potion once no hostile creature is within 20 m |
-| health below 25 % | flee: walk directly away from the nearest hostile creature (bearing + 180), towards the way you came in; leave the dungeon if needed |
+| health below 25 % | flee: walk directly away from the nearest hostile unit (`walk-to` a point on the far side of you from its `position`), towards the way you came in, or `exit`; leave the dungeon if needed |
 | a foe several levels above the character | do not engage; go around or leave |
 | several foes at once | retreat to a corridor or doorway so they come one at a time, or leave |
 | fatigue near 0 | rest; an exhausted character barely hits |

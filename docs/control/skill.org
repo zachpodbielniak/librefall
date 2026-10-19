@@ -25,7 +25,7 @@ It teaches an agent to:
 | File | Holds |
 |------+-------|
 | =skills/librefall/SKILL.md= | the skill: frontmatter, triggers, prerequisites, the numbered instructions, output format, examples, constraints |
-| =skills/librefall/references/mcp.md= | connecting over MCP, the tools (generated from the command registry, =resource=, =events=, pending calls), the resources, the prompts, the notifications |
+| =skills/librefall/references/mcp.md= | connecting over MCP, the tools (generated from the command registry, long commands answered when they end, =resource=, =events=), the resources, the prompts, the notifications |
 | =skills/librefall/references/librefallctl.md= | the control socket and =librefallctl=: instances, commands, JSON output, events |
 | =skills/librefall/references/playing.md= | how to play well: the loop, the safety table, making progress, playing with the user online, autoplay |
 | =skills/librefall/references/multibox.md= | the multibox layout commands |
