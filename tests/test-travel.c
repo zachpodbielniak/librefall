@@ -528,6 +528,48 @@ test_session_refusals(
 	g_assert_true(lf_travel_plan(t->travel, t->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, &o, &plan,
 	                             &error));
 
+	/* G9: Roleplay and Realism's ship ports: no ship from a place that is
+	 * no port town (the player's pixel here); on land as before; off by
+	 * default */
+	{
+		g_autoptr(LfLocation) docks = NULL;
+		LfMapsFile *maps;
+		gint from_x;
+		gint from_y;
+		guint r;
+		guint l;
+
+		maps = lf_world_get_maps(lf_session_get_world(t->session));
+		g_assert_true(lf_maps_file_find_location_at_map_pixel(maps, LF_TS_TOWN_X, LF_TS_TOWN_Y, &r, &l, &error));
+		docks = lf_maps_file_get_location(maps, r, l, &error);
+		g_assert_no_error(error);
+		g_assert_true(lf_location_is_port_town(docks));
+		g_assert_true(lf_travel_get_player_pixel(t->session, &from_x, &from_y));
+		g_object_set(lf_session_get_config(t->session), "travel-ship-ports", TRUE, NULL);
+		lf_travel_options_init(&o);
+		o.travel_ship = TRUE;
+		if (!(from_x == LF_TS_TOWN_X && from_y == LF_TS_TOWN_Y)) {
+			g_assert_false(lf_travel_plan(t->travel, t->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, &o, &plan, &error));
+			g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+			g_assert_nonnull(strstr(error->message, "port town"));
+			g_clear_error(&error);
+		}
+		/* never to a place that is no port town (the region's empty pixel) */
+		g_assert_false(lf_travel_plan(t->travel, t->session, 3, 7, &o, &plan, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+		g_clear_error(&error);
+		o.travel_ship = FALSE;
+		g_assert_true(lf_travel_plan(t->travel, t->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, &o, &plan, &error));
+		g_assert_no_error(error);
+		g_object_set(lf_session_get_config(t->session), "travel-ship-ports", FALSE, NULL);
+		o.travel_ship = TRUE;
+		g_assert_true(lf_travel_plan(t->travel, t->session, 3, 7, &o, &plan, &error));
+		g_assert_no_error(error);
+		lf_travel_options_init(&o);
+		o.travel_ship = FALSE;
+		g_assert_true(lf_travel_plan(t->travel, t->session, LF_TS_TOWN_X, LF_TS_TOWN_Y, &o, &plan, &error));
+	}
+
 	/* a handler says no: nothing changes */
 	hour = lf_world_time_get_hour(clock);
 	t->deny = TRUE;

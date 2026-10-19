@@ -405,6 +405,29 @@ lf_travel_check_can_travel(
 
 /* --- planning --- */
 
+/* G9: is the location at a map pixel a port town (none: not) */
+static gboolean
+pixel_is_port(
+	LfMapsFile *maps,
+	gint        x,
+	gint        y
+){
+	g_autoptr(GError) error = NULL;
+	LfLocation *location;
+	gboolean port;
+	guint region;
+	guint index;
+
+	if (maps == NULL || !lf_maps_file_find_location_at_map_pixel(maps, x, y, &region, &index, &error))
+		return FALSE;
+	location = lf_maps_file_get_location(maps, region, index, NULL);
+	if (location == NULL)
+		return FALSE;
+	port = lf_location_is_port_town(location);
+	lf_location_unref(location);
+	return port;
+}
+
 gboolean
 lf_travel_plan(
 	LfTravel               *self,
@@ -445,6 +468,24 @@ lf_travel_plan(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
 		            "travel: you have no ship to sail");
 		return FALSE;
+	}
+	/* G9: Roleplay and Realism's ship ports (travel.ship-ports): a ship,
+	 * hired or owned, sails only from a port town to a port town */
+	if (options.travel_ship && lf_session_get_config(session) != NULL) {
+		gboolean ports;
+
+		ports = FALSE;
+		g_object_get(lf_session_get_config(session), "travel-ship-ports", &ports, NULL);
+		if (ports && !pixel_is_port(lf_world_get_maps(world), from_x, from_y)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "travel: ships sail only from a port town; there is no harbour here");
+			return FALSE;
+		}
+		if (ports && !pixel_is_port(lf_world_get_maps(world), to_x, to_y)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			            "travel: ships sail only to a port town; travel there by land");
+			return FALSE;
+		}
 	}
 
 	lf_travel_plan_compute(lf_world_get_maps(world), from_x, from_y, to_x, to_y, &options,
