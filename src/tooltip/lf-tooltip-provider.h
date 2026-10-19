@@ -39,10 +39,14 @@ G_BEGIN_DECLS
  * @LF_TOOLTIP_SOURCE_BANK: a bank window
  * @LF_TOOLTIP_SOURCE_ACTION_BAR: an item on an action bar
  * @LF_TOOLTIP_SOURCE_LINK: an item link (chat)
+ * @LF_TOOLTIP_SOURCE_MARKET: an auction house's listing or mailbox, or
+ *   the Sell tab's candidates (M18; the price is the listing's)
+ * @LF_TOOLTIP_SOURCE_TRADE: a player trade's offered items (M18)
  *
  * Where the hovered item is shown; field "source" of
  * %LF_HOOK_ITEM_TOOLTIP.  Nicks: "other", "inventory", "paper-doll",
- * "loot", "shop-buy", "shop-sell", "bank", "action-bar", "link".
+ * "loot", "shop-buy", "shop-sell", "bank", "action-bar", "link", "market"
+ * and "trade" (the last two added by the M21 integration).
  */
 typedef enum {
 	LF_TOOLTIP_SOURCE_OTHER,
@@ -53,7 +57,9 @@ typedef enum {
 	LF_TOOLTIP_SOURCE_SHOP_SELL,
 	LF_TOOLTIP_SOURCE_BANK,
 	LF_TOOLTIP_SOURCE_ACTION_BAR,
-	LF_TOOLTIP_SOURCE_LINK
+	LF_TOOLTIP_SOURCE_LINK,
+	LF_TOOLTIP_SOURCE_MARKET,
+	LF_TOOLTIP_SOURCE_TRADE
 } LfTooltipSource;
 
 GType lf_tooltip_source_get_type(void) G_GNUC_CONST;

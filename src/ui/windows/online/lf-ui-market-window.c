@@ -542,6 +542,58 @@ set_button(
 	lf_ui_win_set_shown(w, name, shown);
 }
 
+/* ------------------------------------------------------------------ */
+/* M21 integration (U21.3): the item tooltips on the rows              */
+
+/*
+ * record_item:
+ * The item a listing, a mailbox entry or a trade offer carries: its
+ * "state" (lf_item_save_state()), directly or under "item"
+ * (lf_market_item_to_variant()), built with the session's templates.
+ * NULL when the record has none or the state does not load.
+ */
+static LfItem *
+record_item(
+	LfUiManager *ui,
+	GVariant    *record
+){
+	g_autoptr(GVariant) inner = NULL;
+	g_autoptr(GVariant) state = NULL;
+	LfOnlineGoods *goods;
+	LfSession *session;
+
+	goods = lf_ui_market_window_get_goods(ui);
+	session = goods != NULL ? lf_online_goods_get_session(goods) : NULL;
+	if (session == NULL || record == NULL || lf_session_get_item_templates(session) == NULL)
+		return NULL;
+	inner = g_variant_lookup_value(record, "item", G_VARIANT_TYPE_VARDICT);
+	state = g_variant_lookup_value(inner != NULL ? inner : record, "state", G_VARIANT_TYPE_VARDICT);
+	if (state == NULL)
+		return NULL;
+	return lf_item_new_from_state(lf_session_get_item_templates(session), state, NULL);
+}
+
+/* binds row @name to @item's tooltip (@price < 0: the item's value), or unbinds it */
+static void
+bind_row(
+	LfUiWindows     *w,
+	const gchar     *name,
+	LfItem          *item,
+	LfTooltipSource  source,
+	const gchar     *price_label,
+	gint64           price
+){
+	LfUiFrame *frame;
+
+	frame = lf_ui_win_get(w, name, LF_TYPE_UI_BUTTON);
+	if (frame == NULL)
+		return;
+	if (item == NULL)
+		lf_ui_item_tooltip_unbind(frame);
+	else
+		lf_ui_item_tooltip_bind(frame, item, source, price_label, (gint)CLAMP(price, -1, (gint64)G_MAXINT));
+}
+
 static void
 mw_refresh(LfUiWindows *w)
 {
@@ -609,14 +661,27 @@ mw_refresh(LfUiWindows *w)
 		name = g_strdup_printf(LF_UI_MARKET_WINDOW_NAME "Row%u", i);
 		if (state->tab == TAB_SELL) {
 			guint index;
+			LfItem *item;
 
 			index = state->page * LF_UI_MARKET_WINDOW_ROWS + i;
-			if (state->items != NULL && index < state->items->len)
-				text = item_text((LfItem *)g_ptr_array_index(state->items, index));
+			item = state->items != NULL && index < state->items->len
+			       ? (LfItem *)g_ptr_array_index(state->items, index) : NULL;
+			if (item != NULL)
+				text = item_text(item);
+			bind_row(w, name, item, LF_TOOLTIP_SOURCE_MARKET, NULL, -1);
 		} else if (state->rows != NULL && i < g_variant_n_children(state->rows)) {
 			g_autoptr(GVariant) record = g_variant_get_child_value(state->rows, i);
+			g_autoptr(LfItem) item = NULL;
+			gint64 price;
 
 			text = state->tab == TAB_MAILBOX ? entry_text(record) : listing_text(record);
+			item = record_item(w->ui, record);
+			if (state->tab == TAB_MAILBOX || !g_variant_lookup(record, "price", "x", &price))
+				price = -1;
+			bind_row(w, name, item, LF_TOOLTIP_SOURCE_MARKET,
+			         price >= 0 ? LF_TR("Current Bid") : NULL, price);
+		} else {
+			bind_row(w, name, NULL, LF_TOOLTIP_SOURCE_MARKET, NULL, -1);
 		}
 		if (text != NULL) {
 			if (g_utf8_strlen(text, -1) > ROW_CHARS) {
@@ -1361,12 +1426,18 @@ show_offer(
 		name = g_strdup_printf("%s%u", prefix, i);
 		if (items != NULL && i < g_variant_n_children(items)) {
 			g_autoptr(GVariant) record = NULL;
+			g_autoptr(LfItem) item = NULL;
 			const gchar *item_name;
 
 			g_variant_get_child(items, i, "(&s@a{sv})", NULL, &record);
 			if (!g_variant_lookup(record, "name", "&s", &item_name))
 				item_name = "?";
 			text = g_strdup(item_name);
+			/* M21 integration: the offered item's tooltip */
+			item = record_item(w->ui, record);
+			bind_row(w, name, item, LF_TOOLTIP_SOURCE_TRADE, NULL, -1);
+		} else {
+			bind_row(w, name, NULL, LF_TOOLTIP_SOURCE_TRADE, NULL, -1);
 		}
 		set_button(w, name, text, text != NULL);
 	}
@@ -1439,6 +1510,8 @@ tw_refresh(LfUiWindows *w)
 			index = tw->pick_page * TRADE_ROWS + i;
 			if (index < items->len)
 				text = item_text((LfItem *)g_ptr_array_index(items, index));
+			bind_row(w, name, index < items->len ? (LfItem *)g_ptr_array_index(items, index) : NULL,
+			         LF_TOOLTIP_SOURCE_TRADE, NULL, -1);
 			set_button(w, name, text, text != NULL);
 		}
 	} else {

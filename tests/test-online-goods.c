@@ -1061,6 +1061,30 @@ listed(
 	       (guint)GPOINTER_TO_UINT(data);
 }
 
+/*
+ * M21 integration: the item tooltip of a window row (ui.item-tooltips
+ * on): the pointer rests on @frame_name; the item shown, or NULL
+ */
+static LfItem *
+row_tooltip(
+	Gt          *t,
+	const gchar *frame_name
+){
+	LfUiFrame *frame;
+	LfUiRect rect;
+
+	lf_ui_manager_update(t->ui, 1.0 / 60.0);
+	lf_ui_manager_layout(t->ui, 320, 200);
+	frame = lf_ui_manager_get_frame(t->ui, frame_name);
+	g_assert_nonnull(frame);
+	g_assert_true(lf_ui_frame_get_rect(frame, &rect));
+	lf_ui_item_tooltip_set_pointer(t->ui, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+	lf_ui_manager_pointer_move(t->ui, rect.x + rect.width * 0.5f, rect.y + rect.height * 0.5f);
+	lf_ui_manager_update(t->ui, 1.0 / 60.0);
+	lf_ui_item_tooltip_update(t->ui, 1.0);
+	return lf_ui_item_tooltip_get_shown(t->ui, NULL);
+}
+
 static void
 test_market_window(
 	Gt            *t,
@@ -1091,6 +1115,18 @@ test_market_window(
 	g_assert_true(lf_ui_windows_is_open(t->ui, LF_UI_WINDOW_KIND_MARKET));
 	g_assert_cmpstr(lf_ui_market_window_get_house(t->ui), ==, "region-3");
 	g_assert_true(run_until(t, row_starts, (gpointer)name));
+	/* M21 integration: the lot's WoW style tooltip, built from the listing's item state */
+	g_object_set(t->world.config, "ui-item-tooltips", TRUE, NULL);
+	{
+		LfItem *shown;
+		g_autofree gchar *shown_name = NULL;
+
+		shown = row_tooltip(t, "MarketWindowRow0");
+		g_assert_nonnull(shown);
+		shown_name = lf_item_get_name(shown);
+		g_assert_cmpstr(shown_name, ==, name);
+	}
+	g_object_set(t->world.config, "ui-item-tooltips", FALSE, NULL);
 	/* Deposit through the input box */
 	g_assert_true(lf_ui_market_window_click(t->ui, "Deposit"));
 	answer_box(t, "100");
