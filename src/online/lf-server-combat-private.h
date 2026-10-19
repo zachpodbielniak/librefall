@@ -75,8 +75,35 @@ lf_server_combat_door_box(
 	gfloat        *max
 );
 
-/* a level with the plan's geometry and doors (states from the plan),
- * not baked; NULL for a plan without geometry */
+/* the gaps unit (G2): the most ladders or water volumes a plan carries */
+#define LF_SERVER_COMBAT_MAX_LADDERS (2048u)
+#define LF_SERVER_COMBAT_MAX_WATER   (2048u)
+
+/* how fast walkers climb a ladder and swim, as a share of their speed */
+#define LF_SERVER_COMBAT_CLIMB_FACTOR (0.5)
+#define LF_SERVER_COMBAT_SWIM_FACTOR  (0.6)
+
+/* checks a plan's "ladders" (aa{sv}: foot and top (ddd), the top above
+ * the foot) and "water" (aa{sv}: box (dddddd), not empty); finite,
+ * within the limits; both optional */
+gboolean
+lf_server_combat_check_terrain(
+	GVariant  *plan,
+	GError   **error
+);
+
+/* the speed factor of a walker on the leg @from .. @to of @level: a
+ * ladder leg is climbed, water swum, the rest walked (1); 1 without a
+ * level */
+gdouble
+lf_server_combat_leg_factor(
+	LrgNavLevel  *level,
+	const gfloat *from,
+	const gfloat *to
+);
+
+/* a level with the plan's geometry, doors (states from the plan),
+ * ladders and water, not baked; NULL for a plan without geometry */
 LrgNavLevel *
 lf_server_combat_level_new(GVariant *plan);
 

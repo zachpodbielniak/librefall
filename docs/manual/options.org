@@ -455,6 +455,7 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.revenants= | =false= | boolean | Revenants: a foe that kills you, or escapes at low health, is remembered across deaths and reloads and returns later stronger, renamed and taunting; beaten, it yields: kill it for a trophy or spare it (M12; [[file:../entity/revenants.org][entity/revenants.org]]) |
 | =foes.revenant-return-chance= | =250= | 0 .. 1000 | Per mille of fresh hostile spawns (a dungeon's foes, a wilderness encounter) a due revenant joins; in its own lair it always stands (M12) |
 | =foes.revenant-flee-chance= | =50= | 0 .. 1000 | Per mille of foes that break and run when your blows bring them under a fifth of their health (a revenant three times as often); one that gets away becomes a revenant (M12) |
+| =foes.revenant-companion= | =false= | boolean | A spared revenant that becomes your ally fights at your side (a companion with a bot brain) until it falls or you leave the place (off: it leaves at once, as M12) (the gaps unit) |
 | =foes.revenant-lairs= | =true= | boolean | A revenant of the second grade and up claims a dungeon near where it was made as its lair, marked on the travel map; beating it there ends the feud (M12) |
 | =foes.revenant-bands= | =true= | boolean | A returning revenant brings followers of its own kind, one a grade past the first, three at most (M12) |
 
@@ -544,6 +545,7 @@ How the enemies think (M12).  =navigation= picks the navigator every walker in d
 | =ai.tactics= | =false= | boolean | Enemies fight as a group: at most two strike at once while the rest wait their turn on a ring around you, they back off after a blow, flank, call their allies, and archers and casters shoot from cover (implies the enhanced combat AI's motor) (M12) |
 | =ai.prop-cover= | =false= | boolean | Large billboard props (trees, statues, crates) block enemies' sight and every arrow and spell missile, yours too (M12) |
 | =ai.town-watch= | =false= | boolean | The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes) |
+| =ai.climb-ladders= | =false= | boolean | Foes and companions climb a dungeon's ladders on their way (with =ai.navigation= =navmesh=; off: classic, nobody climbs) (the gaps unit) |
 
 ** =delves=
 

@@ -46,7 +46,7 @@ Two deeds make a revenant (=lf_revenants_record()=), with =foes.revenants= on:
 | Deed | How |
 |------+-----|
 | *Slew* | =player-died= names the killer (=killer-load-id=): a foe of the active space becomes a revenant, or the revenant it stands as is raised a grade.  The killer is named at once and stands as the revenant (=out=); with Daggerfall's load on death the world it stood in is gone, and the ledger file (below) carries the revenant into the reloaded game as =biding=. |
-| *Fled* | A foe the player's blows bring under a fifth of its health (=LF_REVENANT_FLEE_HEALTH=) rolls once against =foes.revenant-flee-chance= (per mille, a revenant three times as often).  Won, it stops fighting and runs for =LF_REVENANT_FLEE_SECONDS= (6 s) at 4.5 m/s, turning round walls (a ray of the collision world).  Thirty metres off at any time, or more than twelve when its run ends, it has escaped: it is recorded (or raised) and leaves the world.  Caught within twelve metres, it is *cornered*: it turns, fights to the end and never runs again. |
+| *Fled* | A foe the player's blows bring under a fifth of its health (=LF_REVENANT_FLEE_HEALTH=) rolls once against =foes.revenant-flee-chance= (per mille, a revenant three times as often).  Won, it stops fighting and runs for =LF_REVENANT_FLEE_SECONDS= (6 s) at 4.5 m/s, turning round walls (a ray of the collision world).  Thirty metres off at any time, or more than twelve when its run ends, it has escaped: it is recorded (or raised) and leaves the world.  Caught within twelve metres, it is *cornered*: it turns, fights to the end and never runs again.  In a dungeon or an interior (the gaps unit G2) it runs through the space's navigator (=ai.navigation=, the walk grid or the mesh): every second it takes the floor it can reach nearest a point 12 m straight away from the player and a path there (no door opened), and runs along it; without a navigator or a way, the straight run. |
 
 A band follower's deed counts for its leader.  Never the city watch, a summoned minion, or a foe under =foes.min-level=.  A sixth living revenant makes the weakest, oldest biding one *forgotten* (=LF_REVENANTS_MAX=, 5); the ledger keeps the newest twelve ended feuds (=LF_REVENANTS_ENDED_MAX=) and the ids of the records it dropped, so no merge raises them again.
 
@@ -86,7 +86,7 @@ The player's blow that would kill a standing revenant leaves it at one health on
 | Choice | What comes |
 |--------+------------|
 | *Kill* (=lf_revenants_kill()=) | its trophy goes into its body (the pack when it leaves none): a weapon at the player's level of the grade's tier (uncommon, rare, epic, epic, legendary; =lf_revenant_trophy_tier()=, through gear tiers when they run), named "Grushnak's Grudge" (=lf_revenant_make_trophy_name()=), identified.  The feud ends =slain=, or =lair-cleared= in its own lair. |
-| *Spare* (=lf_revenants_spare()=) | it leaves the world.  Half of the spared (=LF_REVENANT_ALLY_PER_MILLE=, seeded), and every one spared in its own lair, become *allies*: the feud ends =spared= and it tells of another living revenant's lair (claiming one for it when lairs are on; the HUD says so and the lair is pinned).  The rest are *nemeses*: they bide a grade stronger and return. |
+| *Spare* (=lf_revenants_spare()=) | it leaves the world.  Half of the spared (=LF_REVENANT_ALLY_PER_MILLE=, seeded), and every one spared in its own lair, become *allies*: the feud ends =spared= and it tells of another living revenant's lair (claiming one for it when lairs are on; the HUD says so and the lair is pinned).  The rest are *nemeses*: they bide a grade stronger and return.  With =foes.revenant-companion= (the gaps unit G2, off: it leaves) an ally stays instead: at half health it joins the player's side as a companion, its body driven by a bot brain (an =LfBodyActor= added to the session's =LfBots= as a guest, =lf_bots_add_guest()=, damage role) that follows, fights, loots and rests; it leaves when it falls or the player leaves the space (=lf_revenants_get_ally_count()=). |
 
 * Lairs
 
@@ -131,6 +131,7 @@ All three are broadcast ([[file:../hooks/reference.org][hooks/reference.org]]). 
 | =foes.revenants= | =false= | the whole system |
 | =foes.revenant-return-chance= | 250 | per mille of fresh hostile spawns a due revenant joins |
 | =foes.revenant-flee-chance= | 50 | per mille of eligible foes that run under a fifth of their health (a revenant three times as often) |
+| =foes.revenant-companion= | =false= | a spared ally fights at the player's side for that place (G2) |
 | =foes.revenant-lairs= | =true= | lairs from the second grade |
 | =foes.revenant-bands= | =true= | bands from the second grade |
 
@@ -148,8 +149,8 @@ All three are broadcast ([[file:../hooks/reference.org][hooks/reference.org]]). 
 * Left
 
 - No revenant learns the player's habits, hides a weakness, makes a last stand or has a signature blow (Daggerfall Online's later feud arc); the telegraphed blows are U12.2's.
-- The choice is the message box, not a window of its own; a spared ally does not join the player as a companion (there are no companions until the delve companion of M12's delves).
+- The choice is the message box, not a window of its own.
 - The band follows its leader only by sharing its target; it does not scatter when the leader falls.
-- A fleeing foe runs in a straight line turned round walls by rays, without the navmesh (U12.1); a ledge does not stop it.
+- Outside (no navigator) a fleeing foe still runs in a straight line turned round walls by rays; a ledge does not stop it there.
 - Lairs need a claimable dungeon in the region where the revenant was made; the synthetic test world has none, so the automatic claim is covered on synthetic summaries and the claim itself through =lf_revenants_claim_lair()=.
 - Online (M16 ..) the ledger is the character's; nothing here is replicated yet.

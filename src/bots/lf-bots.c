@@ -96,7 +96,11 @@ struct _LfBots {
 
 	gint64            last_update_us;
 	guint             last_thinks;
+	guint             guests;       /* G2: the game's own brains (a delve's companion) */
 };
+
+/* G2: the mark of a guest bot */
+#define GUEST_KEY "lf-bots-guest"
 
 G_DEFINE_FINAL_TYPE(LfBots, lf_bots, G_TYPE_OBJECT)
 
@@ -173,7 +177,7 @@ config_difficulty(LfBots *self)
 static gboolean
 bots_running(LfBots *self)
 {
-	return config_bool(self, "bots-enabled") || config_bool(self, "bots-companions");
+	return config_bool(self, "bots-enabled") || config_bool(self, "bots-companions") || self->guests > 0;
 }
 
 static Companion *
@@ -371,6 +375,8 @@ drop_bot(
 	}
 	if (bot == self->player_bot)
 		self->player_bot = NULL;
+	if (g_object_get_data(G_OBJECT(bot), GUEST_KEY) != NULL && self->guests > 0)
+		self->guests--;
 	g_ptr_array_remove(self->bots, bot);
 }
 
@@ -504,6 +510,28 @@ lf_bots_add(
 	if (actor != LF_ACTOR(self->player_actor))
 		lf_bot_local_party_add(self->party, actor);
 	add_bot(self, bot, self->next_id);
+	return bot;
+}
+
+LfBot *
+lf_bots_add_guest(
+	LfBots    *self,
+	LfActor   *actor,
+	LfBotRole  role
+){
+	g_autoptr(LfBot) bot = NULL;
+
+	g_return_val_if_fail(LF_IS_BOTS(self), NULL);
+	g_return_val_if_fail(LF_IS_ACTOR(actor), NULL);
+
+	/* the game's own companion: whatever the bots' options say */
+	bot = lf_bot_new(actor, LF_BOT_PARTY(self->party), role, bot_seed(self, self->next_id));
+	lf_bot_set_difficulty(bot, config_difficulty(self));
+	g_object_set_data(G_OBJECT(bot), GUEST_KEY, GINT_TO_POINTER(1));
+	if (actor != LF_ACTOR(self->player_actor))
+		lf_bot_local_party_add(self->party, actor);
+	add_bot(self, bot, self->next_id);
+	self->guests++;
 	return bot;
 }
 

@@ -210,6 +210,35 @@ lf_nav_mesh_set_ladders_enabled(
 );
 
 /**
+ * lf_nav_mesh_get_ladders_enabled:
+ * @self: an #LfNavMesh
+ *
+ * Returns: whether paths may climb the ladder links (off until
+ *   lf_nav_mesh_set_ladders_enabled(); `ai.climb-ladders` switches it
+ *   through lf_navigator_ensure_for_world())
+ */
+gboolean
+lf_nav_mesh_get_ladders_enabled(LfNavMesh *self);
+
+/**
+ * lf_nav_mesh_is_ladder_leg:
+ * @self: an #LfNavMesh
+ * @from: (array fixed-size=3): a path point
+ * @to: (array fixed-size=3): the next path point
+ *
+ * Whether the leg from @from to @to is one of the mesh's ladder links
+ * (its foot and its top, either way): a walker climbs it.
+ *
+ * Returns: %TRUE for a ladder leg
+ */
+gboolean
+lf_nav_mesh_is_ladder_leg(
+	LfNavMesh    *self,
+	const gfloat *from,
+	const gfloat *to
+);
+
+/**
  * lf_nav_mesh_attach:
  * @self: an #LfNavMesh
  * @collision: the collision world the mesh was baked against

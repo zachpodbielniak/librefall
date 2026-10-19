@@ -37,6 +37,8 @@ struct _LfPlayerActor {
 	gfloat     walk_point[3];
 	gfloat     walk_tolerance;
 	guint      swings;
+	gboolean   rested;       /* G2: the rest running is ours */
+	guint      rests;
 };
 
 static void lf_player_actor_actor_init(LfActorInterface *iface);
@@ -249,6 +251,50 @@ player_take(
 	return loot != NULL && lf_loot_system_take(loot, container, item);
 }
 
+/*
+ * player_set_resting:
+ * G2: a brain that rests the player (hurt, nothing near) starts the
+ * session's rest until healed (Daggerfall's rules decide: no rest with
+ * foes near, in a town's streets and so on: refused, it walks on); told
+ * to stop, a rest it started is cancelled.
+ */
+static void
+player_set_resting(
+	LfActor  *actor,
+	gboolean  resting
+){
+	LfPlayerActor *self;
+	LfRest *rest;
+
+	self = LF_PLAYER_ACTOR(actor);
+	rest = self->session != NULL ? lf_session_get_rest(self->session) : NULL;
+	if (rest == NULL)
+		return;
+	if (resting && !lf_rest_is_resting(rest)) {
+		g_autoptr(GError) error = NULL;
+
+		stop_walking(self);
+		self->rested = lf_rest_start(rest, self->session, LF_REST_MODE_UNTIL_HEALED, 0, &error);
+		if (self->rested)
+			self->rests++;
+		else
+			g_debug("player actor: no rest: %s", error->message);
+	} else if (!resting && self->rested && lf_rest_is_resting(rest)) {
+		lf_rest_cancel(rest);
+		self->rested = FALSE;
+	} else if (!lf_rest_is_resting(rest)) {
+		self->rested = FALSE;
+	}
+}
+
+guint
+lf_player_actor_get_rests(LfPlayerActor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_ACTOR(self), 0);
+
+	return self->rests;
+}
+
 static void
 lf_player_actor_actor_init(LfActorInterface *iface)
 {
@@ -260,6 +306,7 @@ lf_player_actor_actor_init(LfActorInterface *iface)
 	iface->get_engaged = player_get_engaged;
 	iface->tick = player_tick;
 	iface->take = player_take;
+	iface->set_resting = player_set_resting;
 }
 
 /* --- GObject --- */

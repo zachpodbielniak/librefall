@@ -520,3 +520,5 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =photo.collision= | boolean | =true= |  | The photo camera is stopped by walls and the ground instead of passing through them (M21) |
 | =photo.grid= | boolean | =true= |  | Photo mode starts with the rule of thirds grid over the view (the panel's Grid row picks another; a grid is never in the photo) (M21) |
 | =photo.timer= | number | =0= | 0 .. 60 | Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21) |
+| =ai.climb-ladders= | boolean | =false= |  | Foes and companions climb a dungeon's ladders on their way to a target (ai.navigation navmesh); classic walkers never do |
+| =foes.revenant-companion= | boolean | =false= |  | A spared revenant that becomes your ally fights at your side (a companion with a bot brain) until it falls or you leave the place (off: it leaves at once, as M12) |

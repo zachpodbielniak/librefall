@@ -1086,6 +1086,119 @@ test_furniture_solid(
 	g_clear_error(&error);
 }
 
+/*
+ * The gaps unit (G2): a business's hires stand in its building.  A real
+ * building of the fixture's town (record 1, the one with interior
+ * models) bought, a shop opened there with two hires; entering the
+ * building puts both in the space as people with their names, on the
+ * floor round the shopkeeper or the door, apart; entering again keeps
+ * two, not four.
+ */
+static void
+test_business_staff(
+	Es            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfLocation) town = NULL;
+	g_autoptr(GPtrArray) candidates = NULL;
+	LfBusinesses *businesses;
+	LfNpcManager *npcs;
+	LfBusiness *shop;
+	LfWorld *world;
+	gfloat where[2][3];
+	guint found;
+	gint key;
+	guint id;
+	guint property;
+	guint r;
+	guint l;
+	guint i;
+
+	(void)data;
+	go_to_town(t);
+	world = lf_session_get_world(t->session);
+	businesses = lf_estate_get_businesses(t->estate);
+	key = -1;
+	property = 0;
+	{
+		guint month;
+
+		for (month = 0; month < 240 && property == 0; month++) {
+			g_autoptr(GPtrArray) listings = NULL;
+
+			listings = lf_estate_get_listings(t->estate);
+			for (i = 0; i < listings->len && property == 0; i++) {
+				LfPropertyListing *listing;
+
+				listing = (LfPropertyListing *)g_ptr_array_index(listings, i);
+				if (listing->for_rent ||
+				    lf_building_directory_lookup(lf_session_get_buildings(t->session), listing->building_key) == NULL ||
+				    (listing->building_key & 0xff) != 1)
+					continue;
+				fund(t, listing->price + 1000, 0);
+				key = listing->building_key;
+				property = lf_estate_buy(t->estate, key, &error);
+				g_assert_no_error(error);
+			}
+			if (property == 0) {
+				lf_world_time_raise_time(lf_session_get_world_time(t->session), 30.0 * 86400.0);
+				lf_estate_advance_to(t->estate, lf_estate_now(t->estate));
+			}
+		}
+	}
+	g_assert_cmpuint(property, !=, 0);
+	fund(t, lf_businesses_get_setup_cost(LF_BUSINESS_KIND_SHOP), 50000);
+	id = lf_businesses_open(businesses, property, LF_BUSINESS_KIND_SHOP, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(id, !=, 0);
+	shop = lf_businesses_get(businesses, id);
+	candidates = lf_businesses_get_candidates(businesses, id);
+	g_assert_cmpuint(lf_businesses_hire(businesses, id, 0, &error), !=, 0);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_businesses_hire(businesses, id, 0, &error), !=, 0);
+	g_assert_no_error(error);
+	g_assert_cmpuint(shop->staff->len, ==, 2);
+
+	g_assert_true(lf_maps_file_find_location(lf_world_get_maps(world), NULL, LF_TS_TOWN_NAME, &r, &l, &error));
+	town = lf_maps_file_get_location(lf_world_get_maps(world), r, l, &error);
+	npcs = lf_session_get_npcs(t->session);
+	for (l = 0; l < 2; l++) {
+		guint bx;
+		guint by;
+		guint record;
+
+		lf_building_directory_split_key(key, &bx, &by, &record);
+		g_assert_true(lf_world_enter_building(world, town, bx, by, record, -1, &error));
+		g_assert_no_error(error);
+		found = 0;
+		for (i = 0; i < lf_npc_manager_get_count(npcs); i++) {
+			LfNpc *npc;
+			guint k;
+
+			npc = lf_npc_manager_get_npc(npcs, i);
+			if ((lf_npc_get_load_id(npc) & G_GUINT64_CONSTANT(0xffffff0000000000)) != LF_STAFF_NPC_LOAD_ID_FLAG)
+				continue;
+			g_assert_cmpuint(found, <, 2);
+			for (k = 0; k < shop->staff->len; k++)
+				if (g_strcmp0(lf_npc_get_name(npc),
+				              ((LfStaffMember *)g_ptr_array_index(shop->staff, k))->name) == 0)
+					break;
+			g_assert_cmpuint(k, <, shop->staff->len);
+			g_assert_true(lf_npc_get_flat(npc, NULL, NULL));
+			g_assert_cmpint(lf_npc_get_building_key(npc), ==, key);
+			lf_npc_get_position(npc, where[found]);
+			found++;
+		}
+		g_assert_cmpuint(found, ==, 2);
+		/* apart, on one floor */
+		g_assert_cmpfloat(hypotf(where[0][0] - where[1][0], where[0][2] - where[1][2]), >, 0.5f);
+		g_assert_cmpfloat(fabsf(where[0][1] - where[1][1]), <, 1.0f);
+		g_assert_true(lf_world_exit_interior(world, &error));
+		g_assert_no_error(error);
+	}
+}
+
 /* ------------------------------------------------------------------ */
 /* businesses                                                          */
 /* ------------------------------------------------------------------ */
@@ -2061,6 +2174,7 @@ main(
 	g_test_add("/estate/furniture", Es, NULL, es_setup, test_furniture, es_teardown);
 	g_test_add("/estate/furniture-solid", Es, NULL, es_setup, test_furniture_solid, es_teardown);
 	g_test_add("/estate/business", Es, NULL, es_setup, test_business, es_teardown);
+	g_test_add("/estate/business-staff", Es, NULL, es_setup, test_business_staff, es_teardown);
 	g_test_add("/estate/business-demand", Es, NULL, es_setup, test_business_demand, es_teardown);
 	g_test_add("/estate/business-events", Es, NULL, es_setup, test_business_events, es_teardown);
 	g_test_add("/estate/stock-sources", Es, NULL, es_setup, test_stock_sources, es_teardown);

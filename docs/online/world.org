@@ -38,6 +38,11 @@ When a room opens (=LfServer::room-opened=), the world asks its room source (=lf
 | =foes= | =aa{sv}= | =id= u, =name= s, =mobile= i, =level= u, =health= u (1 .. 100000), =damage-min= u, =damage-max= u, =armor= u (the chance in percent a blow misses, at most 95), =speed= d (world units per second, default 3), =x= =y= =z= d, =gold= u, =items= =a(syuay)= (name, =LfItemTier=, value, item state) |
 | =doors= | =aa{sv}= | =id= u, =x= =y= =z= d, =open= b, =locked= b |
 | =containers= | =aa{sv}= | =id= u, =name= s, =x= =y= =z= d, =gold= u, =items= =a(syuay)= |
+| =geometry= | =ay= | the walls and floors (U17.5, [[file:combat.org][combat.org]]) |
+| =ladders= | =aa{sv}= | =foot= =top= =(ddd)= (the gaps unit G2: off-mesh ladder links of the walk mesh, [[file:combat.org][combat.org]]) |
+| =water= | =aa{sv}= | =box= =(dddddd)= (G2: swim volumes, the surface their top) |
+| =npcs= | =aa{sv}= | (G2) =id= u, =name= s, =x= =y= =z= d, =yaw= d, =look= u: people who stand there (=LF_ONLINE_ENTITY_NPC=, their look =lf_staff_npc_pack_look()=) |
+| =props= | =aa{sv}= | (G2) =id= u, =name= s, =model= u (an ARCH3D model id, nonzero), =x= =y= =z= d, =yaw= d: furniture (=LF_ONLINE_ENTITY_PROP=) |
 | =spawn= | =(ddd)= | where the dead stand again |
 | =inn= | b | rest heals =inn-heal-factor= times faster |
 
@@ -47,6 +52,10 @@ Two sources come with librefall:
 
 - =LfServerPlanSource= (=lf-server-room-source.h=): plans given as data (=lf_server_plan_source_set_plan()=); the default source of a server is one without plans, so a plain server runs nothing (as in M16).  Tests, mods and hand-made event rooms use it.
 - =LfServerSessionSource= (=lf-server-session-source.h=): a headless =LfSession= on the server's own ARENA2 install enters the room's space through =lf_world_restore_state()= (the transitions a saved game uses) and reads it back (=lf_server_session_source_plan_session()=): the living enemies with Daggerfall's numbers (name, mobile id, level, maximum health, the first attack's damage, armor value as a miss chance of =(10 - armor) * 5= percent up to 60, gold, items), the action doors (load id, open, lock level) and the loot containers that are not bodies.  Object ids are the scene load ids folded to 32 bits (Daggerfall's are 64-bit; a collision takes the next free id, in the scene's order, so a space plans the same ids every time); clients never name objects by them (doors are matched by position, foes stand as puppets).  The session has FALL.EXE's item templates (from the install's parent directory), so foes keep their inventories when the session enters a space again; it never saves (=saves.autosave= off).  Dungeons and building interiors are built; exteriors and custom interiors give an empty plan (the overworld's foes are each game's own encounters).  =librefall-server= uses it when its =arena2= key names an install.
+
+** People and furniture (the gaps unit, G2)
+
+A plan's =npcs= and =props= are published when the room wakes, as entities of the kinds =npc= and =prop= (=LfOnlineEntityKind=, appended): a person's flags are its look, a prop's its model id; the room's description lists them (=npcs= and =props=, =a(usuddd)=: id, name, look or model, position).  Nothing changes them and the memory does not keep them.  The estate's businesses (M18) put their hires in their building the same way: while players are in a business's interior room (=interior:X,Y:BX,BY:R= of its deed =b<X>-<Y>-<KEY>=) each hire stands there as an =npc= entity (object ids =0x53000000= + its index), with the look of =lf_staff_npc_pack_look()=, round the room's spawn on its walk mesh (or a plain ring without one); a room nobody is in shows nobody, a changed staff is shown anew (=lf_server_estate_get_staff_shown()=).  The client (=lf-world-game.c=, =follow_figures()=) stands the realm's people in the session as static people with that look and the name (=lf_staff_npc_new()=; they talk), moved where the realm says, and draws its props with their models; what the realm no longer shows leaves.  People and props never make the client defer its own foes (=room_mode()=).
 
 ** Foes
 

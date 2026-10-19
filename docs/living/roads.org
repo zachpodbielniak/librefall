@@ -102,5 +102,5 @@ The game also consumes =activate= on a near caravan's or traveller's body and =n
 * Left
 
 - Parties walk the route's polyline through pixel centres; the painted road inside a pixel bends a little differently, so a party can walk a few metres beside the painted road.
-- Bodies stand on the ground but do not collide or path around obstacles (their law is the route), and they are not talked to beyond the caravan's trade and a traveller's greeting.
+- Bodies stand on the ground; since the gaps unit (G2) none stands inside a house or behind a wall from its party (=keep_clear()=: the chest-high line from the leader on the route to the body's spot is cast against the collision, a hit pulls the body back half a unit short of it), but the leader walks the route itself and nobody paths round a block (the exterior planner of the gaps unit G7 is the seam).  They are not talked to beyond the caravan's trade and a traveller's greeting.
 - The caravan's purse does not limit what its merchant pays (the economy's shops have no purse).

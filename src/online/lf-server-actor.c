@@ -441,7 +441,9 @@ next_point(
 		point[0] = self->path[self->path_i * 3];
 		point[1] = self->path[self->path_i * 3 + 1];
 		point[2] = self->path[self->path_i * 3 + 2];
-		if (flat(at, point) >= 0.15)
+		/* the gaps unit (G2): a ladder's top over its foot is not reached
+		 * until climbed */
+		if (flat(at, point) >= 0.15 || fabs(at[1] - point[1]) > 1.0)
 			break;
 		self->path_i++;
 	}
@@ -602,8 +604,23 @@ actor_tick(
 				leg = sqrt((next[0] - at[0]) * (next[0] - at[0]) + (next[1] - at[1]) * (next[1] - at[1]) +
 				           (next[2] - at[2]) * (next[2] - at[2]));
 				if (leg > 1e-6) {
+					gdouble from[3];
+
+					/* the gaps unit (G2): ladders and water are slower; a
+					 * ladder's leg runs from the path's previous point */
+					memcpy(from, at, sizeof(from));
+					if (self->path != NULL && self->path_i > 0 && self->path_i < self->path_n) {
+						from[0] = self->path[(self->path_i - 1) * 3];
+						from[1] = self->path[(self->path_i - 1) * 3 + 1];
+						from[2] = self->path[(self->path_i - 1) * 3 + 2];
+					}
+					step *= lf_server_world_leg_factor(world,
+					                                   lf_server_get_player_room(self->server,
+					                                                             self->account),
+					                                   from, next);
 					step = MIN(step, leg);
-					yaw = atan2(next[0] - at[0], next[2] - at[2]) * 180.0 / G_PI;
+					if (fabs(next[0] - at[0]) > 1e-6 || fabs(next[2] - at[2]) > 1e-6)
+						yaw = atan2(next[0] - at[0], next[2] - at[2]) * 180.0 / G_PI;
 					for (i = 0; i < 3; i++)
 						at[i] += (next[i] - at[i]) * step / leg;
 					move_body(self, at, yaw);

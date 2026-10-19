@@ -694,6 +694,35 @@ lf_steed_follow_step(
 	gpointer            user_data
 );
 
+/**
+ * lf_steed_avoid:
+ * @collision: (nullable): the space's collision world
+ * @before: (array fixed-size=3): where the steed stood before its step
+ * @where: (inout) (array fixed-size=3): where the step took it
+ * @heading: (inout): the way it faces, degrees
+ * @ground: (nullable) (scope call) (closure user_data): the ground
+ * @user_data: data for @ground
+ *
+ * The gaps unit (G2): a following steed's step (lf_steed_follow_step())
+ * that would take its body (0.7 units wide at the chest) into the
+ * collision (a house, a wall) is turned 45, 90 or 135 degrees to either
+ * side at the same length, onto ground no steeper than
+ * %LF_STEED_MAX_SLOPE; when every turn is blocked it stays at @before.
+ * A local turn: walking round a whole block is the exterior planner's.
+ *
+ * Returns: %TRUE when @where is clear (moved or turned), %FALSE when the
+ *   steed stays at @before
+ */
+gboolean
+lf_steed_avoid(
+	LfCollisionWorld  *collision,
+	const gfloat      *before,
+	gfloat            *where,
+	gfloat            *heading,
+	LfSteedGroundFunc  ground,
+	gpointer           user_data
+);
+
 /* ------------------------------------------------------------------ */
 /* LfSteedOffer                                                       */
 /* ------------------------------------------------------------------ */

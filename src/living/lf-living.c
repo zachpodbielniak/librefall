@@ -1280,6 +1280,48 @@ lf_living_attack(
 	return TRUE;
 }
 
+/*
+ * lf_living_watch_on_patrol:
+ * G2: the town's watch is a fifth of its defence (a city 8, a hamlet 4,
+ * a village 2, else 1), each member a seeded day plan of the watch role:
+ * those whose plan says patrol this hour walk the streets.
+ */
+guint
+lf_living_watch_on_patrol(LfSession *session)
+{
+	LfLiving *self;
+	LfLocation *location;
+	LfWorld *world;
+	const LfLocationSummary *summary;
+	const gchar *name;
+	guint32 town_seed;
+	gint total;
+	gint hour;
+	gint i;
+	guint on;
+
+	g_return_val_if_fail(session == NULL || LF_IS_SESSION(session), 0);
+
+	self = session != NULL ? lf_living_get_for_session(session) : NULL;
+	if (self == NULL || !lf_living_schedules_enabled(self))
+		return 0;
+	world = lf_session_get_world(session);
+	location = world != NULL ? lf_world_get_location(world) : NULL;
+	if (location == NULL)
+		return 0;
+	summary = lf_location_get_summary(location);
+	total = MAX(1, lf_living_get_town_defence(summary != NULL ? summary->location_type : LF_LOCATION_TYPE_NONE) / 5);
+	name = lf_location_get_name(location);
+	town_seed = g_str_hash(name != NULL ? name : "");
+	hour = lf_living_session_hour(session);
+	on = 0;
+	for (i = 0; i < total; i++)
+		if (lf_day_plan_get_activity(LF_LIVING_ROLE_WATCH, hour, -1, 25, town_seed * 31u + (guint32)i) ==
+		    LF_LIVING_ACTIVITY_PATROL)
+			on++;
+	return on;
+}
+
 gint
 lf_living_get_town_defence(LfLocationType type)
 {
@@ -1621,6 +1663,51 @@ place_body(
 		out[1] = fallback != NULL ? fallback[1] : out[1];
 }
 
+/*
+ * keep_clear:
+ * G2: a body never stands inside a house or behind a wall from its party:
+ * the chest-high line from the first body (the leader, on the route) to
+ * @out is cast against the space's collision; a hit pulls the body back
+ * along it to half a unit short of what it met, onto the ground there.
+ */
+static void
+keep_clear(
+	LfCollisionWorld *collision,
+	LfOverworld      *ov,
+	const gfloat     *leader,
+	gfloat           *out
+){
+	LfCollisionHit hit;
+	gfloat origin[3];
+	gfloat direction[3];
+	gfloat length;
+	gfloat keep;
+	gfloat ground;
+	guint k;
+
+	if (collision == NULL)
+		return;
+	for (k = 0; k < 3; k++) {
+		origin[k] = leader[k];
+		direction[k] = out[k] - leader[k];
+	}
+	origin[1] += 1.0f;
+	direction[1] = 0.0f;
+	length = sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+	if (length < 1e-3f)
+		return;
+	direction[0] /= length;
+	direction[2] /= length;
+	if (!lf_collision_world_raycast(collision, origin, direction, length + 0.4f, &hit))
+		return;
+	keep = MAX(hit.distance - 0.5f, 0.0f);
+	out[0] = leader[0] + direction[0] * keep;
+	out[2] = leader[2] + direction[2] * keep;
+	out[1] = leader[1];
+	if (lf_overworld_get_ground_height(ov, out[0], out[2], &ground))
+		out[1] = ground;
+}
+
 /* a peaceful party's bodies: in file by day, a ring at camp or in a fight */
 static void
 stand_bodies(
@@ -1628,6 +1715,7 @@ stand_bodies(
 	LfLivingGroup *group,
 	LfOverworld   *ov
 ){
+	LfCollisionWorld *collision;
 	gfloat player[3];
 	gdouble lx;
 	gdouble lz;
@@ -1637,6 +1725,8 @@ stand_bodies(
 	gint i;
 
 	lf_session_get_player_position(self->session, player);
+	collision = lf_session_get_world(self->session) != NULL
+	            ? lf_world_get_collision(lf_session_get_world(self->session)) : NULL;
 	g_array_set_size(group->bodies, 0);
 	walking = group->state == LF_LIVING_STATE_TRAVELLING;
 	count = MAX(group->members, 0);
@@ -1675,6 +1765,9 @@ stand_bodies(
 			body.yaw = (gfloat)fmod(atan2(cos(angle), sin(angle)) * 180.0 / G_PI + 360.0, 360.0);
 		}
 		place_body(ov, wx, wz, player, body.position);
+		/* G2: round a corner of the route, not through the house on it */
+		if (i > 0)
+			keep_clear(collision, ov, g_array_index(group->bodies, LfLivingBody, 0).position, body.position);
 		body_look(group, (guint)i, i < group->guards, &body);
 		g_array_append_val(group->bodies, body);
 	}

@@ -76,12 +76,40 @@ typedef struct {
 } Link;
 
 /* a foe's flight (object data FLEE_DATA_KEY) */
+/* G2: the most points of a flight's path, how often it is planned again,
+ * how far ahead of the runner its goal lies */
+#define FLIGHT_PATH_POINTS (48u)
+#define FLIGHT_REPLAN      (1.0)
+#define FLIGHT_GOAL        (12.0f)
+
 typedef struct {
 	gboolean rolled;          /* its one roll under the line is spent */
 	gboolean running;
 	gboolean cornered;        /* caught: it never runs again */
 	gdouble  clock;
+	/* G2: its way through the space's navigator */
+	gfloat   path[FLIGHT_PATH_POINTS * 3];
+	guint    path_n;
+	guint    path_i;
+	gdouble  replan;          /* seconds until the way is planned again */
 } Flight;
+
+/* G2: a spared revenant fighting at the player's side (foes.revenant-companion) */
+typedef struct {
+	LfBodyActor *actor;
+	guint        bot;
+	guint        revenant;
+} Ally;
+
+static void
+ally_free(gpointer data)
+{
+	Ally *ally;
+
+	ally = (Ally *)data;
+	g_clear_object(&ally->actor);
+	g_free(ally);
+}
 
 struct _LfRevenants {
 	GObject      parent_instance;
@@ -106,9 +134,12 @@ struct _LfRevenants {
 	gfloat       pending_feet[3];
 	gboolean     pending_lair;     /* its lair: a spot is looked for */
 	gboolean     executing;        /* a kill is running lf_entity_die() */
+	GPtrArray   *allies;           /* G2: Ally*, spared ones at the player's side */
 };
 
 G_DEFINE_FINAL_TYPE(LfRevenants, lf_revenants, G_TYPE_OBJECT)
+
+static void drop_allies(LfRevenants *self, gboolean all);
 
 static void
 link_free(gpointer data)
@@ -133,6 +164,8 @@ lf_revenants_dispose(GObject *object)
 				lf_hook_bus_disconnect(self->hooks, self->hook_ids[i]);
 	memset(self->hook_ids, 0, sizeof(self->hook_ids));
 	g_clear_object(&self->hooks);
+	if (self->allies != NULL)
+		drop_allies(self, TRUE);
 	if (self->session != NULL)
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 	self->session = NULL;
@@ -150,6 +183,7 @@ lf_revenants_finalize(GObject *object)
 	g_free(self->directory);
 	g_ptr_array_unref(self->records);
 	g_array_unref(self->forgotten);
+	g_clear_pointer(&self->allies, g_ptr_array_unref);
 	G_OBJECT_CLASS(lf_revenants_parent_class)->finalize(object);
 }
 
@@ -191,6 +225,7 @@ lf_revenants_init(LfRevenants *self)
 	self->character = g_strdup("");
 	self->next_id = 1;
 	self->records = g_ptr_array_new_with_free_func((GDestroyNotify)lf_revenant_unref);
+	self->allies = g_ptr_array_new_with_free_func(ally_free);
 	self->forgotten = g_array_new(FALSE, FALSE, sizeof(guint));
 }
 
@@ -1429,7 +1464,94 @@ on_damage_applied(
 	return FALSE;
 }
 
-/* one step of a run away from the player, round a wall in its way */
+/*
+ * flee_by_navigator:
+ * G2: a flight through the space's navigator (dungeons and interiors):
+ * every FLIGHT_REPLAN seconds (or when its way is walked) the runner
+ * takes the floor nearest a point FLIGHT_GOAL metres straight away from
+ * the player that it can reach (lf_navigator_project_near(), its own
+ * region) and a path there (no doors opened), and runs along it.  FALSE
+ * when there is no navigator or no way: the straight run decides.
+ */
+static gboolean
+flee_by_navigator(
+	LfRevenants  *self,
+	LfEnemy      *enemy,
+	Flight       *flight,
+	const gfloat *away,
+	gfloat        step
+){
+	g_autoptr(GError) error = NULL;
+	LfEntityManager *entities;
+	LfNavigator *navigator;
+	LfWorld *world;
+	gfloat from[3];
+	guint k;
+
+	entities = entities_of(self);
+	world = entities != NULL ? lf_entity_manager_get_world(entities) : NULL;
+	if (world == NULL || (lf_world_get_space(world) != LF_SPACE_DUNGEON &&
+	                      lf_world_get_space(world) != LF_SPACE_INTERIOR))
+		return FALSE;
+	navigator = lf_navigator_ensure_for_world(world, &error);
+	if (navigator == NULL)
+		return FALSE;
+	lf_entity_get_position(LF_ENTITY(enemy), from);
+
+	/* --- the way: planned anew when old or walked --- */
+	flight->replan -= (gdouble)step / MAX(LF_REVENANT_FLEE_SPEED, 0.01f);
+	if (flight->path_i >= flight->path_n || flight->replan <= 0.0) {
+		g_autofree gfloat *points = NULL;
+		gfloat goal[3];
+		gfloat floor[3];
+		guint n;
+
+		flight->replan = FLIGHT_REPLAN;
+		flight->path_n = 0;
+		flight->path_i = 0;
+		goal[0] = from[0] + away[0] * FLIGHT_GOAL;
+		goal[1] = from[1];
+		goal[2] = from[2] + away[2] * FLIGHT_GOAL;
+		if (!lf_navigator_project_near(navigator, goal, from, FLIGHT_GOAL * 0.75f, floor))
+			return FALSE;
+		points = lf_navigator_find_path(navigator, from, floor, 0, NULL, NULL, NULL, &n, NULL);
+		if (points == NULL || n < 3)
+			return FALSE;
+		n = MIN(n / 3, FLIGHT_PATH_POINTS);
+		memcpy(flight->path, points, sizeof(gfloat) * 3 * n);
+		flight->path_n = n;
+	}
+
+	/* --- along it --- */
+	while (step > 1e-4f && flight->path_i < flight->path_n) {
+		const gfloat *point;
+		gfloat dx;
+		gfloat dz;
+		gfloat d;
+
+		point = flight->path + flight->path_i * 3;
+		dx = point[0] - from[0];
+		dz = point[2] - from[2];
+		d = sqrtf(dx * dx + dz * dz);
+		if (d <= step) {
+			for (k = 0; k < 3; k++)
+				from[k] = point[k];
+			step -= d;
+			flight->path_i++;
+			continue;
+		}
+		from[0] += dx / d * step;
+		from[2] += dz / d * step;
+		from[1] += (point[1] - from[1]) * MIN(step / d, 1.0f);
+		lf_entity_set_yaw(LF_ENTITY(enemy), atan2f(dx, dz) * (gfloat)(180.0 / G_PI));
+		step = 0.0f;
+	}
+	lf_entity_set_position(LF_ENTITY(enemy), from);
+	return TRUE;
+}
+
+/* one step of a run away from the player: through the navigator (G2), or
+ * straight, round a wall in its way */
 static void
 run_from(
 	LfRevenants *self,
@@ -1460,6 +1582,8 @@ run_from(
 		away[2] /= length;
 	}
 	step = LF_REVENANT_FLEE_SPEED * (gfloat)delta;
+	if (flee_by_navigator(self, enemy, flight_of(enemy), away, step))
+		return;
 	entities = entities_of(self);
 	collision = entities != NULL ? lf_entity_manager_get_collision_world(entities) : NULL;
 	for (attempt = 0; attempt < (gint)G_N_ELEMENTS(turns); attempt++) {
@@ -1777,6 +1901,30 @@ lf_revenants_spare(
 	if (out_mercy != NULL)
 		*out_mercy = mercy;
 
+	/* --- G2: with foes.revenant-companion an ally joins the player's
+	 * side for this space (an LfBodyActor driven by a guest bot of the
+	 * session's LfBots) instead of leaving --- */
+	if (mercy == LF_REVENANT_MERCY_ALLY && option_bool(self, "foes-revenant-companion", FALSE) &&
+	    self->session != NULL && lf_bots_get_for_session(self->session) != NULL) {
+		LfRevenant *told;
+		LfBot *bot;
+		Ally *ally;
+
+		unlink_enemy(revenant, enemy);
+		told = inform(self, revenant);
+		revenant->told = told != NULL ? told->id : 0;
+		end_feud(self, revenant, NULL, LF_REVENANT_END_SPARED, told != NULL ? told->name : NULL);
+		lf_entity_set_health(LF_ENTITY(enemy), MAX(1, lf_entity_get_max_health(LF_ENTITY(enemy)) / 2));
+		ally = g_new0(Ally, 1);
+		ally->actor = lf_body_actor_new(self->session, enemy, NULL);
+		bot = lf_bots_add_guest(lf_bots_get_for_session(self->session), LF_ACTOR(ally->actor),
+		                        LF_BOT_ROLE_DAMAGE);
+		ally->bot = lf_bot_get_id(bot);
+		ally->revenant = revenant->id;
+		g_ptr_array_add(self->allies, ally);
+		return TRUE;
+	}
+
 	/* --- it leaves the world either way --- */
 	unlink_enemy(revenant, enemy);
 	if (entities_of(self) != NULL)
@@ -1862,6 +2010,54 @@ on_died(
 }
 
 /* =========================================================================
+ * G2: spared allies at the player's side
+ * ========================================================================= */
+
+/* allies that fell or were left in another space go (all of them with @all) */
+static void
+drop_allies(
+	LfRevenants *self,
+	gboolean     all
+){
+	LfEntityManager *entities;
+	LfBots *bots;
+	guint i;
+
+	entities = entities_of(self);
+	bots = self->session != NULL ? lf_bots_get_for_session(self->session) : NULL;
+	i = 0;
+	while (i < self->allies->len) {
+		Ally *ally;
+		LfEnemy *body;
+		gboolean here;
+		guint k;
+
+		ally = (Ally *)g_ptr_array_index(self->allies, i);
+		body = lf_body_actor_get_body(ally->actor);
+		here = FALSE;
+		for (k = 0; entities != NULL && body != NULL && k < lf_entity_manager_get_count(entities); k++)
+			if (lf_entity_manager_get_entity(entities, k) == LF_ENTITY(body))
+				here = TRUE;
+		if (!all && here && !lf_entity_is_dead(LF_ENTITY(body))) {
+			i++;
+			continue;
+		}
+		if (bots != NULL)
+			(void)lf_bots_remove(bots, ally->bot);
+		lf_body_actor_release(ally->actor);
+		g_ptr_array_remove_index(self->allies, i);
+	}
+}
+
+guint
+lf_revenants_get_ally_count(LfRevenants *self)
+{
+	g_return_val_if_fail(LF_IS_REVENANTS(self), 0);
+
+	return self->allies->len;
+}
+
+/* =========================================================================
  * The tick
  * ========================================================================= */
 
@@ -1881,6 +2077,8 @@ lf_revenants_update(
 	player = player_of(self);
 	if (self->pending_id != 0)
 		run_pending(self);
+	if (self->allies->len > 0)
+		drop_allies(self, FALSE);
 	run_flights(self, player, delta);
 
 	/* --- the standing and kneeling: taunts, the choice --- */

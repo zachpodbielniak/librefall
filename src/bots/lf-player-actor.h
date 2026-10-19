@@ -48,6 +48,18 @@ lf_player_actor_new(LfSession *session);
 guint
 lf_player_actor_get_swings(LfPlayerActor *self);
 
+/**
+ * lf_player_actor_get_rests:
+ * @self: an #LfPlayerActor
+ *
+ * The gaps unit (G2): a brain resting the player starts the session's
+ * rest until healed (lf_rest_start(), Daggerfall's rules deciding).
+ *
+ * Returns: the rests started since the actor was made
+ */
+guint
+lf_player_actor_get_rests(LfPlayerActor *self);
+
 G_END_DECLS
 
 #endif /* LF_PLAYER_ACTOR_H */

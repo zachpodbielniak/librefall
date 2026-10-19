@@ -55,6 +55,7 @@ struct _LfNavMesh {
 	GArray         *doors;          /* guint64 load ids, tag = index + 1 */
 	guint           n_ladders;
 	gboolean        ladders;
+	GArray         *ladder_ends;    /* gfloat foot[3] top[3] per ladder link */
 };
 
 static void lf_nav_mesh_navigator_init(LfNavigatorInterface *iface);
@@ -88,6 +89,7 @@ lf_nav_mesh_finalize(GObject *object)
 	self = LF_NAV_MESH(object);
 	g_clear_object(&self->mesh);
 	g_clear_pointer(&self->doors, g_array_unref);
+	g_clear_pointer(&self->ladder_ends, g_array_unref);
 	G_OBJECT_CLASS(lf_nav_mesh_parent_class)->finalize(object);
 }
 
@@ -257,6 +259,45 @@ merge_ladders(GArray *ladders)
 	} while (merged);
 }
 
+GArray *
+lf_nav_mesh_collect_ladders(
+	const gfloat  *vertices,
+	guint          n_floats,
+	const guint32 *tags,
+	guint          n_tags
+){
+	g_autoptr(GArray) ladders = NULL;
+	GArray *boxes;
+	guint i;
+
+	ladders = g_array_new(FALSE, FALSE, sizeof(Ladder));
+	for (i = 0; vertices != NULL && tags != NULL && i + 9 <= n_floats; i += 9)
+		if (i / 9 < n_tags && tags[i / 9] == LF_COLLISION_TAG_LADDER)
+			add_ladder_triangle(ladders, vertices + i);
+	merge_ladders(ladders);
+	boxes = g_array_sized_new(FALSE, FALSE, sizeof(gfloat), ladders->len * 6);
+	for (i = 0; i < ladders->len; i++) {
+		const Ladder *l;
+
+		l = &g_array_index(ladders, Ladder, i);
+		g_array_append_vals(boxes, l->lo, 3);
+		g_array_append_vals(boxes, l->hi, 3);
+	}
+	return boxes;
+}
+
+void
+lf_nav_mesh_ladder_ends(
+	const gfloat *box,
+	gfloat       *foot,
+	gfloat       *top
+){
+	foot[0] = top[0] = (box[0] + box[3]) * 0.5f;
+	foot[2] = top[2] = (box[2] + box[5]) * 0.5f;
+	foot[1] = box[1];
+	top[1] = box[4];
+}
+
 /*
  * lf_nav_mesh_bake:
  * Builds a fresh libregnum mesh from the inputs of the file comment and
@@ -287,6 +328,7 @@ lf_nav_mesh_bake_with_cache(
 	g_autoptr(GArray) walk = NULL;
 	g_autoptr(GArray) solid = NULL;
 	g_autoptr(GArray) ladders = NULL;
+	g_autoptr(GArray) ends = NULL;
 	g_autoptr(GArray) doors = NULL;
 	g_autoptr(GError) lrg_error = NULL;
 	const gfloat *vertices;
@@ -314,7 +356,6 @@ lf_nav_mesh_bake_with_cache(
 	mesh = new_poly_mesh();
 	walk = g_array_new(FALSE, FALSE, sizeof(gfloat));
 	solid = g_array_new(FALSE, FALSE, sizeof(gfloat));
-	ladders = g_array_new(FALSE, FALSE, sizeof(Ladder));
 	for (i = 0; i + 9 <= n_floats; i += 9) {
 		guint32 tag;
 
@@ -323,7 +364,6 @@ lf_nav_mesh_bake_with_cache(
 			continue;
 		if (tag == LF_COLLISION_TAG_LADDER) {
 			g_array_append_vals(solid, vertices + i, 9);
-			add_ladder_triangle(ladders, vertices + i);
 			continue;
 		}
 		g_array_append_vals(walk, vertices + i, 9);
@@ -375,18 +415,16 @@ lf_nav_mesh_bake_with_cache(
 	}
 
 	/* --- ladders: foot to top --- */
-	merge_ladders(ladders);
-	for (i = 0; i < ladders->len; i++) {
-		const Ladder *l;
+	ladders = lf_nav_mesh_collect_ladders(vertices, n_floats, tags, n_tags);
+	ends = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	for (i = 0; i + 6 <= ladders->len; i += 6) {
 		gfloat foot[3];
 		gfloat top[3];
 
-		l = &g_array_index(ladders, Ladder, i);
-		foot[0] = top[0] = (l->lo[0] + l->hi[0]) * 0.5f;
-		foot[2] = top[2] = (l->lo[2] + l->hi[2]) * 0.5f;
-		foot[1] = l->lo[1];
-		top[1] = l->hi[1];
+		lf_nav_mesh_ladder_ends(&g_array_index(ladders, gfloat, i), foot, top);
 		lrg_nav_poly_mesh_add_link(mesh, foot, top, TRUE, 2.0f, LADDER_TAG);
+		g_array_append_vals(ends, foot, 3);
+		g_array_append_vals(ends, top, 3);
 	}
 
 	if (!lrg_nav_poly_mesh_bake_cached(mesh, cache, &lrg_error)) {
@@ -398,7 +436,7 @@ lf_nav_mesh_bake_with_cache(
 		return FALSE;
 	}
 	n_ladders = 0;
-	for (i = 0; i < ladders->len; i++)
+	for (i = 0; i < ladders->len / 6; i++)
 		if (lrg_nav_poly_mesh_get_link_connected(mesh, i))
 			n_ladders++;
 
@@ -409,6 +447,8 @@ lf_nav_mesh_bake_with_cache(
 	g_array_unref(self->doors);
 	self->doors = (GArray *)g_steal_pointer(&doors);
 	self->n_ladders = n_ladders;
+	g_clear_pointer(&self->ladder_ends, g_array_unref);
+	self->ladder_ends = (GArray *)g_steal_pointer(&ends);
 	return TRUE;
 }
 
@@ -464,6 +504,47 @@ lf_nav_mesh_set_door_blocked(
 		return FALSE;
 	lrg_nav_poly_mesh_set_tag_enabled(self->mesh, tag, !blocked);
 	return TRUE;
+}
+
+gboolean
+lf_nav_mesh_get_ladders_enabled(LfNavMesh *self)
+{
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), FALSE);
+
+	return self->ladders;
+}
+
+/* whether @a and @b lie within a centimetre on every axis */
+static gboolean
+same_point(
+	const gfloat *a,
+	const gfloat *b
+){
+	return fabsf(a[0] - b[0]) <= 0.01f && fabsf(a[1] - b[1]) <= 0.01f && fabsf(a[2] - b[2]) <= 0.01f;
+}
+
+gboolean
+lf_nav_mesh_is_ladder_leg(
+	LfNavMesh    *self,
+	const gfloat *from,
+	const gfloat *to
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), FALSE);
+	g_return_val_if_fail(from != NULL && to != NULL, FALSE);
+
+	for (i = 0; self->ladder_ends != NULL && i + 6 <= self->ladder_ends->len; i += 6) {
+		const gfloat *foot;
+		const gfloat *top;
+
+		foot = &g_array_index(self->ladder_ends, gfloat, i);
+		top = foot + 3;
+		if ((same_point(from, foot) && same_point(to, top)) ||
+		    (same_point(from, top) && same_point(to, foot)))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 void

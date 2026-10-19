@@ -74,6 +74,8 @@ A tavern gets =lf_day_plan_tavern_patrons(hour, building key)= extra patrons whe
 
 * The streets
 
+*The watch* (the gaps unit G2): with =living.schedules= the town watch walks the streets (=lf_living_watch_on_patrol()=): a fifth of the town's defence (a city 8, a hamlet 4, a village 2, else 1), each a seeded day plan of the =watch= role, those on patrol at the hour out, by night as by day.  The people of the town keep that many guards (the watch's billboards) among the walkers beside the hour's townsfolk (=population_pass()=: a guard is spawned while fewer walk; they do not count against the hour's allowance), so the streets are not empty of the watch at night.  Without schedules the classic one walker in 32 is a guard.
+
 =lf_living_street_allowance()= sets how many townsfolk the population pass lets out: classically all by day and none at night; with schedules the hour's share (=lf_day_plan_street_share()=) of the town's maximum, rounded up: none from 0 to 4, 5 % at 5, 20 % at 6, 50 % at 7, 80 % at 8, everyone 9 .. 17, then 70, 50, 30, 15 and 5 % from 18 to 22 as the taverns fill.  Walkers beyond the allowance are recycled as the classic night recycles them (out of sight).
 
 * The hook

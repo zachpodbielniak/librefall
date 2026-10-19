@@ -1831,6 +1831,95 @@ ride_distance(LfSteeds *self)
 	return units / 1000.0;
 }
 
+/* G2: a following steed's body: its half width and the height of its chest */
+#define STEED_RADIUS (0.7f)
+#define STEED_CHEST  (1.1f)
+
+/* G2: whether the walk from @from to @to keeps the steed's body clear of
+ * the space's collision (houses, walls, fences, trees with bodies) */
+static gboolean
+steed_way_clear(
+	LfCollisionWorld *collision,
+	const gfloat     *from,
+	const gfloat     *to
+){
+	gfloat origin[3];
+	gfloat direction[3];
+	gfloat length;
+
+	if (collision == NULL)
+		return TRUE;
+	direction[0] = to[0] - from[0];
+	direction[1] = 0.0f;
+	direction[2] = to[2] - from[2];
+	length = sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+	if (length < 1e-4f)
+		return TRUE;
+	direction[0] /= length;
+	direction[2] /= length;
+	origin[0] = from[0];
+	origin[1] = MAX(from[1], to[1]) + STEED_CHEST;
+	origin[2] = from[2];
+	return !lf_collision_world_raycast(collision, origin, direction, length + STEED_RADIUS, NULL);
+}
+
+/*
+ * lf_steed_avoid:
+ * G2: a follow step into something solid is taken round it at the same
+ * length, turned 45, 90 and 135 degrees to either side, on the ground
+ * (no steeper than LF_STEED_MAX_SLOPE) and clear; else the steed stays.
+ */
+gboolean
+lf_steed_avoid(
+	LfCollisionWorld  *collision,
+	const gfloat      *before,
+	gfloat            *where,
+	gfloat            *heading,
+	LfSteedGroundFunc  ground,
+	gpointer           user_data
+){
+	static const gfloat turns[] = { 0.785f, -0.785f, 1.571f, -1.571f, 2.356f, -2.356f };
+	gfloat dx;
+	gfloat dz;
+	gfloat step;
+	guint t;
+
+	g_return_val_if_fail(collision == NULL || LF_IS_COLLISION_WORLD(collision), FALSE);
+	g_return_val_if_fail(before != NULL && where != NULL && heading != NULL, FALSE);
+
+	if (steed_way_clear(collision, before, where))
+		return TRUE;
+	dx = where[0] - before[0];
+	dz = where[2] - before[2];
+	step = sqrtf(dx * dx + dz * dz);
+	if (step < 1e-4f) {
+		memcpy(where, before, sizeof(gfloat) * 3);
+		return FALSE;
+	}
+	dx /= step;
+	dz /= step;
+	for (t = 0; t < G_N_ELEMENTS(turns); t++) {
+		gfloat next[3];
+		gfloat height;
+
+		next[0] = before[0] + (dx * cosf(turns[t]) - dz * sinf(turns[t])) * step;
+		next[2] = before[2] + (dx * sinf(turns[t]) + dz * cosf(turns[t])) * step;
+		next[1] = before[1];
+		if (ground != NULL && ground(next[0], next[2], &height, user_data)) {
+			if (fabsf(height - before[1]) > LF_STEED_MAX_SLOPE * step + 0.05f)
+				continue;
+			next[1] = height;
+		}
+		if (!steed_way_clear(collision, before, next))
+			continue;
+		memcpy(where, next, sizeof(next));
+		*heading = yaw_of(next[0] - before[0], next[2] - before[2]);
+		return TRUE;
+	}
+	memcpy(where, before, sizeof(gfloat) * 3);
+	return FALSE;
+}
+
 /* outside: the ridden steeds go with the player, the others follow */
 static void
 follow_player(
@@ -1913,8 +2002,20 @@ follow_player(
 				where[1] = height;
 			heading = yaw;
 		} else {
-			lf_steed_follow_step(where, &heading, leader, yaw, gap, delta,
-			                     overworld != NULL ? world_ground : NULL, overworld);
+			gfloat before[3];
+			LfSteedStep step;
+
+			memcpy(before, where, sizeof(before));
+			step = lf_steed_follow_step(where, &heading, leader, yaw, gap, delta,
+			                            overworld != NULL ? world_ground : NULL, overworld);
+			/* G2: never through a house or a wall: round it, or it waits */
+			if (step == LF_STEED_STEP_MOVED) {
+				LfWorld *world;
+
+				world = world_of(self);
+				(void)lf_steed_avoid(world != NULL ? lf_world_get_collision(world) : NULL, before, where,
+				                     &heading, overworld != NULL ? world_ground : NULL, overworld);
+			}
 		}
 		steed->heading = heading;
 		lf_steeds_store(self, steed, where);

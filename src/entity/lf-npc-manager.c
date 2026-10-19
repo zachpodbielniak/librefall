@@ -1652,10 +1652,29 @@ lf_npc_manager_click(
  * outfit.
  */
 static void
+spawn_mobile_as(
+	LfNpcManager *self,
+	gint          x,
+	gint          y,
+	gboolean      watch
+);
+
+static void
 spawn_mobile(
 	LfNpcManager *self,
 	gint          x,
 	gint          y
+){
+	spawn_mobile_as(self, x, y, FALSE);
+}
+
+/* G2: @watch makes the walker one of the town watch (a guard) */
+static void
+spawn_mobile_as(
+	LfNpcManager *self,
+	gint          x,
+	gint          y,
+	gboolean      watch
 ){
 	g_autoptr(LfNpc) npc = NULL;
 	g_autoptr(LfMobileNpc) walker = NULL;
@@ -1667,7 +1686,7 @@ spawn_mobile(
 	gint variant;
 	gint face_variant;
 
-	guard = lf_random_range(self->stream, 0, LF_NPC_GUARD_CHANCE) == 0;
+	guard = lf_random_range(self->stream, 0, LF_NPC_GUARD_CHANCE) == 0 || watch;
 	if (guard) {
 		gender = LF_MOBILE_GENDER_MALE;
 		variant = 0;
@@ -1799,9 +1818,35 @@ population_pass(
 	const gfloat *player,
 	gfloat        yaw,
 	gboolean      in_range,
-	guint         allowed
+	guint         allowed,
+	guint         watch
 ){
+	guint guards;
 	guint i;
+
+	/* G2: the watch on patrol walks beside the hour's townsfolk */
+	guards = 0;
+	for (i = 0; i < self->mobiles->len; i++)
+		if (lf_npc_get_kind(lf_mobile_npc_get_npc((LfMobileNpc *)g_ptr_array_index(self->mobiles, i))) ==
+		    LF_NPC_KIND_GUARD)
+			guards++;
+	if (in_range && guards < watch && self->mobiles->len < self->max_population + watch) {
+		gint x;
+		gint y;
+
+		if (lf_city_navigation_find_spawn_cell(self->navigation, self->stream, player, 0.0f,
+		                                       (gfloat)LF_NPC_SPAWN_RADIUS_CELLS *
+		                                       LF_CITY_NAVIGATION_TILE_SIDE, &x, &y)) {
+			gfloat at[3];
+
+			lf_city_navigation_cell_to_world(self->navigation, x, y, at);
+			if (pop_allowed(at, player, yaw)) {
+				spawn_mobile_as(self, x, y, TRUE);
+				guards++;
+			}
+		}
+	}
+	allowed += MIN(guards, watch);
 
 	/* --- SpawnAvailableMobile: one at a time, by day, near the town;
 	 * M7 (special lane request 7): nobody comes out while the player is
@@ -1935,7 +1980,8 @@ lf_npc_manager_update(
 	day = lf_world_time_is_day(lf_session_get_world_time(session));
 	/* M13 (U13.6): living.schedules sets the hour's share of walkers */
 	population_pass(self, player, yaw, in_range,
-	                lf_living_street_allowance(session, self->max_population, day));
+	                lf_living_street_allowance(session, self->max_population, day),
+	                lf_living_watch_on_patrol(session));
 }
 
 void

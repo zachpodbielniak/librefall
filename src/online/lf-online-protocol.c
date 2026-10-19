@@ -129,7 +129,9 @@ G_DEFINE_ENUM_TYPE(LfOnlineEntityKind, lf_online_entity_kind,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ENTITY_FOE, "foe"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ENTITY_DOOR, "door"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_ENTITY_LOOT, "loot"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_ENTITY_OBJECT, "object"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_ENTITY_OBJECT, "object"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_ENTITY_NPC, "npc"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_ENTITY_PROP, "prop"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineSpaceKind, lf_online_space_kind,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_SPACE_EXTERIOR, "exterior"),
@@ -1768,7 +1770,7 @@ lf_online_entity_state_parse(
 	if (!g_variant_is_normal_form(value))
 		return FALSE;
 	g_variant_get(value, "(y&sdu)", &k, &n, &y, &f);
-	if (k > LF_ONLINE_ENTITY_OBJECT || !string_ok(n, 64) || !isfinite(y))
+	if (k > LF_ONLINE_ENTITY_PROP || !string_ok(n, 64) || !isfinite(y))
 		return FALSE;
 	if (kind != NULL)
 		*kind = (LfOnlineEntityKind)k;

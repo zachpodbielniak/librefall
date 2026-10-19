@@ -33,7 +33,11 @@
  *     group heals there (touch and at range), a heal at a stranger and
  *     a bolt at a member are refused without a harm guard;
  *   - memory: a foe that chased is where it stood when the room wakes;
- *   - bots: an archer bot shoots and a healer bot casts at range.
+ *   - bots: an archer bot shoots and a healer bot casts at range;
+ *   - ladders and water (the gaps unit G2): a foe on a ledge comes down
+ *     its ladder to a player below, a bot climbs up it; a foe crosses a
+ *     flooded pit swimming (and cannot without the water); malformed
+ *     ladders and water are refused by the plan check.
  */
 
 #include <librefall.h>
@@ -1747,6 +1751,325 @@ test_landed_shot(void)
 	realm_teardown(&realm);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit (G2): ladders and water                              */
+
+/* a lower floor (x 0 .. 10, y 0) under a ledge (a block x 10 .. 20, top y 4) */
+static GArray *
+ledge_room(void)
+{
+	GArray *tris;
+
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	floor_rect(tris, 0, 0, 10, 10);
+	box(tris, 10.0f, 0.0f, 0.0f, 20.0f, 4.0f, 10.0f);
+	return tris;
+}
+
+/* banks (blocks x 0 .. 10 and 14 .. 24, top y 0) round a pit (floor y -3) */
+static GArray *
+pool_room(void)
+{
+	const gfloat a[3] = { 10.0f, -3.0f, 0.0f };
+	const gfloat b[3] = { 14.0f, -3.0f, 0.0f };
+	const gfloat c[3] = { 14.0f, -3.0f, 10.0f };
+	const gfloat d[3] = { 10.0f, -3.0f, 10.0f };
+	GArray *tris;
+
+	tris = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	box(tris, 0.0f, -3.0f, 0.0f, 10.0f, 0.0f, 10.0f);
+	box(tris, 14.0f, -3.0f, 0.0f, 24.0f, 0.0f, 10.0f);
+	quad(tris, a, b, c, d);
+	return tris;
+}
+
+/* @plan with "ladders" and "water" (each nullable) added */
+static GVariant *
+with_terrain(
+	GVariant    *plan,
+	const gchar *ladders,
+	const gchar *water
+){
+	g_autoptr(GVariant) owned = g_variant_ref_sink(plan);
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, owned);
+	if (ladders != NULL)
+		g_variant_dict_insert_value(&dict, "ladders", g_variant_new_parsed(ladders));
+	if (water != NULL)
+		g_variant_dict_insert_value(&dict, "water", g_variant_new_parsed(water));
+	return g_variant_dict_end(&dict);
+}
+
+#define LEDGE_LADDER "[{'foot': <(9.6, 0.0, 5.0)>, 'top': <(10.4, 4.0, 5.0)>}]"
+#define POOL_WATER "[{'box': <(10.0, -4.0, 0.0, 14.0, -0.2, 10.0)>}]"
+
+static void
+test_ladders(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	LfServerCombatStats stats;
+	gdouble pos[3];
+	gboolean reached;
+	gboolean between;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, FALSE, FALSE);
+	tris = ledge_room();
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Rat", MOBILE_RAT, 15.0, 5.0, 200, 1);
+	/* the rat stands on the ledge */
+	{
+		g_autoptr(GVariant) plan = NULL;
+		g_autoptr(GVariant) moved = NULL;
+		GVariantBuilder up;
+		GVariantIter iter;
+		GVariant *entry;
+
+		plan = g_variant_ref_sink(with_terrain(plan_of(&foes, NULL, tris), LEDGE_LADDER, NULL));
+		moved = g_variant_lookup_value(plan, "foes", G_VARIANT_TYPE("aa{sv}"));
+		g_variant_builder_init(&up, G_VARIANT_TYPE("aa{sv}"));
+		g_variant_iter_init(&iter, moved);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			GVariantDict d;
+
+			g_variant_dict_init(&d, entry);
+			g_variant_dict_insert(&d, "y", "d", 4.0);
+			g_variant_builder_add_value(&up, g_variant_dict_end(&d));
+			g_variant_unref(entry);
+		}
+		{
+			GVariantDict whole;
+
+			g_variant_dict_init(&whole, plan);
+			g_variant_dict_insert_value(&whole, "foes", g_variant_builder_end(&up));
+			set_plan(&realm, ROOM, g_variant_dict_end(&whole));
+		}
+	}
+	realm_start(&realm);
+
+	/* --- the rat comes down the ladder to the player below --- */
+	join(&realm, "bot-aldo", ROOM, 3.0, 5.0);
+	g_assert_true(lrg_nav_level_is_baked(lf_server_world_get_room_level(world_of(&realm), ROOM)));
+	g_assert_cmpuint(lrg_nav_level_get_ladder_count(lf_server_world_get_room_level(world_of(&realm), ROOM)),
+	                 ==, 1);
+	g_assert_true(lrg_nav_level_get_ladder_connected(lf_server_world_get_room_level(world_of(&realm), ROOM), 0));
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_TAUNT, entity(&realm, ROOM, 10), NULL);
+	reached = FALSE;
+	between = FALSE;
+	for (i = 0; i < 400 && !reached; i++) {
+		advance(&realm, 0.05);
+		foe_state(&realm, ROOM, 10, NULL, pos);
+		/* on the ladder: half way up, at its wall */
+		if (pos[1] > 1.0 && pos[1] < 3.0 && pos[0] > 9.0 && pos[0] < 11.0)
+			between = TRUE;
+		reached = flat(pos, 3.0, 5.0) <= 2.0 && pos[1] < 0.5;
+	}
+	g_assert_true(between);
+	g_assert_true(reached);
+	lf_server_world_get_combat_stats(world_of(&realm), &stats);
+	g_assert_cmpuint(stats.climbs, >, 0);
+
+	/* --- a bot finds its way up: a path over the ladder --- */
+	{
+		g_autofree gfloat *path = NULL;
+		const gdouble from[3] = { 3.0, 0.0, 5.0 };
+		const gdouble to[3] = { 15.0, 4.0, 5.0 };
+		gboolean has_level;
+		guint n;
+
+		path = lf_server_world_find_path(world_of(&realm), ROOM, from, to, &n, &has_level);
+		g_assert_true(has_level);
+		g_assert_nonnull(path);
+		g_assert_cmpfloat(fabsf(path[(n - 1) * 3 + 1] - 4.0f), <, 0.3f);
+		g_assert_cmpfloat(lf_server_world_leg_factor(world_of(&realm), ROOM, from, to), ==, 1.0);
+	}
+	realm_teardown(&realm);
+}
+
+static void
+test_water(void)
+{
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	LfServerCombatStats stats;
+	gdouble pos[3];
+	gboolean reached;
+	gboolean swam;
+	Realm realm;
+	guint i;
+
+	realm_setup(&realm, FALSE, FALSE);
+	tris = pool_room();
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Rat", MOBILE_RAT, 19.0, 5.0, 200, 1);
+	set_plan(&realm, ROOM, with_terrain(plan_of(&foes, NULL, tris), NULL, POOL_WATER));
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	add_foe(&foes, 10, "Rat", MOBILE_RAT, 19.0, 5.0, 200, 1);
+	set_plan(&realm, FLAT, plan_of(&foes, NULL, tris));
+	realm_start(&realm);
+
+	/* --- the rat swims the flooded pit to the player --- */
+	join(&realm, "bot-aldo", ROOM, 5.0, 5.0);
+	act(&realm, "bot-aldo", LF_WORLD_ACTION_TAUNT, entity(&realm, ROOM, 10), NULL);
+	reached = FALSE;
+	swam = FALSE;
+	for (i = 0; i < 400 && !reached; i++) {
+		advance(&realm, 0.05);
+		foe_state(&realm, ROOM, 10, NULL, pos);
+		if (pos[0] > 10.5 && pos[0] < 13.5)
+			swam = TRUE;
+		reached = flat(pos, 5.0, 5.0) <= 2.0;
+	}
+	g_assert_true(swam);
+	g_assert_true(reached);
+	lf_server_world_get_combat_stats(world_of(&realm), &stats);
+	g_assert_cmpuint(stats.swims, >, 0);
+
+	/* --- the dry pit: the rat stays on its bank --- */
+	join(&realm, "bot-brin", FLAT, 5.0, 5.0);
+	act(&realm, "bot-brin", LF_WORLD_ACTION_TAUNT, entity(&realm, FLAT, 10), NULL);
+	for (i = 0; i < 200; i++)
+		advance(&realm, 0.05);
+	foe_state(&realm, FLAT, 10, NULL, pos);
+	g_assert_cmpfloat(pos[0], >=, 13.5);
+	realm_teardown(&realm);
+}
+
+static void
+test_terrain_check(void)
+{
+	static const gchar * const bad_ladders[] = {
+		"[{'foot': <(1.0, 4.0, 1.0)>, 'top': <(1.0, 0.0, 1.0)>}]",       /* top below the foot */
+		"[{'foot': <(1.0, 0.0, 1.0)>}]",                                  /* no top */
+		"[{'foot': <(1.0, 0.0, 1.0)>, 'top': <(1.0, 'x', 1.0)>}]",
+		"[{'foot': <(1e9, 0.0, 1.0)>, 'top': <(1.0, 4.0, 1.0)>}]",       /* far out */
+		"<'ladder'>",
+	};
+	static const gchar * const bad_water[] = {
+		"[{'box': <(1.0, 0.0, 1.0, 0.0, 2.0, 2.0)>}]",                    /* empty */
+		"[{'box': <(1.0, 0.0, 1.0)>}]",
+		"[{'surface': <2.0>}]",
+	};
+	g_autoptr(GArray) tris = NULL;
+	GVariantBuilder foes;
+	guint i;
+
+	tris = ledge_room();
+	for (i = 0; i < G_N_ELEMENTS(bad_ladders); i++) {
+		g_autoptr(GVariant) plan = NULL;
+		g_autoptr(GError) error = NULL;
+		GVariantDict dict;
+
+		g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert_value(&dict, "foes", g_variant_builder_end(&foes));
+		g_variant_dict_insert_value(&dict, "ladders", g_variant_new_parsed(bad_ladders[i]));
+		plan = g_variant_ref_sink(g_variant_dict_end(&dict));
+		g_assert_false(lf_server_world_check_plan(plan, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	}
+	for (i = 0; i < G_N_ELEMENTS(bad_water); i++) {
+		g_autoptr(GVariant) plan = NULL;
+		g_autoptr(GError) error = NULL;
+		GVariantDict dict;
+
+		g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert_value(&dict, "foes", g_variant_builder_end(&foes));
+		g_variant_dict_insert_value(&dict, "water", g_variant_new_parsed(bad_water[i]));
+		plan = g_variant_ref_sink(g_variant_dict_end(&dict));
+		g_assert_false(lf_server_world_check_plan(plan, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	}
+	/* the good ones pass */
+	{
+		g_autoptr(GVariant) plan = NULL;
+		g_autoptr(GError) error = NULL;
+
+		g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+		plan = g_variant_ref_sink(with_terrain(plan_of(&foes, NULL, tris), LEDGE_LADDER, POOL_WATER));
+		g_assert_true(lf_server_world_check_plan(plan, &error));
+		g_assert_no_error(error);
+	}
+}
+
+/* G2: a plan's standing people and furniture are published and described */
+static void
+test_figures(void)
+{
+	g_autoptr(GVariant) room = NULL;
+	g_autoptr(GVariant) npcs = NULL;
+	g_autoptr(GVariant) props = NULL;
+	g_autoptr(GVariant) plan = NULL;
+	g_autoptr(GVariant) base = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder foes;
+	GVariantDict dict;
+	const gchar *name;
+	guint32 id;
+	guint32 flags;
+	gdouble x;
+	gdouble y;
+	gdouble z;
+	Realm realm;
+
+	realm_setup(&realm, FALSE, FALSE);
+	g_variant_builder_init(&foes, G_VARIANT_TYPE("aa{sv}"));
+	base = g_variant_ref_sink(plan_of(&foes, NULL, NULL));
+	g_variant_dict_init(&dict, base);
+	g_variant_dict_insert_value(&dict, "npcs", g_variant_new_parsed(
+		"[{'id': <uint32 50>, 'name': <'Gerda'>, 'x': <3.0>, 'y': <0.0>, 'z': <4.0>, 'yaw': <90.0>, "
+		"'look': <uint32 2>}]"));
+	g_variant_dict_insert_value(&dict, "props", g_variant_new_parsed(
+		"[{'id': <uint32 51>, 'name': <'Bed'>, 'model': <uint32 41000>, 'x': <5.0>, 'y': <0.0>, 'z': <1.0>}]"));
+	plan = g_variant_ref_sink(g_variant_dict_end(&dict));
+	g_assert_true(lf_server_world_check_plan(plan, &error));
+	g_assert_no_error(error);
+	set_plan(&realm, ROOM, plan);
+	realm_start(&realm);
+	join(&realm, "bot-aldo", ROOM, 1.0, 1.0);
+
+	room = lf_server_world_describe_room(world_of(&realm), ROOM);
+	npcs = g_variant_lookup_value(room, "npcs", G_VARIANT_TYPE("a(usuddd)"));
+	props = g_variant_lookup_value(room, "props", G_VARIANT_TYPE("a(usuddd)"));
+	g_assert_cmpuint(g_variant_n_children(npcs), ==, 1);
+	g_assert_cmpuint(g_variant_n_children(props), ==, 1);
+	g_variant_get_child(npcs, 0, "(u&suddd)", &id, &name, &flags, &x, &y, &z);
+	g_assert_cmpuint(id, ==, 50);
+	g_assert_cmpstr(name, ==, "Gerda");
+	g_assert_cmpuint(flags, ==, 2);
+	g_assert_cmpfloat(x, ==, 3.0);
+	g_variant_get_child(props, 0, "(u&suddd)", &id, &name, &flags, &x, &y, &z);
+	g_assert_cmpuint(id, ==, 51);
+	g_assert_cmpuint(flags, ==, 41000);
+	/* both are room objects with entities */
+	g_assert_cmpuint(entity(&realm, ROOM, 50), !=, entity(&realm, ROOM, 51));
+	realm_teardown(&realm);
+
+	/* malformed: a prop without a model, a person's yaw not finite, an id taken */
+	{
+		static const gchar * const bad[] = {
+			"{'props': <[{'id': <uint32 5>, 'x': <1.0>, 'y': <0.0>, 'z': <1.0>}]>}",
+			"{'npcs': <[{'id': <uint32 5>, 'x': <1.0>, 'y': <0.0>, 'z': <1.0>, 'yaw': <inf>}]>}",
+			"{'npcs': <[{'id': <uint32 5>, 'x': <1.0>, 'y': <0.0>, 'z': <1.0>}]>, "
+			"'props': <[{'id': <uint32 5>, 'model': <uint32 1>, 'x': <1.0>, 'y': <0.0>, 'z': <1.0>}]>}",
+		};
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS(bad); i++) {
+			g_autoptr(GVariant) p = NULL;
+			g_autoptr(GError) e = NULL;
+
+			p = g_variant_ref_sink(g_variant_new_parsed(bad[i]));
+			g_assert_false(lf_server_world_check_plan(p, &e));
+			g_assert_error(e, LF_ERROR, LF_ERROR_INVALID_DATA);
+		}
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -1770,5 +2093,9 @@ main(
 	g_test_add_func("/server-combat/server-hooks", test_server_hooks);
 	g_test_add_func("/server-combat/tactics", test_tactics);
 	g_test_add_func("/server-combat/landed-shot", test_landed_shot);
+	g_test_add_func("/server-combat/ladders", test_ladders);
+	g_test_add_func("/server-combat/water", test_water);
+	g_test_add_func("/server-combat/terrain-check", test_terrain_check);
+	g_test_add_func("/server-combat/figures", test_figures);
 	return g_test_run();
 }

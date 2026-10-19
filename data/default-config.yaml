@@ -560,6 +560,8 @@ foes:
   revenant-lairs: true
   # A returning revenant brings a band of its own kind, one follower a grade past the first, three at most (M12)
   revenant-bands: true
+  # A spared revenant that becomes your ally fights at your side (a companion with a bot brain) until it falls or you leave the place (off: it leaves at once, as M12)
+  revenant-companion: false
 
 progression:
   # Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100)
@@ -650,6 +652,8 @@ ai:
   prop-cover: false
   # The town watch fights hostile monsters in town: guards within the call radius come to a monster, fight it and respawn after a while; helping them raises the region's reputation (M12; off: classic, the watch only answers crimes)
   town-watch: false
+  # Foes and companions climb a dungeon's ladders on their way to a target (ai.navigation navmesh); classic walkers never do
+  climb-ladders: false
 
 delves:
   # Delves: short runs through a few blocks of a dungeon at tiers 1 .. 11 with affixes, rewards, a companion, keys, a weekly bountiful delve and a journey; the delve-board action opens the delve window in towns and at dungeons (M12)

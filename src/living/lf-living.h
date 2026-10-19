@@ -745,6 +745,23 @@ gint
 lf_living_get_town_defence(LfLocationType type);
 
 /**
+ * lf_living_watch_on_patrol:
+ * @session: (nullable): the session
+ *
+ * The gaps unit (G2): with `living.schedules` the town watch walks the
+ * streets of the town the player is in: a fifth of the town's defence
+ * (lf_living_get_town_defence(): a city 8, a hamlet 4, a village 2,
+ * else 1), each a seeded day plan of the watch role
+ * (lf_day_plan_get_activity()), those on patrol this hour out (by day
+ * and night alike: the watch keeps its shifts when the townsfolk sleep).
+ * The people of the town keep that many guards among the walkers.
+ *
+ * Returns: the watch on patrol now, 0 without schedules or a town
+ */
+guint
+lf_living_watch_on_patrol(LfSession *session);
+
+/**
  * lf_living_is_town_plundered:
  * @self: the living world
  * @town: a town's name

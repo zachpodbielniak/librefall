@@ -91,7 +91,7 @@ struct _LfEstate {
 	LfSession      *session;        /* weak */
 	LfHookBus      *hooks;          /* owned, nullable */
 	gchar          *owner;          /* this instance's hook owner */
-	guint           hook_ids[5];
+	guint           hook_ids[6];
 	gboolean        section_seen;   /* the "estate" section came with this load */
 
 	LfLedger       *ledger;         /* owned */
@@ -2231,6 +2231,61 @@ lf_estate_get_drawn_count(LfEstate *self)
 	return (gpointer)current_scene(self) == self->drawn_scene ? self->drawn->len : 0;
 }
 
+/*
+ * place_staff:
+ * The gaps unit (G2): the hires of the business running in @here stand
+ * in its building (U13.5 left them numbers only): one static person per
+ * hire round the shopkeeper, or where the player came in, on the floor
+ * (lf_staff_npc_spot()).  Placed anew at every entering (the people of a
+ * space go with it); a person already there is kept.
+ */
+static void
+place_staff(
+	LfEstate   *self,
+	LfProperty *here
+){
+	LfNpcManager *npcs;
+	LfCollisionWorld *collision;
+	LfBusiness *business;
+	LfNpc *keeper;
+	LfWorld *world;
+	gboolean redguard;
+	gfloat anchor[3];
+	guint i;
+
+	if (self->session == NULL || here->business == 0)
+		return;
+	business = lf_businesses_get(self->businesses, here->business);
+	npcs = lf_session_get_npcs(self->session);
+	world = lf_session_get_world(self->session);
+	if (business == NULL || npcs == NULL || world == NULL || business->staff->len == 0)
+		return;
+	collision = lf_world_get_collision(world);
+	keeper = lf_npc_manager_find_in_building(npcs, here->building_key, 0);
+	if (keeper != NULL)
+		lf_npc_get_position(keeper, anchor);
+	else
+		lf_session_get_player_position(self->session, anchor);
+	redguard = here->region >= 0 && lf_maps_file_get_region_race((guint)here->region) == 1;
+	for (i = 0; i < business->staff->len; i++) {
+		g_autoptr(LfNpc) npc = NULL;
+		const LfStaffMember *m;
+		guint64 load_id;
+		gfloat spot[3];
+
+		m = (const LfStaffMember *)g_ptr_array_index(business->staff, i);
+		load_id = LF_STAFF_NPC_LOAD_ID_FLAG | ((guint64)(here->id & 0xffffffu) << 8) | (guint64)(m->id & 0xffu);
+		if (lf_npc_manager_find(npcs, load_id) != NULL)
+			continue;
+		/* a floor round the anchor; without one found, the plain ring */
+		if (!lf_staff_npc_spot(collision, anchor, i, spot) && !lf_staff_npc_spot(NULL, anchor, i, spot))
+			memcpy(spot, anchor, sizeof(spot));
+		npc = lf_staff_npc_new(load_id, m->name, lf_staff_npc_pack_look(m->role, m->name, redguard), spot);
+		lf_npc_set_building_key(npc, here->building_key);
+		lf_npc_manager_add(npcs, npc);
+	}
+}
+
 /* every piece of the property entered */
 static void
 draw_here(LfEstate *self)
@@ -2862,6 +2917,24 @@ on_interior_enter(
 	return FALSE;
 }
 
+/* G2: after the space's own people are placed (space-changed comes after
+ * the world's space-changed signal the people follow), the hires */
+static gboolean
+on_space_changed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfEstate *self;
+	LfProperty *here;
+
+	(void)event;
+	self = LF_ESTATE(user_data);
+	here = property_here(self);
+	if (here != NULL)
+		place_staff(self, here);
+	return FALSE;
+}
+
 LfEstate *
 lf_estate_attach(LfSession *session)
 {
@@ -2891,6 +2964,8 @@ lf_estate_attach(LfSession *session)
 		/* before the activation's own handling (the hit may be a wall behind the piece) */
 		self->hook_ids[4] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ACTIVATE, self->owner, on_activate,
 		                                             self, NULL, 50);
+		self->hook_ids[5] = lf_hook_bus_connect_full(self->hooks, LF_HOOK_SPACE_CHANGED, self->owner,
+		                                             on_space_changed, self, NULL, 0);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL) {

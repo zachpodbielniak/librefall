@@ -55,6 +55,7 @@
 #include "online/lf-world-game-private.h"
 #include "online/lf-party-game-private.h"
 #include "save/lf-save-file-private.h"
+#include "estate/lf-estate-private.h"
 
 #include <errno.h>
 #include <math.h>
@@ -133,6 +134,10 @@ struct _LfWorldGame {
 	gint64          claim_us;
 	guint           died_id;
 	guint           picked_id;
+	/* the gaps unit (G2): the realm's standing people and furniture */
+	GHashTable     *figure_npcs;   /* guint64* entity -> LfNpc* (ref) */
+	GHashTable     *figure_props;  /* guint64* entity -> GINT model index + 1 */
+	gpointer        figure_scene;  /* the scene the props were added to (compared only) */
 };
 
 static LfSession *
@@ -1126,6 +1131,191 @@ follow_foes(
 }
 
 /* ------------------------------------------------------------------ */
+/* G2: the realm's standing people and furniture                      */
+
+/* load ids of the people that stand for the realm's: flag | entity */
+#define FIGURE_NPC_LOAD_ID_FLAG (G_GUINT64_CONSTANT(0x5245414c00000000))
+
+/* takes every person and prop of the realm out of the session */
+static void
+drop_figures(
+	LfWorldGame *self,
+	LfSession   *session
+){
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	LfNpcManager *npcs;
+	LfScene *scene;
+
+	npcs = session != NULL ? lf_session_get_npcs(session) : NULL;
+	g_hash_table_iter_init(&iter, self->figure_npcs);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		if (npcs != NULL)
+			(void)lf_npc_manager_remove(npcs, LF_NPC(value));
+	g_hash_table_remove_all(self->figure_npcs);
+	scene = session != NULL ? lf_world_get_scene(lf_session_get_world(session)) : NULL;
+	g_hash_table_iter_init(&iter, self->figure_props);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		gint model;
+
+		model = GPOINTER_TO_INT(value) - 1;
+		if (scene != NULL && (gpointer)scene == self->figure_scene && model >= 0 &&
+		    (guint)model < lf_scene_get_model_count(scene))
+			lf_scene_set_model_visible(scene, (guint)model, FALSE);
+	}
+	g_hash_table_remove_all(self->figure_props);
+}
+
+/* a prop's model at the realm's position, turned by its yaw (the estate
+ * draws its furniture so: on its lowest point, Unity's Z mirrored) */
+static gint
+add_prop(
+	LfSession    *session,
+	LfScene      *scene,
+	guint32       model_id,
+	const gfloat *feet,
+	gdouble       yaw
+){
+	g_autoptr(GError) error = NULL;
+	LfTransform unity;
+	LfTransform engine;
+	LfMesh *mesh;
+	gfloat pos[3];
+	gfloat rot[3];
+	gfloat min[3];
+	gfloat max[3];
+
+	if (lf_session_get_assets(session) == NULL)
+		return -1;
+	mesh = lf_assets_get_mesh(lf_session_get_assets(session), model_id, &error);
+	if (mesh == NULL) {
+		g_debug("online: prop model %u: %s", model_id, error != NULL ? error->message : "missing");
+		return -1;
+	}
+	lf_mesh_get_bounds(lf_mesh_get_original(mesh), min, max);
+	pos[0] = feet[0];
+	pos[1] = feet[1] + max[1] * LF_WORLD_SCALE;
+	pos[2] = -feet[2];
+	rot[0] = 0.0f;
+	rot[1] = (gfloat)yaw;
+	rot[2] = 0.0f;
+	lf_transform_unity_trs(pos, rot, NULL, &unity);
+	lf_transform_from_unity(&unity, &engine);
+	return lf_scene_add_model_mesh(scene, mesh, &engine, FALSE, &error);
+}
+
+/*
+ * follow_figures:
+ * The realm's people (LF_ONLINE_ENTITY_NPC: a business's staff, a plan's
+ * standing people) stand in the session as static people with the look
+ * their flags carry (lf_staff_npc_new()), moved where the realm says;
+ * its props (LF_ONLINE_ENTITY_PROP: furniture) are drawn with their
+ * models.  What the realm no longer shows leaves; a new space starts
+ * afresh (its people and models went with the old one).
+ */
+static void
+follow_figures(
+	LfWorldGame *self,
+	LfSession   *session
+){
+	g_autoptr(GArray) ids = NULL;
+	g_autoptr(GHashTable) seen = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	LfNpcManager *npcs;
+	LfScene *scene;
+	gfloat origin[3];
+	guint i;
+
+	npcs = lf_session_get_npcs(session);
+	scene = lf_world_get_scene(lf_session_get_world(session));
+	if ((gpointer)scene != self->figure_scene) {
+		/* the old space's people and models are gone with it */
+		g_hash_table_remove_all(self->figure_npcs);
+		g_hash_table_remove_all(self->figure_props);
+		self->figure_scene = scene;
+	}
+	(void)room_frame(self, session, origin);
+	seen = g_hash_table_new(g_int64_hash, g_int64_equal);
+	ids = lf_online_client_list_entities(self->client);
+	for (i = 0; i < ids->len; i++) {
+		g_autofree gchar *name = NULL;
+		LfOnlineEntityKind kind;
+		gdouble pos[3];
+		gdouble yaw;
+		guint32 flags;
+		guint64 *id;
+		gfloat feet[3];
+
+		id = &g_array_index(ids, guint64, i);
+		if (!lf_online_client_get_entity(self->client, *id, &kind, &name, pos, &yaw, &flags) ||
+		    (kind != LF_ONLINE_ENTITY_NPC && kind != LF_ONLINE_ENTITY_PROP))
+			continue;
+		feet[0] = (gfloat)pos[0] + origin[0];
+		feet[1] = (gfloat)pos[1] + origin[1];
+		feet[2] = (gfloat)pos[2] + origin[2];
+		if (kind == LF_ONLINE_ENTITY_NPC) {
+			LfNpc *npc;
+
+			if (npcs == NULL)
+				continue;
+			npc = (LfNpc *)g_hash_table_lookup(self->figure_npcs, id);
+			if (npc == NULL) {
+				npc = lf_staff_npc_new(FIGURE_NPC_LOAD_ID_FLAG | (*id & G_GUINT64_CONSTANT(0xffffffff)), name,
+				                       flags, feet);
+				lf_npc_manager_add(npcs, npc);
+				g_hash_table_insert(self->figure_npcs, g_memdup2(id, sizeof(*id)), npc);
+			} else {
+				lf_npc_set_position(npc, feet);
+			}
+		} else if (!g_hash_table_contains(self->figure_props, id) && scene != NULL) {
+			gint model;
+
+			model = add_prop(session, scene, flags, feet, yaw);
+			/* a model that does not load is remembered too: it is not asked again */
+			g_hash_table_insert(self->figure_props, g_memdup2(id, sizeof(*id)), GINT_TO_POINTER(model + 1));
+		}
+		g_hash_table_add(seen, id);
+	}
+	/* what the realm no longer shows leaves */
+	g_hash_table_iter_init(&iter, self->figure_npcs);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		if (g_hash_table_contains(seen, key))
+			continue;
+		if (npcs != NULL)
+			(void)lf_npc_manager_remove(npcs, LF_NPC(value));
+		g_hash_table_iter_remove(&iter);
+	}
+	g_hash_table_iter_init(&iter, self->figure_props);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		gint model;
+
+		if (g_hash_table_contains(seen, key))
+			continue;
+		model = GPOINTER_TO_INT(value) - 1;
+		if (scene != NULL && model >= 0 && (guint)model < lf_scene_get_model_count(scene))
+			lf_scene_set_model_visible(scene, (guint)model, FALSE);
+		g_hash_table_iter_remove(&iter);
+	}
+}
+
+guint
+lf_world_game_get_figure_count(
+	LfWorldGame        *self,
+	LfOnlineEntityKind  kind
+){
+	g_return_val_if_fail(self != NULL, 0);
+
+	if (kind == LF_ONLINE_ENTITY_NPC)
+		return g_hash_table_size(self->figure_npcs);
+	if (kind == LF_ONLINE_ENTITY_PROP)
+		return g_hash_table_size(self->figure_props);
+	return 0;
+}
+
+/* ------------------------------------------------------------------ */
 /* The realm's containers in the loot window                          */
 
 /*
@@ -1656,7 +1846,9 @@ room_mode(LfWorldGame *self)
 			/* the raids put foes (and their bodies) here; nothing else of an exterior is the server's */
 			if (kind == LF_ONLINE_ENTITY_FOE)
 				return 2;
-		} else if (kind != LF_ONLINE_ENTITY_PLAYER && kind != LF_ONLINE_ENTITY_OBJECT) {
+		} else if (kind != LF_ONLINE_ENTITY_PLAYER && kind != LF_ONLINE_ENTITY_OBJECT &&
+		           kind != LF_ONLINE_ENTITY_NPC && kind != LF_ONLINE_ENTITY_PROP) {
+			/* G2: standing people and furniture are no fight of the realm's */
 			return 1;
 		}
 	}
@@ -1675,6 +1867,8 @@ detach(LfWorldGame *self)
 
 		drop_puppets(self);
 		drop_proxies(self);
+		drop_figures(self, self->session);
+		self->figure_scene = NULL;
 		/* the big content plays offline again */
 		content = lf_big_content_get_for_session(self->session);
 		if (content != NULL) {
@@ -1932,6 +2126,7 @@ lf_world_game_update(
 		}
 		g_hash_table_remove_all(self->quest_board);
 		self->quest_poll_us = 0;
+		drop_figures(self, session);
 		return;
 	}
 	update_content(self, session);
@@ -1951,6 +2146,9 @@ lf_world_game_update(
 
 	/* M19: the gate's portal in the street */
 	raid_walk_in(self);
+
+	/* G2: the realm's people and furniture stand in every kind of room */
+	follow_figures(self, session);
 
 	mode = room_mode(self);
 	if (mode == 0) {
@@ -2463,6 +2661,8 @@ lf_world_game_new(LfOnlineClient *client)
 	self->proxies = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	self->proxy_items = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->allies = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->figure_npcs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
+	self->figure_props = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->told_key = -1;
 	self->weather_dirty = TRUE;
 	self->event_id = g_signal_connect(self->world, "event", G_CALLBACK(on_event), self);
@@ -2496,6 +2696,8 @@ lf_world_game_free(LfWorldGame *self)
 	g_hash_table_unref(self->proxies);
 	g_hash_table_unref(self->proxy_items);
 	g_hash_table_unref(self->allies);
+	g_hash_table_unref(self->figure_npcs);
+	g_hash_table_unref(self->figure_props);
 	g_free(self->plane);
 	g_free(self->puppet_space);
 	g_free(self);

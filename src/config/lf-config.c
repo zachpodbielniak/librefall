@@ -658,6 +658,10 @@ enum {
 	PROP_PHOTO_GRID,
 	PROP_PHOTO_TIMER,
 
+	/* the gaps unit G2 (navigation, non-combatants, followers) */
+	PROP_AI_CLIMB_LADDERS,
+	PROP_FOES_REVENANT_COMPANION,
+
 	N_PROPS
 };
 
@@ -6249,6 +6253,25 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_PHOTO_TIMER] = g_param_spec_double("photo-timer", NULL,
 		"Seconds the photo mode's shutter waits before the photo is taken (0: at once) (M21)",
 		0.0, 60.0, 0.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:ai-climb-ladders:
+	 *
+	 * The gaps unit (G2): foes and companions climb ladders on their way.
+	 */
+	properties[PROP_AI_CLIMB_LADDERS] = g_param_spec_boolean("ai-climb-ladders", NULL,
+		"Foes and companions climb a dungeon's ladders on their way to a target (ai.navigation navmesh); classic walkers never do",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-revenant-companion:
+	 *
+	 * The gaps unit (G2): a spared revenant that becomes an ally fights
+	 * at the player's side in that space.
+	 */
+	properties[PROP_FOES_REVENANT_COMPANION] = g_param_spec_boolean("foes-revenant-companion", NULL,
+		"A spared revenant that becomes your ally fights at your side (a companion with a bot brain) until it falls or you leave the place (off: it leaves at once, as M12)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

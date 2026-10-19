@@ -149,6 +149,46 @@ lf_investments_new(LfEstate *estate);
 gint
 lf_estate_player_region(LfEstate *self);
 
+/* --- the gaps unit (G2): staff as people (lf-staff-npcs.c) --- */
+
+/* load ids of offline staff people: the flag, the property (bits 8 ..
+ * 31) and the hire's id (bits 0 .. 7) */
+#define LF_STAFF_NPC_LOAD_ID_FLAG (G_GUINT64_CONSTANT(0x5354410000000000))
+
+/* a hire's look on the wire and in the world: its role, gender, race,
+ * outfit and face, stable for a name */
+guint32
+lf_staff_npc_pack_look(
+	LfStaffRole  role,
+	const gchar *name,
+	gboolean     redguard
+);
+
+/* the role a look carries (a clerk for a bad value) */
+LfStaffRole
+lf_staff_npc_look_role(guint32 look);
+
+/* the static person of a hire: a townsperson's billboard (the watch's
+ * for a guard), the name, a talk service, at @position (nullable) */
+LfNpc *
+lf_staff_npc_new(
+	guint64       load_id,
+	const gchar  *name,
+	guint32       look,
+	const gfloat *position
+);
+
+/* the @index-th spot round @anchor where a hire stands: a floor within
+ * half a metre of the anchor's with a clear line to it (@collision
+ * nullable: the plain ring spot); FALSE when none was found */
+gboolean
+lf_staff_npc_spot(
+	LfCollisionWorld *collision,
+	const gfloat     *anchor,
+	guint             index,
+	gfloat           *out
+);
+
 G_END_DECLS
 
 #endif /* LF_ESTATE_PRIVATE_H */

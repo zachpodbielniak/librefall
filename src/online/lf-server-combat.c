@@ -127,6 +127,129 @@ lf_server_combat_door_box(
 	max[2] = (gfloat)(pos[2] + LF_SERVER_COMBAT_DOOR_HALF);
 }
 
+/* the gaps unit (G2): one list of the terrain keys, each entry checked by @check */
+static gboolean
+check_terrain_list(
+	GVariant     *plan,
+	const gchar  *key,
+	guint         limit,
+	gboolean    (*check)(GVariant *entry),
+	GError      **error
+){
+	g_autoptr(GVariant) list = NULL;
+	GVariantIter iter;
+	GVariant *entry;
+
+	list = g_variant_lookup_value(plan, key, NULL);
+	if (list == NULL)
+		return TRUE;
+	if (!g_variant_is_of_type(list, G_VARIANT_TYPE("aa{sv}"))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "room plan: %s is not aa{sv}", key);
+		return FALSE;
+	}
+	if (g_variant_n_children(list) > limit) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "room plan: more than %u %s", limit, key);
+		return FALSE;
+	}
+	g_variant_iter_init(&iter, list);
+	while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+		g_autoptr(GVariant) owned = entry;
+
+		if (!check(owned)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "room plan: a malformed entry in %s", key);
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/* a ladder entry: foot and top, finite, the top above the foot */
+static gboolean
+ladder_ends(
+	GVariant *entry,
+	gfloat   *foot,
+	gfloat   *top
+){
+	gdouble f[3];
+	gdouble t[3];
+	guint i;
+
+	if (!g_variant_lookup(entry, "foot", "(ddd)", &f[0], &f[1], &f[2]) ||
+	    !g_variant_lookup(entry, "top", "(ddd)", &t[0], &t[1], &t[2]))
+		return FALSE;
+	for (i = 0; i < 3; i++) {
+		if (!isfinite(f[i]) || !isfinite(t[i]) || fabs(f[i]) > 1.0e7 || fabs(t[i]) > 1.0e7)
+			return FALSE;
+		foot[i] = (gfloat)f[i];
+		top[i] = (gfloat)t[i];
+	}
+	return top[1] > foot[1];
+}
+
+static gboolean
+ladder_ok(GVariant *entry)
+{
+	gfloat foot[3];
+	gfloat top[3];
+
+	return ladder_ends(entry, foot, top);
+}
+
+/* a water entry: its box, finite and not empty */
+static gboolean
+water_box(
+	GVariant *entry,
+	gfloat   *min,
+	gfloat   *max
+){
+	gdouble b[6];
+	guint i;
+
+	if (!g_variant_lookup(entry, "box", "(dddddd)", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]))
+		return FALSE;
+	for (i = 0; i < 3; i++) {
+		if (!isfinite(b[i]) || !isfinite(b[i + 3]) || fabs(b[i]) > 1.0e7 || fabs(b[i + 3]) > 1.0e7 ||
+		    !(b[i] < b[i + 3]))
+			return FALSE;
+		min[i] = (gfloat)b[i];
+		max[i] = (gfloat)b[i + 3];
+	}
+	return TRUE;
+}
+
+static gboolean
+water_ok(GVariant *entry)
+{
+	gfloat min[3];
+	gfloat max[3];
+
+	return water_box(entry, min, max);
+}
+
+gboolean
+lf_server_combat_check_terrain(
+	GVariant  *plan,
+	GError   **error
+){
+	return check_terrain_list(plan, "ladders", LF_SERVER_COMBAT_MAX_LADDERS, ladder_ok, error) &&
+	       check_terrain_list(plan, "water", LF_SERVER_COMBAT_MAX_WATER, water_ok, error);
+}
+
+gdouble
+lf_server_combat_leg_factor(
+	LrgNavLevel  *level,
+	const gfloat *from,
+	const gfloat *to
+){
+	if (level == NULL)
+		return 1.0;
+	if (lrg_nav_level_is_ladder_leg(level, from, to))
+		return LF_SERVER_COMBAT_CLIMB_FACTOR;
+	if (lrg_nav_level_in_water(level, from, NULL) || lrg_nav_level_in_water(level, to, NULL))
+		return LF_SERVER_COMBAT_SWIM_FACTOR;
+	return 1.0;
+}
+
 LrgNavDoorState
 lf_server_combat_door_state(
 	gboolean open,
@@ -144,6 +267,8 @@ lf_server_combat_level_new(GVariant *plan)
 {
 	g_autoptr(GVariant) geometry = NULL;
 	g_autoptr(GVariant) doors = NULL;
+	g_autoptr(GVariant) ladders = NULL;
+	g_autoptr(GVariant) water = NULL;
 	g_autofree gfloat *floats = NULL;
 	LrgNavLevel *level;
 	const guint8 *data;
@@ -208,6 +333,38 @@ lf_server_combat_level_new(GVariant *plan)
 				lock = locked ? 1u : 0u;
 			lf_server_combat_door_box(owned, pos, min, max);
 			lrg_nav_level_add_door(level, id, min, max, lf_server_combat_door_state(open, lock));
+		}
+	}
+
+	/* --- the gaps unit (G2): ladders and swim volumes --- */
+	ladders = g_variant_lookup_value(plan, "ladders", G_VARIANT_TYPE("aa{sv}"));
+	if (ladders != NULL) {
+		GVariantIter iter;
+		GVariant *entry;
+
+		g_variant_iter_init(&iter, ladders);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = entry;
+			gfloat foot[3];
+			gfloat top[3];
+
+			if (ladder_ends(owned, foot, top))
+				lrg_nav_level_add_ladder(level, foot, top);
+		}
+	}
+	water = g_variant_lookup_value(plan, "water", G_VARIANT_TYPE("aa{sv}"));
+	if (water != NULL) {
+		GVariantIter iter;
+		GVariant *entry;
+
+		g_variant_iter_init(&iter, water);
+		while ((entry = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autoptr(GVariant) owned = entry;
+			gfloat min[3];
+			gfloat max[3];
+
+			if (water_box(owned, min, max))
+				lrg_nav_level_add_water(level, min, max);
 		}
 	}
 	return level;
