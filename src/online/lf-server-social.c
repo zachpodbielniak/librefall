@@ -585,12 +585,24 @@ roster_entry(
 		flags |= LF_ONLINE_ROSTER_FRIEND;
 	if (room != NULL && viewer_room != NULL && strcmp(room, viewer_room) == 0)
 		flags |= LF_ONLINE_ROSTER_SAME_ROOM;
-	/* the guild tag is M20's slot: empty until guilds exist */
-	return g_variant_new("(ssstyy)", player->display, room != NULL ? room : "", "",
-	                     gone ? (guint64)0 : lf_server_get_player_entity(self->server, player->account),
-	                     (guint8)(gone ? LF_ONLINE_ROLE_PLAYER
-	                                   : lf_server_get_player_role(self->server, player->account)),
-	                     flags);
+	/* the gaps unit (G4): the guild tag is the realm character's highest
+	 * Daggerfall guild title (imported), cut to the wire's limit */
+	{
+		g_autofree gchar *title = NULL;
+		LfServerWorld *world;
+
+		world = lf_server_get_world(self->server);
+		title = world != NULL && !gone ? lf_server_world_get_guild_title(world, player->account) : NULL;
+		if (title != NULL && strlen(title) > LF_ONLINE_MAX_GUILD_TAG)
+			*g_utf8_find_prev_char(title, title + LF_ONLINE_MAX_GUILD_TAG + 1) = '\0';
+		if (title != NULL && !lf_online_text_is_clean(title, LF_ONLINE_MAX_GUILD_TAG))
+			g_clear_pointer(&title, g_free);
+		return g_variant_new("(ssstyy)", player->display, room != NULL ? room : "", title != NULL ? title : "",
+		                     gone ? (guint64)0 : lf_server_get_player_entity(self->server, player->account),
+		                     (guint8)(gone ? LF_ONLINE_ROLE_PLAYER
+		                                   : lf_server_get_player_role(self->server, player->account)),
+		                     flags);
+	}
 }
 
 static void
@@ -633,6 +645,20 @@ broadcast_presence(
 		                                roster_entry(self, viewer, player,
 		                                             kind == LF_ONLINE_PRESENCE_LEFT)));
 	}
+}
+
+void
+lf_server_social_refresh_player(
+	LfServerSocial *self,
+	const gchar    *account
+){
+	Player *player;
+
+	g_return_if_fail(LF_IS_SERVER_SOCIAL(self));
+
+	player = account != NULL ? (Player *)g_hash_table_lookup(self->players, account) : NULL;
+	if (player != NULL)
+		broadcast_presence(self, LF_ONLINE_PRESENCE_CHANGED, player, TRUE);
 }
 
 /* ------------------------------------------------------------------ */

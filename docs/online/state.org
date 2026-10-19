@@ -21,7 +21,7 @@ The save conversion contract of every milestone since M8 ([[file:../design/m8-co
 | =librefall/report/<N>= | =report= | =report= (U16.2; from format 4) |
 | =librefall/groups= | =groups= (U16.3) | =groups= |
 | =librefall/mod/<id>= | =mod= (U16.5) | =state= (the mod's version), =meta= |
-| =librefall/character/<account>= | =character= (U17.1) | =character=, =inventory=, =progress= (the gaps unit) |
+| =librefall/character/<account>= | =character= (U17.1) | =character=, =inventory=, =progress= (the gaps unit), =guilds= (G4) |
 | =librefall/mail/<account>= | =mailbox= (U17.1) | =mailbox= |
 | =librefall/room/<room key>= | =room= (U17.1) | =memory= |
 | =librefall/world= | =world= (U17.1) | =clock=, =receipts=, =raids= (M19 U19.3), =bigcontent= (the M19 integration) |
@@ -107,6 +107,7 @@ New record kinds of format 3 on U17.1's branch, written at format 4 since the M1
 - =character= v4: =name= (s), =class= (s), =level= (u), =health= (u), =max-health= (u), =gold= (u), =attributes= (ay, eight), =skills= (ay, the 35 =LfSkill= values), =renown= (i), =kills= (u), =deaths= (u), =imported= (b), =created= (x), =equipped= (at, worn realm item ids), =history= (a(stxsay), the last 32 receipts).  =materials= (a{sx}: the realm character's materials by crafting resource, =m-MATERIAL-TIER=, M18 integration) and =crafts-imported= (b: whether the game's professions and bag were imported, [[file:crafting.org][crafting.org]]).  v1 (the development layout) lacks =renown= and =equipped=; v2 lacks =skills=; v3 lacks =materials= and =crafts-imported=.
 - =character= v5 (U19.2, v4 on its branch): v4 and the PvP tally =honor=, =pvp-kills=, =pvp-deaths=, =duels-won=, =duels-lost=, =matches-won=, =matches-lost=, =matches-drawn= (u each) and =titles= (as, at most 32).
 - =character= v6 (M19 U19.4, v4 on its branch): v5 and =content= (a{sv}), the big content's ledger ([[file:../bigcontent/sigils.org][bigcontent/sigils.org]]: =sigils= a{su}, =attuned= as, =earned= u, =nodes= as, =lockouts= a{st} in realm clock seconds, =clears= a{su}).
+- =guilds= v1 (the gaps unit G4, a new section of the character record, no step): =version= (u, the guilds import's layout, 0 for none), =entries= (a(sus): guild name, rank, rank title).  A record without it never imported its guilds.
 - =progress= v1 (the gaps unit, a new section of the character record, no step): =skill-uses= (aq, 35: the uses the realm tallied towards each skill's next point, [[file:combat.org][combat.org]] "Skills").  A record without it (every character written before) has tallied nothing; nothing else of the record changed, so no format or section version moved and no fixture is needed beyond =test-server-store='s =character-progress= (an old record without the section, a new one with it).
 - =inventory= v1: =items= (a(tsyuay): realm id, name, =LfItemTier=, value, item state).
 - =mailbox= v1: =next-id= (t), =mails= (aa{sv}: =id= t, =from= s (account), =from-name= s, =subject= s, =text= s, =gold= u, =sent= x, =deliver= x, =items= a(tsyuay)).

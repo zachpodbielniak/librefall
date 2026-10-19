@@ -68,6 +68,8 @@ Stackable goods (arrows, ingredients, potions) sell by the unit, and players pos
 
 Everything that comes to a player waits in their mailbox (=LfServerDeliveryQueue=, at most 200 entries; a full mailbox refuses new listings and offers): =won= (an auction won: the item), =returned= (unsold, withdrawn, or back from a trade), =trade= (received in a trade), =sold= and =outbid= (notices: the gold is already in the purse), =escrow= (held by an open trade).  *Collect* burns the entry's item in the ledger (the item leaves the market) and takes the entry; the answer carries the item's state, which the game puts into the pack with a fresh uid.  Logged in, a player hears how many deliveries wait; the server pushes a =notify= for every sale, win, outbid and return.
 
+Since the gaps unit (G4) the mailbox also holds =loot= deliveries: an item a party's loot rule gave a player who had gone offline (=lf_server_market_deliver_award()=), collected like a returned item (and automatically with auto-collect).
+
 * At most once: intents and RESOLVE
 
 A request that moves goods between a game and the market (=sell=, a trade's =offer-item=, =deposit=, =withdraw=, =collect=) carries an *intent*: an id of 1 .. 32 characters (letters, digits, =-=, =_=) the client chooses per request (=lf_online_market_new_intent()=: 32 random hex digits).  The server derives from the account and the intent:

@@ -4750,6 +4750,51 @@ lf_server_market_now(LfServerMarket *self)
 	return now_seconds(self);
 }
 
+guint64
+lf_server_market_deliver_award(
+	LfServerMarket        *self,
+	const gchar           *account,
+	GVariant              *state,
+	const gchar           *name,
+	LfMarketDeliveryKind   kind,
+	const gchar           *note,
+	GError               **error
+){
+	g_autoptr(LfMarketItem) item = NULL;
+	g_autofree gchar *intent = NULL;
+	LfServerItemAuthority *rules;
+	guint64 entry;
+
+	g_return_val_if_fail(LF_IS_SERVER_MARKET(self), 0);
+	g_return_val_if_fail(state != NULL, 0);
+
+	if (account == NULL || !lf_online_account_is_valid(account) || g_str_has_prefix(account, "guest-") ||
+	    lf_server_account_is_bot(account)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s has no mailbox", account);
+		return 0;
+	}
+	/* the rules alone check the item: it comes from the realm, not from
+	 * the account's realm character (the character authority would take
+	 * it from there) */
+	rules = LF_IS_SERVER_CHARACTER_AUTHORITY(self->authority)
+	        ? lf_server_character_authority_get_rules(LF_SERVER_CHARACTER_AUTHORITY(self->authority))
+	        : self->authority;
+	item = lf_server_item_authority_claim_item(rules, account, state, name, "none", error);
+	if (item == NULL)
+		return 0;
+	intent = g_uuid_string_random();
+	if (!mint(self, item, account, intent, error))
+		return 0;
+	entry = deliver_item(self, account, kind, item, 0, NULL, "", note != NULL ? note : "");
+	if (entry == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "the mailbox of %s did not take %s", account,
+		            lf_market_item_get_id(item));
+		return 0;
+	}
+	notify(self, account, kind, note != NULL ? note : "");
+	return entry;
+}
+
 gint64
 lf_server_market_get_house_balance(
 	LfServerMarket *self,

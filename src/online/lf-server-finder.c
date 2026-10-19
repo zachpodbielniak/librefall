@@ -1449,6 +1449,54 @@ lf_server_finder_quit(
 	return TRUE;
 }
 
+/*
+ * personal_pieces:
+ * The gaps unit (G4): a finder delve's pieces are personal, as the
+ * raids' loot (U19.3): every member gets the tier's pieces of their own,
+ * rolled by the realm's session with a seed of the instance and the
+ * member, into their own bag; the keeper's body holds none.  NULL for a
+ * run that is no delve or a realm without a session.  Returns a
+ * floating a(syuay).
+ */
+static GVariant *
+personal_pieces(
+	LfServerFinder *self,
+	Instance       *inst,
+	guint           member
+){
+	GVariantBuilder items;
+	LfDelveTier row;
+	guint tier;
+	gint i;
+
+	if (self->source == NULL || inst->activity->kind != LF_FINDER_KIND_DELVE)
+		return NULL;
+	if (!lf_finder_parse_delve_tag(inst->tag, &tier, NULL, NULL, NULL))
+		tier = MAX(inst->activity->tier, 1u);
+	lf_delve_tier_get((gint)tier, &row);
+	if (row.pieces <= 0)
+		return NULL;
+	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
+	for (i = 0; i < row.pieces; i++) {
+		g_autoptr(GVariant) rolled = NULL;
+		GVariantIter iter;
+		GVariant *one;
+
+		rolled = lf_server_session_source_roll_item(self->source, (gint)row.reward_tier, row.item_level,
+		                                            (guint64)inst->id * 131u + (guint64)member * 7919u +
+		                                            (guint64)i);
+		if (rolled == NULL)
+			continue;
+		g_variant_ref_sink(rolled);
+		g_variant_iter_init(&iter, rolled);
+		while ((one = g_variant_iter_next_value(&iter)) != NULL) {
+			g_variant_builder_add_value(&items, one);
+			g_variant_unref(one);
+		}
+	}
+	return g_variant_builder_end(&items);
+}
+
 /* the quest is done: every member online is paid */
 static void
 complete(
@@ -1488,24 +1536,43 @@ complete(
 		const gchar *member;
 		g_autofree gchar *reason = NULL;
 
+		g_autoptr(GVariant) pieces = NULL;
+
 		member = (const gchar *)g_ptr_array_index(list, i);
 		if (is_bot(member))
 			continue;
 		g_hash_table_replace(self->completions, g_strdup(member),
 		                     GUINT_TO_POINTER(lf_server_finder_get_completions(self, member) + 1));
 		reason = g_strdup_printf("the group finder: %s", inst->activity->name);
+		/* the gaps unit (G4): the member's own pieces */
+		pieces = personal_pieces(self, inst, i);
+		if (pieces != NULL)
+			g_variant_ref_sink(pieces);
 		if (!is_online(self, member) || g_hash_table_contains(inst->offline, member)) {
 			g_autoptr(GError) error = NULL;
 			g_autofree gchar *text = NULL;
 
-			/* away at the end: the reward waits in the realm's mail */
+			/* away at the end: the reward waits in the realm's mail (the
+			 * gaps unit, G4: a guest's in its session mailbox, paid when it
+			 * resumes) */
 			text = g_strdup_printf("Your share for %s while you were away.", inst->activity->name);
-			if (gold > 0 && !lf_server_world_send_realm_mail(world, member, "The group finder", text, gold, &error))
+			if (g_str_has_prefix(member, "guest-")) {
+				if ((gold > 0 || pieces != NULL) && !lf_server_world_owe_guest(world, member, gold, pieces, text))
+					g_message("online server: finder reward for guest %s is not kept", member);
+			} else if (pieces != NULL) {
+				if (!lf_server_world_mail_reward(world, member, "The group finder", inst->activity->name, text,
+				                                 gold, pieces, &error))
+					g_message("online server: finder reward for %s: %s", member, error->message);
+			} else if (gold > 0 &&
+			           !lf_server_world_send_realm_mail(world, member, "The group finder", text, gold, &error)) {
 				g_message("online server: finder reward for %s: %s", member, error->message);
+			}
 			continue;
 		}
 		if (gold > 0)
 			lf_server_world_give_gold(world, member, gold, reason);
+		if (pieces != NULL)
+			lf_server_world_grant_reward(world, member, 0, pieces, reason);
 		lf_server_world_add_renown(world, member, COMPLETION_RENOWN, reason);
 	}
 	tell_instance(self, inst, LF_FINDER_EVENT_COMPLETED, NULL, inst->room, gold);
@@ -1580,7 +1647,6 @@ summon_keeper(
 	guint tier;
 	guint party;
 	guint health;
-	gint i;
 
 	world = lf_server_get_world(self->server);
 	memset(&strongest, 0, sizeof(strongest));
@@ -1603,25 +1669,9 @@ summon_keeper(
 		memcpy(strongest.pos, fell.pos, sizeof(strongest.pos));
 	lf_delve_tier_get((gint)tier, &row);
 
-	/* the run's pieces in the keeper's body */
+	/* the gaps unit (G4): the run's pieces are personal (personal_pieces(),
+	 * paid at completion into each member's bag); the body holds none */
 	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
-	for (i = 0; self->source != NULL && i < row.pieces; i++) {
-		g_autoptr(GVariant) rolled = NULL;
-
-		rolled = lf_server_session_source_roll_item(self->source, (gint)row.reward_tier, row.item_level,
-		                                            (guint64)inst->id * 131u + (guint64)i);
-		if (rolled != NULL) {
-			GVariantIter iter;
-			GVariant *one;
-
-			g_variant_ref_sink(rolled);
-			g_variant_iter_init(&iter, rolled);
-			while ((one = g_variant_iter_next_value(&iter)) != NULL) {
-				g_variant_builder_add_value(&items, one);
-				g_variant_unref(one);
-			}
-		}
-	}
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "id", "u", KEEPER_FOE_ID);
 	g_variant_dict_insert(&dict, "name", "s", strongest.name != NULL ? strongest.name : "Keeper");
@@ -2352,6 +2402,26 @@ check_instances(LfServerFinder *self)
 		if (inst != NULL)
 			close_instance(self, inst, "expired");
 	}
+}
+
+GVariant *
+lf_server_finder_get_personal_pieces(
+	LfServerFinder *self,
+	const gchar    *account
+){
+	g_autoptr(GPtrArray) list = NULL;
+	Instance *inst;
+	guint index;
+
+	g_return_val_if_fail(LF_IS_SERVER_FINDER(self), NULL);
+
+	inst = account != NULL ? instance_of(self, account) : NULL;
+	if (inst == NULL)
+		return NULL;
+	list = members_of(inst);
+	if (!g_ptr_array_find_with_equal_func(list, account, g_str_equal, &index))
+		return NULL;
+	return personal_pieces(self, inst, index);
 }
 
 void

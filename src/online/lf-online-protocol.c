@@ -93,7 +93,9 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_LOOKS, "looks"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PEER_LOOKS, "peer-looks"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHAT_LINKED, "chat-linked"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHAT_LINKED_LINE, "chat-linked-line"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CHAT_LINKED_LINE, "chat-linked-line"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_GUILDS, "guilds"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_CARD_GUILDS, "card-guilds"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -264,7 +266,10 @@ static const OpcodeInfo opcode_table[] = {
 	{ LF_ONLINE_OPCODE_PEER_LOOKS,     "(ta(ss))",             10 * 1024, FALSE },
 	/* the gaps unit (G4): chat item links, a line and up to three item states */
 	{ LF_ONLINE_OPCODE_CHAT_LINKED,      "(yssaa{sv})",   1024 + LF_ONLINE_CHAT_MAX_LINKS * MARKET_ITEM_LIMIT, TRUE },
-	{ LF_ONLINE_OPCODE_CHAT_LINKED_LINE, "(ysssxtaa{sv})", 2048 + LF_ONLINE_CHAT_MAX_LINKS * MARKET_ITEM_LIMIT, FALSE }
+	{ LF_ONLINE_OPCODE_CHAT_LINKED_LINE, "(ysssxtaa{sv})", 2048 + LF_ONLINE_CHAT_MAX_LINKS * MARKET_ITEM_LIMIT, FALSE },
+	/* the gaps unit (G4): guilds, sixteen of two short strings and a rank */
+	{ LF_ONLINE_OPCODE_GUILDS,      "(ua(sus))",  4096, TRUE },
+	{ LF_ONLINE_OPCODE_CARD_GUILDS, "(sa(sus))",  4096, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1632,6 +1637,8 @@ lf_online_validate(
 	case LF_ONLINE_OPCODE_CLOUD_SAVE:
 	case LF_ONLINE_OPCODE_WEATHER:
 	case LF_ONLINE_OPCODE_JOURNEY:
+	case LF_ONLINE_OPCODE_GUILDS:
+	case LF_ONLINE_OPCODE_CARD_GUILDS:
 		/* U17.1: the shared world's content checks */
 		if (!lf_world_validate_payload(opcode, payload))
 			return invalid(error, "bad world message", opcode);

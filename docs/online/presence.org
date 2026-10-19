@@ -43,7 +43,7 @@ An emote puts its value in the body's flags for =LF_SERVER_SOCIAL_EMOTE_SECONDS=
 
 * Name plates
 
-In the HUD pass, while online and no window is open (=online.name-plates=, true), each peer within =online.name-plate-distance= (60) gets its name over its head: the roster's display name, the guild tag in angle brackets when the roster has one (the slot M20's guilds fill; empty in M16), "[Mod]" or "[Admin]" before the staff's names.  The colour is the party slot's (one of six hues, U16.3's groups), the staff's gold, or white.  Nearer plates are larger.  Over the name a chat bubble shows the player's last say or yell for six seconds (cut at 48 characters; hidden lines never).  The projection is libregnum's =lrg_waypoint_indicator_compute()= with the camera's eye, target and =video.fov=.
+In the HUD pass, while online and no window is open (=online.name-plates=, true), each peer within =online.name-plate-distance= (60) gets its name over its head: the roster's display name, the guild tag in angle brackets when the roster has one (since the gaps unit G4 the realm character's highest imported Daggerfall guild title, [[file:world.org][world.org]]), "[Mod]" or "[Admin]" before the staff's names.  The colour is the party slot's (one of six hues, U16.3's groups), the staff's gold, or white.  Nearer plates are larger.  Over the name a chat bubble shows the player's last say or yell for six seconds (cut at 48 characters; hidden lines never).  The projection is libregnum's =lrg_waypoint_indicator_compute()= with the camera's eye, target and =video.fov=.
 
 * The roster
 
@@ -115,7 +115,7 @@ Friend, ignore, channel, report, roster and staff requests take a token of the s
 * Slots for later units
 
 - *Party (U16.3)*: =lf_server_social_set_party_func()= installs who is in a player's party and its colour slot; party chat, the name plate colours and the =party-slot= field of =peer-body-draw= follow it.  The server installs U16.3's groups as the resolver (the M16 integration): the members of the player's party or raid group, and a colour slot from the group's id (1 .. 255, the same for every member; =lf_server_groups_get_group_id()=).
-- *Guild tag (M20)*: the roster entry's =guild tag= and the name plate's angle brackets; empty in M16.
+- *Guild tag*: the roster entry's =guild tag= and the name plate's angle brackets; filled by the gaps unit (G4) with the imported Daggerfall guild title; player-made guilds (M20) would share the slot.
 - *Morrowind body (M14)*: =peer-body-draw=.
 
 * Scripts

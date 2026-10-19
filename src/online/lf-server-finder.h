@@ -254,14 +254,36 @@ lf_server_finder_advance(
  * @source: (nullable): the realm's own session source (librefall-server
  *   with its arena2), %NULL for none
  *
- * M19 integration: the session that rolls the pieces a finder delve's
- * keeper carries in its body (the run's rewards of M12's tier table);
- * without one the keeper carries the tier's gold only.
+ * M19 integration: the session that rolls a finder delve's pieces (the
+ * run's rewards of M12's tier table); since the gaps unit (G4) each
+ * member gets pieces of their own at the completion
+ * (lf_server_finder_get_personal_pieces()) and the keeper's body holds
+ * the tier's gold only.  Without a source there are no pieces.
  */
 void
 lf_server_finder_set_session_source(
 	LfServerFinder        *self,
 	LfServerSessionSource *source
+);
+
+/**
+ * lf_server_finder_get_personal_pieces:
+ * @self: an #LfServerFinder
+ * @account: a member of a finder delve
+ *
+ * The gaps unit (G4): the pieces @account gets when the delve is done,
+ * rolled with a seed of the instance and the member (the same answer
+ * every time, another for each member), paid into the member's bag at
+ * the completion (by the realm's mail when away, by the guest's session
+ * mailbox for a guest away).
+ *
+ * Returns: (transfer floating) (nullable): an a(syuay) of plan items,
+ *   %NULL outside a delve or without a session source
+ */
+GVariant *
+lf_server_finder_get_personal_pieces(
+	LfServerFinder *self,
+	const gchar    *account
 );
 
 G_END_DECLS

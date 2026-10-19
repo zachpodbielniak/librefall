@@ -350,7 +350,7 @@ collect_entries(
 		if (g_variant_lookup(entry, "id", "t", &id) && g_variant_lookup(entry, "kind", "u", &kind) &&
 		    kind != LF_MARKET_DELIVERY_ESCROW &&
 		    (everything || kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED ||
-		     kind == LF_MARKET_DELIVERY_CRAFTED))
+		     kind == LF_MARKET_DELIVERY_CRAFTED || kind == LF_MARKET_DELIVERY_LOOT))
 			collect_entry(self, id, item_id);
 		g_variant_unref(entry);
 	}
@@ -803,7 +803,8 @@ on_reply(
 		if (g_variant_lookup(body, "text", "&s", &text))
 			say(self, text);
 		if (self->auto_collect && g_variant_lookup(body, "kind", "u", &kind) &&
-		    (kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED))
+		    (kind == LF_MARKET_DELIVERY_TRADE || kind == LF_MARKET_DELIVERY_RETURNED ||
+		     kind == LF_MARKET_DELIVERY_LOOT))
 			mailbox_request(self, FALSE);
 		break;
 	}

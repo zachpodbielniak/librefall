@@ -183,7 +183,7 @@ All off or neutral by default; see [[file:server-admin.org][server-admin.org]] f
 
 - a boss's company, the waves and the watch are the realm's ordinary foes (melee, U17.1's simulation with master's pathing); no ranged or spell foes in a raid;
 - the plane's Daedra are Daggerfall's plan values: only the warden scales with the players (offline the plane's Daedra scale with =gates.party-size=); the plane is not tinted red online (=lf_gates_apply_look()= follows the offline gate only);
-- a guest who left is paid nothing (no character, no mailbox);
+- a guest who left has no character or mail: the gold and the loot wait in its session mailbox (=lf_server_world_owe_guest()=, the gaps unit G4) until it resumes its session; the renown has nowhere to go, and a restart ends the guest with its mailbox;
 - exterior rooms show puppets only; no loot window, a raid's rewards are granted to the character directly;
 - a site's height outside is read from the terrain once (the first raid there, with the realm's data); without the data an administrator's height is used as given;
 - the tests' guests fight with master skills (100) so a classic body's misses do not decide a phase in time.

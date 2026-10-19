@@ -1344,7 +1344,9 @@ owed_free(gpointer data)
  * gets the gold and the loot as a letter of the realm (U17.1's mail,
  * waiting in the mailbox) and the renown and any mount when they next
  * come (the "owed" of the raids' section).  Both are locked out like the
- * others.  A guest that left takes nothing: its character left with it.
+ * others.  A guest that left has no mail: the gold and the loot wait in
+ * its session mailbox (lf_server_world_owe_guest(), the gaps unit G4)
+ * until it resumes; the renown has no character to go to.
  */
 static GPtrArray *
 raid_pay(
@@ -1413,14 +1415,22 @@ raid_pay(
 			text = g_strdup_printf("Your share of the reward for %s, earned in the fight: %u gold%s. "
 			                       "The renown is yours when you come back.", raid->name, gold,
 			                       loot != NULL ? " and the spoils" : "");
-			if (!lf_server_world_mail_reward(self->world, account, "The realm", raid->name, text, gold,
-			                                 loot, &error)) {
-				g_message("online server: %s's share of %s is not sent: %s", account, raid->name,
-				          error->message);
-				continue;
+			if (g_str_has_prefix(account, "guest-")) {
+				if (!lf_server_world_owe_guest(self->world, account, gold,
+				                               loot, text)) {
+					g_message("online server: guest %s's share of %s is not kept", account, raid->name);
+					continue;
+				}
+			} else {
+				if (!lf_server_world_mail_reward(self->world, account, "The realm", raid->name, text, gold,
+				                                 loot, &error)) {
+					g_message("online server: %s's share of %s is not sent: %s", account, raid->name,
+					          error->message);
+					continue;
+				}
+				owed_get(self, account)->renown += renown;
+				g_ptr_array_add(owed_get(self, account)->raids, g_strdup(raid->name));
 			}
-			owed_get(self, account)->renown += renown;
-			g_ptr_array_add(owed_get(self, account)->raids, g_strdup(raid->name));
 		}
 		g_ptr_array_add(paid, g_strdup(account));
 		if (lock_key[0] != '\0')

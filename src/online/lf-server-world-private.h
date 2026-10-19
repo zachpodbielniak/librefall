@@ -762,6 +762,50 @@ lf_server_world_mail_reward(
 	GError        **error
 );
 
+/*
+ * The gaps unit (G4): a guest's session mailbox.  A guest has no stored
+ * realm character, so a reward earned while away (a finder run's gold,
+ * a raid's share, a party's loot: @items an a(syuay) of plan items,
+ * floating reference consumed, may be NULL) is kept in memory and paid
+ * (lf_server_world_grant_reward()) when the guest resumes its session.
+ * It lives as long as the server process: a restart ends every guest
+ * session, and the guest account with it.  FALSE for an account that is
+ * no guest, nothing to keep, or a full list (32 a guest, 4096 guests).
+ */
+gboolean
+lf_server_world_owe_guest(
+	LfServerWorld *self,
+	const gchar   *account,
+	guint          gold,
+	GVariant      *items,
+	const gchar   *reason
+);
+
+/*
+ * The gaps unit (G4): the guild title the plates show for a playing
+ * account's realm character (the highest rank: "TITLE, GUILD"), NULL
+ * without guilds.  (transfer full)
+ */
+gchar *
+lf_server_world_get_guild_title(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* the gaps unit (G4): a playing account's guilds, a(sus) (transfer full), NULL without */
+GVariant *
+lf_server_world_get_guilds(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
+/* how many rewards wait for the guest @account (the gaps unit, G4) */
+guint
+lf_server_world_get_guest_owed(
+	LfServerWorld *self,
+	const gchar   *account
+);
+
 /* the world's wall clock in Unix seconds (moved on by lf_server_world_advance()) */
 gint64
 lf_server_world_unix_now(LfServerWorld *self);

@@ -336,6 +336,13 @@ G_BEGIN_DECLS
  *   line with the links the server checked, "(ysssxtaa{sv})": as
  *   #LF_ONLINE_OPCODE_CHAT_LINE, then the links (nick
  *   "chat-linked-line")
+ * @LF_ONLINE_OPCODE_GUILDS: client (the gaps unit, G4): the offline
+ *   character's guilds to bring over, "(ua(sus))": the layout version
+ *   (%LF_WORLD_GUILDS_VERSION), per guild its name, rank and rank title
+ *   (nick "guilds")
+ * @LF_ONLINE_OPCODE_CARD_GUILDS: server (the gaps unit, G4): the guilds
+ *   of an inspect card's player, "(sa(sus))", sent after
+ *   #LF_ONLINE_OPCODE_CARD (nick "card-guilds")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -387,6 +394,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_LOOKS = 30,
 	/* the gaps unit (G4): chat item links */
 	LF_ONLINE_OPCODE_CHAT_LINKED = 31,
+	/* the gaps unit (G4): Daggerfall's guilds on the realm character */
+	LF_ONLINE_OPCODE_GUILDS = 32,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -443,7 +452,9 @@ typedef enum {
 	/* M21 integration: another player's worn looks */
 	LF_ONLINE_OPCODE_PEER_LOOKS = 107,
 	/* the gaps unit (G4): chat item links */
-	LF_ONLINE_OPCODE_CHAT_LINKED_LINE = 108
+	LF_ONLINE_OPCODE_CHAT_LINKED_LINE = 108,
+	/* the gaps unit (G4): an inspect card's guilds */
+	LF_ONLINE_OPCODE_CARD_GUILDS = 109
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

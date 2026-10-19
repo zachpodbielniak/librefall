@@ -43,6 +43,32 @@ G_BEGIN_DECLS
 #define LF_WORLD_IMPORT_ITEMS (64)
 
 /**
+ * LF_WORLD_GUILDS_VERSION:
+ * The gaps unit (G4): the layout of the guilds an offline character
+ * brings over (%LF_ONLINE_OPCODE_GUILDS); a realm takes each layout
+ * version once per account.
+ */
+#define LF_WORLD_GUILDS_VERSION (1)
+
+/**
+ * LF_WORLD_MAX_GUILDS:
+ * The gaps unit (G4): the most guild memberships one import names.
+ */
+#define LF_WORLD_MAX_GUILDS (16)
+
+/**
+ * LF_WORLD_MAX_GUILD_TEXT:
+ * The gaps unit (G4): the longest guild name or rank title, in bytes.
+ */
+#define LF_WORLD_MAX_GUILD_TEXT (64)
+
+/**
+ * LF_WORLD_MAX_GUILD_RANK:
+ * The gaps unit (G4): the highest guild rank (Daggerfall's ten ranks).
+ */
+#define LF_WORLD_MAX_GUILD_RANK (9)
+
+/**
  * LF_WORLD_IMPORT_LIMIT:
  * The largest import message in bytes.
  */
@@ -672,6 +698,50 @@ lf_online_world_build_import(
 	LfSession  *session,
 	GError    **error
 );
+
+/**
+ * lf_online_world_build_guilds:
+ * @session: a session with a player
+ *
+ * The gaps unit (G4): the player's guild memberships for the realm:
+ * per guild its name (the faction's), the rank and the rank's title
+ * (from the user's FALL.EXE; empty without it), at most
+ * %LF_WORLD_MAX_GUILDS.
+ *
+ * Returns: (transfer full): an a(sus)
+ */
+GVariant *
+lf_online_world_build_guilds(LfSession *session);
+
+/**
+ * lf_online_world_import_guilds:
+ * @self: an #LfOnlineWorld
+ * @guilds: (transfer none): an a(sus) (lf_online_world_build_guilds())
+ *
+ * The gaps unit (G4): brings the guilds over to the realm character
+ * (%LF_ONLINE_OPCODE_GUILDS, layout %LF_WORLD_GUILDS_VERSION); the realm
+ * takes them once per account and layout and shows them on name plates
+ * and inspect cards.
+ *
+ * Returns: %FALSE when not online or @guilds is malformed
+ */
+gboolean
+lf_online_world_import_guilds(
+	LfOnlineWorld *self,
+	GVariant      *guilds
+);
+
+/**
+ * lf_online_world_get_card_guilds:
+ * @self: an #LfOnlineWorld
+ *
+ * The gaps unit (G4): the guilds of the last inspect card's player.
+ *
+ * Returns: (transfer full) (nullable): "(sa(sus))": the display name and
+ *   the guilds (name, rank, title), %NULL before a card arrived
+ */
+GVariant *
+lf_online_world_get_card_guilds(LfOnlineWorld *self);
 
 /**
  * lf_online_world_get_character:

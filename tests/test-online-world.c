@@ -48,6 +48,8 @@
 #include <string.h>
 #include <glib/gstdio.h>
 
+#include "online/lf-server-world-private.h"
+
 #define PASSWORD "correct horse battery staple"
 #define ROOM "dungeon:101,200"
 #define OTHER_ROOM "dungeon:5,5"
@@ -1556,6 +1558,95 @@ test_inspect_renown(void)
 	realm_teardown(&realm);
 }
 
+/* the gaps unit (G4): the realm's guild title of @data's "Wren" as Brienne sees it */
+static gboolean
+wren_titled(gpointer data)
+{
+	LfOnlineRosterEntry *entry;
+
+	entry = lf_online_presence_find_player(lf_online_client_get_presence(LF_ONLINE_CLIENT(data)), "Wren");
+	return entry != NULL && g_strcmp0(lf_online_roster_entry_get_guild_tag(entry), "Magician, Mages Guild") == 0;
+}
+
+static gboolean
+has_card_guilds(gpointer data)
+{
+	g_autoptr(GVariant) card = NULL;
+
+	card = lf_online_world_get_card_guilds(world_of(LF_ONLINE_CLIENT(data)));
+	return card != NULL;
+}
+
+static gboolean
+wren_has_guilds(gpointer data)
+{
+	g_autofree gchar *title = NULL;
+
+	title = lf_server_world_get_guild_title(server_world((Realm *)data), "wren");
+	return title != NULL;
+}
+
+/*
+ * The gaps unit (G4): Daggerfall's guilds on the realm character,
+ * imported once per layout, shown on the plates (the roster's guild
+ * tag) and with inspect cards, kept in the character record.
+ */
+static void
+test_guilds(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	g_autoptr(GVariant) guilds = NULL;
+	g_autoptr(GVariant) bad = NULL;
+	g_autoptr(GVariant) card = NULL;
+	g_autoptr(GVariant) entries = NULL;
+	g_autoptr(GVariant) record = NULL;
+	g_autoptr(GVariant) section = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *title = NULL;
+	guint32 version;
+
+	if (!realm_setup(&realm, 30, 1))
+		return;
+	a = realm_join(&realm, LF_ONLINE_MODE_REGISTER, "wren", "Wren");
+	b = realm_join(&realm, LF_ONLINE_MODE_GUEST, "", "Brienne");
+	guilds = g_variant_ref_sink(g_variant_new_parsed("[('Mages Guild', uint32 3, 'Magician'), "
+	                                                 "('Temple of Kynareth', 1, 'Novice')]"));
+	bad = g_variant_ref_sink(g_variant_new_parsed("[('Mages Guild', uint32 12, 'Archmage')]"));
+
+	/* a rank past Daggerfall's ten never leaves the game; a guest keeps none */
+	g_assert_false(lf_online_world_import_guilds(world_of(a), bad));
+	g_assert_true(lf_online_world_import_guilds(world_of(b), guilds));
+	g_assert_true(wait_heard(&realm, heard_of(b)->events, "refused::guests have no realm character", 1));
+
+	/* once: the realm keeps them, the plates show the highest rank */
+	g_assert_true(lf_online_world_import_guilds(world_of(a), guilds));
+	g_assert_true(run_until(&realm, wren_has_guilds, &realm, 5.0));
+	title = lf_server_world_get_guild_title(server_world(&realm), "wren");
+	g_assert_cmpstr(title, ==, "Magician, Mages Guild");
+	g_assert_true(run_until(&realm, wren_titled, b, 5.0));
+	g_assert_true(lf_online_world_import_guilds(world_of(a), guilds));
+	g_assert_true(wait_heard(&realm, heard_of(a)->events, "refused::your guilds were brought over already", 1));
+
+	/* an inspect card carries them */
+	g_assert_true(lf_online_world_request(world_of(b), LF_WORLD_ACTION_INSPECT, 0, "wren", 0));
+	g_assert_true(run_until(&realm, has_card_guilds, b, 5.0));
+	card = lf_online_world_get_card_guilds(world_of(b));
+	entries = g_variant_get_child_value(card, 1);
+	g_assert_cmpuint(g_variant_n_children(entries), ==, 2);
+
+	/* the character record keeps them (the "guilds" section, v1) */
+	record = lf_server_store_load_record(lf_server_get_store(realm.server), LF_SERVER_RECORD_CHARACTER, "wren",
+	                                     &error);
+	g_assert_no_error(error);
+	section = g_variant_lookup_value(record, "guilds", G_VARIANT_TYPE_VARDICT);
+	g_assert_nonnull(section);
+	g_assert_true(g_variant_lookup(section, "version", "u", &version));
+	g_assert_cmpuint(version, ==, LF_WORLD_GUILDS_VERSION);
+	realm_teardown(&realm);
+}
+
 static gboolean
 has_mailbox(gpointer data)
 {
@@ -2516,6 +2607,7 @@ main(
 	g_test_add_func("/online/world/character-store", test_character_store);
 	g_test_add_func("/online/world/import", test_import);
 	g_test_add_func("/online/world/inspect-renown", test_inspect_renown);
+	g_test_add_func("/online/world/guilds", test_guilds);
 	g_test_add_func("/online/world/mail", test_mail);
 	g_test_add_func("/online/world/travel", test_travel);
 	g_test_add_func("/online/world/cloud", test_cloud);

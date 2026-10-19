@@ -42,6 +42,8 @@
 #include <string.h>
 #include <glib/gstdio.h>
 
+#include "online/lf-server-world-private.h"
+
 #define PASSWORD "correct horse battery staple"
 
 typedef struct {
@@ -1634,6 +1636,188 @@ test_portal(void)
 	realm_teardown(&realm);
 }
 
+/* ------------------------------------------------------------------ */
+/* The gaps unit (G4): awards to a winner who went away               */
+
+/* an item state the market's rules take, serialized as the wire's bytes */
+static GBytes *
+real_item_bytes(guint64 uid)
+{
+	g_autoptr(GVariant) state = NULL;
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "uid", "t", uid);
+	g_variant_dict_insert(&dict, "template", "i", (gint32)35);
+	g_variant_dict_insert(&dict, "group", "i", (gint32)3);
+	g_variant_dict_insert(&dict, "group-index", "i", (gint32)5);
+	g_variant_dict_insert(&dict, "material", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "condition", "i", (gint32)100);
+	g_variant_dict_insert(&dict, "max-condition", "i", (gint32)100);
+	g_variant_dict_insert(&dict, "stack", "i", (gint32)1);
+	g_variant_dict_insert(&dict, "dye", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "variant", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "message", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "value", "i", (gint32)40);
+	g_variant_dict_insert(&dict, "weight", "d", 1.0);
+	g_variant_dict_insert(&dict, "archive", "i", (gint32)0);
+	g_variant_dict_insert(&dict, "record", "i", (gint32)0);
+	g_variant_dict_insert_value(&dict, "enchantments", g_variant_new_array(G_VARIANT_TYPE("(ii)"), NULL, 0));
+	state = g_variant_ref_sink(g_variant_get_normal_form(g_variant_dict_end(&dict)));
+	return g_variant_get_data_as_bytes(state);
+}
+
+/* a loot message carrying a real item state */
+static void
+offer_real(
+	LfOnlineClient *client,
+	const gchar    *item,
+	GBytes         *bytes
+){
+	GVariantBuilder items;
+
+	g_variant_builder_init(&items, G_VARIANT_TYPE("a(syuay)"));
+	g_variant_builder_add(&items, "(syu@ay)", item, (guint8)LF_ITEM_TIER_COMMON, (guint32)40,
+	                      g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, bytes, TRUE));
+	g_assert_true(lf_online_client_send(client, LF_ONLINE_OPCODE_LOOT,
+	                                    g_variant_new("(s@a(syuay))", "a body", g_variant_builder_end(&items))));
+}
+
+typedef struct {
+	Realm       *realm;
+	const gchar *account;
+} OfflineWait;
+
+static gboolean
+is_offline(gpointer data)
+{
+	OfflineWait *wait;
+
+	wait = (OfflineWait *)data;
+	return lf_server_find_player(wait->realm->server, wait->account) == NULL;
+}
+
+/* the looter keeps the item but left: it waits in the mailbox */
+static void
+test_loot_away_registered(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	LfOnlineClient *c;
+	LfOnlineClient *back;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GPtrArray) entries = NULL;
+	g_autoptr(GError) error = NULL;
+	LfServerMarket *market;
+	OfflineWait wait;
+	guint loot;
+	guint i;
+
+	if (!realm_setup(&realm))
+		return;
+	a = realm_client(&realm);
+	realm_login(&realm, a, LF_ONLINE_MODE_REGISTER, "aldric", "Aldric");
+	b = realm_client(&realm);
+	realm_login(&realm, b, LF_ONLINE_MODE_REGISTER, "brienne", "Brienne");
+	c = realm_client(&realm);
+	realm_login(&realm, c, LF_ONLINE_MODE_REGISTER, "cyrus", "Cyrus");
+	join(&realm, a, b);
+	join(&realm, a, c);
+	place(&realm, a, "dungeon:10,20", 0.0);
+	place(&realm, b, "dungeon:10,20", 2.0);
+	place(&realm, c, "dungeon:10,20", 4.0);
+	set_rule(&realm, a, b, LF_PARTY_LOOT_MASTER_LOOTER, "Brienne", NULL);
+
+	/* Cyrus loots; Brienne (the master looter) and Cyrus (who keeps what
+	 * nobody playing takes) both leave before it is handed out */
+	bytes = real_item_bytes(9001);
+	offer_real(c, "Steel Longsword", bytes);
+	g_assert_true(wait_heard(&realm, heard_of(b)->rolls, "", 1));
+	lf_online_client_disconnect(b);
+	lf_online_client_disconnect(c);
+	wait.realm = &realm;
+	wait.account = "brienne";
+	g_assert_true(run_until(&realm, is_offline, &wait, 10.0));
+	wait.account = "cyrus";
+	g_assert_true(run_until(&realm, is_offline, &wait, 10.0));
+	lf_server_groups_advance_clock(groups_of(&realm), LF_PARTY_ROLL_SECONDS + 1);
+	run_for(&realm, 0.3);
+
+	/* the item waits as a loot delivery, a market item of hers */
+	market = lf_server_get_market(realm.server);
+	entries = lf_server_delivery_queue_list(lf_server_market_get_deliveries(market), "cyrus", &error);
+	g_assert_no_error(error);
+	loot = 0;
+	for (i = 0; i < entries->len; i++) {
+		LfServerDelivery *entry = (LfServerDelivery *)g_ptr_array_index(entries, i);
+
+		if (lf_server_delivery_get_kind(entry) == LF_MARKET_DELIVERY_LOOT) {
+			loot++;
+			g_assert_cmpstr(lf_market_item_get_name(lf_server_delivery_get_item(entry)), ==, "Steel Longsword");
+			g_assert_true(lf_server_delivery_is_collectable(entry));
+		}
+	}
+	g_assert_cmpuint(loot, ==, 1);
+	/* he comes back to it */
+	back = realm_client(&realm);
+	realm_login(&realm, back, LF_ONLINE_MODE_LOGIN, "cyrus", "Cyrus");
+	g_assert_cmpint(lf_server_market_get_purse(market, "cyrus"), ==, 0);
+	realm_teardown(&realm);
+}
+
+/* a guest looter who left: its session mailbox pays it on resume */
+static void
+test_loot_away_guest(void)
+{
+	Realm realm;
+	LfOnlineClient *a;
+	LfOnlineClient *b;
+	LfOnlineClient *c;
+	LfOnlineClient *back;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autofree gchar *account = NULL;
+	g_autofree gchar *token = NULL;
+	LfServerWorld *world;
+	OfflineWait wait;
+
+	if (!realm_setup(&realm))
+		return;
+	loot_party(&realm, &a, &b, &c);
+	set_rule(&realm, a, b, LF_PARTY_LOOT_MASTER_LOOTER, "Brienne", NULL);
+	account = g_strdup(account_of(c));
+	token = g_strdup(lf_online_client_get_token(c));
+	world = lf_server_get_world(realm.server);
+	/* only guests have a session mailbox */
+	g_assert_false(lf_server_world_owe_guest(world, "aldric", 5, NULL, "no"));
+
+	bytes = real_item_bytes(9002);
+	offer_real(c, "Steel Longsword", bytes);
+	g_assert_true(wait_heard(&realm, heard_of(b)->rolls, "", 1));
+	/* the master looter and the looter (who would keep it) both leave */
+	wait.realm = &realm;
+	wait.account = account_of(b);
+	lf_online_client_disconnect(b);
+	g_assert_true(run_until(&realm, is_offline, &wait, 10.0));
+	/* the connection drops without a goodbye: the guest's token stays good */
+	wait.account = account;
+	g_ptr_array_remove(realm.clients, c);
+	g_assert_true(run_until(&realm, is_offline, &wait, 10.0));
+	lf_server_groups_advance_clock(groups_of(&realm), LF_PARTY_ROLL_SECONDS + 1);
+	run_for(&realm, 0.3);
+	g_assert_cmpuint(lf_server_world_get_guest_owed(world, account), ==, 1);
+
+	/* the guest resumes its session: paid, nothing left owed */
+	back = realm_client(&realm);
+	g_assert_true(lf_online_client_connect(back, "localhost", lf_server_get_port(realm.server),
+	                                       LF_ONLINE_MODE_RESUME, "", token, "Cyrus", NULL));
+	g_assert_true(run_until(&realm, settled, back, 30.0));
+	g_assert_cmpint(lf_online_client_get_state(back), ==, LF_ONLINE_STATE_ONLINE);
+	run_for(&realm, 0.3);
+	g_assert_cmpuint(lf_server_world_get_guest_owed(world, account), ==, 0);
+	realm_teardown(&realm);
+}
+
 int
 main(
 	int   argc,
@@ -1650,6 +1834,8 @@ main(
 	g_test_add_func("/online/parties/loot-round-robin", test_loot_round_robin);
 	g_test_add_func("/online/parties/loot-master", test_loot_master);
 	g_test_add_func("/online/parties/loot-need-greed", test_loot_need_greed);
+	g_test_add_func("/online/parties/loot-away-registered", test_loot_away_registered);
+	g_test_add_func("/online/parties/loot-away-guest", test_loot_away_guest);
 	g_test_add_func("/online/parties/loot-seeded", test_loot_seeded);
 	g_test_add_func("/online/parties/ready-check", test_ready_check);
 	g_test_add_func("/online/parties/frames", test_frames);

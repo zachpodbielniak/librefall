@@ -347,6 +347,8 @@ lf_market_duration_get_deposit_factor(LfMarketDuration duration);
  * @LF_MARKET_DELIVERY_ORDER_CLOSED: a buy order closed (expired or
  *   withdrawn): the coins of the units not bought are back in the purse
  *   (the gaps unit; nick "order-closed")
+ * @LF_MARKET_DELIVERY_LOOT: an item a party's loot rule gave the player
+ *   while away (the gaps unit, G4; nick "loot")
  *
  * What a mailbox entry (or a pushed notice) is.
  */
@@ -359,7 +361,8 @@ typedef enum {
 	LF_MARKET_DELIVERY_ESCROW,
 	LF_MARKET_DELIVERY_CRAFTED,
 	LF_MARKET_DELIVERY_BOUGHT,
-	LF_MARKET_DELIVERY_ORDER_CLOSED
+	LF_MARKET_DELIVERY_ORDER_CLOSED,
+	LF_MARKET_DELIVERY_LOOT
 } LfMarketDeliveryKind;
 
 GType lf_market_delivery_kind_get_type(void) G_GNUC_CONST;

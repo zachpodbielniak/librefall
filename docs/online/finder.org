@@ -131,5 +131,10 @@ On the server, =lf_server_finder_queue()=, =_leave()=, =_answer()=, =_set_roles(
 
 * Left
 
-- Champions, the fire aura and darkness (affixes) stay each game's: the server's foes have no ranks or light.  The keeper's pieces land in its body for the group's loot rules, not in each member's bag; journey and companion experience stay each game's.  =LfServerPlanSource= (tests, mods) has no blocks, so its delve rooms run the base dungeon's plan, scaled, and its keeper carries gold only.
-- A guest away at completion loses the gold (no mailbox).
+- Champions, the fire aura and darkness (affixes) stay each game's: the server's foes have no ranks or light.  Journey and companion experience stay each game's.  =LfServerPlanSource= (tests, mods) has no blocks, so its delve rooms run the base dungeon's plan, scaled, and its keeper carries gold only.
+- A guest's run cannot outlive a restart: a guest account exists only in the server's memory (its token, its in-memory realm character), so a restarted realm has no guest to keep in the run or to pay; registered members keep their ticket and instance.  Nothing more is possible for an accountless guest short of registering.
+
+* Done by the gaps unit (G4)
+
+- Personal loot: the keeper's body holds the tier's gold only; at the completion every member gets pieces of their own (=lf_server_finder_get_personal_pieces()=: the tier's count at its reward tier and item level, rolled by the session source with a seed of the instance and the member), into their bag with a signed =reward= receipt (=lf_server_world_grant_reward()=), by the realm's mail with the gold when away (=lf_server_world_mail_reward()=).
+- A guest away at the completion: the gold and the pieces wait in its session mailbox (=lf_server_world_owe_guest()=) and are paid when it resumes its session (=LF_ONLINE_MODE_RESUME=), within the guest token's life; a restart ends the guest, and its mailbox with it.

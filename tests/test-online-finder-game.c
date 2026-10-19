@@ -521,6 +521,43 @@ test_delve(
 	g_assert_cmpstr(lf_world_get_instance(lf_session_get_world(planner)), ==,
 	                lf_online_room_key_get_instance(room));
 
+	/* --- the gaps unit (G4): each member's own pieces, rolled the same every time --- */
+	{
+		g_autoptr(GVariant) first = NULL;
+		g_autoptr(GVariant) again = NULL;
+		LfServerFinder *finder;
+		LfDelveTier row;
+
+		finder = lf_server_get_finder(f->server);
+		lf_delve_tier_get(2, &row);
+		g_assert_null(lf_server_finder_get_personal_pieces(finder, "gwendolyn"));
+		lf_server_finder_set_session_source(finder, source);
+		first = lf_server_finder_get_personal_pieces(finder, "gwendolyn");
+		again = lf_server_finder_get_personal_pieces(finder, "gwendolyn");
+		if (row.pieces > 0) {
+			g_assert_nonnull(first);
+			g_variant_ref_sink(first);
+			g_variant_ref_sink(again);
+			g_assert_cmpuint(g_variant_n_children(first), ==, (guint)row.pieces);
+			/* the same pieces (each roll's uid is fresh) */
+			{
+				guint k;
+
+				g_assert_cmpuint(g_variant_n_children(again), ==, g_variant_n_children(first));
+				for (k = 0; k < g_variant_n_children(first); k++) {
+					const gchar *one;
+					const gchar *two;
+
+					g_variant_get_child(first, k, "(&syu@ay)", &one, NULL, NULL, NULL);
+					g_variant_get_child(again, k, "(&syu@ay)", &two, NULL, NULL, NULL);
+					g_assert_cmpstr(one, ==, two);
+				}
+			}
+		}
+		g_assert_null(lf_server_finder_get_personal_pieces(finder, "nobody"));
+		lf_server_finder_set_session_source(finder, NULL);
+	}
+
 	/* --- quitting ends the run and leads out --- */
 	g_assert_true(lf_macro_runner_execute(runner, "/finder quit", &error));
 	g_assert_true(run_until(f, idle));
