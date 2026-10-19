@@ -154,6 +154,8 @@ static const struct {
 	{ "realty", "Realty: the realm's houses, businesses, shares, wagons", "interface" },
 	/* M19 (U19.1): unbound by default (features: online) */
 	{ "group-finder", "Group finder", "interface" },
+	/* M19 (U19.2): unbound by default (features: online) */
+	{ "pvp", "PvP window", "interface" },
 	{ "quicksave", "Quicksave", "interface" },
 	{ "quickload", "Quickload", "interface" },
 	{ "screenshot", "Screenshot", "interface" },

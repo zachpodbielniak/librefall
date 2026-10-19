@@ -172,6 +172,35 @@ One mapping of keys to values; an unknown key or a bad value is an error and not
 | =finder-reward-gold= | =150= | gold each member gets for a completed dungeon (a delve the tier table's gold, a raid twice; members away get it by mail; U19.1) |
 | =finder-dungeons= | (empty) | the dungeons the random-dungeon queue picks from, as =x,y=Name= separated by semicolons (empty: no random queue; U19.1) |
 | =finder-offline-seconds= | =300= | seconds an instance member who went offline keeps the seat, and a restarted realm keeps the tickets of players not back yet (10 .. 86400; U19.1) |
+| =pvp-enabled= | =false= | whether the realm has fights between players: duels, the wild zone, the arenas and battlegrounds and their queues; U19.2 |
+| =pvp-wild-zones= | (empty) | room keys of the wild zone, separated by semicolons; a key ending in * names every room starting with it; U19.2 |
+| =pvp-protect-seconds= | =10= | seconds a player entering the wild zone, or standing up in it, cannot be struck (striking ends it); U19.2 |
+| =pvp-kill-honor= | =5= | honour for a kill in the wild zone or a battleground; U19.2 |
+| =pvp-honor-repeat-seconds= | =300= | seconds before the same victim gives a killer honour again in the wild zone; U19.2 |
+| =pvp-duel-range= | =15= | how near two players stand to begin a duel; twice that from the duel's middle is fleeing; U19.2 |
+| =pvp-duel-seconds= | =180= | the longest duel: a draw after that, seconds; U19.2 |
+| =pvp-queue-seconds= | =900= | how long a queue ticket waits before it lapses, seconds; U19.2 |
+| =pvp-rating-spread= | =300= | the widest rating difference in a match at first; it widens by 5 every second the queue waits; U19.2 |
+| =pvp-bot-fill-seconds= | =30= | seconds a queue waits before bots fill it (0: never; needs bots-enabled); U19.2 |
+| =pvp-battleground-size= | =5= | players on each side of a battleground; U19.2 |
+| =pvp-enter-seconds= | =60= | seconds a match's players have to reach its map; who does not come deserted; U19.2 |
+| =pvp-countdown-seconds= | =10= | the countdown before a match's fight, seconds; U19.2 |
+| =pvp-end-seconds= | =15= | seconds the scoreboard stays before a match's players leave its map; U19.2 |
+| =pvp-arena-seconds= | =300= | the longest arena fight: a draw after that, seconds; U19.2 |
+| =pvp-battleground-seconds= | =900= | the longest battleground: the score decides after that (the siege: the defenders win), seconds; U19.2 |
+| =pvp-respawn-seconds= | =8= | seconds before a fallen battleground player stands again at its base; U19.2 |
+| =pvp-reconnect-seconds= | =30= | seconds a disconnected player keeps its place in a match; U19.2 |
+| =pvp-deserter-seconds= | =600= | seconds a deserter (left a running match, or never came) cannot queue; U19.2 |
+| =pvp-flag-captures= | =3= | flag captures that win capture the flag; U19.2 |
+| =pvp-resource-target= | =300= | points that win resource control (each held node gives one a second); U19.2 |
+| =pvp-siege-hold-seconds= | =10= | seconds the attackers hold the keep's banner alone to win the siege; U19.2 |
+| =pvp-gate-health= | =200= | the health of each siege gate; U19.2 |
+| =pvp-season-days= | =28= | days an arena season lasts (0: one season that never ends); U19.2 |
+| =pvp-base-rating= | =1500= | the rating every arena player starts a season with; U19.2 |
+| =pvp-rating-k= | =32= | the most one arena match moves a rating (the Elo K factor); U19.2 |
+| =pvp-win-honor= | =30= | honour for winning a match; U19.2 |
+| =pvp-loss-honor= | =10= | honour for losing a match (a draw gives the mean); U19.2 |
+| =pvp-season-honor= | =100= | honour for every player who played a rated match when a season ends; U19.2 |
 
 The configured =realm-name= and =motd= win over the stored ones and are written to the realm record.  Server mods (=mods-dir=, =mods-allow=, =mod-tick-budget=, =mod-budget-strikes=) run with the server's privileges: read [[file:server-mods.org][server-mods.org]] before allowing one.
 

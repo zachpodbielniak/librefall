@@ -739,6 +739,10 @@
 #include "online/lf-online-finder.h"
 #include "online/lf-server-finder.h"
 #include "ui/windows/finder/lf-ui-finder-window.h"
+/* M19 (U19.2): player against player */
+#include "online/lf-online-pvp.h"
+#include "online/lf-server-pvp.h"
+#include "ui/windows/online/lf-ui-pvp-window.h"
 
 #undef LIBREFALL_INSIDE
 

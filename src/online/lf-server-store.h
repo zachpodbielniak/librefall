@@ -35,7 +35,7 @@ G_BEGIN_DECLS
  * The format version of every record the server writes.  Raised with a
  * document step in lf-server-store.c (docs/online/state.org).
  */
-#define LF_SERVER_STATE_FORMAT (8)
+#define LF_SERVER_STATE_FORMAT (9)
 
 /**
  * LfServerRecordKind:
@@ -57,8 +57,9 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_CHARACTER: a realm character, the cloud save of an
  *   account (U17.1): sections "character" (v4: name, class, level,
  *   vitals, gold, attributes, renown, kills, deaths, skills, worn
- *   items, the receipts; M18: the materials and the crafts import) and
- *   "inventory" (v1: the items) (nick "character")
+ *   items, the receipts; M18: the materials and the crafts import; M19
+ *   U19.2: the PvP tally and titles) and "inventory" (v1: the items)
+ *   (nick "character")
  * @LF_SERVER_RECORD_MAILBOX: an account's mail (U17.1): section
  *   "mailbox" (v1) (nick "mailbox")
  * @LF_SERVER_RECORD_ROOM: the memory of a server-run room (U17.1):
@@ -88,6 +89,10 @@ G_BEGIN_DECLS
  * @LF_SERVER_RECORD_WARDEN: the wagon warden's wagons (M18 U18.3, from
  *   format 7): section "wagons" (nick "warden")
  *
+ * @LF_SERVER_RECORD_PVP: player against player (M19 U19.2, from format 9): section
+ *   "season" (v1: the season's number, start and end, the match
+ *   counter, the ended seasons) (nick "pvp"); the arenas' ratings are
+ *   #LrgMmoSeason's own records in the same store
  * The kinds of stored record; each has its own chain of steps.
  */
 /**
@@ -129,7 +134,8 @@ typedef enum {
 	LF_SERVER_RECORD_BOARD,
 	LF_SERVER_RECORD_BUSINESS,
 	LF_SERVER_RECORD_WARDEN,
-	LF_SERVER_RECORD_FINDER
+	LF_SERVER_RECORD_FINDER,
+	LF_SERVER_RECORD_PVP
 } LfServerRecordKind;
 
 GType lf_server_record_kind_get_type(void) G_GNUC_CONST;

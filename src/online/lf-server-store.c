@@ -45,6 +45,10 @@
  *     "character" v4 (M18 integration) adds materials a{sx} (the realm
  *               character's materials by crafting resource) and
  *               crafts-imported b (v3: none, FALSE)
+ *     "character" v5 (M19 U19.2) adds the PvP tally (honor, pvp-kills,
+ *               pvp-deaths, duels-won, duels-lost, matches-won,
+ *               matches-lost, matches-drawn: u) and titles as (v4: zero,
+ *               none)
  *     "inventory" v1, "mailbox" v1, "receipts" v1
  *     "memory" v2: doors a(ubu) with the lock level (v1: a(ub), the
  *               plan's lock: LF_SERVER_MEMORY_PLAN_LOCK)
@@ -96,6 +100,12 @@
  *               LrgMmoInstances' table without bots, and per instance
  *               its tag, objective, progress and roles
  *     "completions" v1 {accounts a{su}, formed t, next-proposal u}
+ *   format 9 (M19 U19.2, player against player): every kind a step that
+ *               changes nothing
+ *   pvp record (U19.2, from format 9)
+ *     "season" v1 {number u, started x, ends x, next-match t, history
+ *               aa{sv}}; v2 adds deserters a(sx) and duel-blocks as (v1:
+ *               none)
  *
  * A record read in an older format is converted and written back at
  * once, the stored bytes kept under "<key>.v<N>" the first time, so the
@@ -126,7 +136,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BOARD, "board"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_BUSINESS, "business"),
 	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_WARDEN, "warden"),
-	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_FINDER, "finder"))
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_FINDER, "finder"),
+	G_DEFINE_ENUM_VALUE(LF_SERVER_RECORD_PVP, "pvp"))
 
 /* current section versions */
 #define REALM_SECTION_VERSION    (3)
@@ -141,7 +152,7 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 /* U16.3 */
 #define GROUPS_SECTION_VERSION     (1)
 /* U17.1 */
-#define CHARACTER_SECTION_VERSION (4)
+#define CHARACTER_SECTION_VERSION (5)
 #define INVENTORY_SECTION_VERSION (1)
 #define MAILBOX_SECTION_VERSION   (1)
 #define MEMORY_SECTION_VERSION    (3)
@@ -167,9 +178,11 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define QUEUE_SECTION_VERSION       (1)
 #define INSTANCES_SECTION_VERSION   (1)
 #define COMPLETIONS_SECTION_VERSION (1)
+/* M19 (U19.2): player against player */
+#define SEASON_SECTION_VERSION      (2)
 
 /* how many record kinds there are (the migrators' table) */
-#define RECORD_KINDS ((guint)LF_SERVER_RECORD_FINDER + 1)
+#define RECORD_KINDS ((guint)LF_SERVER_RECORD_PVP + 1)
 
 #define REALM_KEY "librefall/realm"
 #define ACCOUNT_KEY_PREFIX "librefall/account/"
@@ -187,6 +200,8 @@ G_DEFINE_ENUM_TYPE(LfServerRecordKind, lf_server_record_kind,
 #define WARDEN_KEY "librefall/warden"
 /* M19 (U19.1) */
 #define FINDER_KEY "librefall/finder"
+/* M19 (U19.2) */
+#define PVP_KEY "librefall/pvp"
 
 /* object data: the realm section last read or written, which a report's
  * bookkeeping writes back beside the reports section */
@@ -660,6 +675,61 @@ character_section_3_to_4(
 	return dict_set(with_materials, "crafts-imported", g_variant_new_boolean(FALSE));
 }
 
+/*
+ * character v4 -> v5 (M19 U19.2; v3 -> v4 on its branch): the PvP tally
+ * and titles.  A v4 character never fought another player on record:
+ * everything starts at zero.
+ */
+static GVariant *
+character_section_4_to_5(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	static const gchar *const counters[] = { "honor", "pvp-kills", "pvp-deaths", "duels-won",
+	                                         "duels-lost", "matches-won", "matches-lost",
+	                                         "matches-drawn", NULL };
+	g_autoptr(GVariant) current = NULL;
+	guint i;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "character v4 is not a dictionary");
+		return NULL;
+	}
+	current = g_variant_ref(state);
+	for (i = 0; counters[i] != NULL; i++) {
+		GVariant *next;
+
+		next = dict_set(current, counters[i], g_variant_new_uint32(0));
+		g_variant_unref(current);
+		current = next;
+	}
+	return dict_set(current, "titles", g_variant_new_strv(NULL, 0));
+}
+
+/*
+ * season v1 -> v2 (U19.2): the deserters still waiting and the players
+ * refusing duels were runtime state in v1: nobody is either after the
+ * step (the waits of a v1 server's deserters were lost with it).
+ */
+static GVariant *
+season_section_1_to_2(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	g_autoptr(GVariant) with_deserters = NULL;
+
+	(void)user_data;
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		step_failed(error, "season v1 is not a dictionary");
+		return NULL;
+	}
+	with_deserters = dict_set(state, "deserters", g_variant_new_array(G_VARIANT_TYPE("(sx)"), NULL, 0));
+	return dict_set(with_deserters, "duel-blocks", g_variant_new_strv(NULL, 0));
+}
+
 /* ------------------------------------------------------------------ */
 /* Steps: room and world records (U17.1)                              */
 
@@ -965,6 +1035,8 @@ format_change(guint from)
 		return "the estate, M18 U18.3";
 	case 7:
 		return "the group finder, M19 U19.1";
+	case 8:
+		return "player against player, M19 U19.2";
 	default:
 		return "a later layout";
 	}
@@ -1019,6 +1091,8 @@ kind_first_format(LfServerRecordKind kind)
 		return 7;
 	case LF_SERVER_RECORD_FINDER:
 		return 8;
+	case LF_SERVER_RECORD_PVP:
+		return 9;
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_REPORT:
@@ -1108,6 +1182,9 @@ build_migrator(LfServerRecordKind kind)
 		     lrg_save_migrator_add_section_step(migrator, "character", 3,
 		         "character: the realm materials and the crafts import (M18)",
 		         character_section_3_to_4, NULL, NULL, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "character", 4,
+		         "character: the PvP tally and titles (M19 U19.2)",
+		         character_section_4_to_5, NULL, NULL, &error) &&
 		     add_unchanged_steps(migrator, "character", 4, 0, &error);
 	} else if (kind == LF_SERVER_RECORD_MAILBOX) {
 		lrg_save_migrator_set_section_version(migrator, "mailbox", MAILBOX_SECTION_VERSION);
@@ -1186,6 +1263,13 @@ build_migrator(LfServerRecordKind kind)
 		lrg_save_migrator_set_section_version(migrator, "instances", INSTANCES_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "completions", COMPLETIONS_SECTION_VERSION);
 		ok = add_unchanged_steps(migrator, "finder", kind_first_format(kind), 0, &error);
+	} else if (kind == LF_SERVER_RECORD_PVP) {
+		/* M19 (U19.2): begins at format 9 */
+		lrg_save_migrator_set_section_version(migrator, "season", SEASON_SECTION_VERSION);
+		ok = add_unchanged_steps(migrator, "pvp", kind_first_format(kind), 0, &error) &&
+		     lrg_save_migrator_add_section_step(migrator, "season", 1,
+		         "season: the deserters and the duel blocks (M19 U19.2)",
+		         season_section_1_to_2, NULL, NULL, &error);
 	} else {
 		lrg_save_migrator_set_section_version(migrator, "profile", PROFILE_SECTION_VERSION);
 		lrg_save_migrator_set_section_version(migrator, "settings", SETTINGS_SECTION_VERSION);
@@ -2315,6 +2399,10 @@ static const SectionInfo room_sections[] = {
 	{ "memory", MEMORY_SECTION_VERSION },
 	{ NULL, 0 }
 };
+static const SectionInfo pvp_sections[] = {
+	{ "season", SEASON_SECTION_VERSION },
+	{ NULL, 0 }
+};
 static const SectionInfo world_sections[] = {
 	{ "clock", CLOCK_SECTION_VERSION },
 	{ "receipts", RECEIPTS_SECTION_VERSION },
@@ -2450,6 +2538,10 @@ world_record_key(
 	case LF_SERVER_RECORD_FINDER:
 		*sections = finder_sections;
 		return g_strdup(FINDER_KEY);
+	/* M19 (U19.2): one record for the realm's PvP seasons */
+	case LF_SERVER_RECORD_PVP:
+		*sections = pvp_sections;
+		return g_strdup(PVP_KEY);
 	case LF_SERVER_RECORD_REALM:
 	case LF_SERVER_RECORD_ACCOUNT:
 	case LF_SERVER_RECORD_GROUPS:

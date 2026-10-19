@@ -52,6 +52,7 @@
 #include "online/lf-multibox-game-private.h"
 #include "online/lf-world-game-private.h"
 #include "online/lf-finder-game-private.h"
+#include "online/lf-pvp-game-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -77,6 +78,7 @@ struct _LfFeatureOnline {
 	LfProfessions  *gathering;   /* borrowed: the professions whose gathers go to the realm */
 	LfOnlineEstate *estate;      /* owned: M18, the realm's holdings */
 	LfFinderGame   *finder;      /* owned: U19.1 the group finder */
+	LfPvpGame      *pvp;         /* owned: U19.2 player against player */
 	guint           update_id;
 	guint           draw_id;
 	gboolean        iterated;    /* the update ran since the last draw */
@@ -502,6 +504,7 @@ online_update(
 	if (ui != NULL && lf_ui_online_window_get_client(ui) != self->client) {
 		lf_ui_online_window_set_client(ui, self->client, lf_game_get_config(self->game));
 		lf_ui_finder_window_set_finder(ui, lf_finder_game_get_finder(self->finder), finder_enter, self, NULL);
+		lf_ui_pvp_window_set_client(ui, self->client);
 	}
 	if (g_object_get_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY) != self->client)
 		g_object_set_data(G_OBJECT(session), LF_FEATURE_ONLINE_CLIENT_KEY, self->client);
@@ -606,12 +609,20 @@ online_update(
 			lf_ui_finder_window_set_here(ui, x, y, location != NULL ? lf_location_get_name(location) : NULL);
 		}
 	}
+	/* U19.2: the pvp key opens the PvP window, or closes it */
+	if (ui != NULL && input != NULL && lf_input_was_pressed(input, "pvp")) {
+		if (lf_ui_windows_is_open(ui, LF_UI_WINDOW_KIND_PVP_QUEUE))
+			lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_PVP_QUEUE);
+		else if (!lf_ui_windows_any_open(ui))
+			lf_ui_pvp_window_open(ui, LF_UI_WINDOW_KIND_PVP_QUEUE);
+	}
 	follow_player(self);
 	follow_peers(self, session, lf_hook_event_get_double(event, "delta", 0.0));
 	lf_party_game_update(self->party, session);
 	lf_multibox_game_update(self->multibox, session);
 	lf_world_game_update(self->world, session);
 	lf_finder_game_update(self->finder, session);
+	lf_pvp_game_update(self->pvp, session, ui);
 	return FALSE;
 }
 
@@ -925,6 +936,7 @@ online_activate(
 	self->world = lf_world_game_new(self->client);
 	self->market = lf_online_market_new(self->client);
 	self->finder = lf_finder_game_new(self->client);
+	self->pvp = lf_pvp_game_new(self->client);
 
 	self->hooks = (LfHookBus *)g_object_ref(lf_game_get_hooks(game));
 	self->update_id = lf_hook_bus_connect(self->hooks, LF_HOOK_POST_UPDATE, online_update, self,
@@ -939,6 +951,7 @@ online_activate(
 		lf_ui_online_window_set_client(ui, self->client, config);
 		lf_ui_realty_window_set_estate(ui, self->estate);
 		lf_ui_finder_window_set_finder(ui, lf_finder_game_get_finder(self->finder), finder_enter, self, NULL);
+		lf_ui_pvp_window_set_client(ui, self->client);
 	}
 	session = lf_game_get_session(game);
 	if (session != NULL) {
@@ -998,6 +1011,7 @@ online_deactivate(
 		lf_ui_market_window_set_goods(ui, NULL);
 		lf_ui_crafting_window_set_crafting(ui, NULL);
 		lf_ui_finder_window_set_finder(ui, NULL, NULL, NULL, NULL);
+		lf_ui_pvp_window_set_client(ui, NULL);
 	}
 	gathering_off(self);
 	session = lf_game_get_session(game);
@@ -1018,6 +1032,7 @@ online_deactivate(
 	g_clear_pointer(&self->multibox, lf_multibox_game_free);
 	g_clear_pointer(&self->world, lf_world_game_free);
 	g_clear_pointer(&self->finder, lf_finder_game_free);
+	g_clear_pointer(&self->pvp, lf_pvp_game_free);
 	if (self->client != NULL) {
 		unbind_server_mods(self, session);
 		g_signal_handler_disconnect(self->client, self->state_id);
@@ -1049,6 +1064,7 @@ lf_feature_online_finalize(GObject *object)
 	g_clear_object(&self->market);
 	g_clear_object(&self->estate);
 	g_clear_pointer(&self->finder, lf_finder_game_free);
+	g_clear_pointer(&self->pvp, lf_pvp_game_free);
 	g_clear_object(&self->client);
 	g_clear_object(&self->hooks);
 	g_free(self->room);

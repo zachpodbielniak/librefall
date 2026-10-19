@@ -32,6 +32,7 @@
 #include "online/lf-server-world-private.h"
 #include "online/lf-server-bots-private.h"
 #include "online/lf-server-finder-private.h"
+#include "online/lf-server-pvp-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -108,6 +109,7 @@ struct _LfServer {
 	LfServerWorld    *world;       /* U17.1 */
 	LfServerBots     *bots;        /* U17.3 */
 	LfServerFinder   *finder;      /* U19.1 */
+	LfServerPvp      *pvp;         /* U19.2 */
 	GHashTable       *by_account;  /* account -> Peer* (borrowed), U17.3 */
 	GTlsCertificate  *certificate;
 	LrgNetServer     *net;
@@ -867,6 +869,16 @@ handle_enter(
 		send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, error->message);
 		return;
 	}
+	/* U19.2: a match's room is its players' alone */
+	{
+		const gchar *why;
+
+		if (!lf_server_pvp_may_enter(self->pvp, lf_server_identity_get_account(peer->identity), key,
+		                             &why)) {
+			send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, why);
+			return;
+		}
+	}
 	room = open_room(self, key, &error);
 	if (room == NULL) {
 		send_notice(self, peer, LF_ONLINE_NOTICE_WARNING, error->message);
@@ -894,6 +906,8 @@ handle_enter(
 	peer->last_input_us = g_get_monotonic_time();
 	publish_body(self, peer);
 	lrg_mmo_replicator_set_focus(self->replicator, peer->peer_id, peer->entity_id);
+	/* U19.2: the wild zone, a match's arrival (or leaving it) */
+	lf_server_pvp_entered(self->pvp, lf_server_identity_get_account(peer->identity), key);
 }
 
 static void
@@ -1163,6 +1177,10 @@ on_message(
 		if (lf_server_finder_handle(self->finder, lf_server_identity_get_account(peer->identity),
 		                            opcode, payload))
 			break;
+		/* U19.2: player against player */
+		if (lf_server_pvp_handle(self->pvp, lf_server_identity_get_account(peer->identity),
+		                         opcode, payload))
+			break;
 		/* U17.3: a player's request for bots */
 		if (lf_server_bots_handle(self->bots, lf_server_identity_get_account(peer->identity),
 		                          opcode, payload))
@@ -1329,6 +1347,8 @@ on_tick(
 	lf_server_bots_tick(self->bots, step);
 	/* U19.1: queues, proposals and instances */
 	lf_server_finder_tick(self->finder);
+	/* U19.2: duels, queues and matches */
+	lf_server_pvp_tick(self->pvp, step);
 }
 
 /* closes connections whose refusal had its grace, and slow hellos */
@@ -1461,6 +1481,7 @@ lf_server_dispose(GObject *object)
 	g_clear_object(&self->social);
 	g_clear_object(&self->accounts);
 	g_clear_object(&self->finder);
+	g_clear_object(&self->pvp);
 	g_clear_object(&self->bots);
 	g_clear_object(&self->groups);
 	g_clear_object(&self->world);
@@ -1692,6 +1713,11 @@ lf_server_new(
 	if (self->finder == NULL)
 		return NULL;
 
+	/* --- U19.2: player against player: the season, the match counter --- */
+	self->pvp = lf_server_pvp_new(self, error);
+	if (self->pvp == NULL)
+		return NULL;
+
 	g_message("online server: realm \"%s\" (store %s, %u logins so far)", self->realm_name,
 	          g_str_has_prefix(location, "postgres:") ? "postgres" : location,
 	          (guint)self->logins);
@@ -1795,6 +1821,9 @@ lf_server_stop(LfServer *self)
 	if (!lf_server_world_save(self->world, &groups_error))
 		g_warning("online server: %s", groups_error->message);
 	lf_server_world_save_rooms(self->world);
+	g_clear_error(&groups_error);
+	if (self->pvp != NULL && !lf_server_pvp_save(self->pvp, &groups_error))
+		g_warning("online server: %s", groups_error->message);
 	save_realm(self);
 	if (self->mods != NULL) {
 		g_autoptr(GError) error = NULL;
@@ -2322,6 +2351,15 @@ lf_server_get_bots(LfServer *self)
 {
 	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
 	return self->bots;
+}
+
+/* --- U19.2 --- */
+
+LfServerPvp *
+lf_server_get_pvp(LfServer *self)
+{
+	g_return_val_if_fail(LF_IS_SERVER(self), NULL);
+	return self->pvp;
 }
 
 /* puts @peer into the room @key at a point (the realm zone, the body) */

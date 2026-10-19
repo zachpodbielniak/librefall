@@ -84,7 +84,12 @@ G_DEFINE_ENUM_TYPE(LfOnlineOpcode, lf_online_opcode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_ESTATE_REPLY, "estate-reply"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FINDER, "finder"),
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FINDER_STATE, "finder-state"),
-	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FINDER_EVENT, "finder-event"))
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_FINDER_EVENT, "finder-event"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP, "pvp"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_STATE, "pvp-state"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_EVENT, "pvp-event"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_SCOREBOARD, "pvp-scoreboard"),
+	G_DEFINE_ENUM_VALUE(LF_ONLINE_OPCODE_PVP_RATINGS, "pvp-ratings"))
 
 G_DEFINE_ENUM_TYPE(LfOnlineMode, lf_online_mode,
 	G_DEFINE_ENUM_VALUE(LF_ONLINE_MODE_LOGIN, "login"),
@@ -243,7 +248,13 @@ static const OpcodeInfo opcode_table[] = {
 	/* M19 (U19.1): the group finder (lf-online-finder.h) */
 	{ LF_ONLINE_OPCODE_FINDER,       "(yyiiuus)",  1024, TRUE },
 	{ LF_ONLINE_OPCODE_FINDER_STATE, LF_FINDER_STATE_TYPE, 32 * 1024, FALSE },
-	{ LF_ONLINE_OPCODE_FINDER_EVENT, "(ysssu)",    4096, FALSE }
+	{ LF_ONLINE_OPCODE_FINDER_EVENT, "(ysssu)",    4096, FALSE },
+	/* M19 (U19.2): player against player (lf-online-pvp.h) */
+	{ LF_ONLINE_OPCODE_PVP,            "(yssu)",               512, TRUE },
+	{ LF_ONLINE_OPCODE_PVP_STATE,      LF_PVP_STATE_TYPE,      4096, FALSE },
+	{ LF_ONLINE_OPCODE_PVP_EVENT,      "(yssi)",               2048, FALSE },
+	{ LF_ONLINE_OPCODE_PVP_SCOREBOARD, LF_PVP_SCOREBOARD_TYPE, 16 * 1024, FALSE },
+	{ LF_ONLINE_OPCODE_PVP_RATINGS,    LF_PVP_RATINGS_TYPE,    32 * 1024, FALSE }
 };
 
 static const OpcodeInfo *
@@ -1573,6 +1584,15 @@ lf_online_validate(
 		/* U19.1: the group finder's content checks */
 		if (!lf_finder_validate_payload(opcode, payload))
 			return invalid(error, "bad finder message", opcode);
+		return TRUE;
+	case LF_ONLINE_OPCODE_PVP:
+	case LF_ONLINE_OPCODE_PVP_STATE:
+	case LF_ONLINE_OPCODE_PVP_EVENT:
+	case LF_ONLINE_OPCODE_PVP_SCOREBOARD:
+	case LF_ONLINE_OPCODE_PVP_RATINGS:
+		/* U19.2: player against player */
+		if (!lf_pvp_validate_payload(opcode, payload))
+			return invalid(error, "bad pvp message", opcode);
 		return TRUE;
 	default:
 		return invalid(error, "unknown opcode", opcode);

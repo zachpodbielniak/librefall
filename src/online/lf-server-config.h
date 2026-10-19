@@ -733,6 +733,269 @@ lf_server_config_get_bots_fill_period(LfServerConfig *self);
 guint
 lf_server_config_get_bots_thinks_per_tick(LfServerConfig *self);
 
+/* --- U19.2: player against player --- */
+
+/**
+ * lf_server_config_get_pvp_enabled:
+ * @self: an #LfServerConfig
+ *
+ * Returns: whether the realm has PvP
+ */
+gboolean
+lf_server_config_get_pvp_enabled(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_wild_zones:
+ * @self: an #LfServerConfig
+ *
+ * Returns: (transfer none): the wild zone's room keys
+ */
+const gchar *
+lf_server_config_get_pvp_wild_zones(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_protect_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds of wild-zone protection
+ */
+guint
+lf_server_config_get_pvp_protect_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_kill_honor:
+ * @self: an #LfServerConfig
+ *
+ * Returns: honour per kill
+ */
+guint
+lf_server_config_get_pvp_kill_honor(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_honor_repeat_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds before the same victim gives honour again
+ */
+guint
+lf_server_config_get_pvp_honor_repeat_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_duel_range:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the duel range
+ */
+gdouble
+lf_server_config_get_pvp_duel_range(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_duel_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest duel in seconds
+ */
+guint
+lf_server_config_get_pvp_duel_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_queue_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the queue tickets' lifetime in seconds
+ */
+guint
+lf_server_config_get_pvp_queue_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_rating_spread:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the first rating spread
+ */
+guint
+lf_server_config_get_pvp_rating_spread(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_bot_fill_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds before bots fill a queue
+ */
+guint
+lf_server_config_get_pvp_bot_fill_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_battleground_size:
+ * @self: an #LfServerConfig
+ *
+ * Returns: players per battleground side
+ */
+guint
+lf_server_config_get_pvp_battleground_size(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_enter_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds to reach a match
+ */
+guint
+lf_server_config_get_pvp_enter_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_countdown_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the countdown in seconds
+ */
+guint
+lf_server_config_get_pvp_countdown_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_end_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds the scoreboard stays
+ */
+guint
+lf_server_config_get_pvp_end_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_arena_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest arena fight in seconds
+ */
+guint
+lf_server_config_get_pvp_arena_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_battleground_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the longest battleground in seconds
+ */
+guint
+lf_server_config_get_pvp_battleground_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_respawn_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds before standing again in a battleground
+ */
+guint
+lf_server_config_get_pvp_respawn_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_reconnect_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the reconnection grace in seconds
+ */
+guint
+lf_server_config_get_pvp_reconnect_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_deserter_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the deserter's wait in seconds
+ */
+guint
+lf_server_config_get_pvp_deserter_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_flag_captures:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the captures that win
+ */
+guint
+lf_server_config_get_pvp_flag_captures(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_resource_target:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the points that win resource control
+ */
+guint
+lf_server_config_get_pvp_resource_target(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_siege_hold_seconds:
+ * @self: an #LfServerConfig
+ *
+ * Returns: seconds to hold the banner
+ */
+guint
+lf_server_config_get_pvp_siege_hold_seconds(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_gate_health:
+ * @self: an #LfServerConfig
+ *
+ * Returns: a siege gate's health
+ */
+guint
+lf_server_config_get_pvp_gate_health(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_season_days:
+ * @self: an #LfServerConfig
+ *
+ * Returns: days per season
+ */
+guint
+lf_server_config_get_pvp_season_days(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_base_rating:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the season's first rating
+ */
+guint
+lf_server_config_get_pvp_base_rating(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_rating_k:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the Elo K factor
+ */
+guint
+lf_server_config_get_pvp_rating_k(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_win_honor:
+ * @self: an #LfServerConfig
+ *
+ * Returns: honour for a win
+ */
+guint
+lf_server_config_get_pvp_win_honor(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_loss_honor:
+ * @self: an #LfServerConfig
+ *
+ * Returns: honour for a loss
+ */
+guint
+lf_server_config_get_pvp_loss_honor(LfServerConfig *self);
+
+/**
+ * lf_server_config_get_pvp_season_honor:
+ * @self: an #LfServerConfig
+ *
+ * Returns: the season's honour
+ */
+guint
+lf_server_config_get_pvp_season_honor(LfServerConfig *self);
+
 /**
  * lf_server_config_get_room_navigation:
  * @self: an #LfServerConfig

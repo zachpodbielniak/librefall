@@ -110,6 +110,7 @@ Parkour (=enhancements.parkour=, off by default) has no keys of its own either: 
 | =trade= | unbound (asks the nearest player near enough to trade, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =crafting-orders= | unbound (opens the notice board of crafting orders, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =group-finder= | unbound (the group finder window, with =features: online=; M19; bind it under =input:= or in the key binding window) |
+| =pvp= | unbound (the PvP window: queues, the match, the duel, with =features: online=; M19; bind it under =input:= or in the key binding window) |
 | =automap= | M |
 | =travel-map= | V |
 | =map= | unbound (the one map window, M10; M and V open it with =ui.map-window= unified) |

@@ -286,6 +286,16 @@ G_BEGIN_DECLS
  * @LF_ONLINE_OPCODE_FINDER_EVENT: server (U19.1): something happened in
  *   the group finder, "(ysssu)": #LfFinderEventKind, who, activity,
  *   text, number (nick "finder-event")
+ * @LF_ONLINE_OPCODE_PVP: client (M19 U19.2): a PvP request, "(yssu)":
+ *   #LfPvpCommand, target, text, number (nick "pvp")
+ * @LF_ONLINE_OPCODE_PVP_STATE: server (U19.2): the player's duel, queue
+ *   and match, %LF_PVP_STATE_TYPE (nick "pvp-state")
+ * @LF_ONLINE_OPCODE_PVP_EVENT: server (U19.2): something happened in PvP,
+ *   "(yssi)": #LfPvpEventKind, name, text, number (nick "pvp-event")
+ * @LF_ONLINE_OPCODE_PVP_SCOREBOARD: server (U19.2): a match's scoreboard,
+ *   %LF_PVP_SCOREBOARD_TYPE (nick "pvp-scoreboard")
+ * @LF_ONLINE_OPCODE_PVP_RATINGS: server (U19.2): the season's ratings and
+ *   the player's tally, %LF_PVP_RATINGS_TYPE (nick "pvp-ratings")
  *
  * The operation of a message.  Values 1 .. 63 travel from the client to
  * the server, 64 .. 127 from the server to the client; values are
@@ -331,6 +341,8 @@ typedef enum {
 	LF_ONLINE_OPCODE_ESTATE = 27,
 	/* M19 (U19.1): the group finder */
 	LF_ONLINE_OPCODE_FINDER = 28,
+	/* M19 (U19.2): player against player */
+	LF_ONLINE_OPCODE_PVP = 29,
 	LF_ONLINE_OPCODE_WELCOME = 64,
 	LF_ONLINE_OPCODE_REFUSE = 65,
 	LF_ONLINE_OPCODE_STATE = 66,
@@ -378,7 +390,12 @@ typedef enum {
 	LF_ONLINE_OPCODE_ESTATE_REPLY = 100,
 	/* M19 (U19.1): the group finder */
 	LF_ONLINE_OPCODE_FINDER_STATE = 101,
-	LF_ONLINE_OPCODE_FINDER_EVENT = 102
+	LF_ONLINE_OPCODE_FINDER_EVENT = 102,
+	/* M19 (U19.2): player against player */
+	LF_ONLINE_OPCODE_PVP_STATE = 103,
+	LF_ONLINE_OPCODE_PVP_EVENT = 104,
+	LF_ONLINE_OPCODE_PVP_SCOREBOARD = 105,
+	LF_ONLINE_OPCODE_PVP_RATINGS = 106
 } LfOnlineOpcode;
 
 GType lf_online_opcode_get_type(void) G_GNUC_CONST;

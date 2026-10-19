@@ -164,7 +164,7 @@ test_account_v1(void)
 	stored = load_fixture("v1/account-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 8);
+	g_assert_cmpuint(steps, ==, 8 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	profile = section(converted, "profile", &version);
 	g_assert_cmpuint(version, ==, 3);
 	assert_profile_v3(profile, "Wren", "exterior:100,200", 1.5, 2.0, -3.25);
@@ -202,7 +202,7 @@ test_account_v2(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* the document steps 2 -> 3 -> 4 and the profile step 2 -> 3 */
-	g_assert_cmpuint(steps, ==, 6);
+	g_assert_cmpuint(steps, ==, 6 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	profile = section(converted, "profile", NULL);
 	assert_profile_v3(profile, "Wren", "dungeon:101,200", 1.0, 2.0, 3.0);
 }
@@ -221,7 +221,7 @@ test_account_v3(void)
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
 	/* format 3 -> 4 (U16.2): the social and moderation sections */
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 4 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	profile = section(converted, "profile", NULL);
 	g_assert_true(g_variant_lookup(profile, "role", "&s", &role));
 	g_assert_cmpstr(role, ==, "moderator");
@@ -246,7 +246,7 @@ test_account_v4(void)
 	stored = load_fixture("v4/account-dorn.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ACCOUNT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 3 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	social = section(converted, "social", NULL);
 	{
 		g_autoptr(GVariant) friends = g_variant_lookup_value(social, "friends",
@@ -284,7 +284,7 @@ test_report_record(void)
 	stored = load_fixture("v4/report-1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REPORT, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 3 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	report = section(converted, "report", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_true(g_variant_lookup(report, "target", "&s", &text));
@@ -324,7 +324,7 @@ test_groups_v3(void)
 	stored = load_fixture("v3/groups.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_GROUPS, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 4 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	groups = section(converted, "groups", &version);
 	g_assert_cmpuint(version, ==, 1);
 	g_assert_true(g_variant_lookup(groups, "next-id", "t", &next));
@@ -379,7 +379,7 @@ test_realm(void)
 	stored = load_fixture("v1/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 8);
+	g_assert_cmpuint(steps, ==, 8 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	realm = section(converted, "realm", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(realm, "name", "&s", &text));
@@ -404,7 +404,7 @@ test_realm(void)
 	stored = load_fixture("v2/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 6);
+	g_assert_cmpuint(steps, ==, 6 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
 	g_assert_cmpstr(text, ==, "Mind the rats");
@@ -417,7 +417,7 @@ test_realm(void)
 	stored = load_fixture("v3/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 4);
+	g_assert_cmpuint(steps, ==, 4 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	realm = section(converted, "realm", NULL);
 	g_assert_true(g_variant_lookup(realm, "next-entity", "t", &next));
 	g_assert_cmpuint(next, ==, 42);
@@ -599,7 +599,7 @@ test_realm_v4(void)
 	stored = load_fixture("v4/realm.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_REALM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 3);
+	g_assert_cmpuint(steps, ==, 3 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	realm = section(converted, "realm", &version);
 	g_assert_cmpuint(version, ==, 3);
 	g_assert_true(g_variant_lookup(realm, "motd", "&s", &text));
@@ -1490,7 +1490,7 @@ test_world_records(void)
 	g_assert_no_error(error);
 	/* format 3 -> 4 (the M17 integration: U17.1 wrote format 3), then
 	 * character 1 -> 2 -> 3 -> 4 (M18: the materials) */
-	g_assert_cmpuint(steps, ==, 7);
+	g_assert_cmpuint(steps, ==, 8 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	{
 		g_autoptr(LrgSaveDocument) moved = NULL;
 
@@ -1499,7 +1499,9 @@ test_world_records(void)
 		g_assert_cmpuint(lrg_save_document_get_format_version(moved), ==, LF_SERVER_STATE_FORMAT);
 	}
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 4);
+	g_assert_cmpuint(version, ==, 5);
+	g_assert_true(g_variant_lookup(character, "honor", "u", &number));
+	g_assert_cmpuint(number, ==, 0);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Tamsin");
 	g_assert_true(g_variant_lookup(character, "kills", "u", &number));
@@ -1521,9 +1523,9 @@ test_world_records(void)
 	stored = load_fixture("v3/character-v2-ilse.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 6);
+	g_assert_cmpuint(steps, ==, 7 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 4);
+	g_assert_cmpuint(version, ==, 5);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Ilse");
 	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
@@ -1550,14 +1552,138 @@ test_world_records(void)
 	g_clear_pointer(&character, g_variant_unref);
 	g_clear_pointer(&equipped, g_variant_unref);
 
+	/* U19.2: a format 3 character of section v3 takes every document step
+	 * from format 3, M18's materials (v3 -> v4) and the PvP step (v4 ->
+	 * v5), every v3 field kept */
+	stored = load_fixture("v3/character-v3-brannoc.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 3 + 2);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 5);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Brannoc");
+	g_assert_true(g_variant_lookup(character, "level", "u", &number));
+	g_assert_cmpuint(number, ==, 12);
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 4321);
+	g_assert_true(g_variant_lookup(character, "renown", "i", &renown));
+	g_assert_cmpint(renown, ==, 57);
+	equipped = g_variant_lookup_value(character, "equipped", G_VARIANT_TYPE("at"));
+	g_assert_cmpuint(g_variant_n_children(equipped), ==, 1);
+	{
+		static const gchar *const zeroes[] = { "honor", "pvp-kills", "pvp-deaths", "duels-won", "duels-lost",
+		                                        "matches-won", "matches-lost", "matches-drawn", NULL };
+		g_autoptr(GVariant) titles = NULL;
+		g_autoptr(GVariant) skills = NULL;
+		const guint8 *values;
+		gsize n;
+		guint i;
+
+		for (i = 0; zeroes[i] != NULL; i++) {
+			g_assert_true(g_variant_lookup(character, zeroes[i], "u", &number));
+			g_assert_cmpuint(number, ==, 0);
+		}
+		titles = g_variant_lookup_value(character, "titles", G_VARIANT_TYPE_STRING_ARRAY);
+		g_assert_nonnull(titles);
+		g_assert_cmpuint(g_variant_n_children(titles), ==, 0);
+		skills = g_variant_lookup_value(character, "skills", G_VARIANT_TYPE_BYTESTRING);
+		g_assert_nonnull(skills);
+		values = (const guint8 *)g_variant_get_fixed_array(skills, &n, 1);
+		g_assert_cmpuint(n, ==, LF_WORLD_SKILLS);
+		g_assert_cmpuint(values[0], ==, 20);
+		g_assert_cmpuint(values[34], ==, 54);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* M19 integration: a v4 character (M18's materials, no PvP tally) of
+	 * format 8 takes the PvP step alone and keeps its materials */
+	stored = load_fixture("v8/character-v4-maren.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 8 + 1);
+	character = section(converted, "character", &version);
+	g_assert_cmpuint(version, ==, 5);
+	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
+	g_assert_cmpstr(text, ==, "Maren");
+	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
+	g_assert_cmpuint(number, ==, 812);
+	{
+		g_autoptr(GVariant) materials = NULL;
+		g_autoptr(GVariant) titles = NULL;
+		gboolean imported;
+		gint64 count;
+
+		materials = g_variant_lookup_value(character, "materials", G_VARIANT_TYPE("a{sx}"));
+		g_assert_nonnull(materials);
+		g_assert_true(g_variant_lookup(materials, "m-iron-1", "x", &count));
+		g_assert_cmpint(count, ==, 14);
+		g_assert_true(g_variant_lookup(character, "crafts-imported", "b", &imported));
+		g_assert_true(imported);
+		g_assert_true(g_variant_lookup(character, "honor", "u", &number));
+		g_assert_cmpuint(number, ==, 0);
+		g_assert_true(g_variant_lookup(character, "duels-won", "u", &number));
+		g_assert_cmpuint(number, ==, 0);
+		titles = g_variant_lookup_value(character, "titles", G_VARIANT_TYPE_STRING_ARRAY);
+		g_assert_nonnull(titles);
+		g_assert_cmpuint(g_variant_n_children(titles), ==, 0);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
+	/* a v3 character that is no dictionary is refused */
+	stored = g_variant_ref_sink(g_variant_parse(G_VARIANT_TYPE(LRG_SAVE_DOCUMENT_VARIANT_TYPE),
+		"(uint32 3, {'character': <'broken'>}, {'character': uint32 3})", NULL, NULL, &error));
+	g_assert_no_error(error);
+	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
+	g_assert_null(converted);
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_clear_pointer(&stored, g_variant_unref);
+
+	/* U19.2: the "pvp" record's season v1 -> v2 (the deserters and the
+	 * duel blocks), every v1 field kept */
+	stored = load_fixture("v9/pvp-v1.gvariant");
+	converted = lf_server_store_convert(LF_SERVER_RECORD_PVP, stored, &steps, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 9 + 1);
+	{
+		g_autoptr(GVariant) season = NULL;
+		g_autoptr(GVariant) history = NULL;
+		g_autoptr(GVariant) deserters = NULL;
+		g_autoptr(GVariant) blocks = NULL;
+		guint64 next;
+		gint64 ends;
+
+		season = section(converted, "season", &version);
+		g_assert_cmpuint(version, ==, 2);
+		g_assert_true(g_variant_lookup(season, "number", "u", &number));
+		g_assert_cmpuint(number, ==, 4);
+		g_assert_true(g_variant_lookup(season, "ends", "x", &ends));
+		g_assert_cmpint(ends, ==, 1782419200);
+		g_assert_true(g_variant_lookup(season, "next-match", "t", &next));
+		g_assert_cmpuint(next, ==, 77);
+		history = g_variant_lookup_value(season, "history", G_VARIANT_TYPE("aa{sv}"));
+		g_assert_cmpuint(g_variant_n_children(history), ==, 1);
+		deserters = g_variant_lookup_value(season, "deserters", G_VARIANT_TYPE("a(sx)"));
+		g_assert_nonnull(deserters);
+		g_assert_cmpuint(g_variant_n_children(deserters), ==, 0);
+		blocks = g_variant_lookup_value(season, "duel-blocks", G_VARIANT_TYPE_STRING_ARRAY);
+		g_assert_nonnull(blocks);
+		g_assert_cmpuint(g_variant_n_children(blocks), ==, 0);
+	}
+	g_clear_pointer(&stored, g_variant_unref);
+	g_clear_pointer(&converted, g_variant_unref);
+
 	/* character v3 -> v4 (M18 integration): no materials, not imported,
 	 * everything else kept; a current-format record, one section step */
 	stored = load_fixture("v7/character-v3-oswin.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CHARACTER, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 1 + (guint)LF_SERVER_STATE_FORMAT - 7);
+	g_assert_cmpuint(steps, ==, 2 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	character = section(converted, "character", &version);
-	g_assert_cmpuint(version, ==, 4);
+	g_assert_cmpuint(version, ==, 5);
 	g_assert_true(g_variant_lookup(character, "name", "&s", &text));
 	g_assert_cmpstr(text, ==, "Oswin");
 	g_assert_true(g_variant_lookup(character, "gold", "u", &number));
@@ -1593,7 +1719,7 @@ test_world_records(void)
 	stored = load_fixture("v3/room-v1-crypt.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 6);
+	g_assert_cmpuint(steps, ==, 6 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -1633,7 +1759,7 @@ test_world_records(void)
 	stored = load_fixture("v3/room-v2-hold.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_ROOM, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 5);
+	g_assert_cmpuint(steps, ==, 5 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	{
 		g_autoptr(GVariant) memory = NULL;
 		g_autoptr(GVariant) doors = NULL;
@@ -1685,7 +1811,7 @@ test_world_records(void)
 	stored = load_fixture("v3/world-v1.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_WORLD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 5);
+	g_assert_cmpuint(steps, ==, 5 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	{
 		g_autoptr(GVariant) clock = NULL;
 		g_autoptr(GVariant) receipts = NULL;
@@ -1714,7 +1840,7 @@ test_world_records(void)
 	stored = load_fixture("v3/cloud-v1-wren.gvariant");
 	converted = lf_server_store_convert(LF_SERVER_RECORD_CLOUD, stored, &steps, &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(steps, ==, 5);
+	g_assert_cmpuint(steps, ==, 5 + (guint)LF_SERVER_STATE_FORMAT - 7);
 	cloud = section(converted, "cloud", &version);
 	g_assert_cmpuint(version, ==, 2);
 	slots = g_variant_lookup_value(cloud, "slots", G_VARIANT_TYPE("aa{sv}"));
@@ -1755,7 +1881,7 @@ test_world_records(void)
 		stored = load_fixture("v8/finder-realm.gvariant");
 		converted = lf_server_store_convert(LF_SERVER_RECORD_FINDER, stored, &steps, &error);
 		g_assert_no_error(error);
-		g_assert_cmpuint(steps, ==, 0);
+		g_assert_cmpuint(steps, ==, (guint)LF_SERVER_STATE_FORMAT - 8);
 		queue = section(converted, "queue", &version);
 		g_assert_cmpuint(version, ==, 1);
 		tickets = g_variant_lookup_value(queue, "tickets", G_VARIANT_TYPE("a(sxa(suu))"));

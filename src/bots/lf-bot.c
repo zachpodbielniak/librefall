@@ -499,8 +499,13 @@ is_foe(
 ){
 	LfEntity *target;
 
-	if (lf_entity_is_dead(entity) || lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY ||
-	    is_friend(self, entity))
+	if (lf_entity_is_dead(entity) || is_friend(self, entity))
+		return FALSE;
+	/* a player's body is a foe when the actor says so (U19.2: PvP on the
+	 * server); otherwise the player's side is never a foe */
+	if (lf_entity_get_kind(entity) == LF_ENTITY_KIND_PLAYER && lf_actor_is_hostile(self->actor, entity))
+		return TRUE;
+	if (lf_entity_get_team(entity) == LF_MOBILE_TEAM_PLAYER_ALLY)
 		return FALSE;
 	if (lf_actor_is_hostile(self->actor, entity))
 		return TRUE;
