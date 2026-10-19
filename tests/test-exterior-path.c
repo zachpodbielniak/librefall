@@ -126,9 +126,10 @@ test_straight(void)
 	g_assert_cmpuint(n, ==, 6);
 	g_assert_true(stats.straight);
 	g_assert_cmpuint(stats.expanded, ==, 0);
-	/* 150 m at 2 m cells: about 75 probes and 150 rays, far below a search's thousands */
+	/* 150 m at 2 m cells: about 75 probes and 300 rays (knee, its two sides, chest), far
+	 * below a search's thousands */
 	g_assert_cmpuint(stats.probes, <=, 80);
-	g_assert_cmpuint(stats.rays, <=, 160);
+	g_assert_cmpuint(stats.rays, <=, 320);
 	g_assert_cmpfloat_with_epsilon(path[3], 120.0f, 1e-3f);
 	g_assert_cmpfloat_with_epsilon(path[5], 90.0f, 1e-3f);
 }
@@ -227,6 +228,82 @@ test_cost(void)
 	g_assert_cmpuint(stats.probes + stats.rays, <, 120000);
 }
 
+/* a slit narrower than the walker's capsule between two walls: the one
+ * centre ray would pass, the side rays at the knee see the walls */
+static void
+test_slit(void)
+{
+	static const gfloat walls[][4] = { { 40, -40, 44, -0.2f }, { 40, 0.2f, 44, 40 } };
+	g_autoptr(LfCollisionWorld) world = make_world(walls, G_N_ELEMENTS(walls));
+	LfExteriorPathStats stats;
+	g_autofree gfloat *path = NULL;
+	gfloat feet[3] = { 0, 0, 0 };
+	gfloat goal[3] = { 100, 0, 0 };
+	gfloat from[3] = { 0, 0.55f, 0 };
+	gfloat direction[3] = { 1, 0, 0 };
+	guint n;
+	guint i;
+
+	/* the centre line itself is open */
+	g_assert_false(lf_collision_world_raycast(world, from, direction, 100.0f, NULL));
+	path = lf_exterior_path_plan(world, feet, goal, &n, &stats);
+	g_assert_nonnull(path);
+	g_assert_false(stats.straight);
+	g_assert_true(path_is_clear(world, path, n));
+	/* the path goes round the walls' ends, not through the slit */
+	for (i = 0; i + 2 < n; i += 3) {
+		if (path[i] > 38.0f && path[i] < 46.0f)
+			g_assert_cmpfloat(fabsf(path[i + 2]), >, 39.0f);
+	}
+	g_assert_cmpfloat_with_epsilon(path[n - 3], 100.0f, 1e-3f);
+}
+
+/* the next corner: the first not reached, and a passed corner stays passed */
+static void
+test_next_corner(void)
+{
+	static const gfloat path[] = { 0, 0, 0, 10, 0, 0, 10, 0, 10, 20, 0, 10 };
+	gfloat feet[3] = { 0, 0, 0 };
+	guint reached;
+	guint corner;
+
+	reached = 0;
+	/* at the start: the start is reached, the second corner is next */
+	corner = lf_exterior_path_next_corner(path, G_N_ELEMENTS(path), feet, 1.4f, &reached);
+	g_assert_cmpuint(corner, ==, 3);
+	g_assert_cmpuint(reached, ==, 3);
+
+	/* at the second corner: the third */
+	feet[0] = 9.5f;
+	corner = lf_exterior_path_next_corner(path, G_N_ELEMENTS(path), feet, 1.4f, &reached);
+	g_assert_cmpuint(corner, ==, 6);
+	g_assert_cmpuint(reached, ==, 6);
+
+	/* stepping back to the edge of the second corner's circle (nearest
+	 * to it, just outside): the third stays the corner, no flicker */
+	feet[0] = 8.5f;
+	feet[2] = -0.2f;
+	corner = lf_exterior_path_next_corner(path, G_N_ELEMENTS(path), feet, 1.4f, &reached);
+	g_assert_cmpuint(corner, ==, 6);
+	/* back at the very start: still the third, the index only grows */
+	feet[0] = 0.0f;
+	feet[2] = 0.0f;
+	corner = lf_exterior_path_next_corner(path, G_N_ELEMENTS(path), feet, 1.4f, &reached);
+	g_assert_cmpuint(corner, ==, 6);
+	g_assert_cmpuint(reached, ==, 6);
+
+	/* past every corner: the goal (the last), even within its radius */
+	feet[0] = 20.0f;
+	feet[2] = 10.0f;
+	corner = lf_exterior_path_next_corner(path, G_N_ELEMENTS(path), feet, 1.4f, &reached);
+	g_assert_cmpuint(corner, ==, 9);
+	/* a stale index past the end is clamped to the last corner */
+	reached = 99;
+	corner = lf_exterior_path_next_corner(path, G_N_ELEMENTS(path), feet, 1.4f, &reached);
+	g_assert_cmpuint(corner, ==, 9);
+	g_assert_cmpuint(reached, ==, 9);
+}
+
 int
 main(
 	int    argc,
@@ -239,5 +316,7 @@ main(
 	g_test_add_func("/exterior-path/far-goal", test_far_goal);
 	g_test_add_func("/exterior-path/no-ground", test_no_ground);
 	g_test_add_func("/exterior-path/cost", test_cost);
+	g_test_add_func("/exterior-path/slit", test_slit);
+	g_test_add_func("/exterior-path/next-corner", test_next_corner);
 	return g_test_run();
 }

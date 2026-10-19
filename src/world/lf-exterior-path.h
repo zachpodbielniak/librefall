@@ -77,6 +77,32 @@ lf_exterior_path_plan(
 	LfExteriorPathStats *out_stats
 );
 
+/**
+ * lf_exterior_path_next_corner:
+ * @path: (array length=n_floats): a planned path, three floats a corner
+ * @n_floats: the number of floats in @path
+ * @feet: (array fixed-size=3): where the walker stands now
+ * @reached_radius: a corner this near (flat metres) counts as passed
+ * @reached: (inout): the first float index not passed yet; only grows
+ *
+ * The corner a walker heads for next: from the corner nearest @feet on
+ * (never before @reached), the first one farther than @reached_radius;
+ * the last corner (the goal) when every other one is passed.  @reached
+ * is monotonic, so a walker standing on the edge of the reached circle,
+ * or one that steps back, does not make the corner flicker between two
+ * corners frame by frame.
+ *
+ * Returns: the float index of the corner in @path (a multiple of three)
+ */
+guint
+lf_exterior_path_next_corner(
+	const gfloat *path,
+	guint         n_floats,
+	const gfloat *feet,
+	gfloat        reached_radius,
+	guint        *reached
+);
+
 G_END_DECLS
 
 #endif

@@ -24,7 +24,7 @@ M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  The player 
 | =target-frame= | Target | =HudTargetFrame= | the layout: top, 30 down |
 | =pickup-feed= | Pickups | =HudPickupFeed= | the layout: bottom right, 4 in, 34 up |
 | =mode-wheel= | Mode wheel | =HudModeWheel= | the layout: centre |
-| =achievement-toast= | Achievement toast | =HudAchievementToastBox= | the layout: top centre, 26 down (G7; the toast slides inside its box) |
+| =achievement-toast= | Achievement toast | =HudAchievementToastBox= | its module: top centre (G7, registered only; the default region and priority are the modern UI's; the toast slides inside its box) |
 | =skills-window= | Skills window | =SkillsWindow= | its module: moved by the difference from where it opens (G7) |
 | =reputation-window= | Reputation window | =ReputationWindow= | its module (G7) |
 | =achievements-window= | Achievements window | =AchievementsWindow= | its module (G7) |

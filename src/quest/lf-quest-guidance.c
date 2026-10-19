@@ -2583,8 +2583,6 @@ exterior_corner(
 	gfloat feet[3];
 	gint64 now;
 	guint i;
-	guint nearest;
-	gfloat nearest_distance;
 
 	world = lf_session_get_world(self->session);
 	collision = lf_world_get_collision(world);
@@ -2610,30 +2608,11 @@ exterior_corner(
 	if (self->path.points == NULL)
 		return;
 
-	/* --- from the corner nearest the player on: the first not reached --- */
-	nearest = 0;
-	nearest_distance = G_MAXFLOAT;
-	for (i = 0; i + 2 < self->path.n_floats; i += 3) {
-		gfloat d;
-
-		d = flat_distance(&self->path.points[i], feet);
-		if (d < nearest_distance) {
-			nearest_distance = d;
-			nearest = i;
-		}
-	}
-	/* a corner passed stays passed: a walker standing at the edge of
-	 * the reached circle would else make the waypoint flicker between
-	 * two corners every frame */
-	nearest = MAX(nearest, self->path.reached);
-	for (i = nearest; i + 2 < self->path.n_floats; i += 3) {
-		if (flat_distance(&self->path.points[i], feet) > EXT_CORNER_REACHED ||
-		    i + 3 >= self->path.n_floats) {
-			self->path.reached = i;
-			memcpy(out, &self->path.points[i], sizeof(gfloat) * 3);
-			return;
-		}
-	}
+	/* --- from the corner nearest the player on: the first not reached;
+	 * a corner passed stays passed (lf_exterior_path_next_corner()) --- */
+	i = lf_exterior_path_next_corner(self->path.points, self->path.n_floats, feet,
+	                                 EXT_CORNER_REACHED, &self->path.reached);
+	memcpy(out, &self->path.points[i], sizeof(gfloat) * 3);
 }
 
 /*

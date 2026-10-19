@@ -290,6 +290,60 @@ test_objectives_court(void)
 	g_assert_cmpstr(o->text, ==, "Reach level 9");
 }
 
+/* the opening's letter, invented: Lady Brisienna's run with its task S.03 */
+static const gchar *quest_letter =
+	"Quest: _BRISIEN\n"
+	"QRC:\n"
+	"QuestLogEntry:  [1010]\n"
+	"A letter to deliver.\n"
+	"\n"
+	"QBN:\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\n"
+	"variable _S.03_\n";
+
+/* the court objective waits until the letter is handed over (S.03 set or the run ended) */
+static void
+test_objectives_court_gate(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	guint64 letter;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	letter = start_text(machine, quest_letter);
+	uid = start_text(machine, quest_court);
+	ticks(machine, 2);
+	g_assert_cmpuint(lf_quest_machine_find_quest(machine, "_BRISIEN"), ==, letter);
+
+	/* the letter not handed over: no court yet, the level still shows */
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_null(find_objective(objectives, LF_QUEST_OBJECTIVE_TALK_TO));
+	g_assert_nonnull(find_objective(objectives, LF_QUEST_OBJECTIVE_CLEAR_LEVEL));
+	g_clear_pointer(&objectives, g_ptr_array_unref);
+
+	/* S.03 set: the royals are the next thing to do */
+	g_assert_true(lf_quest_machine_set_task(machine, letter, "S.03", TRUE));
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_nonnull(find_objective(objectives, LF_QUEST_OBJECTIVE_TALK_TO));
+	g_clear_pointer(&objectives, g_ptr_array_unref);
+
+	/* S.03 cleared again but the run ended: still shown */
+	g_assert_true(lf_quest_machine_set_task(machine, letter, "S.03", FALSE));
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_null(find_objective(objectives, LF_QUEST_OBJECTIVE_TALK_TO));
+	g_clear_pointer(&objectives, g_ptr_array_unref);
+	lf_quest_machine_end_quest(machine, letter);
+	/* Quest.EndQuest: complete two ticks later */
+	ticks(machine, 3);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_nonnull(find_objective(objectives, LF_QUEST_OBJECTIVE_TALK_TO));
+}
+
 /* a "pc at" whose task the quest clears again stays done for the guidance */
 static void
 test_objectives_reached(void)
@@ -402,6 +456,12 @@ test_log_filters(void)
 /* --- tracking --- */
 
 static void
+count_changed(guint *changed)
+{
+	(*changed)++;
+}
+
+static void
 test_tracking(void)
 {
 	g_autoptr(LfTqmWorld) world = NULL;
@@ -439,6 +499,24 @@ test_tracking(void)
 	g_object_set(config, "quests-max-tracked", 3, NULL);
 	g_assert_true(lf_quest_guidance_set_tracked(guidance, lantern, TRUE));
 	g_assert_true(lf_quest_guidance_set_focus(guidance, lantern));
+
+	/* asking for the focus it already has (a script every tick) is a
+	 * no-op: no "changed", so the planned path is not thrown away */
+	{
+		guint changed = 0;
+		gulong id;
+
+		id = g_signal_connect_swapped(guidance, "changed", G_CALLBACK(count_changed), &changed);
+		g_assert_true(lf_quest_guidance_set_focus(guidance, lantern));
+		g_assert_true(lf_quest_guidance_set_focus(guidance, lantern));
+		g_assert_cmpuint(changed, ==, 0);
+		g_assert_true(lf_quest_guidance_set_focus(guidance, errand));
+		g_assert_cmpuint(changed, >=, 1);
+		changed = 0;
+		g_assert_true(lf_quest_guidance_set_focus(guidance, lantern));
+		g_assert_cmpuint(changed, >=, 1);
+		g_signal_handler_disconnect(guidance, id);
+	}
 	tracked = lf_quest_guidance_get_tracked(guidance, &n);
 	g_assert_cmpuint(n, ==, 2);
 	g_assert_cmpuint(tracked[0], ==, lantern);
@@ -1405,6 +1483,7 @@ main(
 	g_test_add_func("/quest-guidance/objectives/item", test_objectives_item);
 	g_test_add_func("/quest-guidance/objectives/reached", test_objectives_reached);
 	g_test_add_func("/quest-guidance/objectives/court", test_objectives_court);
+	g_test_add_func("/quest-guidance/objectives/court-gate", test_objectives_court_gate);
 	g_test_add_func("/quest-guidance/log/filters", test_log_filters);
 	g_test_add_func("/quest-guidance/tracking", test_tracking);
 	g_test_add_func("/quest-guidance/abandon-reclaim", test_abandon_reclaim);

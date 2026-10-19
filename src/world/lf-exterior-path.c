@@ -287,7 +287,8 @@ ext_plan_free(ExtPlan *p)
  * ext_straight:
  * Walks the line from @feet to @target one cell at a time: the ground
  * under each sample (probed from the one before), a small height step,
- * two rays between samples.  Returns how far along the line (metres) it
+ * two rays between samples and, at the knee, one a capsule's radius to
+ * each side.  Returns how far along the line (metres) it
  * stayed clear; the whole length when the line is open.
  */
 static gfloat
@@ -352,6 +353,26 @@ ext_straight(
 			stats->rays++;
 			if (lf_collision_world_raycast(collision, from, direction, span + 0.3f, NULL))
 				return (gfloat)(i - 1) * EXT_CELL;
+			/* at the knee the capsule's two sides too, as ext_edge_clear(): a slit
+			 * between two walls passes the centre ray but no body */
+			if (k == 0) {
+				gfloat flat;
+				guint side;
+
+				flat = sqrtf(direction[0] * direction[0] + direction[2] * direction[2]);
+				for (side = 0; flat > 0.0f && side < 2; side++) {
+					gfloat sign;
+					gfloat beside[3];
+
+					sign = side == 0 ? EXT_BODY_RADIUS : -EXT_BODY_RADIUS;
+					beside[0] = from[0] - direction[2] / flat * sign;
+					beside[1] = from[1];
+					beside[2] = from[2] + direction[0] / flat * sign;
+					stats->rays++;
+					if (lf_collision_world_raycast(collision, beside, direction, span + 0.3f, NULL))
+						return (gfloat)(i - 1) * EXT_CELL;
+				}
+			}
 		}
 		memcpy(last, here, sizeof(last));
 	}
@@ -615,4 +636,48 @@ lf_exterior_path_plan(
 	if (out_stats != NULL)
 		*out_stats = stats;
 	return path;
+}
+
+/* the nearest corner from @reached on, then the first not within the radius */
+guint
+lf_exterior_path_next_corner(
+	const gfloat *path,
+	guint         n_floats,
+	const gfloat *feet,
+	gfloat        reached_radius,
+	guint        *reached
+){
+	guint i;
+	guint nearest;
+	gfloat nearest_distance;
+
+	g_return_val_if_fail(path != NULL, 0);
+	g_return_val_if_fail(feet != NULL, 0);
+	g_return_val_if_fail(reached != NULL, 0);
+	g_return_val_if_fail(n_floats >= 3, 0);
+
+	/* --- the corner nearest the walker --- */
+	nearest = 0;
+	nearest_distance = G_MAXFLOAT;
+	for (i = 0; i + 2 < n_floats; i += 3) {
+		gfloat d;
+
+		d = hypotf(path[i] - feet[0], path[i + 2] - feet[2]);
+		if (d < nearest_distance) {
+			nearest_distance = d;
+			nearest = i;
+		}
+	}
+
+	/* --- a corner passed stays passed: never go back before @reached --- */
+	nearest = MAX(nearest, MIN(*reached, n_floats - 3));
+	for (i = nearest; i + 2 < n_floats; i += 3) {
+		if (hypotf(path[i] - feet[0], path[i + 2] - feet[2]) > reached_radius ||
+		    i + 3 >= n_floats) {
+			*reached = i;
+			return i;
+		}
+	}
+	*reached = n_floats - 3;
+	return n_floats - 3;
 }
