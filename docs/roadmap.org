@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall roadmap
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-18T09:00:00-04:00
-#+version: 0.9.1
+#+updated: 2026-10-18T22:00:00-04:00
+#+version: 0.10.0
 
 * Milestone 1: asset layer and world viewer
 
@@ -469,6 +469,18 @@ Done (=v0.10.0=, with the integration's follow-ups in =v0.10.1= and =v0.10.2=). 
 | U16.4 | Multiboxing: =--multibox N= through M8 profiles, =/follow=, =/assist=, =/target=, macro conditions, the local key broadcast ([[file:online/multiboxing.org][online/multiboxing.org]]) | done |
 | U16.5 | Server-side mods: the mod host on the server, realm rules, server hooks and ticks under budget, commands, the client's manifest, versioned mod state ([[file:online/server-mods.org][online/server-mods.org]]) | done |
 | U16.6 | Integration: the merges with the opcodes numbered in unit order, the party resolver, the chat filter, one server console, =librefall-server --sandbox=, the tooling lane's packaging and U14.10 merged with it, every target, =v0.10.0= .. =v0.10.2= | done |
+
+** Milestone 17: online: shared world and bots (v0.11.0)
+
+Done (=v0.11.0=, with the integration's follow-up in =v0.11.1=).  Every item of the M17 row above is reachable on a realm (=librefall-server= with its =arena2= key runs the dungeons and buildings; the game with =features: online: true=) or offline (=bots.*=), documented ([[file:online/world.org][online/world.org]], [[file:online/combat.org][online/combat.org]], [[file:online/bots.org][online/bots.org]], [[file:bots/bots.org][bots/bots.org]], [[file:manual/online.org][manual/online.org]]) and covered by hermetic realm tests; offline play is unchanged (every option off by default).  Server state converts like saves (=LF_SERVER_STATE_FORMAT= 4, U17.1's records with their own section steps).  The exit checks pass: =tests/play/m17-bots.lua=, the server's headless room tests (=test-online-world=, =-world-game=, =test-server-bots=, =test-server-combat=), the real-data smoke =test-arena2-online-world= (Privateer's Hold planned, a crew of bots fighting it), every target and the certification with the online feature, the sandbox and the bots on ([[file:design/m17-contract.org][design/m17-contract.org]], "U17.4 integration").  Not done: exteriors are not server-run; foes and bots do not climb or swim on the server; titles; group travel (M19); a bot's lines reach a signal, not a chat channel.
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U17.1 | The shared world: server-run rooms (foes, doors and locks, loot, dungeon memory, respawns), the realm clock and weather, online rest, journeys and death, signed receipts, realm characters, renown, inspect cards, mail, cloud saves ([[file:online/world.org][online/world.org]]) | done |
+| U17.2 | Bot brains on the actor action layer: roles, difficulty, personality, behaviours, the party model, offline companions, =lf.bots= ([[file:bots/bots.org][bots/bots.org]]) | done |
+| U17.3 | Server bots: the brains on the realm's bodies, fill-ins, crews, leaving when people come, the realm load test ([[file:online/bots.org][online/bots.org]]) | done |
+| U17.5 | Server combat depth: room geometry (walk and sight mesh, doors), classic foe combat with bows and spells, =shoot= and =cast=, bots at range ([[file:online/combat.org][online/combat.org]]) | done |
+| U17.4 | Integration: the merges with the opcodes numbered after M16's, U17.1's records moved to format 4, the bot flag beside U16.2's body flags, the party target as a body (friends' spells), the shared navigation constants, the sandbox test's children as fresh processes, every target, =v0.11.0= .. =v0.11.1= | done |
 
 ** Lane: tooling (micro releases at any time)
 
