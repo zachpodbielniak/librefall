@@ -3048,3 +3048,20 @@ lf_npc_manager_get_pose_count(
 	g_return_val_if_fail(LF_IS_NPC_MANAGER(self), 0);
 	return seated ? self->seated : self->lying;
 }
+
+gint
+lf_npc_manager_get_npc_pose(
+	LfNpcManager *self,
+	LfNpc        *npc
+){
+	Body *body;
+
+	g_return_val_if_fail(LF_IS_NPC_MANAGER(self), 0);
+
+	body = npc != NULL ? (Body *)g_hash_table_lookup(self->bodies, npc) : NULL;
+	if (body == NULL)
+		return 0;
+	if (body->pose_model > 0)
+		return 1;
+	return body->seated ? 2 : 0;
+}

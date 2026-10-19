@@ -434,6 +434,21 @@ lf_npc_manager_get_pose_count(
 	gboolean      seated
 );
 
+/**
+ * lf_npc_manager_get_npc_pose:
+ * @self: an #LfNpcManager
+ * @npc: a person of the active space
+ *
+ * The gaps unit (G2): how a person is posed (lf_npc_manager_get_pose_count()).
+ *
+ * Returns: 1 lying on a bed, 2 seated, 0 standing (or not here)
+ */
+gint
+lf_npc_manager_get_npc_pose(
+	LfNpcManager *self,
+	LfNpc        *npc
+);
+
 G_END_DECLS
 
 #endif /* LF_NPC_MANAGER_H */
