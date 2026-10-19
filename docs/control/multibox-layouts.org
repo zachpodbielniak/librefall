@@ -171,7 +171,10 @@ They reach the controller from:
 
 - the game: =/box ...= in the chat line or a macro (every client registers it; a client that is not a box sends it to a running launch of =multibox.group=), and the key bindings below;
 - the shell: =librefall --box-command "main 4"= (group =box=, or =--profile BASE=); the answer is printed, exit 4 when refused;
-- programs: =lf_box_send_command(group, NULL, line, &reply, &error)= or one JSON line on the socket.
+- programs: =lf_box_send_command(group, NULL, line, &reply, &error)= or one JSON line on the socket;
+- the control layer (U22.1, [[file:commands.org][commands.org]]): the =multibox= group of commands, =box LINE= and =box.main=, =box.swap=, =box.focus=, =box.next=, =box.previous=, =box.lineup=, =box.layout=, =box.layouts=, =box.broadcast=, =box.round-robin=, =box.label=, =box.save=, =box.restore=, =box.status= (its result is the status as JSON), from =librefallctl=, the MCP bridge (U22.2) and =lf.control.run()=.  They reach the launch of the game's =multibox.group= from any client of it, windowed or headless (=src/control/lf-control-boxes.c=).  A windowed client has a control socket with =control.enabled=; =librefall --multibox 10 -s control.enabled=true= passes that to every box, whose instance is its profile: =librefallctl -i box-3 box.main 3=, =librefallctl -a status=.
+
+In a box, the control layer's =window.focus= and =window.raise= go to the controller (=LfControl::window-request=), so the compositor focuses the window and the controller's focus rules apply; =window.geometry= is refused: a box's place is its slot.
 
 ** Key bindings
 
@@ -214,6 +217,8 @@ Pick a layout:       librefall --box-command "layout wide-16x9"   ("layouts" lis
 Key broadcast:       /box broadcast off bars   /box broadcast on   /box round-robin on
 Labels and seating:  /box label 3 tank   /box save   /box restore
 See everything:      librefall --box-command status   (YAML: layout, outputs, slots, boxes, focus)
+From librefallctl:   librefallctl box.main 4 | box.focus 7 | box.lineup | box.status (JSON)
+                     (each box's own socket with -s control.enabled=true: librefallctl -i box-3 ...)
 
 The broadcast follows the main box.  Commands answer with one line (or YAML for status); a refused
 command prints why and exits 4.  Own layouts: ~/.config/librefall/multibox-layouts/NAME.yaml.

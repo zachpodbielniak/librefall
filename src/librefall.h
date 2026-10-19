@@ -787,6 +787,10 @@
 /* tab targeting: the target, the focus, auto-attack (combat.tab-targeting) */
 #include "combat/lf-targeting.h"
 
+/* M22 (U22.1): headless control: the command layer, the control socket, autoplay */
+#include "control/lf-control.h"
+#include "control/lf-autoplay.h"
+
 /* M22 (U22.3): multibox layouts on gowl, the box controller and channel */
 #include "multibox/lf-box-layout.h"
 #include "multibox/lf-gowl-client.h"

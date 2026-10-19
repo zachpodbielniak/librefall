@@ -1241,6 +1241,24 @@ economy:
   # Roleplay and Realism: Items: alchemists also keep ready-made potions on the shelf, more in a finer shop (G9)
   alchemist-potions: false
 
+control:
+  # Open the control socket ($XDG_RUNTIME_DIR/librefall/<instance>.sock: librefallctl, agents, MCP) in a windowed game too; a --headless game always opens it unless --no-control (M22)
+  enabled: false
+  # A secret every control connection must give first (auth TOKEN; librefallctl --token or LIBREFALL_CONTROL_TOKEN); null: the socket's owner-only permissions are the only check (M22)
+  token: null
+  # The instance's name, the control socket's file name (librefallctl -i NAME); null: the --profile name, else pid-<pid> (M22)
+  instance: null
+
+autoplay:
+  # Metres around the player within which autoplay's grind and hunt fight foes, and how far grind wanders from where it started (M22) [4 .. 500] [4 .. 500]
+  radius: 40
+  # Autoplay rests until healed when health falls below this percent and no foe is within 20 metres; 0 never rests (M22) [0 .. 100] [0 .. 100]
+  rest-below: 40
+  # Autoplay stops after this many minutes of simulation (real minutes at time-scale 1); 0: no limit (M22) [0 .. 100000] [0 .. 100000]
+  max-minutes: 0
+  # With death.mode respawn or spirit, autoplay brings the player back and goes on this many times; a death more (and any death with death.mode classic) stops it (M22) [0 .. 1000] [0 .. 1000]
+  max-deaths: 0
+
 # Input bindings: action: key or [keys]
 input:
   abort-spell: ["X"]

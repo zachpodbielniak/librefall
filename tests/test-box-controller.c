@@ -14,6 +14,7 @@
  */
 
 #include <librefall.h>
+#include <libregnum.h>
 
 #include <string.h>
 #include <glib/gstdio.h>
@@ -1057,6 +1058,141 @@ test_detect(void)
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 }
 
+/* ------------------------------------------------------------------ */
+/* The control layer's multibox commands (U22.1's registry)           */
+
+typedef struct {
+	LfControl   *control;
+	const gchar *name;
+	JsonObject  *params;
+	const gchar *line;
+	JsonNode    *result;
+	gchar       *text;
+	GError      *error;
+	gint         done;
+} Ctl;
+
+static gpointer
+ctl_thread(gpointer data)
+{
+	Ctl *ctl;
+
+	ctl = (Ctl *)data;
+	if (ctl->line != NULL)
+		ctl->text = lf_control_run_line(ctl->control, ctl->line, &ctl->error);
+	else
+		ctl->result = lf_control_call_sync(ctl->control, ctl->name, ctl->params, &ctl->error);
+	g_atomic_int_set(&ctl->done, TRUE);
+	return NULL;
+}
+
+static gboolean
+ctl_done(gpointer data)
+{
+	return g_atomic_int_get(&((Ctl *)data)->done);
+}
+
+/* runs a command in a thread while this one serves the box channel */
+static void
+ctl_run(Ctl *ctl)
+{
+	GThread *thread;
+
+	ctl->done = FALSE;
+	thread = g_thread_new("control", ctl_thread, ctl);
+	g_assert_true(spin(NULL, ctl_done, ctl));
+	g_thread_join(thread);
+}
+
+static void
+test_registry(void)
+{
+	g_autoptr(GPtrArray) outputs = NULL;
+	g_autoptr(LfBoxPlacer) placer = NULL;
+	g_autoptr(LfBoxLayoutSet) layouts = NULL;
+	g_autoptr(LfBoxController) controller = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfControl) control = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(JsonObject) params = NULL;
+	JsonObject *result;
+	JsonObject *status;
+	Ctl ctl;
+
+	/* the launch of group "c" in this test's runtime directory */
+	outputs = lf_box_parse_screen("2560x2880", NULL);
+	placer = LF_BOX_PLACER(lf_box_placer_none_new(outputs));
+	layouts = lf_box_layout_set_new();
+	controller = lf_box_controller_new("c", 4, layouts, placer);
+	g_assert_true(lf_box_controller_lineup(controller, &error));
+	g_assert_true(lf_box_controller_listen(controller, NULL, &error));
+	g_assert_no_error(error);
+
+	config = lf_config_new();
+	g_object_set(config, "multibox-group", "c", NULL);
+	hooks = lf_hook_bus_new();
+	control = lf_control_new(config, hooks);
+	g_assert_nonnull(lrg_command_registry_lookup(lf_control_get_registry(control), "box.main"));
+	g_assert_nonnull(lrg_command_registry_lookup(lf_control_get_registry(control), "box.status"));
+
+	/* --- box.main 3 --- */
+	memset(&ctl, 0, sizeof(ctl));
+	ctl.control = control;
+	ctl.name = "box.main";
+	params = json_object_new();
+	json_object_set_int_member(params, "box", 3);
+	ctl.params = params;
+	ctl_run(&ctl);
+	g_assert_no_error(ctl.error);
+	result = json_node_get_object(ctl.result);
+	g_assert_cmpstr(json_object_get_string_member(result, "command"), ==, "main 3");
+	g_assert_cmpstr(json_object_get_string_member(result, "reply"), ==, "box 3 is main");
+	g_assert_cmpuint(lf_box_controller_get_main(controller), ==, 3);
+	g_clear_pointer(&ctl.result, json_node_unref);
+
+	/* --- the text form, box.broadcast off bars --- */
+	memset(&ctl, 0, sizeof(ctl));
+	ctl.control = control;
+	ctl.line = "box.broadcast off bars";
+	ctl_run(&ctl);
+	g_assert_no_error(ctl.error);
+	g_assert_nonnull(strstr(ctl.text, "key group bars off"));
+	g_free(ctl.text);
+
+	/* --- box.status as JSON --- */
+	memset(&ctl, 0, sizeof(ctl));
+	ctl.control = control;
+	ctl.name = "box.status";
+	ctl_run(&ctl);
+	g_assert_no_error(ctl.error);
+	status = json_object_get_object_member(json_node_get_object(ctl.result), "status");
+	g_assert_nonnull(status);
+	g_assert_cmpstr(json_object_get_string_member(status, "layout"), ==, "tall-16x18");
+	g_assert_cmpint(json_object_get_int_member(status, "main"), ==, 3);
+	g_assert_cmpuint(json_array_get_length(json_object_get_array_member(status, "slots")), ==, 4);
+	g_clear_pointer(&ctl.result, json_node_unref);
+
+	/* --- a refusal and no launch --- */
+	memset(&ctl, 0, sizeof(ctl));
+	ctl.control = control;
+	ctl.line = "box main 9";
+	ctl_run(&ctl);
+	g_assert_null(ctl.text);
+	g_assert_nonnull(ctl.error);
+	g_assert_nonnull(strstr(ctl.error->message, "no box 9"));
+	g_clear_error(&ctl.error);
+	lf_box_controller_close(controller);
+	memset(&ctl, 0, sizeof(ctl));
+	ctl.control = control;
+	ctl.line = "box.lineup";
+	ctl_run(&ctl);
+	g_assert_nonnull(ctl.error);
+	g_assert_nonnull(strstr(ctl.error->message, "no multibox launch of group c"));
+	g_clear_error(&ctl.error);
+	lf_control_close(control);
+}
+
 gint
 main(
 	gint    argc,
@@ -1076,5 +1212,6 @@ main(
 	g_test_add_func("/box-controller/commands", test_commands);
 	g_test_add_func("/box-controller/sway", test_sway);
 	g_test_add_func("/box-controller/detect", test_detect);
+	g_test_add_func("/box-controller/registry", test_registry);
 	return g_test_run();
 }

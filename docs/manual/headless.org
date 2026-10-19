@@ -1,0 +1,56 @@
+#+title: Headless play, librefallctl and autoplay
+#+description: Playing librefall without a window: starting a headless game, driving it with librefallctl, letting it play itself, agents and scripts at the control socket, and a windowed game that can be driven too
+#+authors: Zach Podbielniak
+#+categories: librefall manual control
+#+created: 2026-10-19T17:00:00-04:00
+#+updated: 2026-10-19T17:00:00-04:00
+#+version: 0.1.0
+
+librefall can run the whole game without a window: no graphics card, no sound, nothing on the screen, every rule of the game still running.  You (or a program, or an AI agent) play it with commands, and it can play itself while you are away.  M22.
+
+* Starting a headless game
+
+#+begin_src sh
+librefall --headless --new-game                        # the quick-start character
+librefall --headless --profile agent-1 --load agent-1  # a profile's own saves and configuration
+librefall --headless --new-game --time-scale 4         # four times faster than real time
+librefall --headless --new-game --autoplay grind       # and let it play itself
+#+end_src
+
+The game runs in real time until you quit it (=librefallctl quit=).  Each game listens on a control socket named after its profile (or =-s control.instance=NAME=, else =pid-NUMBER=); =librefallctl list= shows the running ones.  =--no-control= runs without the socket.
+
+* Driving it with librefallctl
+
+#+begin_src sh
+librefallctl status                    # who, where, health, what is near
+librefallctl nearby 30 hostile         # the foes around, with their ids and distances
+librefallctl walk-to 12.0 0 4.5        # walk there (through doors, around walls); answers on arrival
+librefallctl attack nearest            # walk to it and fight until it dies
+librefallctl loot-all                  # empty the bodies and piles around
+librefallctl talk 'Lord Castellan'; librefallctl topics; librefallctl ask 'Work'
+librefallctl travel Daggerfall options=fast,inn
+librefallctl rest 8 until-healed
+librefallctl save my-slot && librefallctl quit
+#+end_src
+
+=librefallctl help= lists every command; [[file:../control/librefallctl.org][control/librefallctl.org]] is its manual and [[file:../control/commands.org][control/commands.org]] the reference.  With several games running, pick one with =-i NAME=; =-a= sends a command to all of them.
+
+* Letting it play itself
+
+=librefallctl autoplay start grind= (or =--autoplay grind=) keeps the character hunting, looting and resting around where it stands; =hunt= stops when the place is cleared; =follow leader=NAME= stays with another character; =town= sells the junk and leaves worn gear for repair; =quest= follows the tracked quest; =rest= only rests when hurt.  =librefallctl autoplay status= tells what it is doing and how it went; =autoplay stop= ends it.  It stops by itself when the character dies (unless =death.mode= brings it back, =autoplay.max-deaths=), after =autoplay.max-minutes=, and in a window as soon as you press a key.  You can write your own in Lua ([[file:../control/autoplay.org][control/autoplay.org]], examples in =/usr/share/librefall/autoplay/=).
+
+* Agents and programs
+
+The socket speaks plain text lines and JSON-RPC 2.0 ([[file:../control/protocol.org][control/protocol.org]]): any program can play a character, and AI agents can join you on their own characters (the MCP bridge serves the same commands).  =librefallctl subscribe messages combat= streams what happens.  The socket is yours alone (other users cannot connect); =control.token= adds a password for programs of your own you want to keep out.
+
+* A windowed game you can drive
+
+=librefall --new-game -s control.enabled=true= (or =control.enabled: true= in =config.yaml=) opens the socket in a normal game too: =librefallctl= works the same, adds =screenshot=, and the window commands (=librefallctl window focus=) used by multibox layouts.
+
+* Online
+
+A headless game logs in to a realm with =librefallctl online connect server=HOST account=NAME= (the password from =LIBREFALL_ONLINE_PASSWORD=) or =guest=true=: the character appears in the realm, moves, is seen and chats (=online say=).  The rest of online play (realm characters, groups, the market) needs a window for now.
+
+* Options
+
+=control.enabled=, =control.token=, =control.instance=, =autoplay.radius=, =autoplay.rest-below=, =autoplay.max-minutes=, =autoplay.max-deaths= ([[file:options.org][options.org]]); =--headless=, =--no-control=, =--time-scale=, =--autoplay= ([[file:command-line.org][command-line.org]]).

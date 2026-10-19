@@ -439,6 +439,13 @@ lf_game_boxes_frame(LfGame *game)
 	}
 }
 
+LfBoxClient *
+lf_game_boxes_get_client(LfGame *game)
+{
+	g_return_val_if_fail(LF_IS_GAME(game), NULL);
+	return game->boxes != NULL ? game->boxes->client : NULL;
+}
+
 gdouble
 lf_game_boxes_render_scale(LfGame *game)
 {

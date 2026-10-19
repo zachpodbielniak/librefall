@@ -59,7 +59,9 @@ Getters return borrowed pointers valid as long as the session.  Disposing the se
 | fixed dt (=debug.fixed-dt= > 0, or =lf_session_set_fixed_dt()=) | =delta= is added to an accumulator; every full fixed dt in it runs one tick of exactly that length; at most =LF_SESSION_MAX_TICKS_PER_STEP= (8) per step, a larger backlog is dropped (keeping the partial tick) so one slow frame cannot spiral |
 | variable (fixed dt 0)     | exactly one tick of =delta= clamped to [0, =LF_SESSION_MAX_DELTA= (0.25 s)] |
 
-Negative, NaN and infinite deltas count as 0.  Changing the fixed dt forgets the partial tick of the old length.  A quit request (=lf_session_request_quit()=) made during a tick stops the remaining ticks of that step.
+Negative, NaN and infinite deltas count as 0.  Changing the fixed dt forgets the partial tick of the old length.
+
+M22 (U22.1, [[file:../control/architecture.org][control/architecture.org]]): =lf_session_set_paused()= holds the simulation (a step runs no tick and returns 0), and =lf_session_set_time_scale()= (0.05 .. 64, 1 by default) multiplies =delta= before the rules above, with the cap raised to =LF_SESSION_MAX_TICKS_PER_STEP= times the scale rounded up; a scaled variable step is cut into pieces of at most =LF_SESSION_MAX_DELTA=.  The control layer's =pause=, =resume= and =time-scale= commands and =--time-scale= set them; at scale 1 and not paused a step is exactly as before.  A quit request (=lf_session_request_quit()=) made during a tick stops the remaining ticks of that step.
 
 One tick, in order:
 

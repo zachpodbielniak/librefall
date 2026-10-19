@@ -3,22 +3,31 @@
 #+authors: Zach Podbielniak
 #+categories: librefall design m22
 #+created: 2026-10-19T17:00:00-04:00
-#+updated: 2026-10-19T18:00:00-04:00
+#+updated: 2026-10-19T17:00:00-04:00
 #+version: 0.1.0
 
 * Goal
 
-M22 lets the game be played without a window and from outside: headless play, a command layer with a control socket and =librefallctl=, MCP for AI agents and the =/librefall= skill, and ISBoxer style multibox layouts on gowl for up to ten boxes.  The user's words for the last: "For multiboxing, gowl (my GObject Wayland compositor) has a wire protocol over IPC ... make it great and easy to switch to another character and line them up, like ISBoxer.  Allow customization per monitor resolution: I play on a 2560x2880 16:18 monitor; the bottom half is my main character and the top half evenly split across 1-3 rows; up to 10 accounts (1 main + a 3x3 grid on top).  Multibox supports 8 now: bump to 10."
+M22 lets the game be played without a window and without the keyboard: =librefall --headless= runs the whole game with no window, GPU or sound; a command layer (observe, act, control) serves agents, scripts and people at a shell over a per-instance control socket (text and JSON-RPC 2.0, =librefallctl=) and over MCP; the game can play itself (autoplay); and multiboxing gets ISBoxer style layouts on gowl for up to ten boxes.  The user's request: "add support to play it headless without rendering, and be able to interact with it from a command interaction style.  Also add MCP support ... I want it so AI agents can easily hook in and play characters along with us on their own characters ... Headless also lets us run scripts and 'have the game play itself for me' ... For multiboxing ... make it great and easy to switch to another character and line them up, like ISBoxer ... up to 10 accounts."
 
-Every unit creates its own copy of this file on its branch; the integration merges them into one with every unit's Landed section.
+Every unit creates its own copy of this file on its branch; the integration merges them into this one with every unit's Landed section.
+
+* How M22 runs
+
+As the earlier milestones: each unit works in its own worktree (=trees/m22-<unit>= on =feat/m22-<unit>=, from master =0295875d= (=v0.14.3=)), builds against its own libregnum worktree when it needs a generic change (=trees/m22-<unit>-lrg=), appends to the shared lists, and does not bump =config.mk=, tag or push.
 
 * Units
 
 | Unit | Worktree | Scope |
 |------+----------+-------|
-| U22.1 | =m22-control= | headless play, the command layer and registry, the control socket, =librefallctl=, autoplay |
-| U22.2 | =m22-mcp= | MCP on the command registry; the =/librefall= skill |
-| U22.3 | =m22-multibox= | multibox layouts on gowl (ISBoxer style), per-monitor layouts in YAML, ten boxes, the box controller, =/box=, =--box-command=, the box key bindings |
+| U22.1 | =m22-control= | Headless play (=--headless=, real time or =--time-scale=, no window, GPU or sound), the command layer (libregnum's =LrgCommandRegistry=: named commands with typed parameters, JSON schemas, help, async completion, an event stream), the game's commands (observe, act, control, window, autoplay), the control socket (=$XDG_RUNTIME_DIR/librefall/<instance>.sock=, text + JSON-RPC 2.0, owner only, optional token, =--no-control=), =librefallctl=, autoplay (built-in behaviours and script behaviours) |
+| U22.2 | =m22-mcp= | MCP (mcp-glib) on top of U22.1's command registry; the =/librefall= skill |
+| U22.3 | =m22-multibox= | Multibox layouts on gowl (ISBoxer style), per-monitor layouts, ten boxes; drives the boxes through U22.1's socket (instance discovery, the =window= command group) |
+
+* Seams
+
+- U22.2 builds on the registry: libregnum's =src/control/lrg-command.h= (=LrgCommand=, =LrgCommandParam=, =LrgCommandCall=, =LrgCommandError=), =src/control/lrg-command-registry.h= (=LrgCommandRegistry=: =lrg_command_registry_list()=, =lrg_command_get_input_schema()= for an MCP tool's =inputSchema=, =lrg_command_registry_invoke()= with the call's =completed= signal, the =event= signal for notifications), first committed in libregnum =feat/m22-control= =cc781b9=.  The game's registry is =lf_control_get_registry(lf_control_get_default())= (=src/control/lf-control.h=).
+- U22.3 drives the boxes through the socket: instances are the sockets in =$XDG_RUNTIME_DIR/librefall/= (=librefallctl list=, =lrg_control_list_instances()=), and the =window= group (=window.info=, =window.focus=, =window.raise=, =window.geometry=) emits =LfControl::window-request= first so a layout manager can do it through gowl (a handler returning =TRUE= completes the call).
 
 * Landed
 
@@ -41,12 +50,13 @@ Branch =feat/m22-multibox= (worktree =trees/m22-multibox=).  libregnum: no chang
 - *CLI*: =--multibox N= now 2 .. 10 with layouts and a controller that keeps running; =--box-command LINE=.
 - *Slash commands*: =/box= (main, swap, focus, next, previous, lineup, layout, layouts, broadcast, round-robin, focus-follows-main, main-follows-focus, label, save, restore, status).
 - *Build*: =rules.mk= GIR scan includes =Json-1.0= (=LfGowlClient= returns json-glib nodes).
+- *Control commands* (on U22.1's registry): the =multibox= group, =box= and =box.*= (see Seams).
 - *Hooks, saved sections, script functions*: none.
 - *Tests*: =tests/test-box-layout.c= (10), =tests/test-box-controller.c= (8, with the mock gowl socket =tests/fixtures/lf-test-gowl.[ch]=), =tests/test-box-ten.c= (2: ten sessions on the synthetic world); =test-multibox= ("2 .. 10").
 
 *** Seams and what is left
 
-- U22.1's command registry and =librefallctl=: not on master when this unit was written.  The controller's whole surface is one text command (=lf_box_controller_run_command()=), reachable from a client (=LfBoxClient=, =/box=) and from any process (=lf_box_send_command()=, =librefall --box-command=); registering =box.*= commands in the registry is a thin wrapper over =/box=: a =box= group whose handler calls =lf_box_send_command(multibox.group, NULL, line)= (or the box client's =lf_box_client_send_command()= with the reply as the call's completion), and U22.1's =LfControl::window-request= (=window.focus=, =window.geometry=) can be answered by sending =focus N= / =lineup= to the controller.  Left for the integration (or a follow-up) if U22.1's registry lands after this branch.
+- U22.1's command registry (merged into this branch from =feat/m22-control= =26b6e528=; libregnum built at =feat/m22-control= =5da5a4b=): the =multibox= group =box=, =box.main=, =box.swap=, =box.focus=, =box.next=, =box.previous=, =box.lineup=, =box.layout=, =box.layouts=, =box.broadcast=, =box.round-robin=, =box.label=, =box.save=, =box.restore=, =box.status= (=src/control/lf-control-boxes.c=, =lf_control_register_boxes()= called from =lf_control_new()=), all through =lf_box_send_command()= to the launch of the game's =multibox.group=; =LfControl::window-request= in a box: =focus= / =raise= go to the controller, =geometry= is refused (the slot owns the place).  =librefallctl= reaches each box with =-s control.enabled=true= on the =--multibox= line.
 - A private headless gowl instance was not used in the tests: the installed =gowl= cannot start on this host outside its session (=libwlroots-0.19.so= is not on the library path), and a box window would need a Wayland client to open in it; the mock socket answers every method the placer uses as gowl's =docs/ipc.org= specifies.  A live check under the user's gowl was not run (never touch the user's session).
 - The Wayland app id cannot carry =librefall-box-N= (raylib's GLFW resets window hints; raylib is third-party); titles and pids identify the windows.
 - GNOME/Mutter: no placement protocol; clients size themselves, positions are ignored, focus requests may only mark windows urgent.  KDE: the same (no KWin scripting backend).

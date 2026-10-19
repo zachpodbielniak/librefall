@@ -1072,6 +1072,10 @@ lf_game_draw_ui_boxes(
 void
 lf_game_shutdown_boxes(LfGame *game);
 
+/* the box client, NULL when the game is not a box of a launch */
+LfBoxClient *
+lf_game_boxes_get_client(LfGame *game);
+
 G_END_DECLS
 
 #endif /* LF_GAME_PRIVATE_H */
