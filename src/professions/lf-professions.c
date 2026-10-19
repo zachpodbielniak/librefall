@@ -60,6 +60,7 @@ typedef struct {
 typedef struct {
 	gchar  *station;
 	gfloat  position[3];
+	gboolean from_world_data;   /* gaps (G10): placed for the interior entered, taken away on leaving it */
 } PlacedStation;
 
 struct _LfProfessions {
@@ -2391,6 +2392,63 @@ done:
 	changed(self);
 }
 
+/*
+ * place_world_stations:
+ * Gaps (G10): the world-data station records (`stations-NAME.json`) of
+ * the interior the player stands in are placed as stations; the ones of
+ * the space left go.  Unknown station ids are skipped with a warning.
+ */
+static void
+place_world_stations(LfProfessions *self)
+{
+	g_autoptr(GPtrArray) records = NULL;
+	LfBuildingKey key;
+	LfLocation *location;
+	LfWorld *world;
+	LfWorldData *data;
+	gboolean removed;
+	guint i;
+
+	removed = FALSE;
+	i = 0;
+	while (i < self->stations->len) {
+		PlacedStation *p = (PlacedStation *)g_ptr_array_index(self->stations, i);
+
+		if (p->from_world_data) {
+			g_ptr_array_remove_index(self->stations, i);
+			removed = TRUE;
+		} else {
+			i++;
+		}
+	}
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	if (world == NULL || lf_session_get_vfs(self->session) == NULL || !lf_world_get_interior(world, &key, NULL)) {
+		if (removed)
+			changed(self);
+		return;
+	}
+	data = lf_world_data_get_for_vfs(lf_session_get_vfs(self->session));
+	location = lf_world_get_location(world);
+	records = lf_world_data_list_stations(data, lf_world_get_block_name(world), key.record,
+	                                      location != NULL ? lf_location_get_name(location) : NULL);
+	for (i = 0; i < records->len; i++) {
+		const LfWorldDataStation *st = (const LfWorldDataStation *)g_ptr_array_index(records, i);
+		PlacedStation *p;
+
+		if (lf_professions_table_find_station(self->table, st->station) == NULL) {
+			g_warning("world data: no crafting station \"%s\" (its record is skipped)", st->station);
+			continue;
+		}
+		p = g_new0(PlacedStation, 1);
+		p->station = g_strdup(st->station);
+		lf_world_data_station_to_engine(st, p->position);
+		p->from_world_data = TRUE;
+		g_ptr_array_add(self->stations, p);
+	}
+	if (removed || records->len > 0)
+		changed(self);
+}
+
 static gboolean
 on_space(
 	LfHookEvent *event,
@@ -2399,6 +2457,8 @@ on_space(
 	(void)event;
 	lf_professions_cancel_craft(LF_PROFESSIONS(user_data));
 	place_nodes(LF_PROFESSIONS(user_data));
+	/* gaps (G10): the world data's stations of the interior entered */
+	place_world_stations(LF_PROFESSIONS(user_data));
 	return FALSE;
 }
 

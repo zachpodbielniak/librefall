@@ -442,6 +442,18 @@ lf_world_get_interior(
 );
 
 /**
+ * lf_world_get_block_name:
+ * @self: an #LfWorld
+ *
+ * Gaps (G10): the RMB block of the interior entered (the RDB block name
+ * of a dungeon's entry, when recorded), as resolved against BLOCKS.BSA.
+ *
+ * Returns: (transfer none) (nullable): the block name, %NULL outside
+ */
+const gchar *
+lf_world_get_block_name(LfWorld *self);
+
+/**
  * lf_world_get_map_pixel:
  * @self: an #LfWorld
  * @map_x: (out) (optional): world map pixel X of the player

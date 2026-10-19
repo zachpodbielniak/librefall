@@ -2126,6 +2126,14 @@ lf_world_get_interior(
 	return TRUE;
 }
 
+const gchar *
+lf_world_get_block_name(LfWorld *self)
+{
+	g_return_val_if_fail(LF_IS_WORLD(self), NULL);
+
+	return self->space == LF_SPACE_INTERIOR || self->space == LF_SPACE_DUNGEON ? self->block_name : NULL;
+}
+
 gboolean
 lf_world_get_map_pixel(
 	LfWorld *self,

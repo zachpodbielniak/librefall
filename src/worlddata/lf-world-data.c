@@ -47,7 +47,8 @@ G_DEFINE_ENUM_TYPE(LfWorldDataKind, lf_world_data_kind,
 	G_DEFINE_ENUM_VALUE(LF_WORLD_DATA_KIND_BLOCK, "block"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_DATA_KIND_LOCATION, "location"),
 	G_DEFINE_ENUM_VALUE(LF_WORLD_DATA_KIND_NEW_LOCATION, "new-location"),
-	G_DEFINE_ENUM_VALUE(LF_WORLD_DATA_KIND_BUILDING, "building"))
+	G_DEFINE_ENUM_VALUE(LF_WORLD_DATA_KIND_BUILDING, "building"),
+	G_DEFINE_ENUM_VALUE(LF_WORLD_DATA_KIND_STATIONS, "stations"))
 
 /* ================================================================== */
 /* LfWorldDataBuilding                                                 */
@@ -223,6 +224,53 @@ lf_world_data_building_apply(
 }
 
 /* ================================================================== */
+/* LfWorldDataStation (gaps, G10)                                      */
+/* ================================================================== */
+
+G_DEFINE_BOXED_TYPE(LfWorldDataStation, lf_world_data_station, lf_world_data_station_copy,
+                    lf_world_data_station_free)
+
+LfWorldDataStation *
+lf_world_data_station_copy(const LfWorldDataStation *self)
+{
+	LfWorldDataStation *copy;
+
+	g_return_val_if_fail(self != NULL, NULL);
+	copy = g_new0(LfWorldDataStation, 1);
+	copy->station = g_strdup(self->station);
+	copy->block = g_strdup(self->block);
+	copy->record = self->record;
+	copy->location = g_strdup(self->location);
+	memcpy(copy->position, self->position, sizeof(copy->position));
+	return copy;
+}
+
+void
+lf_world_data_station_free(LfWorldDataStation *self)
+{
+	if (self == NULL)
+		return;
+	g_free(self->station);
+	g_free(self->block);
+	g_free(self->location);
+	g_free(self);
+}
+
+void
+lf_world_data_station_to_engine(
+	const LfWorldDataStation *self,
+	gfloat                   *out
+){
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(out != NULL);
+
+	/* the interior builder's record_to_engine(): (x, -y, z) * scale, Z negated */
+	out[0] = self->position[0] * LF_WORLD_SCALE;
+	out[1] = -self->position[1] * LF_WORLD_SCALE;
+	out[2] = -self->position[2] * LF_WORLD_SCALE;
+}
+
+/* ================================================================== */
 /* File names                                                          */
 /* ================================================================== */
 
@@ -344,6 +392,14 @@ parse_file_name(
 		return FALSE;
 	}
 
+	/* gaps (G10): stations-NAME, librefall's own station records (no variants) */
+	if (g_ascii_strncasecmp(stem, "stations-", 9) == 0 && stem[9] != '\0') {
+		fn->kind = LF_WORLD_DATA_KIND_STATIONS;
+		fn->new_name = g_strdup(stem + 9);
+		fn->variant = g_strdup("");
+		return TRUE;
+	}
+
 	/* location-R-I[variant] */
 	if (g_ascii_strncasecmp(stem, "location-", 9) == 0) {
 		p = stem + 9;
@@ -449,6 +505,15 @@ lf_world_data_new_location_file_name(
 }
 
 gchar *
+lf_world_data_stations_file_name(
+	const gchar       *name,
+	LfWorldDataFormat  format
+){
+	g_return_val_if_fail(name != NULL, NULL);
+	return g_strdup_printf("stations-%s.%s", name, extension_for(format));
+}
+
+gchar *
 lf_world_data_building_file_name(
 	const gchar       *block_name,
 	guint              block_index,
@@ -513,6 +578,9 @@ entry_free(gpointer data)
 		break;
 	case LF_WORLD_DATA_KIND_BUILDING:
 		lf_world_data_building_unref((LfWorldDataBuilding *)e->value);
+		break;
+	case LF_WORLD_DATA_KIND_STATIONS:
+		g_ptr_array_unref((GPtrArray *)e->value);
 		break;
 	default:
 		break;
@@ -632,6 +700,8 @@ kind_prefix(LfWorldDataKind kind)
 		return "l:";
 	case LF_WORLD_DATA_KIND_NEW_LOCATION:
 		return "n:";
+	case LF_WORLD_DATA_KIND_STATIONS:
+		return "s:";
 	case LF_WORLD_DATA_KIND_BUILDING:
 	default:
 		return "u:";
@@ -644,7 +714,8 @@ map_key(
 	LfWorldDataKind  kind,
 	const gchar     *key
 ){
-	if (kind == LF_WORLD_DATA_KIND_BLOCK || kind == LF_WORLD_DATA_KIND_BUILDING) {
+	if (kind == LF_WORLD_DATA_KIND_BLOCK || kind == LF_WORLD_DATA_KIND_BUILDING ||
+	    kind == LF_WORLD_DATA_KIND_STATIONS) {
 		g_autofree gchar *upper = NULL;
 
 		upper = g_ascii_strup(key, -1);
@@ -870,6 +941,93 @@ lf_world_data_add_building(
 	       lf_world_data_building_ref(building), LF_BLOCK_TYPE_UNKNOWN, owner, priority);
 }
 
+/* the map key of a station file: "s:" + its name, upper case */
+static gchar *
+stations_key(const gchar *name)
+{
+	g_autofree gchar *upper = NULL;
+
+	upper = g_ascii_strup(name, -1);
+	return g_strconcat("s:", upper, NULL);
+}
+
+void
+lf_world_data_add_stations(
+	LfWorldData *self,
+	const gchar *name,
+	GPtrArray   *stations,
+	const gchar *owner,
+	gint         priority
+){
+	GPtrArray *copy;
+	guint i;
+
+	g_return_if_fail(LF_IS_WORLD_DATA(self));
+	g_return_if_fail(name != NULL);
+	g_return_if_fail(stations != NULL);
+
+	copy = g_ptr_array_new_with_free_func((GDestroyNotify)lf_world_data_station_free);
+	for (i = 0; i < stations->len; i++)
+		g_ptr_array_add(copy, lf_world_data_station_copy((const LfWorldDataStation *)g_ptr_array_index(stations, i)));
+	insert(self, LF_WORLD_DATA_KIND_STATIONS, stations_key(name), "", copy, LF_BLOCK_TYPE_UNKNOWN, owner,
+	       priority);
+}
+
+static gint
+compare_keys(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
+}
+
+GPtrArray *
+lf_world_data_list_stations(
+	LfWorldData *self,
+	const gchar *block_name,
+	guint        record,
+	const gchar *location
+){
+	g_autoptr(GPtrArray) keys = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	GPtrArray *out;
+	guint i;
+	guint j;
+
+	g_return_val_if_fail(LF_IS_WORLD_DATA(self), NULL);
+
+	out = g_ptr_array_new_with_free_func((GDestroyNotify)lf_world_data_station_free);
+	keys = g_ptr_array_new();
+	g_mutex_lock(&self->lock);
+	g_hash_table_iter_init(&iter, self->entries);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		if (g_str_has_prefix((const gchar *)key, "s:"))
+			g_ptr_array_add(keys, key);
+	g_ptr_array_sort(keys, compare_keys);
+	for (i = 0; i < keys->len; i++) {
+		Entry *e = winner(self, (const gchar *)g_ptr_array_index(keys, i), LF_BLOCK_TYPE_UNKNOWN);
+		GPtrArray *list;
+
+		if (e == NULL)
+			continue;
+		list = (GPtrArray *)e->value;
+		for (j = 0; j < list->len; j++) {
+			const LfWorldDataStation *st = (const LfWorldDataStation *)g_ptr_array_index(list, j);
+
+			if (st->block != NULL && (block_name == NULL || g_ascii_strcasecmp(st->block, block_name) != 0))
+				continue;
+			if (st->record >= 0 && (guint)st->record != record)
+				continue;
+			if (st->location != NULL && (location == NULL || g_ascii_strcasecmp(st->location, location) != 0))
+				continue;
+			g_ptr_array_add(out, lf_world_data_station_copy(st));
+		}
+	}
+	g_mutex_unlock(&self->lock);
+	return out;
+}
+
 /*
  * add_parsed:
  * Turns a parsed tree into the registration @fn names.  Variant files
@@ -960,6 +1118,17 @@ add_parsed(
 		       LF_BLOCK_TYPE_UNKNOWN, owner, priority);
 		return TRUE;
 	}
+	case LF_WORLD_DATA_KIND_STATIONS: {
+		GPtrArray *stations;
+
+		/* gaps (G10) */
+		stations = lf_wd_stations_from_json(root, what, error);
+		if (stations == NULL)
+			return FALSE;
+		insert(self, fn->kind, stations_key(fn->new_name), fn->variant, stations, LF_BLOCK_TYPE_UNKNOWN, owner,
+		       priority);
+		return TRUE;
+	}
 	default:
 		break;
 	}
@@ -990,7 +1159,7 @@ lf_world_data_add_text(
 	if (!parse_file_name(base, &fn)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
 		            "%s: not a world-data file name (NAME.RMB.json, location-R-I.json, "
-		            "locationnew-NAME-R.json, NAME.RMB-I-buildingN.json)", base);
+		            "locationnew-NAME-R.json, NAME.RMB-I-buildingN.json, stations-NAME.json)", base);
 		return FALSE;
 	}
 

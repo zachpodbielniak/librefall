@@ -66,7 +66,7 @@ With =professions.auto-skin= (on) opening the body of a slain beast skins it onc
 
 ** Stations
 
-A recipe names a station (forge, anvil, tanning rack, loom, alchemy table, enchanting altar, jeweller's bench, fletcher's bench, hearth).  It is available inside a building whose type the station lists (smiths and armourers hold forge and anvil, alchemists and guild halls the alchemy table, gem stores the jeweller's bench, taverns and houses a hearth, ...), within reach of a station a script or world data placed (=lf.professions.add_station()=), or anywhere with =professions.stations-anywhere=.
+A recipe names a station (forge, anvil, tanning rack, loom, alchemy table, enchanting altar, jeweller's bench, fletcher's bench, hearth).  It is available inside a building whose type the station lists (smiths and armourers hold forge and anvil, alchemists and guild halls the alchemy table, gem stores the jeweller's bench, taverns and houses a hearth, ...), within reach of a station a script placed (=lf.professions.add_station()=) or a world-data station record placed in the interior entered (=stations-NAME.json=, gaps), or anywhere with =professions.stations-anywhere=.
 
 ** The timing act
 
@@ -129,6 +129,6 @@ With =professions.enabled=:
 * Notes and limits
 
 - *Arrows have one source* (M13 gaps): with =professions.enabled= the M11 =fletch-arrows= action no longer makes arrows (=lf_combat_feel_fletch()=): the staff or torch becomes rough timber (3 or 1) in the materials bag, a feather three feathers, and the arrows come only from the fletching profession's recipes (=iron-arrows= and the planks and shafts before it) at a fletcher's bench; with the professions off the M11 recipe is the one source ([[file:../combat/feel.org][combat/feel.org]]).
-- Stations come from building types and placed stations; a world-data mod places its own with =lf.professions.add_station()= from its script (the world-data files have no station records).
+- Stations come from building types, placed stations (=lf.professions.add_station()=) and, since the gaps pass (G10), world-data station records: =stations-NAME.json= files of a mod or the loose world-data directory place stations in the interiors they name, as the player enters them ([[file:../mods/world-data.org][mods/world-data.org]]).
 - libregnum's =LrgGatherNodeDef= respawn is real seconds up to a day; librefall's node respawn is world hours and lives in =LfProfessions=.
 - Specialisations are librefall's (libregnum's profession module has none).
