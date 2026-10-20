@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall items m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-20T23:40:00-04:00
+#+version: 0.2.1
 
 * LfLootGenerator
 
@@ -64,7 +64,7 @@ The loot system connects to =LfWorld::space-changed= itself.  On a transition it
 
 =lf_loot_system_pick(origin, direction, max, &distance)= finds the nearest container whose box the ray enters: piles and drops 0.9 m wide and high, corpses 1.4 m wide and 0.7 m high, standing on the container's position.  The session offers activations to it when it is nearer than the first collision hit (=lf_session_activate()=).
 
-=lf_loot_system_take(container, item)=: gold pieces become the player's gold (=lf_entity_set_gold()=, as DFU adds picked-up gold to =GoldPieces=); other items move into the player's inventory, merging into a stack.  Then =item-picked-up= (=uid=, =template=, =group= nick, =group-index=, =name=, =count=, =container-load-id=; subject: the item) and =inventory-changed= (=load-id= of the player, =reason= =take=, =uid=) fire.  A pile or drop left empty disappears (emptied piles are remembered and never come back); corpses stay.  Taking fails without a player or when the item is not in the container.  =take_all()= takes every stack and returns how many it took.
+=lf_loot_system_take(container, item)=: gold pieces become the player's gold (=lf_entity_set_gold()=, as DFU adds picked-up gold to =GoldPieces=); other items move into the player's inventory, merging into a stack.  The purse stops at the largest =gint=, and at =lf_loot_system_set_gold_limit()= when that limit is set: what does not fit stays in the container, and a purse already at the ceiling takes nothing.  Then =item-picked-up= (=uid=, =template=, =group= nick, =group-index=, =name=, =count=, =container-load-id=; subject: the item) and =inventory-changed= (=load-id= of the player, =reason= =take=, =uid=) fire.  A pile or drop left empty disappears (emptied piles are remembered and never come back); corpses stay.  Taking fails without a player or when the item is not in the container.  =take_all()= takes every stack and returns how many it took.
 
 ** State
 

@@ -617,6 +617,81 @@ test_bank_accounts(
 	g_assert_cmpint(lf_economy_gold_amount(t->session), ==, 100000000);
 }
 
+/*
+ * test_bank_gold_ceiling:
+ * A deposit, a letter, a withdrawal and a sale must not wrap a gint
+ * balance.  The account and the purse stay where they were, and the
+ * refused gold stays with the player.
+ */
+static void
+test_bank_gold_ceiling(
+	Ec            *t,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfItem) letter = NULL;
+	LfBank *bank;
+	LfEntity *player;
+	LfItemCollection *items;
+	gboolean saw_letter;
+	guint i;
+
+	(void)data;
+	bank = lf_economy_get_bank(t->economy);
+	player = LF_ENTITY(t->player);
+	items = lf_entity_get_items(player);
+
+	lf_entity_set_gold(player, G_MAXINT);
+	g_assert_true(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_DEPOSIT_GOLD, 0,
+	                               G_MAXINT, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_bank_get_balance(bank, 0), ==, G_MAXINT);
+	g_assert_cmpint(lf_entity_get_gold(player), ==, 0);
+
+	lf_entity_set_gold(player, 1);
+	g_assert_false(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_DEPOSIT_GOLD, 0,
+	                                1, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_nonnull(strstr(error->message, "account cannot hold"));
+	g_clear_error(&error);
+	g_assert_cmpint(lf_bank_get_balance(bank, 0), ==, G_MAXINT);
+	g_assert_cmpint(lf_entity_get_gold(player), ==, 1);
+
+	letter = lf_economy_new_letter_of_credit(lf_session_get_item_templates(t->session), 100);
+	g_assert_nonnull(letter);
+	lf_item_collection_add(items, letter);
+	g_assert_false(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_DEPOSIT_LOC, 0,
+	                                0, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_bank_get_balance(bank, 0), ==, G_MAXINT);
+	g_assert_true(lf_item_collection_contains(items, letter));
+
+	/* light gold, so the carry check is not what refuses the withdrawal */
+	lf_player_set_gold_per_kilogram(t->player, G_MAXINT);
+	lf_entity_set_gold(player, G_MAXINT - 5);
+	g_assert_false(lf_bank_transact(bank, t->session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, 0,
+	                                10, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_assert_nonnull(strstr(error->message, "purse cannot hold"));
+	g_clear_error(&error);
+	g_assert_cmpint(lf_bank_get_balance(bank, 0), ==, G_MAXINT);
+	g_assert_cmpint(lf_entity_get_gold(player), ==, G_MAXINT - 5);
+
+	g_assert_true(lf_economy_pay_player(t->session, 10));
+	g_assert_cmpint(lf_entity_get_gold(player), ==, G_MAXINT - 5);
+	saw_letter = FALSE;
+	for (i = 0; i < lf_item_collection_get_count(items); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(items, i);
+		if (lf_economy_is_letter_of_credit(item) && lf_item_get_value(item) == 10)
+			saw_letter = TRUE;
+	}
+	g_assert_true(saw_letter);
+	g_assert_cmpint(lf_economy_gold_amount(t->session), ==, G_MAXINT);
+}
+
 /* the potions on a shelf: bottles with a recipe */
 static guint
 count_potions(LfItemCollection *shelf)
@@ -1821,6 +1896,7 @@ main(
 	g_test_add("/economy/shop/repair-identify", Ec, NULL, ec_setup, test_shop_repair_identify, ec_teardown);
 	g_test_add("/economy/shop/steal", Ec, NULL, ec_setup, test_shop_steal, ec_teardown);
 	g_test_add("/economy/bank/accounts", Ec, NULL, ec_setup, test_bank_accounts, ec_teardown);
+	g_test_add("/economy/bank/gold-ceiling", Ec, NULL, ec_setup, test_bank_gold_ceiling, ec_teardown);
 	g_test_add("/economy/bank/loans", Ec, NULL, ec_setup, test_bank_loans, ec_teardown);
 	g_test_add("/economy/rr-options", Ec, NULL, ec_setup, test_rr_options, ec_teardown);
 	g_test_add("/economy/bank/house-ship", Ec, NULL, ec_setup, test_bank_house_ship, ec_teardown);

@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <math.h>
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -76,8 +77,14 @@ static gboolean   opt_no_start_in_dungeon = FALSE;
 static gchar     *opt_start_cell = NULL;
 static gchar     *opt_script = NULL;
 static gint       opt_frames = 0;
-static gint64     opt_seed = -1;
-static gdouble    opt_fixed_dt = -1.0;
+/* text, not a number: the unset flag and an out-of-range value must
+ * stay distinct.  Parsed in check_new_game() into the *_value fields. */
+static gchar     *opt_seed_text = NULL;
+static gboolean   opt_seed_set = FALSE;
+static gint       opt_seed_value = 0;
+static gchar     *opt_fixed_dt_text = NULL;
+static gboolean   opt_fixed_dt_set = FALSE;
+static gdouble    opt_fixed_dt_value = 0.0;
 static gchar     *opt_load = NULL;
 static gboolean   opt_list_saves = FALSE;
 static gboolean   opt_upgrade_saves = FALSE;
@@ -106,7 +113,9 @@ static gboolean   opt_modern_ui = FALSE;
 /* M22 (U22.1): headless play, the control socket, autoplay */
 static gboolean   opt_headless = FALSE;
 static gboolean   opt_no_control = FALSE;
-static gdouble    opt_time_scale = 0.0;
+static gchar     *opt_time_scale_text = NULL;
+static gboolean   opt_time_scale_set = FALSE;
+static gdouble    opt_time_scale_value = 1.0;
 static gchar     *opt_autoplay = NULL;
 static gboolean   opt_generate_control_reference = FALSE;
 /* the game's control layer (headless always, windowed with control.enabled) */
@@ -195,10 +204,12 @@ static GOptionEntry entries[] = {
 	  "front end; see tests/play/README.org", "FILE" },
 	{ "frames", 0, 0, G_OPTION_ARG_INT, &opt_frames,
 	  "With --no-window: simulation frames to run (with --script, 0 runs until lf.test.quit)", "N" },
-	{ "seed", 0, 0, G_OPTION_ARG_INT64, &opt_seed,
-	  "Seed of the simulation's random source (debug.seed)", "N" },
-	{ "fixed-dt", 0, 0, G_OPTION_ARG_DOUBLE, &opt_fixed_dt,
-	  "Fixed simulation tick in seconds (debug.fixed-dt)", "S" },
+	{ "seed", 0, 0, G_OPTION_ARG_STRING, &opt_seed_text,
+	  "Seed of the simulation's random source (debug.seed; 0 .. 2147483647, "
+	  "0 seeds from the clock)", "N" },
+	{ "fixed-dt", 0, 0, G_OPTION_ARG_STRING, &opt_fixed_dt_text,
+	  "Fixed simulation tick in seconds (debug.fixed-dt; 0 .. 1, "
+	  "0 follows the frame time)", "S" },
 	{ "load", 0, 0, G_OPTION_ARG_STRING, &opt_load,
 	  "Start by loading a save slot instead of a new game (quicksave, autosave or a name)", "SLOT" },
 	{ "list-saves", 0, 0, G_OPTION_ARG_NONE, &opt_list_saves,
@@ -246,8 +257,9 @@ static GOptionEntry entries[] = {
 	  "control socket is open (librefallctl, agents, MCP) unless --no-control", NULL },
 	{ "no-control", 0, 0, G_OPTION_ARG_NONE, &opt_no_control,
 	  "Do not open the control socket (control.enabled), headless or windowed", NULL },
-	{ "time-scale", 0, 0, G_OPTION_ARG_DOUBLE, &opt_time_scale,
-	  "Run the simulation S times faster (0.05 .. 64; librefallctl time-scale changes it later)", "S" },
+	{ "time-scale", 0, 0, G_OPTION_ARG_STRING, &opt_time_scale_text,
+	  "Run the simulation S times faster (0.05 .. 64; a value outside that range "
+	  "is an error; librefallctl time-scale changes it later)", "S" },
 	{ "autoplay", 0, 0, G_OPTION_ARG_STRING, &opt_autoplay,
 	  "Let the game play itself once it is running: grind, hunt, follow, town, quest, rest, or a "
 	  "script's path (autoplay.* limits it)", "NAME" },
@@ -475,6 +487,55 @@ is_viewer_run(void)
 }
 
 /*
+ * parse_cli_int:
+ * @text is a whole decimal integer in @min .. @max.  A leading sign is
+ * allowed; trailing junk, a non-finite parse and a value outside the
+ * range are rejected.  The result is stored only on success.
+ */
+static gboolean
+parse_cli_int(
+	const gchar *text,
+	gint         min_value,
+	gint         max_value,
+	gint        *out
+){
+	gchar *end;
+	gint64 value;
+
+	errno = 0;
+	value = g_ascii_strtoll(text, &end, 10);
+	if (text[0] == '\0' || end == text || *end != '\0' || errno == ERANGE ||
+	    value < (gint64)min_value || value > (gint64)max_value)
+		return FALSE;
+	*out = (gint)value;
+	return TRUE;
+}
+
+/*
+ * parse_cli_double:
+ * @text is a finite decimal in @min_value .. @max_value.  "nan" and
+ * "inf" are rejected, as is anything outside the range.
+ */
+static gboolean
+parse_cli_double(
+	const gchar *text,
+	gdouble      min_value,
+	gdouble      max_value,
+	gdouble     *out
+){
+	gchar *end;
+	gdouble value;
+
+	errno = 0;
+	value = g_ascii_strtod(text, &end);
+	if (text[0] == '\0' || end == text || *end != '\0' || errno == ERANGE ||
+	    !isfinite(value) || value < min_value || value > max_value)
+		return FALSE;
+	*out = value;
+	return TRUE;
+}
+
+/*
  * check_new_game:
  * Usage errors of the new game flags, reported before the data
  * directory is resolved.  --location with --new-game names the start
@@ -521,9 +582,38 @@ check_new_game(void)
 		g_printerr("librefall: --frames must not be negative\n");
 		return FALSE;
 	}
-	if (opt_seed > (gint64)G_MAXINT) {
-		g_printerr("librefall: --seed must be 0..%d\n", G_MAXINT);
-		return FALSE;
+	/* --- ranges of debug.seed, debug.fixed-dt and the session speed ---
+	 * Stored as text so an omitted flag stays distinct from a value the
+	 * old sentinels (-1, 0) used to swallow.  Out of range is a usage
+	 * error, not a silent clock seed, a frame-time step or real time. */
+	opt_seed_set = FALSE;
+	if (opt_seed_text != NULL) {
+		if (!parse_cli_int(opt_seed_text, 0, G_MAXINT, &opt_seed_value)) {
+			g_printerr("librefall: --seed must be 0..%d, got '%s'\n",
+			           G_MAXINT, opt_seed_text);
+			return FALSE;
+		}
+		opt_seed_set = TRUE;
+	}
+	opt_fixed_dt_set = FALSE;
+	if (opt_fixed_dt_text != NULL) {
+		if (!parse_cli_double(opt_fixed_dt_text, 0.0, 1.0, &opt_fixed_dt_value)) {
+			g_printerr("librefall: --fixed-dt must be 0..1, got '%s'\n",
+			           opt_fixed_dt_text);
+			return FALSE;
+		}
+		opt_fixed_dt_set = TRUE;
+	}
+	opt_time_scale_set = FALSE;
+	if (opt_time_scale_text != NULL) {
+		if (!parse_cli_double(opt_time_scale_text, LF_SESSION_MIN_TIME_SCALE,
+		                      LF_SESSION_MAX_TIME_SCALE, &opt_time_scale_value)) {
+			g_printerr("librefall: --time-scale must be %.2f..%.0f, got '%s'\n",
+			           LF_SESSION_MIN_TIME_SCALE, LF_SESSION_MAX_TIME_SCALE,
+			           opt_time_scale_text);
+			return FALSE;
+		}
+		opt_time_scale_set = TRUE;
 	}
 	/* --- lanes applied by the M6 contract --- */
 	if (opt_quest_source != NULL) {
@@ -613,10 +703,10 @@ apply_cli_overrides(LfConfig *config)
 		parse_start_cell(opt_start_cell, &cell_x, &cell_y);
 		g_object_set(config, "start-cell-x", cell_x, "start-cell-y", cell_y, NULL);
 	}
-	if (opt_seed >= 0)
-		g_object_set(config, "debug-seed", (gint)opt_seed, NULL);
-	if (opt_fixed_dt >= 0.0)
-		g_object_set(config, "debug-fixed-dt", opt_fixed_dt, NULL);
+	if (opt_seed_set)
+		g_object_set(config, "debug-seed", opt_seed_value, NULL);
+	if (opt_fixed_dt_set)
+		g_object_set(config, "debug-fixed-dt", opt_fixed_dt_value, NULL);
 	if (opt_saves_dir != NULL)
 		g_object_set(config, "saves-dir", opt_saves_dir, NULL);
 	if (opt_perf_log != NULL)
@@ -2103,8 +2193,8 @@ run_new_game(
 		if (*mods != NULL)
 			lf_control_set_mod_host(game_control, *mods);
 	}
-	if (opt_time_scale > 0.0)
-		lf_session_set_time_scale(session, opt_time_scale);
+	if (opt_time_scale_set)
+		lf_session_set_time_scale(session, opt_time_scale_value);
 	autoplay_handler = 0;
 	if (opt_autoplay != NULL)
 		autoplay_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_WORLD_READY, "librefall",
@@ -2905,6 +2995,9 @@ main(
 	g_free(opt_building);
 	g_free(opt_start_cell);
 	g_free(opt_script);
+	g_free(opt_seed_text);
+	g_free(opt_fixed_dt_text);
+	g_free(opt_time_scale_text);
 	g_free(opt_spells);
 	g_free(opt_load);
 	g_free(opt_saves_dir);

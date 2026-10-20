@@ -362,22 +362,29 @@ lf_economy_gold_amount(LfSession *session)
 {
 	LfEntity *player;
 	LfItemCollection *items;
-	gint total;
+	gint64 total;
 	guint i;
 
 	player = lf_economy_player(session);
 	if (player == NULL)
 		return 0;
+	/* letters on top of a full purse must not wrap the reported total */
 	total = lf_entity_get_gold(player);
 	items = lf_entity_get_items(player);
 	for (i = 0; i < lf_item_collection_get_count(items); i++) {
 		LfItem *item;
+		gint value;
 
 		item = lf_item_collection_get_item(items, i);
-		if (lf_economy_is_letter_of_credit(item))
-			total += lf_item_get_value(item);
+		if (!lf_economy_is_letter_of_credit(item))
+			continue;
+		value = lf_item_get_value(item);
+		if (value > 0 && total <= (gint64)G_MAXINT - (gint64)value)
+			total += value;
+		else if (value > 0)
+			total = G_MAXINT;
 	}
-	return total;
+	return (gint)total;
 }
 
 /* the first letter of credit of @items, or NULL */
@@ -492,8 +499,10 @@ lf_economy_pay_player(
 		return FALSE;
 	weight = (gdouble)amount /
 	         (gdouble)MAX(lf_economy_table_int(LF_ECONOMY_SHOPS_TABLE, "gold-pieces-per-kg", 400), 1);
-	if (lf_economy_can_carry(session, weight)) {
-		lf_entity_set_gold(player, lf_entity_get_gold(player) + amount);
+	/* a sum past G_MAXINT used to wrap the purse, often down to nothing */
+	if (lf_economy_can_carry(session, weight) &&
+	    (gint64)lf_entity_get_gold(player) + (gint64)amount <= (gint64)G_MAXINT) {
+		lf_entity_set_gold(player, (gint)((gint64)lf_entity_get_gold(player) + (gint64)amount));
 		return FALSE;
 	} else {
 		g_autoptr(LfItem) letter = NULL;
@@ -502,8 +511,10 @@ lf_economy_pay_player(
 		templates = lf_session_get_item_templates(session);
 		letter = templates != NULL ? lf_economy_new_letter_of_credit(templates, amount) : NULL;
 		if (letter == NULL) {
-			/* no template for letters: the purse it is */
-			lf_entity_set_gold(player, lf_entity_get_gold(player) + amount);
+			/* no template for letters: the purse, stopped at G_MAXINT */
+			lf_entity_set_gold(player,
+			                   (gint)MIN((gint64)lf_entity_get_gold(player) + (gint64)amount,
+			                             (gint64)G_MAXINT));
 			return FALSE;
 		}
 		lf_item_collection_add(lf_entity_get_items(player), letter);

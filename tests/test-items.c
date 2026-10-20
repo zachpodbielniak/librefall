@@ -1904,6 +1904,56 @@ test_loot_system_taking(void)
 	hook_log_clear(&log);
 }
 
+/* a gint sum of purse + stack must not wrap; the rest stays in the pile */
+static void
+test_loot_gold_ceiling(void)
+{
+	g_autoptr(LfItemTemplateTable) table = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfLootSystem) loot = NULL;
+	g_autoptr(LfPlayer) player = NULL;
+	g_autoptr(LfContainer) pile = NULL;
+	g_autoptr(LfContainer) limited = NULL;
+	g_autoptr(LfItem) coins = NULL;
+	g_autoptr(LfItem) more = NULL;
+	gfloat position[3] = { 0.0f, 0.0f, 5.0f };
+	LfEntity *who;
+
+	table = lf_ti_template_table();
+	random = lf_random_new(1);
+	hooks = lf_hook_bus_new();
+	loot = lf_loot_system_new(hooks, NULL, table, NULL, random);
+	player = lf_player_new("Looter", NULL);
+	lf_loot_system_set_player(loot, player);
+	who = LF_ENTITY(player);
+	lf_loot_system_enter_space(loot, "dungeon:9,9", NULL, 0, 0);
+
+	lf_entity_set_gold(who, 40);
+	coins = lf_item_new_gold(table, G_MAXINT);
+	pile = lf_container_new(LF_CONTAINER_KIND_RANDOM_TREASURE, 70, position);
+	lf_item_collection_add(lf_container_get_items(pile), coins);
+	lf_loot_system_add(loot, pile);
+	g_assert_true(lf_loot_system_take(loot, pile, coins));
+	g_assert_cmpint(lf_entity_get_gold(who), ==, G_MAXINT);
+	g_assert_cmpint(lf_item_get_stack_count(coins), ==, 40);
+	g_assert_true(lf_item_collection_contains(lf_container_get_items(pile), coins));
+	g_assert_false(lf_loot_system_take(loot, pile, coins));
+	g_assert_cmpint(lf_entity_get_gold(who), ==, G_MAXINT);
+	g_assert_cmpint(lf_item_get_stack_count(coins), ==, 40);
+
+	/* the wallet ceiling uses the same arithmetic when the stack is huge */
+	lf_loot_system_set_gold_limit(loot, 1000);
+	lf_entity_set_gold(who, 900);
+	more = lf_item_new_gold(table, G_MAXINT);
+	limited = lf_container_new(LF_CONTAINER_KIND_RANDOM_TREASURE, 71, position);
+	lf_item_collection_add(lf_container_get_items(limited), more);
+	lf_loot_system_add(loot, limited);
+	g_assert_true(lf_loot_system_take(loot, limited, more));
+	g_assert_cmpint(lf_entity_get_gold(who), ==, 1000);
+	g_assert_cmpint(lf_item_get_stack_count(more), ==, G_MAXINT - 100);
+}
+
 static void
 test_loot_system_corpse_drop_pick(void)
 {
@@ -2293,6 +2343,7 @@ main(
 	g_test_add_func("/items/container/state", test_container_state);
 	g_test_add_func("/items/loot-system/spaces", test_loot_system_spaces);
 	g_test_add_func("/items/loot-system/taking", test_loot_system_taking);
+	g_test_add_func("/items/loot-system/gold-ceiling", test_loot_gold_ceiling);
 	g_test_add_func("/items/loot-system/corpse-drop-pick", test_loot_system_corpse_drop_pick);
 	g_test_add_func("/items/loot-system/state", test_loot_system_state);
 	g_test_add_func("/items/session/follows-world", test_session_follows_world);

@@ -111,6 +111,34 @@ account(
 	return &self->accounts[region];
 }
 
+static gboolean refuse(GError **error, const gchar *message);
+
+/*
+ * account_can_add:
+ * @amount fits in the account without wrapping past G_MAXINT.  A
+ * negative amount does not.
+ */
+static gboolean
+account_can_add(
+	const Account *a,
+	gint           amount
+){
+	return amount >= 0 && (gint64)a->gold <= (gint64)G_MAXINT - (gint64)amount;
+}
+
+/* credits @amount, or refuses when the account would wrap */
+static gboolean
+account_add(
+	Account *a,
+	gint     amount,
+	GError **error
+){
+	if (!account_can_add(a, amount))
+		return refuse(error, "The account cannot hold that much gold.");
+	a->gold += amount;
+	return TRUE;
+}
+
 /* M13 (U13.5): the estate's payments into and out of an account */
 gboolean
 lf_bank_add_balance(
@@ -430,7 +458,8 @@ deposit_gold(
 	player = lf_economy_player(session);
 	if (player == NULL || amount > lf_entity_get_gold(player))
 		return refuse(error, "You do not have that much gold.");
-	a->gold += amount;
+	if (!account_add(a, amount, error))
+		return FALSE;
 	lf_entity_set_gold(player, lf_entity_get_gold(player) - amount);
 	return TRUE;
 }
@@ -463,8 +492,11 @@ withdraw_gold(
 		                          lf_combat_feel_get_wallet_room(lf_combat_feel_get_for_session(session)));
 		return refuse(error, message);
 	}
+	/* the purse is a gint: a sum past G_MAXINT used to wrap, often to 0 */
+	if ((gint64)lf_entity_get_gold(player) > (gint64)G_MAXINT - (gint64)amount)
+		return refuse(error, "Your purse cannot hold that much gold.");
 	a->gold -= amount;
-	lf_entity_set_gold(player, lf_entity_get_gold(player) + amount);
+	lf_entity_set_gold(player, (gint)((gint64)lf_entity_get_gold(player) + (gint64)amount));
 	return TRUE;
 }
 
@@ -492,11 +524,25 @@ deposit_letters(
 		if (lf_economy_is_letter_of_credit(item))
 			g_ptr_array_add(letters, g_object_ref(item));
 	}
+	/* refuse the whole deposit before moving a letter that would wrap */
+	{
+		gint64 next;
+
+		next = a->gold;
+		for (i = 0; i < letters->len; i++) {
+			gint value;
+
+			value = lf_item_get_value(LF_ITEM(g_ptr_array_index(letters, i)));
+			if (value < 0 || next > (gint64)G_MAXINT - (gint64)value)
+				return refuse(error, "The account cannot hold that much gold.");
+			next += value;
+		}
+		a->gold = (gint)next;
+	}
 	for (i = 0; i < letters->len; i++) {
 		LfItem *letter;
 
 		letter = LF_ITEM(g_ptr_array_index(letters, i));
-		a->gold += lf_item_get_value(letter);
 		lf_item_collection_remove(items, letter);
 		lf_economy_inventory_changed(session, "bank", letter);
 	}
@@ -554,6 +600,8 @@ borrow(
 		return refuse(error, "The bank lends no less than 100 gold.");
 	if (amount > lf_bank_get_max_loan(self, session, region))
 		return refuse(error, "The bank will not lend you that much.");
+	if (!account_can_add(a, amount))
+		return refuse(error, "The account cannot hold that much gold.");
 	interest = bank_int("loan-interest-percent", 10);
 	a->loan += (gint)((gdouble)amount + (gdouble)amount * (gdouble)interest / 100.0);
 	a->gold += amount;
@@ -575,7 +623,9 @@ repay(
 
 	if (a->loan <= 0)
 		return refuse(error, "You have no loan here.");
-	available = a->gold + (account_only ? 0 : lf_economy_gold_amount(session));
+	available = a->gold;
+	if (!account_only)
+		available = (gint)MIN((gint64)available + lf_economy_gold_amount(session), (gint64)G_MAXINT);
 	if (amount > available)
 		return refuse(error, "You do not have that much gold.");
 	if (amount > a->loan)
@@ -627,7 +677,7 @@ buy_house(
 	price = lf_bank_get_house_price(self, session, house->key);
 	if (price <= 0)
 		return refuse(error, "The bank cannot price that house.");
-	if (price > lf_economy_gold_amount(session) + a->gold)
+	if ((gint64)price > (gint64)lf_economy_gold_amount(session) + (gint64)a->gold)
 		return refuse(error, "You do not have enough gold.");
 
 	pay_from_purse_and_account(session, a, price);
@@ -656,7 +706,8 @@ sell_house(
 ){
 	if (!a->has_house)
 		return refuse(error, "You own no house in this region.");
-	a->gold += sell_price(a->house_price);
+	if (!account_add(a, sell_price(a->house_price), error))
+		return FALSE;
 	a->has_house = FALSE;
 	a->house_key = 0;
 	a->house_price = 0;
@@ -708,7 +759,7 @@ buy_ship(
 	if (ship != 1)
 		ship = 0;
 	price = ship_price(ship);
-	if (price > lf_economy_gold_amount(session) + a->gold)
+	if ((gint64)price > (gint64)lf_economy_gold_amount(session) + (gint64)a->gold)
 		return refuse(error, "You do not have enough gold.");
 	pay_from_purse_and_account(session, a, price);
 	self->ship = ship;
@@ -725,7 +776,8 @@ sell_ship(
 ){
 	if (self->ship < 0)
 		return refuse(error, "You own no ship.");
-	a->gold += sell_price(ship_price(self->ship));
+	if (!account_add(a, sell_price(ship_price(self->ship)), error))
+		return FALSE;
 	self->ship = -1;
 	sync_travel(self, session);
 	return TRUE;

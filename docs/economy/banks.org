@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall economy m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T23:40:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -14,9 +14,9 @@
 
 | Transaction | Rule |
 |-------------+------|
-| deposit gold | from the purse (not more than carried) |
-| withdraw gold | from the account (not more than it holds, not more than the player can carry: 400 pieces a kilogram) |
-| deposit letters | every letter of credit the player carries, added at its value |
+| deposit gold | from the purse (not more than carried). An amount that would pass the largest =gint= is refused and nothing moves |
+| withdraw gold | from the account (not more than it holds, not more than the player can carry: 400 pieces a kilogram, and not more than the purse can hold without passing the largest =gint=) |
+| deposit letters | every letter of credit the player carries, added at its value. The whole deposit is refused when the sum would pass the largest =gint= |
 | withdraw letter | a letter of credit of =amount= (at least 100) for =amount= plus 1 % commission |
 | loan | 100 .. =lf_bank_get_max_loan()= (the player's level times 50 000); none while one is open or after a default; the account gets the gold, the loan is =amount + amount * 10 %=, due in one year (518 400 minutes) |
 | repay loan | from the purse (gold pieces, then letters), then the account; overpaying pays the loan; a paid loan has no due date |
@@ -25,7 +25,7 @@
 | buy ship | only in port towns (=lf_location_is_port_town()=); =amount= 1 is the large ship (200 000), anything else the small one (100 000); one ship |
 | sell ship | 85 % of its price, to the account |
 
-Purchases draw on the purse first and the account for the rest (DFU's =DeductGoldAmount= then the account).  Refusals are =LF_ERROR_NOT_ALLOWED= with the reason; a region out of range is "There is no bank here."
+Purchases draw on the purse first and the account for the rest (DFU's =DeductGoldAmount= then the account).  Refusals are =LF_ERROR_NOT_ALLOWED= with the reason; a region out of range is "There is no bank here."  Account balances, the purse and the gold total (=lf_economy_gold_amount()=) are =gint= values: a sum that would wrap is refused, or reported as the largest =gint=, and the gold stays where it was.  A sale the purse cannot hold without wrapping is a letter of credit.
 
 * Houses
 

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-20T21:00:00-04:00
-#+version: 1.0.1
+#+updated: 2026-10-20T23:40:00-04:00
+#+version: 1.0.2
 
 =librefall --help= prints the same list with examples.  Options given on the command line win over =config.c=, =config.yaml= and the defaults, and are never saved: the options window writes only what it changed ([[file:options.org][options.org]]).  A quoted path that starts with =~/= is the home directory (=~user= is left as written); the command line does not save it.
 
@@ -98,12 +98,12 @@ These start a viewer of a place instead of a game (no character, no quests):
 | =--no-window= | no window and no graphics: a viewer builds its scene, prints statistics and exits; a game runs the simulation headless |
 | =--frames N= | with =--no-window=: the number of simulation frames (with =--script=, 0 runs until the script quits) |
 | =--script FILE= | run a script (=.lua=, =.py=, =.js=, =.c=) once the world is ready, or with the windowed front end; see [[file:../../tests/play/README.org][tests/play/README.org]] |
-| =--seed N= | seed of the simulation's random source (=debug.seed=) |
-| =--fixed-dt S= | a fixed simulation step in seconds (=debug.fixed-dt=) |
+| =--seed N= | seed of the simulation's random source (=debug.seed=; 0 .. 2147483647, 0 seeds from the clock). A value outside that range is a usage error (exit 1), not a clock seed |
+| =--fixed-dt S= | a fixed simulation step in seconds (=debug.fixed-dt=; 0 .. 1, 0 follows the frame time). A value outside that range, including =nan=, is a usage error (exit 1) |
 | =--perf-log FILE= | write the frame timing breakdown to FILE, =-= for standard error (=debug.perf-log=; [[file:troubleshooting.org][troubleshooting.org]]) |
 | =--headless= | play without a window, GPU or sound, in real time, until the game quits (=librefallctl quit=): the whole game with every rule, the quick-start character (or =--load SLOT=, =--profile NAME=), and the control socket open for =librefallctl=, agents and MCP unless =--no-control= (M22; [[file:headless.org][headless.org]], [[file:../control/00_index.org][control/]]) |
 | =--no-control= | do not open the control socket (=control.enabled=), headless or windowed |
-| =--time-scale S= | run the simulation S times faster (0.05 .. 64; =librefallctl time-scale= changes it later) |
+| =--time-scale S= | run the simulation S times faster (0.05 .. 64). A value outside that range is a usage error (exit 1), not real time and not a clamped speed; =librefallctl time-scale= changes it later |
 | =--autoplay NAME= | let the game play itself once it runs: =grind=, =hunt=, =follow=, =town=, =quest=, =rest=, or a script's path; =autoplay.*= limits it ([[file:headless.org][headless.org]], [[file:../control/autoplay.org][control/autoplay.org]]) |
 | =--generate-control-reference= | print the control commands' reference (org-mode, [[file:../control/commands.org][control/commands.org]]) and exit |
 

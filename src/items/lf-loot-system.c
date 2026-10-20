@@ -884,19 +884,30 @@ lf_loot_system_take(
 	/* --- move it --- */
 	if (lf_item_get_group(item) == LF_ITEM_GROUP_CURRENCY &&
 	    lf_item_get_template_index(item) == LF_ITEM_TEMPLATE_GOLD) {
-		/* M11 (U11.5): the wallet takes what fits, the rest stays */
-		if (self->gold_limit >= 0 && lf_entity_get_gold(player) + count > self->gold_limit) {
-			gint room;
+		/* M11 (U11.5): the wallet takes what fits, the rest stays.
+		 * With no wallet the ceiling is still G_MAXINT: a gint sum
+		 * used to wrap and wipe the purse. */
+		{
+			gint64 purse;
+			gint64 cap;
+			gint64 room64;
 
-			room = MAX(self->gold_limit - lf_entity_get_gold(player), 0);
-			if (room == 0)
-				return FALSE;
-			lf_item_set_stack_count(item, count - room);
-			lf_entity_set_gold(player, lf_entity_get_gold(player) + room);
-			count = room;
-		} else {
-			lf_item_collection_remove(source, item);
-			lf_entity_set_gold(player, lf_entity_get_gold(player) + count);
+			purse = lf_entity_get_gold(player);
+			cap = self->gold_limit >= 0 ? (gint64)self->gold_limit : (gint64)G_MAXINT;
+			room64 = cap - purse;
+			if ((gint64)count > room64) {
+				gint room;
+
+				if (room64 <= 0)
+					return FALSE;
+				room = (gint)room64;
+				lf_item_set_stack_count(item, count - room);
+				lf_entity_set_gold(player, (gint)(purse + room));
+				count = room;
+			} else {
+				lf_item_collection_remove(source, item);
+				lf_entity_set_gold(player, (gint)(purse + (gint64)count));
+			}
 		}
 	} else if (!lf_item_collection_transfer(source, item, lf_entity_get_items(player))) {
 		return FALSE;
