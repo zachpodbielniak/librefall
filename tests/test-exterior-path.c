@@ -59,6 +59,30 @@ box(
 	}
 }
 
+/* a floating slab (a landing) from (x0, bottom, z0) to (x1, top, z1): the six sides */
+static void
+slab(
+	LfCollisionGeometry *g,
+	gfloat x0, gfloat z0,
+	gfloat x1, gfloat z1,
+	gfloat bottom,
+	gfloat top
+){
+	gfloat p[8][3] = {
+		{ x0, bottom, z0 }, { x1, bottom, z0 }, { x1, bottom, z1 }, { x0, bottom, z1 },
+		{ x0, top, z0 }, { x1, top, z0 }, { x1, top, z1 }, { x0, top, z1 }
+	};
+	static const gint quads[6][4] = {
+		{ 0, 1, 5, 4 }, { 1, 2, 6, 5 }, { 2, 3, 7, 6 }, { 3, 0, 4, 7 }, { 4, 5, 6, 7 }, { 3, 2, 1, 0 }
+	};
+	gint i;
+
+	for (i = 0; i < 6; i++) {
+		tri(g, p[quads[i][0]], p[quads[i][1]], p[quads[i][2]]);
+		tri(g, p[quads[i][0]], p[quads[i][2]], p[quads[i][3]]);
+	}
+}
+
 static LfCollisionWorld *
 make_world(
 	const gfloat (*walls)[4],
@@ -190,6 +214,99 @@ test_far_goal(void)
 	g_assert_cmpfloat(path[n - 3], <, 1500.0f);
 }
 
+/* a world from a built geometry over the flat terrain */
+static LfCollisionWorld *
+world_from(LfCollisionGeometry *geometry)
+{
+	LfCollisionWorld *world;
+	g_autoptr(GError) error = NULL;
+
+	world = lf_collision_world_new();
+	lf_collision_world_set_terrain_func(world, flat_terrain, NULL, NULL);
+	g_assert_true(lf_collision_world_set_static(world, geometry, &error));
+	g_assert_no_error(error);
+	return world;
+}
+
+/* every corner within @slack of the ground level (y 0) */
+static void
+assert_on_ground(
+	const gfloat *path,
+	guint         n_floats,
+	gfloat        slack
+){
+	guint i;
+
+	for (i = 0; i + 2 < n_floats; i += 3)
+		g_assert_cmpfloat(fabsf(path[i + 1]), <=, slack);
+}
+
+/*
+ * M22 integration (Castle Daggerfall's raised landing, m8-waypoint): a
+ * door on a landing 7.7 m over the ground the walker stands on.  The
+ * straight line runs under the landing; the plan's last corner (the
+ * goal) must be on the walker's level, not over its head.
+ */
+static void
+test_landing_overhead(void)
+{
+	g_autoptr(LfCollisionGeometry) geometry = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autofree gfloat *path = NULL;
+	gfloat feet[3] = { 0, 0, 0 };
+	gfloat goal[3] = { 10, 7.7f, 0 };
+	guint n;
+
+	slab(geometry, 6, -6, 14, 6, 7.0f, 7.7f);
+	world = world_from(geometry);
+	path = lf_exterior_path_plan(world, feet, goal, &n, NULL);
+	g_assert_nonnull(path);
+	assert_on_ground(path, n, LF_EXTERIOR_PATH_CELL * 0.5f);
+	g_assert_cmpfloat_with_epsilon(path[n - 3], 10.0f, 1e-3f);
+}
+
+/* the same with a wall across the line: the grid search's corners and its goal stay on the ground */
+static void
+test_landing_overhead_search(void)
+{
+	g_autoptr(LfCollisionGeometry) geometry = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	LfExteriorPathStats stats;
+	g_autofree gfloat *path = NULL;
+	gfloat feet[3] = { 0, 0, 0 };
+	gfloat goal[3] = { 12, 7.7f, 0 };
+	guint n;
+
+	slab(geometry, 8, -6, 16, 6, 7.0f, 7.7f);
+	box(geometry, 3, -4, 4, 4, 4.0f);
+	world = world_from(geometry);
+	path = lf_exterior_path_plan(world, feet, goal, &n, &stats);
+	g_assert_nonnull(path);
+	g_assert_false(stats.straight);
+	assert_on_ground(path, n, LF_EXTERIOR_PATH_CELL * 0.5f);
+}
+
+/* a platform reached by steps is the walker's level: the goal keeps its height */
+static void
+test_terrace_reached(void)
+{
+	g_autoptr(LfCollisionGeometry) geometry = lf_collision_geometry_new();
+	g_autoptr(LfCollisionWorld) world = NULL;
+	g_autofree gfloat *path = NULL;
+	gfloat feet[3] = { 0, 0, 0 };
+	gfloat goal[3] = { 15, 2.0f, 0 };
+	guint n;
+
+	box(geometry, 3, -6, 5, 6, 0.5f);
+	box(geometry, 5, -6, 7, 6, 1.0f);
+	box(geometry, 7, -6, 9, 6, 1.5f);
+	box(geometry, 9, -6, 20, 6, 2.0f);
+	world = world_from(geometry);
+	path = lf_exterior_path_plan(world, feet, goal, &n, NULL);
+	g_assert_nonnull(path);
+	g_assert_cmpfloat_with_epsilon(path[n - 2], 2.0f, 1e-3f);
+}
+
 /* no ground under the feet: no path */
 static void
 test_no_ground(void)
@@ -318,5 +435,8 @@ main(
 	g_test_add_func("/exterior-path/cost", test_cost);
 	g_test_add_func("/exterior-path/slit", test_slit);
 	g_test_add_func("/exterior-path/next-corner", test_next_corner);
+	g_test_add_func("/exterior-path/landing-overhead", test_landing_overhead);
+	g_test_add_func("/exterior-path/landing-overhead-search", test_landing_overhead_search);
+	g_test_add_func("/exterior-path/terrace-reached", test_terrace_reached);
 	return g_test_run();
 }
