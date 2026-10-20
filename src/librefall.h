@@ -805,6 +805,14 @@
 /* M22 (U22.2): the MCP server, AI agents playing a character */
 #include "mcp/lf-mcp-server.h"
 
+/* M22 (U22.3): multibox layouts on gowl, the box controller and channel */
+#include "multibox/lf-box-layout.h"
+#include "multibox/lf-gowl-client.h"
+#include "multibox/lf-box-placer.h"
+#include "multibox/lf-box-controller.h"
+#include "multibox/lf-box-client.h"
+#include "multibox/lf-box-launch.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

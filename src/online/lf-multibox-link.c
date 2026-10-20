@@ -16,6 +16,12 @@
  *   leader -> member  "hold <name>", "let <name>"           (the gaps unit:
  *                                                            a held key)
  *   member -> leader  "name <display name>" / "name"          (after ok)
+ *   member -> leader  "up hold <name>", "up let <name>"     (M22 U22.3: the
+ *                     "up rr-hold <name>", "up rr-let <name>" broadcast source
+ *                                                            is a member; the
+ *                                                            leader replays and
+ *                                                            relays; rr-: one
+ *                                                            box in turn)
  *
  * Nonces are 32 random bytes in hex; the proofs are HMAC-SHA256 with the
  * secret as the key, compared in constant time.  Anything else, a line
@@ -67,6 +73,7 @@ typedef struct {
 	gchar    *name;          /* a leader's member: its display name */
 	GString  *in;
 	GString  *out;
+	guint     serial;        /* M22: a leader's member, for round robin */
 } Conn;
 
 struct _LfMultiboxLink {
@@ -85,6 +92,11 @@ struct _LfMultiboxLink {
 	gchar          *name;          /* a member's display name */
 	guint           refused;
 	gchar          *last_refusal;
+	/* M22 (U22.3): round robin */
+	gboolean        round_robin;
+	guint           rr_next;       /* the next target in turn */
+	guint           next_serial;   /* the next member's serial (from 1) */
+	GHashTable     *rr_held;       /* action -> the serial its hold went to (0: the leader) */
 };
 
 G_DEFINE_FINAL_TYPE(LfMultiboxLink, lf_multibox_link, G_TYPE_OBJECT)
@@ -708,6 +720,7 @@ leader_accept(LfMultiboxLink *self)
 			continue;
 		}
 		conn = conn_new(fd);
+		conn->serial = self->next_serial++;
 		if (!new_nonce(conn->nonce_l)) {
 			conn_free(conn);
 			continue;
@@ -715,6 +728,113 @@ leader_accept(LfMultiboxLink *self)
 		hello = g_strconcat(HELLO_PREFIX, conn->nonce_l, NULL);
 		conn_queue(conn, hello);
 		g_ptr_array_add(self->conns, conn);
+	}
+}
+
+/* an authenticated member by its serial */
+static Conn *
+member_by_serial(
+	LfMultiboxLink *self,
+	guint           serial
+){
+	guint i;
+
+	for (i = 0; serial != 0 && i < self->conns->len; i++) {
+		Conn *conn;
+
+		conn = (Conn *)g_ptr_array_index(self->conns, i);
+		if (conn->serial == serial && conn->authed)
+			return conn;
+	}
+	return NULL;
+}
+
+/*
+ * leader_fanout:
+ * M22 (U22.3).  A held key (or its release) of the broadcast source: the
+ * leader's own (@from NULL) or a member's relayed one (@from that member,
+ * which never hears its own key back; the leader replays it too).  With
+ * round robin and @rotate, a hold goes to one box in turn (the leader is
+ * one of them for a relayed key) and its repeats and its release follow
+ * it there.  Returns the boxes it went to.
+ */
+static guint
+leader_fanout(
+	LfMultiboxLink *self,
+	const gchar    *action,
+	gboolean        down,
+	Conn           *from,
+	gboolean        rotate
+){
+	g_autofree gchar *line = NULL;
+	gpointer stored;
+	guint sent;
+	guint i;
+
+	line = g_strconcat(down ? "hold " : "let ", action, NULL);
+	if (!rotate || !self->round_robin) {
+		sent = 0;
+		for (i = 0; i < self->conns->len; i++) {
+			Conn *conn;
+
+			conn = (Conn *)g_ptr_array_index(self->conns, i);
+			if (conn != from && conn->authed && conn_queue(conn, line) && conn_flush(conn))
+				sent++;
+		}
+		if (from != NULL) {
+			g_signal_emit(self, signals[SIGNAL_HOLD], 0, action, down);
+			sent++;
+		}
+		return sent;
+	}
+
+	/* --- round robin: the box this key went to, else the next in turn --- */
+	if (g_hash_table_lookup_extended(self->rr_held, action, NULL, &stored)) {
+		guint serial;
+
+		serial = GPOINTER_TO_UINT(stored);
+		if (!down)
+			g_hash_table_remove(self->rr_held, action);
+		if (serial == 0) {
+			g_signal_emit(self, signals[SIGNAL_HOLD], 0, action, down);
+			return 1;
+		}
+		if (member_by_serial(self, serial) != NULL &&
+		    conn_queue(member_by_serial(self, serial), line) && conn_flush(member_by_serial(self, serial)))
+			return 1;
+		return 0;
+	}
+	if (!down)
+		return 0;
+	{
+		g_autoptr(GArray) targets = NULL;
+		guint target;
+
+		targets = g_array_new(FALSE, FALSE, sizeof(guint));
+		for (i = 0; i < self->conns->len; i++) {
+			Conn *conn;
+
+			conn = (Conn *)g_ptr_array_index(self->conns, i);
+			if (conn != from && conn->authed)
+				g_array_append_val(targets, conn->serial);
+		}
+		if (from != NULL) {
+			guint leader_itself;
+
+			leader_itself = 0;
+			g_array_append_val(targets, leader_itself);
+		}
+		if (targets->len == 0)
+			return 0;
+		target = g_array_index(targets, guint, self->rr_next % targets->len);
+		self->rr_next++;
+		g_hash_table_replace(self->rr_held, g_strdup(action), GUINT_TO_POINTER(target));
+		if (target == 0) {
+			g_signal_emit(self, signals[SIGNAL_HOLD], 0, action, TRUE);
+			return 1;
+		}
+		return conn_queue(member_by_serial(self, target), line) &&
+		       conn_flush(member_by_serial(self, target)) ? 1 : 0;
 	}
 }
 
@@ -762,6 +882,32 @@ leader_line(
 		g_free(conn->name);
 		conn->name = g_strdup(line + 5);
 		return TRUE;
+	}
+	/* M22 (U22.3): the broadcast source is this member */
+	{
+		static const struct {
+			const gchar *prefix;
+			gboolean     down;
+			gboolean     rotate;
+		} relays[] = {
+			{ "up hold ", TRUE, FALSE },
+			{ "up let ", FALSE, FALSE },
+			{ "up rr-hold ", TRUE, TRUE },
+			{ "up rr-let ", FALSE, TRUE }
+		};
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS(relays); i++) {
+			const gchar *action;
+
+			if (!g_str_has_prefix(line, relays[i].prefix))
+				continue;
+			action = line + strlen(relays[i].prefix);
+			if (!lf_multibox_action_is_valid(action))
+				break;
+			(void)leader_fanout(self, action, relays[i].down, conn, relays[i].rotate);
+			return TRUE;
+		}
 	}
 	refuse(self, "a member broke the protocol");
 	return FALSE;
@@ -1089,23 +1235,48 @@ lf_multibox_link_broadcast_hold(
 	const gchar    *action,
 	gboolean        down
 ){
-	g_autofree gchar *line = NULL;
-	guint sent;
-	guint i;
-
 	g_return_val_if_fail(LF_IS_MULTIBOX_LINK(self), 0);
 	if (self->role != LF_MULTIBOX_ROLE_LEADER || !lf_multibox_action_is_valid(action))
 		return 0;
-	line = g_strconcat(down ? "hold " : "let ", action, NULL);
-	sent = 0;
-	for (i = 0; i < self->conns->len; i++) {
-		Conn *conn;
+	return leader_fanout(self, action, down, NULL, FALSE);
+}
 
-		conn = (Conn *)g_ptr_array_index(self->conns, i);
-		if (conn->authed && conn_queue(conn, line) && conn_flush(conn))
-			sent++;
-	}
-	return sent;
+guint
+lf_multibox_link_send_hold(
+	LfMultiboxLink *self,
+	const gchar    *action,
+	gboolean        down,
+	gboolean        everyone
+){
+	g_autofree gchar *line = NULL;
+
+	g_return_val_if_fail(LF_IS_MULTIBOX_LINK(self), 0);
+	if (!lf_multibox_action_is_valid(action))
+		return 0;
+	if (self->role == LF_MULTIBOX_ROLE_LEADER)
+		return leader_fanout(self, action, down, NULL, !everyone);
+	/* a member that is the source sends it up; the leader relays */
+	if (self->leader == NULL || !self->leader->authed)
+		return 0;
+	line = g_strconcat(everyone ? (down ? "up hold " : "up let ") : (down ? "up rr-hold " : "up rr-let "),
+	                   action, NULL);
+	return conn_queue(self->leader, line) && conn_flush(self->leader) ? 1 : 0;
+}
+
+void
+lf_multibox_link_set_round_robin(
+	LfMultiboxLink *self,
+	gboolean        on
+){
+	g_return_if_fail(LF_IS_MULTIBOX_LINK(self));
+	self->round_robin = on;
+}
+
+gboolean
+lf_multibox_link_get_round_robin(LfMultiboxLink *self)
+{
+	g_return_val_if_fail(LF_IS_MULTIBOX_LINK(self), FALSE);
+	return self->round_robin;
 }
 
 void
@@ -1214,6 +1385,7 @@ lf_multibox_link_finalize(GObject *object)
 	g_clear_pointer(&self->secret, g_bytes_unref);
 	g_free(self->name);
 	g_free(self->last_refusal);
+	g_hash_table_unref(self->rr_held);
 	G_OBJECT_CLASS(lf_multibox_link_parent_class)->finalize(object);
 }
 
@@ -1235,4 +1407,6 @@ lf_multibox_link_init(LfMultiboxLink *self)
 {
 	self->listen_fd = -1;
 	self->conns = g_ptr_array_new_with_free_func(conn_free);
+	self->next_serial = 1;
+	self->rr_held = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }

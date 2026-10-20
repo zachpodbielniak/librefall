@@ -108,6 +108,8 @@ G_GNUC_INTERNAL void lf_control_register_observe(LfControl *self);
 G_GNUC_INTERNAL void lf_control_register_act(LfControl *self);
 G_GNUC_INTERNAL void lf_control_register_session(LfControl *self);
 G_GNUC_INTERNAL void lf_control_register_online(LfControl *self);
+/* M22 (U22.3): the multibox commands, lf-control-boxes.c */
+G_GNUC_INTERNAL void lf_control_register_boxes(LfControl *self);
 
 /* the session, or the call fails with "no game is running" */
 G_GNUC_INTERNAL LfSession *lf_control_require_session(LfControl *self, LrgCommandCall *call);

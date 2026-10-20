@@ -100,6 +100,7 @@ static gboolean   opt_version = FALSE;
 static gboolean   opt_license = FALSE;
 /* M16 (U16.4): start N clients of one's own side by side */
 static gint       opt_multibox = 0;
+static gchar     *opt_box_command = NULL;
 /* the modern UI for this run (lf_config_apply_modern_ui()), not saved */
 static gboolean   opt_modern_ui = FALSE;
 /* M22 (U22.1): headless play, the control socket, autoplay */
@@ -226,9 +227,13 @@ static GOptionEntry entries[] = {
 	{ "license", 0, 0, G_OPTION_ARG_NONE, &opt_license,
 	  "Print license information and exit", NULL },
 	{ "multibox", 0, 0, G_OPTION_ARG_INT, &opt_multibox,
-	  "Start N (2 .. 8) clients of your own side by side: profiles BASE-1 .. BASE-N (BASE: "
-	  "--profile, else box), one local broadcast group led by the first; the other options "
-	  "go to every client", "N" },
+	  "Start N (2 .. 10) clients of your own in a multibox layout: profiles BASE-1 .. BASE-N (BASE: "
+	  "--profile, else box), one local broadcast group led by the first, the windows placed through "
+	  "gowl or sway (multibox.layout, multibox.placement); the other options go to every client", "N" },
+	{ "box-command", 0, 0, G_OPTION_ARG_STRING, &opt_box_command,
+	  "Send a command to a running --multibox launch of group BASE (--profile, else box) and print "
+	  "its answer: main N, swap A B, focus N, next, previous, lineup, layout [NAME], broadcast on|off "
+	  "[GROUP], round-robin on|off, label N TEXT, save, restore, status", "LINE" },
 	{ "modern-ui", 0, 0, G_OPTION_ARG_NONE, &opt_modern_ui,
 	  "Use the modern UI for this run, without saving it: ui.skin=plus, ui.modern-hud, "
 	  "ui.modern-talk-style, ui.item-tooltips, ui.enhanced-item-lists, ui.map-window=unified, "
@@ -2233,12 +2238,13 @@ run_new_game(
 
 /*
  * run_multibox:
- * M16 (U16.4): `--multibox N`.  The profiles BASE-1 .. BASE-N are made
- * when missing, then N clients start with lf_multibox_plan_launch()'s
- * command lines (the original options other than --multibox and
- * --profile go to every client, after the launcher's own, so a later
- * --set wins) and this process waits for all of them.  Returns the exit
- * status: 0 when every client ended well.
+ * M16 (U16.4), M22 (U22.3): `--multibox N`.  The launcher's own options
+ * (config.yaml and -s, for multibox.*) choose the placer and the layout;
+ * lf_box_launch() makes the profiles BASE-1 .. BASE-N when missing,
+ * starts N clients at their slots (the original options other than
+ * --multibox and --profile go to every client, after the launcher's own,
+ * so a later --set wins) and keeps them lined up until all have ended.
+ * Returns the exit status: 0 when every client ended well.
  */
 static gint
 run_multibox(
@@ -2246,9 +2252,9 @@ run_multibox(
 	gint    count
 ){
 	g_autoptr(GPtrArray) extra = NULL;
-	g_autoptr(GPtrArray) plan = NULL;
 	g_autoptr(GError) error = NULL;
-	g_autoptr(GArray) pids = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autofree gchar *yaml_path = NULL;
 	const gchar *program;
 	gint status;
 	guint i;
@@ -2267,41 +2273,58 @@ run_multibox(
 	}
 	g_ptr_array_add(extra, NULL);
 
-	program = g_file_test("/proc/self/exe", G_FILE_TEST_EXISTS) ? "/proc/self/exe" : original[0];
-	plan = lf_multibox_plan_launch((guint)MAX(count, 0), opt_profile, program, 960, 540,
-	                               (const gchar * const *)extra->pdata, &error);
-	if (plan == NULL) {
-		g_printerr("librefall: %s\n", error->message);
+	/* --- the launcher's options: the YAML, then -s --- */
+	if (count < 2 || count > LF_MULTIBOX_MAX_CLIENTS) {
+		g_printerr("librefall: --multibox takes 2 .. %d clients\n", LF_MULTIBOX_MAX_CLIENTS);
 		return LF_EXIT_USAGE;
 	}
-	if (!lf_multibox_prepare_profiles((guint)count, opt_profile, &error)) {
-		g_printerr("librefall: --multibox: %s\n", error->message);
-		return LF_EXIT_CONFIG;
-	}
-
-	/* --- start them, then wait for every one --- */
-	pids = g_array_new(FALSE, FALSE, sizeof(GPid));
-	for (i = 0; i < plan->len; i++) {
-		GPid pid;
-
-		if (!g_spawn_async(NULL, (gchar **)g_ptr_array_index(plan, i), NULL, G_SPAWN_DO_NOT_REAP_CHILD,
-		                   NULL, NULL, &pid, &error)) {
-			g_printerr("librefall: --multibox: client %u: %s\n", i + 1, error->message);
-			g_clear_error(&error);
-			continue;
+	config = lf_config_new();
+	if (!opt_no_yaml_config) {
+		yaml_path = lf_config_find_yaml(opt_config);
+		if (yaml_path != NULL && !lf_config_load_yaml_file(config, yaml_path, &error)) {
+			g_printerr("librefall: %s\n", error->message);
+			return LF_EXIT_CONFIG;
 		}
-		g_array_append_val(pids, pid);
 	}
-	status = pids->len == plan->len ? LF_EXIT_OK : LF_EXIT_GAME;
-	for (i = 0; i < pids->len; i++) {
-		gint child;
+	for (i = 0; opt_set != NULL && opt_set[i] != NULL; i++) {
+		g_auto(GStrv) kv = NULL;
 
-		if (waitpid(g_array_index(pids, GPid, i), &child, 0) < 0 ||
-		    !WIFEXITED(child) || WEXITSTATUS(child) != 0)
-			status = LF_EXIT_GAME;
-		g_spawn_close_pid(g_array_index(pids, GPid, i));
+		kv = g_strsplit(opt_set[i], "=", 2);
+		if (kv[0] == NULL || kv[1] == NULL ||
+		    !lf_config_set_from_string(config, g_strstrip(kv[0]), g_strstrip(kv[1]), &error)) {
+			g_printerr("librefall: --set %s: %s\n", opt_set[i],
+			           error != NULL ? error->message : "expects KEY=VALUE");
+			return LF_EXIT_USAGE;
+		}
 	}
-	return status;
+
+	program = g_file_test("/proc/self/exe", G_FILE_TEST_EXISTS) ? "/proc/self/exe" : original[0];
+	status = lf_box_launch((guint)count, opt_profile, program, config,
+	                       (const gchar * const *)extra->pdata, &error);
+	if (status < 0) {
+		g_printerr("librefall: %s\n", error->message);
+		return g_error_matches(error, LF_ERROR, LF_ERROR_INVALID_DATA) ? LF_EXIT_USAGE : LF_EXIT_CONFIG;
+	}
+	return status == 0 ? LF_EXIT_OK : LF_EXIT_GAME;
+}
+
+/*
+ * run_box_command:
+ * M22 (U22.3): `--box-command LINE` to the controller of a running
+ * --multibox launch of group BASE; its answer on stdout.
+ */
+static gint
+run_box_command(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *reply = NULL;
+
+	if (!lf_box_send_command(opt_profile != NULL ? opt_profile : "box", NULL, opt_box_command, &reply, &error)) {
+		g_printerr("librefall: --box-command: %s\n", error->message);
+		return LF_EXIT_GAME;
+	}
+	g_print("%s\n", reply != NULL ? reply : "");
+	return LF_EXIT_OK;
 }
 
 /*
@@ -2562,6 +2585,9 @@ main(
 	/* --- M16 (U16.4): --multibox starts the clients and waits --- */
 	if (opt_multibox != 0)
 		return run_multibox(original_argv, opt_multibox);
+	/* --- M22 (U22.3): --box-command talks to a running launch --- */
+	if (opt_box_command != NULL)
+		return run_box_command();
 
 	/* --- M8 (U8.6): the profile picks every path read from here on --- */
 	if (opt_profile != NULL) {
@@ -2865,6 +2891,7 @@ main(
 	g_free(opt_saves_dir);
 	g_free(opt_perf_log);
 	g_free(opt_profile);
+	g_free(opt_box_command);
 	g_free(opt_quest_source);
 	g_free(opt_dfu_path);
 	g_free(opt_autoplay);

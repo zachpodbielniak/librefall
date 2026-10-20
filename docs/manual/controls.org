@@ -132,7 +132,13 @@ With =combat.tab-targeting= (or =--tab-targeting=; [[file:../combat/targeting.or
 | =roster= | unbound (who is online, friends and ignores; M16) |
 | =follow= | unbound (=/follow= the party target, with =features: online=; any other key of yours stops it; M16) |
 | =assist= | unbound (=/assist= the party target: target what that member targets; M16) |
-| =multibox-broadcast= | unbound (turns the leader client's key broadcast off and on, with =multibox.broadcast=; never broadcast itself; M16) |
+| =multibox-broadcast= | unbound (turns this client's key broadcast off and on (the leader's, or with a launch the main box's), with =multibox.broadcast=; never broadcast itself; M16) |
+| =box-main-1= .. =box-main-10= | unbound (a box of a =--multibox= launch: makes box N the main one, the windows swap slots; =box-main-1=, =box-main-2=, =box-main-3=, =box-main-4=, =box-main-5=, =box-main-6=, =box-main-7=, =box-main-8=, =box-main-9=, =box-main-10=; chords such as =Shift+F1= work; M22, [[file:../control/multibox-layouts.org][control/multibox-layouts.org]]) |
+| =box-main-here= | unbound (makes this window's box the main one; M22) |
+| =box-focus-1= .. =box-focus-10= | unbound (gives box N's window the focus: =box-focus-1=, =box-focus-2=, =box-focus-3=, =box-focus-4=, =box-focus-5=, =box-focus-6=, =box-focus-7=, =box-focus-8=, =box-focus-9=, =box-focus-10=; M22) |
+| =box-focus-next= | unbound (the focus to the next box; M22) |
+| =box-focus-previous= | unbound (the focus to the previous box; M22) |
+| =box-lineup= | unbound (puts every box window back in its slot: =/box lineup=; M22) |
 | =trade= | unbound (asks the nearest player near enough to trade, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =crafting-orders= | unbound (opens the notice board of crafting orders, with =features: online=; M18; bind it under =input:= or in the key binding window) |
 | =group-finder= | unbound (the group finder window, with =features: online=; M19; bind it under =input:= or in the key binding window) |

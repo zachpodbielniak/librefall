@@ -128,6 +128,12 @@ struct _LfMultibox {
 
 	/* tab targeting on the realm (lf-targeting-online.c) */
 	LfTargetingOnline *tab;
+
+	/* M22 (U22.3): who sends, the key groups, round robin */
+	LfMultiboxSource source;
+	GHashTable      *groups;        /* name -> GStrv of patterns */
+	GHashTable      *disabled;      /* names of groups switched off */
+	gboolean         round_robin;
 };
 
 G_DEFINE_FINAL_TYPE(LfMultibox, lf_multibox, G_TYPE_OBJECT)
@@ -138,6 +144,11 @@ enum {
 };
 
 static guint signals[N_SIGNALS];
+
+G_DEFINE_ENUM_TYPE(LfMultiboxSource, lf_multibox_source,
+	G_DEFINE_ENUM_VALUE(LF_MULTIBOX_SOURCE_LEADER, "leader"),
+	G_DEFINE_ENUM_VALUE(LF_MULTIBOX_SOURCE_THIS, "this"),
+	G_DEFINE_ENUM_VALUE(LF_MULTIBOX_SOURCE_OTHER, "other"))
 
 #define SESSION_KEY "lf-multibox"
 
@@ -1302,9 +1313,186 @@ lf_multibox_action_is_broadcast(
 	LfMultibox  *self,
 	const gchar *action
 ){
+	GHashTableIter iter;
+	gpointer key;
+
 	g_return_val_if_fail(LF_IS_MULTIBOX(self), FALSE);
-	return lf_multibox_action_is_valid(action) && matches_any(never_broadcast, action) == FALSE &&
-	       matches_any((const gchar * const *)self->patterns, action);
+	if (!lf_multibox_action_is_valid(action) || matches_any(never_broadcast, action) ||
+	    !matches_any((const gchar * const *)self->patterns, action))
+		return FALSE;
+	/* M22 (U22.3): a key group switched off holds its actions back */
+	g_hash_table_iter_init(&iter, self->disabled);
+	while (g_hash_table_iter_next(&iter, &key, NULL)) {
+		const gchar * const *patterns;
+
+		patterns = (const gchar * const *)g_hash_table_lookup(self->groups, key);
+		if (patterns != NULL && matches_any(patterns, action))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* whether this client's presses are the ones broadcast */
+static gboolean
+is_source(LfMultibox *self)
+{
+	if (self->link == NULL)
+		return FALSE;
+	switch (self->source) {
+	case LF_MULTIBOX_SOURCE_THIS:
+		return TRUE;
+	case LF_MULTIBOX_SOURCE_OTHER:
+		return FALSE;
+	case LF_MULTIBOX_SOURCE_LEADER:
+	default:
+		return lf_multibox_link_get_role(self->link) == LF_MULTIBOX_ROLE_LEADER;
+	}
+}
+
+/* a held key of the source out: to every box, or with round robin to one
+ * in turn unless it is in the "movement" key group (walking goes to all) */
+static guint
+send_hold(
+	LfMultibox  *self,
+	const gchar *action,
+	gboolean     down
+){
+	const gchar * const *movement;
+	gboolean everyone;
+
+	if (self->link == NULL)
+		return 0;
+	movement = (const gchar * const *)g_hash_table_lookup(self->groups, "movement");
+	everyone = !self->round_robin || (movement != NULL && matches_any(movement, action));
+	return lf_multibox_link_send_hold(self->link, action, down, everyone);
+}
+
+gboolean
+lf_multibox_set_key_groups(
+	LfMultibox   *self,
+	const gchar  *spec,
+	GError      **error
+){
+	g_autoptr(GHashTable) staged = NULL;
+	g_auto(GStrv) parts = NULL;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_MULTIBOX(self), FALSE);
+
+	staged = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
+	parts = g_strsplit(spec != NULL ? spec : "", ";", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		g_auto(GStrv) halves = NULL;
+		gchar **patterns;
+		gchar *name;
+		guint k;
+
+		if (*g_strstrip(parts[i]) == '\0')
+			continue;
+		halves = g_strsplit(parts[i], "=", 2);
+		name = g_strstrip(halves[0]);
+		if (g_strv_length(halves) != 2 || !lf_multibox_group_is_valid(name)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "multibox.key-groups: '%s' is not NAME=pattern,pattern", parts[i]);
+			return FALSE;
+		}
+		patterns = g_strsplit(halves[1], ",", -1);
+		for (k = 0; patterns[k] != NULL; k++)
+			g_strstrip(patterns[k]);
+		g_hash_table_replace(staged, g_strdup(name), patterns);
+	}
+	g_hash_table_remove_all(self->groups);
+	{
+		GHashTableIter iter;
+		gpointer key;
+		gpointer value;
+
+		g_hash_table_iter_init(&iter, staged);
+		while (g_hash_table_iter_next(&iter, &key, &value)) {
+			g_hash_table_iter_steal(&iter);
+			g_hash_table_replace(self->groups, key, value);
+		}
+	}
+	return TRUE;
+}
+
+gboolean
+lf_multibox_has_key_group(
+	LfMultibox  *self,
+	const gchar *group
+){
+	g_return_val_if_fail(LF_IS_MULTIBOX(self), FALSE);
+	return group != NULL && g_hash_table_contains(self->groups, group);
+}
+
+void
+lf_multibox_set_group_enabled(
+	LfMultibox  *self,
+	const gchar *group,
+	gboolean     on
+){
+	g_return_if_fail(LF_IS_MULTIBOX(self));
+	g_return_if_fail(group != NULL);
+	if (on)
+		g_hash_table_remove(self->disabled, group);
+	else
+		g_hash_table_add(self->disabled, g_strdup(group));
+}
+
+void
+lf_multibox_set_disabled_groups(
+	LfMultibox          *self,
+	const gchar * const *groups
+){
+	guint i;
+
+	g_return_if_fail(LF_IS_MULTIBOX(self));
+	g_hash_table_remove_all(self->disabled);
+	for (i = 0; groups != NULL && groups[i] != NULL; i++)
+		g_hash_table_add(self->disabled, g_strdup(groups[i]));
+}
+
+gboolean
+lf_multibox_get_group_enabled(
+	LfMultibox  *self,
+	const gchar *group
+){
+	g_return_val_if_fail(LF_IS_MULTIBOX(self), FALSE);
+	return group != NULL && !g_hash_table_contains(self->disabled, group);
+}
+
+void
+lf_multibox_set_source(
+	LfMultibox       *self,
+	LfMultiboxSource  source
+){
+	g_return_if_fail(LF_IS_MULTIBOX(self));
+	self->source = source;
+}
+
+LfMultiboxSource
+lf_multibox_get_source(LfMultibox *self)
+{
+	g_return_val_if_fail(LF_IS_MULTIBOX(self), LF_MULTIBOX_SOURCE_LEADER);
+	return self->source;
+}
+
+void
+lf_multibox_set_round_robin(
+	LfMultibox *self,
+	gboolean    on
+){
+	g_return_if_fail(LF_IS_MULTIBOX(self));
+	self->round_robin = on;
+	if (self->link != NULL)
+		lf_multibox_link_set_round_robin(self->link, on);
+}
+
+gboolean
+lf_multibox_get_round_robin(LfMultibox *self)
+{
+	g_return_val_if_fail(LF_IS_MULTIBOX(self), FALSE);
+	return self->round_robin;
 }
 
 void
@@ -1316,7 +1504,7 @@ lf_multibox_set_broadcasting(
 	if (self->broadcasting == on)
 		return;
 	self->broadcasting = on;
-	if (self->link != NULL && lf_multibox_link_get_role(self->link) == LF_MULTIBOX_ROLE_LEADER)
+	if (is_source(self))
 		post(self, on ? LF_TR("Key broadcast on.") : LF_TR("Key broadcast off."));
 }
 
@@ -1324,8 +1512,7 @@ gboolean
 lf_multibox_get_broadcasting(LfMultibox *self)
 {
 	g_return_val_if_fail(LF_IS_MULTIBOX(self), FALSE);
-	return self->broadcasting && self->link != NULL &&
-	       lf_multibox_link_get_role(self->link) == LF_MULTIBOX_ROLE_LEADER;
+	return self->broadcasting && is_source(self);
 }
 
 guint
@@ -1428,10 +1615,12 @@ lf_multibox_set_link(
 	if (link == NULL)
 		return;
 	self->link = (LfMultiboxLink *)g_object_ref(link);
-	if (lf_multibox_link_get_role(link) == LF_MULTIBOX_ROLE_MEMBER) {
+	if (lf_multibox_link_get_role(link) == LF_MULTIBOX_ROLE_MEMBER)
 		self->link_id = g_signal_connect(link, "action", G_CALLBACK(on_link_action), self);
-		self->hold_id = g_signal_connect(link, "hold", G_CALLBACK(on_link_hold), self);
-	}
+	/* M22 (U22.3): a leader replays the held keys of a member that is the
+	 * broadcast source (the main box of a --multibox launch) */
+	self->hold_id = g_signal_connect(link, "hold", G_CALLBACK(on_link_hold), self);
+	lf_multibox_link_set_round_robin(link, self->round_robin);
 	self->broadcasting = TRUE;
 }
 
@@ -1486,13 +1675,13 @@ on_input(
 		return FALSE;
 	if (!lf_hook_event_get_boolean(event, "pressed", FALSE)) {
 		if (g_hash_table_remove(self->leader_held, action) && self->link != NULL)
-			(void)lf_multibox_link_broadcast_hold(self->link, action, FALSE);
+			(void)send_hold(self, action, FALSE);
 		return FALSE;
 	}
 	if (self->following != NULL && !matches_any(view_actions, action))
 		lf_multibox_stop_follow(self, "input");
 	if (lf_multibox_get_broadcasting(self) && lf_multibox_action_is_broadcast(self, action) &&
-	    lf_multibox_link_broadcast_hold(self->link, action, TRUE) > 0) {
+	    send_hold(self, action, TRUE) > 0) {
 		self->sent++;
 		g_hash_table_replace(self->leader_held, g_strdup(action), g_new0(gdouble, 1));
 	}
@@ -1528,7 +1717,7 @@ held_step(
 		g_hash_table_iter_init(&iter, self->leader_held);
 		while (g_hash_table_iter_next(&iter, &key, NULL))
 			if (self->link != NULL)
-				(void)lf_multibox_link_broadcast_hold(self->link, (const gchar *)key, FALSE);
+				(void)send_hold(self, (const gchar *)key, FALSE);
 		g_hash_table_remove_all(self->leader_held);
 	}
 	g_hash_table_iter_init(&iter, self->leader_held);
@@ -1539,7 +1728,7 @@ held_step(
 		*since += delta;
 		if (*since >= MULTIBOX_HOLD_REPEAT && self->link != NULL) {
 			*since = 0.0;
-			(void)lf_multibox_link_broadcast_hold(self->link, (const gchar *)key, TRUE);
+			(void)send_hold(self, (const gchar *)key, TRUE);
 		}
 	}
 	if (self->link == NULL || !lf_multibox_link_is_connected(self->link)) {
@@ -1740,6 +1929,8 @@ lf_multibox_finalize(GObject *object)
 	g_hash_table_unref(self->leader_held);
 	g_hash_table_unref(self->member_held);
 	g_strfreev(self->patterns);
+	g_hash_table_unref(self->groups);
+	g_hash_table_unref(self->disabled);
 	g_free(self->stop_reason);
 	g_free(self->sent_name);
 	g_free(self->sent_account);
@@ -1767,4 +1958,7 @@ lf_multibox_init(LfMultibox *self)
 	self->member_held = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	self->patterns = g_new0(gchar *, 1);
 	self->follow_distance = 3.0;
+	self->source = LF_MULTIBOX_SOURCE_LEADER;
+	self->groups = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_strfreev);
+	self->disabled = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 }

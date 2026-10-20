@@ -208,7 +208,33 @@ static const struct {
 	{ "ui-compare", "Compare an item tooltip (held)", "gamepad" },
 	/* gaps (G10, U13.7): unbound (keypad 0, the last spare key, stays the
 	 * mods'; the survival page: needs, temperature, the pack) */
-	{ "survival-pack", "Survival pack", "interface" }
+	{ "survival-pack", "Survival pack", "interface" },
+	/* M22 (U22.3): unbound (a box of a --multibox launch: /box main N,
+	 * focus N, next, previous, lineup; chords such as Shift+F1 are fine) */
+	{ "box-main-1", "Make box 1 the main box", "interface" },
+	{ "box-main-2", "Make box 2 the main box", "interface" },
+	{ "box-main-3", "Make box 3 the main box", "interface" },
+	{ "box-main-4", "Make box 4 the main box", "interface" },
+	{ "box-main-5", "Make box 5 the main box", "interface" },
+	{ "box-main-6", "Make box 6 the main box", "interface" },
+	{ "box-main-7", "Make box 7 the main box", "interface" },
+	{ "box-main-8", "Make box 8 the main box", "interface" },
+	{ "box-main-9", "Make box 9 the main box", "interface" },
+	{ "box-main-10", "Make box 10 the main box", "interface" },
+	{ "box-main-here", "Make this window's box the main box", "interface" },
+	{ "box-focus-1", "Focus box 1", "interface" },
+	{ "box-focus-2", "Focus box 2", "interface" },
+	{ "box-focus-3", "Focus box 3", "interface" },
+	{ "box-focus-4", "Focus box 4", "interface" },
+	{ "box-focus-5", "Focus box 5", "interface" },
+	{ "box-focus-6", "Focus box 6", "interface" },
+	{ "box-focus-7", "Focus box 7", "interface" },
+	{ "box-focus-8", "Focus box 8", "interface" },
+	{ "box-focus-9", "Focus box 9", "interface" },
+	{ "box-focus-10", "Focus box 10", "interface" },
+	{ "box-focus-next", "Focus the next box", "interface" },
+	{ "box-focus-previous", "Focus the previous box", "interface" },
+	{ "box-lineup", "Line the boxes up again", "interface" }
 };
 
 struct _LfKeyBindings {

@@ -1,0 +1,291 @@
+#+title: Multibox layouts
+#+description: ISBoxer style multiboxing of up to ten clients (M22, U22.3): layouts per monitor resolution in YAML, the gowl wire-protocol client and the other placers, the box controller and its channel, swapping the main box, the focus, the key broadcast's switches, /box, librefall --box-command, the box key bindings, and a section for the /librefall skill
+#+authors: Zach Podbielniak
+#+categories: librefall control multibox m22
+#+created: 2026-10-19T18:00:00-04:00
+#+updated: 2026-10-19T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+=librefall --multibox N= (N = 2 .. 10) starts N clients of the player's own (M16, [[file:../online/multiboxing.org][online/multiboxing.org]]) and, since M22, keeps them arranged the way ISBoxer does on Windows: one *main* window where the player plays, the other *boxes* small around it, every window in its *slot* of a *layout* chosen for the monitor, the main character swapped with any box in one keystroke, the focus moved between boxes, and the key broadcast following the main box.
+
+| Piece | Where | What |
+|-------+-------+------|
+| layouts | =src/multibox/lf-box-layout.h= (=LfBoxLayout=, =LfBoxLayoutSet=) | named, resolution-aware arrangements in YAML: the built-ins and =multibox-layouts/*.yaml=; the solver |
+| the gowl client | =src/multibox/lf-gowl-client.h= (=LfGowlClient=) | gowl's IPC wire protocol (JSON-RPC 2.0 over its Unix socket): calls and events |
+| placers | =src/multibox/lf-box-placer.h= (=LfBoxPlacer=: =LfBoxPlacerGowl=, =LfBoxPlacerSway=, =LfBoxPlacerNone=) | how windows reach their slots on this desktop |
+| the controller | =src/multibox/lf-box-controller.h= (=LfBoxController=) | the seating (which box in which slot), the line-up, the focus, the broadcast's switches, the box channel, the commands, the saved seating |
+| the box client | =src/multibox/lf-box-client.h= (=LfBoxClient=) | each game client's end of the box channel |
+| the launch | =src/multibox/lf-box-launch.h= (=lf_box_launch()=) | the launcher: the controller from the options, the clients at their slots, the main loop |
+| in the game | =src/game/lf-game-boxes.c= (private) | the window's title, size, render scale, frame rate cap, label, =/box=, the =box-*= key bindings |
+| the broadcast | =src/online/lf-multibox.h=, =lf-multibox-link.h= | the source following the main box, round robin, key groups |
+
+* Layouts
+
+A layout is a YAML document.  Slot 0 is the main window; slots 1 .. N-1 the others.  Regions are fractions =[x, y, width, height]= of an output's *usable area* (the monitor less its bars, as the compositor reports it).
+
+#+begin_src yaml
+name: tall-16x18                  # 1 .. 48 letters, digits, '-', '_', '.'
+description: "the main window on the bottom half, the others on top"
+match:                            # when the layout is chosen automatically
+  resolution: 2560x2880           # exactly this output size (optional)
+  aspect: "16:18"                 # this aspect ratio, within 3% (optional, quoted)
+  aspect-min: 1.5                 # or a range of width / height (optional)
+  aspect-max: 1.9
+  outputs: 1                      # the outputs it spans (default 1)
+  min-boxes: 1                    # the counts it is for
+  max-boxes: 10                   # (0: no limit)
+priority: 0                       # added to the match score
+gap: 4                            # pixels between windows
+margin: 0                         # pixels between windows and the output's edges
+main:
+  output: 0                       # 0: the main output; 1, 2, 3: the next ones
+  region: [0, 0.5, 1, 0.5]
+  scale: 1.0                      # render scale of the box sitting here (0.25 .. 1)
+  fps: 0                          # frame rate cap (0: the configured one)
+others:                           # regions filled in order
+  - output: 0
+    region: [0, 0, 1, 0.5]
+    cells: fit                    # fit: rows as needed; fixed: columns x rows cells
+    columns: 3                    # fit: the most per row; fixed: exactly
+    rows: 3                       # fit: the most rows; fixed: exactly (0: no limit)
+    align: stretch                # stretch: a row's boxes share its width; center: grid-wide cells, centred
+    aspect: 1.7778                # fit without limits: the cell shape aimed at
+    scale: 0.5
+    fps: 30
+#+end_src
+
+Unknown keys, regions outside 0 .. 1 or past the output's edge, fixed cells without columns and rows, an output beyond =match.outputs=, a bad name, aspect or resolution: all are errors naming the file and the key (=LF_ERROR_INVALID_DATA=).  =lf_box_layout_to_yaml()= writes a layout back so it reads to an equal one.
+
+** Solving
+
+=lf_box_layout_solve(layout, outputs, count)= gives =count= slots (=LfBoxSlot=: index, output, frame, scale, fps):
+
+1. the main window takes its region;
+2. the others fill the =others= regions in order; a region with both =columns= and =rows= holds at most their product and passes the rest on, a region without that limit takes all that is left;
+3. a =fit= region with a column limit C spreads n boxes over =ceil(n / C)= rows (at most =rows=), evenly: no row has more than one box more than another, the first rows take the remainder.  Without a column limit it picks the row count whose cells come closest to =aspect= (16:9).  A =fixed= region has C x R cells of one size filled row by row;
+4. cell edges are rounded once, so neighbours touch exactly; then an edge on the output's edge keeps =margin= from it and an inner edge half the =gap= (the neighbour takes the other half);
+5. a window under 16 pixels, more boxes than the layout holds, or too few outputs is an error.
+
+** The built-in layouts
+
+| Name | Chosen for | Arrangement |
+|------+------------+-------------|
+| =tall-16x18= | 16:18 (2560x2880, the player's monitor) | main on the bottom half (2560x1440); the others on the top half in 1 .. 3 rows of up to 3: 4 boxes = main + 3 in a row, 7 = main + 2 rows of 3, 10 = main + a 3x3 grid (853x480 cells) |
+| =wide-16x9= | 16:9 and 16:10 (2560x1440, 1920x1080, 3840x2160) | main at the top left four fifths; up to 4 others in a column on the right and 5 in a row along the bottom, each a fifth of the screen (512x288 on 2560x1440: 16:9) |
+| =ultrawide-21x9= | 2.2 .. 2.6 (3440x1440, 2560x1080) | main on the left three quarters (about 16:9); the others two abreast on the right |
+| =superwide-32x9= | 3.2 .. 3.9 (5120x1440, 3840x1080) | main on the left half (16:9); the others in up to 3 rows of 3 on the right half (16:9 cells) |
+| =dual-monitor= | by name only | main fills the first output (the main output); the others share the second in a grid of up to 3 columns |
+| =fallback= | any output | main on the left three fifths, the others in a grid on the rest |
+
+Main slots draw at render scale 1 without a frame rate cap; the others at 0.5 and 30 frames a second (small windows need few pixels and few frames; the cap and the scale follow the box when it moves).  =lf_box_layout_builtin_source(name)= returns a built-in's YAML as a starting point.
+
+** Choosing a layout
+
+=multibox.layout= is =auto= or a name.  Automatically, =lf_box_layout_set_select()= scores each single-output layout against the *main output* (=multibox.output= by name, else the focused one): an exact resolution +400, an =aspect= +200, an aspect range +100, any output 0, plus =priority=; a layout that does not hold the box count is out.  Ties go to a user layout over a built-in, then to the earlier name.  Multi-monitor layouts never come automatically (they take over a second screen): =/box layout dual-monitor= or =multibox.layout: dual-monitor=.
+
+User layouts live in =multibox-layouts/= of the configuration directory (=~/.config/librefall/multibox-layouts/*.yaml=).  They are all read and checked before any is added: one bad file adds none (the launcher says which and keeps the built-ins).  A user layout with a built-in's name replaces it.
+
+* Placement
+
+Wayland gives a client no say over where its window goes (the M16 launcher's =multibox.window-x/-y= were ignored there), so the launcher asks the compositor.  =multibox.placement= picks the =LfBoxPlacer=:
+
+| Placement | When | What it does |
+|-----------+------+--------------|
+| =gowl= | =auto= when gowl's socket answers (=$GOWL_SOCKET=, else =$XDG_RUNTIME_DIR/gowl.sock=; also =cmacs --gowl=) | the outputs and their usable areas (=monitors.list=); all box windows floated at their slots in one =layout.apply= (=relative_to: layout=, each with its =monitor=), checked before anything moves and drawn in one frame; each put on =multibox.tag= or the tags its output shows (=window.set_tags=); focus through =window.focus=; events on their own connection (below) |
+| =sway= | =auto= when =$SWAYSOCK= is set and =swaymsg= is on the path | =swaymsg -t get_outputs -r= for the outputs; one command =[pid=N] floating enable, move absolute position X Y, resize set W H; ...= (=[title="^librefall-box-N "]= without a pid); =[pid=N] focus=; no events (=/box lineup= after a change) |
+| =none= | otherwise (GNOME/Mutter, KDE, X11) | the outputs are =multibox.screen= (=WIDTHxHEIGHT=, several joined by commas for monitors side by side; 1920x1080 when empty); nothing is placed by the compositor: each client sizes its own window to its slot and moves it (X11 honours that; Wayland compositors take the size only), and raises itself for the focus (GNOME may only mark it urgent) |
+
+** Starting the boxes through gowl
+
+With =multibox.compositor-spawn= (on) and the gowl placer, the launcher has gowl start every client (=lf_box_placer_spawn()=, gowl's =spawn= method with =floating=, the slot's =x=, =y=, =width=, =height= (=relative_to: layout=), its output and =multibox.tag=): gowl matches the first window to the pid it started and opens it floating in its slot, so no box is drawn tiled for a frame.  The client gets the launcher's environment and working directory, except =WAYLAND_DISPLAY=, =WAYLAND_SOCKET=, =DISPLAY= and =XDG_RUNTIME_DIR=: the window always opens on the compositor that starts it.  Its output goes to gowl's log.  It is not the launcher's child: the launcher watches it with a pidfd (=pidfd_open=; polling once a second without one) and cannot know its exit status, so it counts as having ended well.  If =spawn= fails, or with sway, none, or =multibox.compositor-spawn: false=, the launcher starts the client itself as before; under gowl its window then opens tiled and floats into its slot within about 150 ms.
+
+** Finding the box windows
+
+A box window is found by the process the launcher started (a native Wayland window's pid is the client's) and by its title, which the client sets to =librefall-box-N - Name= (=LF_BOX_TITLE_PREFIX=, =lf_box_title_box()=; an XWayland window's pid may be the X server's).  The Wayland app id cannot carry the box number: raylib's GLFW resets its window hints when it opens a window, and librefall does not modify raylib.  Other windows are never touched; a dialog of a box (a window with a =parent=) is not its game window.
+
+** gowl's events
+
+=LfBoxPlacerGowl= subscribes to =window.added=, =window.removed=, =window.changed=, =window.focus= and =monitor.*= on a second connection (the gowl-msg skill: watch, do not poll; one connection for calls, one for events):
+
+- a box window opening, or opening again after it closed, lines the boxes up (=LfBoxPlacer::changed=, after 150 ms so a burst of events lines up once);
+- an output appearing, going or changing its size or bars does the same: the layout is chosen again for the new shape;
+- with =multibox.keep-placed= (on), a box window moved or resized out of its slot (=window.changed= with =geometry=, =floating= or =monitor=) is put back, once per new geometry: a window that cannot take its size (a minimum size) is left where it ends up, so there is no loop;
+- =window.focus= says which box has the focus (=LfBoxPlacer::focused=), for =/box next= and main-follows-focus.
+
+Errors come back by code (=LF_GOWL_ERROR=: =-32001= no such window, =-32002= refused, ...): a cmacs-embedded window refuses placement; a box whose window is not open yet is placed when it appears.  The launcher never starts a compositor and never touches any window but its own boxes.
+
+** The gowl client
+
+=LfGowlClient= is a small, self-contained client of the wire protocol (GIO and json-glib only): =lf_gowl_client_call(method, params)= sends one request and waits at most =LF_GOWL_CALL_TIMEOUT= (3) seconds for the answer with its id, skipping other lines; =lf_gowl_client_subscribe(patterns)= opens the event connection, whose events arrive as =LfGowlClient::event= from the thread-default main context (=LfGowlClient::closed= when gowl goes).  A broken call connection is dropped and the next call reconnects.  It lives in librefall rather than libregnum (a game engine has no business knowing a compositor) or a library of its own (one user so far); it depends on nothing else of librefall and can move into a GLib client library for gowl when a second program wants it.  It talks to the socket directly instead of running =gowl-msg=: one process, typed results and errors, events without a pipe.
+
+* The box controller
+
+The launcher keeps running while its clients play and hosts one =LfBoxController=:
+
+- *the seating*: =seats[slot] = box=.  Box /i/ sits in slot /i/ - 1 until told otherwise;
+- *the line-up* (=lf_box_controller_lineup()=, =/box lineup=): the outputs, the layout (fixed or chosen), the solved slots, every open box window placed, every connected client told its slot;
+- *swapping* (=lf_box_controller_set_main()=, =/box main N=; =lf_box_controller_swap()=, =/box swap A B=): the two boxes trade slots and the windows move in one placement (one =layout.apply=);
+- *the focus* (=lf_box_controller_focus()=, =/box focus N=, =/box next=, =/box previous=, by box number, wrapping): through the placer, or without one by asking the client to raise itself;
+- *focus follows main* (=multibox.focus-follows-main=, on): making a box main gives it the focus;
+- *main follows focus* (=multibox.main-follows-focus=, off): a box whose window gets the focus (a click, the compositor's keys, =/box focus N=) swaps into the main slot;
+- *the broadcast's switches*: on / off, per key group, round robin (below);
+- *labels*: each box's overlay shows its number and its character's name, or a label set with =/box label N TEXT=;
+- *the saved seating*: =/box save= writes =multibox/<group>-slots.yaml= in the configuration directory (the layout, which box sits in which slot with its character's name and label); =/box restore= reads it: boxes are seated by their character's name where it is known, then by number, and the boxes left over take the slots left over.  With =multibox.restore-slots= (on) a launch starts from the saved seating and saves it when the last client ends.
+
+** The box channel
+
+A Unix socket =<group>.boxes.sock= in the private multibox directory (=$XDG_RUNTIME_DIR/librefall/multibox=, mode 0700, the socket 0600; the same directory as the key broadcast's link), served in the launcher's main loop.  The controller checks every peer's user id; only the player's own processes reach it.  A launcher that died leaves a socket that does not answer and the next one replaces it; one that answers means another launch of the group runs (=LF_ERROR_NOT_ALLOWED=).
+
+The protocol is JSON, one object per line (at most 4096 bytes):
+
+| Direction | Message | Meaning |
+|-----------+---------+---------|
+| client -> controller | ={"op":"hello","box":N,"pid":P}= | this connection is box N |
+| client -> controller | ={"op":"name","name":"Aela"}= (or null) | its character |
+| client -> controller | ={"op":"focused"}= | its window got the focus |
+| any -> controller | ={"op":"command","id":K,"line":"main 4"}= | a command (no hello needed) |
+| controller -> client | ={"op":"slot","box":N,"slot":S,"main":B,"output":..,"x":..,"y":..,"width":..,"height":..,"scale":..,"fps":..,"label":"4 Aela","place":B}= | its slot; =place=: size (and move) yourself |
+| controller -> client | ={"op":"focus"}= | raise yourself |
+| controller -> client | ={"op":"broadcast","on":B,"off":["bars"],"round_robin":B,"source":B}= | the broadcast's switches; =source=: your presses are the ones sent |
+| controller -> client | ={"op":"reply","id":K,"ok":B,"text":".."}= | the command's answer |
+
+A client (=LfBoxClient=, the game's =multibox.box= > 0) never blocks: =lf_box_client_iterate()= every frame connects (again, once a second, while the launcher is not there), sends, reads.
+
+** Commands
+
+Every command is a line (=lf_box_controller_run_command()=), with or without =/box=:
+
+| Command | What |
+|---------+------|
+| =main N= | box N becomes the main box (swaps with the old main) |
+| =swap A B= | two boxes trade slots |
+| =focus N=, =next=, =previous= | the keyboard focus to a box |
+| =lineup= | line everything up again |
+| =layout [NAME or auto]= | the layout (=layouts= lists them) |
+| =broadcast on or off [GROUP]= | the whole key broadcast, or one key group |
+| =round-robin on or off= | presses to one box in turn |
+| =focus-follows-main on or off=, =main-follows-focus on or off= | the focus rules |
+| =label N [TEXT]= | box N's overlay label (none: the character's name) |
+| =save=, =restore= | the seating |
+| =status= (or nothing) | everything as YAML: placer, layout, outputs, slots with their boxes, names and frames, the focus, the switches |
+
+They reach the controller from:
+
+- the game: =/box ...= in the chat line or a macro (every client registers it; a client that is not a box sends it to a running launch of =multibox.group=), and the key bindings below;
+- the shell: =librefall --box-command "main 4"= (group =box=, or =--profile BASE=); the answer is printed, exit 4 when refused;
+- programs: =lf_box_send_command(group, NULL, line, &reply, &error)= or one JSON line on the socket;
+- each box's own control socket: =multibox.control= (on) gives every box =control.enabled= and =control.instance= = its profile, so =librefallctl -i box-3 status= reaches box 3 and =librefallctl -a pause= all of them (=-s multibox.control=false= on the launch line, or =-s control.enabled=false=, turns it off);
+- the control layer (U22.1, [[file:commands.org][commands.org]]): the =multibox= group of commands, =box LINE= and =box.main=, =box.swap=, =box.focus=, =box.next=, =box.previous=, =box.lineup=, =box.layout=, =box.layouts=, =box.broadcast=, =box.round-robin=, =box.label=, =box.save=, =box.restore=, =box.status= (its result is the status as JSON), from =librefallctl=, the MCP bridge (U22.2) and =lf.control.run()=.  They reach the launch of the game's =multibox.group= from any client of it, windowed or headless (=src/control/lf-control-boxes.c=).  Every box has a control socket by default (=multibox.control=), its instance its profile: =librefallctl -i box-3 box.main 3=, =librefallctl -a status=.
+
+In a box, the control layer's =window.focus= and =window.raise= go to the controller (=LfControl::window-request=), so the compositor focuses the window and the controller's focus rules apply; =window.geometry= is refused: a box's place is its slot.
+
+** Key bindings
+
+Unbound by default (every key is taken), in the key binding catalogue under Interface; chords such as =Shift+F1= work:
+
+| Action | Command |
+|--------+---------|
+| =box-main-1= .. =box-main-10= | =main N= |
+| =box-main-here= | this window's box becomes main |
+| =box-focus-1= .. =box-focus-10= | =focus N= |
+| =box-focus-next=, =box-focus-previous= | =next=, =previous= |
+| =box-lineup= | =lineup= |
+
+A key works in the window that has the focus.  For keys that work whatever has the focus, bind them in the compositor to =librefall --box-command=, e.g. in gowl's configuration a keybind spawning =librefall --box-command "main 4"=.
+
+* The key broadcast with a launch
+
+The M16 broadcast sends the presses of =multibox.actions= from the group's leader (box 1) to the others.  With the controller:
+
+- *the source follows the main box*: the controller tells each client whether it is the source (=LfMultiboxSource=: =this= or =other=, =lf_multibox_set_source()=).  A member that is the source sends its held keys up the link (=up hold=, =up let=; =lf_multibox_link_send_hold()=); the leader replays them itself and relays them to every other member, never back to the source.  Box 1's own keys are not sent while another box is main;
+- *key groups* (=multibox.key-groups=, =NAME=pattern,pattern;...=; by default =movement=, =bars=, =combat=): =/box broadcast off bars= holds that group's actions back in every client, =/box broadcast on bars= lets them go again; =/box broadcast off= stops all of it;
+- *round robin* (=multibox.round-robin=, =/box round-robin on=): each press goes to the next box in turn (the leader decides; the leader itself is one of the boxes for a member's keys), its repeats and its release follow it there; the =movement= group still goes to every box, so the group walks together.
+
+* Rendering
+
+A box client draws its 3D view at its slot's render scale (=video.render-scale= is never raised by it; the lower wins) and caps its frame rate at the slot's =fps= (0: =video.target-fps=).  Both follow the box: a box that becomes main draws at full scale and speed at once.  =multibox.labels= (on) draws the box number and the character's name in the top left corner, the main box's highlighted.
+
+* For the /librefall skill: multibox
+
+#+begin_example
+Multibox (librefall --multibox N, N = 2 .. 10): one main window and the other boxes around it,
+placed by gowl (or sway; else each client sizes itself), in a layout chosen for the monitor
+(tall-16x18 on 2560x2880: main on the bottom half, the others in up to 3 rows of 3 on top).
+
+Line up ten boxes:   librefall --multibox 10        (profiles box-1 .. box-10; --profile BASE for others)
+                     librefall --box-command lineup (again, after moving windows or monitors)
+Swap the main box:   librefall --box-command "main 4"     in game: /box main 4 (or bind box-main-4)
+Switch focus:        librefall --box-command "focus 7"    /box next, /box previous
+Pick a layout:       librefall --box-command "layout wide-16x9"   ("layouts" lists them, "auto" chooses)
+Key broadcast:       /box broadcast off bars   /box broadcast on   /box round-robin on
+Labels and seating:  /box label 3 tank   /box save   /box restore
+See everything:      librefall --box-command status   (YAML: layout, outputs, slots, boxes, focus)
+From librefallctl:   librefallctl box.main 4 | box.focus 7 | box.lineup | box.status (JSON)
+                     (each box's own socket: librefallctl -i box-3 status; all: librefallctl -a pause)
+
+The broadcast follows the main box.  Commands answer with one line (or YAML for status); a refused
+command prints why and exits 4.  Own layouts: ~/.config/librefall/multibox-layouts/NAME.yaml.
+#+end_example
+
+* Try it on your gowl
+
+On the 2560x2880 monitor with ten boxes (this runs in your own gowl session; nothing here changes gowl's configuration):
+
+#+begin_src sh
+# ten boxes: box-1 main on the bottom half, a 3x3 grid on the top half
+librefall --multibox 10 -s multibox.layout=tall-16x18 -s multibox.output=DP-1   # your monitor's name: gowl-msg -c monitors.list
+# (the layout is chosen by itself on 2560x2880; DP-1 only matters with several monitors)
+
+librefall --box-command status         # layout, outputs, every slot with its box and frame
+librefall --box-command "main 4"       # box 4 swaps into the bottom half, box 1 into box 4's cell, focus follows
+librefall --box-command "focus 7"      # the keyboard to box 7
+librefall --box-command next           # and the next one
+librefall --box-command lineup         # every box window back in its slot
+librefall --box-command "layout auto"  # choose again (after changing monitors)
+#+end_src
+
+In game the same are =/box main 4=, =/box focus 7=, =/box lineup=; bind =box-main-1= .. =box-main-10= or =box-focus-next= in the key binding window (Interface) for single keys, or bind gowl keys to =librefall --box-command ...= so they work whichever box has the focus.
+
+Checking the placement from a shell (read-only queries):
+
+#+begin_src sh
+gowl-msg -c windows.list | yq -p json '.[] | select(.title | test("^librefall-box-")) | [.title, .x, .y, .width, .height, .floating, .monitor]'
+librefall --box-command status | yq '.slots[] | [.box, .x, .y, .width, .height]'   # what they should be
+gowl-msg -s -j 'window.*'                                                          # watch them open and move
+#+end_src
+
+Each box window should be floating, on your monitor, at the frame its slot names (gowl's frames include the border), and titled =librefall-box-N - Name=; =/box status= in game shows the same.  If a box opened tiled, =multibox.compositor-spawn= could not use gowl's =spawn= (the launcher says so on its terminal); =lineup= floats it.  =multibox.placement=none= turns all of this off.
+
+What was checked here: the placer against a private headless gowl built from its source tree (=WLR_BACKENDS=headless=, pixman, its own runtime directory, an empty configuration, nothing installed, the user's session untouched): ten windows started through =spawn= opened floating exactly in their slots of =wide-16x9= on its 1280x720 output, stayed there after =lineup=, =main 4= moved them, focus followed, =focus 7= focused box 7.  The real game windows and the 2560x2880 layout on your gowl are yours to try.
+
+* Options
+
+| Option | Default | What |
+|--------+---------+------|
+| =multibox.layout= | =auto= | the layout, or =auto= |
+| =multibox.placement= | =auto= | =gowl=, =sway=, =none= or =auto= |
+| =multibox.output= | (empty) | the main output by name; empty: the focused one |
+| =multibox.screen= | (empty) | the screen(s) for placement =none= |
+| =multibox.tag= | 0 | the gowl tag of the box windows; 0: what their output shows |
+| =multibox.keep-placed= | true | put moved box windows back (gowl) |
+| =multibox.focus-follows-main= | true | the new main box gets the focus |
+| =multibox.main-follows-focus= | false | the focused box becomes main |
+| =multibox.round-robin= | false | presses to one box in turn |
+| =multibox.key-groups= | =movement=...;bars=...;combat=...= | the key groups |
+| =multibox.labels= | true | the box overlay |
+| =multibox.restore-slots= | true | start from, and save, the seating |
+| =multibox.compositor-spawn= | true | gowl starts the boxes floating in their slots |
+| =multibox.control= | true | each box's control socket, instance = its profile |
+| =multibox.box= | 0 | set by the launcher: this client's box number |
+
+The launcher reads its own =config.yaml= and =-s= options for these; the clients get =multibox.box= and their window's slot from it, and every other option given.
+
+* Tests
+
+- =tests/test-box-layout.c=: the solver on 2560x2880 for 2 .. 10 boxes (rows, even spreading, exact 3x3 cells), 16:9 at 2560x1440, 1920x1080 and 3840x2160, 21:9 and 32:9, two monitors, the choice by resolution, YAML round trips of every built-in, user layouts (a resolution match, replacing a built-in, one bad file adding none), every parse error, titles, screens;
+- =tests/test-box-controller.c=: the gowl client and placer against a mock gowl socket (=tests/fixtures/lf-test-gowl.c=: answers the wire protocol from its own threads, records calls, pushes events): one =layout.apply= for ten windows, tags, an XWayland box found by title, swapping the main box, the focus following, next and previous; gowl's events (a box window reopened, moved away once and twice, the monitor changing, main following focus); the box channel with clients (slots, names and labels, the source moving, commands from a client and from =lf_box_send_command()=, a second launch refused, the launcher restarting); the saved seating; every command's errors; sway through a stand-in =swaymsg=; detection;
+- =tests/test-box-ten.c=: ten sessions on the synthetic world with their multiboxing, links and box clients, one controller: the 3x3 grid, box 1 walking all, box 5 made main and its jump relayed to the nine others, round robin through all nine, movement still to all, a key group off, the broadcast off.
+
+No test reaches the user's compositor: =$GOWL_SOCKET= and =$SWAYSOCK= are cleared and the runtime directory is the test's own.  The mock answers every method the placer uses (=spawn= included) as gowl's =docs/ipc.org= specifies; the hermetic suite cannot start a compositor and Wayland clients, so the check against a real (private, headless) gowl was a one-off (above).

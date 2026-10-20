@@ -980,7 +980,7 @@ The last four (M16 U16.2) shape what you see of other players and of the chat ([
 
 ** =multibox=
 
-Several of your own clients on one machine (M16, [[file:online.org][online.org]] "Multiboxing"); =librefall --multibox N= sets these per client.  The broadcast is a private Unix socket among your own clients, never the network ([[file:../online/multiboxing.org][online/multiboxing.org]]).  =/follow=, =/assist= and =/target= work with =features: online= whatever these say.
+Several of your own clients on one machine (M16, [[file:online.org][online.org]] "Multiboxing"); =librefall --multibox N= sets these per client.  Since M22 a launch arranges its windows in a layout for your monitor, ISBoxer style; the layout options are read by the launcher (its own =config.yaml= and =-s=) ([[file:../control/multibox-layouts.org][control/multibox-layouts.org]]).  The broadcast is a private Unix socket among your own clients, never the network ([[file:../online/multiboxing.org][online/multiboxing.org]]).  =/follow=, =/assist= and =/target= work with =features: online= whatever these say.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -991,6 +991,21 @@ Several of your own clients on one machine (M16, [[file:online.org][online.org]]
 | =multibox.follow-distance= | =3.0= | 1.0 .. 20.0 | Metres /follow stays behind the member it follows |
 | =multibox.window-x= | =-1= | -1 .. 16384 | The game window's left edge on the desktop when it opens (-1: where the system puts it; Wayland compositors may ignore it) |
 | =multibox.window-y= | =-1= | -1 .. 16384 | The game window's top edge on the desktop when it opens (-1: where the system puts it) |
+| =multibox.box= | =0= | 0 .. 10 | The box number =librefall --multibox= gave this client: it connects to the launcher's box controller for its slot, render scale, frame rate cap, label and =/box= (M22) |
+| =multibox.layout= | ="auto"= | string | The layout of a =--multibox= launch: =auto= (by the main monitor's resolution and aspect ratio) or a name: =tall-16x18=, =wide-16x9=, =ultrawide-21x9=, =superwide-32x9=, =dual-monitor=, =fallback=, or one of yours in =multibox-layouts/*.yaml= (M22) |
+| =multibox.placement= | ="auto"= | string | How the launch places its windows: =auto= (gowl when it answers, else sway, else none), =gowl=, =sway=, =none= (each client sizes, and on X11 moves, its own window) (M22) |
+| =multibox.output= | =""= | string | The monitor the main box goes on, by name (=DP-1=); empty: the focused one (M22) |
+| =multibox.screen= | =""= | string | The screen to lay out on without a compositor protocol: =WIDTHxHEIGHT=, several joined by commas; empty: 1920x1080 (M22) |
+| =multibox.tag= | =0= | 0 .. 31 | The gowl tag the box windows go on; 0: what their monitor shows (M22) |
+| =multibox.keep-placed= | =true= | boolean | Under gowl, a box window moved out of its slot is put back (M22) |
+| =multibox.focus-follows-main= | =true= | boolean | Making a box main gives it the keyboard focus (M22) |
+| =multibox.main-follows-focus= | =false= | boolean | A box that gets the focus (a click, the compositor's keys) becomes main (M22) |
+| =multibox.round-robin= | =false= | boolean | Each broadcast press goes to the next box in turn; movement still goes to all (M22) |
+| =multibox.key-groups= | ="movement=move-*,strafe-*,turn-*,jump,run;bars=action-bar-*;combat=ready-weapon,recast-spell"= | string | Named groups of broadcast actions that =/box broadcast on= or =off GROUP= switches (M22) |
+| =multibox.labels= | =true= | boolean | Each box shows its number and character's name in a corner, the main box's highlighted (M22) |
+| =multibox.restore-slots= | =true= | boolean | A launch starts from the seating =/box save= (or the last launch) left (M22) |
+| =multibox.compositor-spawn= | =true= | boolean | Under gowl the compositor starts each box floating in its slot (no tiled first frame); off: the launcher starts them (M22) |
+| =multibox.control= | =true= | boolean | Each box gets its control socket, instance = its profile, for =librefallctl -i box-3= (M22) |
 | =online.rule-timeout= | =0= | int (0 .. 10000) | Milliseconds a formula the realm's mods decide (formula-gold, ...) waits for the server's value before the game's own value stands; 0 (the default since the gaps unit) never waits: the question goes out in the background and its answer serves the next same formula; an answer stands ten seconds for the same fields; nothing is asked in a realm-run room (M16 U16.5, [[file:../online/server-mods.org][online/server-mods.org]]) |
 | =online.datagrams= | =true= | bool | Ask the realm for the room state over a DTLS datagram channel (UDP) after the log-in; the TLS stream carries it until the channel is up and again when UDP is blocked or falls silent (the gaps unit, [[file:../online/architecture.org][online/architecture.org]]) |
 

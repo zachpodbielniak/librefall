@@ -32,6 +32,9 @@ G_DECLARE_FINAL_TYPE(LfWorldState, lf_world_state, LF, WORLD_STATE, LrgGameState
 #define LF_TYPE_TRANSITION_STATE (lf_transition_state_get_type())
 G_DECLARE_FINAL_TYPE(LfTransitionState, lf_transition_state, LF, TRANSITION_STATE, LrgGameState)
 
+/* M22 (U22.3): lf-game-boxes.c's state */
+typedef struct _LfGameBoxes LfGameBoxes;
+
 struct _LfGame {
 	GObject       parent_instance;
 
@@ -149,6 +152,9 @@ struct _LfGame {
 	GrlRenderTexture *ui_stretch_target; /* nullable */
 	gboolean          ui_stretched;    /* this frame's UI went through it */
 	gfloat            ui_stretch_rect[4]; /* x, y, width, height on the window */
+
+	/* M22 (U22.3), lf-game-boxes.c: a box of a --multibox launch */
+	LfGameBoxes      *boxes;           /* owned, nullable */
 };
 
 struct _LfGameWindow {
@@ -1098,6 +1104,35 @@ lf_game_stop_headless(LfGame *game);
  * number of sources; the window's frame and the headless loop call it */
 G_GNUC_INTERNAL void
 lf_game_dispatch_main_context(void);
+
+/*
+ * M22 (U22.3), lf-game-boxes.c: a box client of a --multibox launch
+ * (multibox.box): the box channel, its slot, label, render scale and
+ * frame rate cap, /box and the box-* key bindings.
+ */
+void
+lf_game_setup_boxes(LfGame *game);
+
+void
+lf_game_boxes_frame(LfGame *game);
+
+/* the slot's render scale, 1 when not a box */
+gdouble
+lf_game_boxes_render_scale(LfGame *game);
+
+void
+lf_game_draw_ui_boxes(
+	LfGame *game,
+	gint    width,
+	gint    height
+);
+
+void
+lf_game_shutdown_boxes(LfGame *game);
+
+/* the box client, NULL when the game is not a box of a launch */
+LfBoxClient *
+lf_game_boxes_get_client(LfGame *game);
 
 G_END_DECLS
 

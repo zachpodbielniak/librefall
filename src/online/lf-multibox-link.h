@@ -261,6 +261,54 @@ lf_multibox_link_broadcast_hold(
 );
 
 /**
+ * lf_multibox_link_send_hold:
+ * @self: an #LfMultiboxLink
+ * @action: an input action (lf_multibox_action_is_valid())
+ * @down: held down, or let go
+ * @everyone: %FALSE lets round robin (lf_multibox_link_set_round_robin())
+ *   send it to one box in turn
+ *
+ * M22 (U22.3): a held key of the broadcast source, whichever client that
+ * is.  A leader sends it to its members (as
+ * lf_multibox_link_broadcast_hold()); a member that is the source (the
+ * main box of a `--multibox` launch) sends it up, and the leader replays
+ * it itself (#LfMultiboxLink::hold) and relays it to the other members.
+ * With round robin a key goes to one box in turn, and its repeats and
+ * its release follow it there.
+ *
+ * Returns: the boxes it went to (a member: 1 when sent up)
+ */
+guint
+lf_multibox_link_send_hold(
+	LfMultiboxLink *self,
+	const gchar    *action,
+	gboolean        down,
+	gboolean        everyone
+);
+
+/**
+ * lf_multibox_link_set_round_robin:
+ * @self: an #LfMultiboxLink
+ * @on: a leader sends each held key that may rotate to one box in turn
+ *
+ * M22 (U22.3).  Only the leader's setting counts.
+ */
+void
+lf_multibox_link_set_round_robin(
+	LfMultiboxLink *self,
+	gboolean        on
+);
+
+/**
+ * lf_multibox_link_get_round_robin:
+ * @self: an #LfMultiboxLink
+ *
+ * Returns: whether round robin is on
+ */
+gboolean
+lf_multibox_link_get_round_robin(LfMultiboxLink *self);
+
+/**
  * lf_multibox_link_set_name:
  * @self: an #LfMultiboxLink
  * @name: (nullable): the client's display name on the realm, %NULL when

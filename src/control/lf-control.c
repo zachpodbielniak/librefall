@@ -1175,6 +1175,8 @@ lf_control_new(
 	lf_control_register_act(self);
 	lf_control_register_session(self);
 	lf_control_register_online(self);
+	/* M22 (U22.3): box.* for a --multibox launch */
+	lf_control_register_boxes(self);
 
 	/* events and the tick driver live on the bus, like the game's own */
 	for (i = 0; i < G_N_ELEMENTS(event_hooks); i++)

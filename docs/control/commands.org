@@ -1020,6 +1020,165 @@ Take gold from the market purse  Completes when it ends (async).
 librefallctl market withdraw 100
 #+end_src
 
+* multibox
+
+** =box=
+
+Run any /box command of this game's --multibox launch
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =line= | string | yes |  | the command: main N, swap A B, focus N, next, previous, lineup, layout [NAME], layouts, broadcast on/off [GROUP], round-robin on/off, label N TEXT, save, restore, status |
+
+#+begin_src sh
+librefallctl box main 4
+#+end_src
+
+** =box.broadcast=
+
+Switch the key broadcast, or one key group of it, on or off
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =state= | string | yes |  | on or off |
+| =group= | string | no |  | a key group of multibox.key-groups |
+
+#+begin_src sh
+librefallctl box.broadcast off bars
+#+end_src
+
+** =box.focus=
+
+Give box N's window the keyboard focus
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =box= | int | yes |  | the box, 1 .. 10 |
+
+#+begin_src sh
+librefallctl box.focus 3
+#+end_src
+
+** =box.label=
+
+Set box N's overlay label (none: its character's name)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =box= | int | yes |  | the box, 1 .. 10 |
+| =text= | string | no |  | the label |
+
+#+begin_src sh
+librefallctl box.label 3 tank
+#+end_src
+
+** =box.layout=
+
+Read or choose the multibox layout
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =name= | string | no |  | a layout's name, or auto |
+
+#+begin_src sh
+librefallctl box.layout tall-16x18
+#+end_src
+
+** =box.layouts=
+
+List the multibox layouts
+Read only.
+
+#+begin_src sh
+librefallctl box.layouts
+#+end_src
+
+** =box.lineup=
+
+Put every box window back in its slot of the layout
+
+#+begin_src sh
+librefallctl box.lineup
+#+end_src
+
+** =box.main=
+
+Make box N the main box: the windows swap slots, the focus and the key broadcast follow
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =box= | int | yes |  | the box, 1 .. 10 |
+
+#+begin_src sh
+librefallctl box.main 4
+#+end_src
+
+** =box.next=
+
+Focus the next box
+
+#+begin_src sh
+librefallctl box.next
+#+end_src
+
+** =box.previous=
+
+Focus the previous box
+
+#+begin_src sh
+librefallctl box.previous
+#+end_src
+
+** =box.restore=
+
+Seat the boxes as last saved
+
+#+begin_src sh
+librefallctl box.restore
+#+end_src
+
+** =box.round-robin=
+
+Each broadcast press to the next box in turn (on) or to all (off)
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =state= | string | yes |  | on or off |
+
+#+begin_src sh
+librefallctl box.round-robin on
+#+end_src
+
+** =box.save=
+
+Save which character sits in which slot
+
+#+begin_src sh
+librefallctl box.save
+#+end_src
+
+** =box.status=
+
+The launch: placer, layout, outputs, every slot's box, name and frame, the focus, the broadcast's switches
+Read only.
+
+#+begin_src sh
+librefallctl box.status
+#+end_src
+
+** =box.swap=
+
+Two boxes trade slots
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =a= | int | yes |  | a box |
+| =b= | int | yes |  | another box |
+
+#+begin_src sh
+librefallctl box.swap 2 7
+#+end_src
+
 * observe
 
 ** =equipment=

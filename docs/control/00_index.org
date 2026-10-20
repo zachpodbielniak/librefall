@@ -15,3 +15,4 @@ How librefall is played without the keyboard: by an agent, a script, a person at
 - [[file:autoplay.org][autoplay.org]]: the game playing itself: the built-in behaviours, script behaviours, safety and limits
 - [[file:mcp.org][mcp.org]]: the MCP server (M22 U22.2): =--mcp=, =--mcp-socket=, =--mcp-stdio=, =--mcp-http=, =librefall-mcp=, instances and several agents, the tools, the =librefall://= resources, the prompts, the event notifications
 - [[file:skill.org][skill.org]]: the =/librefall= agent skill (=skills/librefall/=): what it teaches and how to install it
+- [[file:multibox-layouts.org][multibox-layouts.org]]: multibox layouts (M22 U22.3): ISBoxer style arrangements of up to ten clients per monitor resolution in YAML, the gowl wire-protocol client, sway and no-compositor placement, the box controller and its channel, swapping the main box, the focus, the broadcast's switches, =/box=, =--box-command=, the box key bindings, a section for the =/librefall= skill
