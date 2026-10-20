@@ -499,7 +499,12 @@ ACTION_HOST(lf_script_player_talk)
 	return TRUE;
 }
 
-/* every topic of every question in the open conversation (owned) */
+/*
+ * every topic of every question in the open conversation (owned).
+ * get_topics() frees its topics with the array, so the elements are
+ * stolen into the array this returns (the same bug as librefallctl
+ * topics, Forgejo #8).
+ */
 static GPtrArray *
 all_topics(
 	LfTalkManager *talk,
@@ -508,9 +513,8 @@ all_topics(
 	g_autoptr(GEnumClass) questions = NULL;
 	GPtrArray *all;
 	guint i;
-	guint j;
 
-	all = g_ptr_array_new();
+	all = g_ptr_array_new_with_free_func((GDestroyNotify)lf_talk_topic_free);
 	questions = (GEnumClass *)g_type_class_ref(LF_TYPE_TALK_QUESTION);
 	for (i = 0; i < questions->n_values; i++) {
 		g_autoptr(GPtrArray) topics = NULL;
@@ -520,8 +524,9 @@ all_topics(
 		if (question == LF_TALK_QUESTION_NONE || (only >= 0 && question != only))
 			continue;
 		topics = lf_talk_manager_get_topics(talk, (LfTalkQuestion)question);
-		for (j = 0; topics != NULL && j < topics->len; j++)
-			g_ptr_array_add(all, g_ptr_array_index(topics, j));
+		/* extend_and_steal frees the source array after moving its elements */
+		if (topics != NULL)
+			g_ptr_array_extend_and_steal(all, (GPtrArray *)g_steal_pointer(&topics));
 	}
 	return all;
 }

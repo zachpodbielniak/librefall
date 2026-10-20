@@ -207,8 +207,8 @@ lf_talk_manager_get_greeting(LfTalkManager *self);
  *   %LF_TALK_QUESTION_WORK, %LF_TALK_QUESTION_ORGANIZATION (tell me
  *   about, with the quest topics), %LF_TALK_QUESTION_NEWS
  *
- * Returns: (transfer container) (element-type LfTalkTopic): the topics
- *   (owned by the array)
+ * Returns: (transfer full) (element-type LfTalkTopic): the topics.
+ *   The array owns them and frees them with lf_talk_topic_free().
  */
 GPtrArray *
 lf_talk_manager_get_topics(

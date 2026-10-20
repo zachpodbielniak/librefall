@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall talk m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T12:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-20T18:00:00-04:00
+#+version: 0.2.1
 
 =LfTalkManager= (=src/talk/lf-talk-manager.{h,c}=, rules in =src/talk/lf-talk-rules.c=) holds the conversation rules of a game, ported from Daggerfall Unity's =TalkManager= and =TalkManagerMCP= (MIT, rows in [[file:../licenses.org][licenses.org]]).  The session owns one (=lf_session_get_talk()=, save section ="talk"=); the talk window ([[file:talk-window.org][talk-window.org]]) and the script module =lf.talk= drive it.  Every sentence a person says is a TEXT.RSC record of the user's ARENA2 expanded with =LfMacros= ([[file:macros.org][macros.org]]); librefall ships record numbers and modifiers only.
 
@@ -42,7 +42,7 @@ A dead person cannot talk (=LF_ERROR_NOT_ALLOWED=).
 
 * Topics
 
-=lf_talk_manager_get_topics(category)= returns new =LfTalkTopic= copies; =question= says what asking it does, =LF_TALK_QUESTION_NONE= marks a group header (the window opens it like DFU's item groups).
+=lf_talk_manager_get_topics(category)= returns new =LfTalkTopic= copies in an array that owns them (transfer full: freeing the array frees the topics); =question= says what asking it does, =LF_TALK_QUESTION_NONE= marks a group header (the window opens it like DFU's item groups).
 
 | Category | Topics | DFU |
 |----------+--------+-----|

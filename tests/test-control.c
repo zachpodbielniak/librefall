@@ -821,6 +821,89 @@ test_run_headless(
 	g_assert_true(lf_control_run_headless(f->control, 0, &error));
 }
 
+/*
+ * Forgejo #8: topics and ask with no conversation.  The talk manager
+ * exists as soon as the game starts, and get_topics() still returns the
+ * standing topics.  Those captions used to be freed with the per-question
+ * arrays before the command read them.
+ */
+static void
+test_topics_without_conversation(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(JsonNode) result = NULL;
+	g_autoptr(GHashTable) expected = NULL;
+	g_autoptr(GEnumClass) questions = NULL;
+	JsonArray *list;
+	LfTalkManager *talk;
+	guint i;
+	guint n_expected;
+
+	(void)data;
+	talk = lf_session_get_talk(f->session);
+	g_assert_nonnull(talk);
+	g_assert_null(lf_talk_manager_get_npc(talk));
+	expected = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	questions = (GEnumClass *)g_type_class_ref(LF_TYPE_TALK_QUESTION);
+	n_expected = 0;
+	for (i = 0; i < questions->n_values; i++) {
+		g_autoptr(GPtrArray) topics = NULL;
+		gint question;
+		guint j;
+
+		question = questions->values[i].value;
+		if (question == LF_TALK_QUESTION_NONE)
+			continue;
+		topics = lf_talk_manager_get_topics(talk, (LfTalkQuestion)question);
+		for (j = 0; topics != NULL && j < topics->len; j++) {
+			const LfTalkTopic *topic = (const LfTalkTopic *)g_ptr_array_index(topics, j);
+
+			if (topic->caption == NULL)
+				continue;
+			g_hash_table_add(expected, g_strdup(topic->caption));
+			n_expected++;
+		}
+	}
+	g_assert_cmpuint(n_expected, >, 0);
+
+	result = run_ok(f, "topics");
+	list = json_object_get_array_member(json_node_get_object(result), "topics");
+	g_assert_cmpuint(json_array_get_length(list), ==, n_expected);
+	for (i = 0; i < json_array_get_length(list); i++) {
+		const gchar *caption = json_array_get_string_element(list, i);
+
+		g_assert_true(g_hash_table_contains(expected, caption));
+	}
+	g_clear_pointer(&result, json_node_unref);
+
+	g_assert_cmpint(run_fail(f, "ask nonsense"), ==, LRG_COMMAND_ERROR_NOT_FOUND);
+	{
+		GList *keys = NULL;
+		g_autofree gchar *quoted = NULL;
+		g_autofree gchar *line = NULL;
+		g_autoptr(LrgCommandCall) call = NULL;
+
+		keys = g_hash_table_get_keys(expected);
+		quoted = g_shell_quote((const gchar *)keys->data);
+		line = g_strdup_printf("ask %s", quoted);
+		g_list_free(keys);
+		call = lrg_command_registry_invoke_line(lf_control_get_registry(f->control), line, "test");
+		g_assert_true(lrg_command_call_is_done(call));
+		g_assert_nonnull(lrg_command_call_get_error(call));
+		g_assert_cmpint(lrg_command_call_get_error(call)->code, ==, LRG_COMMAND_ERROR_REFUSED);
+		g_assert_nonnull(strstr(lrg_command_call_get_error(call)->message, "not talking"));
+	}
+
+	/* lf.player.topics() walked the same freed pointers */
+	if (lua_available()) {
+		result = run_ok(f, "lua 'return lf.player.topics()'");
+		g_assert_nonnull(json_node_get_string(result));
+		g_assert_cmpuint(strlen(json_node_get_string(result)), >, 0);
+		g_clear_pointer(&result, json_node_unref);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -836,5 +919,7 @@ main(
 	g_test_add("/control/window-handler", Fx, NULL, fx_setup, test_window_handler, fx_teardown);
 	g_test_add("/control/socket", Fx, NULL, fx_setup, test_socket, fx_teardown);
 	g_test_add("/control/run-headless", Fx, NULL, fx_setup, test_run_headless, fx_teardown);
+	g_test_add("/control/topics-without-conversation", Fx, NULL, fx_setup,
+	           test_topics_without_conversation, fx_teardown);
 	return g_test_run();
 }
