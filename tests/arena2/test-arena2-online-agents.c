@@ -216,6 +216,25 @@ test_party_fight_loot(void)
 		realm = spawn(envp, argv);
 	}
 
+	/* --- the realm listens once its world data is loaded: wait for the
+	 * port (the agents start in two seconds, the realm may take longer
+	 * on a loaded machine; their log-in would be refused) --- */
+	{
+		g_autoptr(GSocketClient) probe = g_socket_client_new();
+		gboolean listening = FALSE;
+		guint tries;
+
+		for (tries = 0; tries < 1200 && !listening; tries++) {
+			g_autoptr(GSocketConnection) connection = NULL;
+
+			connection = g_socket_client_connect_to_host(probe, "127.0.0.1", (guint16)port, NULL, NULL);
+			listening = connection != NULL;
+			if (!listening)
+				g_usleep(100000);
+		}
+		g_assert_true(listening);
+	}
+
 	/* --- two headless agents with the online feature --- */
 	address = g_strdup_printf("online.server=localhost:%u", port);
 	ca = g_strdup_printf("online.ca-file=%s", cert);
