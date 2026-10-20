@@ -100,16 +100,24 @@ lf_config_compiler_get_include_flags(void)
 		return flags;
 
 #if defined(LF_DEV_INCLUDE_DIR) && defined(LF_DEV_LIBREGNUM_DIR)
-	/* the engine location comes from the build (LIBREGNUM_DIR), so a
-	 * worktree or out-of-tree libregnum works too */
-	return g_strdup(
+	{
+		g_autofree gchar *json = NULL;
+
+		/* the engine location comes from the build (LIBREGNUM_DIR), so a
+		 * worktree or out-of-tree libregnum works too; json-glib's
+		 * headers too (M22: libregnum's control headers, which
+		 * libregnum.h includes, use it), from pkg-config */
+		json = run_pkg_config("--cflags json-glib-1.0");
+		return g_strconcat(
 		"-I" LF_DEV_INCLUDE_DIR
 		" -I" LF_DEV_INCLUDE_DIR "/librefall"
 		" -isystem " LF_DEV_LIBREGNUM_DIR "/src"
 		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/graylib/src"
 		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/graylib/deps/raylib/src"
 		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/yaml-glib/src"
-		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/crispy/src");
+		" -isystem " LF_DEV_LIBREGNUM_DIR "/deps/crispy/src",
+		json != NULL ? " " : "", json != NULL ? json : "", NULL);
+	}
 #else
 	return g_strdup("");
 #endif
