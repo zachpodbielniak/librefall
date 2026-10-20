@@ -34,6 +34,7 @@ make tests TEST_JOBS=1   # test targets run nproc items at once after the build 
 make test-certify CERTIFY_OPTIONS="-s ai.navigation=navmesh"   # the certification with a milestone's options on
 make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests   # sanitizers (build/sanitize)
 make clean           # current build type; never `make -j clean all`
+make install-skill   # copy skills/librefall to ~/.agents/skills and link Claude and Grok
 ```
 
 Zero warnings across `make clean all`, `make clean tests` and `make gir`. Never silence a
@@ -79,6 +80,8 @@ deps/libregnum           engine submodule (brings graylib, raylib, yaml-glib, cr
 packaging/               tooling lane: deps.yaml (the one package map), install-deps.sh, export-sources.sh,
                          distrobox.sh, appimage/, packaging.mk (make install-deps, appimage,
                          distrobox, build-container); Containerfile and .forgejo/ at the top
+scripts/                 install-skill.sh (`make install-skill`)
+skills/                  the /librefall agent skill (`skills/librefall/`)
 trees/                   git worktrees for feature work (not committed)
 ```
 
@@ -251,7 +254,7 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
 
 ## Testing
 
-- `tests/test-<area>.c`, GTest, one binary each; `make tests` builds and runs them all.
+- `tests/test-<area>.c`, GTest, one binary each; `make tests` builds and runs them all, and `tests/install-skill.sh`.
 - Tests are hermetic: `G_TEST_OPTION_ISOLATE_DIRS`, fake home trees, synthetic data files
   (`tests/fixtures/lf-test-*`). Nothing may read the developer's real home, Steam library or
   ARENA2; tests may read the source tree (`LF_DEV_PROJECT_DIR`), e.g. data/ and docs/.

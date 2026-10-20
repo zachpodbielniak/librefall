@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-15T13:30:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-20T19:45:54-04:00
+#+version: 0.2.1
 
 - [[file:playthrough.org][playthrough.org]]: the manual windowed checklist for each milestone (M2 walking the opening to M7 the lanes, the main quest and the endings)
 - [[file:certification.org][certification.org]]: =make test-certify=, the M7 certification scripts and the lf.test quest harness
@@ -13,7 +13,8 @@
 
 | Target                                    | Data                         | What it proves |
 |-------------------------------------------+------------------------------+----------------|
-| =make tests=                              | synthetic fixtures only      | every =tests/test-*.c= GTest binary, hermetic (=G_TEST_OPTION_ISOLATE_DIRS=) |
+| =make tests=                              | synthetic fixtures only      | every =tests/test-*.c= GTest binary, hermetic (=G_TEST_OPTION_ISOLATE_DIRS=), and =tests/install-skill.sh= |
+| =make test-install-skill=                 | none (a temporary home)      | =scripts/install-skill.sh= publishes =skills/librefall= the way agent-skills does, and uninstalls it again ([[file:../control/skill.org][control/skill.org]]) |
 | =make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests= | synthetic fixtures only   | the same suite under AddressSanitizer and LeakSanitizer (libregnum built with =SANITIZE=1=) |
 | =make test-arena2=                        | real =ARENA2= (autodetected) | readers, builders, collision, world transitions, session start and UI art against the user's own data |
 | =make test-play=                          | real =ARENA2= (autodetected) | =tests/play/*.lua= drive a headless =LfSession= through =lf.player=, =lf.world=, =lf.test= ([[file:../../tests/play/README.org][tests/play/README.org]]) |

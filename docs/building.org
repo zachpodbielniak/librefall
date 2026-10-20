@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall building
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T23:50:00-04:00
-#+version: 0.6.2
+#+updated: 2026-10-20T19:45:54-04:00
+#+version: 0.6.3
 
 * Packages on Fedora, Arch and Ubuntu
 
@@ -80,6 +80,8 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make regen=        | regenerates =data/default-config.yaml=, =docs/configuration/reference.org= and the built-in English string table =data/l10n/en.csv= (=lf-l10n-scan= over =src/=; [[file:l10n/localization.org][l10n/localization.org]]) |
 | =make check-deps=   | names any missing =pkg-config= package and an uninitialized submodule                  |
 | =make install=      | installs library, headers, binaries, data and GIR under =PREFIX=                       |
+| =make install-skill= | copies =skills/librefall= to =~/.agents/skills/librefall= and links it for Claude and Grok; =make install= does not ([[file:control/skill.org][control/skill.org]]) |
+| =make test-install-skill= | the installer, against a temporary home (also run by =make tests=) |
 | =make clean=        | removes the current build type's outputs                                                |
 | =make clean-all=    | removes every librefall build type, then =make clean= in each checked-out submodule we maintain, and in those submodules' maintained submodules (=packaging/clean-owned-deps.sh=) |
 | =make show-config=  | prints the effective build configuration                                                |

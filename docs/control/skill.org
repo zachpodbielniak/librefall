@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall control mcp agents skill
 #+created: 2026-10-19T18:00:00-04:00
-#+updated: 2026-10-19T18:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T19:45:54-04:00
+#+version: 0.2.0
 
 * What it is
 
@@ -34,15 +34,31 @@ It teaches an agent to:
 
 * Installing it
 
-The skill is not installed by the build or by =make install=; copy or link it into the agent host's skill directory.  For Claude Code (per user):
+=make install= installs the game and does not install this skill.  =make install-skill= does, using the same directories as the agent-skills installer (=scripts/install.sh= in that repository):
 
-#+begin_src sh
-mkdir -p ~/.claude/skills
-ln -s "$(pwd)/skills/librefall" ~/.claude/skills/librefall      # follows the checkout
-# or, a copy that does not change with the tree:
-cp -r skills/librefall ~/.claude/skills/
+| Where | What |
+|-------+------|
+| =~/.agents/skills/librefall/= | an independent copy of the bundle.  Links inside the bundle are followed, so editing or moving this checkout does not change the installed skill.  Run =make install-skill= again to refresh it |
+| =~/.claude/skills/librefall= | a link to that copy (Claude Code) |
+| =~/.grok/skills/librefall= | a link to that copy (Grok Build) |
+| OpenCode, Codex | read =~/.agents/skills= directly, so they see the copy without another link |
+
+The copy is recorded in =~/.agents/.agent-skills-state/skills/librefall=.  A replaced copy, or a file already sitting where a link should go, is moved into its own directory under =~/.agents/.agent-skills-backups/= and kept.  Those two directories are the agent-skills installer's.  This installer only publishes and removes bundles under this repository's =skills/= (today, =librefall=).  A skill installed from agent-skills stays beside it.
+
+=make uninstall-skill= removes a Claude or Grok link only when it points at the shared copy or at this checkout, and archives the shared copy when the state file says this installer wrote it.  =make list-skill= prints the copy and the links.  =make install-skill-claude=, =make install-skill-grok= and =make install-skill-opencode= still publish the shared copy and add a link only for that tool; OpenCode has no per-skill link.
+
+Override =HOME= to preview every path under another home, or set =AGENTS_HOME=, =CLAUDE_DIR=, =GROK_DIR= and =OPENCODE_DIR= one by one.  =bash scripts/install-skill.sh -h= lists the same actions; =--license= prints the AGPL.
+
+#+begin_src bash
+make install-skill
+make install-skill HOME=/tmp/librefall-skill-home
+make list-skill
+make uninstall-skill
+make test-install-skill
 #+end_src
 
-Per project instead: =.claude/skills/librefall= in the project that should have it.  Other hosts take the same directory in their own skill path.  The skill expects =librefall=, =librefallctl= and =librefall-mcp= on =PATH= (=make install=, the AppImage's =AppRun= names, or =build/release/= of a checkout added to =PATH=).
+=make test-install-skill= (also part of =make tests=) runs the installer against a temporary home.  It needs =bash=, =make= and =coreutils=.  Nothing is compiled and no package is installed.
+
+A project can still carry =.claude/skills/librefall= for itself.  =make install-skill= writes only under the directories above, never inside a project.  The skill expects =librefall=, =librefallctl= and =librefall-mcp= on =PATH= (=make install=, the AppImage's =AppRun= names, or =build/release/= of a checkout added to =PATH=).
 
 The MCP side is configured in the agent host separately, for example =claude mcp add librefall-wren -- librefall-mcp --instance wren= (one entry per character; =templates/mcp.json.template=).

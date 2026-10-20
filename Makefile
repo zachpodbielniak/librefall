@@ -148,6 +148,10 @@ tests: lib $(BIN) $(OUTDIR)/librefallctl $(TEST_BINS)
 	LSAN_OPTIONS="suppressions=$(CURDIR)/tests/lsan.supp" \
 	$(RUN_PARALLEL) $(TEST_JOBS) TEST "Test binaries" $(TEST_BINS) -- @ITEM@
 
+# The skill installer touches no build products.  Its test writes only
+# under a temporary home (tests/install-skill.sh).
+tests: test-install-skill
+
 test: tests
 
 # The opt-in real-data targets never touch the user's directories:
@@ -313,12 +317,45 @@ help:
 	@echo "  build-container  podman images $(CONTAINER_REGISTRY)/librefall[-server]:$(VERSION)"
 	@echo "  push-container   push them (needs podman login quay.io first)"
 	@echo "  install      install library, binaries, headers, data, gir"
+	@echo "  install-skill  copy skills/ to ~/.agents/skills and link Claude and Grok"
+	@echo "               (install-skill-claude|grok|opencode, uninstall-skill, list-skill)"
+	@echo "               (HOME=, or AGENTS_HOME CLAUDE_DIR GROK_DIR OPENCODE_DIR)"
+	@echo "  test-install-skill  installer checks in a temporary home (also part of tests)"
 	@echo "  clean        remove the current build type's outputs"
 	@echo "  clean-all    remove every build output, and make clean in maintained submodules"
 	@echo "  show-config  print the effective configuration"
 	@echo ""
 	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr TEST_JOBS=N (default: nproc)"
 	@echo "         FEDORA_VERSION=$(FEDORA_VERSION) UBUNTU_VERSION=$(UBUNTU_VERSION) PACKAGING_JOBS=$(PACKAGING_JOBS)"
+
+# The /librefall skill.  Same directories as agent-skills: a copy in
+# $(AGENTS_HOME)/skills and links for Claude and Grok.  Not part of
+# `install` (that target installs the game).  Passed on the recipe
+# command line so a build does not inherit them.  docs/control/skill.org.
+AGENTS_HOME ?= $(HOME)/.agents
+CLAUDE_DIR ?= $(HOME)/.claude
+GROK_DIR ?= $(HOME)/.grok
+OPENCODE_DIR ?= $(HOME)/.config/opencode
+SKILL_INSTALL_ENV = AGENTS_HOME="$(AGENTS_HOME)" CLAUDE_DIR="$(CLAUDE_DIR)" \
+	GROK_DIR="$(GROK_DIR)" OPENCODE_DIR="$(OPENCODE_DIR)"
+
+.PHONY: install-skill install-skill-claude install-skill-grok install-skill-opencode \
+	uninstall-skill list-skill test-install-skill
+
+install-skill:
+	@$(SKILL_INSTALL_ENV) bash scripts/install-skill.sh install all
+
+install-skill-claude install-skill-grok install-skill-opencode:
+	@$(SKILL_INSTALL_ENV) bash scripts/install-skill.sh install $(patsubst install-skill-%,%,$@)
+
+uninstall-skill:
+	@$(SKILL_INSTALL_ENV) bash scripts/install-skill.sh uninstall all
+
+list-skill:
+	@$(SKILL_INSTALL_ENV) bash scripts/install-skill.sh list all
+
+test-install-skill:
+	@bash tests/install-skill.sh
 
 include rules.mk
 include packaging/packaging.mk
