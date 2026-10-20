@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall control autoplay
 #+created: 2026-10-19T17:00:00-04:00
-#+updated: 2026-10-19T17:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T19:00:00-04:00
+#+version: 0.1.1
 
 * Purpose
 
@@ -56,7 +56,7 @@ end, "my-grind")
 
 * Safety
 
-- *Death*: with =death.mode= classic a death stops the run ("died").  With =death.mode= respawn or spirit autoplay waits three seconds and brings the player back (=lf_combat_feel_respawn()=; spirit: =lf_spirit_release()= then =lf_spirit_resurrect_at_healer()=, with the resurrection sickness) and goes on, up to =autoplay.max-deaths= times (0 by default: the first death stops it); a death more stops it ("died (autoplay.max-deaths reached)"), as does a way back that fails.
+- *Death*: with =death.mode= classic a death stops the run ("died").  A headless player starts again with =librefallctl new-game=; that does not resume the stopped run.  With =death.mode= respawn or spirit autoplay waits three seconds and brings the player back (=lf_combat_feel_respawn()=; spirit: =lf_spirit_release()= then =lf_spirit_resurrect_at_healer()=, with the resurrection sickness) and goes on, up to =autoplay.max-deaths= times (0 by default: the first death stops it); a death more stops it ("died (autoplay.max-deaths reached)"), as does a way back that fails.
 - *Time*: =autoplay.max-minutes= (or =max-minutes=) ends a run after that many minutes of simulation ("time limit"); at =--time-scale 4= that is a quarter of the real time.
 - *The player*: a built-in behaviour holds the agent's "play itself" with the owner =autoplay=, so in a window the first key, mouse button or pad button the player presses stops it ("input") and the game is theirs again.
 - *Resting* only when no foe is within 20 m; a run that stops while resting ends the rest.

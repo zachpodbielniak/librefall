@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall control
 #+created: 2026-10-19T17:00:00-04:00
-#+updated: 2026-10-19T17:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T19:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -118,7 +118,7 @@ The realm connection's TLS handshake runs in a worker thread and completes on th
 
 * Tests
 
-- =tests/test-control.c=: the registry (every command documented, the reference, refusals without a game, instance names), then the synthetic world driven by commands: observe, walk-to arriving and a walk replaced and stopped, move, look, turn, wait, jump, attack a rat to death by id with combat events, loot, options, pause and time scale, the window commands without a window and with a handler, save and load, Lua, quit; the socket with a client thread (JSON-RPC status, a walk answered on arrival, events); =lf_control_run_headless()= (real time, time scale, pause, quit).
+- =tests/test-control.c=: the registry (every command documented, the reference, refusals without a game, instance names), then the synthetic world driven by commands: observe, walk-to arriving and a walk replaced and stopped, move, look, turn, wait, jump, attack a rat to death by id with combat events, loot, options, pause and time scale, the window commands without a window and with a handler, save and load, Lua, quit, =set= as =key=value= and as two arguments (a bare =set= still needs a value; =get= does not write), a classic death refusing =respawn= and =new-game= starting again; the socket with a client thread (JSON-RPC status, a walk answered on arrival, events); =lf_control_run_headless()= (real time, time scale, pause, quit).
 - =tests/test-autoplay.c=: [[file:autoplay.org][autoplay.org]].
 - =tests/test-librefallctl.c=: the built =librefall --headless= on the synthetic world driven by the built =librefallctl= ([[file:librefallctl.org][librefallctl.org]]), and =--no-control=.
 - =tests/arena2/test-arena2-online-agents.c= (=make test-arena2=, real data): a local =librefall-server= with its own copy of the world and two accounts, two =--headless= games with the online feature, driven over their sockets: both log in, aldric invites brienne and she accepts (both see the group), a party chat line reaches brienne's =chat= events, aldric imports its realm character, attacks the nearest realm foe on its floor until the realm says it died, and loots the realm's body.

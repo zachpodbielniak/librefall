@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T12:00:00-04:00
-#+version: 0.6.1
+#+updated: 2026-10-20T19:00:00-04:00
+#+version: 0.6.2
 
 The windows of milestone 3 (unit U3.7, [[file:../design/m3-contract.org][m3-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]): every part has a global name, so addons (M10) can hide, move, retexture or replace any of them, and both skins ([[file:skins.org][skins.org]]) draw them without any skin-specific code.  Layouts are the classic 320x200 ones of Daggerfall Unity's windows (MIT, see [[file:../licenses.org][licenses.org]]); the art comes from the user's ARENA2 at runtime.
 
@@ -131,7 +131,7 @@ The detail bar of the art has no librefall setting yet and takes no clicks.  Whi
 
 * Death screen (=DeathScreen=)
 
-=LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on.  When a front end started the game (=lf_front_end_attach_ui()= registered it with these windows, weakly) the death screen closes and =lf_front_end_return_to_title()= sends the player back to the title menu, as Daggerfall Unity's =PlayerDeath= returns to its start window ([[file:../game/front-end.org][game/front-end.org]]); New Game and Load start again from there, and leaving the load window at the title stays at the title.  Without a front end (=--new-game=, headless runs, =--load=): with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).
+=LfSession::player-died= closes every window, fires =PLAYER_DEAD= and opens the death screen.  =DeathScreenFade= (black over the canvas) fades in over =LF_UI_WIN_DEATH_FADE_SECONDS= (2, DFU =PlayerDeath.FadeDuration=); after =LF_UI_WIN_DEATH_SCREEN_SECONDS= (3, =TimeBeforeReset=) =DeathScreenImage= (=classic:DIE_00I0.IMG=, the panel) shows.  From then a click or Escape steps on.  When a front end started the game (=lf_front_end_attach_ui()= registered it with these windows, weakly) the death screen closes and =lf_front_end_return_to_title()= sends the player back to the title menu, as Daggerfall Unity's =PlayerDeath= returns to its start window ([[file:../game/front-end.org][game/front-end.org]]); New Game and Load start again from there, and leaving the load window at the title stays at the title.  Without a front end (=--new-game=, headless runs, =--load=): with saves to load the load window opens over the death screen (leaving it while still dead comes back to the death screen), otherwise a new game starts with the configured start (=lf_new_game_options_new_from_config()=, =lf_new_game_start()=).  Headless has no click: =librefallctl new-game= runs that same start in the running session.
 
 * Options (=OptionsWindow=, M4)
 

@@ -296,6 +296,15 @@ Move in a direction for some seconds (forward, back, left, right; up and down sw
 librefallctl move forward 2 run=true
 #+end_src
 
+** =new-game=
+
+Start a new game in this session (the configured start). After a classic death with no save, this is how a headless game goes on
+Destructive.
+
+#+begin_src sh
+librefallctl new-game
+#+end_src
+
 ** =quest-accept=
 
 Take the work a person offers (or a named quest)
@@ -410,15 +419,15 @@ librefallctl sell 'Ruby'
 
 ** =set=
 
-Set an option (as --set key=value) and read it back
+Set an option (key=value, or key then value) and read it back
 
 | Parameter | Type | Required | Default | Description |
 |-----------+------+----------+---------+-------------|
-| =key= | string | yes |  | a dotted option ('camera.mode') |
-| =value= | string | yes |  | the value |
+| =key= | string | yes |  | a dotted option, or key=value |
+| =value= | string | no |  | the value, when not given as key=value |
 
 #+begin_src sh
-librefallctl set world.time-scale 24
+librefallctl set death.mode=respawn
 #+end_src
 
 ** =shop=

@@ -16,14 +16,14 @@ Every headless game (`librefall --headless`) and every windowed game with `contr
 
 ## Commands
 
-The game's own commands, discovered at run time: `librefallctl help` lists them by group, `librefallctl help walk-to` explains one (parameters, types, defaults, an example). The text form is positional or `key=value`: `walk-to 12.0 0 4.5`, `nearby 20 hostile`, `autoplay start grind radius=30`. Two words of a group join: `autoplay start grind` is `autoplay.start`, `window focus` is `window.focus`, `online status` is `online.status`.
+The game's own commands, discovered at run time: `librefallctl help` lists them by group, `librefallctl help walk-to` explains one (parameters, types, defaults, an example). The text form is positional or `key=value`: `walk-to 12.0 0 4.5`, `nearby 20 hostile`, `autoplay start grind radius=30`. `set` itself takes `key=value` or two arguments (`set death.mode=respawn`, `set death.mode respawn`); `get` only reads. After a classic death with no save, `new-game` starts again from the configured start in this session. It does not load a save and it does not resume an autoplay run a death already stopped. Two words of a group join: `autoplay start grind` is `autoplay.start`, `window focus` is `window.focus`, `online status` is `online.status`.
 
 The groups (each grows with the game; trust `help`, not this list):
 
 | Group | Commands |
 |---|---|
 | observe | `status`, `vitals`, `position`, `nearby`, `inventory`, `equipment`, `spells`, `quests`, `map`, `messages`, `target`, `party`, `roster`, `time`, `info` |
-| act | `walk-to`, `approach`, `follow-waypoint`, `exit`, `move`, `jump`, `turn`, `look`, `face`, `stop`, `activate`, `attack`, `fight`, `auto-attack`, `swing`, `cast`, `equip`, `unequip`, `use-item`, `loot`, `loot-all`, `talk`, `topics`, `ask`, `quest-accept`, `shop`, `buy`, `sell`, `repair`, `travel`, `rest`, `wait`, `answer`, `respawn`, `save`, `load`, `saves` |
+| act | `walk-to`, `approach`, `follow-waypoint`, `exit`, `move`, `jump`, `turn`, `look`, `face`, `stop`, `activate`, `attack`, `fight`, `auto-attack`, `swing`, `cast`, `equip`, `unequip`, `use-item`, `loot`, `loot-all`, `talk`, `topics`, `ask`, `quest-accept`, `shop`, `buy`, `sell`, `repair`, `travel`, `rest`, `wait`, `answer`, `respawn`, `new-game`, `save`, `load`, `saves` |
 | control | `pause`, `resume`, `time-scale`, `screenshot`, `quit`, `set`, `get`, `macro`, `lua`, `run-script` |
 | autoplay | `autoplay.start`, `autoplay.stop`, `autoplay.status`, `autoplay.list` |
 | window | `window.info`, `window.focus`, `window.raise`, `window.geometry`, `window.title`, `focus`, `raise` |

@@ -10,7 +10,7 @@
  * around, target, cast, equip, use items, loot, talk and ask, buy, sell
  * and repair, travel, rest and wait, save and load, accept a quest,
  * run a macro, a Lua snippet or a script, set an option, answer a
- * message box, come back after a death.  Commands that take time
+ * message box, come back after a death, start a new game.  Commands that take time
  * (walk-to, approach, follow-waypoint, attack, fight, loot-all, exit,
  * move, rest, wait) are async: they complete when they end, fail with
  * a message, or are cancelled by a newer command of the same kind.
@@ -1667,6 +1667,23 @@ cmd_run_script(
 	lrg_command_call_return_object(call, object);
 }
 
+/* key=value in one argument.  FALSE when there is no '=' or the key is empty. */
+static gboolean
+split_assignment(
+	const gchar  *text,
+	gchar       **key,
+	gchar       **value
+){
+	const gchar *eq;
+
+	eq = strchr(text, '=');
+	if (eq == NULL || eq == text)
+		return FALSE;
+	*key = g_strndup(text, (gsize)(eq - text));
+	*value = g_strdup(eq + 1);
+	return TRUE;
+}
+
 static void
 cmd_set(
 	LrgCommand     *command,
@@ -1677,14 +1694,30 @@ cmd_set(
 	GError *error = NULL;
 	LfConfig *config;
 	g_autofree gchar *value = NULL;
+	g_autofree gchar *split_key = NULL;
+	g_autofree gchar *split_value = NULL;
 	JsonObject *object;
 	const gchar *key;
+	const gchar *setting;
+	gboolean is_set;
 
 	(void)command;
 	config = self->config;
+	is_set = g_strcmp0(lrg_command_call_get_name(call), "set") == 0;
 	key = lrg_command_call_get_string(call, "key");
-	if (lrg_command_call_has_param(call, "value") &&
-	    !lf_config_set_from_string(config, key, lrg_command_call_get_string(call, "value"), &error)) {
+	setting = NULL;
+	/* the summary promises key=value; the two-argument form stays */
+	if (lrg_command_call_has_param(call, "value"))
+		setting = lrg_command_call_get_string(call, "value");
+	else if (is_set && key != NULL && split_assignment(key, &split_key, &split_value)) {
+		key = split_key;
+		setting = split_value;
+	} else if (is_set) {
+		lrg_command_call_return_new_error(call, LRG_COMMAND_ERROR_INVALID_PARAMS,
+		                                  "set: missing required parameter value");
+		return;
+	}
+	if (setting != NULL && !lf_config_set_from_string(config, key, setting, &error)) {
 		lf_control_fail(call, error);
 		return;
 	}
@@ -1750,6 +1783,47 @@ cmd_respawn(
 	}
 	object = json_object_new();
 	json_object_set_boolean_member(object, "alive", !lf_session_is_player_dead(session));
+	lrg_command_call_return_object(call, object);
+}
+
+/*
+ * cmd_new_game:
+ * The death screen's way on when nothing is saved (lf_ui_death_screen_advance()):
+ * a new game from the configured start.  A headless classic death has no
+ * screen to click and no title menu, so this command is that step.  It
+ * also starts again while the player is alive.  death.mode is left alone.
+ */
+static void
+cmd_new_game(
+	LrgCommand     *command,
+	LrgCommandCall *call,
+	gpointer        user_data
+){
+	g_autoptr(LfNewGameOptions) options = NULL;
+	GError *error = NULL;
+	LfSession *session;
+	JsonObject *object;
+	const gchar *name;
+	const gchar *class_name;
+	const gchar *space;
+
+	(void)command;
+	session = lf_control_require_session(CTL(user_data), call);
+	if (session == NULL)
+		return;
+	options = lf_new_game_options_new_from_config(lf_session_get_config(session));
+	if (!lf_new_game_start(session, options, &error)) {
+		lf_control_fail(call, error);
+		return;
+	}
+	name = lf_session_get_player_name(session);
+	class_name = lf_session_get_player_class(session);
+	space = lf_enum_to_nick(LF_TYPE_SPACE, (gint)lf_world_get_space(lf_session_get_world(session)));
+	object = json_object_new();
+	json_object_set_boolean_member(object, "alive", !lf_session_is_player_dead(session));
+	json_object_set_string_member(object, "character", name != NULL ? name : "");
+	json_object_set_string_member(object, "class", class_name != NULL ? class_name : "");
+	json_object_set_string_member(object, "space", space != NULL ? space : "");
 	lrg_command_call_return_object(call, object);
 }
 
@@ -2005,11 +2079,11 @@ lf_control_register_act(LfControl *self)
 	              LRG_COMMAND_FLAG_NONE);
 	param(command, "path", LRG_COMMAND_PARAM_STRING, TRUE, "the script's path");
 
-	command = add(self, "set", "Set an option (as --set key=value) and read it back", cmd_set,
-	              "set world.time-scale 24", LRG_COMMAND_FLAG_NONE);
-	param(command, "key", LRG_COMMAND_PARAM_STRING, TRUE, "a dotted option ('camera.mode')");
+	command = add(self, "set", "Set an option (key=value, or key then value) and read it back", cmd_set,
+	              "set death.mode=respawn", LRG_COMMAND_FLAG_NONE);
+	param(command, "key", LRG_COMMAND_PARAM_STRING, TRUE, "a dotted option, or key=value");
 	lrg_command_add_param_full(command, "value", LRG_COMMAND_PARAM_STRING,
-	                           LRG_COMMAND_PARAM_FLAG_REQUIRED | LRG_COMMAND_PARAM_FLAG_REST, "the value");
+	                           LRG_COMMAND_PARAM_FLAG_REST, "the value, when not given as key=value");
 	command = add(self, "get", "Read an option", cmd_set, "get camera.mode", LRG_COMMAND_FLAG_READ_ONLY);
 	param(command, "key", LRG_COMMAND_PARAM_STRING, TRUE, "a dotted option");
 
@@ -2021,4 +2095,7 @@ lf_control_register_act(LfControl *self)
 
 	add(self, "respawn", "Come back after a death (death.mode respawn): at the respawn point with the "
 	    "death.* penalties", cmd_respawn, "respawn", LRG_COMMAND_FLAG_NONE);
+	add(self, "new-game", "Start a new game in this session (the configured start). After a classic "
+	    "death with no save, this is how a headless game goes on", cmd_new_game, "new-game",
+	    LRG_COMMAND_FLAG_DESTRUCTIVE);
 }

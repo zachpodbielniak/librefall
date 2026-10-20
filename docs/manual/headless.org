@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual control
 #+created: 2026-10-19T17:00:00-04:00
-#+updated: 2026-10-19T17:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T19:00:00-04:00
+#+version: 0.1.1
 
 librefall can run the whole game without a window: no graphics card, no sound, nothing on the screen, every rule of the game still running.  You (or a program, or an AI agent) play it with commands, and it can play itself while you are away.  M22.
 
@@ -34,6 +34,10 @@ librefallctl save my-slot && librefallctl quit
 #+end_src
 
 =librefallctl help= lists every command; [[file:../control/librefallctl.org][control/librefallctl.org]] is its manual and [[file:../control/commands.org][control/commands.org]] the reference.  With several games running, pick one with =-i NAME=; =-a= sends a command to all of them.
+
+* Options and a classic death
+
+=librefallctl set death.mode=respawn= sets an option the way =--set key=value= is written; =set death.mode respawn= is the same thing.  =get= only reads.  With =death.mode= classic (the default) a death stays dead and =respawn= is refused.  In a window the death screen starts a new game when nothing is saved.  Headless has no click and no title menu: =librefallctl new-game= starts again from the configured start in this session.  =librefallctl load SLOT= is how a save comes back.  =new-game= does not resume an autoplay run that a death already stopped.
 
 * Letting it play itself
 

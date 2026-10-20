@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall session
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T19:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -93,6 +93,10 @@ new game
 #+end_example
 
 =--script FILE= loads at =world-ready= through the mod host (U2.8); a script ends the run with =lf.test.quit(N)= (=lf_session_request_quit()=).
+
+* =librefallctl new-game=
+
+A running session starts again with =librefallctl new-game=: the configured start (=lf_new_game_options_new_from_config()=, then =lf_new_game_start()=), including while the player is dead.  After a classic death with no save, a headless game has no death-screen click and no title menu, so this command is how it goes on.  =load= is still how a save comes back, and =death.mode= is left as it is.  The reply names =alive=, =character=, =class= and the =space= nick.
 
 | Exit status | Meaning |
 |-------------+---------|

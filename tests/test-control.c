@@ -237,7 +237,7 @@ test_registry(void)
 		"move", "jump", "turn", "look", "face", "stop", "activate", "attack", "fight", "auto-attack", "swing",
 		"cast", "equip", "unequip", "use-item", "loot", "loot-all", "talk", "topics", "ask", "quest-accept",
 		"shop", "buy", "sell", "repair", "travel", "rest", "wait", "save", "load", "saves", "macro", "lua",
-		"run-script", "set", "get", "answer", "respawn", "pause", "resume", "time-scale", "screenshot", "quit",
+		"run-script", "set", "get", "answer", "respawn", "new-game", "pause", "resume", "time-scale", "screenshot", "quit",
 		"info", "window.info", "window.focus", "window.raise", "window.geometry", "window.title",
 		"autoplay.start", "autoplay.stop", "autoplay.status", "autoplay.list", "online.connect",
 		"online.disconnect", "online.status", "online.say", "online.players", "slash", "party.status",
@@ -277,6 +277,9 @@ test_registry(void)
 	g_assert_no_error(error);
 	g_assert_false(json_object_get_boolean_member(json_node_get_object(info), "game"));
 	call = lrg_command_registry_invoke_line(registry, "status", "test");
+	g_assert_error(lrg_command_call_get_error(call), LRG_COMMAND_ERROR, LRG_COMMAND_ERROR_REFUSED);
+	g_clear_object(&call);
+	call = lrg_command_registry_invoke_line(registry, "new-game", "test");
 	g_assert_error(lrg_command_call_get_error(call), LRG_COMMAND_ERROR, LRG_COMMAND_ERROR_REFUSED);
 	g_clear_object(&call);
 	call = lrg_command_registry_invoke_line(registry, "walk-to 1 2 3", "test");
@@ -904,6 +907,69 @@ test_topics_without_conversation(
 	}
 }
 
+/*
+ * Forgejo #9: help describes set as key=value, and that form used to be
+ * refused before the handler ran.  get must not treat key=value as a
+ * write.  A classic death refuses respawn; new-game is the headless way
+ * on (the death screen's start, in this session).
+ */
+static void
+test_set_equals_and_new_game(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(JsonNode) result = NULL;
+	g_autoptr(LrgCommandCall) call = NULL;
+	JsonObject *object;
+
+	(void)data;
+
+	result = run_ok(f, "set world.time-scale=24");
+	object = json_node_get_object(result);
+	g_assert_cmpstr(json_object_get_string_member(object, "key"), ==, "world.time-scale");
+	g_assert_true(g_str_has_prefix(json_object_get_string_member(object, "value"), "24"));
+	g_clear_pointer(&result, json_node_unref);
+	result = run_ok(f, "get world.time-scale");
+	g_assert_true(g_str_has_prefix(json_object_get_string_member(json_node_get_object(result), "value"), "24"));
+	g_clear_pointer(&result, json_node_unref);
+
+	/* the two-argument form still writes */
+	result = run_ok(f, "set world.time-scale 12");
+	g_assert_true(g_str_has_prefix(json_object_get_string_member(json_node_get_object(result), "value"), "12"));
+	g_clear_pointer(&result, json_node_unref);
+
+	call = lrg_command_registry_invoke_line(lf_control_get_registry(f->control),
+	                                        "set world.time-scale", "test");
+	g_assert_true(lrg_command_call_is_done(call));
+	g_assert_nonnull(lrg_command_call_get_error(call));
+	g_assert_cmpint(lrg_command_call_get_error(call)->code, ==, LRG_COMMAND_ERROR_INVALID_PARAMS);
+	g_assert_nonnull(strstr(lrg_command_call_get_error(call)->message, "missing required parameter value"));
+	g_clear_object(&call);
+
+	/* get does not split, and the earlier write is still there */
+	g_assert_cmpint(run_fail(f, "get world.time-scale=24"), ==, LRG_COMMAND_ERROR_NOT_FOUND);
+	result = run_ok(f, "get world.time-scale");
+	g_assert_true(g_str_has_prefix(json_object_get_string_member(json_node_get_object(result), "value"), "12"));
+	g_clear_pointer(&result, json_node_unref);
+
+	lf_entity_die(LF_ENTITY(lf_session_get_player(f->session)), NULL);
+	g_assert_true(lf_session_is_player_dead(f->session));
+	call = lrg_command_registry_invoke_line(lf_control_get_registry(f->control), "respawn", "test");
+	g_assert_true(lrg_command_call_is_done(call));
+	g_assert_nonnull(lrg_command_call_get_error(call));
+	g_assert_cmpint(lrg_command_call_get_error(call)->code, ==, LRG_COMMAND_ERROR_REFUSED);
+	g_assert_nonnull(strstr(lrg_command_call_get_error(call)->message, "death.mode is classic"));
+	g_clear_object(&call);
+
+	result = run_ok(f, "new-game");
+	object = json_node_get_object(result);
+	g_assert_true(json_object_get_boolean_member(object, "alive"));
+	g_assert_cmpuint(strlen(json_object_get_string_member(object, "character")), >, 0);
+	g_assert_cmpstr(json_object_get_string_member(object, "space"), ==, "dungeon");
+	g_assert_false(lf_session_is_player_dead(f->session));
+	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(lf_session_get_player(f->session))), >, 0);
+}
+
 gint
 main(
 	gint    argc,
@@ -921,5 +987,7 @@ main(
 	g_test_add("/control/run-headless", Fx, NULL, fx_setup, test_run_headless, fx_teardown);
 	g_test_add("/control/topics-without-conversation", Fx, NULL, fx_setup,
 	           test_topics_without_conversation, fx_teardown);
+	g_test_add("/control/set-equals-and-new-game", Fx, NULL, fx_setup,
+	           test_set_equals_and_new_game, fx_teardown);
 	return g_test_run();
 }

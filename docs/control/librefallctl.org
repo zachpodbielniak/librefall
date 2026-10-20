@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall control manual
 #+created: 2026-10-19T17:00:00-04:00
-#+updated: 2026-10-19T17:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T19:00:00-04:00
+#+version: 0.1.1
 
 * Synopsis
 
@@ -75,6 +75,8 @@ librefallctl autoplay start grind radius=30
 librefallctl autoplay status
 librefallctl lua 'lf.player.health() .. "/" .. lf.player.max_health()'
 librefallctl time-scale 4
+librefallctl set death.mode=respawn
+librefallctl new-game
 librefallctl save agent-1 'Before the dungeon' && librefallctl quit
 librefallctl -a pause                      # every box of a multibox setup
 librefallctl -i box-3 focus                # the window commands a layout manager uses

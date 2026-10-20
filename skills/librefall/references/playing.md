@@ -1,6 +1,6 @@
 # Playing a librefall character well
 
-Daggerfall rewards caution. A character that dies loses everything since the last save (unless the game runs `death.mode spirit`), so an agent's first job is to keep it alive, its second to make progress. This page is the judgement the instructions in SKILL.md refer to.
+Daggerfall rewards caution. A character that dies loses everything since the last save (unless the game runs `death.mode spirit`), so an agent's first job is to keep it alive, its second to make progress. With `death.mode` classic (the default) the death stays: load a save, or, when there is none, `new-game` starts again from the configured start in this session. `new-game` does not resume an autoplay run a death already stopped. This page is the judgement the instructions in SKILL.md refer to.
 
 ## The loop
 
