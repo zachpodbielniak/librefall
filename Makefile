@@ -314,7 +314,7 @@ help:
 	@echo "  push-container   push them (needs podman login quay.io first)"
 	@echo "  install      install library, binaries, headers, data, gir"
 	@echo "  clean        remove the current build type's outputs"
-	@echo "  clean-all    remove every build output (not libregnum's)"
+	@echo "  clean-all    remove every build output, and make clean in maintained submodules"
 	@echo "  show-config  print the effective configuration"
 	@echo ""
 	@echo "Options: DEBUG=1 ASAN=1 UBSAN=1 BUILD_GIR=0 PREFIX=/usr TEST_JOBS=N (default: nproc)"

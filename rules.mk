@@ -237,9 +237,14 @@ clean:
 	rm -rf $(OUTDIR)
 	rm -f $(GEN_VERSION_H) $(PC_FILE)
 
+# Every build type here, then `make clean` in the submodules we maintain
+# (git.podbielniak.com, git-ssh.podbielniak.com, gitlab.com/zachpodbielniak,
+# gitlab.com/copyleft-games) and in their maintained submodules.  Third-party
+# submodules are not entered.  The next `make all` rebuilds those trees.
 clean-all:
 	rm -rf $(BUILDDIR)
 	rm -f $(GEN_VERSION_H) $(PC_FILE)
+	@MAKE="$(MAKE)" "$(PROJECT_ROOT)/packaging/clean-owned-deps.sh"
 
 # =============================================================================
 # Editor support

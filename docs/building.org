@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall building
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T22:10:00-04:00
-#+version: 0.6.1
+#+updated: 2026-10-20T23:50:00-04:00
+#+version: 0.6.2
 
 * Packages on Fedora, Arch and Ubuntu
 
@@ -81,6 +81,7 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make check-deps=   | names any missing =pkg-config= package and an uninitialized submodule                  |
 | =make install=      | installs library, headers, binaries, data and GIR under =PREFIX=                       |
 | =make clean=        | removes the current build type's outputs                                                |
+| =make clean-all=    | removes every librefall build type, then =make clean= in each checked-out submodule we maintain, and in those submodules' maintained submodules (=packaging/clean-owned-deps.sh=) |
 | =make show-config=  | prints the effective build configuration                                                |
 | =make help=         | the target list                                                                          |
 | =make install-deps= | installs =packaging/deps.yaml='s packages with dnf, pacman or apt-get; on an image-based host prints them instead (=INSTALL_DEPS_ARGS=--print=, =--dry-run=, =--minimal=, =--dev=) (tooling lane) |
@@ -90,6 +91,8 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make distrobox=    | builds and installs librefall into the distrobox =librefall-<distro>[-<version>]= (=DISTRO=fedora=, =ubuntu=, =arch=; =DISTROBOX_ARGS=) and exports its commands ([[file:packaging/distrobox.org][packaging/distrobox.org]]) |
 | =make build-container= | the podman images =CONTAINER_REGISTRY/librefall:VERSION= and =:VERSION-fedoraFEDORA_VERSION= (and =librefall-server= once it exists) ([[file:packaging/containers.org][packaging/containers.org]]) |
 | =make push-container= | pushes them; needs =podman login quay.io= by the user first |
+
+=make clean-all= is the full rebuild of the trees we maintain.  After librefall's own =build/= is removed, =packaging/clean-owned-deps.sh= walks =.gitmodules= and runs =make clean= (a default make, so a =DEBUG=1= on the =clean-all= command does not steer it) in every checked-out submodule whose remote is =git.podbielniak.com=, =git-ssh.podbielniak.com=, =gitlab.com/zachpodbielniak= or =gitlab.com/copyleft-games=, then does the same inside those.  That is libregnum, mcp-glib, graylib, yaml-glib, crispy and cad-glib, and whatever later submodule uses one of those remotes.  raylib, raudio, raygui, rpng, rres, the Steamworks SDK, manifold and solvespace are not cleaned and not entered.  A submodule that is not checked out is skipped.  The next =make all= rebuilds librefall and each cleaned tree.  =packaging/clean-owned-deps.sh --print= lists the paths and runs nothing.  graylib's own =make clean= drops the platform marker it keeps beside its objects, so the following graylib build recompiles raylib even though this recipe never runs =make clean= inside raylib.
 
 Test runs are parallel after the build: =tests/run-parallel.sh= runs at most =TEST_JOBS= (default: one per CPU, =nproc=) test binaries or scripts at once for =make tests=, =test-arena2=, =test-play= and =test-certify=, each in its own temporary XDG and saves directories, then prints the results in order, each with its seconds, the last 40 lines of every failing log and the summary line with the run's seconds.  =TEST_JOBS=1= runs everything serially with live output (useful when debugging one failure); pass a smaller =TEST_JOBS= when other builds share the machine.  =test-window= runs =WINDOW_JOBS= scripts at once (default half of =TEST_JOBS=, at most 4, the most measured): each runs in a private headless compositor of its own and they share the GPU; on the host display (=WINDOW_DISPLAY=host=, or =auto= without mutter) they run one at a time.
 
