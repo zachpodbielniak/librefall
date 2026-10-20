@@ -7,7 +7,7 @@ librefall plays /The Elder Scrolls II: Daggerfall/ from the data of your own cop
 
 * Status
 
-Milestones 1 to 7 give the whole base game (=v0.1.0=): the world and its formats, walking and collision, combat, loot and saves, the front end, character creation, music and lighting, magic, towns, people, guilds, commerce, crime, live quests and the main quest to every one of its seven endings, certified end to end on real data.  Milestones 8 to 19, 21 and 22 add the Daggerfall Online style extras, the online realm and World of Warcraft style play; the latest, M22 (=v0.15.0=), plays the game headless and from commands, lets AI agents play their own characters over MCP, and arranges up to ten multibox clients on gowl.  The phase plan and what each milestone delivered: [[file:docs/roadmap.org][docs/roadmap.org]].
+Milestones 1 to 7 give the whole base game (=v0.1.0=): the world and its formats, walking and collision, combat, loot and saves, the front end, character creation, music and lighting, magic, towns, people, guilds, commerce, crime, live quests and the main quest to every one of its seven endings, certified end to end on real data.  Milestones 8 to 19, 21 and 22 are done: guided play, your own mods, maps and travel, loot and foes, delves, a living world, the look and VR, the sea, the online realm through raids, World of Warcraft style play, then headless play.  M20 (online guild politics) is not scheduled.  The current release is =v0.15.6=.  M22 (=v0.15.0=) plays the game headless and from commands, lets AI agents play their own characters over MCP, and arranges up to ten multibox clients on gowl.  The modern and Plus skins take a colour theme (=ui.theme=: =ellesmere= by default, dark panels and a teal accent, or =gilt=, the earlier slate and gold) and, at =ui.scale= 0, keep the pixel size of a 1280x720 window, so a larger window shows more of the canvas instead of stretching that layout.  The phase plan and what each milestone delivered: [[file:docs/roadmap.org][docs/roadmap.org]].
 
 * Quick start
 
@@ -60,6 +60,9 @@ build/release/librefall --new-game --quick-start --camera third   # straight int
 - =librefall --headless=: the whole game with no window, GPU or sound, played from commands with =librefallctl= over its control socket (=librefallctl status=, =walk-to=, =attack nearest=, =autoplay start grind=, =save=, =quit=), or playing itself ([[file:docs/manual/headless.org][docs/manual/headless.org]], [[file:docs/control/00_index.org][docs/control/]])
 - =librefall --mcp= and =librefall-mcp=: AI agents play a character over the Model Context Protocol (every command a tool, long ones answering when they end), headless or beside you online; the =/librefall= agent skill in [[file:skills/librefall/SKILL.md][skills/librefall/]] teaches an agent to use it ([[file:docs/control/mcp.org][docs/control/mcp.org]], [[file:docs/control/skill.org][docs/control/skill.org]])
 - =librefall --multibox N=: up to ten clients in ISBoxer style layouts per monitor resolution on gowl (or sway), with a main box, a grid of the others and the key broadcast ([[file:docs/control/multibox-layouts.org][docs/control/multibox-layouts.org]])
+- =librefall --modern-ui=: the Plus skin, the modern HUD and the other modern-UI options for one run (the Video page's Modern UI row saves the same set).  =ui.theme= is =ellesmere= or =gilt=; =ui.scale= 0 holds the 1280x720 pixel size ([[file:docs/manual/options.org][docs/manual/options.org]], [[file:docs/ui/skins.org][docs/ui/skins.org]])
+- =librefall --vr=: play in a headset through OpenXR when a runtime and a headset are present; without them it says why and exits 9 ([[file:docs/vr/00_index.org][docs/vr/]], [[file:docs/manual/command-line.org][docs/manual/command-line.org]])
+- =librefall-server=: host a realm.  Online play stays off until you turn the feature on ([[file:docs/manual/online.org][docs/manual/online.org]])
 
 * The manual
 
@@ -69,7 +72,9 @@ build/release/librefall --new-game --quick-start --camera third   # straight int
 - [[file:docs/manual/controls.org][controls and key bindings]], [[file:docs/manual/playing.org][playing]], [[file:docs/manual/saves.org][saves and classic save import]]
 - [[file:docs/manual/command-line.org][the command line]], [[file:docs/manual/options.org][every option of config.yaml]], [[file:docs/manual/c-config.org][config.c and hooks]], [[file:docs/manual/mods.org][mods and UI addons]]
 - [[file:docs/manual/headless.org][headless play, librefallctl and autoplay]]
-- [[file:docs/manual/beyond-classic.org][third person and the other added features]], [[file:docs/manual/main-quest.org][the main quest and its endings]], [[file:docs/manual/differences.org][known differences]], [[file:docs/manual/troubleshooting.org][troubleshooting]]
+- [[file:docs/manual/online.org][online play and hosting a realm]], [[file:docs/manual/chat.org][chat, friends and other players]]
+- [[file:docs/manual/overhauls.org][texture, sound and UI packs you own]], [[file:docs/manual/translations.org][translations]], [[file:docs/manual/loot-filter.org][the loot filter]], [[file:docs/manual/photo-mode.org][photo mode]]
+- [[file:docs/manual/beyond-classic.org][third person and the other added features]], [[file:docs/manual/main-quest.org][the main quest and its endings]], [[file:docs/manual/differences.org][known differences]], [[file:docs/manual/lf-dump.org][lf-dump]], [[file:docs/manual/troubleshooting.org][troubleshooting]]
 
 * For developers
 
