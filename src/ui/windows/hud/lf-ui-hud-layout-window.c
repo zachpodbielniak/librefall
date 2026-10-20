@@ -16,6 +16,7 @@
 
 #include "librefall.h"
 #include "ui/windows/lf-ui-windows-private.h"
+#include "ui/lf-ui-private.h"
 
 #include <libregnum.h>
 
@@ -90,6 +91,66 @@ set_status(
 
 /* --- refresh --- */
 
+/*
+ * label_size:
+ * A box label's text size: measured through the skin, or (no skin, the
+ * tests' bare canvas) estimated at 6 x 8 units a character.
+ */
+static void
+label_size(
+	LfUiFrame *label,
+	gfloat    *width,
+	gfloat    *height
+){
+	const gchar *text;
+
+	if (lf_ui_font_string_measure(LF_UI_FONT_STRING(label), width, height) &&
+	    *width > 0.0f && *height > 0.0f)
+		return;
+	text = lf_ui_font_string_get_text(LF_UI_FONT_STRING(label));
+	*width = 6.0f * (gfloat)(text != NULL ? g_utf8_strlen(text, -1) : 0);
+	*height = 8.0f;
+}
+
+/*
+ * label_offset:
+ * How far below its box's centre a label goes so that it clears the
+ * labels already placed this refresh (@placed: x, y, width, height of
+ * each, @n of them).  Pieces that share a place (G7's three character
+ * windows are all centred overlay pieces) would otherwise print their
+ * names over each other; each is stepped one line further down.
+ */
+static gfloat
+label_offset(
+	const gfloat (*placed)[4],
+	guint         n,
+	gfloat        cx,
+	gfloat        cy,
+	gfloat        width,
+	gfloat        height
+){
+	gfloat dy;
+	gboolean clear;
+	guint tries;
+	guint j;
+
+	dy = 0.0f;
+	for (tries = 0; tries < LF_UI_HUD_LAYOUT_WINDOW_BOXES; tries++) {
+		gfloat x0 = cx - width / 2.0f;
+		gfloat y0 = cy + dy - height / 2.0f;
+
+		clear = TRUE;
+		for (j = 0; j < n && clear; j++)
+			if (x0 < placed[j][0] + placed[j][2] && placed[j][0] < x0 + width &&
+			    y0 < placed[j][1] + placed[j][3] && placed[j][1] < y0 + height)
+				clear = FALSE;
+		if (clear)
+			break;
+		dy += height + 1.0f;
+	}
+	return dy;
+}
+
 static void
 refresh(LfUiWindows *w)
 {
@@ -99,6 +160,7 @@ refresh(LfUiWindows *w)
 	LfHudLayout *layout;
 	HlwState *state;
 	gdouble text_scale;
+	gfloat placed[LF_UI_HUD_LAYOUT_WINDOW_BOXES][4];   /* the labels placed so far */
 	guint box;
 	guint i;
 
@@ -149,11 +211,29 @@ refresh(LfUiWindows *w)
 		}
 		label = lf_ui_manager_get_frame(w->ui, text);
 		if (label != NULL) {
+			gfloat lw;
+			gfloat lh;
+			gfloat cx;
+			gfloat cy;
+			gfloat dy;
+
 			lf_ui_font_string_set_text(LF_UI_FONT_STRING(label),
 			                           lrg_hud_layout_get_label(LRG_HUD_LAYOUT(lf_hud_layout_get_model(layout)), ids[i]));
+			/* centred on its box, stepped down past the labels already
+			 * placed (boxes sharing a place keep their names apart) */
+			label_size(label, &lw, &lh);
+			cx = rect.x + MAX(rect.width, 8.0f) / 2.0f;
+			cy = rect.y + MAX(rect.height, 6.0f) / 2.0f;
+			dy = label_offset((const gfloat (*)[4])placed, box, cx, cy, lw, lh);
+			placed[box][0] = cx - lw / 2.0f;
+			placed[box][1] = cy + dy - lh / 2.0f;
+			placed[box][2] = lw;
+			placed[box][3] = lh;
 			lf_ui_frame_clear_all_points(label);
-			lf_ui_frame_set_point(label, LF_UI_POINT_CENTER, frame, LF_UI_POINT_CENTER, 0.0f, 0.0f);
+			lf_ui_frame_set_point(label, LF_UI_POINT_CENTER, frame, LF_UI_POINT_CENTER, 0.0f, dy);
 			lf_ui_frame_show(label);
+		} else {
+			memset(placed[box], 0, sizeof(placed[box]));
 		}
 		box++;
 	}

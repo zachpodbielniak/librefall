@@ -914,7 +914,7 @@ compare_float(
  * The banner's placement: from the cursor (@rect's top) down, the first
  * height where the piece fits, centred or, failing that, stepped aside
  * as little as possible beside whatever is in its row (the band between
- * the unit frames and the trackers).  The heights tried are the cursor
+ * the unit frames and the trackers), LF_HUD_LAYOUT_ASIDE_GAP clear of it.  The heights tried are the cursor
  * and the bottom of every obstacle below it.  Everything the centred
  * piece would cover on the way is a blocker.
  */
@@ -979,8 +979,11 @@ place_centred(
 				gfloat aside[4];
 
 				memcpy(aside, try, sizeof(aside));
-				aside[0] = side == 0 ? other->rect[0] - LF_HUD_LAYOUT_GAP - rect[2]
-				                     : other->rect[0] + other->rect[2] + LF_HUD_LAYOUT_GAP;
+				/* the M22 integration: text beside a column keeps a
+				 * wider gap (the classic "You are entering ..." line
+				 * ran up to the quest tracker's first line) */
+				aside[0] = side == 0 ? other->rect[0] - LF_HUD_LAYOUT_ASIDE_GAP - rect[2]
+				                     : other->rect[0] + other->rect[2] + LF_HUD_LAYOUT_ASIDE_GAP;
 				if (fabsf(aside[0] - centred) < best_distance && clear_of(aside, canvas_w, obstacles)) {
 					best = aside[0];
 					best_distance = fabsf(aside[0] - centred);

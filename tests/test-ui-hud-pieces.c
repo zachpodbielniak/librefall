@@ -528,6 +528,35 @@ test_editor(
 	}
 	g_assert_true(found);
 
+	/* no two labels print at the same place: G7's three character
+	 * windows are centred overlay pieces sharing one place, and their
+	 * names used to print over each other (batch 3's window review) */
+	{
+		gfloat centres[LF_UI_HUD_LAYOUT_WINDOW_BOXES][2];
+		guint n = 0;
+		guint overlay = 0;
+		guint j;
+
+		for (i = 0; i < LF_UI_HUD_LAYOUT_WINDOW_BOXES; i++) {
+			g_autofree gchar *name = g_strdup_printf("HudLayoutWindowBox%u", i);
+			g_autofree gchar *text = g_strdup_printf("HudLayoutWindowBox%uText", i);
+			LfUiRect r;
+
+			if (!visible(f, name) || !visible(f, text))
+				continue;
+			if (g_str_has_suffix(text_of(f, text), " window"))
+				overlay++;
+			rect_of(f, text, &r);
+			for (j = 0; j < n; j++)
+				g_assert_false(fabsf(centres[j][0] - (r.x + r.width / 2.0f)) < 1.0f &&
+				               fabsf(centres[j][1] - (r.y + r.height / 2.0f)) < 1.0f);
+			centres[n][0] = r.x + r.width / 2.0f;
+			centres[n][1] = r.y + r.height / 2.0f;
+			n++;
+		}
+		g_assert_cmpuint(overlay, ==, 3);
+	}
+
 	/* select, lock, a drag is refused; unlock, drag */
 	g_assert_true(lf_ui_hud_layout_window_select(f->ui, "compass"));
 	g_assert_cmpstr(lf_ui_hud_layout_window_get_selected(f->ui), ==, "compass");

@@ -49,6 +49,15 @@ G_BEGIN_DECLS
 #define LF_HUD_LAYOUT_GAP (2.0f)
 
 /**
+ * LF_HUD_LAYOUT_ASIDE_GAP:
+ *
+ * Canvas units kept free beside a banner piece stepped aside from a piece
+ * in its row (a long message beside the quest tracker): wider than
+ * %LF_HUD_LAYOUT_GAP so a line of text does not run up to its neighbour.
+ */
+#define LF_HUD_LAYOUT_ASIDE_GAP (8.0f)
+
+/**
  * LfHudRegion:
  * @LF_HUD_REGION_NONE: not laid out by regions: the piece sits at its
  *   anchor and offset (pieces mods add); the others keep clear of it
