@@ -692,6 +692,22 @@ lf_user_macro_book_save_file(
 	data = yaml_generator_to_data(generator, &length, error);
 	if (data == NULL)
 		return FALSE;
+	/* M22 integration: a write that changes nothing is skipped (a new
+	 * game's scope-wide change, every headless agent's start): the file
+	 * keeps its time, and an empty book with no file creates none, since
+	 * loading the missing file gives the same empty book */
+	{
+		g_autofree gchar *current = NULL;
+		gsize current_length = 0;
+
+		if (g_file_get_contents(path, &current, &current_length, NULL)) {
+			if (current_length == length && memcmp(current, data, length) == 0)
+				return TRUE;
+		} else if (array->len == 0 && *scope_next(self, LF_USER_MACRO_SCOPE_ACCOUNT) <= 1 &&
+		           !g_file_test(path, G_FILE_TEST_EXISTS)) {
+			return TRUE;
+		}
+	}
 	dir = g_path_get_dirname(path);
 	if (g_mkdir_with_parents(dir, 0700) != 0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_IO, "cannot create %s", dir);

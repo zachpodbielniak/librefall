@@ -146,7 +146,7 @@ main () {
 	lf_isolate_env "${home}" || return 1
 	"${SELF_DIR}/run-display.sh" "${mode}" "${SELF_DIR}/run-control.sh" --drive "${shots}" "$@"
 	local status=$?
-	rm -rf -- "${home}"
+	lf_isolate_cleanup "${home}"
 	return "${status}"
 }
 

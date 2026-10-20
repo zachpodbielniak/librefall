@@ -124,7 +124,8 @@ main () {
 			--script "${script}"
 	) > "${out}/${scene}.log" 2>&1
 	status=$?
-	rm -rf "${saves}" "${iso}"
+	rm -rf "${saves}"
+	lf_isolate_cleanup "${iso}"
 
 	grep -E 'PERF (scene|timeout|act error)' "${out}/${scene}.log"
 	echo "run-perf.sh: ${scene} exited ${status}; ${out}/${scene}.perf"

@@ -382,9 +382,11 @@ lf_user_macro_book_load_file(
  * @path: where to write the account's macros
  * @error: return location for a #GError
  *
- * Writes the account's macros atomically, creating the directory.
+ * Writes the account's macros atomically, creating the directory.  A
+ * write that would not change the file is skipped (the file keeps its
+ * time), and an account with no macros creates no file.
  *
- * Returns: %TRUE on success
+ * Returns: %TRUE on success (also when nothing needed writing)
  */
 gboolean
 lf_user_macro_book_save_file(

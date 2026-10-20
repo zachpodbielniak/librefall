@@ -127,7 +127,7 @@ bumps once (minor if any unit is a major feature, else micro).
   release.
 - **Milestones set the minor.** A milestone's completion bumps the minor to the version the
   roadmap gives it (`docs/roadmap.org`: M8 `v0.2.0`, M9 `v0.3.0`, M10 `v0.4.0` ... M19
-  `v0.13.0`, M21 `v0.14.0`; M20 is unscheduled), micro back to 0. Units merged before the milestone completes are micros of the
+  `v0.13.0`, M21 `v0.14.0`, M22 `v0.15.0`; M20 is unscheduled), micro back to 0. Units merged before the milestone completes are micros of the
   previous minor. Tag the milestone right after `make clean all`, `make tests` and `make gir`
   pass with zero warnings; the long opt-in suites (the ASAN build, `test-arena2`, `test-play`,
   `test-certify`, `test-window`) run afterwards, and every fix they need lands as its own micro
@@ -266,7 +266,11 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
   | `tests/perf/run-perf.sh SCENE` | perf scenes with the frame timing log | the same |
 
 - Every test, real-data test, play, window, certify or perf script points `saves.dir` and the XDG
-  directories at temporary directories; manual headless runs that save use `--saves-dir` too.
+  directories at temporary directories, `XDG_RUNTIME_DIR` included (control and MCP sockets, the
+  multibox channel; `tests/isolate-env.sh`, `lf_isolate_env`, which every runner sources); manual
+  runs (headless, `librefallctl`, MCP, agents' demos) use `--saves-dir` and scratch XDG
+  directories too, or an agent's own `--profile`, never the user's files
+  (`docs/manual/headless.org`, "Your own files").
 - What is drawn is checked with `make test-window`: review its PNGs (build/<type>/screenshots)
   after rendering, UI or camera changes; never commit them (they show the user's game art).
 - Performance: `--perf-log FILE` (or `LIBREFALL_PERF_LOG`) logs the frame stages; the targets

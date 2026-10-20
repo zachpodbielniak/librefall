@@ -21,6 +21,7 @@
 #include <libregnum.h>
 #include <string.h>
 #include <glib/gstdio.h>
+#include <utime.h>
 
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
@@ -274,6 +275,51 @@ test_book(void)
 	lf_user_macro_book_clear(book, LF_USER_MACRO_SCOPE_CHARACTER);
 	g_assert_cmpuint(lf_user_macro_book_get_count(book, LF_USER_MACRO_SCOPE_CHARACTER), ==, 0);
 	g_assert_cmpuint(lf_user_macro_book_get_count(book, LF_USER_MACRO_SCOPE_ACCOUNT), ==, 1);
+}
+
+/*
+ * M22 integration: saving the account's macros writes only when the file
+ * would change, and an empty book creates no file (agents and tests
+ * starting games must not rewrite the player's macros.yaml)
+ */
+static void
+test_book_file_unchanged(void)
+{
+	g_autoptr(LfUserMacroBook) book = lf_user_macro_book_new();
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	struct utimbuf old_time;
+	GStatBuf st;
+
+	path = g_build_filename(g_get_user_config_dir(), "librefall", "unchanged", "macros.yaml", NULL);
+	/* empty and missing: nothing is created */
+	g_assert_true(lf_user_macro_book_save_file(book, path, &error));
+	g_assert_no_error(error);
+	g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+
+	/* a macro: written */
+	lf_user_macro_book_create(book, LF_USER_MACRO_SCOPE_ACCOUNT, "Hello", NULL, "/say hello", NULL, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_user_macro_book_save_file(book, path, &error));
+	g_assert_no_error(error);
+	g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+
+	/* the same again: the file keeps its (backdated) time */
+	old_time.actime = 1000000;
+	old_time.modtime = 1000000;
+	g_assert_cmpint(g_utime(path, &old_time), ==, 0);
+	g_assert_true(lf_user_macro_book_save_file(book, path, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(g_stat(path, &st), ==, 0);
+	g_assert_cmpint((gint64)st.st_mtime, ==, 1000000);
+
+	/* a change: written again */
+	lf_user_macro_book_create(book, LF_USER_MACRO_SCOPE_ACCOUNT, "Bye", NULL, "/say bye", NULL, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_user_macro_book_save_file(book, path, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(g_stat(path, &st), ==, 0);
+	g_assert_cmpint((gint64)st.st_mtime, !=, 1000000);
 }
 
 static void
@@ -909,6 +955,7 @@ main(
 	g_test_add_func("/macro/program/errors", test_program_errors);
 	g_test_add_func("/macro/book", test_book);
 	g_test_add_func("/macro/book/file", test_book_file);
+	g_test_add_func("/macro/book/file-unchanged", test_book_file_unchanged);
 	g_test_add("/macro/runner/commands", Fx, NULL, fx_setup, test_runner_commands, fx_teardown);
 	g_test_add("/macro/runner/lua-loop", Fx, NULL, fx_setup, test_runner_lua_loop, fx_teardown);
 	g_test_add("/macro/runner/budget", Fx, NULL, fx_setup, test_runner_budget, fx_teardown);

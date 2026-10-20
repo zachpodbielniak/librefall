@@ -7,7 +7,7 @@ librefall plays /The Elder Scrolls II: Daggerfall/ from the data of your own cop
 
 * Status
 
-Milestones 1 to 6 are done: the world and its formats, walking and collision, combat, loot and saves, the front end, character creation, music and lighting, magic, towns, people, guilds, commerce, crime and live quests.  Milestone 7 (in progress) merges the special magic, movement, enemy AI, rendering and performance work, runs the main quest to every one of its seven endings, audits parity with Daggerfall Unity and certifies the game end to end on real data.  The phase plan and what each milestone delivered: [[file:docs/roadmap.org][docs/roadmap.org]].
+Milestones 1 to 7 give the whole base game (=v0.1.0=): the world and its formats, walking and collision, combat, loot and saves, the front end, character creation, music and lighting, magic, towns, people, guilds, commerce, crime, live quests and the main quest to every one of its seven endings, certified end to end on real data.  Milestones 8 to 19, 21 and 22 add the Daggerfall Online style extras, the online realm and World of Warcraft style play; the latest, M22 (=v0.15.0=), plays the game headless and from commands, lets AI agents play their own characters over MCP, and arranges up to ten multibox clients on gowl.  The phase plan and what each milestone delivered: [[file:docs/roadmap.org][docs/roadmap.org]].
 
 * Quick start
 
@@ -57,6 +57,9 @@ build/release/librefall --new-game --quick-start --camera third   # straight int
 - =make distrobox DISTRO=fedora|ubuntu|arch=: built and installed into a distrobox, its commands exported to the host ([[file:docs/packaging/distrobox.org][docs/packaging/distrobox.org]])
 - =make build-container=: the container images =quay.io/zachpodbielniak/librefall= (and =librefall-server=) ([[file:docs/packaging/containers.org][docs/packaging/containers.org]])
 - =librefall --sandbox=: the game confined with Landlock and seccomp ([[file:docs/sandbox/sandbox.org][docs/sandbox/sandbox.org]])
+- =librefall --headless=: the whole game with no window, GPU or sound, played from commands with =librefallctl= over its control socket (=librefallctl status=, =walk-to=, =attack nearest=, =autoplay start grind=, =save=, =quit=), or playing itself ([[file:docs/manual/headless.org][docs/manual/headless.org]], [[file:docs/control/00_index.org][docs/control/]])
+- =librefall --mcp= and =librefall-mcp=: AI agents play a character over the Model Context Protocol (every command a tool, long ones answering when they end), headless or beside you online; the =/librefall= agent skill in [[file:skills/librefall/SKILL.md][skills/librefall/]] teaches an agent to use it ([[file:docs/control/mcp.org][docs/control/mcp.org]], [[file:docs/control/skill.org][docs/control/skill.org]])
+- =librefall --multibox N=: up to ten clients in ISBoxer style layouts per monitor resolution on gowl (or sway), with a main box, a grid of the others and the key broadcast ([[file:docs/control/multibox-layouts.org][docs/control/multibox-layouts.org]])
 
 * The manual
 
@@ -65,6 +68,7 @@ build/release/librefall --new-game --quick-start --camera third   # straight int
 - [[file:docs/manual/installing.org][installing and building]], [[file:docs/manual/game-data.org][the game data]], [[file:docs/manual/getting-started.org][getting started]]
 - [[file:docs/manual/controls.org][controls and key bindings]], [[file:docs/manual/playing.org][playing]], [[file:docs/manual/saves.org][saves and classic save import]]
 - [[file:docs/manual/command-line.org][the command line]], [[file:docs/manual/options.org][every option of config.yaml]], [[file:docs/manual/c-config.org][config.c and hooks]], [[file:docs/manual/mods.org][mods and UI addons]]
+- [[file:docs/manual/headless.org][headless play, librefallctl and autoplay]]
 - [[file:docs/manual/beyond-classic.org][third person and the other added features]], [[file:docs/manual/main-quest.org][the main quest and its endings]], [[file:docs/manual/differences.org][known differences]], [[file:docs/manual/troubleshooting.org][troubleshooting]]
 
 * For developers

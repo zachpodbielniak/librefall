@@ -22,6 +22,13 @@
 #
 #   source tests/isolate-env.sh
 #   lf_isolate_env "$(mktemp -d)"     # exports into the current shell
+#   ...
+#   lf_isolate_cleanup DIR            # removes DIR (and a runtime moved out)
+#
+# A Unix socket's path holds at most 107 bytes: when DIR is too deep for
+# the runtime directory's sockets (a long $TMPDIR), the runtime directory
+# is made under /tmp instead and DIR/.runtime-dir names it, which
+# lf_isolate_cleanup removes too.
 #
 # Run it in a subshell (or the process that then execs the game) when
 # the caller's own environment must stay as it was.
@@ -39,9 +46,18 @@ lf_isolate_env () {
 	local iso="${1}"
 	local runtime="${XDG_RUNTIME_DIR:-}"
 
-	mkdir -p -- "${iso}/data" "${iso}/config" "${iso}/cache" "${iso}/state" "${iso}/runtime" \
-		|| return 1
-	chmod 0700 -- "${iso}/runtime" || return 1
+	local run_dir="${iso}/runtime"
+
+	mkdir -p -- "${iso}/data" "${iso}/config" "${iso}/cache" "${iso}/state" || return 1
+	# room for librefall/mcp/<instance>.sock (instances up to 40 bytes)
+	if [[ $(( ${#run_dir} + 60 )) -gt 107 ]]
+	then
+		run_dir="$(mktemp -d /tmp/lf-run.XXXXXX)" || return 1
+		printf '%s\n' "${run_dir}" > "${iso}/.runtime-dir"
+	else
+		mkdir -p -- "${run_dir}" || return 1
+	fi
+	chmod 0700 -- "${run_dir}" || return 1
 
 	# what a windowed or audible run needs from the session's runtime
 	# directory, by absolute path (libwayland, PulseAudio and PipeWire
@@ -63,7 +79,28 @@ lf_isolate_env () {
 	export XDG_CONFIG_HOME="${iso}/config"
 	export XDG_CACHE_HOME="${iso}/cache"
 	export XDG_STATE_HOME="${iso}/state"
-	export XDG_RUNTIME_DIR="${iso}/runtime"
+	export XDG_RUNTIME_DIR="${run_dir}"
 	# never the player's own compositor (U22.3's placers look these up)
 	unset GOWL_SOCKET SWAYSOCK
+}
+
+# lf_isolate_cleanup DIR: removes DIR and a runtime directory
+# lf_isolate_env DIR made outside it
+lf_isolate_cleanup () {
+	if [[ $# -ne 1 ]]
+	then
+		echo 'lf_isolate_cleanup() requires 1 positional argument' >&2
+		echo 'lf_isolate_cleanup <dir>' >&2
+		return 2
+	fi
+
+	local iso="${1}"
+	local run_dir
+
+	if [[ -f "${iso}/.runtime-dir" ]]
+	then
+		run_dir="$(< "${iso}/.runtime-dir")"
+		[[ "${run_dir}" == /tmp/lf-run.* ]] && rm -rf -- "${run_dir}"
+	fi
+	rm -rf -- "${iso}"
 }

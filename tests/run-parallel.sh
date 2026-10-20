@@ -78,7 +78,7 @@ run_item () {
     )
     rc=$?
 
-    rm -rf "${iso}"
+    lf_isolate_cleanup "${iso}"
     return "${rc}"
 }
 

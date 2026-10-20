@@ -64,6 +64,24 @@ librefallctl autoplay start follow leader=aldric
 
 This is how AI agents play their own characters alongside you: each agent runs its own headless game with its own account and profile.
 
+* Your own files: profiles and scratch directories
+
+A game writes where any game of yours does: the configuration, the account-wide files (the macros in =macros.yaml=, the appearance collection in =appearances.yaml=, achievements, photo mode's choices) and the saves, in your XDG directories (=~/.config/librefall=, =~/.local/share/librefall=), and its sockets in =$XDG_RUNTIME_DIR/librefall/=.  So:
+
+- An agent playing a character of its own uses a profile of its own (=--profile scout=): its configuration, its account files and its saves stay in that profile's directories, apart from yours.
+- A try-out, a demonstration, a script or a test run, by you or an agent, uses scratch directories, so nothing of yours is read or rewritten:
+
+#+begin_src sh
+scratch="$(mktemp -d)"
+export XDG_CONFIG_HOME="${scratch}/config" XDG_DATA_HOME="${scratch}/data" \
+       XDG_CACHE_HOME="${scratch}/cache" XDG_STATE_HOME="${scratch}/state"
+export XDG_RUNTIME_DIR="$(mktemp -d /tmp/lf-run.XXXXXX)"   # short: a socket path holds 107 bytes
+librefall --headless --new-game --quick-start --saves-dir "${scratch}/saves" &
+librefallctl status      # librefallctl must see the same XDG_RUNTIME_DIR
+#+end_src
+
+  (or, from the source tree, =source tests/isolate-env.sh; lf_isolate_env DIR=, which the test runners use).  The data path (=LIBREFALL_ARENA2= or =--arena2=) still finds the game, since the install locator looks from =$HOME=.
+
 * Options
 
 =control.enabled=, =control.token=, =control.instance=, =autoplay.radius=, =autoplay.rest-below=, =autoplay.max-minutes=, =autoplay.max-deaths= ([[file:options.org][options.org]]); =--headless=, =--no-control=, =--time-scale=, =--autoplay= ([[file:command-line.org][command-line.org]]).
