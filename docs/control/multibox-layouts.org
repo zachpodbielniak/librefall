@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall control multibox m22
 #+created: 2026-10-19T18:00:00-04:00
-#+updated: 2026-10-20T17:15:43-04:00
-#+version: 0.1.1
+#+updated: 2026-10-20T17:45:33-04:00
+#+version: 0.1.2
 
 * Overview
 
@@ -93,7 +93,7 @@ Wayland gives a client no say over where its window goes (the M16 launcher's =mu
 
 | Placement | When | What it does |
 |-----------+------+--------------|
-| =gowl= | =auto= when gowl's socket answers (=$GOWL_SOCKET=, else =$XDG_RUNTIME_DIR/gowl.sock=; also =cmacs --gowl=) | the outputs and their usable areas (=monitors.list=); all box windows floated at their slots in one =layout.apply= (=relative_to: layout=, each with its =monitor=), checked before anything moves and drawn in one frame; each put on =multibox.tag= or the tags its output shows (=window.set_tags=); focus through =window.focus=; events on their own connection (below) |
+| =gowl= | =auto= when gowl's socket answers (=$GOWL_SOCKET=, else =$XDG_RUNTIME_DIR/gowl.sock=; also =cmacs --gowl=) | the outputs and their usable areas (=monitors.list=, disabled outputs skipped); each box window floated at its slot with =window.set_geometry= (=relative_to: layout=); a window that is not already on that output is sent there with =window.send_to_monitor= (and onto =multibox.tag=, or the tags that output shows); =layout.apply= is not used, because its center hit-test sends a window to the first output that contains the box, including a disabled panel that shares the origin, which took the top row off a taller screen; focus through =window.focus=; events on their own connection (below) |
 | =sway= | =auto= when =$SWAYSOCK= is set and =swaymsg= is on the path | =swaymsg -t get_outputs -r= for the outputs; one command =[pid=N] floating enable, move absolute position X Y, resize set W H; ...= (=[title="^librefall-box-N "]= without a pid); =[pid=N] focus=; no events (=/box lineup= after a change) |
 | =none= | otherwise (GNOME/Mutter, KDE, X11) | the outputs are =multibox.screen= (=WIDTHxHEIGHT=, several joined by commas for monitors side by side; 1920x1080 when empty); nothing is placed by the compositor: each client sizes its own window to its slot and moves it (X11 honours that; Wayland compositors take the size only), and raises itself for the focus (GNOME may only mark it urgent) |
 
@@ -111,7 +111,7 @@ A box window is found by the process the launcher started (a native Wayland wind
 
 - a box window opening, or opening again after it closed, lines the boxes up (=LfBoxPlacer::changed=, after 150 ms so a burst of events lines up once);
 - an output appearing, going or changing its size or bars does the same: the layout is chosen again for the new shape;
-- with =multibox.keep-placed= (on), a box window moved or resized out of its slot (=window.changed= with =geometry=, =floating= or =monitor=) is put back, once per new geometry: a window that cannot take its size (a minimum size) is left where it ends up, so there is no loop;
+- with =multibox.keep-placed= (on), a box window moved or resized out of its slot (=window.changed= with =geometry= or =floating=) is put back, once per new geometry: a window that cannot take its size (a minimum size) is left where it ends up, so there is no loop.  A window that leaves its output (=monitor=) is sent back, once per wrong output;
 - =window.focus= says which box has the focus (=LfBoxPlacer::focused=), for =/box next= and main-follows-focus.
 
 Errors come back by code (=LF_GOWL_ERROR=: =-32001= no such window, =-32002= refused, ...): a cmacs-embedded window refuses placement; a box whose window is not open yet is placed when it appears.  The launcher never starts a compositor and never touches any window but its own boxes.
@@ -126,7 +126,7 @@ The launcher keeps running while its clients play and hosts one =LfBoxController
 
 - *the seating*: =seats[slot] = box=.  Box /i/ sits in slot /i/ - 1 until told otherwise;
 - *the line-up* (=lf_box_controller_lineup()=, =/box lineup=): the outputs, the layout (fixed or chosen), the solved slots, every open box window placed, every connected client told its slot;
-- *swapping* (=lf_box_controller_set_main()=, =/box main N=; =lf_box_controller_swap()=, =/box swap A B=): the two boxes trade slots and the windows move in one placement (one =layout.apply=);
+- *swapping* (=lf_box_controller_set_main()=, =/box main N=; =lf_box_controller_swap()=, =/box swap A B=): the two boxes trade slots and each window is placed again (=window.set_geometry=, and =window.send_to_monitor= when it is on the wrong output);
 - *the focus* (=lf_box_controller_focus()=, =/box focus N=, =/box next=, =/box previous=, by box number, wrapping): through the placer, or without one by asking the client to raise itself;
 - *focus follows main* (=multibox.focus-follows-main=, on): making a box main gives it the focus;
 - *main follows focus* (=multibox.main-follows-focus=, off): a box whose window gets the focus (a click, the compositor's keys, =/box focus N=) swaps into the main slot;
@@ -285,7 +285,7 @@ The launcher reads its own =config.yaml= and =-s= options for these; the clients
 * Tests
 
 - =tests/test-box-layout.c=: the solver on 2560x2880 for 2 .. 10 boxes (rows, even spreading, exact 3x3 cells), 16:9 at 2560x1440, 1920x1080 and 3840x2160, 21:9 and 32:9, two monitors, the choice by resolution, YAML round trips of every built-in, user layouts (a resolution match, replacing a built-in, one bad file adding none), every parse error, titles, screens;
-- =tests/test-box-controller.c=: the gowl client and placer against a mock gowl socket (=tests/fixtures/lf-test-gowl.c=: answers the wire protocol from its own threads, records calls, pushes events): one =layout.apply= for ten windows, tags, an XWayland box found by title, swapping the main box, the focus following, next and previous; gowl's events (a box window reopened, moved away once and twice, the monitor changing, main following focus); the box channel with clients (slots, names and labels, the source moving, commands from a client and from =lf_box_send_command()=, a second launch refused, the launcher restarting); the saved seating; every command's errors; sway through a stand-in =swaymsg=; detection;
+- =tests/test-box-controller.c=: the gowl client and placer against a mock gowl socket (=tests/fixtures/lf-test-gowl.c=: answers the wire protocol from its own threads, records calls, pushes events): ten =window.set_geometry= calls and no =layout.apply=, a window on the wrong output sent back with =window.send_to_monitor= (a disabled panel at the same origin does not change the layout), tags, an XWayland box found by title, swapping the main box, the focus following, next and previous; gowl's events (a box window reopened, moved away once and twice, leaving its output once and twice, the monitor changing, main following focus); the box channel with clients (slots, names and labels, the source moving, commands from a client and from =lf_box_send_command()=, a second launch refused, the launcher restarting); the saved seating; every command's errors; sway through a stand-in =swaymsg=; detection;
 - =tests/test-box-ten.c=: ten sessions on the synthetic world with their multiboxing, links and box clients, one controller: the 3x3 grid, box 1 walking all, box 5 made main and its jump relayed to the nine others, round robin through all nine, movement still to all, a key group off, the broadcast off.
 
 No test reaches the user's compositor: =$GOWL_SOCKET= and =$SWAYSOCK= are cleared and the runtime directory is the test's own.  The mock answers every method the placer uses (=spawn= included) as gowl's =docs/ipc.org= specifies; the hermetic suite cannot start a compositor and Wayland clients, so the check against a real (private, headless) gowl was a one-off (above).

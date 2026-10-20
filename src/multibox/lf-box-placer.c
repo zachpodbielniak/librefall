@@ -6,9 +6,16 @@
  *
  * M22 unit U22.3.  See lf-box-placer.h.  The gowl backend follows the
  * gowl-msg skill: name targets explicitly (window ids, output names),
- * place many windows with one `layout.apply` (checked before anything
- * moves, drawn in one frame), watch events on their own connection
+ * float each box at its slot with `window.set_geometry` (that call does
+ * not pick an output), send a window that opened on another output
+ * with `window.send_to_monitor`, watch events on their own connection
  * instead of polling, and handle errors by code.
+ *
+ * `layout.apply` is not used.  Its second pass sends a window to the
+ * first output whose bounds contain the box center, and a disabled
+ * output still counts.  A closed laptop panel at 0,0 covers the top
+ * half of a taller panel on the same origin, so the top-row boxes were
+ * moved onto the dark panel and disappeared.
  */
 
 #include "librefall.h"
@@ -184,11 +191,15 @@ lf_box_placer_emit_focused(
 /* ------------------------------------------------------------------ */
 /* gowl                                                               */
 
-/* where we last put a window, and what it refused */
+/* where we last put a window, and what it refused (a size it cannot
+ * take, or an output it would not stay on) */
 typedef struct {
-	LfBoxRect target;
-	LfBoxRect refused;
-	gboolean  has_refused;
+	LfBoxRect  target;
+	gchar     *output;
+	LfBoxRect  refused;
+	gboolean   has_refused;
+	gchar     *refused_output;
+	gboolean   has_refused_output;
 } Placed;
 
 struct _LfBoxPlacerGowl {
@@ -244,11 +255,22 @@ lf_box_placer_gowl_class_init(LfBoxPlacerGowlClass *klass)
 }
 
 static void
+placed_free(gpointer data)
+{
+	Placed *placed;
+
+	placed = (Placed *)data;
+	g_free(placed->output);
+	g_free(placed->refused_output);
+	g_free(placed);
+}
+
+static void
 lf_box_placer_gowl_init(LfBoxPlacerGowl *self)
 {
 	self->keep_placed = TRUE;
 	self->windows = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
-	self->placed = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->placed = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, placed_free);
 	self->pids = g_hash_table_new(g_direct_hash, g_direct_equal);
 }
 
@@ -337,8 +359,10 @@ window_changed(
 	JsonArray *changed;
 	LfBoxRect now;
 	Placed *placed;
+	const gchar *mon;
 	gint64 id;
 	gboolean geometry;
+	gboolean output_changed;
 	guint i;
 
 	window = json_object_has_member(data, "window") ? json_object_get_object_member(data, "window") : NULL;
@@ -346,17 +370,35 @@ window_changed(
 	if (window == NULL || changed == NULL)
 		return;
 	geometry = FALSE;
+	output_changed = FALSE;
 	for (i = 0; i < json_array_get_length(changed); i++) {
 		const gchar *what;
 
 		what = json_array_get_string_element(changed, i);
-		if (g_strcmp0(what, "geometry") == 0 || g_strcmp0(what, "floating") == 0 ||
-		    g_strcmp0(what, "monitor") == 0)
+		if (g_strcmp0(what, "geometry") == 0 || g_strcmp0(what, "floating") == 0)
 			geometry = TRUE;
+		else if (g_strcmp0(what, "monitor") == 0)
+			output_changed = TRUE;
 	}
 	id = json_object_get_int_member(window, "id");
 	placed = (Placed *)g_hash_table_lookup(self->placed, &id);
-	if (!geometry || placed == NULL || !self->keep_placed)
+	if (placed == NULL || !self->keep_placed || (!geometry && !output_changed))
+		return;
+	/* a window that left its output (the same rectangle can still match:
+	 * layout.apply moves it and then places it).  once per wrong output,
+	 * so a move the compositor refuses is not a loop */
+	mon = string_member(window, "monitor");
+	if (output_changed && placed->output != NULL && mon != NULL &&
+	    g_strcmp0(mon, placed->output) != 0) {
+		if (placed->has_refused_output && g_strcmp0(mon, placed->refused_output) == 0)
+			return;
+		g_free(placed->refused_output);
+		placed->refused_output = g_strdup(mon);
+		placed->has_refused_output = TRUE;
+		lf_box_placer_emit_changed(LF_BOX_PLACER(self));
+		return;
+	}
+	if (!geometry)
 		return;
 	now.x = int_member(window, "x");
 	now.y = int_member(window, "y");
@@ -566,6 +608,53 @@ active_tags(
 	return tags;
 }
 
+/* window.set_geometry floats and resizes.  It does not choose an
+ * output, which is the point: layout.apply's second pass does, by the
+ * first output that contains the box center, and a disabled output
+ * still counts. */
+static gboolean
+gowl_set_geometry(
+	LfBoxPlacerGowl *self,
+	gint64            id,
+	const LfBoxRect  *frame,
+	GError          **error
+){
+	g_autoptr(JsonObject) params = NULL;
+	g_autoptr(JsonNode) result = NULL;
+
+	params = json_object_new();
+	json_object_set_int_member(params, "id", id);
+	json_object_set_int_member(params, "x", frame->x);
+	json_object_set_int_member(params, "y", frame->y);
+	json_object_set_int_member(params, "width", frame->width);
+	json_object_set_int_member(params, "height", frame->height);
+	json_object_set_string_member(params, "relative_to", "layout");
+	result = lf_gowl_client_call(self->client, "window.set_geometry", params, error);
+	return result != NULL;
+}
+
+/* names the output.  tags 0 lets gowl use whatever that output shows,
+ * so the window arrives on the visible view. */
+static gboolean
+gowl_send_to_output(
+	LfBoxPlacerGowl *self,
+	gint64            id,
+	const gchar      *output,
+	gint              tags,
+	GError          **error
+){
+	g_autoptr(JsonObject) params = NULL;
+	g_autoptr(JsonNode) result = NULL;
+
+	params = json_object_new();
+	json_object_set_int_member(params, "id", id);
+	json_object_set_string_member(params, "monitor", output);
+	if (tags != 0)
+		json_object_set_int_member(params, "tags", tags);
+	result = lf_gowl_client_call(self->client, "window.send_to_monitor", params, error);
+	return result != NULL;
+}
+
 static gboolean
 gowl_place(
 	LfBoxPlacer  *placer,
@@ -574,12 +663,9 @@ gowl_place(
 ){
 	LfBoxPlacerGowl *self;
 	g_autoptr(JsonNode) listed = NULL;
-	g_autoptr(JsonNode) applied = NULL;
-	g_autoptr(JsonObject) params = NULL;
 	g_autoptr(GHashTable) tags = NULL;
 	g_autoptr(GHashTable) found = NULL;
 	JsonArray *windows;
-	JsonArray *entries;
 	guint i;
 
 	self = LF_BOX_PLACER_GOWL(placer);
@@ -620,39 +706,10 @@ gowl_place(
 		remember_window(self, box, json_object_get_int_member(window, "id"));
 	}
 
-	/* --- one layout.apply: every window checked before any moves --- */
-	entries = json_array_new();
-	for (i = 0; i < placements->len; i++) {
-		const LfBoxPlacement *placement;
-		JsonObject *window;
-		JsonObject *entry;
-
-		placement = (const LfBoxPlacement *)g_ptr_array_index(placements, i);
-		window = (JsonObject *)g_hash_table_lookup(found, GUINT_TO_POINTER(placement->box));
-		if (window == NULL)
-			continue;
-		entry = json_object_new();
-		json_object_set_int_member(entry, "id", json_object_get_int_member(window, "id"));
-		json_object_set_int_member(entry, "x", placement->slot.frame.x);
-		json_object_set_int_member(entry, "y", placement->slot.frame.y);
-		json_object_set_int_member(entry, "width", placement->slot.frame.width);
-		json_object_set_int_member(entry, "height", placement->slot.frame.height);
-		if (placement->slot.output != NULL)
-			json_object_set_string_member(entry, "monitor", placement->slot.output);
-		json_array_add_object_element(entries, entry);
-	}
-	if (json_array_get_length(entries) == 0) {
-		json_array_unref(entries);
-		return TRUE;
-	}
-	params = json_object_new();
-	json_object_set_array_member(params, "windows", entries);
-	json_object_set_string_member(params, "relative_to", "layout");
-	applied = lf_gowl_client_call(self->client, "layout.apply", params, error);
-	if (applied == NULL)
-		return FALSE;
-
-	/* --- the tags: the configured one, else what the output shows --- */
+	/* --- each window on its slot's output, then at the slot's rectangle.
+	 * a window already there is not sent across.  send_to_monitor carries
+	 * the tags, so a window that was on the wrong output is not left on
+	 * that output's view. --- */
 	tags = self->tag == 0 ? active_tags(self, NULL) : NULL;
 	for (i = 0; i < placements->len; i++) {
 		const LfBoxPlacement *placement;
@@ -661,29 +718,43 @@ gowl_place(
 		g_autoptr(GError) local = NULL;
 		JsonObject *window;
 		Placed *placed;
+		const gchar *on;
 		gint64 *key;
 		gint64 id;
 		gint wanted;
+		gboolean sent;
 
 		placement = (const LfBoxPlacement *)g_ptr_array_index(placements, i);
 		window = (JsonObject *)g_hash_table_lookup(found, GUINT_TO_POINTER(placement->box));
 		if (window == NULL)
 			continue;
 		id = json_object_get_int_member(window, "id");
+		wanted = self->tag > 0 ? (gint)(1u << (self->tag - 1))
+		         : tags != NULL && placement->slot.output != NULL
+		           ? GPOINTER_TO_INT(g_hash_table_lookup(tags, placement->slot.output)) : 0;
+		on = string_member(window, "monitor");
+		sent = FALSE;
+		if (placement->slot.output != NULL && g_strcmp0(on, placement->slot.output) != 0) {
+			if (!gowl_send_to_output(self, id, placement->slot.output, wanted, error))
+				return FALSE;
+			sent = TRUE;
+		}
+		if (!gowl_set_geometry(self, id, &placement->slot.frame, error))
+			return FALSE;
+
 		placed = (Placed *)g_hash_table_lookup(self->placed, &id);
 		/* what a window refused is remembered while its target stays */
-		if (placed == NULL || !same_rect(&placed->target, &placement->slot.frame)) {
+		if (placed == NULL || !same_rect(&placed->target, &placement->slot.frame) ||
+		    g_strcmp0(placed->output, placement->slot.output) != 0) {
 			key = g_new(gint64, 1);
 			*key = id;
 			placed = g_new0(Placed, 1);
 			placed->target = placement->slot.frame;
+			placed->output = g_strdup(placement->slot.output);
 			g_hash_table_replace(self->placed, key, placed);
 		}
 
-		wanted = self->tag > 0 ? (gint)(1u << (self->tag - 1))
-		         : tags != NULL && placement->slot.output != NULL
-		           ? GPOINTER_TO_INT(g_hash_table_lookup(tags, placement->slot.output)) : 0;
-		if (wanted == 0 || int_member(window, "tags") == wanted)
+		if (sent || wanted == 0 || int_member(window, "tags") == wanted)
 			continue;
 		tag_params = json_object_new();
 		json_object_set_int_member(tag_params, "id", id);
