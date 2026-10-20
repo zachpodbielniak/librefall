@@ -707,8 +707,8 @@ think_quest(LfAutoplay *self)
 		lf_travel_fill_player_options(lf_travel_get_for_session(self->session), self->session, &options);
 		memset(&result, 0, sizeof(result));
 		set_activity(self, "travelling");
-		if (!lf_travel_to_location(lf_travel_get_for_session(self->session), self->session, NULL,
-		                           message + strlen("travel: "), &options, &result, &error)) {
+		if (!lf_travel_to_place(lf_travel_get_for_session(self->session), self->session, NULL,
+		                        message + strlen("travel: "), &options, &result, &error)) {
 			g_autofree gchar *why = g_strdup_printf("failed: travel: %s", error->message);
 
 			lf_autoplay_stop(self, why);

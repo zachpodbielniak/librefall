@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall control autoplay
 #+created: 2026-10-19T17:00:00-04:00
-#+updated: 2026-10-20T19:00:00-04:00
-#+version: 0.1.1
+#+updated: 2026-10-20T16:45:00-04:00
+#+version: 0.1.2
 
 * Purpose
 
@@ -27,7 +27,7 @@ Each thinks twice a game second (on =LF_HOOK_PRE_UPDATE=, before the agent walks
 | =hunt= | as grind, without wandering | "done" when nothing is left to fight or loot |
 | =follow= | stays within 4 m of its leader (=leader=: a name, =party1=, =target=, a player online; the targeting's units, else an entity by name or id), fights the foes within 12 m of the leader, rests when hurt and safe | when stopped; "waiting for the leader" while there is none |
 | =town= | leaves a dungeon or building for the town (the agent's =exit= to town), walks to the nearest door of a trading building (=lf_economy_get_shop()= of its building key), opens it, collects finished repairs, sells the junk one piece at a time (unworn weapons, shields and armour that are not quest items, artifacts or enchanted), then repairs the worn pieces below three quarters of their condition that the purse allows (=lf_trade_get_repair_cost()=): each is taken off (shops refuse worn pieces), left for repair, and the behaviour waits in the shop (loiter) until the smith is done, collects and wears them again; a shop that does not repair a piece sends it to the next shop (a smith), up to four shops a visit | "done", or "done: no shop in this place" |
-| =quest= | without a quest, walks to the nearest questor within 60 m whose work is on offer (=lf_quest_session_world_get_offer()=) and accepts it (up to three a run); follows the focused quest's waypoint (=lf_agent_goto_waypoint()=); a step that needs travel ("travel: PLACE") is fast travelled with the player's travel options; standing by the quest's person (a target or the site's), talks to them as a player's click does (=lf_npc_manager_click()= in talk mode: how a quest hears of the player, to hand in or move on), once per person every half minute; fights foes within 10 m first; rests when hurt | "done: at the objective", "done: no quest waypoint to follow", "failed: ..." |
+| =quest= | without a quest, walks to the nearest questor within 60 m whose work is on offer (=lf_quest_session_world_get_offer()=) and accepts it (up to three a run); follows the focused quest's waypoint (=lf_agent_goto_waypoint()=); a step that needs travel ("travel: PLACE", or "travel: PLACE @x,y" when the site's map pixel is known) is fast travelled with the player's travel options, by the location's name when that name exists and by the map pixel when it does not (a world quest's title); standing by the quest's person (a target or the site's), talks to them as a player's click does (=lf_npc_manager_click()= in talk mode: how a quest hears of the player, to hand in or move on), once per person every half minute; fights foes within 10 m first; rests when hurt | "done: at the objective", "done: no quest waypoint to follow", "failed: ..." |
 | =rest= | rests until healed whenever health is below =autoplay.rest-below= and no foe is within 20 m | when stopped |
 
 Online, realm foes (the realm's puppets) are fought with the player actor (approach, swing; the realm judges each blow), and after a kill the realm's body is looted with =/loot= and =/take= (each item and the gold).  The realm decides deaths and respawns ("You stand again"), so a realm death does not stop a run.

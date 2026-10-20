@@ -287,8 +287,8 @@ host_travel_go_to(
 	session = require_session(user_data, "lf.travel.go_to", error);
 	if (session == NULL)
 		return FALSE;
-	if (!lf_travel_to_location(lf_travel_get_for_session(session), session, region, location,
-	                           NULL, &result, error))
+	if (!lf_travel_to_place(lf_travel_get_for_session(session), session, region, location,
+	                        NULL, &result, error))
 		return FALSE;
 	lf_script_return_boolean(return_value, result.interrupted);
 	return TRUE;

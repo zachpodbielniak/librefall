@@ -605,6 +605,79 @@ test_session_refusals(
 	g_assert_no_error(error);
 }
 
+/* a title that is not a location travels by the pixel beside it */
+static void
+test_place_pixel(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *with_pixel = NULL;
+	g_autofree gchar *name_only = NULL;
+	g_autofree gchar *pixel_only = NULL;
+	g_autofree gchar *expect_pixel = NULL;
+	g_autofree gchar *pelt = NULL;
+	g_autofree gchar *docks = NULL;
+	g_autofree gchar *pixel = NULL;
+	Trip t;
+	LfTravelOptions options;
+	LfTravelResult result;
+	gint x;
+	gint y;
+
+	with_pixel = lf_travel_format_destination("The Grey Pelt", 170, 192);
+	g_assert_cmpstr(with_pixel, ==, "The Grey Pelt @170,192");
+	name_only = lf_travel_format_destination("Daggerfall", -1, -1);
+	g_assert_cmpstr(name_only, ==, "Daggerfall");
+	pixel_only = lf_travel_format_destination(NULL, LF_TS_EMPTY_X, LF_TS_EMPTY_Y);
+	expect_pixel = g_strdup_printf("@%d,%d", LF_TS_EMPTY_X, LF_TS_EMPTY_Y);
+	g_assert_cmpstr(pixel_only, ==, expect_pixel);
+
+	memset(&t, 0, sizeof(t));
+	trip_open(&t, FALSE);
+	lf_entity_set_gold(LF_ENTITY(lf_session_get_player(t.session)), 1000000);
+	lf_travel_options_init(&options);
+	options.speed_cautious = FALSE;
+	options.sleep_inn = FALSE;
+	options.travel_ship = FALSE;
+	memset(&result, 0, sizeof(result));
+
+	/* the quest title alone is not a location */
+	g_assert_false(lf_travel_to_place(t.travel, t.session, NULL, "The Grey Pelt", &options, &result,
+	                                  &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* a real location wins over a different pixel written beside it */
+	docks = g_strdup_printf("%s @%d,%d", LF_TS_TOWN_NAME, LF_TS_EMPTY_X, LF_TS_EMPTY_Y);
+	g_assert_true(lf_travel_to_place(t.travel, t.session, NULL, docks, &options, &result, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(result.to_x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(result.to_y, ==, LF_TS_TOWN_Y);
+	g_assert_true(lf_world_get_map_pixel(lf_session_get_world(t.session), &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+
+	pelt = g_strdup_printf("The Grey Pelt @%d,%d", LF_TS_EMPTY_X, LF_TS_EMPTY_Y);
+	g_assert_true(lf_travel_to_place(t.travel, t.session, NULL, pelt, &options, &result, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(result.to_x, ==, LF_TS_EMPTY_X);
+	g_assert_cmpint(result.to_y, ==, LF_TS_EMPTY_Y);
+	g_assert_true(lf_world_get_map_pixel(lf_session_get_world(t.session), &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_EMPTY_X);
+	g_assert_cmpint(y, ==, LF_TS_EMPTY_Y);
+
+	pixel = g_strdup_printf("%d,%d", LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	g_assert_true(lf_travel_to_place(t.travel, t.session, NULL, pixel, &options, &result, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_map_pixel(lf_session_get_world(t.session), &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+
+	g_assert_false(lf_travel_to_place(t.travel, t.session, NULL, "@1000,0", &options, &result, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	trip_teardown(&t, NULL);
+}
+
 /* indoors nobody travels */
 static void
 test_session_indoors(void)
@@ -761,6 +834,7 @@ main(
 	           trip_teardown);
 	g_test_add("/travel/session/refusals", Trip, NULL, trip_setup, test_session_refusals,
 	           trip_teardown);
+	g_test_add_func("/travel/session/place-pixel", test_place_pixel);
 	g_test_add_func("/travel/session/indoors", test_session_indoors);
 	return g_test_run();
 }

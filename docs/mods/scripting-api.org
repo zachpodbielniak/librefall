@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T00:00:00-04:00
-#+version: 0.3.4
+#+updated: 2026-10-20T16:45:00-04:00
+#+version: 0.3.5
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -127,7 +127,7 @@ The rest of what a player does ([[file:agent.org][agent.org]] has the overview):
 | =buy(what [, count])= | uid or name, 1 .. 100 | goods bought | in the shop the player stands in (=lf_shop_buy()=) |
 | =sell(what)= | a carried item | =true= | =lf_shop_sell()= |
 | =rest(hours [, mode])= | 0 .. 999, =LfRestMode= nick (default =for-hours=) | =true= | =lf_rest_start()=; =lf.progression.resting()= follows it |
-| =travel(place [, region [, options]])= | names, ="fast,camp,foot"= style options | boolean: interrupted | =lf_travel_to_location()= with the popup's choices changed by the options (=fast= / =cautious=, =camp= / =inn=, =foot= / =ship=) |
+| =travel(place [, region [, options]])= | a location name, =@x,y=, =x,y= or ="name @x,y"=; ="fast,camp,foot"= style options | boolean: interrupted | =lf_travel_to_place()= with the popup's choices changed by the options (=fast= / =cautious=, =camp= / =inn=, =foot= / =ship=); a known location wins over a pixel written beside it |
 | =answer(button)= | index, -1 dismisses | boolean | the message box showing (windowed); none showing raises |
 | =message()= | none | its lines, or =nil= | |
 | =play_itself_task(id)= | a task id (=lf.spawn=), 0 for none | =true= | "play itself" ([[file:agent.org][agent.org]]); Lua has =play_itself(fn [, name])= -> the task id |
@@ -811,7 +811,7 @@ The session's =LfAgent=.  The goal calls start a goal and return =true= (or rais
 | Function | Returns | Notes |
 |----------+---------+-------|
 | =go_to(x, y, z [, tolerance])= | boolean | walk there (tolerance default 0.75 m): the walk grid inside, straight with obstacle avoidance outside |
-| =goto_waypoint([uid])= | boolean | follow the quest guidance's waypoint (=nil= / 0: the focus); a waypoint across the map ends it with =message()= "travel: <place>" |
+| =goto_waypoint([uid])= | boolean | follow the quest guidance's waypoint (=nil= / 0: the focus); a waypoint across the map ends it with =message()= "travel: <place>" or "travel: <place> @x,y" |
 | =fight([radius])= | boolean | the hostile foes within the radius (default 14 m), nearest first |
 | =loot([radius])= | boolean | everything from the bodies and treasure piles within the radius (default 12 m) |
 | =exit()=, =return_to_town()= | boolean | leave the dungeon or building through its exit door; then (town) the location's middle |
@@ -820,7 +820,7 @@ The session's =LfAgent=.  The goal calls start a goal and return =true= (or rais
 | =goal()=, =status()= | =LfAgentGoal= / =LfAgentStatus= nick | =point=, =waypoint=, =fight=, =loot=, =exit=, =town=; =idle=, =running=, =done=, =failed=, =cancelled= |
 | =message()= | string or =nil= | why the last goal failed or how it ended |
 | =set_running(on)=, =set_timeout(seconds)= | =true= | run or walk; game seconds a goal may take (0: 180) |
-| =travel_mode([mode])= | the mode nick | what a waypoint step across the map does (G7): =stop= (default: done with "travel: place"), =walk= (the road network's route a pixel at a time) or =fast= (an accelerated journey on foot); [[file:../world/exterior-path.org][world/exterior-path.org]] |
+| =travel_mode([mode])= | the mode nick | what a waypoint step across the map does (G7): =stop= (default: done with "travel: place" or "travel: place @x,y"), =walk= (the road network's route a pixel at a time) or =fast= (an accelerated journey on foot); [[file:../world/exterior-path.org][world/exterior-path.org]] |
 | =looted()=, =kills()= | integers | stacks taken, foes seen dying |
 
 ** lf.bots (=src/scripting/lf-script-api-bots.c=, M17 U17.2; [[file:../bots/bots.org][bots/bots.org]])

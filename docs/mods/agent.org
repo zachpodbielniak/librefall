@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting agent
 #+created: 2026-10-17T20:00:00-04:00
-#+updated: 2026-10-17T20:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T16:45:00-04:00
+#+version: 0.1.1
 
 * Purpose
 
@@ -17,7 +17,7 @@ Scripts can play the game the way a player does: =lf.player= has every action a 
 | Goal (=LfAgentGoal=) | Call | Done when |
 |------+------+-----------|
 | =point= | =lf_agent_goto(point, tolerance)= | within the tolerance (flat) |
-| =waypoint= | =lf_agent_goto_waypoint(uid)= (0: the guidance's focus) | the waypoint says =here=, or the =target= step's person, item or foe is within 1.6 m; a =travel= or =area= step ends it with the message "travel: <place>" (fast travel is the script's choice) |
+| =waypoint= | =lf_agent_goto_waypoint(uid)= (0: the guidance's focus) | the waypoint says =here=, or the =target= step's person, item or foe is within 1.6 m; a =travel= or =area= step ends it with the message "travel: <place>" or, when the site's map pixel is known, "travel: <place> @x,y" (fast travel is the script's choice; =lf.player.travel()= and =travel= take that text) |
 | =fight= | =lf_agent_fight(radius)= (14 m by default) | no living hostile foe within the radius (on about the player's level) |
 | =loot= | =lf_agent_loot(radius)= (12 m) | no body or treasure pile with something in it within the radius |
 | =exit= | =lf_agent_exit(FALSE)= | outside |
@@ -29,7 +29,7 @@ Inside (a dungeon, an interior) the agent asks the walk grid (=lf_nav_grid_find_
 
 Outside there is no grid, so the agent plans on the ground with the exterior planner ([[file:../world/exterior-path.org][world/exterior-path.org]], =lf_exterior_path_plan()=): the straight line when it is clear (a probe and two rays every two metres), else A* over two-metre cells around the feet and the goal (16 m around, at most 200 cells a side, a farther goal is clamped and the next plan goes on).  An exterior plan is kept six seconds and a corner counts as passed within 1.2 m.  The plan costs a few hundred casts on open ground and a few thousand round a house (the old one-metre grid took about a second of CPU for 200 m).  When the goal itself cannot be reached (a door set in a wall) the path ends at the reached cell nearest to it and the goal follows.  Without ground under the feet the agent walks straight and casts rays ahead at knee height (straight, then 35, 70 and 105 degrees to either side), turning to the first free direction.  No quarter metre of progress in a second counts as stuck; the agent then tries, in turn, to open what it faces (=lf_session_activate()=: a closed door), to jump (a sill), to step aside and to plan again; ten stuck seconds in a row fail the goal ("stuck").  It runs by default (=lf_agent_set_running()=).
 
-*Across the map* (G7): a waypoint's =travel= step ends the goal as done with the message "travel: place" by default.  =lf_agent_set_travel()= / =lf.agent.travel_mode("stop"|"walk"|"fast")= changes that: =walk= follows the road network's route a map pixel at a time (the waypoint's position is the next pixel's centre, [[file:../quests/guidance.org][quests/guidance.org]]), =fast= starts an accelerated journey on foot to the waypoint's pixel (=lf_journey_travel_to()=) and waits for it, falling back to the walk when the journey is refused or keeps stopping.
+*Across the map* (G7): a waypoint's =travel= step ends the goal as done with the message "travel: place" by default, and "travel: place @x,y" when the site's map pixel is known (a world quest's title is not a location; the pixel is where to go).  =lf_agent_set_travel()= / =lf.agent.travel_mode("stop"|"walk"|"fast")= changes that: =walk= follows the road network's route a map pixel at a time (the waypoint's position is the next pixel's centre, [[file:../quests/guidance.org][quests/guidance.org]]), =fast= starts an accelerated journey on foot to the waypoint's pixel (=lf_journey_travel_to()=) and waits for it, falling back to the walk when the journey is refused or keeps stopping.
 
 ** The goals
 

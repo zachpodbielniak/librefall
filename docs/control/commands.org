@@ -167,7 +167,7 @@ librefallctl fight 20
 
 ** =follow-waypoint=
 
-Follow a quest's waypoint (the focused one by default) until the guidance says 'here'; a step that needs fast travel ends with 'travel: <place>'  Completes when it ends (async).
+Follow a quest's waypoint (the focused one by default) until the guidance says 'here'; a step that needs fast travel ends with 'travel: <place>' or 'travel: <place> @x,y' (pass that to travel)  Completes when it ends (async).
 
 | Parameter | Type | Required | Default | Description |
 |-----------+------+----------+---------+-------------|
@@ -498,11 +498,11 @@ librefallctl topics
 
 ** =travel=
 
-Fast travel to a place (a region's location)
+Fast travel to a place (a region's location, or a map pixel @x,y when the name is not a location)
 
 | Parameter | Type | Required | Default | Description |
 |-----------+------+----------+---------+-------------|
-| =place= | string | yes |  | the location's name |
+| =place= | string | yes |  | a location name, @x,y, or 'name @x,y' |
 | =region= | string | no |  | its region (the current one by default) |
 | =options= | string | no |  | comma separated: fast, cautious, camp, inn, foot, ship |
 

@@ -1363,9 +1363,9 @@ cmd_travel(
 		}
 	}
 	memset(&result, 0, sizeof(result));
-	if (!lf_travel_to_location(lf_travel_get_for_session(session), session,
-	                           lrg_command_call_get_string(call, "region"), lrg_command_call_get_string(call, "place"),
-	                           &options, &result, &error)) {
+	if (!lf_travel_to_place(lf_travel_get_for_session(session), session,
+	                        lrg_command_call_get_string(call, "region"), lrg_command_call_get_string(call, "place"),
+	                        &options, &result, &error)) {
 		lf_control_fail(call, error);
 		return;
 	}
@@ -1905,7 +1905,8 @@ lf_control_register_act(LfControl *self)
 	timeout_param(command);
 
 	command = add(self, "follow-waypoint", "Follow a quest's waypoint (the focused one by default) until the "
-	              "guidance says 'here'; a step that needs fast travel ends with 'travel: <place>'",
+	              "guidance says 'here'; a step that needs fast travel ends with 'travel: <place>' or "
+	              "'travel: <place> @x,y' (pass that to travel)",
 	              cmd_follow_waypoint, "follow-waypoint", LRG_COMMAND_FLAG_ASYNC);
 	param(command, "quest", LRG_COMMAND_PARAM_INT, FALSE, "a quest uid (0: the focus)");
 	run_param(command);
@@ -2035,9 +2036,10 @@ lf_control_register_act(LfControl *self)
 	param(command, "item", LRG_COMMAND_PARAM_STRING, TRUE, "uid or name");
 
 	/* --- time, travel and the game --- */
-	command = add(self, "travel", "Fast travel to a place (a region's location)", cmd_travel,
+	command = add(self, "travel", "Fast travel to a place (a region's location, or a map pixel "
+	              "@x,y when the name is not a location)", cmd_travel,
 	              "travel 'Daggerfall' options=fast,inn", LRG_COMMAND_FLAG_NONE);
-	param(command, "place", LRG_COMMAND_PARAM_STRING, TRUE, "the location's name");
+	param(command, "place", LRG_COMMAND_PARAM_STRING, TRUE, "a location name, @x,y, or 'name @x,y'");
 	param(command, "region", LRG_COMMAND_PARAM_STRING, FALSE, "its region (the current one by default)");
 	param(command, "options", LRG_COMMAND_PARAM_STRING, FALSE, "comma separated: fast, cautious, camp, inn, foot, "
 	      "ship");

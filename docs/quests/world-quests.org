@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall quests worldquests m13
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T16:45:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -109,7 +109,7 @@ The achievements of =data/achievements.yaml= count =world-quest-completed=: /Odd
 - the quests under way are rows of the quest log under the zone *World Quests* (=LF_WORLD_QUESTS_ZONE=), with their deadline (the time left), a journal line (the objective, the region, the rewards) and one objective (=LfQuestObjective= with an exterior site at the spot's pixel and its progress);
 - taking a quest up tracks it (=quests.auto-track=); completing or losing it untracks it; it cannot be abandoned (its time runs out on its own);
 - the travel map marks every quest on offer or under way (=worldquests.show-offers=) besides the tracked ones;
-- the 3D waypoint follows a tracked world quest as any quest: the =travel= step towards the spot's pixel, then the =target= step on the live target (the elite, the nearest guard or foe, the next node, the person), else the anchor.
+- the 3D waypoint follows a tracked world quest as any quest: the =travel= step towards the spot's pixel, then the =target= step on the live target (the elite, the nearest guard or foe, the next node, the person), else the anchor. The travel step's message is "travel: <title> @x,y": the title is not a location in MAPS.BSA, so fast travel (autoplay's quest behaviour, =travel=, =lf.player.travel()=) goes to that pixel.
 
 * The board window
 

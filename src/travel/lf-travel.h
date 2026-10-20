@@ -392,6 +392,57 @@ lf_travel_to_location(
 );
 
 /**
+ * lf_travel_format_destination:
+ * @label: (nullable): a location's name, or a quest's title
+ * @map_x: map pixel X, or -1 when the spot has no pixel
+ * @map_y: map pixel Y, or -1 when the spot has no pixel
+ *
+ * The place a travel step names. A known pixel is written after the
+ * label as ` @x,y` (`The Grey Pelt @170,192`), so a caller can
+ * fast-travel there when @label is not a location. With no label the
+ * text is `@x,y`. Unknown pixels leave the label on its own.
+ *
+ * Returns: (transfer full): the place text
+ */
+gchar *
+lf_travel_format_destination(
+	const gchar *label,
+	gint         map_x,
+	gint         map_y
+);
+
+/**
+ * lf_travel_to_place:
+ * @self: an #LfTravel
+ * @session: the session
+ * @region_name: (nullable): the region, %NULL to search all; ignored
+ *   for a bare map pixel
+ * @place: a location name, `@x,y`, `x,y`, or `name @x,y` (the form
+ *   lf_travel_format_destination() writes)
+ * @choices: (nullable): the popup's choices
+ * @out_result: (out caller-allocates) (optional): what happened
+ * @error: return location for a #GError
+ *
+ * lf_travel_to_location() when @place names a location. When it does
+ * not, and @place carries a map pixel, lf_travel_plan() to that pixel
+ * and lf_travel_execute(). A name that is a location is never replaced
+ * by the pixel beside it.
+ *
+ * Returns: %TRUE on success; %LF_ERROR_NOT_FOUND when nothing in
+ *   @place is a location or a map pixel
+ */
+gboolean
+lf_travel_to_place(
+	LfTravel               *self,
+	LfSession              *session,
+	const gchar            *region_name,
+	const gchar            *place,
+	const LfTravelOptions  *choices,
+	LfTravelResult         *out_result,
+	GError                **error
+);
+
+/**
  * lf_travel_discover:
  * @self: an #LfTravel
  * @map_x: the location's map pixel X

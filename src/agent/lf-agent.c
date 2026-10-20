@@ -680,7 +680,7 @@ tick_exit(
  * waypoint's pixel (lf_journey_travel_to()) and waits for it, a stopped
  * journey (a foe, a place) is resumed twice, then the walk takes over.
  * Returns %FALSE when nothing can be done (the caller ends the goal with
- * "travel: place").
+ * "travel: place" or "travel: place @x,y").
  */
 static gboolean
 travel_step(
@@ -722,6 +722,7 @@ tick_waypoint(
 ){
 	g_autoptr(LfQuestWaypoint) waypoint = NULL;
 	g_autofree gchar *message = NULL;
+	g_autofree gchar *place = NULL;
 	LfQuestGuidance *guidance;
 	LfSpace space;
 	gfloat feet[3];
@@ -755,7 +756,9 @@ tick_waypoint(
 			return;
 		/* fall through */
 	case LF_QUEST_WAYPOINT_STEP_AREA:
-		message = g_strdup_printf("travel: %s", waypoint->label != NULL ? waypoint->label : "");
+		/* the pixel rides along: a world quest's title is not a location */
+		place = lf_travel_format_destination(waypoint->label, waypoint->map_x, waypoint->map_y);
+		message = g_strdup_printf("travel: %s", place);
 		finish(self, LF_AGENT_STATUS_DONE, message);
 		return;
 	case LF_QUEST_WAYPOINT_STEP_NONE:

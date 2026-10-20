@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world navigation
 #+created: 2026-10-19T14:00:00-04:00
-#+updated: 2026-10-19T21:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T16:45:00-04:00
+#+version: 0.1.1
 
 Gaps unit G7 (backlog U8.2 / U8.7 / U8.9 / U10.5).  Exteriors have no walk grid or navmesh, so everything that walks or points outside plans on the collision world's ground.  =src/world/lf-exterior-path.{c,h}= is that planner; it moved out of the agent (where U8.9 put it) and became cheap.
 
@@ -27,7 +27,7 @@ The old planner (1 m cells, no straight line, 90 000 cells) cost about a second 
 
 * The agent and the long way
 
-The agent's travel mode (=lf_agent_set_travel()=, =lf.agent.travel_mode("stop"|"walk"|"fast")=; default =stop=, which ends a travel step as done with the message "travel: place" as before):
+The agent's travel mode (=lf_agent_set_travel()=, =lf.agent.travel_mode("stop"|"walk"|"fast")=; default =stop=, which ends a travel step as done with the message "travel: place", plus " @x,y" when the site's map pixel is known):
 
 - =walk= follows the route a pixel at a time, planning each leg with the planner above;
 - =fast= starts an accelerated journey to the waypoint's pixel (=lf_journey_travel_to()=, on foot) and waits for it with the goal's clock stopped; a journey that is refused (a foe near, indoors) or keeps stopping (a place, an encounter: it is resumed twice) hands the leg to the walk.

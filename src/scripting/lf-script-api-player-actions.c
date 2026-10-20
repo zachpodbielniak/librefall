@@ -771,8 +771,8 @@ ACTION_HOST(lf_script_player_travel)
 			return FALSE;
 		}
 	}
-	if (!lf_travel_to_location(lf_travel_get_for_session(session), session, region, place, &options,
-	                           &result, error))
+	if (!lf_travel_to_place(lf_travel_get_for_session(session), session, region, place, &options,
+	                        &result, error))
 		return FALSE;
 	lf_script_return_boolean(return_value, result.interrupted);
 	return TRUE;

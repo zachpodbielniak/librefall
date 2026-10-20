@@ -106,7 +106,8 @@ GType lf_agent_status_get_type(void) G_GNUC_CONST;
 /**
  * LfAgentTravel:
  * @LF_AGENT_TRAVEL_STOP: a travel step ends the goal as done with the
- *   message "travel: <place>" (the script chooses how to go; default)
+ *   message "travel: <place>" (the script chooses how to go; default).
+ *   A known map pixel is appended as " @x,y"
  * @LF_AGENT_TRAVEL_WALK: the agent walks the road network's route a map
  *   pixel at a time
  * @LF_AGENT_TRAVEL_FAST: the agent starts an accelerated journey
@@ -183,7 +184,8 @@ lf_agent_is_busy(LfAgent *self);
  * @self: an #LfAgent
  *
  * Returns: (transfer none) (nullable): why the last goal failed or how
- *   it ended ("travel: Daggerfall" when a waypoint leads across the map)
+ *   it ended ("travel: Daggerfall @207,213" when a waypoint leads across
+ *   the map; the pixel is how a title that is not a location is travelled)
  */
 const gchar *
 lf_agent_get_message(LfAgent *self);
@@ -274,7 +276,8 @@ lf_agent_goto(
  * that leads across the map (%LF_QUEST_WAYPOINT_STEP_TRAVEL) is walked
  * or travelled fast by lf_agent_set_travel(); with the default
  * %LF_AGENT_TRAVEL_STOP, and for %LF_QUEST_WAYPOINT_STEP_AREA, the walk
- * ends as done with the message "travel: <place>".
+ * ends as done with the message "travel: <place>" ("travel: <place> @x,y"
+ * when the site's map pixel is known).
  *
  * Returns: %FALSE with %LF_ERROR_UNSUPPORTED without guidance
  */

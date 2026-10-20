@@ -22,6 +22,7 @@
 #include "travel/lf-encounters.h"
 #include "entity/lf-progression-private.h"
 
+#include <errno.h>
 #include <string.h>
 
 /* DaggerfallDateTime.DuskHour */
@@ -1027,6 +1028,141 @@ lf_travel_to_location(
 	                    &plan, error))
 		return FALSE;
 	return lf_travel_execute(self, session, &plan, out_result, error);
+}
+
+/* the whole of @text is "x,y" or "@x,y" */
+static gboolean
+parse_pixel_text(
+	const gchar *text,
+	gint        *x,
+	gint        *y
+){
+	const gchar *start;
+	gchar *end;
+	gint64 vx;
+	gint64 vy;
+
+	if (text[0] == '@')
+		text++;
+	start = text;
+	errno = 0;
+	vx = g_ascii_strtoll(text, &end, 10);
+	if (errno != 0 || end == start || *end != ',')
+		return FALSE;
+	start = end + 1;
+	errno = 0;
+	vy = g_ascii_strtoll(start, &end, 10);
+	if (errno != 0 || end == start || *end != '\0')
+		return FALSE;
+	if (vx < G_MININT || vx > G_MAXINT || vy < G_MININT || vy > G_MAXINT)
+		return FALSE;
+	*x = (gint)vx;
+	*y = (gint)vy;
+	return TRUE;
+}
+
+/* "name", "@x,y" / "x,y", or "name @x,y" */
+static void
+split_place(
+	const gchar *place,
+	gchar      **name,
+	gboolean    *has_pixel,
+	gint        *x,
+	gint        *y
+){
+	const gchar *at;
+
+	*name = NULL;
+	*has_pixel = FALSE;
+	*x = -1;
+	*y = -1;
+	if (place == NULL || place[0] == '\0')
+		return;
+	if (parse_pixel_text(place, x, y)) {
+		*has_pixel = TRUE;
+		return;
+	}
+	at = g_strrstr(place, " @");
+	if (at != NULL && parse_pixel_text(at + 1, x, y)) {
+		gchar *raw;
+		gchar *trimmed;
+
+		*has_pixel = TRUE;
+		raw = g_strndup(place, (gsize)(at - place));
+		trimmed = g_strstrip(raw);
+		if (trimmed[0] != '\0')
+			*name = g_strdup(trimmed);
+		g_free(raw);
+		return;
+	}
+	*name = g_strdup(place);
+}
+
+gchar *
+lf_travel_format_destination(
+	const gchar *label,
+	gint         map_x,
+	gint         map_y
+){
+	if (map_x >= 0 && map_y >= 0) {
+		if (label != NULL && label[0] != '\0')
+			return g_strdup_printf("%s @%d,%d", label, map_x, map_y);
+		return g_strdup_printf("@%d,%d", map_x, map_y);
+	}
+	return g_strdup(label != NULL ? label : "");
+}
+
+gboolean
+lf_travel_to_place(
+	LfTravel               *self,
+	LfSession              *session,
+	const gchar            *region_name,
+	const gchar            *place,
+	const LfTravelOptions  *choices,
+	LfTravelResult         *out_result,
+	GError                **error
+){
+	g_autofree gchar *name = NULL;
+	g_autoptr(GError) local = NULL;
+	GError **err;
+	gboolean has_pixel;
+	LfTravelPlan plan;
+	gint x;
+	gint y;
+
+	g_return_val_if_fail(LF_IS_TRAVEL(self), FALSE);
+	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
+	g_return_val_if_fail(place != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* a NULL error still has to tell a missing location from a refused
+	 * trip, so the pixel is not used in place of a real location */
+	err = error != NULL ? error : &local;
+	split_place(place, &name, &has_pixel, &x, &y);
+	if (name != NULL) {
+		if (lf_travel_to_location(self, session, region_name, name, choices, out_result, err))
+			return TRUE;
+		if (!has_pixel || !g_error_matches(*err, LF_ERROR, LF_ERROR_NOT_FOUND)) {
+			if (error == NULL)
+				g_clear_error(&local);
+			return FALSE;
+		}
+		g_clear_error(err);
+	}
+	if (!has_pixel) {
+		g_set_error(err, LF_ERROR, LF_ERROR_NOT_FOUND, "travel: %s not found",
+		            place[0] != '\0' ? place : "nothing");
+		if (error == NULL)
+			g_clear_error(&local);
+		return FALSE;
+	}
+	if (!lf_travel_plan(self, session, x, y, choices, &plan, err) ||
+	    !lf_travel_execute(self, session, &plan, out_result, err)) {
+		if (error == NULL)
+			g_clear_error(&local);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /* --- saves --- */
