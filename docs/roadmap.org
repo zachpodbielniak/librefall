@@ -253,6 +253,7 @@ Milestones 1 .. 7 give =v0.1.0=, the whole base game.  The milestones below take
 | M16 .. M19 | =v0.10.0= .. =v0.13.0= | Online: profiles and multiboxing, parties, shared world, bots, auction house, battlegrounds and arenas, raids and world bosses, server mods | M7's headless session, M8's player scripting |
 | M20 | not scheduled (the next free minor version when built) | Online guild politics: player guilds, Chapters, seats, kingdoms, sieges and crowns, online legacy and weddings, tavern tables online | M19 |
 | M21 | =v0.14.0= | World of Warcraft style play: controllers with a one-click setup, transmog and the appearance collection, the loot filter, WoW style item tooltips that mods extend, photo mode, WoW style death with spirit healers | - |
+| M22 | =v0.15.0= | Headless play, agents and multibox layouts: =--headless=, the command layer, the control socket and =librefallctl=, autoplay, MCP for AI agents and the =/librefall= skill, ISBoxer style layouts for ten boxes on gowl | M16 (multiboxing), M17 (the realm) |
 
 Nothing here bumps the major version; =v1.0.0= is the user's call.
 
@@ -520,6 +521,17 @@ Done (=v0.14.0=).  The user's request: game pad and controller friendly play wit
 | U21.5 | Photo mode: free and orbit camera, depth of field, grading, frames, supersampled photos ([[file:photo/00_index.org][photo/]]) | done |
 | U21.6 | WoW style death: release, the ghost, spirit healers and resurrection stones by walking path ([[file:combat/death.org][combat/death.org]]) | done |
 | U21.7 | Integration: the merges, item layout 3 on master's save versions, the tooltips' appearance line, the filter's new-appearance condition and realm containers, the pad on tooltips and photo mode, photo mode online, the worn looks on the wire, the market's and trade's tooltips, yaml-glib's quoted-null fix upstream | done |
+
+** Milestone 22: headless play, agents and multibox layouts (v0.15.0)
+
+Done (=v0.15.0=).  The user's request: play the game headless and drive it from commands, so scripts can "have the game play itself"; MCP support (on mcp-glib, as cmacs and gowl have it) so AI agents hook in and play characters of their own along with the user online; =librefallctl= and a =/librefall= agent skill; and ISBoxer style multiboxing on gowl that makes it easy to switch to another character and line the windows up, with layouts per monitor resolution (the user's 2560x2880: the main character on the bottom half, up to a 3x3 grid on top) for up to ten boxes.  Every item is reachable (=--headless=, =control.enabled=, =--mcp=, =librefall-mcp=, =--multibox N=, =/box=, =--box-command=; classic defaults: a plain run opens no socket), documented ([[file:manual/headless.org][manual/headless.org]], [[file:control/00_index.org][control/]], [[file:control/mcp.org][control/mcp.org]], [[file:control/skill.org][control/skill.org]], [[file:control/multibox-layouts.org][control/multibox-layouts.org]], =skills/librefall/=) and covered by hermetic tests and the real-data =test-arena2-headless-control=, =test-arena2-online-agents= (two headless agents on a local realm: a party, chat, a realm foe fought and looted) and =test-arena2-mcp=.  No save layout changed.  The exit checks are in [[file:design/m22-contract.org][design/m22-contract.org]], "U22.4 integration".  Not done: the multibox layouts on the user's real gowl session (checked on a mock socket and a private headless gowl only), the app id of a box window (raylib's GLFW resets it), the market and the finder driven end to end by an agent, =time-scale= online (the realm keeps real time).
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U22.1 | Headless play and the command layer: =--headless=, =--time-scale=, libregnum's =LrgCommandRegistry= and control socket (text and JSON-RPC 2.0, =SO_PEERCRED=), the game's commands (observe, act, control, window, autoplay, online, party, realm, mail, finder, market), =librefallctl=, autoplay, the main context dispatched every frame (realm log-ins outside GNOME) ([[file:control/00_index.org][control/]]) | done |
+| U22.2 | MCP on mcp-glib (deferred tools that answer when a command ends, resources, prompts, events), =librefall-mcp=, quitting on SIGINT / SIGTERM, the =/librefall= skill ([[file:control/mcp.org][control/mcp.org]]) | done |
+| U22.3 | Multibox layouts: YAML layouts per resolution, gowl's wire protocol, sway and no-compositor placers, the box controller and channel, ten boxes, =/box=, =--box-command=, the box commands on the registry ([[file:control/multibox-layouts.org][control/multibox-layouts.org]]) | done |
+| U22.4 | Integration: mcp-glib's deferred tools upstream, libregnum's control module, one guarded main context dispatcher, the MCP server's events derived from the control layer's table, a thread-safe quit, isolated XDG and runtime directories for every test runner, batch 3's open items | done |
 
 ** Lane: tooling (micro releases at any time)
 
