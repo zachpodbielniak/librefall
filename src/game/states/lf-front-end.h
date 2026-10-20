@@ -257,9 +257,12 @@ lf_front_end_quit(LfFrontEnd *self);
  * %LF_FRONT_END_STAGE_CHARGEN installs the creation windows
  * (lf_chargen_windows_install()) for the stage's #LfChargen;
  * %LF_FRONT_END_STAGE_GAME hides the menu, closes the options and load
- * windows and uninstalls the creation windows.  The HUD
- * (%LF_UI_HUD_NAME) is hidden while the stage is not
- * %LF_FRONT_END_STAGE_GAME.  The menu's buttons call
+ * windows and uninstalls the creation windows.  Every shown top-level
+ * frame at strata background or low (the HUD roots: %LF_UI_HUD_NAME,
+ * the action bars, the quest tracker, addon panels and the rest) is
+ * hidden while the stage is not %LF_FRONT_END_STAGE_GAME, and only those
+ * that were shown come back; the action bars stay hidden while they are
+ * raised over a window.  The menu's buttons call
  * lf_front_end_new_game(), open the load window
  * (%LF_UI_WINDOW_KIND_LOAD) and the options window
  * (%LF_UI_WINDOW_KIND_OPTIONS) of lf_ui_windows_install(), and

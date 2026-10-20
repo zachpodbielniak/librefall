@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall game m4
 #+created: 2026-10-15T19:00:00-04:00
-#+updated: 2026-10-15T22:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-19T20:00:00-04:00
+#+version: 0.3.1
 
 The front end is what a windowed launch shows before the game runs: the intro cinematics, the classic title menu (Load Game, Start New Game, Exit, plus Options), the character creation windows, then the loading screen and the world.  It is milestone 4's unit U4.7 ([[file:../design/m4-contract.org][m4-contract.org]]); the intro playback is U4.8 ([[file:../media/video.org][media/video.org]]) and the creation windows U4.2 ([[file:../ui/chargen.org][ui/chargen.org]]).  Since M8 (U8.6) the title stage shows librefall's full main menu (=MainMenu=) unless =ui.main-menu= is =classic=; the classic title below is built beside it and is what =ui.main-menu: classic= (or the menu's Classic button) shows ([[file:../frontend/main-menu.org][frontend/main-menu.org]]).  =lf_front_end_handle_action()= also drops the developer console down on =console= ([[file:../frontend/console.org][frontend/console.org]]).
 
@@ -44,7 +44,7 @@ GPU-free; scripts and tests drive it directly.  The stage machine is the contrac
 | Function | Does |
 |----------+------|
 | =lf_front_end_attach_ui(fe, ui, error)= | builds the hidden title menu =TitleMenu= in =ui=; from then the stages drive the UI (below).  It also registers the front end (weakly) with the manager's built-in windows, so a death in the game it starts returns to its title even while its UI is detached.  Fails with =LF_ERROR_FAILED= when a UI is attached or the name is taken; in the chargen stage, with the creation windows' error |
-| =lf_front_end_detach_ui(fe)= | destroys the title menu and the creation windows, shows the HUD again |
+| =lf_front_end_detach_ui(fe)= | destroys the title menu and the creation windows, shows the gameplay HUD roots again |
 | =lf_front_end_get_ui(fe)= | the attached manager or =NULL= |
 | =lf_front_end_handle_action(fe, action)= | Escape (=pause=) in the menus: a focused keyboard frame keeps it (the window's UI routing delivers it), else the topmost built-in window closes (options, load), else character creation steps back (=lf_chargen_back()=; at the race step that cancels to the title).  =FALSE= in the game stage |
 | =lf_front_end_get_message(fe)= | the title menu's message line: why the last New Game or the creation windows failed |
@@ -53,10 +53,12 @@ What each stage shows (=sync_ui()= on every stage change):
 
 | Stage | UI |
 |-------+----|
-| intro | nothing but the video (title hidden, HUD hidden) |
-| title | =TitleMenu= shown with =TitleMenuMessage= and the keyboard focus (its hotkeys); HUD hidden |
-| chargen | title hidden; the creation windows (=lf_chargen_windows_install()=, installed by =new_game= before the stage changes, so a failure leaves the title with the reason); options and load windows closed |
-| game | title hidden, creation windows uninstalled, options and load windows closed, HUD shown again |
+| intro | nothing but the video (title hidden; every shown gameplay HUD root hidden) |
+| title | =TitleMenu= shown with =TitleMenuMessage= and the keyboard focus (its hotkeys); gameplay HUD roots hidden |
+| chargen | title hidden; the creation windows (=lf_chargen_windows_install()=, installed by =new_game= before the stage changes, so a failure leaves the title with the reason); options and load windows closed; gameplay HUD roots stay hidden |
+| game | title hidden, creation windows uninstalled, options and load windows closed, the gameplay HUD roots that were shown come back |
+
+The gameplay HUD roots are the shown top-level frames at strata =background= or =low=: =HudFrame=, the action bars, the quest tracker, the pieces, the extras, addon panels such as the example HUD, and the rest.  They stay off the intro, the title and character creation.  A root that was already hidden (the fishing HUD, the loot banner) is left hidden.  The action bars are hidden in these stages even while they sit at =fullscreen-dialog= over a window that edits them.  The title and the main menu are strata =high= and stay.
 
 * Title menu (=TitleMenu=)
 

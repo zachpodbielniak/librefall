@@ -624,6 +624,51 @@ parse_frames_text(
 	return TRUE;
 }
 
+/*
+ * register_layout_obstacle:
+ * A top-level addon frame at background or low strata is a HUD panel
+ * (the example HUD).  It stays where its own anchors put it and the
+ * flowing pieces keep clear of its rectangle.  A medium or higher frame
+ * is a window: registering it would shove the HUD aside whenever it
+ * opened.  The piece id is the frame name (the built-in ids are not
+ * frame names).  No session, or a frame already registered, is a no-op.
+ */
+static void
+register_layout_obstacle(
+	LfUiAddonHost *self,
+	LfUiFrame     *frame
+){
+	LfHud *hud;
+	LfHudLayout *layout;
+	LfUiPoint point;
+	const gchar *name;
+	gfloat x;
+	gfloat y;
+
+	if (frame == NULL || self->session == NULL || self->ui == NULL)
+		return;
+	if (lf_ui_frame_get_parent(frame) != lf_ui_manager_get_root(self->ui))
+		return;
+	if (lf_ui_frame_get_strata(frame) > LF_UI_STRATA_LOW)
+		return;
+	name = lf_ui_frame_get_name(frame);
+	if (name == NULL || *name == '\0')
+		return;
+	hud = lf_hud_get_for_session(self->session);
+	if (hud == NULL)
+		return;
+	layout = lf_hud_get_layout(hud);
+	if (layout == NULL || lf_hud_layout_find_by_frame(layout, name) != NULL)
+		return;
+	/* LfUiPoint and LrgHudAnchor are the same nine corners, in order */
+	point = LF_UI_POINT_TOP_LEFT;
+	x = 0.0f;
+	y = 0.0f;
+	if (lf_ui_frame_get_point_count(frame) > 0)
+		lf_ui_frame_get_point(frame, 0, &point, NULL, NULL, &x, &y);
+	(void)lf_hud_layout_add_piece(layout, name, name, name, FALSE, (gint)point, x, y);
+}
+
 /* resolves and builds each spec of @frames for @owner */
 static gboolean
 build_frames(
@@ -644,17 +689,20 @@ build_frames(
 	for (i = 0; i < frames->len; i++) {
 		g_autoptr(LfUiSpec) resolved = NULL;
 		const LfUiSpec *spec;
+		LfUiFrame *built;
 
 		spec = (const LfUiSpec *)g_ptr_array_index(frames, i);
 		resolved = lf_ui_spec_resolve(spec, lookup_template, self, error);
-		if (resolved == NULL ||
-		    lf_ui_spec_instantiate(resolved, self->ui, NULL, NULL, owner, bind_from_spec, &context,
-		                           error) == NULL) {
+		built = resolved != NULL ? lf_ui_spec_instantiate(resolved, self->ui, NULL, NULL, owner,
+		                                                  bind_from_spec, &context, error)
+		                         : NULL;
+		if (built == NULL) {
 			g_prefix_error(error, "frame '%s': ",
 			               lf_ui_spec_get_name(spec) != NULL ? lf_ui_spec_get_name(spec)
 			                                                 : "(unnamed)");
 			return FALSE;
 		}
+		register_layout_obstacle(self, built);
 	}
 	return TRUE;
 }
@@ -732,6 +780,7 @@ lf_ui_addon_host_create_frame(
 	g_autoptr(LfUiSpec) spec = NULL;
 	g_autoptr(LfUiSpec) resolved = NULL;
 	g_autofree gchar *generated = NULL;
+	LfUiFrame *frame;
 	BindContext context;
 
 	g_return_val_if_fail(LF_IS_UI_ADDON_HOST(self), NULL);
@@ -752,8 +801,10 @@ lf_ui_addon_host_create_frame(
 		return NULL;
 	context.host = self;
 	context.owner = owner;
-	return lf_ui_spec_instantiate(resolved, self->ui, parent, NULL, owner, bind_from_spec,
-	                              &context, error);
+	frame = lf_ui_spec_instantiate(resolved, self->ui, parent, NULL, owner, bind_from_spec,
+	                               &context, error);
+	register_layout_obstacle(self, frame);
+	return frame;
 }
 
 /* =========================================================================

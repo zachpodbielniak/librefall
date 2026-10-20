@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui mods
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-19T20:00:00-04:00
+#+version: 0.1.1
 
 UI addons are World of Warcraft style interface mods.  An addon builds frames with the same frame model the built-in HUD and windows use ([[file:frames.org][frames.org]]), reacts to typed UI events ([[file:events.org][events.org]]), keeps saved variables per account and per character, and may hide, replace or extend any built-in frame by name.  Milestone M10, units U10.1 (addon host), U10.2 (=lf.ui=) and U10.3 (event catalogue).
 
@@ -73,7 +73,7 @@ Loading one addon:
 
 1. Required dependencies load first (recursively, load-on-demand ones included); a cycle fails every addon on it.  Optional dependencies that exist and are enabled load first too; their failures are ignored.
 2. A scripting context is created for the scripts' language, with the addon directory on its search path and the =lf.*= API installed with the addon id as owner (hooks it connects are owned by the addon).  The scripts run in order; =lrg_mod_init= runs when a script defines it.
-3. Every frame file is parsed and its templates registered, then every frame is built (so files may use each other's templates and frames may call the functions the scripts defined).
+3. Every frame file is parsed and its templates registered, then every frame is built (so files may use each other's templates and frames may call the functions the scripts defined).  A top-level frame at strata =background= or =low= is registered with the session's HUD layout as an obstacle (region =none=, not placed; [[file:hud-layout.org][hud-layout.org]]), so flowing HUD pieces keep clear of it.  A child frame, or a frame at =medium= or above, is not.
 4. =ADDON_LOADED= fires with ="addon"=.
 
 The player's on/off choice (=lf.ui.enable_addon=, =lf_ui_addon_host_set_addon_enabled()=) is stored in =$XDG_CONFIG_HOME/librefall/addons/addons.yaml= (=disabled: [ids]=); ids switched off by configuration cannot be switched on there.

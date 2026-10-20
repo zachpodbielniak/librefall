@@ -389,6 +389,59 @@ test_intro_stage(
 	lf_front_end_intro_finished(t->front_end);
 	g_assert_true(lf_ui_frame_is_shown(frame_of(t, LF_UI_TITLE_MENU_NAME)));
 	g_assert_cmpuint(t->stages, ==, 1);
+	g_assert_false(lf_ui_frame_is_shown(frame_of(t, LF_UI_ACTION_BARS_HUD_NAME)));
+	g_assert_false(lf_ui_frame_is_shown(frame_of(t, LF_UI_GUIDANCE_HUD_NAME)));
+}
+
+/*
+ * The intro and the title hide every shown low-strata gameplay root, not
+ * only HudFrame, and the game brings back just those.  A root that was
+ * already hidden (the fishing HUD) stays hidden.  The action bars stay
+ * hidden while they are raised over a window.
+ */
+static void
+test_hud_roots_wait(
+	Fe            *t,
+	gconstpointer  data
+){
+	static const gchar *const roots[] = {
+		LF_UI_HUD_NAME, LF_UI_ACTION_BARS_HUD_NAME, LF_UI_GUIDANCE_HUD_NAME,
+		LF_UI_HUD_PIECES_NAME, LF_UI_HUD_EXTRAS_NAME, LF_UI_EXPLORE_HUD_NAME
+	};
+	g_autoptr(GError) error = NULL;
+	LfUiFrame *extra;
+	LfUiFrame *fishing;
+	guint i;
+
+	(void)data;
+	extra = lf_ui_manager_create_frame(t->ui, "Frame", "LowHudSibling", NULL, NULL, &error);
+	g_assert_no_error(error);
+	lf_ui_frame_set_strata(extra, LF_UI_STRATA_LOW);
+	lf_ui_frame_show(extra);
+	lf_ui_frame_set_strata(frame_of(t, LF_UI_ACTION_BARS_HUD_NAME), LF_UI_STRATA_FULLSCREEN_DIALOG);
+	fishing = lf_ui_manager_get_frame(t->ui, LF_UI_FISHING_HUD_NAME);
+	if (fishing != NULL)
+		g_assert_false(lf_ui_frame_is_shown(fishing));
+
+	to_title(t);
+	for (i = 0; i < G_N_ELEMENTS(roots); i++)
+		g_assert_false(visible(t, roots[i]));
+	g_assert_false(visible(t, "LowHudSibling"));
+	g_assert_true(visible(t, LF_UI_TITLE_MENU_NAME));
+	if (fishing != NULL)
+		g_assert_false(lf_ui_frame_is_shown(fishing));
+
+	g_object_set(t->world.config, "start-quick-character", TRUE, NULL);
+	g_assert_true(lf_front_end_new_game(t->front_end, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_front_end_get_stage(t->front_end), ==, LF_FRONT_END_STAGE_GAME);
+	for (i = 0; i < G_N_ELEMENTS(roots); i++)
+		g_assert_true(visible(t, roots[i]));
+	g_assert_true(visible(t, "LowHudSibling"));
+	g_assert_false(visible(t, LF_UI_TITLE_MENU_NAME));
+	if (fishing != NULL)
+		g_assert_false(lf_ui_frame_is_shown(fishing));
+	g_assert_false(visible(t, LF_UI_HUNT_TRACKER_NAME));
 }
 
 /*
@@ -1296,6 +1349,7 @@ main(
 #define ADD(path, func) g_test_add(path, Fe, NULL, fe_setup, func, fe_teardown)
 	ADD("/front-end/title-menu", test_title_menu);
 	ADD("/front-end/intro-stage", test_intro_stage);
+	ADD("/front-end/hud-roots-wait", test_hud_roots_wait);
 	ADD("/front-end/new-game", test_new_game);
 	ADD("/front-end/new-game-failure", test_new_game_failure);
 	ADD("/front-end/game-closes-windows", test_game_closes_windows);

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui hud m8
 #+created: 2026-10-17T18:00:00-04:00
-#+updated: 2026-10-19T12:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-19T20:00:00-04:00
+#+version: 0.2.1
 
 M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  The player arranges the HUD: every piece can be moved, locked in place, hidden and reset, in the layout editor (=hud-layout=, End) or from scripts; the arrangement is the account's and kept in a small YAML file.  The pieces themselves are [[file:hud-pieces.org][hud-pieces.org]].
 
@@ -57,7 +57,7 @@ Every piece of the HUD is a layout piece: drawn by frames (=Frame= is the frame 
 
 Not pieces: what is drawn at points of the world (hit numbers, the quest beacon's and the map pin's labels, name plates, dungeon-sense marks), what covers the whole view (the damage flash, the near-death veil, the riding view, the weather), the large HUD's button tooltip, which follows the pointer, and the windows.
 
-Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (an anchored piece: it stays at its anchor and the flowing pieces keep clear of it); a module that wants its piece to flow adds one line, =lf_hud_layout_set_flow(layout, id, classic_region, modern_region, order, priority)=.
+Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (an anchored piece: it stays at its anchor and the flowing pieces keep clear of it); a module that wants its piece to flow adds one line, =lf_hud_layout_set_flow(layout, id, classic_region, modern_region, order, priority)=.  A top-level addon frame at strata =background= or =low= is registered that way when it is built (id and label are the frame's name, not placed, region =none= in both arrangements), so the compass and the quest tracker stack under the example HUD instead of drawing on it.  A medium or higher frame is a window and is not registered.
 
 * The regions
 

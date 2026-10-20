@@ -106,7 +106,7 @@ struct _LfFrontEnd {
 	/* the attached UI (lf_front_end_attach_ui()) */
 	LfUiManager     *ui;               /* owned, nullable */
 	gboolean         chargen_windows;  /* the creation windows are installed */
-	gboolean         hud_hidden;       /* we hid the HUD */
+	GPtrArray       *hud_hidden;       /* names of gameplay HUD roots we hid */
 };
 
 G_DEFINE_FINAL_TYPE(LfFrontEnd, lf_front_end, G_TYPE_OBJECT)
@@ -211,7 +211,11 @@ lf_front_end_dispose(GObject *object)
 static void
 lf_front_end_finalize(GObject *object)
 {
-	g_free(LF_FRONT_END(object)->message);
+	LfFrontEnd *self;
+
+	self = LF_FRONT_END(object);
+	g_free(self->message);
+	g_clear_pointer(&self->hud_hidden, g_ptr_array_unref);
 
 	G_OBJECT_CLASS(lf_front_end_parent_class)->finalize(object);
 }
@@ -241,7 +245,7 @@ lf_front_end_init(LfFrontEnd *self)
 	self->message = NULL;
 	self->ui = NULL;
 	self->chargen_windows = FALSE;
-	self->hud_hidden = FALSE;
+	self->hud_hidden = g_ptr_array_new_with_free_func(g_free);
 }
 
 /*
@@ -1174,6 +1178,86 @@ sync_main_menu(LfFrontEnd *self)
 		lf_ui_font_string_set_text(LF_UI_FONT_STRING(frame), self->message);
 }
 
+/* a shown gameplay HUD root: strata background or low, or the action
+ * bars while they sit at fullscreen-dialog over a window that edits them */
+static gboolean
+is_gameplay_hud(
+	LfUiFrame *frame
+){
+	LfUiStrata strata;
+	const gchar *name;
+
+	strata = lf_ui_frame_get_strata(frame);
+	if (strata <= LF_UI_STRATA_LOW)
+		return TRUE;
+	name = lf_ui_frame_get_name(frame);
+	return strata == LF_UI_STRATA_FULLSCREEN_DIALOG &&
+	       g_strcmp0(name, LF_UI_ACTION_BARS_HUD_NAME) == 0;
+}
+
+static gboolean
+hud_was_hidden(
+	LfFrontEnd  *self,
+	const gchar *name
+){
+	guint i;
+
+	for (i = 0; i < self->hud_hidden->len; i++) {
+		if (g_strcmp0((const gchar *)g_ptr_array_index(self->hud_hidden, i), name) == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * hide_gameplay_hud:
+ * HudFrame is one root.  The action bars, the quest tracker, the pieces
+ * and the addon panels are others, and they used to draw over the intro
+ * and the title.  Only roots that are shown are remembered, so a fishing
+ * HUD or a loot banner that was already hidden is not forced on later.
+ */
+static void
+hide_gameplay_hud(LfFrontEnd *self)
+{
+	LfUiFrame *root;
+	guint n;
+	guint i;
+
+	root = lf_ui_manager_get_root(self->ui);
+	if (root == NULL)
+		return;
+	n = lf_ui_frame_get_child_count(root);
+	for (i = 0; i < n; i++) {
+		LfUiFrame *child;
+		const gchar *name;
+
+		child = lf_ui_frame_get_child(root, i);
+		if (child == NULL || !lf_ui_frame_is_shown(child) || !is_gameplay_hud(child))
+			continue;
+		name = lf_ui_frame_get_name(child);
+		if (name == NULL || *name == '\0' || hud_was_hidden(self, name))
+			continue;
+		lf_ui_frame_hide(child);
+		g_ptr_array_add(self->hud_hidden, g_strdup(name));
+	}
+}
+
+/* shows the roots hide_gameplay_hud() took down, and forgets them */
+static void
+restore_gameplay_hud(LfFrontEnd *self)
+{
+	guint i;
+
+	for (i = 0; i < self->hud_hidden->len; i++) {
+		LfUiFrame *frame;
+
+		frame = lf_ui_manager_get_frame(self->ui, (const gchar *)g_ptr_array_index(self->hud_hidden, i));
+		if (frame != NULL)
+			lf_ui_frame_show(frame);
+	}
+	g_ptr_array_set_size(self->hud_hidden, 0);
+}
+
 /*
  * sync_ui:
  * Shows what the stage presents: the title menu (with the message) in
@@ -1185,7 +1269,6 @@ sync_ui(LfFrontEnd *self)
 {
 	LfUiFrame *title;
 	LfUiFrame *message;
-	LfUiFrame *hud;
 	gboolean game;
 
 	if (self->ui == NULL)
@@ -1242,16 +1325,11 @@ sync_ui(LfFrontEnd *self)
 				lf_ui_windows_close(self->ui, menu_windows[k]);
 	}
 
-	hud = lf_ui_manager_get_frame(self->ui, LF_UI_HUD_NAME);
-	if (hud != NULL) {
-		if (!game && lf_ui_frame_is_shown(hud)) {
-			lf_ui_frame_hide(hud);
-			self->hud_hidden = TRUE;
-		} else if (game && self->hud_hidden) {
-			lf_ui_frame_show(hud);
-			self->hud_hidden = FALSE;
-		}
-	}
+	/* the menus stay (strata high); the gameplay HUD does not */
+	if (game)
+		restore_gameplay_hud(self);
+	else
+		hide_gameplay_hud(self);
 }
 
 gboolean
@@ -1308,18 +1386,13 @@ lf_front_end_attach_ui(
 void
 lf_front_end_detach_ui(LfFrontEnd *self)
 {
-	LfUiFrame *hud;
-
 	g_return_if_fail(LF_IS_FRONT_END(self));
 
 	if (self->ui == NULL)
 		return;
 	uninstall_chargen_windows(self);
 	destroy_title(self);
-	hud = lf_ui_manager_get_frame(self->ui, LF_UI_HUD_NAME);
-	if (hud != NULL && self->hud_hidden)
-		lf_ui_frame_show(hud);
-	self->hud_hidden = FALSE;
+	restore_gameplay_hud(self);
 	g_clear_object(&self->ui);
 }
 

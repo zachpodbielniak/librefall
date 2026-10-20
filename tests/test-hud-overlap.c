@@ -416,6 +416,43 @@ test_arrangements(void)
 }
 
 /*
+ * The shipped example HUD is a top-right panel the layout does not place.
+ * In the modern arrangement the compass and the quest tracker stack under
+ * it instead of drawing on its title and location line.
+ */
+static void
+test_addon_panel_clears_right_column(void)
+{
+	g_autoptr(LfHudLayout) layout = NULL;
+	gfloat canvas_w;
+	gfloat canvas_h;
+	gfloat panel[4];
+	gfloat compass[4];
+	gfloat tracker[4];
+
+	layout = new_layout();
+	g_assert_true(lf_hud_layout_add_piece(layout, "ExampleHudPanel", "ExampleHudPanel",
+	                                      "ExampleHudPanel", FALSE,
+	                                      (gint)LRG_HUD_ANCHOR_TOP_RIGHT, -4.0f, 4.0f));
+	canvas_for(LF_HUD_ARRANGEMENT_MODERN, 1920, 1080, &canvas_w, &canvas_h);
+	g_assert_true(lf_hud_layout_set_extent_at(layout, "ExampleHudPanel", TRUE,
+	                                          canvas_w - 4.0f - 96.0f, 4.0f, 96.0f, 34.0f));
+	lf_hud_layout_set_extent(layout, "compass", TRUE, 69.0f, 17.0f, 17.0f);
+	lf_hud_layout_set_extent(layout, "quest-tracker", TRUE, 118.0f, 40.0f, 26.0f);
+	lf_hud_layout_solve(layout, LF_HUD_ARRANGEMENT_MODERN, canvas_w, canvas_h);
+	g_assert_true(solved(layout, "ExampleHudPanel", panel));
+	g_assert_true(solved(layout, "compass", compass));
+	g_assert_true(solved(layout, "quest-tracker", tracker));
+	g_assert_cmpfloat(panel[0], ==, canvas_w - 4.0f - 96.0f);
+	g_assert_cmpfloat(panel[1], ==, 4.0f);
+	g_assert_false(overlap(panel, compass));
+	g_assert_false(overlap(panel, tracker));
+	g_assert_false(overlap(compass, tracker));
+	g_assert_cmpfloat(compass[1], >=, panel[1] + panel[3]);
+	g_assert_cmpfloat(tracker[1], >=, compass[1] + compass[3]);
+}
+
+/*
  * The M22 integration (batch 3's window review): in the classic
  * arrangement a banner line too wide to stay centred ("You are entering
  * Daggerfall.") is stepped aside from the quest tracker, and keeps
@@ -953,6 +990,7 @@ main(
 
 	g_test_add_func("/hud-overlap/regions", test_regions);
 	g_test_add_func("/hud-overlap/arrangements", test_arrangements);
+	g_test_add_func("/hud-overlap/addon-panel", test_addon_panel_clears_right_column);
 	g_test_add_func("/hud-overlap/banner-beside-tracker", test_banner_beside_tracker);
 	g_test_add_func("/hud-overlap/room", test_room);
 	g_test_add_func("/hud-overlap/modern-ui-preset", test_modern_ui_preset);

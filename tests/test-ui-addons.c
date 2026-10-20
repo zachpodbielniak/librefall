@@ -969,6 +969,28 @@ test_example_addon(void)
 		lf_ui_manager_get_frame(ui, "ExampleHudPanelTitle"))), ==, "Example HUD");
 	g_assert_cmpstr(lf_ui_font_string_get_text(LF_UI_FONT_STRING(
 		lf_ui_manager_get_frame(ui, "ExampleHudHealth"))), ==, "Health -");
+	{
+		LfHud *hud;
+		LfHudLayout *layout;
+		LfUiFrame *window;
+
+		/* a low top-level panel is an obstacle; its lines and a window are not */
+		hud = lf_hud_get_for_session(session);
+		g_assert_nonnull(hud);
+		layout = lf_hud_get_layout(hud);
+		g_assert_cmpstr(lf_hud_layout_find_by_frame(layout, "ExampleHudPanel"), ==, "ExampleHudPanel");
+		g_assert_false(lf_hud_layout_is_placed(layout, "ExampleHudPanel"));
+		g_assert_cmpint(lf_hud_layout_get_region(layout, "ExampleHudPanel", LF_HUD_ARRANGEMENT_CLASSIC),
+		                ==, LF_HUD_REGION_NONE);
+		g_assert_cmpint(lf_hud_layout_get_region(layout, "ExampleHudPanel", LF_HUD_ARRANGEMENT_MODERN),
+		                ==, LF_HUD_REGION_NONE);
+		g_assert_null(lf_hud_layout_find_by_frame(layout, "ExampleHudHealth"));
+		window = lf_ui_addon_host_create_frame(host, "Frame", "ExampleWindow", NULL, NULL,
+		                                       "example-ui-addon", &error);
+		g_assert_no_error(error);
+		g_assert_cmpint(lf_ui_frame_get_strata(window), ==, LF_UI_STRATA_MEDIUM);
+		g_assert_null(lf_hud_layout_find_by_frame(layout, "ExampleWindow"));
+	}
 	visits = lf_ui_addon_host_get_saved_variable(host, "example-ui-addon",
 		LF_UI_ADDON_SCOPE_ACCOUNT, "visits");
 	g_assert_nonnull(visits);
