@@ -86,6 +86,7 @@ end
 local offered = false
 local start_yaw = nil
 local walk_frames = 0
+local walk_start = 0
 
 -- the leader's steps: an act, a ready condition, a screenshot
 local leader_steps = {
@@ -189,10 +190,15 @@ local function member_frame()
 			lf.player.move(1, 0)
 			member_phase = "walk"
 			walk_frames = 0
+			walk_start = lf.time()
 		end
 	elseif member_phase == "walk" then
+		-- three quarters of a second of walking, timed by the clock: a
+		-- box window runs at its slot's frame rate cap (M22: 30 FPS for
+		-- the small slots), so counting frames walked twice as far and
+		-- left her out of trading range
 		walk_frames = walk_frames + 1
-		if walk_frames >= 45 then
+		if lf.time() - walk_start >= 0.75 then
 			lf.player.stop()
 			lf.player.look(start_yaw + 180)
 			lf.test.assert(lf.online.chat("I am in place."), "brienne says she is in place")

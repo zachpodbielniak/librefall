@@ -44,6 +44,7 @@ struct _LfGameBoxes {
 	gboolean       broadcast_dirty;
 	gboolean       was_focused;
 	gint           fps;           /* the cap applied, -1 before one */
+	gint           vsync;         /* the swap interval applied: 1, 0, -1 before one */
 	gchar         *title;
 	LfMacroRunner *runner;        /* weak pointer: the /box command's */
 	LfSession     *reply_session; /* weak pointer: where replies go */
@@ -178,6 +179,7 @@ lf_game_setup_boxes(LfGame *game)
 		return;
 	boxes = g_new0(LfGameBoxes, 1);
 	boxes->fps = -1;
+	boxes->vsync = -1;
 	game->boxes = boxes;
 
 	box = 0;
@@ -308,6 +310,8 @@ apply_slot(
 	GrlWindow *window;
 	LfBoxRect frame;
 	gint fps;
+	gint capped;
+	gboolean vsync;
 
 	boxes->slot_dirty = FALSE;
 	window = grl_window_of(game);
@@ -322,6 +326,23 @@ apply_slot(
 	}
 	/* the slot's frame rate cap; none: the configured one */
 	fps = lf_box_client_get_fps(boxes->client);
+	capped = fps > 0;
+	/* M22 integration: a capped box (not the main one) never waits on
+	 * the compositor's frame callbacks: a box window the main box covers
+	 * gets none (mutter and other compositors throttle hidden surfaces),
+	 * and with vsync its swap blocked until it showed again, freezing
+	 * that character's game (its realm log-in, its broadcast link's
+	 * handshake); the cap paces it instead.  The main box keeps
+	 * video.vsync. */
+	g_object_get(game->config, "video-vsync", &vsync, NULL);
+	vsync = vsync && !capped;
+	if ((gint)vsync != boxes->vsync) {
+		if (vsync)
+			grl_window_set_state(window, GRL_FLAG_VSYNC_HINT);
+		else
+			grl_window_clear_state(window, GRL_FLAG_VSYNC_HINT);
+		boxes->vsync = (gint)vsync;
+	}
 	if (fps <= 0) {
 		g_object_get(game->config, "video-target-fps", &fps, NULL);
 		if (fps <= 0 || fps > 240)
