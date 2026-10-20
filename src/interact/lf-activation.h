@@ -152,9 +152,11 @@ G_DECLARE_FINAL_TYPE(LfActivation, lf_activation, LF, ACTIVATION, GObject)
  *      building names arrive in M6), "building-type" (int, -1 when
  *      unknown), "hour", "block-x", "block-y", "record", "door-index";
  *      default allow in M2, opening hours come with M6) and calls
- *      lf_world_enter_building() with lf_world_get_location() when
- *      allowed (%LF_ACTIVATION_OUTCOME_ENTERED_BUILDING or
- *      %LF_ACTIVATION_OUTCOME_BUILDING_DENIED);
+ *      lf_world_enter_building() on the door's owning pixel location
+ *      (lf_overworld_get_object_location(), else lf_world_get_location())
+ *      when allowed (%LF_ACTIVATION_OUTCOME_ENTERED_BUILDING or
+ *      %LF_ACTIVATION_OUTCOME_BUILDING_DENIED).  A building the owner's
+ *      block does not have does nothing and is not an error;
  *    - static door without a building key outside, at a location with a
  *      dungeon (the dungeon entrance): lf_world_enter_dungeon() at the
  *      enter marker (%LF_ACTIVATION_OUTCOME_ENTERED_BUILDING);
@@ -164,7 +166,8 @@ G_DECLARE_FINAL_TYPE(LfActivation, lf_activation, LF, ACTIVATION, GObject)
  *      it, else the bottom one when above it; emits
  *      #LfActivation::teleport-player (%LF_ACTIVATION_OUTCOME_LADDER).
  *
- * A failed world transition is the only error; the result then says
+ * A failed world transition is the only error (a building the owner's
+ * block does not have is not one); the result then says
  * %LF_ACTIVATION_OUTCOME_NOTHING.
  *
  * Owned by #LfSession; single-threaded.

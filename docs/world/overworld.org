@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.2.1
 
 =LfOverworld= (=src/world/lf-overworld.{h,c}=) turns the headless pieces of [[file:terrain.org][terrain.org]] (=LfTerrainSampler=, =LfStreamingPlan=, =LfWorldTime=, nature layout) and the location builder ([[file:locations.org][locations.org]]) into a world you can walk through: the scene half of Daggerfall Unity's =StreamingWorld= (=UpdateWorld=, =UpdateTerrains=, =UpdateLocations=).  =LfGame= runs it with =lf_game_new_overworld()= and =librefall --overworld= starts it.  Covered headless by =tests/test-overworld-game.c=.
 
@@ -17,7 +17,7 @@
 | =LfWorldTime=        | =LfOverworld=  | the Daggerfall clock (=world.time-scale=)                                       |
 | =LrgTerrain=         | =LfOverworld=  | one chunk per loaded pixel: resolution 128, size =LF_TERRAIN_SIZE= (819.2)     |
 | =LrgSkyDome=         | =LfOverworld=  | the painted SKY??.DAT sky on its band (=LfSky=, [[file:sky.org][sky.org]]); gradient and sun without the files |
-| pixel records        | =LfOverworld=  | per loaded pixel: an =LfScene= (location + nature), its location, its anchor   |
+| pixel records        | =LfOverworld=  | per loaded pixel: an =LfScene= (location + nature), its location, its anchor; =lf_overworld_get_object_location()= names the location whose scene holds an object |
 | pending queue        | =LfOverworld=  | pixels waiting to load, nearest first                                          |
 | features' =LfScene=  | =LfGame=       | flats added by features and scripts (third-person body, =lf.spawn_flat=)      |
 

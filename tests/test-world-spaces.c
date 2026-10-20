@@ -1105,6 +1105,90 @@ test_overworld_signals(
 	g_assert_true(lf_overworld_get_world_time(own) != f->clock);
 }
 
+/*
+ * A door in a neighbouring pixel belongs to that pixel's location.
+ * Standing in Castle Test, Sentinel Docks' tavern door enters the docks,
+ * and a record the docks block does not have does nothing.
+ */
+static void
+test_neighbor_building_door(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfActionSystem) actions = NULL;
+	g_autoptr(LfActivation) activation = NULL;
+	g_autoptr(LfScene) loose = NULL;
+	g_autoptr(GError) error = NULL;
+	LfOverworld *overworld;
+	LfScene *docks_scene;
+	LfSceneObject *door;
+	LfSceneObject *missing;
+	LfSceneObject *loose_door;
+	LfLocation *owner;
+	LfActivationResult result;
+	LfBuildingKey key;
+	gfloat origin[3];
+	gfloat centre[3];
+
+	(void)data;
+	g_assert_true(lf_world_teleport_map_pixel(f->world, CASTLE_X, CASTLE_Y,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	overworld = lf_world_get_overworld(f->world);
+	g_assert_nonnull(overworld);
+	docks_scene = lf_overworld_get_pixel_scene(overworld, DOCKS_X, DOCKS_Y);
+	g_assert_nonnull(docks_scene);
+	g_assert_cmpstr(lf_location_get_name(lf_world_get_location(f->world)), ==, CASTLE_NAME);
+
+	origin[0] = 0.0f;
+	origin[1] = 0.0f;
+	origin[2] = 0.0f;
+	centre[0] = 1.0f;
+	centre[1] = 1.0f;
+	centre[2] = 1.0f;
+	memset(&key, 0, sizeof(key));
+	key.block_x = 0;
+	key.block_y = 0;
+	key.record = TAVERN;
+	key.door_index = 0;
+	door = add_static_door(docks_scene, 9101, origin, centre, &key);
+	owner = lf_overworld_get_object_location(overworld, door);
+	g_assert_nonnull(owner);
+	g_assert_cmpstr(lf_location_get_name(owner), ==, DOCKS_NAME);
+
+	actions = lf_action_system_new(f->hooks, f->world);
+	activation = lf_activation_new(f->config, f->hooks, f->world, actions);
+	memset(&result, 0, sizeof(result));
+	g_assert_true(lf_activation_activate_object(activation, door, &result, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_ENTERED_BUILDING);
+	g_assert_cmpint(lf_world_get_space(f->world), ==, LF_SPACE_INTERIOR);
+	g_assert_cmpstr(lf_location_get_name(lf_world_get_location(f->world)), ==, DOCKS_NAME);
+
+	g_assert_true(lf_world_exit_interior(f->world, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(f->world), ==, LF_SPACE_EXTERIOR);
+	/* the way back is the building's pixel, and the exterior restarts there */
+	g_assert_cmpstr(lf_location_get_name(lf_world_get_location(f->world)), ==, DOCKS_NAME);
+	overworld = lf_world_get_overworld(f->world);
+	docks_scene = lf_overworld_get_pixel_scene(overworld, DOCKS_X, DOCKS_Y);
+	g_assert_nonnull(docks_scene);
+
+	/* the owner's block has no building 99: quiet, and still outside */
+	key.record = 99;
+	missing = add_static_door(docks_scene, 9102, origin, centre, &key);
+	memset(&result, 0, sizeof(result));
+	g_assert_true(lf_activation_activate_object(activation, missing, &result, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_NOTHING);
+	g_assert_cmpint(lf_world_get_space(f->world), ==, LF_SPACE_EXTERIOR);
+
+	loose = lf_scene_new(f->assets, f->hooks);
+	key.record = TAVERN;
+	loose_door = add_static_door(loose, 9103, origin, centre, &key);
+	g_assert_null(lf_overworld_get_object_location(overworld, loose_door));
+}
+
 /* the viewer games present no session and have no UI manager */
 static void
 test_viewer_game(
@@ -1148,6 +1232,7 @@ main(
 	ADD("/world-spaces/building/failures", test_building_failures);
 	ADD("/world-spaces/find-object", test_find_object);
 	ADD("/world-spaces/overworld/signals", test_overworld_signals);
+	ADD("/world-spaces/building/neighbor-door", test_neighbor_building_door);
 	ADD("/world-spaces/game/viewer", test_viewer_game);
 	g_test_add("/world-spaces/no-woods", Fixture, NULL, fixture_setup_no_woods, test_no_woods,
 	           fixture_teardown);

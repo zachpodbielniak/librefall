@@ -1472,6 +1472,38 @@ lf_overworld_get_current_location(LfOverworld *self)
 	return self->current_location;
 }
 
+/*
+ * lf_overworld_get_object_location:
+ * Load ids are scoped per region, location and block, so two pixels can
+ * number a door the same way.  Pointer identity is the check that the
+ * object really lives in that pixel's scene.
+ */
+LfLocation *
+lf_overworld_get_object_location(
+	LfOverworld   *self,
+	LfSceneObject *object
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(object), NULL);
+
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+		LfSceneObject *found;
+
+		rec = (PixelRecord *)value;
+		if (rec->scene == NULL)
+			continue;
+		found = lf_scene_find_object(rec->scene, lf_scene_object_get_load_id(object));
+		if (found == object)
+			return rec->location;
+	}
+	return NULL;
+}
+
 LfScene *
 lf_overworld_get_pixel_scene(
 	LfOverworld *self,

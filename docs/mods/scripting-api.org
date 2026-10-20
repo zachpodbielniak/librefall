@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-17T20:00:00-04:00
-#+version: 0.3.2
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.3.3
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -162,7 +162,7 @@ Daggerfall has no blocking, so there is no =block()=; levitating is the spell's 
 | =teleport(map_x, map_y [, arrival])= | pixel 0..999, 0..499, =LfArrival= nick (default =origin=) | =true= | =lf_world_teleport_map_pixel()= |
 | =teleport_to(name [, region [, arrival]])= | location name | =true= | the location's map pixel |
 
-The active space's objects are, inside, the objects of the dungeon or interior scene; outside, those of the loaded pixel scenes of the 3x3 map pixels around the player, row by row from the north-west, each offset by its scene origin (=lf_overworld_get_pixel_scene_origin()=).  Outside, a teleport streams blocks in over the following ticks, so a script polls (=building_door()= returning =nil=) instead of expecting objects at once.  Transitions started from a script also put the player at the world's arrival point and heading (=lf_world_get_arrival()=), which is idempotent when the session already did.
+The active space's objects are, inside, the objects of the dungeon or interior scene; outside, those of the loaded pixel scenes of the 3x3 map pixels around the player, row by row from the north-west, each offset by its scene origin (=lf_overworld_get_pixel_scene_origin()=).  Outside, a teleport streams blocks in over the following ticks, so a script polls (=building_door()= returning =nil=) instead of expecting objects at once.  Activating a door of a neighbouring location enters that location.  A building the owner's block does not have does nothing (no error).  Transitions started from a script also put the player at the world's arrival point and heading (=lf_world_get_arrival()=), which is idempotent when the session already did.
 
 ** lf.test (=src/scripting/lf-script-api-test.c=)
 

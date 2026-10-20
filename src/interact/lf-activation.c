@@ -573,6 +573,29 @@ inside(LfActivation *self)
 	return space == LF_SPACE_DUNGEON || space == LF_SPACE_INTERIOR;
 }
 
+/*
+ * door_location:
+ * A static door of a neighbouring map pixel belongs to that pixel's
+ * location.  The player's location is the fallback when the door is not
+ * in a loaded pixel scene.
+ */
+static LfLocation *
+door_location(
+	LfActivation  *self,
+	LfSceneObject *door
+){
+	LfOverworld *overworld;
+	LfLocation *owner;
+
+	overworld = lf_world_get_overworld(self->world);
+	if (overworld != NULL && door != NULL) {
+		owner = lf_overworld_get_object_location(overworld, door);
+		if (owner != NULL)
+			return owner;
+	}
+	return lf_world_get_location(self->world);
+}
+
 /* info mode text for a target */
 static gchar *
 describe(
@@ -604,7 +627,7 @@ describe(
 		key = lf_scene_object_get_building(target->object);
 		if (key == NULL)
 			return g_strdup("An entrance.");
-		location = lf_world_get_location(self->world);
+		location = door_location(self, target->object);
 		type = building_type(self, location, key);
 		nick = type >= 0 ? lf_enum_to_nick(LF_TYPE_BUILDING_TYPE, type) : NULL;
 		if (nick == NULL)
@@ -768,7 +791,7 @@ use_static_door(
 		return TRUE;
 	}
 
-	location = lf_world_get_location(self->world);
+	location = door_location(self, door);
 	key = lf_scene_object_get_building(door);
 	if (key == NULL) {
 		/* outside, no building: the dungeon entrance of the location */
@@ -802,9 +825,22 @@ use_static_door(
 		            copy.block_x, copy.block_y, copy.record);
 		return FALSE;
 	}
-	if (!lf_world_enter_building(self->world, location, copy.block_x, copy.block_y,
-	                             copy.record, (gint)copy.door_index, error))
-		return FALSE;
+	/*
+	 * A key the owner's block does not have (or a building with no
+	 * interior models) is not a script error: DFU's PlayerActivate
+	 * returns quietly.  No location at all stays an error.
+	 */
+	{
+		g_autoptr(GError) local = NULL;
+
+		if (!lf_world_enter_building(self->world, location, copy.block_x, copy.block_y,
+		                             copy.record, (gint)copy.door_index, &local)) {
+			if (g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND))
+				return TRUE;
+			g_propagate_error(error, g_steal_pointer(&local));
+			return FALSE;
+		}
+	}
 	result->outcome = LF_ACTIVATION_OUTCOME_ENTERED_BUILDING;
 	return TRUE;
 }

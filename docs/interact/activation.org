@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall interact activation
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -68,7 +68,7 @@ The object is also the event's subject (C and PyGObject handlers can read it dir
 | action door (=door=) | =LF_ACTIVATION_DOOR_DISTANCE= | =lf_action_system_toggle_door()=; a door with an action record then also receives =LF_ACTION_TRIGGER_DIRECT= (as DFU, where the click reaches both the door and its action) | =door-toggled= / =door-locked= (message) |
 | action object (=action=) | =LF_ACTIVATION_DEFAULT_DISTANCE= | =lf_action_system_receive(LF_ACTION_TRIGGER_DIRECT)=: the classic trigger flags decide (a platform moved by a lever ignores clicks) | =action-triggered= / =nothing= |
 | static door, player in a dungeon or interior | door | =lf_world_exit_interior()= | =exited= |
-| static door with a building key, outside | door | =enter-building= decision, then =lf_world_enter_building(lf_world_get_location(), key)= | =entered-building= / =building-denied= |
+| static door with a building key, outside | door | =enter-building= decision, then =lf_world_enter_building()= of the door's owning pixel location (=lf_overworld_get_object_location()=, else =lf_world_get_location()=) | =entered-building= / =building-denied= |
 | static door without a key, outside, location with a dungeon | door | =lf_world_enter_dungeon(location, TRUE)= (the enter marker) | =entered-building= |
 | ladder triangle (=LF_COLLISION_TAG_LADDER=) | default | climb (below) | =ladder= |
 | container | - | inventory comes with M3 | =nothing= |
@@ -77,11 +77,13 @@ Too far: =out-of-reach= and the message "That is too far away.".  Reach distance
 
 Modes: =grab= (default), =steal=, =talk= behave alike in M2.  In Daggerfall Unity steal mode on a locked door picks the lock, which needs skills (M3); here it reports the lock like grab.  Info mode deliberately differs from DFU (which still opens doors in info mode): it only describes, as the contract says.
 
-The only error is a failed world transition (or a building door with no location to enter); the result then says =nothing=.  Locked doors, denied buildings and misses are outcomes, not errors.
+The only error is a failed world transition (or a building door with no location to enter); the result then says =nothing=.  A building the owner's block does not have does nothing and is not an error.  Locked doors, denied buildings and misses are outcomes, not errors.
 
 ** Building doors
 
 =enter-building= (decision, default allow in M2) carries =building-name= (empty until building names arrive in M6), =building-type= (the stored type byte read from the location's RMB block through =lf_interior_builder_get_building_type()=, -1 when the location, block or record is missing), =hour= (=lf_world_time_get_hour()= of the world clock), =block-x=, =block-y=, =record=, =door-index=.  Any =deny= vote gives =building-denied=; opening hours, locked houses and greetings (DFU's =IsBuildingOpen=, =BuildingIsUnlocked=, =PresentShopQuality=) come with M6 as handlers or defaults of this hook.
+
+The location is the pixel that owns the door (=lf_overworld_get_object_location()=), so a door of a neighbouring location enters that location.  =lf_world_get_location()= is the fallback when the door is not in a loaded pixel scene.  A building the owner's block does not have (no such record, or no interior models) does nothing: no error, outcome =nothing=.
 
 The key is copied before the hook runs: handlers and the transition may destroy the scene the door belongs to.
 

@@ -539,6 +539,23 @@ LfLocation *
 lf_overworld_get_current_location(LfOverworld *self);
 
 /**
+ * lf_overworld_get_object_location:
+ * @self: an #LfOverworld
+ * @object: a scene object
+ *
+ * The loaded pixel whose scene holds @object.  A door of a neighbouring
+ * map pixel belongs to that pixel's location, not the player's.
+ *
+ * Returns: (transfer none) (nullable): that location, or %NULL when
+ *   @object is not in a loaded pixel scene (or the pixel has no location)
+ */
+LfLocation *
+lf_overworld_get_object_location(
+	LfOverworld   *self,
+	LfSceneObject *object
+);
+
+/**
  * lf_overworld_get_pixel_scene:
  * @self: an #LfOverworld
  * @map_pixel_x: map pixel X
