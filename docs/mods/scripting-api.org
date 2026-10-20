@@ -4,7 +4,7 @@
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-20T00:00:00-04:00
-#+version: 0.3.3
+#+version: 0.3.4
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -290,7 +290,7 @@ The built-in windows of a windowed game (=src/ui/windows=, see [[file:../ui/wind
 | =click(frame)= | global frame name | =true= when a frame took the press | a left press and release at the centre of the shown frame through =lf_ui_manager_pointer_button()=, as the player's pointer: whatever lies on top there takes it (a message box over a button keeps the button from the click); any frame of the game's UI (title menu, creation windows, the death screen), not only the built-in windows; unknown, hidden or not yet laid out frames raise |
 | =hover([frame])= | global frame name | =true= | rests the pointer on the centre of a shown frame and holds it there across frames, the mouse and the pad's cursor ignored (M21: the item tooltips show while it rests on an item); without a frame lets go; unknown, hidden or not yet laid out frames raise |
 
-While a built-in window is open the session does not tick, so =post-update= stops; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.
+While a built-in window is open the session does not tick, so =post-update= stops and =lf.test.ticks()= stays 0; a script that waits on an open window advances from =draw-hud=, which fires once per drawn frame.  A windowed new game, including =--quick-start=, opens the opening quest's popup (the =_BRISIEN= letter) in the message box and leaves it up until =lf.ui.answer(-1)= or a click.  Dismiss the box, or advance from =draw-hud=.
 
 ** lf.music (=src/scripting/lf-script-api-music.c=, M4)
 

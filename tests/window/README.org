@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T17:00:00-04:00
-#+updated: 2026-10-19T12:00:00-04:00
-#+version: 0.5.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.5.1
 
 * What this is
 
@@ -42,7 +42,7 @@ The user's configuration and mods are skipped and saves go to a temporary direct
 * Harness contract
 
 1. =librefall= opens the window and starts the new game; the script loads at =world-ready= with the session and the game (=lf_mod_host_set_session()=, =lf_mod_host_set_game()=), so =lf.ui= and =lf.test.screenshot= work.  A run that opens on the front end (intro, title or creation) loads the script with the front end instead, before the window runs; it drives =lf.frontend= and =lf.chargen= (whose =begin()= takes the front end's own creation, so the windows follow) and can wait for =world-ready= with =lf.on()=.
-2. A built-in window holds the simulation: =post-update= stops while one is open.  Window scripts therefore advance from =draw-hud=, which fires once per drawn frame (not during the loading text; with =front-end= true while the intro, title or creation is drawn).
+2. A built-in window holds the simulation: =post-update= stops while one is open, and =lf.test.ticks()= stays 0.  A windowed new game, including =--quick-start=, opens the opening quest's popup (the =_BRISIEN= letter) in the message box and leaves it up until it is dismissed (=lf.ui.answer(-1)= or a click).  While that box is open the session does not tick, so =post-update= does not fire.  Window scripts therefore advance from =draw-hud=, which fires once per drawn frame (not during the loading text; with =front-end= true while the intro, title or creation is drawn), or dismiss the box.
 3. =lf.test.screenshot(path)= captures the next drawn frame after =draw-hud= (3D view, weapon, HUD and open windows); =lf.test.screenshot_done()= turns true once the PNG is written and raises when the capture failed.  Paths are relative to the working directory, the screenshot directory.
 4. Frames are real time: a step waits a number of drawn frames, not simulation ticks, and the timings depend on the machine's frame rate.  Scripts wait generously and assert on states, never on frame counts.
 
