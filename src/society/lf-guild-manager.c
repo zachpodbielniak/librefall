@@ -1855,14 +1855,16 @@ lf_guild_manager_offer_armor(
 		return NULL;
 	}
 
-	/* 3 .. 6 pieces of the rank's material */
+	/* 3 .. 6 pieces of the rank's material.  The range excludes its end,
+	 * so [min, max + 1) is already min .. max; looping while i <= count
+	 * handed out one piece too many (4 .. 7). */
 	first = lf_society_table_int(NULL, "guilds", "knight-armor/first-template", 102);
 	last = lf_society_table_int(NULL, "guilds", "knight-armor/last-template", 108);
 	count = lf_session_random_int_range(session,
 		lf_society_table_int(NULL, "guilds", "knight-armor/min-pieces", 3),
 		lf_society_table_int(NULL, "guilds", "knight-armor/max-pieces", 6) + 1);
 	items = g_ptr_array_new_with_free_func(g_object_unref);
-	for (i = 0; i <= count; i++) {
+	for (i = 0; i < count; i++) {
 		LfItem *item;
 
 		item = lf_item_builder_create_armor(templates,

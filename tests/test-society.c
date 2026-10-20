@@ -1080,7 +1080,8 @@ test_teleport_and_knights(
 	g_assert_no_error(error);
 	g_assert_nonnull(armor);
 	{
-		g_assert_cmpuint(armor->len, >=, 4);
+		g_assert_cmpuint(armor->len, >=, 3);
+		g_assert_cmpuint(armor->len, <=, 6);
 		g_assert_true(lf_guild_manager_take_armor(guilds, t->session, LF_TM6S_ORDER,
 		                                          LF_ITEM(g_ptr_array_index(armor, 0)), &error));
 		g_assert_false(lf_guild_manager_take_armor(guilds, t->session, LF_TM6S_ORDER,
@@ -1105,6 +1106,43 @@ test_teleport_and_knights(
 		g_assert_true(lf_guild_manager_is_member(guilds, LF_TM6S_MAGES));
 		g_assert_cmpint(lf_guild_manager_get_rank(guilds, LF_TM6S_MAGES), ==, 8);
 	}
+}
+
+/* one offer at a debug seed, before anything else draws from GRand */
+static void
+offer_armor_count(
+	gint  seed,
+	guint expect
+){
+	Soc t;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) armor = NULL;
+	LfGuildManager *guilds;
+
+	lf_ts_world_setup(&t.world);
+	g_object_set(t.world.config, "debug-seed", seed, NULL);
+	lf_tm_add_m3_data(t.world.arena2);
+	lf_tm6_add_society_data(t.world.arena2);
+	t.session = lf_ts_world_new_session(&t.world);
+	t.player = LF_ENTITY(lf_session_get_player(t.session));
+	g_assert_nonnull(t.player);
+	guilds = lf_session_get_guilds(t.session);
+	set_member(guilds, LF_TM6S_ORDER, 1, 0);
+	armor = lf_guild_manager_offer_armor(guilds, t.session, LF_TM6S_ORDER, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(armor);
+	g_assert_cmpuint(armor->len, ==, expect);
+	g_clear_object(&t.session);
+	lf_ts_world_teardown(&t.world);
+}
+
+static void
+test_knight_armor_bounds(void)
+{
+	/* First g_rand_int_range(3, 7) of these seeds is 3 and 6.  The old
+	 * loop ran once more, so the same offers came out as 4 and 7. */
+	offer_armor_count(2, 3);
+	offer_armor_count(5, 6);
 }
 
 static void
@@ -1982,6 +2020,7 @@ main(
 	           test_daedra_window_modal, soc_teardown);
 	g_test_add("/society/guilds/teleport-knights", Soc, NULL, soc_setup,
 	           test_teleport_and_knights, soc_teardown);
+	g_test_add_func("/society/guilds/knight-armor-count", test_knight_armor_bounds);
 	g_test_add("/society/buildings/collect", Town, NULL, town_setup, test_directory_collect,
 	           town_teardown);
 	g_test_add("/society/buildings/without-names", Town, NULL, town_setup,

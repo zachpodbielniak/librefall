@@ -852,6 +852,46 @@ test_collection_stacking(void)
 	g_assert_false(lf_item_is_stackable_with(gold2, gold3));
 }
 
+/* a merge past G_MAXINT used to wrap and collapse both piles to 1 */
+static void
+test_collection_stack_ceiling(void)
+{
+	g_autoptr(LfItemTemplateTable) table = NULL;
+	g_autoptr(LfItemCollection) dest = NULL;
+	g_autoptr(LfItemCollection) src = NULL;
+	g_autoptr(LfItemCollection) fitted = NULL;
+	g_autoptr(LfItem) full = NULL;
+	g_autoptr(LfItem) extra = NULL;
+	g_autoptr(LfItem) near = NULL;
+	g_autoptr(LfItem) ten = NULL;
+
+	table = lf_ti_template_table();
+	g_assert_true(stacking_is_real(table));
+	full = lf_item_new_gold(table, G_MAXINT - 5);
+	extra = lf_item_new_gold(table, 10);
+	dest = lf_item_collection_new();
+	src = lf_item_collection_new();
+	lf_item_collection_add(dest, full);
+	lf_item_collection_add(src, extra);
+	g_assert_true(lf_item_collection_transfer(src, extra, dest));
+	g_assert_cmpuint(lf_item_collection_get_count(src), ==, 0);
+	g_assert_cmpuint(lf_item_collection_get_count(dest), ==, 2);
+	g_assert_cmpint(lf_item_get_stack_count(full), ==, G_MAXINT);
+	g_assert_cmpint(lf_item_get_stack_count(extra), ==, 5);
+	g_assert_true(lf_item_collection_contains(dest, extra));
+	g_assert_cmpint(lf_item_collection_count_gold(dest), ==, G_MAXINT);
+
+	/* a sum that fits is still one stack */
+	fitted = lf_item_collection_new();
+	near = lf_item_new_gold(table, G_MAXINT - 10);
+	ten = lf_item_new_gold(table, 10);
+	lf_item_collection_add(fitted, near);
+	g_assert_true(lf_item_collection_add(fitted, ten) == near);
+	g_assert_cmpuint(lf_item_collection_get_count(fitted), ==, 1);
+	g_assert_cmpint(lf_item_get_stack_count(near), ==, G_MAXINT);
+	g_assert_cmpint(lf_item_collection_count_gold(fitted), ==, G_MAXINT);
+}
+
 static void
 test_collection_state(void)
 {
@@ -2329,6 +2369,7 @@ main(
 	g_test_add_func("/items/item/state", test_item_state);
 	g_test_add_func("/items/collection/basics", test_collection);
 	g_test_add_func("/items/collection/stacking", test_collection_stacking);
+	g_test_add_func("/items/collection/stack-ceiling", test_collection_stack_ceiling);
 	g_test_add_func("/items/collection/state", test_collection_state);
 	g_test_add_func("/items/equip/rules", test_equip_rules);
 	g_test_add_func("/items/equip/armor-values", test_equip_armor_values);

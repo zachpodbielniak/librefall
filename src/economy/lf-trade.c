@@ -16,12 +16,30 @@
  * A trade window sums the shop costs of its items and bargains once
  * over the sum (lf_trade_get_total_price()); lf_trade_get_price() is the
  * same rule for one item (the whole stack).  The arithmetic is DFU's
- * integer arithmetic, so prices match Daggerfall Unity's to the coin.
- * See docs/economy/trade.org.
+ * integer arithmetic, so prices that fit in a gint match Daggerfall
+ * Unity's to the coin.  A product or a basket sum past G_MAXINT is
+ * G_MAXINT: the old gint multiply wrapped, and a negative price was
+ * free.  See docs/economy/trade.org.
  */
 
 #include "librefall.h"
 #include "economy/lf-economy-private.h"
+
+/* unit * count in 64 bits.  A product past G_MAXINT is the ceiling. */
+static gint
+scale_stack(
+	gint unit,
+	gint count
+){
+	gint64 product;
+
+	if (unit <= 0 || count <= 0)
+		return 0;
+	product = (gint64)unit * (gint64)count;
+	if (product > (gint64)G_MAXINT)
+		return G_MAXINT;
+	return (gint)product;
+}
 
 /*
  * item_cost:
@@ -62,7 +80,7 @@ item_cost(
 	}
 	switch (mode) {
 	case LF_TRADE_MODE_BUY:
-		cost = lf_economy_calculate_cost(session, value, quality) * stack;
+		cost = scale_stack(lf_economy_calculate_cost(session, value, quality), stack);
 		if ((holiday == lf_economy_holiday_id("merchants-festival") && guild_faction == 0) ||
 		    (holiday == lf_economy_holiday_id("tales-and-tallow") && guild_faction != 0 &&
 		     guild_faction == lf_economy_table_int(LF_ECONOMY_SHOPS_TABLE, "mages-guild-faction", 40)) ||
@@ -71,7 +89,7 @@ item_cost(
 			cost /= 2;
 		return cost;
 	case LF_TRADE_MODE_SELL:
-		return lf_economy_calculate_cost(session, value, quality) * stack;
+		return scale_stack(lf_economy_calculate_cost(session, value, quality), stack);
 	case LF_TRADE_MODE_SELL_MAGIC:
 		return lf_economy_calculate_cost(session, value, quality);
 	case LF_TRADE_MODE_REPAIR:
@@ -132,18 +150,25 @@ lf_trade_get_total_price(
 	gint         guild_faction
 ){
 	gint holiday;
-	gint cost;
+	gint64 sum;
 	guint i;
 
 	g_return_val_if_fail(session == NULL || LF_IS_SESSION(session), 0);
 	g_return_val_if_fail(items != NULL, 0);
 
 	holiday = lf_economy_holiday(lf_economy_now(session), lf_economy_player_region(session));
-	cost = 0;
-	for (i = 0; i < items->len; i++)
-		cost += item_cost(session, LF_ITEM(g_ptr_array_index(items, i)), mode, quality,
+	sum = 0;
+	for (i = 0; i < items->len; i++) {
+		gint piece;
+
+		piece = item_cost(session, LF_ITEM(g_ptr_array_index(items, i)), mode, quality,
 		                  guild_faction, holiday);
-	return bargain(session, cost, mode, quality);
+		if (piece > 0 && sum > (gint64)G_MAXINT - (gint64)piece)
+			sum = (gint64)G_MAXINT;
+		else
+			sum += piece;
+	}
+	return bargain(session, (gint)sum, mode, quality);
 }
 
 /*
@@ -172,7 +197,7 @@ lf_trade_get_repair_cost(
 	guild = lf_economy_guild(session, guild_faction);
 	if (guild != NULL)
 		cost = lf_guild_reduced_repair_cost(guild, cost);
-	return cost * MAX(lf_item_get_stack_count(item), 1);
+	return scale_stack(cost, MAX(lf_item_get_stack_count(item), 1));
 }
 
 /* CalculateItemRepairTime in whole days (a day at least) */

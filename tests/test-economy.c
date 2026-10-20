@@ -29,6 +29,7 @@
 #include "fixtures/lf-test-world.h"
 #include "fixtures/lf-test-writer.h"
 #include "economy/lf-economy-private.h"
+#include "items/lf-items-private.h"
 
 typedef struct {
 	LfTsWorld   world;
@@ -241,6 +242,93 @@ test_formulas(
 	g_assert_cmpint(lf_economy_shoplifting_chance(t->session, 1, 0), ==, 5);
 	lf_entity_set_skill(LF_ENTITY(t->player), LF_SKILL_PICKPOCKET, 0);
 	g_assert_cmpint(lf_economy_shoplifting_chance(t->session, 20, 50), ==, 95);
+}
+
+/* unit * stack and a basket sum used to wrap, and a negative price was free */
+static void
+test_price_ceiling(
+	Ec            *t,
+	gconstpointer  data
+){
+	g_autoptr(GPtrArray) basket = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfItem) piled = NULL;
+	g_autoptr(LfItem) second = NULL;
+	g_autoptr(LfItem) for_sale = NULL;
+	g_autoptr(LfItem) offered = NULL;
+	LfItemCollection *stock;
+	LfItemCollection *carried;
+	LfShop *shop;
+	gint buy;
+	gint sell;
+	gint repair;
+	gint total;
+	gint half_buy;
+	gint key;
+
+	(void)data;
+	neutral_bargainer(t);
+	piled = make_item(t, LF_ITEM_GROUP_WEAPONS, 0);
+	second = make_item(t, LF_ITEM_GROUP_WEAPONS, 0);
+	lf_item_set_stack_count(piled, G_MAXINT);
+	lf_item_set_stack_count(second, G_MAXINT);
+	buy = lf_trade_get_price(t->session, piled, LF_TRADE_MODE_BUY, 10, 0);
+	sell = lf_trade_get_price(t->session, piled, LF_TRADE_MODE_SELL, 10, 0);
+	half_buy = lf_economy_trade_price(t->session, G_MAXINT / 2, 10, FALSE);
+	g_assert_cmpint(buy, >, 0);
+	g_assert_cmpint(sell, >, 0);
+	g_assert_true(buy == lf_economy_trade_price(t->session, G_MAXINT, 10, FALSE) || buy == half_buy);
+	g_assert_cmpint(sell, ==, lf_economy_trade_price(t->session, G_MAXINT, 10, TRUE));
+	basket = g_ptr_array_new();
+	g_ptr_array_add(basket, piled);
+	g_ptr_array_add(basket, second);
+	total = lf_trade_get_total_price(t->session, basket, LF_TRADE_MODE_BUY, 10, 0);
+	g_assert_cmpint(total, >, 0);
+	g_assert_cmpint(total, >=, buy);
+	lf_item_set_condition(piled, 0);
+	repair = lf_trade_get_repair_cost(t->session, piled, 10, 0);
+	g_assert_cmpint(repair, >, 0);
+
+	/* buying the stack with an empty purse must refuse; a wrapped price did not */
+	go_to_town(t);
+	key = lf_tm6_add_building(t->session, LF_BUILDING_TYPE_ARMORER, 7, 7, 0, 10, 0,
+	                          "Ceiling Armory");
+	shop = lf_economy_get_shop(t->economy, key);
+	g_assert_nonnull(shop);
+	for_sale = make_item(t, LF_ITEM_GROUP_WEAPONS, 1);
+	lf_item_set_stack_count(for_sale, G_MAXINT);
+	lf_item_set_unit_weight(for_sale, 0.0);
+	stock = lf_shop_get_stock(shop, t->session);
+	lf_item_collection_add(stock, for_sale);
+	lf_entity_set_gold(LF_ENTITY(t->player), 0);
+	g_ptr_array_set_size(basket, 0);
+	g_ptr_array_add(basket, for_sale);
+	g_assert_cmpint(lf_trade_get_total_price(t->session, basket, LF_TRADE_MODE_BUY,
+	                                         lf_shop_get_quality(shop), 0), >, 0);
+	g_assert_false(lf_shop_buy(shop, t->session, basket, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, 0);
+	g_assert_true(lf_item_collection_contains(stock, for_sale));
+	carried = lf_entity_get_items(LF_ENTITY(t->player));
+	g_assert_false(lf_item_collection_contains(carried, for_sale));
+
+	/* selling it must not pay the player or grow the merchant's purse */
+	offered = make_item(t, LF_ITEM_GROUP_WEAPONS, 2);
+	lf_item_set_stack_count(offered, G_MAXINT);
+	lf_item_set_unit_weight(offered, 0.0);
+	lf_item_collection_add(carried, offered);
+	lf_shop_set_purse(shop, 100);
+	g_ptr_array_set_size(basket, 0);
+	g_ptr_array_add(basket, offered);
+	g_assert_cmpint(lf_trade_get_total_price(t->session, basket, LF_TRADE_MODE_SELL,
+	                                         lf_shop_get_quality(shop), 0), >, 100);
+	g_assert_false(lf_shop_sell(shop, t->session, basket, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_shop_get_purse(shop), ==, 100);
+	g_assert_cmpint(lf_entity_get_gold(LF_ENTITY(t->player)), ==, 0);
+	g_assert_true(lf_item_collection_contains(carried, offered));
 }
 
 static void
@@ -1891,6 +1979,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add("/economy/formulas", Ec, NULL, ec_setup, test_formulas, ec_teardown);
+	g_test_add("/economy/price-ceiling", Ec, NULL, ec_setup, test_price_ceiling, ec_teardown);
 	g_test_add("/economy/calendar", Ec, NULL, ec_setup, test_calendar, ec_teardown);
 	g_test_add("/economy/shop/trade", Ec, NULL, ec_setup, test_shop_trade, ec_teardown);
 	g_test_add("/economy/shop/repair-identify", Ec, NULL, ec_setup, test_shop_repair_identify, ec_teardown);

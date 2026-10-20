@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall items m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -14,13 +14,13 @@
 
 | Function | Behaviour |
 |----------+-----------|
-| =add(item)= | DFU =AddItem=: the first stack =lf_item_is_stackable_with()= accepts takes the count and the added object is dropped; otherwise the item is appended (a reference is kept).  Adding an item already in the collection does nothing; another object with a uid already present is refused with a warning (=NULL=) |
+| =add(item)= | DFU =AddItem=: the first stack =lf_item_is_stackable_with()= accepts takes the count and the added object is dropped when the sum fits in a gint.  A sum past =G_MAXINT= fills that stack and keeps the remainder as its own stack.  Otherwise the item is appended (a reference is kept).  Adding an item already in the collection does nothing; another object with a uid already present is refused with a warning (=NULL=) |
 | =remove(item)= | removes that object |
 | =transfer(item, destination)= | DFU =Transfer=: removed here, added there (merging); a uid clash puts it back and returns =FALSE= |
 | =transfer_all(destination)= | DFU =TransferAll=, in order; returns the stacks moved |
 | =clear()= | empties the collection (one =changed=) |
 | =get_weight()= | sum of =lf_item_get_weight()= (stack times unit weight, free items 0) |
-| =count_gold()= | pieces in gold stacks (currency template 276); letters of credit are not gold |
+| =count_gold()= | pieces in gold stacks (currency template 276), at most =G_MAXINT=; letters of credit are not gold |
 | =find(uid)=, =contains(item)=, =get_item(i)=, =get_count()= | lookups |
 
 Equipped items stay in the collection; an =LfEquipTable= over the collection lets go of items that leave it (see [[file:equipment.org][equipment.org]]).

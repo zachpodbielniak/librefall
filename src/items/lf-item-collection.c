@@ -163,9 +163,31 @@ add_quietly(
 		return item;
 	stack = find_stack(self, item);
 	if (stack != NULL) {
-		lf_item_set_stack_count(stack, lf_item_get_stack_count(stack) +
-		                               lf_item_get_stack_count(item));
-		return stack;
+		gint have;
+		gint add;
+		gint64 sum;
+
+		have = lf_item_get_stack_count(stack);
+		add = lf_item_get_stack_count(item);
+		sum = (gint64)have + (gint64)add;
+		/* A sum that fits merges and the added object is dropped. */
+		if (sum <= (gint64)G_MAXINT) {
+			lf_item_set_stack_count(stack, (gint)sum);
+			return stack;
+		}
+		/* A gint sum past G_MAXINT wrapped, and set_stack_count() then
+		 * stored 1, which destroyed both piles.  Fill this stack and
+		 * keep the rest as its own stack.  A uid clash must change
+		 * nothing: the remainder would be the appended object. */
+		if (lf_item_collection_find(self, lf_item_get_uid(item)) != NULL) {
+			g_warning("item collection: refusing a second item with uid %" G_GUINT64_FORMAT,
+			          lf_item_get_uid(item));
+			return NULL;
+		}
+		lf_item_set_stack_count(stack, G_MAXINT);
+		lf_item_set_stack_count(item, (gint)(sum - (gint64)G_MAXINT));
+		g_ptr_array_add(self->items, g_object_ref(item));
+		return item;
 	}
 	if (lf_item_collection_find(self, lf_item_get_uid(item)) != NULL) {
 		g_warning("item collection: refusing a second item with uid %" G_GUINT64_FORMAT,
@@ -312,11 +334,13 @@ lf_item_collection_get_weight(LfItemCollection *self)
 gint
 lf_item_collection_count_gold(LfItemCollection *self)
 {
-	gint gold;
+	gint64 gold;
 	guint i;
 
 	g_return_val_if_fail(LF_IS_ITEM_COLLECTION(self), 0);
 
+	/* Two full stacks sum past a gint.  Report the ceiling rather than
+	 * a wrapped negative total. */
 	gold = 0;
 	for (i = 0; i < self->items->len; i++) {
 		LfItem *item;
@@ -326,7 +350,9 @@ lf_item_collection_count_gold(LfItemCollection *self)
 		    lf_item_get_template_index(item) == LF_ITEM_TEMPLATE_GOLD)
 			gold += lf_item_get_stack_count(item);
 	}
-	return gold;
+	if (gold > (gint64)G_MAXINT)
+		return G_MAXINT;
+	return (gint)gold;
 }
 
 GVariant *

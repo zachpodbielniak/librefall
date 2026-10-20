@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall society m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.3.1
 
 * Overview
 
@@ -100,7 +100,7 @@ From the guild window (M7 integration) a summoning opens the Daedra window ([[fi
 
 ** Knightly orders
 
-=lf_guild_manager_offer_armor()= gives three to six pieces of the rank's material (iron at rank 0; armor templates 102 .. 108) to choose from, once per rank; =take_armor()= puts the chosen piece in the inventory and remembers the rank.  =receive_house()= gives a house at rank 9 once, when the player owns none in the region (the bank's =buy-house= transaction with amount 0, a gift: U6.5).  Members of rank 4 (or in the order's region) sleep in taverns for free, of rank 6 travel by ship for free (=lf_guild_free_tavern_rooms()=, =lf_guild_free_ship_travel()=).
+=lf_guild_manager_offer_armor()= gives three, four, five or six pieces of the rank's material (iron at rank 0; armor templates 102 .. 108), never a seventh, to choose from, once per rank; =take_armor()= puts the chosen piece in the inventory and remembers the rank.  =receive_house()= gives a house at rank 9 once, when the player owns none in the region (the bank's =buy-house= transaction with amount 0, a gift: U6.5).  Members of rank 4 (or in the order's region) sleep in taverns for free, of rank 6 travel by ship for free (=lf_guild_free_tavern_rooms()=, =lf_guild_free_ship_travel()=).
 
 ** Other benefits
 

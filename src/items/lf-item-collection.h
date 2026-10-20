@@ -99,6 +99,10 @@ lf_item_collection_contains(
  * @self: an #LfItemCollection
  * @item: an item; a reference is kept unless it merges into a stack
  *
+ * A sum that fits in a gint merges and the added object is dropped.
+ * A sum past %G_MAXINT fills the existing stack and keeps the remainder
+ * as its own stack (the added object), so the extra pieces survive.
+ *
  * Returns: (transfer none): the stack that now holds @item (@item
  *   itself, or the stack it merged into)
  */
@@ -171,7 +175,7 @@ lf_item_collection_get_weight(LfItemCollection *self);
  * lf_item_collection_count_gold:
  * @self: an #LfItemCollection
  *
- * Returns: gold pieces in currency stacks
+ * Returns: gold pieces in currency stacks, at most %G_MAXINT
  */
 gint
 lf_item_collection_count_gold(LfItemCollection *self);

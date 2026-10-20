@@ -35,7 +35,8 @@ G_BEGIN_DECLS
  * @quality: the shop's quality (1 .. 20)
  * @guild_faction: the guild whose hall trades (its discounts), 0 none
  *
- * CalculateTradePrice for one item (the whole stack).
+ * CalculateTradePrice for one item (the whole stack).  A shop cost
+ * past %G_MAXINT is %G_MAXINT before bargaining.
  *
  * Returns: the price in gold
  */
@@ -58,8 +59,9 @@ lf_trade_get_price(
  *
  * The trade window's price of a whole basket (DFU UpdateCostAndGold and
  * GetTradePrice): the shop costs of the items are summed (stacks count,
- * the half price holidays apply when buying) and bargained over once;
- * repairs and identification add their own costs.
+ * the half price holidays apply when buying), the sum is capped at
+ * %G_MAXINT, and that total is bargained over once; repairs and
+ * identification add their own costs.
  *
  * Returns: the price in gold
  */
@@ -78,6 +80,9 @@ lf_trade_get_total_price(
  * @item: a damaged item
  * @quality: the shop's quality
  * @guild_faction: the guild whose hall repairs, 0 none
+ *
+ * The stack multiplies the cost.  A product past %G_MAXINT is
+ * %G_MAXINT.
  *
  * Returns: the price in gold, 0 for an item that needs no repair
  */

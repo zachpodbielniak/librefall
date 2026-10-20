@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall economy m6
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -43,6 +43,8 @@ A neutral bargainer (50 and 50) at a quality 10 shop buys an item of shop cost 2
 | identify | =lf_trade_get_identify_cost()= |
 
 =lf_trade_get_price()= is the same rule for one item (the whole stack).  The hooks' =price= fields are these per item prices; the player pays the basket's price (bargained once, so it may differ by a coin from the sum).
+
+A shop cost (=CalculateCost= times the stack, and the repair cost times the stack) or a basket sum that would pass =G_MAXINT= is =G_MAXINT= before bargaining, and before a holiday halves one item.  Prices that fit in a gint are unchanged.
 
 * Repairs and identification
 
