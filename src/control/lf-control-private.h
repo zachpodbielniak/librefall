@@ -20,6 +20,8 @@ G_BEGIN_DECLS
 
 /* the owner tag of the control layer's hook handlers */
 #define LF_CONTROL_OWNER "control"
+/* the owner of the control layer's own Lua context's handlers (lua command) */
+#define LF_CONTROL_LUA_OWNER "control:lua"
 
 /* game seconds an async command may take when it names no limit */
 #define LF_CONTROL_DEFAULT_TIMEOUT (120.0)

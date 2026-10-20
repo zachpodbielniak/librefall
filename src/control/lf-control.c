@@ -980,7 +980,7 @@ lf_control_eval_lua(
 			g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "cannot create a Lua context");
 			return NULL;
 		}
-		api = lf_script_api_new(self->hooks, self->config, "control:lua");
+		api = lf_script_api_new(self->hooks, self->config, LF_CONTROL_LUA_OWNER);
 		if (self->session != NULL)
 			lf_script_api_set_session(api, self->session);
 		if (self->game != NULL)
@@ -1062,8 +1062,13 @@ lf_control_dispose(GObject *object)
 
 	lf_control_close(self);
 	disconnect_session(self);
-	if (self->hooks != NULL)
+	if (self->hooks != NULL) {
 		lf_hook_bus_disconnect_owner(self->hooks, LF_CONTROL_OWNER);
+		/* the Lua context's handlers (its script API's bookkeeping and
+		 * the lf.on() a snippet made) hold the API: let go of them first,
+		 * or the API, the context and their hooks outlive the control */
+		lf_hook_bus_disconnect_owner(self->hooks, LF_CONTROL_LUA_OWNER);
+	}
 	if (self->game != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->game), (gpointer *)&self->game);
 		self->game = NULL;
