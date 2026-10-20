@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall building
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-18T12:00:00-04:00
-#+version: 0.6.0
+#+updated: 2026-10-20T22:10:00-04:00
+#+version: 0.6.1
 
 * Packages on Fedora, Arch and Ubuntu
 
@@ -69,8 +69,8 @@ Scripting backends are compiled into libregnum when their packages are present; 
 | =make=              | builds libregnum, =liblibrefall.{a,so}=, =librefall=, tools and (by default) GIR        |
 | =make deps=         | builds the libregnum submodule (always delegated: libregnum decides what is stale)      |
 | =make lib bin tools= | the library, the executable, =lf-dump=, without touching libregnum                    |
-| =make tests=        | builds and runs every =tests/test-*.c=; fails when any binary fails ("Test binaries passed: N, failed: 0") |
-| =make test-arena2=  | opt-in suite against real data (=LIBREFALL_ARENA2= or autodetected install)             |
+| =make tests=        | builds and runs every =tests/test-*.c=, including =librefall= and =librefallctl= (the suite spawns both); fails when any binary fails ("Test binaries passed: N, failed: 0") |
+| =make test-arena2=  | opt-in suite against real data (=LIBREFALL_ARENA2= or autodetected install); also builds =librefall=, =librefall-server= and =lf-dump=, which the suite spawns |
 | =make test-play=    | opt-in scripted play-throughs: every =tests/play/*.lua=, then the certification (=make test-certify=), headless against real data |
 | =make test-play-scripts= | only the =tests/play/*.lua= play-throughs                                          |
 | =make test-play-crux=    | the long play scripts left out of =test-play= (=g7-crux-levers.lua=, the Mantellan Crux's lever search, about 8 min) |

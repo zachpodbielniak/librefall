@@ -52,6 +52,7 @@ lf_music_player_find_soundfont(
 	GError   **error
 ){
 	g_autofree gchar *configured = NULL;
+	g_autofree gchar *expanded = NULL;
 	guint i;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), NULL);
@@ -59,10 +60,12 @@ lf_music_player_find_soundfont(
 
 	g_object_get(config, "audio-soundfont", &configured, NULL);
 	if (configured != NULL && configured[0] != '\0') {
-		if (g_file_test(configured, G_FILE_TEST_IS_REGULAR))
-			return g_steal_pointer(&configured);
+		/* a leading ~/ is the home directory; the stored option stays as written */
+		expanded = lf_fs_expand_user_path(configured);
+		if (g_file_test(expanded, G_FILE_TEST_IS_REGULAR))
+			return (gchar *)g_steal_pointer(&expanded);
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
-		            "audio.soundfont %s does not exist", configured);
+		            "audio.soundfont %s does not exist", expanded);
 		return NULL;
 	}
 

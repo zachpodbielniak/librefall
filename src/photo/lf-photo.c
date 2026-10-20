@@ -550,8 +550,9 @@ lf_photo_get_directory(LfPhoto *self)
 
 	if (self->config != NULL)
 		g_object_get(self->config, "photo-directory", &dir, NULL);
+	/* a leading ~/ is the home directory; the stored option stays as written */
 	if (dir != NULL && dir[0] != '\0')
-		return (gchar *)g_steal_pointer(&dir);
+		return lf_fs_expand_user_path(dir);
 	return lf_photo_default_directory();
 }
 

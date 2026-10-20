@@ -457,10 +457,19 @@ lf_look_luts_get_for_config(LfConfig *config)
 		 * every frame */
 		g_free(luts->loaded_dir);
 		g_free(luts->loaded_user);
+		/* the cache key stays the raw option, so a "~/..." value is not
+		 * reloaded every frame after it expands */
 		luts->loaded_dir = g_strdup(dir != NULL ? dir : "");
 		luts->loaded_user = g_strdup(user != NULL ? user : "");
-		if (!lf_look_luts_load(luts, dir, user, &error))
-			g_warning("look: colour lookup tables: %s", error->message);
+		{
+			g_autofree gchar *load_dir = NULL;
+			g_autofree gchar *load_user = NULL;
+
+			load_dir = lf_fs_expand_user_path(dir);
+			load_user = lf_fs_expand_user_path(user);
+			if (!lf_look_luts_load(luts, load_dir, load_user, &error))
+				g_warning("look: colour lookup tables: %s", error->message);
+		}
 	}
 	return luts;
 }

@@ -3,10 +3,10 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
-#+version: 1.0.0
+#+updated: 2026-10-20T21:00:00-04:00
+#+version: 1.0.1
 
-=librefall --help= prints the same list with examples.  Options given on the command line win over =config.c=, =config.yaml= and the defaults, and are never saved: the options window writes only what it changed ([[file:options.org][options.org]]).
+=librefall --help= prints the same list with examples.  Options given on the command line win over =config.c=, =config.yaml= and the defaults, and are never saved: the options window writes only what it changed ([[file:options.org][options.org]]).  A quoted path that starts with =~/= is the home directory (=~user= is left as written); the command line does not save it.
 
 * Configuration
 

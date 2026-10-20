@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-20T12:00:00-04:00
-#+version: 1.1.0
+#+updated: 2026-10-20T21:00:00-04:00
+#+version: 1.1.1
 
 * Where options come from
 
@@ -23,7 +23,7 @@ librefall -s video.fov=80 -s world.time-scale=24                    # one run on
 librefall --no-yaml-config --no-c-config                             # pure defaults
 #+end_src
 
-A broken =config.yaml= (a syntax error, a value out of range, a wrong type) stops the game with an error message (exit status 3), and nothing of the file is applied.  Unknown keys are warned about and ignored, so an older librefall starts with a newer file.  Values are never clamped silently.
+A broken =config.yaml= (a syntax error, a value out of range, a wrong type) stops the game with an error message (exit status 3), and nothing of the file is applied.  Unknown keys are warned about and ignored, so an older librefall starts with a newer file.  Values are never clamped silently.  A path that starts with =~/= is the home directory when it is opened; =~user= is left as written, and the value saved in =config.yaml= stays as written.
 
 * The options window
 

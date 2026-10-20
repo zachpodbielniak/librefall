@@ -242,6 +242,28 @@ lf_dfmod_library_configure(
 	             "mods-world-data", &self->world_data,
 	             "dfmod-vorbis-setups", &vorbis_setups,
 	             NULL);
+	/* a leading ~/ is the home directory; the stored options stay as written */
+	if (mods_dir != NULL && mods_dir[0] != '\0') {
+		gchar *expanded;
+
+		expanded = lf_fs_expand_user_path(mods_dir);
+		g_free(mods_dir);
+		mods_dir = expanded;
+	}
+	if (dfu_path != NULL && dfu_path[0] != '\0') {
+		gchar *expanded;
+
+		expanded = lf_fs_expand_user_path(dfu_path);
+		g_free(dfu_path);
+		dfu_path = expanded;
+	}
+	if (vorbis_setups != NULL && vorbis_setups[0] != '\0') {
+		gchar *expanded;
+
+		expanded = lf_fs_expand_user_path(vorbis_setups);
+		g_free(vorbis_setups);
+		vorbis_setups = expanded;
+	}
 	/* gaps G8: the Vorbis AudioClips' setup headers (NULL: the default) */
 	lf_fsb5_set_vorbis_setup_dir(vorbis_setups);
 	lf_dfmod_library_set_disabled(self, (const gchar * const *)disabled);

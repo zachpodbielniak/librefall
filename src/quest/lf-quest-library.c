@@ -71,6 +71,12 @@ lf_quest_library_new(
 	GError            **error
 ){
 	g_autoptr(LfQuestLibrary) self = NULL;
+	g_autofree gchar *expanded_dfu = NULL;
+
+	/* a leading ~/ is the home directory; the stored option stays as written */
+	expanded_dfu = lf_fs_expand_user_path(dfu_path);
+	if (expanded_dfu != NULL)
+		dfu_path = expanded_dfu;
 
 	self = (LfQuestLibrary *)g_object_new(LF_TYPE_QUEST_LIBRARY, NULL);
 	self->mode = mode;

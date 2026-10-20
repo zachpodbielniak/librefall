@@ -100,7 +100,8 @@ lf_config_get_default_c_source(void);
  * lf_config_find_yaml:
  * @explicit_path: (nullable): a path given with `--config`
  *
- * Search order: @explicit_path, the active profile's `config.yaml`
+ * Search order: @explicit_path (a leading ~/ is the home directory),
+ * the active profile's `config.yaml`
  * (`$XDG_CONFIG_HOME/librefall/config.yaml` for the default profile; for
  * another profile without one yet, the default profile's next),
  * `SYSCONFDIR/librefall/config.yaml`, `DATADIR/librefall/config.yaml`,

@@ -1386,10 +1386,15 @@ lf_autoplay_start(
 	LfConfig *config;
 	LfAgent *agent;
 	guint i;
+	g_autofree gchar *expanded = NULL;
 
 	g_return_val_if_fail(LF_IS_AUTOPLAY(self), FALSE);
 	g_return_val_if_fail(name != NULL, FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* a leading ~/ is the home directory; a built-in name has none */
+	expanded = lf_fs_expand_user_path(name);
+	name = expanded;
 
 	if (self->session == NULL || lf_session_get_world(self->session) == NULL ||
 	    lf_world_get_space(lf_session_get_world(self->session)) == LF_SPACE_NONE) {

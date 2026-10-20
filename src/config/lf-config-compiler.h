@@ -75,7 +75,8 @@ lf_config_compiler_new(GError **error);
  * lf_config_compiler_find_source:
  * @explicit_path: (nullable): a path given with `--c-config`
  *
- * Search order: @explicit_path, `$XDG_CONFIG_HOME/librefall/config.c`,
+ * Search order: @explicit_path (a leading ~/ is the home directory),
+ * `$XDG_CONFIG_HOME/librefall/config.c`,
  * `SYSCONFDIR/librefall/config.c`, `DATADIR/librefall/config.c`, then
  * `data/config.c` in the source tree (development builds).
  *

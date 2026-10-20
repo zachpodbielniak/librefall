@@ -661,11 +661,12 @@ lf_mcp_server_listen_socket(
 		return FALSE;
 	}
 
-	/* --- the path: given, $LIBREFALL_MCP_SOCKET, or the instance's --- */
+	/* --- the path: given, $LIBREFALL_MCP_SOCKET, or the instance's ---
+	 * a leading ~/ is the home directory */
 	if (path != NULL && *path != '\0')
-		chosen = g_strdup(path);
+		chosen = lf_fs_expand_user_path(path);
 	else if (g_getenv(LF_MCP_SOCKET_ENV) != NULL && *g_getenv(LF_MCP_SOCKET_ENV) != '\0')
-		chosen = g_strdup(g_getenv(LF_MCP_SOCKET_ENV));
+		chosen = lf_fs_expand_user_path(g_getenv(LF_MCP_SOCKET_ENV));
 	else {
 		sweep_stale();
 		chosen = lf_mcp_default_socket_path(lf_mcp_server_get_instance(self));

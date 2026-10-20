@@ -472,8 +472,16 @@ attach_world_data(LfSession *self)
 	g_object_get(self->config, "mods-world-data", &enabled, "mods-world-data-path", &path, NULL);
 	if (!enabled)
 		return;
-	if (path == NULL)
+	if (path == NULL) {
 		path = g_build_filename(g_get_user_data_dir(), "librefall", LF_WORLD_DATA_DIRECTORY, NULL);
+	} else {
+		gchar *expanded;
+
+		/* a leading ~/ is the home directory; the stored option stays as written */
+		expanded = lf_fs_expand_user_path(path);
+		g_free(path);
+		path = expanded;
+	}
 
 	world_data = lf_world_data_get_for_vfs(self->vfs);
 	lf_world_data_remove_owner(world_data, "loose");

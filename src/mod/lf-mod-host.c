@@ -967,10 +967,15 @@ lf_mod_host_load_script_file(
 	g_autofree gchar *dirname = NULL;
 	g_autofree gchar *owner = NULL;
 	g_autofree gchar *previous_owner = NULL;
+	g_autofree gchar *expanded = NULL;
 	gboolean ok;
 
 	g_return_val_if_fail(LF_IS_MOD_HOST(self), NULL);
 	g_return_val_if_fail(path != NULL, NULL);
+
+	/* a leading ~/ is the home directory (--script and autoplay scripts) */
+	expanded = lf_fs_expand_user_path(path);
+	path = expanded;
 
 	/* --- the file and its backend --- */
 	if (!g_file_test(path, G_FILE_TEST_IS_REGULAR)) {

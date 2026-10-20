@@ -74,10 +74,13 @@ lf_fs_count_matching_ci(
 
 /**
  * lf_fs_expand_home:
- * @path: a path that may start with "~/"
+ * @path: a path that may be "~" or start with "~/"
  * @home_dir: the home directory to substitute
  *
- * Returns: (transfer full): @path with a leading "~" replaced by
+ * Only a bare "~" or a "~/" prefix is expanded.  "~user" is left as
+ * written.
+ *
+ * Returns: (transfer full): @path with that prefix replaced by
  *   @home_dir.  Free with g_free().
  */
 gchar *
@@ -85,6 +88,22 @@ lf_fs_expand_home(
 	const gchar *path,
 	const gchar *home_dir
 );
+
+/**
+ * lf_fs_expand_user_path:
+ * @path: (nullable): a path that may be "~" or start with "~/"
+ *
+ * lf_fs_expand_home() against the account's home directory.  Callers
+ * expand when they open a path; the value stored in the configuration
+ * stays as written.  A %NULL @path returns %NULL.  When the home
+ * directory is unknown, @path is copied unchanged so a leading "~/" is
+ * not dropped.
+ *
+ * Returns: (transfer full) (nullable): the path to open.  Free with
+ *   g_free().
+ */
+gchar *
+lf_fs_expand_user_path(const gchar *path);
 
 /**
  * lf_fs_get_account_config_dir:

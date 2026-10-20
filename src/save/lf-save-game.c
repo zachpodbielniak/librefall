@@ -1149,13 +1149,14 @@ lf_save_game_set_directory(
 
 	g_free(self->directory);
 	self->explicit_directory = directory != NULL;
+	/* a leading ~/ is the home directory; the stored option stays as written */
 	if (directory != NULL) {
-		self->directory = g_strdup(directory);
+		self->directory = lf_fs_expand_user_path(directory);
 		return;
 	}
 	if (self->session != NULL && lf_session_get_config(self->session) != NULL)
 		g_object_get(lf_session_get_config(self->session), "saves-dir", &configured, NULL);
-	self->directory = configured != NULL ? (gchar *)g_steal_pointer(&configured)
+	self->directory = configured != NULL ? lf_fs_expand_user_path(configured)
 	                                     : lf_save_game_default_directory();
 }
 

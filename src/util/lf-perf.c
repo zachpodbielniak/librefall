@@ -14,6 +14,7 @@
  */
 
 #include "util/lf-perf-private.h"
+#include "util/lf-fs.h"
 
 #include <dlfcn.h>
 #include <stdio.h>
@@ -173,13 +174,17 @@ perf_init(void)
 void
 lf_perf_set_log(const gchar *target)
 {
+	g_autofree gchar *expanded = NULL;
+
 	if (perf.initialised) {
 		g_debug("perf: the log target is read at the first frame; %s ignored",
 		        target != NULL ? target : "(null)");
 		return;
 	}
+	/* "1", "-" and "stderr" stay special; a leading ~/ is the home directory */
+	expanded = lf_fs_expand_user_path(target);
 	g_free(configured_log);
-	configured_log = g_strdup(target);
+	configured_log = (gchar *)g_steal_pointer(&expanded);
 }
 
 gboolean

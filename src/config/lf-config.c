@@ -7482,9 +7482,15 @@ lf_config_find_yaml(const gchar *explicit_path)
 {
 	gchar *path;
 
-	if (explicit_path != NULL)
-		return g_file_test(explicit_path, G_FILE_TEST_IS_REGULAR) ?
-		       g_strdup(explicit_path) : NULL;
+	if (explicit_path != NULL) {
+		g_autofree gchar *expanded = NULL;
+
+		/* a leading ~/ is the home directory; --config does not save it */
+		expanded = lf_fs_expand_user_path(explicit_path);
+		if (g_file_test(expanded, G_FILE_TEST_IS_REGULAR))
+			return (gchar *)g_steal_pointer(&expanded);
+		return NULL;
+	}
 
 	/* the active profile's file, then (another profile without one
 	 * yet) the default profile's (U8.6) */

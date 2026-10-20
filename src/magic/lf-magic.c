@@ -77,7 +77,8 @@ load_spells(
 
 	g_object_get(self->config, "magic-spells-path", &configured, NULL);
 	if (configured != NULL && configured[0] != '\0') {
-		path = g_strdup(configured);
+		/* a leading ~/ is the home directory; the stored option stays as written */
+		path = lf_fs_expand_user_path(configured);
 	} else if (vfs != NULL && lf_vfs_get_arena2_path(vfs) != NULL) {
 		path = lf_spells_std_find(lf_vfs_get_arena2_path(vfs));
 	}

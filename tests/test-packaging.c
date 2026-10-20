@@ -8,7 +8,9 @@
  * docs/building.org carry a table generated from it (make regen-deps).
  * These tests fail when a table drifts from the file, when a group lacks
  * a distribution or a valid kind, and check install-deps.sh's printing
- * modes (which never install anything).  They read the source tree only
+ * modes (which never install anything).  They also keep the test
+ * targets honest about the programs those suites spawn.  They read the
+ * source tree only
  * (LF_DEV_PROJECT_DIR) and run the script with bash.
  */
 
@@ -201,6 +203,25 @@ test_install_deps_modes(void)
 	g_assert_nonnull(strstr(out, "GNU Affero General Public License"));
 }
 
+/*
+ * test_suite_builds_spawned_programs:
+ * make tests spawns librefallctl.  make test-arena2 spawns librefall,
+ * librefall-server and lf-dump.  A fresh tree used to run those suites
+ * without building the programs, so the first spawn failed.
+ */
+static void
+test_suite_builds_spawned_programs(void)
+{
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+
+	path = g_build_filename(LF_DEV_PROJECT_DIR, "Makefile", NULL);
+	g_assert_true(g_file_get_contents(path, &text, NULL, NULL));
+	g_assert_nonnull(strstr(text, "tests: lib $(BIN) $(OUTDIR)/librefallctl $(TEST_BINS)"));
+	g_assert_nonnull(strstr(text,
+	                        "test-arena2: lib $(BIN) $(OUTDIR)/librefall-server $(OUTDIR)/lf-dump $(ARENA2_TEST_BINS)"));
+}
+
 gint
 main(
 	gint    argc,
@@ -211,5 +232,6 @@ main(
 	g_test_add_func("/packaging/tables-match", test_tables_match);
 	g_test_add_func("/packaging/groups-complete", test_groups_complete);
 	g_test_add_func("/packaging/install-deps-modes", test_install_deps_modes);
+	g_test_add_func("/packaging/suite-builds-spawned-programs", test_suite_builds_spawned_programs);
 	return g_test_run();
 }

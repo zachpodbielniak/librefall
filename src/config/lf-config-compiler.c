@@ -249,9 +249,15 @@ lf_config_compiler_find_source(const gchar *explicit_path)
 {
 	gchar *path;
 
-	if (explicit_path != NULL)
-		return g_file_test(explicit_path, G_FILE_TEST_IS_REGULAR) ?
-		       g_strdup(explicit_path) : NULL;
+	if (explicit_path != NULL) {
+		g_autofree gchar *expanded = NULL;
+
+		/* a leading ~/ is the home directory; --c-config does not save it */
+		expanded = lf_fs_expand_user_path(explicit_path);
+		if (g_file_test(expanded, G_FILE_TEST_IS_REGULAR))
+			return (gchar *)g_steal_pointer(&expanded);
+		return NULL;
+	}
 
 	/* the active profile's, then the default profile's (U8.6) */
 	path = lf_profile_build_config_path(lf_profile_get_active(), "config.c");

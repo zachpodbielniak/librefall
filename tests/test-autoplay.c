@@ -198,6 +198,17 @@ test_unknown(
 	g_assert_false(lf_autoplay_start(f->autoplay, "/nowhere/x.lua", NULL, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
 	g_assert_false(lf_autoplay_is_running(f->autoplay));
+	g_clear_error(&error);
+	/* ~/ in a script path is the home directory, including this refusal */
+	{
+		g_autofree gchar *home_script = NULL;
+
+		home_script = g_build_filename(g_get_home_dir(), "lf-tilde-autoplay.lua", NULL);
+		g_assert_false(lf_autoplay_start(f->autoplay, "~/lf-tilde-autoplay.lua", NULL, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+		g_assert_nonnull(strstr(error->message, home_script));
+		g_assert_null(strstr(error->message, "~/"));
+	}
 }
 
 static void

@@ -163,6 +163,24 @@ lf_fs_expand_home(
 }
 
 /*
+ * lf_fs_expand_user_path:
+ * lf_fs_expand_home() against g_get_home_dir().  NULL stays NULL.  An
+ * unknown home copies @path so "~/x" is not collapsed to "x".
+ */
+gchar *
+lf_fs_expand_user_path(const gchar *path)
+{
+	const gchar *home;
+
+	if (path == NULL)
+		return NULL;
+	home = g_get_home_dir();
+	if (home == NULL || home[0] == '\0')
+		return g_strdup(path);
+	return lf_fs_expand_home(path, home);
+}
+
+/*
  * lf_fs_get_account_config_dir:
  * One place for the account's config directory (U8.7): the active
  * profile's (U8.6), which is `$XDG_CONFIG_HOME/librefall` for the

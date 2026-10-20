@@ -131,6 +131,8 @@ gir: lib $(GIROUTDIR)/$(TYPELIB_FILE)
 # Build every test binary, then run each one, counting results.  A failed
 # build or a single failed test fails the target.  The executable is built
 # first: test-world-load runs it headless against a synthetic ARENA2.
+# librefallctl is built too: test-librefallctl spawns that tool beside the
+# game, and a fresh tree has no tools until something asks for them.
 # Test runs are parallel after the build: tests/run-parallel.sh runs at
 # most TEST_JOBS items at once (default: one per CPU), each in its own
 # temporary XDG and saves directories, and prints the results in order,
@@ -141,7 +143,7 @@ gir: lib $(GIROUTDIR)/$(TYPELIB_FILE)
 TEST_JOBS ?= $(shell nproc 2> /dev/null || echo 4)
 RUN_PARALLEL := $(CURDIR)/tests/run-parallel.sh
 
-tests: lib $(BIN) $(TEST_BINS)
+tests: lib $(BIN) $(OUTDIR)/librefallctl $(TEST_BINS)
 	@LIBREFALL_NO_AUTODETECT=1 G_DEBUG=fatal-criticals \
 	LSAN_OPTIONS="suppressions=$(CURDIR)/tests/lsan.supp" \
 	$(RUN_PARALLEL) $(TEST_JOBS) TEST "Test binaries" $(TEST_BINS) -- @ITEM@
@@ -160,11 +162,13 @@ test: tests
 # ARENA2 directory.  Uses LIBREFALL_ARENA2 when set, otherwise the
 # autodetected install.  Every tests/arena2/test-arena2-*.c is one
 # binary (the $(OUTDIR)/tests/arena2/% rule builds them); all run, and
-# the first failure fails the target.  Isolated as above.
+# the first failure fails the target.  Isolated as above.  The suite
+# spawns librefall, librefall-server and lf-dump next to the test
+# binaries, so those are built first (a fresh tree has none).
 ARENA2_TEST_SRCS := $(sort $(wildcard tests/arena2/test-arena2-*.c))
 ARENA2_TEST_BINS := $(patsubst tests/arena2/%.c,$(OUTDIR)/tests/arena2/%,$(ARENA2_TEST_SRCS))
 
-test-arena2: lib $(ARENA2_TEST_BINS)
+test-arena2: lib $(BIN) $(OUTDIR)/librefall-server $(OUTDIR)/lf-dump $(ARENA2_TEST_BINS)
 	@$(RUN_PARALLEL) $(TEST_JOBS) ARENA2 "Real-data test binaries" \
 		$(ARENA2_TEST_BINS) -- @ITEM@
 

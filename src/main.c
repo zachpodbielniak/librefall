@@ -391,7 +391,10 @@ apply_c_config(
 	source = lf_config_compiler_find_source(opt_c_config);
 	if (source == NULL) {
 		if (opt_c_config != NULL) {
-			g_printerr("librefall: C configuration '%s' not found\n", opt_c_config);
+			g_autofree gchar *shown = NULL;
+
+			shown = lf_fs_expand_user_path(opt_c_config);
+			g_printerr("librefall: C configuration '%s' not found\n", shown);
 			*out_fatal = TRUE;
 			return FALSE;
 		}
@@ -1484,6 +1487,23 @@ load_script_on_ready(
 }
 
 /*
+ * configured_saves_dir:
+ * saves.dir for --list-saves and --upgrade-saves.  NULL is the profile
+ * default.  A leading ~/ is the home directory; the stored option stays
+ * as written (the same rule as the session's save game).
+ */
+static gchar *
+configured_saves_dir(LfConfig *config)
+{
+	g_autofree gchar *directory = NULL;
+
+	g_object_get(config, "saves-dir", &directory, NULL);
+	if (directory == NULL)
+		return lf_save_game_default_directory();
+	return lf_fs_expand_user_path(directory);
+}
+
+/*
  * print_saves:
  * --list-saves (M3, U3.6): the slots of saves.dir, newest first, two
  * lines each: slot, kind, character, level, location and the real time
@@ -1499,9 +1519,7 @@ print_saves(LfConfig *config)
 	g_autofree gchar *directory = NULL;
 	guint i;
 
-	g_object_get(config, "saves-dir", &directory, NULL);
-	if (directory == NULL)
-		directory = lf_save_game_default_directory();
+	directory = configured_saves_dir(config);
 	slots = lf_save_game_list_directory(directory, &error);
 	if (slots == NULL) {
 		g_printerr("librefall: %s: %s\n", directory, error->message);
@@ -1687,9 +1705,7 @@ upgrade_saves(
 	guint failed;
 	guint i;
 
-	g_object_get(config, "saves-dir", &directory, NULL);
-	if (directory == NULL)
-		directory = lf_save_game_default_directory();
+	directory = configured_saves_dir(config);
 	mods_context.config = config;
 	mods_context.install = install;
 	ok = opt_no_mods ? lf_save_upgrade_directory(directory, &results, &error) :
@@ -2612,7 +2628,10 @@ main(
 	if (!opt_no_yaml_config) {
 		yaml_path = lf_config_find_yaml(opt_config);
 		if (yaml_path == NULL && opt_config != NULL) {
-			g_printerr("librefall: configuration '%s' not found\n", opt_config);
+			g_autofree gchar *shown = NULL;
+
+			shown = lf_fs_expand_user_path(opt_config);
+			g_printerr("librefall: configuration '%s' not found\n", shown);
 			return LF_EXIT_CONFIG;
 		}
 		if (yaml_path != NULL) {
