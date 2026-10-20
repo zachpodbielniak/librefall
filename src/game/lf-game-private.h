@@ -1099,10 +1099,18 @@ lf_game_start_headless(LfGame *game);
 G_GNUC_INTERNAL void
 lf_game_stop_headless(LfGame *game);
 
-/* M22: dispatches what is ready on the default main context (worker
- * threads' results, such as a realm connection), at most a bounded
- * number of sources; the window's frame and the headless loop call it */
-G_GNUC_INTERNAL void
+/*
+ * M22: dispatches what is ready on the default main context (worker
+ * threads' results, such as a realm connection; the MCP server's GIO
+ * transports), at most 64 sources a call.  The one place the game runs
+ * the default context: the window's frame, lf_control_poll() (the
+ * headless loop, the drawn frame) and lf_mcp_server_pump() (each tick)
+ * all come here.  A call from inside a dispatched source (a request
+ * whose command steps the game, which ticks and pumps again) returns 0
+ * at once, so nothing is dispatched re-entrantly.  Game thread only.
+ * Returns the sources dispatched.
+ */
+G_GNUC_INTERNAL guint
 lf_game_dispatch_main_context(void);
 
 /*

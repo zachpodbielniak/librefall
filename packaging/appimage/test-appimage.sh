@@ -24,7 +24,9 @@
 #   * the .sha256 beside it matches;
 #   * extracted (--appimage-extract): no bundled library is missing
 #     (ldd), and --version, --help, --license, lf-dump --help,
-#     librefallctl --version work;
+#     librefallctl --version, librefall-mcp --version work;
+#   * with game data: --headless answers the bundled librefallctl
+#     (info, status) and quits when told;
 #   * the bundled data loads: --generate-yaml-config, --list-mods (the
 #     example mods, through the bundled Lua backend), --list-saves;
 #   * run as an AppImage (FUSE), or with APPIMAGE_EXTRACT_AND_RUN=1 when
@@ -71,6 +73,40 @@ fail () {
 
 skip () {
 	echo "skip - $*"
+}
+
+# headless_control <appdir>
+#
+# M22: `--headless` with its control socket, driven from outside by the
+# bundled librefallctl (info, status, quit); the game must end with 0.
+headless_control () {
+	local root="${1}"
+	local pid
+	local -i up=0
+
+	"${root}/AppRun" --headless --no-yaml-config --no-c-config --new-game --quick-start \
+		--seed 1 --saves-dir "${WORK}/saves" -s control.instance=appimage-test \
+		>> "${WORK}/log" 2>&1 &
+	pid=$!
+	for _ in $(seq 1 300)
+	do
+		if "${root}/AppRun" librefallctl -i appimage-test -q -T 2 info >> "${WORK}/log" 2>&1
+		then
+			up=1
+			break
+		fi
+		kill -0 "${pid}" 2> /dev/null || break
+		sleep 0.2
+	done
+	if [[ "${up}" -ne 1 ]]
+	then
+		kill "${pid}" 2> /dev/null
+		wait "${pid}"
+		return 1
+	fi
+	"${root}/AppRun" librefallctl -i appimage-test status >> "${WORK}/log" 2>&1 || { kill "${pid}"; wait "${pid}"; return 1; }
+	"${root}/AppRun" librefallctl -i appimage-test quit >> "${WORK}/log" 2>&1 || { kill "${pid}"; wait "${pid}"; return 1; }
+	wait "${pid}"
 }
 
 # check <description> <command...>
@@ -126,8 +162,12 @@ main () {
 	export HOME="${WORK}/home"
 	export XDG_CONFIG_HOME="${HOME}/.config" XDG_DATA_HOME="${HOME}/.local/share"
 	export XDG_CACHE_HOME="${HOME}/.cache" XDG_STATE_HOME="${HOME}/.local/state"
+	# the runtime directory too: the control and MCP sockets, the sandbox's files
+	export XDG_RUNTIME_DIR="${WORK}/runtime"
 	export LIBREFALL_NO_AUTODETECT=1
-	mkdir -p "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_CACHE_HOME}"
+	mkdir -p "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_CACHE_HOME}" "${XDG_RUNTIME_DIR}"
+	chmod 0700 "${XDG_RUNTIME_DIR}"
+	unset GOWL_SOCKET SWAYSOCK
 	: > "${WORK}/log"
 	chmod +x "${APPIMAGE}"
 
@@ -169,6 +209,7 @@ main () {
 	output_has "--license" 'GNU Affero General Public License' "${root}/AppRun" --license
 	output_has "lf-dump --help" 'lf-dump' "${root}/AppRun" lf-dump --help
 	output_has "librefallctl --version" 'librefallctl' "${root}/AppRun" librefallctl --version
+	output_has "librefall-mcp --version" 'librefall-mcp' "${root}/AppRun" librefall-mcp --version
 	if [[ -x "${root}/usr/bin/librefall-server" ]]
 	then
 		output_has "librefall-server --version" 'librefall-server' "${root}/AppRun" librefall-server --version
@@ -195,6 +236,7 @@ main () {
 		check "headless new game with --sandbox" \
 			"${root}/AppRun" --sandbox --no-window --no-yaml-config --no-c-config --new-game --quick-start \
 			--seed 1 --fixed-dt 0.0166 --frames 300 --saves-dir "${WORK}/saves"
+		check "--headless driven by librefallctl (info, status, quit)" headless_control "${root}"
 	else
 		skip "headless new game: set LIBREFALL_ARENA2 to the Daggerfall data"
 	fi

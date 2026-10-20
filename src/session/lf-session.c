@@ -156,7 +156,11 @@ struct _LfSession {
 	guint64         ticks;
 	guint32         seed;
 	gint            exit_code;
-	gboolean        quit;
+	/* M22 integration: a quit may be asked from the signal thread
+	 * (SIGINT / SIGTERM, main.c): quit_claimed picks the first request,
+	 * exit_code is written before quit is published, both atomically */
+	gint            quit_claimed;
+	gint            quit;
 	/* M22 (U22.1): the control layer's pause and simulation speed */
 	gboolean        paused;
 	gdouble         time_scale;
@@ -2472,7 +2476,7 @@ lf_session_step(
 		}
 		/* a scaled step is cut in pieces no longer than the max delta, at most the cap */
 		pieces = delta > LF_SESSION_MAX_DELTA ? (guint)MIN(ceil(delta / LF_SESSION_MAX_DELTA), (gdouble)cap) : 1;
-		for (i = 0; i < pieces && !self->quit; i++)
+		for (i = 0; i < pieces && !g_atomic_int_get(&self->quit); i++)
 			run_tick(self, MIN(delta / (gdouble)pieces, LF_SESSION_MAX_DELTA));
 		return pieces;
 	}
@@ -2480,7 +2484,7 @@ lf_session_step(
 	ran = 0;
 	self->accumulator += delta;
 	while (self->accumulator + LF_SESSION_DT_EPSILON >= self->fixed_dt &&
-	       ran < cap && !self->quit) {
+	       ran < cap && !g_atomic_int_get(&self->quit)) {
 		run_tick(self, self->fixed_dt);
 		self->accumulator -= self->fixed_dt;
 		ran++;
@@ -2515,7 +2519,7 @@ lf_session_run_headless(
 
 	dt = self->fixed_dt > 0.0 ? self->fixed_dt : LF_SESSION_HEADLESS_DT;
 	for (i = 0; frames == 0 || i < frames; i++) {
-		if (self->quit)
+		if (g_atomic_int_get(&self->quit))
 			break;
 		lf_session_step(self, dt);
 	}
@@ -2524,7 +2528,12 @@ lf_session_run_headless(
 	return TRUE;
 }
 
-/* the first request wins, so a failing assert's code is not overwritten */
+/*
+ * The first request wins, so a failing assert's code is not overwritten.
+ * Thread-safe (M22 integration): main.c's signal thread asks too, while
+ * the game's loop reads the flag every frame; the code is stored before
+ * the flag is published, so a reader that sees the flag sees the code.
+ */
 void
 lf_session_request_quit(
 	LfSession *self,
@@ -2532,10 +2541,10 @@ lf_session_request_quit(
 ){
 	g_return_if_fail(LF_IS_SESSION(self));
 
-	if (self->quit)
+	if (!g_atomic_int_compare_and_exchange(&self->quit_claimed, 0, 1))
 		return;
-	self->quit = TRUE;
-	self->exit_code = exit_code;
+	g_atomic_int_set(&self->exit_code, exit_code);
+	g_atomic_int_set(&self->quit, TRUE);
 }
 
 gboolean
@@ -2545,9 +2554,14 @@ lf_session_get_quit_requested(
 ){
 	g_return_val_if_fail(LF_IS_SESSION(self), FALSE);
 
+	if (!g_atomic_int_get(&self->quit)) {
+		if (exit_code != NULL)
+			*exit_code = 0;
+		return FALSE;
+	}
 	if (exit_code != NULL)
-		*exit_code = self->exit_code;
-	return self->quit;
+		*exit_code = g_atomic_int_get(&self->exit_code);
+	return TRUE;
 }
 
 guint64

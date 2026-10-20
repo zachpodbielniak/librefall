@@ -18,6 +18,10 @@ set -o pipefail
 SELF_DIR="$(CDPATH="" cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(CDPATH="" cd -- "${SELF_DIR}/../.." && pwd)"
 
+# lf_isolate_env (the scene's XDG directories, the runtime directory too)
+# shellcheck source=tests/isolate-env.sh
+source "${ROOT}/tests/isolate-env.sh"
+
 usage () {
 	echo 'run-perf.sh - run one perf scene with the frame timing log'
 	echo ''
@@ -111,8 +115,7 @@ main () {
 
 	(
 		cd "${out}/${scene}" || exit 1
-		XDG_DATA_HOME="${iso}/data" XDG_CONFIG_HOME="${iso}/config" \
-		XDG_CACHE_HOME="${iso}/cache" XDG_STATE_HOME="${iso}/state" \
+		lf_isolate_env "${iso}" || exit 1
 		LIBREFALL_PERF_LOG="${out}/${scene}.perf" \
 		LIBREFALL_PERF_INTERVAL="${LIBREFALL_PERF_INTERVAL:-200}" \
 		"${ROOT}/tests/window/run-display.sh" "${display}" timeout "${timeout_s}" \

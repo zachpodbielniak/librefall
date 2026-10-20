@@ -175,6 +175,12 @@ G_GNUC_INTERNAL JsonNode *lf_control_object_node(JsonObject *object);
 G_GNUC_INTERNAL gboolean lf_control_emit_window_request(LfControl *self, const gchar *action,
                                                         LrgCommandCall *call);
 
+/* the event topic the control layer publishes @point under (combat,
+ * death, level-up, quest, location, chat), NULL for a hook point it does
+ * not publish; the MCP server (lf-mcp-server.c) asks it so that a hook
+ * the registry's event stream already carries is not recorded twice */
+G_GNUC_INTERNAL const gchar *lf_control_hook_point_topic(LfHookPoint point);
+
 G_END_DECLS
 
 #endif /* LF_CONTROL_PRIVATE_H */

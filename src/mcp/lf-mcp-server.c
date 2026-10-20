@@ -22,14 +22,18 @@
  *
  * The main context: mcp-glib's transports are GIO async on the thread's
  * default #GMainContext, which the game loop does not run.  The server
- * runs it without blocking from %LF_HOOK_PRE_UPDATE, once per tick, at
- * most PUMP_LIMIT dispatches a tick so a flood of requests cannot stall
- * the frame; lf_mcp_server_pump() does the same for a host that is not
- * ticking.  A re-entrant pump (a tool that steps the game) is skipped.
+ * runs it without blocking from %LF_HOOK_PRE_UPDATE, once per tick,
+ * through the game's one dispatcher (lf_game_dispatch_main_context(): at
+ * most 64 dispatches a call so a flood of requests cannot stall the
+ * frame, never re-entered); lf_mcp_server_pump() does the same for a
+ * host that is not ticking.  A re-entrant pump (a tool that steps the
+ * game) is skipped.
  */
 
 #include "librefall.h"
 #include "mcp/lf-mcp-private.h"
+#include "game/lf-game-private.h"
+#include "control/lf-control-private.h"
 
 #include <errno.h>
 #include <string.h>
@@ -41,9 +45,6 @@
 
 /* the owner tag of the server's hook handlers */
 #define MCP_OWNER "mcp"
-
-/* main context dispatches per tick, at most */
-#define PUMP_LIMIT (64)
 
 /* milliseconds a socket client has for its initialize */
 #define HANDSHAKE_TIMEOUT_MS (300000)
@@ -62,27 +63,6 @@
 	"sell loot when encumbered, save often.  Online, play by the realm's rules like " \
 	"any player: no exploits, no griefing.  The prompts play-my-character, " \
 	"explore-dungeon and grind-safely describe longer plans."
-
-/*
- * the hook points the game's control layer (U22.1, lf-control.c's
- * event_hooks) already publishes on its registry's event stream, and the
- * session's messages ("messages"): with a registry attached these come
- * from there (topics combat, death, level-up, quest, location, chat,
- * messages), so they are not recorded twice.  Seam: keep in step with
- * lf-control.c.
- */
-static const LfHookPoint covered_by_registry[] = {
-	LF_HOOK_PLAYER_DIED,
-	LF_HOOK_LEVEL_UP,
-	LF_HOOK_SKILL_RAISED,
-	LF_HOOK_ENTITY_DIED,
-	LF_HOOK_QUEST_STARTED,
-	LF_HOOK_QUEST_ENDED,
-	LF_HOOK_QUEST_TASK_SET,
-	LF_HOOK_LOCATION_ENTER,
-	LF_HOOK_LOCATION_EXIT,
-	LF_HOOK_CHAT_RECEIVED
-};
 
 /* the hook points recorded as events */
 static const LfHookPoint event_points[] = {
@@ -250,15 +230,13 @@ on_event_hook(
 	JsonNode *data;
 
 	self = LF_MCP_SERVER(user_data);
-	if (self->registry != NULL) {
-		LfHookPoint point;
-		guint i;
-
-		point = lf_hook_event_get_point(hook_event);
-		for (i = 0; i < G_N_ELEMENTS(covered_by_registry); i++)
-			if (covered_by_registry[i] == point)
-				return FALSE;
-	}
+	/* with a registry attached, the hook points the game's control layer
+	 * publishes on its event stream (lf-control.c's event_hooks: combat,
+	 * death, level-up, quest, location, chat) come from there, so they
+	 * are not recorded twice; the one table is the control layer's */
+	if (self->registry != NULL &&
+	    lf_control_hook_point_topic(lf_hook_event_get_point(hook_event)) != NULL)
+		return FALSE;
 	fields = lf_hook_event_to_variant(hook_event);
 	data = json_gvariant_serialize(fields);
 	if (data == NULL || !JSON_NODE_HOLDS_OBJECT(data)) {
@@ -458,16 +436,15 @@ lf_mcp_server_peek_clients(LfMcpServer *self)
 void
 lf_mcp_server_pump(LfMcpServer *self)
 {
-	guint i;
-
 	g_return_if_fail(LF_IS_MCP_SERVER(self));
 
-	/* a tool that steps the game must not serve requests from inside itself */
+	/* a tool that steps the game must not serve requests from inside
+	 * itself: the game's one dispatcher (also lf_control_poll()'s and the
+	 * frame's) refuses re-entry and stops after 64 sources */
 	if (self->pumping)
 		return;
 	self->pumping = TRUE;
-	for (i = 0; i < PUMP_LIMIT && g_main_context_iteration(NULL, FALSE); i++)
-		;
+	lf_game_dispatch_main_context();
 	self->pumping = FALSE;
 }
 

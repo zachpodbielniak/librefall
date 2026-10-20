@@ -7,8 +7,9 @@
 #
 # Used by the Makefile's test targets (tests, test-arena2,
 # test-play-scripts, test-certify).  Every item runs as its own process
-# with its own temporary XDG directories and saves directory, so jobs
-# never share state.  Output of each job goes to a log; once all jobs
+# with its own temporary XDG directories (the runtime directory too:
+# tests/isolate-env.sh) and saves directory, so jobs never share state
+# and never touch the player's own files or running instances.  Output of each job goes to a log; once all jobs
 # finish the results are printed in item order, with the tail of every
 # failing log, followed by the summary line the Makefile used to print.
 #
@@ -34,6 +35,10 @@
 
 set -u
 
+# lf_isolate_env (the XDG directories of one item)
+# shellcheck source=tests/isolate-env.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/isolate-env.sh"
+
 usage () {
     echo 'run-parallel.sh JOBS LABEL SUMMARY ITEM... -- COMMAND ARG...'
     echo 'example: run-parallel.sh 4 TEST "Test binaries" t1 t2 -- @ITEM@'
@@ -56,7 +61,7 @@ run_item () {
     local -a argv=()
 
     iso="$(mktemp -d)"
-    mkdir -p "${iso}/data" "${iso}/config" "${iso}/cache" "${iso}/state" "${iso}/saves"
+    mkdir -p "${iso}/saves"
 
     for arg in "${COMMAND[@]}"
     do
@@ -65,11 +70,12 @@ run_item () {
         argv+=("${arg}")
     done
 
-    XDG_DATA_HOME="${iso}/data" \
-    XDG_CONFIG_HOME="${iso}/config" \
-    XDG_CACHE_HOME="${iso}/cache" \
-    XDG_STATE_HOME="${iso}/state" \
-        "${argv[@]}"
+    # every XDG directory, the runtime directory too (control and MCP
+    # sockets, the multibox channel), below the item's own tree
+    (
+        lf_isolate_env "${iso}" || exit 1
+        exec "${argv[@]}"
+    )
     rc=$?
 
     rm -rf "${iso}"

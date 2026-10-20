@@ -58,6 +58,18 @@ static const struct {
 /* ------------------------------------------------------------------ */
 /* helpers shared by the command files                                   */
 
+/* event_hooks' topic of @point, the one table (the MCP server asks too) */
+const gchar *
+lf_control_hook_point_topic(LfHookPoint point)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(event_hooks); i++)
+		if (event_hooks[i].point == point)
+			return event_hooks[i].topic;
+	return NULL;
+}
+
 JsonNode *
 lf_control_object_node(JsonObject *object)
 {
@@ -484,14 +496,11 @@ on_event_hook(
 	LfControl *self = LF_CONTROL(user_data);
 	g_autoptr(GVariant) fields = NULL;
 	g_autoptr(JsonNode) data = NULL;
-	const gchar *topic = NULL;
+	const gchar *topic;
 	LfHookPoint point;
-	guint i;
 
 	point = lf_hook_event_get_point(event);
-	for (i = 0; i < G_N_ELEMENTS(event_hooks) && topic == NULL; i++)
-		if (event_hooks[i].point == point)
-			topic = event_hooks[i].topic;
+	topic = lf_control_hook_point_topic(point);
 	if (topic == NULL)
 		return FALSE;
 
@@ -1440,15 +1449,12 @@ lf_control_poll(LfControl *self)
 	/* M22 (U22.2 seam): the thread's default main context too, at most
 	 * 64 dispatches a frame: the MCP server (its transports are GIO async
 	 * there) answers while the session is paused and every drawn frame
-	 * of a windowed game, not only from the ticks' pre-update */
-	{
-		guint dispatched;
-
-		self->polling = TRUE;
-		for (dispatched = 0; dispatched < 64 && g_main_context_iteration(NULL, FALSE); dispatched++)
-			;
-		self->polling = FALSE;
-	}
+	 * of a windowed game, not only from the ticks' pre-update.  The one
+	 * dispatcher (lf-game.c) refuses re-entry, so a request that steps
+	 * the game cannot dispatch from inside itself */
+	self->polling = TRUE;
+	lf_game_dispatch_main_context();
+	self->polling = FALSE;
 	if (self->server == NULL)
 		return 0;
 	self->polling = TRUE;
@@ -1488,10 +1494,10 @@ lf_control_run_headless(
 
 		if (lf_session_get_quit_requested(self->session, NULL))
 			break;
+		/* the socket, and what is ready on the main context (worker
+		 * threads' results such as the realm connection's GTask, the
+		 * MCP transports): lf_control_poll() dispatches it once */
 		lf_control_poll(self);
-		/* what finished in worker threads (the realm connection's GTask)
-		 * completes on the main context: dispatch what is ready */
-		lf_game_dispatch_main_context();
 		lf_session_step(self->session, dt);
 
 		/* --- real time: wait for the frame's end --- */

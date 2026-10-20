@@ -21,6 +21,10 @@ set -o pipefail
 
 SELF_DIR="$(CDPATH="" cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# lf_isolate_env
+# shellcheck source=tests/isolate-env.sh
+source "${SELF_DIR}/../isolate-env.sh"
+
 usage () {
 	echo 'run-control.sh - a windowed game with the control socket, driven by librefallctl'
 	echo ''
@@ -29,7 +33,7 @@ usage () {
 	echo '  MODE   run-display.sh mode: auto, host, headless, xvfb'
 	echo ''
 	echo 'Examples:'
-	echo '  tests/window/run-control.sh build/release/screenshots headless -- \'
+	echo "  tests/window/run-control.sh build/release/screenshots headless -- \\"
 	echo '      build/release/librefall --no-yaml-config --no-c-config --no-mods --seed 1'
 	echo ''
 	echo 'Options: -h/--help this text, --license the license'
@@ -135,10 +139,11 @@ main () {
 	mkdir -p -- "${shots}"
 	shots="$(cd -- "${shots}" && pwd)"
 	export GIO_USE_PROXY_RESOLVER=dummy
-	# never the user's configuration, data or caches
+	# never the user's configuration, data, caches, state or runtime
+	# directory (the socket, instance m22-control, goes there too)
 	local home
 	home="$(mktemp -d)"
-	export XDG_CONFIG_HOME="${home}/config" XDG_DATA_HOME="${home}/data" XDG_CACHE_HOME="${home}/cache"
+	lf_isolate_env "${home}" || return 1
 	"${SELF_DIR}/run-display.sh" "${mode}" "${SELF_DIR}/run-control.sh" --drive "${shots}" "$@"
 	local status=$?
 	rm -rf -- "${home}"

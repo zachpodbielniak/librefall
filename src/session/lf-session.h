@@ -179,7 +179,8 @@ lf_session_run_headless(
  * @exit_code: process exit status to report (0 success)
  *
  * Asks the loop driving the session (headless or windowed) to stop
- * after the current tick.  The first request wins.
+ * after the current tick.  The first request wins.  Safe to call from
+ * any thread (the game's SIGINT / SIGTERM thread does).
  */
 void
 lf_session_request_quit(

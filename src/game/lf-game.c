@@ -3311,12 +3311,21 @@ lf_game_stop_headless(LfGame *game)
 	}
 }
 
-void
+guint
 lf_game_dispatch_main_context(void)
 {
+	static gboolean dispatching = FALSE;
 	guint dispatched = 0;
 
+	/* M22 integration: one guard for every caller (the frame, the
+	 * control socket's poll, the MCP pump), so a source's handler that
+	 * steps the game never iterates the context inside itself */
+	if (dispatching)
+		return 0;
+	dispatching = TRUE;
 	/* bounded: a source that keeps itself ready cannot hold the frame */
 	while (dispatched < 64 && g_main_context_iteration(NULL, FALSE))
 		dispatched++;
+	dispatching = FALSE;
+	return dispatched;
 }
