@@ -37,6 +37,7 @@ typedef struct {
 	gint     height;
 	gint     bar;
 	gboolean focused;
+	gboolean enabled;
 	guint    tags;
 } Monitor;
 
@@ -139,7 +140,7 @@ monitor_object(Monitor *monitor)
 	object = json_object_new();
 	json_object_set_string_member(object, "name", monitor->name);
 	json_object_set_boolean_member(object, "focused", monitor->focused);
-	json_object_set_boolean_member(object, "enabled", TRUE);
+	json_object_set_boolean_member(object, "enabled", monitor->enabled);
 	json_object_set_int_member(object, "x", monitor->x);
 	json_object_set_int_member(object, "y", monitor->y);
 	json_object_set_int_member(object, "width", monitor->width);
@@ -319,6 +320,45 @@ dispatch(
 		json_object_set_int_member(object, "pid", 4242);
 		result = json_node_new(JSON_NODE_OBJECT);
 		json_node_take_object(result, object);
+	} else if (g_strcmp0(method, "window.set_geometry") == 0 ||
+	           g_strcmp0(method, "window.send_to_monitor") == 0) {
+		g_autoptr(JsonObject) changed = NULL;
+		JsonArray *what;
+		Window *window;
+		const gchar *monitor;
+
+		window = params != NULL ? find_window(self, json_object_get_int_member(params, "id")) : NULL;
+		if (window == NULL)
+			return error_result(-32001, "no such window", error_out);
+		if (g_strcmp0(method, "window.set_geometry") == 0) {
+			if (json_object_has_member(params, "x"))
+				window->x = (gint)json_object_get_int_member(params, "x");
+			if (json_object_has_member(params, "y"))
+				window->y = (gint)json_object_get_int_member(params, "y");
+			if (json_object_has_member(params, "width"))
+				window->width = (gint)json_object_get_int_member(params, "width");
+			if (json_object_has_member(params, "height"))
+				window->height = (gint)json_object_get_int_member(params, "height");
+			window->floating = TRUE;
+		} else {
+			if (!json_object_has_member(params, "monitor"))
+				return error_result(-32602, "window.send_to_monitor needs 'monitor'", error_out);
+			monitor = json_object_get_string_member(params, "monitor");
+			g_free(window->monitor);
+			window->monitor = g_strdup(monitor);
+			if (json_object_has_member(params, "tags"))
+				window->tags = (guint)json_object_get_int_member(params, "tags");
+		}
+		changed = json_object_new();
+		json_object_set_int_member(changed, "id", window->id);
+		what = json_array_new();
+		json_array_add_string_element(what, g_strcmp0(method, "window.set_geometry") == 0
+		                              ? "geometry" : "monitor");
+		json_object_set_array_member(changed, "changed", what);
+		json_object_set_object_member(changed, "window", window_object(window));
+		push_locked(self, "window.changed", changed);
+		result = json_node_new(JSON_NODE_OBJECT);
+		json_node_take_object(result, window_object(window));
 	} else if (g_strcmp0(method, "window.set_tags") == 0 || g_strcmp0(method, "window.focus") == 0) {
 		Window *window;
 
@@ -506,6 +546,7 @@ lf_test_gowl_add_monitor(
 	monitor->height = height;
 	monitor->bar = bar;
 	monitor->focused = focused;
+	monitor->enabled = TRUE;
 	monitor->tags = tags;
 	g_mutex_lock(&self->lock);
 	g_ptr_array_add(self->monitors, monitor);
@@ -517,6 +558,42 @@ lf_test_gowl_clear_monitors(LfTestGowl *self)
 {
 	g_mutex_lock(&self->lock);
 	g_ptr_array_set_size(self->monitors, 0);
+	g_mutex_unlock(&self->lock);
+}
+
+void
+lf_test_gowl_set_monitor_enabled(
+	LfTestGowl  *self,
+	const gchar *name,
+	gboolean     enabled
+){
+	guint i;
+
+	g_mutex_lock(&self->lock);
+	for (i = 0; i < self->monitors->len; i++) {
+		Monitor *monitor;
+
+		monitor = (Monitor *)g_ptr_array_index(self->monitors, i);
+		if (g_strcmp0(monitor->name, name) == 0)
+			monitor->enabled = enabled;
+	}
+	g_mutex_unlock(&self->lock);
+}
+
+void
+lf_test_gowl_set_window_monitor(
+	LfTestGowl  *self,
+	gint64       id,
+	const gchar *monitor
+){
+	Window *window;
+
+	g_mutex_lock(&self->lock);
+	window = find_window(self, id);
+	if (window != NULL) {
+		g_free(window->monitor);
+		window->monitor = g_strdup(monitor);
+	}
 	g_mutex_unlock(&self->lock);
 }
 

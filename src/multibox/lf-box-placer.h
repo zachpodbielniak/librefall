@@ -11,7 +11,10 @@
  *
  *   - #LfBoxPlacerGowl: gowl's wire protocol (lf-gowl-client.h): the
  *     outputs and their usable areas, every box window floated at its
- *     slot in one `layout.apply`, put on the output's tags, focused; it
+ *     slot with `window.set_geometry` (not `layout.apply`, whose output
+ *     hit-test sends windows onto a disabled panel that shares the
+ *     origin), a window on the wrong output sent with
+ *     `window.send_to_monitor`, put on the output's tags, focused; it
  *     follows gowl's events (a box window opening again, closing, being
  *     moved away, the outputs changing, the focus moving);
  *   - #LfBoxPlacerSway: sway (and i3) through `swaymsg`: the outputs,

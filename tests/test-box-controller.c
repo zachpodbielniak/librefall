@@ -285,7 +285,7 @@ fx_teardown(
 	g_free(f->dir);
 }
 
-/* the frame layout.apply last gave window @id */
+/* the frame window.set_geometry last gave window @id */
 static gboolean
 applied_frame(
 	Fx        *f,
@@ -295,28 +295,19 @@ applied_frame(
 	g_autoptr(GPtrArray) calls = NULL;
 	gint i;
 
-	calls = lf_test_gowl_calls(f->gowl, "layout.apply");
+	calls = lf_test_gowl_calls(f->gowl, "window.set_geometry");
 	for (i = (gint)calls->len - 1; i >= 0; i--) {
 		JsonObject *params;
-		JsonArray *entries;
-		guint k;
 
 		params = (JsonObject *)g_ptr_array_index(calls, (guint)i);
+		if (json_object_get_int_member(params, "id") != id)
+			continue;
 		g_assert_cmpstr(json_object_get_string_member(params, "relative_to"), ==, "layout");
-		entries = json_object_get_array_member(params, "windows");
-		for (k = 0; k < json_array_get_length(entries); k++) {
-			JsonObject *entry;
-
-			entry = json_array_get_object_element(entries, k);
-			if (json_object_get_int_member(entry, "id") != id)
-				continue;
-			out->x = (gint)json_object_get_int_member(entry, "x");
-			out->y = (gint)json_object_get_int_member(entry, "y");
-			out->width = (gint)json_object_get_int_member(entry, "width");
-			out->height = (gint)json_object_get_int_member(entry, "height");
-			g_assert_cmpstr(json_object_get_string_member(entry, "monitor"), ==, "DP-1");
-			return TRUE;
-		}
+		out->x = (gint)json_object_get_int_member(params, "x");
+		out->y = (gint)json_object_get_int_member(params, "y");
+		out->width = (gint)json_object_get_int_member(params, "width");
+		out->height = (gint)json_object_get_int_member(params, "height");
+		return TRUE;
 	}
 	return FALSE;
 }
@@ -366,11 +357,15 @@ test_lineup_and_swap(
 
 	(void)data;
 
-	/* --- line up: every box window in one layout.apply --- */
+	/* --- line up: each box window floated at its slot, no layout.apply
+	 * (that call's output hit-test drops the top row onto a disabled
+	 * panel that shares the origin) --- */
 	g_assert_true(lf_box_controller_lineup(f->controller, &error));
 	g_assert_no_error(error);
 	g_assert_cmpstr(lf_box_layout_get_name(lf_box_controller_get_layout(f->controller)), ==, "tall-16x18");
-	g_assert_cmpuint(count_calls(f, "layout.apply"), ==, 1);
+	g_assert_cmpuint(count_calls(f, "layout.apply"), ==, 0);
+	g_assert_cmpuint(count_calls(f, "window.set_geometry"), ==, 10);
+	g_assert_cmpuint(count_calls(f, "window.send_to_monitor"), ==, 0);
 	for (box = 1; box <= 10; box++) {
 		g_assert_true(applied_frame(f, f->windows[box], &frame));
 		assert_frame(&frame, &lf_box_controller_get_slot(f->controller, box)->frame);
@@ -424,12 +419,22 @@ test_lineup_and_swap(
 
 	/* --- the other window was never placed --- */
 	{
-		g_autoptr(GPtrArray) calls = lf_test_gowl_calls(f->gowl, "layout.apply");
+		g_autoptr(GPtrArray) calls = lf_test_gowl_calls(f->gowl, "window.set_geometry");
 		guint i;
 
-		for (i = 0; i < calls->len; i++)
-			g_assert_cmpuint(json_array_get_length(json_object_get_array_member(
-				(JsonObject *)g_ptr_array_index(calls, i), "windows")), ==, 10);
+		for (i = 0; i < calls->len; i++) {
+			JsonObject *params;
+			gboolean ours;
+			guint box;
+
+			params = (JsonObject *)g_ptr_array_index(calls, i);
+			ours = FALSE;
+			for (box = 1; box <= 10; box++) {
+				if (json_object_get_int_member(params, "id") == f->windows[box])
+					ours = TRUE;
+			}
+			g_assert_true(ours);
+		}
 	}
 }
 
@@ -440,7 +445,7 @@ applied_more(gpointer data)
 	g_autoptr(GPtrArray) calls = NULL;
 
 	f = (Fx *)data;
-	calls = lf_test_gowl_calls(f->gowl, "layout.apply");
+	calls = lf_test_gowl_calls(f->gowl, "window.set_geometry");
 	return calls->len > 0;
 }
 
@@ -469,7 +474,7 @@ test_gowl_events(
 	settle(NULL, 400);
 	lf_test_gowl_clear_calls(f->gowl);
 	settle(NULL, 300);
-	g_assert_cmpuint(count_calls(f, "layout.apply"), ==, 0);
+	g_assert_cmpuint(count_calls(f, "window.set_geometry"), ==, 0);
 
 	/* --- box 2's window closes and opens again: it is put back --- */
 	lf_test_gowl_remove_window(f->gowl, f->windows[2]);
@@ -509,7 +514,42 @@ test_gowl_events(
 		 * take its size is no loop) */
 		lf_test_gowl_push(f->gowl, "window.changed", changed);
 		settle(NULL, 400);
-		g_assert_cmpuint(count_calls(f, "layout.apply"), ==, 0);
+		g_assert_cmpuint(count_calls(f, "window.set_geometry"), ==, 0);
+	}
+
+	/* --- left its output with the slot's rectangle: sent back once --- */
+	settle(NULL, 300);
+	lf_test_gowl_clear_calls(f->gowl);
+	lf_test_gowl_set_window_monitor(f->gowl, f->windows[5], "eDP-1");
+	{
+		g_autoptr(JsonObject) changed = NULL;
+		g_autoptr(GPtrArray) sent = NULL;
+		JsonObject *window;
+		JsonArray *what;
+
+		window = lf_test_gowl_window_object(f->gowl, f->windows[5]);
+		changed = json_object_new();
+		json_object_set_int_member(changed, "id", f->windows[5]);
+		what = json_array_new();
+		json_array_add_string_element(what, "monitor");
+		json_object_set_array_member(changed, "changed", what);
+		json_object_set_object_member(changed, "window", window);
+		lf_test_gowl_push(f->gowl, "window.changed", changed);
+		g_assert_true(spin(NULL, applied_more, f));
+		sent = lf_test_gowl_calls(f->gowl, "window.send_to_monitor");
+		g_assert_cmpuint(sent->len, ==, 1);
+		g_assert_cmpint(json_object_get_int_member((JsonObject *)g_ptr_array_index(sent, 0), "id"),
+		                ==, f->windows[5]);
+		g_assert_cmpstr(json_object_get_string_member((JsonObject *)g_ptr_array_index(sent, 0), "monitor"),
+		                ==, "DP-1");
+		settle(NULL, 300);
+		lf_test_gowl_clear_calls(f->gowl);
+		lf_test_gowl_set_window_monitor(f->gowl, f->windows[5], "eDP-1");
+		window = lf_test_gowl_window_object(f->gowl, f->windows[5]);
+		json_object_set_object_member(changed, "window", window);
+		lf_test_gowl_push(f->gowl, "window.changed", changed);
+		settle(NULL, 400);
+		g_assert_cmpuint(count_calls(f, "window.send_to_monitor"), ==, 0);
 	}
 
 	/* --- the monitor changes: the layout follows its new shape --- */
@@ -531,6 +571,38 @@ test_gowl_events(
 	lf_test_gowl_push(f->gowl, "window.focus", focus);
 	g_assert_true(spin(NULL, main_is_seven, f));
 	g_assert_cmpuint(lf_box_controller_get_focused(f->controller), ==, 7);
+}
+
+/* a box that opened on another output is sent to its slot's output.
+ * a disabled panel at the same origin is not a place to lay out on,
+ * and layout.apply is never asked to hit-test the center. */
+static void
+test_place_wrong_output(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) sent = NULL;
+	LfBoxRect frame;
+	JsonObject *call;
+
+	(void)data;
+	lf_test_gowl_add_monitor(f->gowl, "eDP-1", 0, 0, 2880, 1920, 30, FALSE, 1);
+	lf_test_gowl_set_monitor_enabled(f->gowl, "eDP-1", FALSE);
+	lf_test_gowl_set_window_monitor(f->gowl, f->windows[2], "eDP-1");
+	g_assert_true(lf_box_controller_lineup(f->controller, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_box_layout_get_name(lf_box_controller_get_layout(f->controller)), ==, "tall-16x18");
+	g_assert_cmpuint(count_calls(f, "layout.apply"), ==, 0);
+	g_assert_cmpuint(count_calls(f, "window.set_geometry"), ==, 10);
+	sent = lf_test_gowl_calls(f->gowl, "window.send_to_monitor");
+	g_assert_cmpuint(sent->len, ==, 1);
+	call = (JsonObject *)g_ptr_array_index(sent, 0);
+	g_assert_cmpint(json_object_get_int_member(call, "id"), ==, f->windows[2]);
+	g_assert_cmpstr(json_object_get_string_member(call, "monitor"), ==, "DP-1");
+	g_assert_cmpint(json_object_get_int_member(call, "tags"), ==, 1);
+	g_assert_true(applied_frame(f, f->windows[2], &frame));
+	assert_frame(&frame, &lf_box_controller_get_slot(f->controller, 2)->frame);
 }
 
 /* the client executable is this process's binary, never the literal
@@ -1298,6 +1370,7 @@ main(
 	g_test_add_func("/box-controller/gowl-client", test_gowl_client);
 	g_test_add("/box-controller/lineup-and-swap", Fx, NULL, fx_setup, test_lineup_and_swap, fx_teardown);
 	g_test_add("/box-controller/gowl-events", Fx, NULL, fx_setup, test_gowl_events, fx_teardown);
+	g_test_add("/box-controller/wrong-output", Fx, NULL, fx_setup, test_place_wrong_output, fx_teardown);
 	g_test_add("/box-controller/spawn", Fx, NULL, fx_setup, test_spawn, fx_teardown);
 	g_test_add_func("/box-controller/launch-program", test_launch_program);
 	g_test_add_func("/box-controller/channel", test_channel);

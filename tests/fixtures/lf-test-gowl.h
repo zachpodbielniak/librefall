@@ -7,7 +7,8 @@
  * M22 unit U22.3.  Tests never talk to the user's compositor: this mock
  * listens on a socket in a temporary directory, answers the wire
  * protocol's methods the box placer uses (rpc.ping, monitors.list,
- * windows.list, layout.apply, window.set_tags, window.focus,
+ * windows.list, layout.apply, window.set_geometry,
+ * window.send_to_monitor, window.set_tags, window.focus,
  * events.subscribe) from its own threads, records the calls, and pushes
  * events to subscribed connections on request.
  */
@@ -47,6 +48,22 @@ lf_test_gowl_add_monitor(
 /* drops every output */
 void
 lf_test_gowl_clear_monitors(LfTestGowl *self);
+
+/* an output the placer should ignore when @enabled is FALSE */
+void
+lf_test_gowl_set_monitor_enabled(
+	LfTestGowl  *self,
+	const gchar *name,
+	gboolean     enabled
+);
+
+/* where a window currently is (NULL is reported as DP-1) */
+void
+lf_test_gowl_set_window_monitor(
+	LfTestGowl  *self,
+	gint64       id,
+	const gchar *monitor
+);
 
 /* one window; returns its id */
 gint64
