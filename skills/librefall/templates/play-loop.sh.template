@@ -1,0 +1,125 @@
+#!/bin/bash
+# play-loop -- a careful observe -> act loop on librefallctl.
+# A template: adapt decide() to the plan.  It fights what is hostile
+# nearby, loots, rests when hurt, flees when badly hurt and saves after
+# kills; it stops after MAX_STEPS, when nothing is left to do (it
+# saves then) or when the character dies.
+#
+#   play-loop agent-1          # the game run with --profile agent-1
+#   play-loop agent-1 200      # at most 200 steps
+#
+# Needs librefallctl and yq.  ShellCheck-clean.  Long commands (fight,
+# rest, loot-all) reply when they end; librefallctl waits (-T).
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+set -euo pipefail
+
+usage () {
+	echo 'play-loop <instance> [max-steps]'
+	echo 'e.g. play-loop agent-1 200'
+	exit 2
+}
+
+# ctl <args...>: one command on the instance, JSON out
+ctl () {
+	if [[ $# -lt 1 ]]
+	then
+		echo 'ctl() requires 1+ positional arguments' >&2
+		exit 2
+	fi
+
+	librefallctl -i "${INSTANCE}" -j "$@"
+}
+
+# percent <value> <max>: an integer percentage
+percent () {
+	if [[ $# -ne 2 ]]
+	then
+		echo 'percent() requires 2 positional arguments' >&2
+		exit 2
+	fi
+
+	local value="${1}"
+	local max="${2}"
+
+	if [[ "${max}" -le 0 ]]
+	then
+		echo 100
+		return
+	fi
+	echo $(( value * 100 / max ))
+}
+
+# decide: prints the next command line, or nothing to stop
+decide () {
+	local status
+	local health
+	local hostile
+	local loot
+	local dead
+
+	status="$(ctl status)"
+	dead="$(yq -p json '.vitals.dead // false' <<< "${status}")"
+	if [[ "${dead}" == "true" ]]
+	then
+		return
+	fi
+	health="$(percent "$(yq -p json '.vitals.health' <<< "${status}")" \
+		"$(yq -p json '.vitals.max_health' <<< "${status}")")"
+	hostile="$(ctl nearby 20 hostile | yq -p json '.units | length')"
+	loot="$(ctl nearby 15 loot | yq -p json '.loot | length')"
+
+	# --- the safety rules first ---
+	if [[ "${health}" -lt 25 && "${hostile}" -gt 0 ]]
+	then
+		echo 'exit'
+	elif [[ "${health}" -lt 50 && "${hostile}" -eq 0 ]]
+	then
+		echo 'rest 8 until-healed'
+	elif [[ "${hostile}" -gt 0 && "${health}" -ge 50 ]]
+	then
+		echo 'fight 20'
+	elif [[ "${loot}" -gt 0 ]]
+	then
+		echo 'loot-all 15'
+	else
+		echo "save ${INSTANCE} play-loop"
+	fi
+}
+
+main () {
+	if [[ $# -lt 1 || $# -gt 2 ]]
+	then
+		usage
+	fi
+
+	INSTANCE="${1}"
+	local max_steps="${2:-100}"
+	local step=0
+	local line
+
+	while [[ "${step}" -lt "${max_steps}" ]]
+	do
+		line="$(decide)"
+		if [[ -z "${line}" ]]
+		then
+			echo "play-loop: the character is dead; stopping" >&2
+			break
+		fi
+		echo "step ${step}: ${line}"
+		# shellcheck disable=SC2086 # the command line splits into words on purpose
+		if ! ctl ${line} > /dev/null
+		then
+			echo "play-loop: '${line}' was refused; observing again" >&2
+		fi
+		# the save is the idle step: nothing left to do here
+		if [[ "${line}" == save* ]]
+		then
+			break
+		fi
+		step=$(( step + 1 ))
+	done
+}
+
+main "$@"

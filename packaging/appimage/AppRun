@@ -13,6 +13,7 @@
 #   librefall-x86_64.AppImage lf-dump [lf-dump options]
 #   librefall-x86_64.AppImage librefall-server [server options]
 #   librefall-x86_64.AppImage librefallctl [librefallctl options] COMMAND
+#   librefall-x86_64.AppImage librefall-mcp [relay options]   (M22: AI agents over MCP)
 
 HERE="$(dirname -- "$(readlink -f -- "${0}")")"
 APPDIR="${APPDIR:-${HERE}}"
@@ -28,7 +29,7 @@ export GIO_USE_VFS=local
 export PKG_CONFIG_PATH="${APPDIR}/usr/lib/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
 
 case "${1:-}" in
-	lf-dump|librefall-server|librefallctl)
+	lf-dump|librefall-server|librefallctl|librefall-mcp)
 		tool="${1}"
 		shift
 		exec "${APPDIR}/usr/bin/${tool}" "$@"

@@ -268,7 +268,9 @@ lf_control_get_instance(LfControl *self);
  * lf_control_poll:
  * @self: an #LfControl
  *
- * Serves the socket once (accept, read, run, reply) without blocking.
+ * Serves the socket once (accept, read, run, reply) without blocking,
+ * after the thread's default main context's ready work (at most 64
+ * dispatches: the MCP server's transports live there, M22 U22.2).
  * The headless loop calls it every frame; a windowed game every drawn
  * frame (lf_control_set_game()).
  *

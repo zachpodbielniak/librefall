@@ -1,0 +1,145 @@
+#+title: MCP: AI agents play a character
+#+description: The game's Model Context Protocol server: transports, instances, tools, resources, prompts, notifications, librefall-mcp
+#+authors: Zach Podbielniak
+#+categories: librefall control mcp agents
+#+created: 2026-10-19T18:00:00-04:00
+#+updated: 2026-10-19T18:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+A running librefall game can serve the [[https://modelcontextprotocol.io][Model Context Protocol]] (MCP), so an AI agent (Claude Code, any MCP host) plays a character in it: the same commands a player or =librefallctl= has become MCP tools, the character's state becomes MCP resources, three prompts describe longer plans, and what happens in the game arrives as notifications.  The agent does not get special powers: it plays through the commands a player has, on its own character, and online it is one more player on the realm, bound by the server's rules.
+
+The server is =LfMcpServer= (=src/mcp/=, M22 unit U22.2), built on [[https://gitlab.com/copyleft-games/mcp-glib][mcp-glib]] (=deps/mcp-glib=; how it is built and linked once: [[file:../building.org][building.org]]).  It serves one game, one session, one character.  The /librefall skill ([[file:skill.org][skill.org]]) teaches an agent the whole loop.
+
+* Starting a server
+
+| Option | Transport | Clients |
+|--------+-----------+---------|
+| =--mcp= | a Unix socket, =$XDG_RUNTIME_DIR/librefall/mcp/INSTANCE.sock= (mode 0600; beside the control sockets of =librefallctl=, =librefall/INSTANCE.sock=, in a directory of its own so neither lister mistakes one for the other) | any number at once, each its own MCP session on the same character |
+| =--mcp-socket PATH= | the same, on =PATH= (implies =--mcp=) | the same |
+| =--mcp-stdio= | the game's own standard input and output | one; when it closes its end the game quits |
+| =--mcp-http [HOST:]PORT= | MCP over HTTP (POST plus server-sent events), mcp-glib's =McpHttpServerTransport= | one at a time |
+
+They combine: =librefall --profile wren --mcp --mcp-http 7790= serves both.  They work windowed and headless (=--headless=, [[file:architecture.org][architecture.org]]): a windowed game keeps playing normally while an agent watches or acts, which is how an agent plays beside you in the same window; a headless game is an agent's own character, in real time (=--time-scale= faster).
+
+Any MCP option creates the game's control layer (=LfControl=, the command registry) even where the control socket stays closed (a windowed game without =control.enabled=, or =--no-control=): MCP always has the commands.  With the socket open too, =librefallctl= and MCP drive the same character side by side.
+
+- *INSTANCE* is the control layer's instance name (=lf_control_instance_name()=): =control.instance= when set, else the =--profile= name, else =pid-N=: the same name =librefallctl -i= takes.  One profile, one character, one socket: a second game on the same profile is refused (=LF_ERROR_NOT_ALLOWED=, exit 3) instead of stealing the socket; a socket file left by a game that crashed is replaced.  =$LIBREFALL_MCP_SOCKET= overrides the path.  When the runtime directory is too deep for a socket path (more than ~100 bytes) the sockets go to =/tmp/librefall-UID/mcp/= instead.
+- *stdio*: everything librefall prints (=g_print=: statistics, lists) goes to standard error once =--mcp-stdio= is given; standard output carries only MCP.  An MCP host can start a game directly: =librefall --no-window --profile scout --load quicksave --mcp-stdio=.
+- *HTTP* binds =127.0.0.1= unless told otherwise.  Any other address needs a bearer token in =$LIBREFALL_MCP_TOKEN= (sent as =Authorization: Bearer ...=): an open port would let anyone who reaches it play the character, so librefall refuses (=LF_ERROR_INVALID_DATA=).  A token can protect loopback too.  =PORT= 0 picks a free port (logged).
+- A failing server stops the run before the world loads: exit status 3 with the reason (a live socket, a path too long, a port taken, a bad =--mcp-http=).
+
+* librefall-mcp: the relay
+
+MCP hosts start servers as commands that speak MCP on stdio.  =librefall-mcp= (=tools/librefall-mcp.c=) joins such a host to a game serving on a socket, the way =gowl-mcp= does for gowl: standard input goes to the socket, the socket to standard output, unchanged (both sides frame one JSON message per line), until either end closes.
+
+| Option | Effect |
+|--------+--------|
+| =--socket PATH=, =-s= | the game's socket |
+| =--instance NAME=, =-i= | the game run with =--profile NAME= (or =pid-N=) |
+| (neither) | =$LIBREFALL_MCP_SOCKET=, else the only game serving; several: exit 3 with their names |
+| =--list=, =-l= | the games serving MCP now (instance, tab, socket per line) |
+| =--spawn [-- GAME-OPTIONS]= | start a game for this client (=librefall --mcp --mcp-socket ...= plus the options after =--=, its output on standard error), wait for its socket (=--wait SECONDS=, 120), relay, and stop it (SIGTERM) when the client goes away unless =--keep= |
+| =--game PATH= | the =librefall= =--spawn= starts (default: the one beside =librefall-mcp=, else =PATH=) |
+
+Exit status: 0 ok, 2 usage, 3 no game to attach to (or the game went away abnormally), 4 =--spawn= failed.
+
+#+begin_src sh
+librefall --profile wren --mcp &                      # a windowed game serving MCP
+claude mcp add librefall-wren -- librefall-mcp --instance wren
+claude mcp add librefall-scout -- librefall-mcp --spawn -- --profile scout --no-window --load quicksave
+librefall-mcp --list
+#+end_src
+
+* Several agents
+
+One server per instance; several agents never share a game unless they mean to.  Each agent gets its own character by running (or attaching to) its own instance: its own =--profile= (configuration, saves, key bindings), its own socket, its own process.  =librefall-mcp --spawn= makes that one line in the agent host's configuration.  Two clients on one socket share the character (an agent and a watcher, or two agents taking turns); both see every notification.  The multibox layouts of M22 U22.3 arrange such windows on the screen ([[file:00_index.org][control/]]).
+
+Online, each instance logs in with its own account (M16 accounts, =online.*= options of its profile): an agent's character is a player like any other, grouped with you through the normal party invite ([[file:../manual/online.org][manual/online.org]]).  The server's rules, rate limits and moderation apply to it unchanged; there is no agent-only command.
+
+* Tools
+
+*The command registry.*  Every listed command of the game's command registry (M22 U22.1: =LfControl='s =LrgCommandRegistry=, the commands =librefallctl= runs: observe, act, control, autoplay, window, online) is one MCP tool, generated, so a command added to the game is a tool with nothing written for MCP:
+
+| Tool part | From the command |
+|-----------+------------------|
+| name | the command's name, each =.= made =_= (=window.focus= is =window_focus=, =autoplay.start= is =autoplay_start=); a clash between two commands takes =__=; a command named like one of the two MCP-only tools below is served as =game_<name>=; hidden commands (=LRG_COMMAND_FLAG_HIDDEN=) are left out |
+| description | the summary, the long description, the example as a =librefallctl= line, and for an async command how its outcome arrives |
+| =inputSchema= | =lrg_command_get_input_schema()= |
+| annotations | =readOnlyHint= for =LRG_COMMAND_FLAG_READ_ONLY=, =destructiveHint= for =LRG_COMMAND_FLAG_DESTRUCTIVE= |
+
+A call runs =lrg_command_registry_invoke()= with the origin =mcp=, exactly as the control socket does.  Every command is an mcp-glib *deferred tool* (=mcp_server_add_deferred_tool()=, =McpToolCall=): a command that completes at once is answered at once, and an async command (=LRG_COMMAND_FLAG_ASYNC=: =walk-to=, =approach=, =attack=, =fight=, =loot-all=, =rest=, =wait=, =travel=, ...) keeps the client's =tools/call= open while the game ticks and answers it when it ends (=walk-to= on arrival, =attack= with ={"killed": true, ...}=), so an agent simply awaits the tool like any other.  The answer is the command's result as JSON text, or =isError= with the message, the error kind (=refused=, =not-found=, =invalid-params=, ...) and its JSON-RPC code.  While it runs:
+
+- a client that sent a progress token (=_meta.progressToken=) gets =notifications/progress= once a second (=progress= = real seconds so far, no total, =message= ="walk-to: still running (4 s)"=), which also keeps hosts with request timeouts waiting;
+- the client cancelling the request (=notifications/cancelled=) or going away cancels the command (=lrg_command_call_cancel()=: the walk stops);
+- the outcome is also recorded as a =command-completed= event ={"call": "c7", "command": "walk-to", "ok": true, "result": {...}}= for the =events= stream.
+
+Commands registered or removed while clients are attached are added to and removed from every client, which gets =notifications/tools/list_changed=.
+
+Two tools belong to the MCP layer itself, for hosts that do not show resources or notifications to the model (most agent hosts do not):
+
+| Tool | Arguments | Result |
+|------+-----------+--------|
+| =resource= | =name=: =status=, =vitals=, =position=, =map=, =nearby=, =inventory=, =equipment=, =spells=, =quests=, =messages=, =party=, =time=, =info=, =mcp= | that resource's JSON (below) |
+| =events= | =since= (the last sequence number seen, 0 for all still recorded), =kinds= (only these event kinds), =limit= (1 .. 200, default 50) | ={"events": [...], "next": N, "more": bool, "missed": bool}=; pass =next= as =since= next time; =missed= says older events were dropped (the record keeps the last 256) |
+
+Tool names follow the MCP hosts' rule =^[a-zA-Z0-9_-]{1,64}$=; every tool has a JSON Schema for its arguments (=type: object=).
+
+* Resources
+
+Read-only JSON (=application/json=).  Every resource but one *is* the read-only command of the same name, run without parameters through the command registry: =librefall://status= is exactly what the =status= tool and =librefallctl -j status= return, so an agent learns one shape per kind of state ([[file:commands.org][commands.org]] documents them).
+
+| URI | The command's result |
+|-----+----------------------|
+| =librefall://status= | everything at a glance: =character= (name, class, level, gold), =vitals=, =position=, =place=, =time=, =weather=, =nearby= (the closest units and loot), =target=, =autoplay=, =paused= |
+| =librefall://vitals= | =health=, =fatigue=, =magicka= and their maximums, =dead=, =level= |
+| =librefall://position= | the feet (=x=, =y=, =z=, engine metres), =yaw=, =pitch= |
+| =librefall://map= | =space=, =location=, =region=, the map pixel, the focused quest's next step |
+| =librefall://nearby= | =units= (foes, people, players: =id=, =kind=, =name=, =reaction=, =health=, =level=, =position=, =distance=) and =loot= (bodies and treasure), nearest first |
+| =librefall://inventory= | the carried items (=uid=, =name=, =value=, =weight=, =condition=, =equipped=) and the gold |
+| =librefall://equipment= | what is worn and wielded, by slot |
+| =librefall://spells= | the spellbook: index, name, cost |
+| =librefall://quests= | the quest runs: uid, name, status, the newest journal lines, the waypoint |
+| =librefall://messages= | the HUD's message lines and the =cursor= |
+| =librefall://party= | the player's group |
+| =librefall://time= | the game date and hour, the session's seconds and ticks, the weather |
+| =librefall://info= | the instance: version, pid, headless or windowed, socket, character |
+| =librefall://mcp= | this MCP server (its own shape): =instance=, =pid=, =version=, =socket=, =http_port=, =clients=, =commands= (whether the command layer is served), =last_event= |
+
+A command the game refuses now (no game yet) makes the read fail with its message; without the command layer (a library user that built none) only =librefall://mcp= reads.
+
+* Prompts
+
+| Prompt | Arguments | Plan |
+|--------+-----------+------|
+| =play-my-character= | =goal=, =style= | quests first, then experience and gear, with the safety rules; report important moments |
+| =explore-dungeon= | =dungeon=, =minutes= (30) | travel there, sweep room by room, loot, get out the way in, sell |
+| =grind-safely= | =minutes= (60), =min_health_percent= (60) | weaker foes one at a time, rest to full between fights, autoplay behaviours watched through =events=, a report at the end |
+
+Every plan shares the observe → decide → act loop (=status= and =nearby=, one command answered when it ends, then =events=) and the safety rules: rest below half health with no hostile creature within 20 m, flee below a quarter, sell when encumbrance passes 80 %, save after every quest step and level, never commit crimes, and online follow the realm's rules.  Each prompt ends with the character's state when it was asked for (name, level, class, health, gold, place).
+
+* Notifications
+
+From the moment the server exists it records what happens: the session's on-screen messages (=LfSession::message=) and these hook points ([[file:../hooks/reference.org][hooks/reference.org]] lists their fields): =player-died=, =player-respawn=, =level-up=, =skill-raised=, =entity-died=, =item-picked-up=, =item-bought=, =item-sold=, =inventory-changed=, =quest-started=, =quest-ended=, =quest-task-set=, =quest-prompt=, =location-enter= / =-exit=, =dungeon-enter= / =-exit=, =interior-enter= / =-exit=, =talk-started= / =-ended=, =rest-start= / =-end=, =travel-started= / =-stopped=, =crime-committed=, =arrested=, =chat-received=, =autoplay-changed=, =achievement-unlocked=, =save-slot-written=.
+
+With the game's command registry attached (every =librefall= run), the registry's event stream (=lrg_command_registry_publish()=, what =librefallctl subscribe= prints) is recorded too, each topic as the event kind: =messages=, =chat=, =combat=, =death=, =level-up=, =quest=, =location=, =autoplay=, =control=; the hook points and session messages that stream already carries (=player-died=, =level-up=, =skill-raised=, =entity-died=, =quest-started= / =-ended= / =-task-set=, =location-enter= / =-exit=, =chat-received=, the session's messages) are then not recorded a second time from the hooks, while the others above still are.
+
+Each event is ={"seq", "event", "tick", "time", "data"}= (=data= holds the hook's scalar fields, or =text= for a message).  Every client that finished its handshake gets it as an MCP log notification (=notifications/message=, logger =librefall=, level =warning= for =player-died=, else =info=), and gets =notifications/resources/updated= for the resources the event changes when it subscribed to them (=resources/subscribe=): messages and chat change =messages=; levels, deaths and rests =vitals= and =status=; combat =vitals=, =status= and =nearby=; loot and trade =inventory=, =equipment= and =status=; quest events =quests= and =map=; places =position=, =map=, =nearby= and =status=; kills =nearby=; the party =party=.  The =events= tool hands out the same record.
+
+* How it runs
+
+The transports are GIO async on the thread's default =GMainContext=, which the game loop does not otherwise run.  Two places run it without blocking, at most 64 dispatches each time so a flood of requests cannot stall a frame: the server's own =pre-update= handler, once per game tick, and the control layer's =lf_control_poll()=, every frame of the headless loop and every drawn frame of a windowed game, so MCP answers while the game is paused (=pause=, a menu) too; =lf_mcp_server_pump()= does the same for any other host.  Tool calls, resource reads and prompts therefore run on the game thread between ticks of the simulation and see a consistent state.  A tool whose action takes game time (a walk, a fight, a rest) leaves its request open while the ticks run and is answered from the tick its command completes on.
+
+* Quitting
+
+SIGINT and SIGTERM end the game cleanly (exit status 0): a small thread runs the signal sources on a context of their own (the game's loops do not all run a GLib main context) and asks the session to quit, which every loop checks each frame; the game then shuts down the normal way and the control and MCP sockets are closed and removed.  A signal while the game is still loading is honoured as soon as the session exists; a second signal ends the process at once (128 + the signal).  =librefall-mcp --spawn= stops its game with SIGTERM.
+
+* C API
+
+=LfMcpServer= (=src/mcp/lf-mcp-server.h=): =lf_mcp_server_new()=, =lf_mcp_server_set_instance()=, =lf_mcp_server_listen_socket()=, =lf_mcp_server_serve_stdio()=, =lf_mcp_server_listen_http()=, =lf_mcp_server_stop()=, =lf_mcp_server_pump()=, =lf_mcp_server_get_client_count()=, =lf_mcp_server_list_tool_names()=, =lf_mcp_server_read_resource()=; =lf_mcp_default_socket_path()= and =lf_mcp_list_instances()= find games.  mcp-glib's types stay out of the =Librefall-1= API (=src/mcp/lf-mcp-private.h= is where they meet).
+
+* Tests
+
+- =tests/arena2/test-arena2-mcp.c= (=make test-arena2=, real data): =librefall --headless --no-control --mcp-stdio --new-game= started the way an MCP host starts it, mcp-glib's client on its standard input and output: the =status= resource, =time-scale=, =nearby=, =approach= the nearest foe (the call answered on arrival), =attack= it to death (answered with =killed: true=) (the =combat= =entity-died= event credits the player), =loot-all=, =save= and =quit= (exit status 0, the slot written).
+- =tests/test-mcp.c= (hermetic, synthetic world): mcp-glib's own =McpClient= on the server's socket, a small command registry of the test's own (an echo, a refusal, an async walk, a hidden command, one named =events=): initialize and the capabilities, =tools/list= against the registry and =lf_mcp_server_list_tool_names()= (names, schemas, hints), =tools/call= round trips (a result, a refusal, bad parameters), an async command keeping its request open until the game completes it (progress heartbeats with a token, the =command-completed= event), the client going away cancelling the command, commands added and removed while attached (=tools/list_changed=), registry events as events without doubles, the game's own registry (=LfControl=) as tools with =status= and =vitals= run on the session, =resources/list= and =resources/read= (each command resource equal to its command's result, =librefall://mcp=, an unknown URI, no reads without the command layer), the prompts and their arguments, notifications (log messages, resource updates after =resources/subscribe=), the =events= paging and kinds, the socket rules (a live socket refused, a stale one replaced, a path too long, the default path listed), the HTTP loopback rule, requests answered by the game's ticks alone, and SIGTERM to a headless game on the synthetic world (exit 0, both sockets removed).

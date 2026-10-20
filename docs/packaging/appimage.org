@@ -27,7 +27,7 @@ Why a container on an older base: glibc runs programs built against the same or 
 
 | Part | Where |
 |------+-------|
-| =librefall=, =lf-dump=, =librefallctl= (M22) (and =librefall-server= once it exists) | =usr/bin= |
+| =librefall=, =lf-dump=, =librefallctl= and =librefall-mcp= (M22; =AppImage librefallctl ...= and =AppImage librefall-mcp ...= run them) (and =librefall-server= once it exists) | =usr/bin= |
 | =liblibrefall=, =liblibregnum= (graylib/raylib, yaml-glib and crispy are linked into it), and every library =ldd= finds that the host does not provide: GLib, GIO, json-glib, libyaml, libsoup, libdex, girepository, LuaJIT, OpenSSL, SQLite, libpq, LZ4, liblzma, the OpenXR loader, ... | =usr/lib= (RUNPATH =$ORIGIN=, the binaries =$ORIGIN/../lib=) |
 | the typelibs: =Librefall-1=, =Libregnum-1=, =Graylib-1= and GLib's =GLib=, =GObject=, =Gio=, =GModule= | =usr/lib/girepository-1.0= (=GI_TYPELIB_PATH=) |
 | =data/=: the default configuration, =default-config.c=, =example-config.c=, the example mods and UI addon (the tables, achievements, world quests and strings are compiled in) | =usr/share/librefall= (=LIBREFALL_DATADIR=) |

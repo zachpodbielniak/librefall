@@ -802,6 +802,9 @@
 #include "control/lf-control.h"
 #include "control/lf-autoplay.h"
 
+/* M22 (U22.2): the MCP server, AI agents playing a character */
+#include "mcp/lf-mcp-server.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

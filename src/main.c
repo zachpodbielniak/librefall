@@ -27,6 +27,8 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <signal.h>
+#include <glib-unix.h>
 
 /* exit codes */
 #define LF_EXIT_OK          (0)
@@ -108,6 +110,11 @@ static gchar     *opt_autoplay = NULL;
 static gboolean   opt_generate_control_reference = FALSE;
 /* the game's control layer (headless always, windowed with control.enabled) */
 static LfControl *game_control = NULL;
+/* M22 (U22.2): the MCP server (docs/control/mcp.org) */
+static gboolean   opt_mcp = FALSE;
+static gchar     *opt_mcp_socket = NULL;
+static gboolean   opt_mcp_stdio = FALSE;
+static gchar     *opt_mcp_http = NULL;
 
 static GOptionEntry entries[] = {
 	{ "config", 'c', 0, G_OPTION_ARG_FILENAME, &opt_config,
@@ -241,6 +248,17 @@ static GOptionEntry entries[] = {
 	  "script's path (autoplay.* limits it)", "NAME" },
 	{ "generate-control-reference", 0, 0, G_OPTION_ARG_NONE, &opt_generate_control_reference,
 	  "Print the control commands' reference (org) and exit", NULL },
+	{ "mcp", 0, 0, G_OPTION_ARG_NONE, &opt_mcp,
+	  "Serve MCP (AI agents play this character) on a Unix socket: "
+	  "$XDG_RUNTIME_DIR/librefall/mcp/PROFILE.sock (librefall-mcp relays to it)", NULL },
+	{ "mcp-socket", 0, 0, G_OPTION_ARG_FILENAME, &opt_mcp_socket,
+	  "Serve MCP on this Unix socket (implies --mcp)", "PATH" },
+	{ "mcp-stdio", 0, 0, G_OPTION_ARG_NONE, &opt_mcp_stdio,
+	  "Serve one MCP client on standard input and output (headless agents; other output goes "
+	  "to standard error)", NULL },
+	{ "mcp-http", 0, 0, G_OPTION_ARG_STRING, &opt_mcp_http,
+	  "Serve MCP over HTTP on [HOST:]PORT (127.0.0.1 by default; another host needs "
+	  "$LIBREFALL_MCP_TOKEN)", "[HOST:]PORT" },
 	{ NULL }
 };
 
@@ -312,6 +330,8 @@ static const gchar help_description[] =
 	"  librefall --load quicksave\n"
 	"  librefall --new-game --import-classic 0\n"
 	"  librefall --list-classic-saves\n"
+	"  librefall --profile wren --mcp      (agents attach with librefall-mcp --instance wren)\n"
+	"  librefall --no-window --load wren --mcp-stdio\n"
 	"  librefall --new-game --quest-source qbn+dfu-override --dfu-path ~/games/DaggerfallUnity\n"
 	"  librefall --no-window --new-game --start-quest M0B00Y16 --frames 600\n"
 	"  librefall --list-saves --saves-dir ~/games/librefall-saves\n"
@@ -1839,6 +1859,167 @@ start_autoplay_on_ready(
 }
 
 /*
+ * Quitting on SIGINT / SIGTERM (M22, U22.2).
+ *
+ * The game's loops do not all run a GLib main context (a windowed front
+ * end runs raylib's loop only), so the signal sources live on a context
+ * of their own, run by a small thread.  A signal asks the running
+ * session to quit (lf_session_request_quit(), exit status 0): every loop
+ * already checks that flag each frame, so the game ends the normal way:
+ * the control and MCP sockets are closed and removed, the hooks see
+ * shutdown.  A signal before the session exists is kept and honoured as
+ * soon as it does; a second signal while the first is being honoured
+ * ends the process at once (128 + the signal).
+ */
+static GMutex     quit_signal_lock;
+static LfSession *quit_signal_session = NULL;   /* strong, under the lock */
+static gint       quit_signal_count = 0;        /* under the lock */
+
+static gboolean
+on_quit_signal(gpointer user_data)
+{
+	gint signo;
+	gint count;
+
+	signo = GPOINTER_TO_INT(user_data);
+	g_mutex_lock(&quit_signal_lock);
+	count = ++quit_signal_count;
+	if (count == 1 && quit_signal_session != NULL)
+		lf_session_request_quit(quit_signal_session, LF_EXIT_OK);
+	g_mutex_unlock(&quit_signal_lock);
+	if (count > 1) {
+		g_printerr("librefall: %s again; exiting now\n", g_strsignal(signo));
+		_exit(128 + signo);
+	}
+	g_printerr("librefall: %s; quitting\n", g_strsignal(signo));
+	return G_SOURCE_CONTINUE;
+}
+
+static gpointer
+quit_signal_thread(gpointer user_data)
+{
+	GMainContext *context;
+
+	context = (GMainContext *)user_data;
+	g_main_context_push_thread_default(context);
+	for (;;)
+		g_main_context_iteration(context, TRUE);
+	return NULL;
+}
+
+/* SIGINT and SIGTERM end the game cleanly from now on */
+static void
+install_quit_signals(void)
+{
+	GMainContext *context;
+	const gint signals[] = { SIGINT, SIGTERM };
+	guint i;
+
+	context = g_main_context_new();
+	for (i = 0; i < G_N_ELEMENTS(signals); i++) {
+		GSource *source;
+
+		source = g_unix_signal_source_new(signals[i]);
+		g_source_set_callback(source, on_quit_signal, GINT_TO_POINTER(signals[i]), NULL);
+		g_source_attach(source, context);
+		g_source_unref(source);
+	}
+	g_thread_unref(g_thread_new("lf-signals", quit_signal_thread, context));
+}
+
+/* the session the signals quit (NULL to let it go) */
+static void
+set_quit_signal_session(LfSession *session)
+{
+	g_mutex_lock(&quit_signal_lock);
+	g_clear_object(&quit_signal_session);
+	if (session != NULL) {
+		quit_signal_session = g_object_ref(session);
+		/* a signal that came while loading */
+		if (quit_signal_count > 0)
+			lf_session_request_quit(session, LF_EXIT_OK);
+	}
+	g_mutex_unlock(&quit_signal_lock);
+}
+
+/*
+ * print_to_stderr:
+ * --mcp-stdio: stdout carries the MCP client's messages, so everything
+ * librefall prints goes to stderr instead.
+ */
+static void
+print_to_stderr(const gchar *text)
+{
+	fputs(text, stderr);
+}
+
+/*
+ * start_mcp:
+ * M22 (U22.2): --mcp / --mcp-socket / --mcp-stdio / --mcp-http.  The
+ * server is named after --profile (else the process id) and serves the
+ * session for the whole run.  Returns NULL when none was asked for, or
+ * with @error set when one could not start.
+ */
+static gboolean
+mcp_requested(void)
+{
+	return opt_mcp || opt_mcp_socket != NULL || opt_mcp_stdio || opt_mcp_http != NULL;
+}
+
+static LfMcpServer *
+start_mcp(
+	LfConfig   *config,
+	LfSession  *session,
+	LfControl  *control,
+	GError    **error
+){
+	g_autoptr(LfMcpServer) mcp = NULL;
+	g_autofree gchar *instance = NULL;
+
+	if (!mcp_requested())
+		return NULL;
+	mcp = lf_mcp_server_new(session);
+	/* the control layer's instance name (control.instance, else the
+	 * profile, else pid-N), so librefallctl -i and librefall-mcp
+	 * --instance take the same name */
+	instance = lf_control_instance_name(config, opt_profile);
+	lf_mcp_server_set_instance(mcp, instance);
+	/* the commands: the registry librefallctl reaches (U22.1) */
+	if (control != NULL)
+		lf_mcp_server_set_registry(mcp, lf_control_get_registry(control));
+	if ((opt_mcp || opt_mcp_socket != NULL) && !lf_mcp_server_listen_socket(mcp, opt_mcp_socket, error))
+		return NULL;
+	if (opt_mcp_stdio && !lf_mcp_server_serve_stdio(mcp, error))
+		return NULL;
+	if (opt_mcp_http != NULL) {
+		g_autofree gchar *host = NULL;
+		const gchar *colon;
+		const gchar *port_text;
+		gchar *end;
+		guint64 port;
+
+		/* [HOST:]PORT; an IPv6 host is [::1]:PORT */
+		colon = strrchr(opt_mcp_http, ':');
+		port_text = colon != NULL ? colon + 1 : opt_mcp_http;
+		if (colon != NULL) {
+			host = g_strndup(opt_mcp_http, (gsize)(colon - opt_mcp_http));
+			if (host[0] == '[' && host[strlen(host) - 1] == ']') {
+				memmove(host, host + 1, strlen(host) - 2);
+				host[strlen(host) - 2] = '\0';
+			}
+		}
+		port = g_ascii_strtoull(port_text, &end, 10);
+		if (*port_text == '\0' || *end != '\0' || port > G_MAXUINT16) {
+			g_set_error(error, LF_ERROR, LF_ERROR_CONFIG, "--mcp-http %s: not [HOST:]PORT", opt_mcp_http);
+			return NULL;
+		}
+		if (!lf_mcp_server_listen_http(mcp, host, (guint)port, NULL, error))
+			return NULL;
+	}
+	return g_steal_pointer(&mcp);
+}
+
+/*
  * run_new_game:
  * The default run: an LfSession started with LfNewGame (start.* options,
  * StartNewCharacter rules), or with --load SLOT restored from a save
@@ -1874,6 +2055,7 @@ run_new_game(
 	g_autoptr(LfNewGameOptions) options = NULL;
 	g_autoptr(LfFrontEnd) front_end = NULL;
 	g_autoptr(GError) error = NULL;
+	g_autoptr(LfMcpServer) mcp = NULL;
 	ScriptLoad load;
 	NewGameExtras extras;
 	const gchar *title;
@@ -1891,6 +2073,8 @@ run_new_game(
 		g_printerr("librefall: %s\n", error->message);
 		return LF_EXIT_NO_DATA;
 	}
+	/* M22 (U22.2): SIGINT / SIGTERM quit this session */
+	set_quit_signal_session(session);
 
 	/* --- M22 (U22.1): the control layer drives this session --- */
 	if (game_control != NULL) {
@@ -1905,6 +2089,13 @@ run_new_game(
 		autoplay_handler = lf_hook_bus_connect_full(hooks, LF_HOOK_WORLD_READY, "librefall",
 		                                            start_autoplay_on_ready, session, NULL,
 		                                            LF_HOOK_PRIORITY_LATE + 10);
+
+	/* --- M22 (U22.2): the MCP server, from the first frame on --- */
+	mcp = start_mcp(config, session, game_control, &error);
+	if (mcp == NULL && error != NULL) {
+		g_printerr("librefall: MCP: %s\n", error->message);
+		return LF_EXIT_CONFIG;
+	}
 
 	/* --- --start-quest, --import-classic: after the new game starts --- */
 	memset(&extras, 0, sizeof(extras));
@@ -2010,7 +2201,7 @@ run_new_game(
 				exit_code = LF_EXIT_OK;
 			}
 		} else if (!lf_session_get_quit_requested(session, NULL) &&
-		    (opt_frames > 0 || opt_script != NULL) &&
+		    (opt_frames > 0 || opt_script != NULL || mcp != NULL) &&
 		    !lf_session_run_headless(session, (guint)opt_frames, &error)) {
 			g_printerr("librefall: %s\n", error->message);
 			exit_code = LF_EXIT_GAME;
@@ -2308,6 +2499,9 @@ main(
 
 	if (opt_verbose)
 		g_setenv("G_MESSAGES_DEBUG", "all", TRUE);
+	/* M22 (U22.2): stdout belongs to the MCP client */
+	if (opt_mcp_stdio)
+		g_set_print_handler(print_to_stderr);
 
 	if (opt_version) {
 		g_print("librefall %s\n", lf_get_version());
@@ -2585,6 +2779,10 @@ main(
 			g_warning("localization: %s; keeping the current language", l10n_error->message);
 	}
 
+	/* M22 (U22.2): SIGINT / SIGTERM end a game cleanly (sockets removed) */
+	if (!is_viewer_run())
+		install_quit_signals();
+
 	/* M22 (U22.1): the control socket opens before the sandbox locks in
 	 * (the socket file is created now, connections are accepted later) */
 	if (!is_viewer_run()) {
@@ -2592,7 +2790,8 @@ main(
 
 		g_object_get(config, "control-enabled", &enabled, NULL);
 		enabled = !opt_no_control && (opt_headless || enabled);
-		if (opt_headless || enabled) {
+		/* M22 (U22.2): MCP serves the control layer's commands, socket or not */
+		if (opt_headless || enabled || mcp_requested()) {
 			game_control = lf_control_new(config, hooks);
 			lf_control_set_headless(game_control, opt_headless);
 			lf_control_set_default(game_control);
@@ -2629,8 +2828,10 @@ main(
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_STARTUP);
 	if (is_viewer_run())
 		status = run_world(config, hooks, vfs);
-	else
+	else {
 		status = run_new_game(config, hooks, vfs, &mods);
+		set_quit_signal_session(NULL);
+	}
 
 	lf_hook_bus_emit_simple(hooks, LF_HOOK_SHUTDOWN);
 
@@ -2669,6 +2870,8 @@ main(
 	g_free(opt_autoplay);
 	g_strfreev(opt_start_quest);
 	g_strfreev(opt_set);
+	g_free(opt_mcp_socket);
+	g_free(opt_mcp_http);
 
 	return status;
 }

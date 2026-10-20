@@ -56,6 +56,8 @@ Windowed checks (=make test-window=) need a display that presents frames.  =test
 
 Milestone 14's VR (=--vr=, [[file:vr/00_index.org][vr/]]) builds on libregnum's OpenXR backend, which libregnum compiles only when =pkg-config openxr= finds the loader (=openxr-devel=; libregnum's =OPENXR=auto=, =OPENXR=0= to leave it out).  It is optional: without it the game builds and plays as before and =--vr= exits 9 with "libregnum was built without OpenXR".  Playing in a headset also needs an OpenXR runtime at run time (Monado, =monado=, or SteamVR) set as the active runtime; neither the loader nor a runtime is needed by the tests, which use libregnum's simulated headset.
 
+Milestone 22's MCP server (U22.2) needs no new packages: mcp-glib is a submodule (=deps/mcp-glib=, see "One copy of mcp-glib" below) built on =json-glib=, =libsoup3= and =libdex=, which libregnum's =glib= group already installs.
+
 On Immutablue/Hyacinth Macaw add these to the image build; for a quick experiment use =bootc usr-overlay= only after deciding to.
 
 Scripting backends are compiled into libregnum when their packages are present; =config.mk= repeats libregnum's probes (=luajit=, =python3-embed=, =gjs-1.0=, =girepository-2.0= with =BUILD_GIR=1=, the crispy submodule) to pass the same =LRG_HAS_*= defines to librefall, and =make show-config= prints the result.  crispy C mods are compiled at run time and need =gcc=, =pkgconf-pkg-config= and =glib2-devel= on the machine that runs the game.
@@ -120,6 +122,7 @@ The real-data targets (=test-arena2=, =test-play=, =test-window=, =test-certify=
 | =BUILD_GIR=     | 1            | build introspection data                        |
 | =PREFIX=        | =/usr/local= | installation prefix                             |
 | =LIBREGNUM_DIR= | =deps/libregnum= | the libregnum tree to build against (a worktree of it, for engine work) |
+| =MCP_GLIB_DIR= | =deps/mcp-glib= | the mcp-glib tree (M22): linked whole into =liblibrefall.so= and handed to libregnum's sub-make |
 | =TEST_JOBS=     | =nproc=      | items the test targets run at once (=tests/run-parallel.sh=) |
 | =WINDOW_JOBS=   | =TEST_JOBS= / 2, at most 4 | window scripts at once on private displays (1 on the host display) |
 | =CERTIFY_OPTIONS= | empty      | options added to every certification run, e.g. a milestone's =-s ai.navigation=navmesh= |
@@ -133,6 +136,15 @@ A sanitized build (=DEBUG=1= with =ASAN=1= or =UBSAN=1=) goes to =build/sanitize
 #+begin_src bash
 make DEBUG=1 ASAN=1 BUILD_GIR=0 deps tests
 #+end_src
+
+* One copy of mcp-glib
+
+M22 (U22.2) serves the Model Context Protocol from the game ([[file:control/mcp.org][control/mcp.org]]) on [[https://gitlab.com/copyleft-games/mcp-glib][mcp-glib]], which is librefall's own submodule, =deps/mcp-glib= (=git submodule update --init --recursive= fetches it with libregnum).  libregnum vendors mcp-glib as well (=deps/libregnum/deps/mcp-glib=) for its opt-in debugging server, and two copies of one GObject library in one process register their types twice and pick symbols arbitrarily, so exactly one copy is built and linked:
+
+- librefall's copy is the canonical one.  =make deps= (and, when the archive is missing, =make lib=) builds its static archive, =deps/mcp-glib/build/libmcp-glib-1.0.a=, compiled position-independent, and =liblibrefall.so= links it whole (=-Wl,--whole-archive=).  The game, =librefall-mcp=, the tools and the tests take every mcp-glib symbol, client included, from =liblibrefall.so=; nothing links mcp-glib a second time, and nothing extra is installed or bundled (the AppImage and the container images carry it inside =liblibrefall.so=).
+- libregnum keeps =MCP=0= (=LRG_MAKE_FLAGS=): librefall serves MCP itself, so libregnum's own server and its copy are never compiled.  =LRG_MAKE_FLAGS= also passes =MCP_GLIB_DIR=$(MCP_GLIB_DIR)= (a command-line variable beats the assignment in libregnum's =config.mk=), so turning libregnum's =MCP=1= on would build it against librefall's checkout, not its own: the arrangement cmacs uses for its shared dependencies.
+- Its packages are libregnum's already (=glib= group: =json-glib=, =libsoup3=, =libdex=; =gio-unix-2.0= comes with GLib); =check-deps= also names =gio-unix-2.0 libsoup-3.0 libdex-1= and fails on a missing =deps/mcp-glib=.
+- The submodule is pinned to mcp-glib's =feat/async-tools= (=ea9a7c9=, on =ccad203=, mcp-glib's =master= of the day it was added): its deferred tools (=mcp_server_add_deferred_tool()=, =McpToolCall=) let a long command answer =tools/call= when it ends.  That branch is pushed to mcp-glib's =master= before librefall's merge (as yaml-glib was), and the pointer then names master's commit; mcp-glib's headers are included with =-isystem= and never from a public librefall header (=src/mcp/lf-mcp-private.h=), so the =Librefall-1= GIR does not depend on mcp-glib's.
 
 * Layout of outputs
 

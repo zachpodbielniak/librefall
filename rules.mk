@@ -120,7 +120,7 @@ $(LIB_STATIC): $(LIB_OBJS) | $(OUTDIR)
 	@echo "  AR      $@"
 	@$(AR) rcs $@ $(LIB_OBJS)
 
-$(LIB_SHARED): $(LIB_OBJS) | $(OUTDIR)
+$(LIB_SHARED): $(LIB_OBJS) $(MCP_GLIB_LIB) | $(OUTDIR)
 	@echo "  LD      $@"
 	@$(CC) $(LIB_LDFLAGS) -o $(LIB_SHARED_VERSION) $(LIB_OBJS) $(LIB_LIBS)
 	@ln -sf $(notdir $(LIB_SHARED_VERSION)) $(LIB_SHARED_SONAME)
@@ -166,7 +166,7 @@ $(GIROUTDIR)/$(GIR_FILE): $(LIB_SHARED) $(GIR_HDRS) $(LIB_SRCS) | $(GIROUTDIR)
 		--add-include-path=$(GRAYLIB_DIR)/build/gir \
 		--library=librefall \
 		--library-path=$(PROJECT_ROOT)/$(OUTDIR) \
-		-DLIBREFALL_COMPILATION $(CFLAGS_INC) $(subst -isystem ,-I,$(LRG_CFLAGS)) $(DEP_CFLAGS) -I$(OUTDIR)/gen \
+		-DLIBREFALL_COMPILATION $(CFLAGS_INC) $(subst -isystem ,-I,$(LRG_CFLAGS) $(MCP_CFLAGS)) $(DEP_CFLAGS) -I$(OUTDIR)/gen \
 		--cflags-begin $(CSTD) -D_GNU_SOURCE --cflags-end \
 		--output=$@ $(GIR_HDRS) $(LIB_SRCS)
 

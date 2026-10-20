@@ -95,6 +95,8 @@ check-deps:
 	$(foreach dep,$(DEPS_REQUIRED),$(call check_dep,$(dep)))
 	@test -f $(LIBREGNUM_DIR)/Makefile || \
 		{ echo "deps/libregnum missing: run 'git submodule update --init --recursive'"; exit 1; }
+	@test -f $(MCP_GLIB_DIR)/Makefile || \
+		{ echo "deps/mcp-glib missing: run 'git submodule update --init --recursive'"; exit 1; }
 
 # libregnum decides its own incrementality; always delegate.  Our own
 # command-line variables (ASAN=1, ...) must not leak through MAKEFLAGS into
@@ -104,6 +106,14 @@ check-deps:
 deps: MAKEOVERRIDES :=
 deps:
 	@$(MAKE) --no-print-directory -C $(LIBREGNUM_DIR) $(LRG_MAKE_FLAGS)
+	@$(MAKE) --no-print-directory -C $(MCP_GLIB_DIR) build/libmcp-glib-1.0.a
+
+# M22 (U22.2): the mcp-glib archive liblibrefall.so takes whole (config.mk);
+# `make deps` rebuilds it when its sources change, this rule makes it when
+# a bare `make lib` finds none.
+$(MCP_GLIB_LIB): MAKEOVERRIDES :=
+$(MCP_GLIB_LIB):
+	@$(MAKE) --no-print-directory -C $(MCP_GLIB_DIR) build/libmcp-glib-1.0.a
 
 lib: $(GEN_VERSION_H) $(LIB_STATIC) $(LIB_SHARED) $(PC_FILE)
 

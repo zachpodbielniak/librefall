@@ -940,3 +940,9 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =loot/lf-loot-filter.h= | [[file:../items/loot-filter.org][items/loot-filter.org]] |
 | =ui/windows/lootfilter/lf-ui-loot-filter-window.h= | [[file:../items/loot-filter.org][items/loot-filter.org]] |
+
+* =src/mcp/= (M22, U22.2)
+
+| Header | Documented in |
+|--------+---------------|
+| =mcp/lf-mcp-server.h= | [[file:../control/mcp.org][control/mcp.org]] |

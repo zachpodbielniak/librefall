@@ -84,6 +84,7 @@ EXPORTED_BINS=(
 	lf-dump
 	librefall-server
 	librefallctl
+	librefall-mcp
 )
 
 usage () {
@@ -103,7 +104,7 @@ export its commands to the host (distrobox-export --bin).
   --force-packages    Reinstall the packages even if the stamp says the
                       box already has them
   --enter             Open a shell in the box when the install finishes
-  --export-path DIR   Export librefall, lf-dump, librefallctl (and librefall-server) to
+  --export-path DIR   Export librefall, lf-dump, librefallctl, librefall-mcp (and librefall-server) to
                       DIR on the host (default: ~/bin/export)
   --no-export         Do not export any command
   --dry-run           Print the box, image and build tree; change nothing

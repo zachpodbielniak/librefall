@@ -1433,7 +1433,21 @@ lf_control_poll(LfControl *self)
 
 	g_return_val_if_fail(LF_IS_CONTROL(self), 0);
 
-	if (self->server == NULL || self->polling)
+	if (self->polling)
+		return 0;
+	/* M22 (U22.2 seam): the thread's default main context too, at most
+	 * 64 dispatches a frame: the MCP server (its transports are GIO async
+	 * there) answers while the session is paused and every drawn frame
+	 * of a windowed game, not only from the ticks' pre-update */
+	{
+		guint dispatched;
+
+		self->polling = TRUE;
+		for (dispatched = 0; dispatched < 64 && g_main_context_iteration(NULL, FALSE); dispatched++)
+			;
+		self->polling = FALSE;
+	}
+	if (self->server == NULL)
 		return 0;
 	self->polling = TRUE;
 	handled = lrg_control_server_poll(self->server);

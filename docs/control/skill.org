@@ -1,0 +1,48 @@
+#+title: The /librefall agent skill
+#+description: skills/librefall: what the agent skill teaches, how it is laid out, and how to install it into an agent host
+#+authors: Zach Podbielniak
+#+categories: librefall control mcp agents skill
+#+created: 2026-10-19T18:00:00-04:00
+#+updated: 2026-10-19T18:00:00-04:00
+#+version: 0.1.0
+
+* What it is
+
+=skills/librefall/= is an agent skill (M22 unit U22.2): a self-contained set of instructions an AI agent host (Claude Code, OpenCode, any host that reads =SKILL.md= skills) loads when the user asks it to play librefall, drive a running game, or join them in it.  It is invoked as =/librefall=.  It is written to the agent-skills format (the =skill-skill-writer= specification: YAML frontmatter with =name= and =description=, then When to Use, Prerequisites, Instructions, Output Format, Examples, Constraints), laid out like gowl's =gowl-msg= skill (=references/= and =templates/= beside =SKILL.md=), and named =librefall= rather than =skill-librefall= because it is invoked by that name.
+
+It teaches an agent to:
+
+- find a running game or start one: headless or windowed, offline or online, on its own =--profile=;
+- drive it with =librefallctl=: commands, JSON output, the event stream;
+- connect over MCP: =librefall --mcp=, =librefall-mcp=, the tools, resources, prompts and events ([[file:mcp.org][mcp.org]]);
+- play a character well: the observe → decide → act → read events loop and the safety rules (rest, flee, sell, save, no crimes);
+- run the game's autoplay behaviours and watch them;
+- join the user's party online, as a player like any other;
+- lay out several boxes (multibox) through =librefallctl=.
+
+* Layout
+
+| File | Holds |
+|------+-------|
+| =skills/librefall/SKILL.md= | the skill: frontmatter, triggers, prerequisites, the numbered instructions, output format, examples, constraints |
+| =skills/librefall/references/mcp.md= | connecting over MCP, the tools (generated from the command registry, long commands answered when they end, =resource=, =events=), the resources, the prompts, the notifications |
+| =skills/librefall/references/librefallctl.md= | the control socket and =librefallctl=: instances, commands, JSON output, events |
+| =skills/librefall/references/playing.md= | how to play well: the loop, the safety table, making progress, playing with the user online, autoplay |
+| =skills/librefall/references/multibox.md= | the multibox layout commands |
+| =skills/librefall/templates/mcp.json.template= | an MCP host configuration with three characters (attach, spawn, stdio) |
+| =skills/librefall/templates/play-loop.sh.template= | a Bash observe → act loop on =librefallctl= |
+
+* Installing it
+
+The skill is not installed by the build or by =make install=; copy or link it into the agent host's skill directory.  For Claude Code (per user):
+
+#+begin_src sh
+mkdir -p ~/.claude/skills
+ln -s "$(pwd)/skills/librefall" ~/.claude/skills/librefall      # follows the checkout
+# or, a copy that does not change with the tree:
+cp -r skills/librefall ~/.claude/skills/
+#+end_src
+
+Per project instead: =.claude/skills/librefall= in the project that should have it.  Other hosts take the same directory in their own skill path.  The skill expects =librefall=, =librefallctl= and =librefall-mcp= on =PATH= (=make install=, the AppImage's =AppRun= names, or =build/release/= of a checkout added to =PATH=).
+
+The MCP side is configured in the agent host separately, for example =claude mcp add librefall-wren -- librefall-mcp --instance wren= (one entry per character; =templates/mcp.json.template=).
