@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui hud m8
 #+created: 2026-10-17T18:00:00-04:00
-#+updated: 2026-10-19T23:58:00-04:00
-#+version: 0.2.2
+#+updated: 2026-10-20T12:00:00-04:00
+#+version: 0.2.3
 
 M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  The player arranges the HUD: every piece can be moved, locked in place, hidden and reset, in the layout editor (=hud-layout=, End) or from scripts; the arrangement is the account's and kept in a small YAML file.  The pieces themselves are [[file:hud-pieces.org][hud-pieces.org]].
 
@@ -61,7 +61,7 @@ Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label,
 
 * The regions
 
-=lf_hud_layout_solve()= lays the pieces out on the canvas (320x200 at the classic skin's scale, up to 480x270 for the modern and plus skins on large screens; [[file:skins.org][skins.org]]) in two arrangements, chosen by the skin: =classic= (=ui.skin= =classic=: Daggerfall's corners for its own pieces) and =modern= (=modern= and =plus=: an MMO's arrangement).  A region is an edge the pieces align to and a direction they stack in, inside a vertical band of the canvas:
+=lf_hud_layout_solve()= lays the pieces out on the canvas (320x200 at the classic skin's scale; the modern and plus skins hold the pixel size of a 1280x720 window, so 2560x1440 is a 711x400 canvas rather than that same 355x200 layout stretched; [[file:skins.org][skins.org]]) in two arrangements, chosen by the skin: =classic= (=ui.skin= =classic=: Daggerfall's corners for its own pieces) and =modern= (=modern= and =plus=: an MMO's arrangement).  A region is an edge the pieces align to and a direction they stack in, inside a vertical band of the canvas:
 
 | Region | Aligns to | Stacks | Band (of the height) | For |
 |--------+-----------+--------+----------------------+-----|

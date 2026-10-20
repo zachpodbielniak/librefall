@@ -1002,6 +1002,23 @@ GType lf_ui_skin_kind_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_UI_SKIN_KIND (lf_ui_skin_kind_get_type())
 
 /**
+ * LfUiTheme:
+ * @LF_UI_THEME_ELLESMERE: dark panels and a teal accent (the default).
+ *   The colours are librefall's own, inspired by the look of EllesmereUI;
+ *   none of that addon's code or art is included
+ * @LF_UI_THEME_GILT: the original Plus panels, dark slate with a gilt rim
+ *
+ * Colour sets for the modern and Plus skins, selected with `ui.theme`.
+ */
+typedef enum {
+	LF_UI_THEME_ELLESMERE,
+	LF_UI_THEME_GILT
+} LfUiTheme;
+
+GType lf_ui_theme_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_UI_THEME (lf_ui_theme_get_type())
+
+/**
  * LfUiStrata:
  * @LF_UI_STRATA_BACKGROUND: below everything
  * @LF_UI_STRATA_LOW: HUD decorations

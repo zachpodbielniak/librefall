@@ -288,7 +288,9 @@ audio:
 ui:
   # UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once [classic, modern, plus]
   skin: classic
-  # UI scale factor (0: the largest whole factor that fits the window) [0 .. 16]
+  # Colour set of the modern and Plus skins: ellesmere (dark panels, teal accent; the default) or gilt (the original slate-and-gold panels). Switches at once [ellesmere, gilt]
+  theme: ellesmere
+  # Pixels per virtual unit (0: classic uses the largest whole factor that fits; modern and plus keep the pixel size of a 1280x720 window, so a larger window shows more instead of stretching that layout). 1..16 is an explicit size, never more than fits a 320x200 window [0 .. 16]
   scale: 0
   # Draw a crosshair in the middle of the view
   crosshair: true

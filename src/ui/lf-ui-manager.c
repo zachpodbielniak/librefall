@@ -13,6 +13,7 @@
  */
 
 #include "librefall.h"
+#include "ui/lf-ui-theme-private.h"
 #include "ui/lf-ui-private.h"
 #include "hooks/lf-hook-event-private.h"
 
@@ -177,6 +178,29 @@ on_scale_changed(
 	apply_scale(LF_UI_MANAGER(user_data));
 }
 
+/* ui.theme: the skins and the HUD read one process-wide palette */
+static void
+apply_theme(LfUiManager *self)
+{
+	LfUiTheme theme;
+
+	theme = LF_UI_THEME_ELLESMERE;
+	if (self->config != NULL)
+		g_object_get(self->config, "ui-theme", &theme, NULL);
+	lf_ui_theme_set_active(theme);
+}
+
+static void
+on_theme_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	(void)config;
+	(void)pspec;
+	apply_theme(LF_UI_MANAGER(user_data));
+}
+
 /* --- M14 (U14.5): ui.skin follows the configuration at run time --- */
 
 static void
@@ -324,6 +348,9 @@ lf_ui_manager_new(
 		on_space_changed, self, NULL, 0);
 	g_signal_connect_object(config, "notify::ui-scale",
 		G_CALLBACK(on_scale_changed), self, 0);
+	g_signal_connect_object(config, "notify::ui-theme",
+		G_CALLBACK(on_theme_changed), self, 0);
+	apply_theme(self);
 	/* M14 (U14.5): the live skin switch */
 	g_signal_connect_object(config, "notify::ui-skin",
 		G_CALLBACK(on_skin_kind_changed), self, 0);

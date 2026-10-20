@@ -108,6 +108,7 @@ static const OptRow video_rows[] = {
 	{ "ui.crosshair", LF_N("Crosshair"), 0.0, 0 },
 	/* M14 (U14.5): the skin switches live */
 	{ "ui.skin", LF_N("Interface skin"), 0.0, 0 },
+	{ "ui.theme", LF_N("Interface theme"), 0.0, 0 },
 	/* the modern UI preset: the plus skin, the modern HUD and the rest */
 	{ "ui.modern-hud", LF_N("Modern UI"), 0.0, OPT_MODERN_UI },
 	/* M7 parity (U7.3) */

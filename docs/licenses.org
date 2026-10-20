@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall licensing
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-20T12:00:00-04:00
+#+version: 0.2.1
 
 * librefall
 
@@ -369,6 +369,8 @@ Survival of M13 (U13.7: =src/survival/=, =src/ui/windows/survival/=, =src/game/l
 The activities of M13 (=src/activities/=, =src/ui/windows/activities/=, U13.9; [[file:activities/00_index.org][activities/]]) port no code.  The bounty boards (every other town board, the reader's level tier), the searchables and the offline arena ladder re-implement behaviour the Daggerfall Online bible (MIT, Copyright (c) 2026 Lattymoy; =bible/06-Systems/Bounty-Boards.md=, =Searchables.md=, =bible/11-Multiplayer/Arena.md=) describes, with librefall's own tiers, chances and purses; the ARCH3D model ids and TEXTURE flat records of =data/tables/searchables.yaml= are Daggerfall's data indices as that bible and Daggerfall Unity's RMB block editor flats catalogue (MIT) list them.  The ambient lines (=data/tables/ambient-text.yaml=) and the family line are re-derived from the described behaviour of the Daggerfall Unity mods Ambient Text (by Regnier) and Project Legacy (vendored in Daggerfall Online with its author's permission only): none of their code or text is used; every line, epitaph template and name part is librefall's own.  Twenty-One and the mill board (nine men's morris) are traditional games written from their rules.
 
 The Plus UI skin, the weapon glow and the blood decals of M14 (=src/ui/lf-ui-skin-plus.c=, =src/effects/lf-weapon-glow.c=, =src/effects/lf-decals.c=, U14.5) are librefall's own: the panels are generated at run time from signed distances, the glow's schools and colours and the splats' shapes are our own, and no Bethesda or Daggerfall Unity art is shipped or derived ([[file:ui/skins.org][ui/skins.org]], [[file:combat/blood-decals.org][combat/blood-decals.org]]).
+
+The =ellesmere= UI theme (=src/ui/lf-ui-theme.c=, =ui.theme=) is inspired by the look of EllesmereUI, a World of Warcraft addon by Ellesmere (the copy observed locally was 9.5.5).  That addon's licence reserves all rights.  No file, code, table, font, texture or saved variable from it is included.  The palette is librefall's own: dark panels and a teal accent in the same family as that addon's title colour.  =gilt= is the Plus skin's original slate-and-gold panels.
 
 The sea of M15 (=src/sea/=, =src/ui/windows/sea/=, =src/scripting/lf-script-api-sea.c=, U15.1) re-derives the behaviour of Come Sail Away 2.1 (RedRoryOTheGlen, a Daggerfall Unity mod; Daggerfall Online carries it under a permission granted to its packager, not an open licence) from the description of what it does: a boat bought and put in the water near a port, rowed or sailed under sails a wind fills and the player trims, its cargo weighing it down, the helm taken and left, a beached boat stopping.  No code, number, mesh, picture, sound or text of the mod is used: the ship types, the laws (Archimedes' buoyancy, the points of sail), the wind field, the seabed, the harbours and every shape drawn are librefall's own.
 

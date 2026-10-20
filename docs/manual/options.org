@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-19T23:58:00-04:00
-#+version: 1.0.1
+#+updated: 2026-10-20T12:00:00-04:00
+#+version: 1.1.0
 
 * Where options come from
 
@@ -256,12 +256,13 @@ Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[
 
 ** =ui=
 
-The interface.  The modern UI is one switch: =--modern-ui= for a run ([[file:command-line.org][command-line.org]]) or the Modern UI row of the options window's Video page, which saves it: =ui.skin= =plus=, =ui.modern-hud=, =ui.modern-talk-style=, =ui.item-tooltips=, =ui.enhanced-item-lists=, =ui.map-window= =unified= and =ui.shop-quality= =hud=; switching the row off puts those back to their defaults.  Every HUD piece then flows into its region of the screen (unit frames top left, the target beside them, effects and trackers top right, messages and banners in the upper centre, the compass and the chat bottom left, the action bars bottom centre), giving way by priority when space is short so none covers another ([[file:../ui/hud-layout.org][ui/hud-layout.org]]).  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas; =modern= uses libregnum's theme; =plus= (M14) is the modern skin with librefall's own panels: framed windows with shadows, plated panes and glowing buttons.  The skin switches at once, also from the options window ([[file:../ui/skins.org][ui/skins.org]]).  =scale= 0 picks the largest whole factor that fits.  The addon keys switch the UI addon system ([[file:mods.org][mods.org]]); the rest are Daggerfall Unity's interface choices.
+The interface.  The modern UI is one switch: =--modern-ui= for a run ([[file:command-line.org][command-line.org]]) or the Modern UI row of the options window's Video page, which saves it: =ui.skin= =plus=, =ui.modern-hud=, =ui.modern-talk-style=, =ui.item-tooltips=, =ui.enhanced-item-lists=, =ui.map-window= =unified= and =ui.shop-quality= =hud=; switching the row off puts those back to their defaults.  Every HUD piece then flows into its region of the screen (unit frames top left, the target beside them, effects and trackers top right, messages and banners in the upper centre, the compass and the chat bottom left, the action bars bottom centre), giving way by priority when space is short so none covers another ([[file:../ui/hud-layout.org][ui/hud-layout.org]]).  =skin= =classic= draws Daggerfall's own art on a 320x200 canvas; =modern= uses the UI theme's text; =plus= (M14) is the modern skin with librefall's own panels: framed windows with shadows, plated panes and glowing buttons.  =theme= =ellesmere= (the default) is dark panels and a teal accent; =gilt= is the original gold rim.  The skin and the theme switch at once, also from the options window ([[file:../ui/skins.org][ui/skins.org]]).  =scale= 0 on the classic skin picks the largest whole factor that fits.  On modern and plus it keeps the pixel size of a 1280x720 window, so a 2560x1440 window shows more of the UI instead of stretching that layout; a positive scale is pixels per virtual unit.  The addon keys switch the UI addon system ([[file:mods.org][mods.org]]); the rest are Daggerfall Unity's interface choices.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
 | =ui.skin= | =classic= | classic, modern, plus | UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once |
-| =ui.scale= | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
+| =ui.theme= | =ellesmere= | ellesmere, gilt | Colour set of the modern and Plus skins: ellesmere (dark panels, teal accent; the default) or gilt (the original slate-and-gold panels). Switches at once |
+| =ui.scale= | =0= | 0 .. 16 | Pixels per virtual unit (0: classic uses the largest whole factor that fits; modern and plus keep the pixel size of a 1280x720 window, so a larger window shows more instead of stretching that layout). 1..16 is an explicit size, never more than fits a 320x200 window |
 | =ui.crosshair= | =true= | boolean | Draw a crosshair in the middle of the view |
 | =ui.quest-clocks-as-countdown= | =false= | boolean | Quest texts show the days left on a quest clock instead of the days it was set to (Daggerfall Unity ShowQuestJournalClocksAsCountdown) |
 | =ui.addons-enabled= | =true= | boolean | Load UI addons (mods with a ui: section; never with --no-mods) |

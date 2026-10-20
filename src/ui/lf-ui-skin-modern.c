@@ -16,6 +16,7 @@
 
 #include "librefall.h"
 #include "ui/lf-ui-private.h"
+#include "ui/lf-ui-theme-private.h"
 
 #include <libregnum.h>
 #include <string.h>
@@ -120,16 +121,22 @@ lf_ui_skin_modern_compute_scale(
 ){
 	gfloat fit;
 
+	gfloat held;
+
 	if (screen_width <= 0 || screen_height <= 0)
 		return scale > 0 ? (gfloat)MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE) : 1.0f;
+	/* 320x200 must still fit: an explicit scale is an upper bound on that
+	 * fit, as the classic skin's (M7, the render lane's finding) */
 	fit = MIN((gfloat)screen_width / (gfloat)LF_UI_SKIN_CLASSIC_WIDTH,
 	          (gfloat)screen_height / (gfloat)LF_UI_SKIN_CLASSIC_HEIGHT);
-	/* an explicit scale is an upper bound, as the classic skin's (M7, the
-	 * render lane's finding): 320x200 must still fit the window */
+	fit = CLAMP(fit, LF_UI_SKIN_MODERN_MIN_SCALE, (gfloat)LF_UI_SKIN_CLASSIC_MAX_SCALE);
 	if (scale > 0)
-		return MIN((gfloat)MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE),
-		           MAX(fit, LF_UI_SKIN_MODERN_MIN_SCALE));
-	return CLAMP(fit, LF_UI_SKIN_MODERN_MIN_SCALE, (gfloat)LF_UI_SKIN_CLASSIC_MAX_SCALE);
+		return MIN((gfloat)MIN(scale, LF_UI_SKIN_CLASSIC_MAX_SCALE), fit);
+	/* automatic: the pixel size of a 1280x720 window, so a larger window
+	 * grows the canvas instead of stretching one composition */
+	held = (gfloat)LF_UI_SKIN_MODERN_REF_HEIGHT / (gfloat)LF_UI_SKIN_CLASSIC_HEIGHT;
+	held = CLAMP(held, LF_UI_SKIN_MODERN_MIN_SCALE, (gfloat)LF_UI_SKIN_CLASSIC_MAX_SCALE);
+	return MIN(held, fit);
 }
 
 /*
@@ -399,6 +406,7 @@ modern_draw_text(
 	const gfloat   *color
 ){
 	LfUiSkinModern *self;
+	const LfUiThemePalette *theme;
 	g_auto(GStrv) lines = NULL;
 	GrlFont *font;
 	GrlColor fg;
@@ -432,7 +440,10 @@ modern_draw_text(
 	if (color != NULL) {
 		fg = to_color(color);
 	} else {
-		fg = *lrg_theme_get_text_color(lrg_theme_get_default());
+		/* ui.theme, not the process-wide LrgTheme: a theme switch must
+		 * not repaint every other libregnum widget */
+		theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
+		fg = to_color(theme->text);
 	}
 	shadow.r = 0;
 	shadow.g = 0;

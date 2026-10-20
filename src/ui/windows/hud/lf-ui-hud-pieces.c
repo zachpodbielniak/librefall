@@ -31,6 +31,7 @@
  */
 
 #include "librefall.h"
+#include "ui/lf-ui-theme-private.h"
 #include "ui/windows/lf-ui-windows-private.h"
 
 #include <libregnum.h>
@@ -344,10 +345,13 @@ update_tooltip(
 	if (tooltip->action != NULL) {
 		g_autofree gchar *label = NULL;
 		g_autofree gchar *text = NULL;
+		const LfUiThemePalette *theme;
 		const gchar *key;
 		LfUiFrame *action;
+		const gfloat *ink;
 
 		/* the activate key's label, as the action bars show keys */
+		theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
 		keys = lf_key_bindings_get_for_session(session);
 		key = keys != NULL ? pad_or_key(ui, keys, "activate") : NULL;
 		label = key != NULL ? lf_controller_ui_key_label(ui, key, FALSE) : NULL;
@@ -355,10 +359,8 @@ update_tooltip(
 		action = part(ui, "HudWorldTooltipAction", LF_TYPE_UI_FONT_STRING);
 		set_text(action, text, scale);
 		if (action != NULL) {
-			if (tooltip->in_reach)
-				lf_ui_font_string_set_color(LF_UI_FONT_STRING(action), 0.9f, 0.9f, 0.85f, 1.0f);
-			else
-				lf_ui_font_string_set_color(LF_UI_FONT_STRING(action), 0.55f, 0.55f, 0.52f, 1.0f);
+			ink = tooltip->in_reach ? theme->text : theme->text_muted;
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(action), ink[0], ink[1], ink[2], 1.0f);
 			place_line(action, 0.0f, y, width, scale);
 		}
 		y += LINE_H * scale;
@@ -561,9 +563,13 @@ update_target(
 		}
 		y += LINE_H * scale * 0.85f + 1.0f;
 	} else {
-		if (part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING) != NULL)
+		if (part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING) != NULL) {
+			const LfUiThemePalette *theme;
+
+			theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
 			lf_ui_font_string_set_color(LF_UI_FONT_STRING(part(ui, "HudTargetFrameName", LF_TYPE_UI_FONT_STRING)),
-			                            1.0f, 0.55f, 0.45f, 1.0f);
+			                            theme->hostile[0], theme->hostile[1], theme->hostile[2], 1.0f);
+		}
 		if (line != NULL) {
 			set_text(line, NULL, scale);
 			set_shown(line, FALSE);
@@ -587,24 +593,29 @@ update_target(
 
 #define SMALL_W (84.0f)
 
-/* the colour of a unit's name: hostile red, neutral gold, friendly green */
+/* the colour of a unit's name, from the active UI theme */
 static void
 unit_color(
 	const LfTargetUnit *unit,
 	gfloat             *rgb
 ){
+	const LfUiThemePalette *theme;
+	const gfloat *src;
+
+	theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
 	switch (unit->reaction) {
 	case LF_TARGET_REACTION_HOSTILE:
-		rgb[0] = 1.0f; rgb[1] = 0.55f; rgb[2] = 0.45f;
+		src = theme->hostile;
 		break;
 	case LF_TARGET_REACTION_FRIENDLY:
-		rgb[0] = 0.55f; rgb[1] = 0.95f; rgb[2] = 0.55f;
+		src = theme->friendly;
 		break;
 	case LF_TARGET_REACTION_NEUTRAL:
 	default:
-		rgb[0] = 0.95f; rgb[1] = 0.85f; rgb[2] = 0.4f;
+		src = theme->neutral;
 		break;
 	}
+	memcpy(rgb, src, sizeof(gfloat) * 3);
 }
 
 /* "Name  (12)", "Name" when the level is unknown; "Name (dead)" */
@@ -1039,10 +1050,19 @@ update_wheel(
 		lf_ui_frame_clear_all_points(item);
 		lf_ui_frame_set_size(item, WHEEL_ITEM_W, WHEEL_ITEM_H * MAX(scale, 1.0f));
 		lf_ui_frame_set_point(item, LF_UI_POINT_CENTER, NULL, LF_UI_POINT_CENTER, x, y);
-		if ((gint)i == selected)
-			lf_ui_texture_set_color(LF_UI_TEXTURE(item), 0.62f, 0.46f, 0.12f, 0.92f);
-		else
-			lf_ui_texture_set_color(LF_UI_TEXTURE(item), 0.08f, 0.07f, 0.06f, 0.78f);
+		if ((gint)i == selected) {
+			const LfUiThemePalette *theme;
+
+			theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
+			lf_ui_texture_set_color(LF_UI_TEXTURE(item), theme->accent[0], theme->accent[1],
+			                        theme->accent[2], 0.92f);
+		} else {
+			const LfUiThemePalette *theme;
+
+			theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
+			lf_ui_texture_set_color(LF_UI_TEXTURE(item), theme->body_bottom[0], theme->body_bottom[1],
+			                        theme->body_bottom[2], 0.78f);
+		}
 		{
 			g_autofree gchar *name = g_strdup_printf("HudModeWheelItem%uText", i);
 			LfUiFrame *text;
@@ -1464,6 +1484,34 @@ anchor_placed(
 	}
 }
 
+/* backs, bars and titles follow ui.theme; later updates override names */
+static void
+paint_theme_chrome(LfUiManager *ui)
+{
+	const LfUiThemePalette *theme;
+
+	theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
+	if (part(ui, "HudQuickLootSelect", LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part(ui, "HudQuickLootSelect", LF_TYPE_UI_TEXTURE)),
+		                        theme->accent[0], theme->accent[1], theme->accent[2], 0.55f);
+	if (part(ui, "HudQuickLootTitle", LF_TYPE_UI_FONT_STRING) != NULL)
+		lf_ui_font_string_set_color(LF_UI_FONT_STRING(part(ui, "HudQuickLootTitle", LF_TYPE_UI_FONT_STRING)),
+		                            theme->accent[0], theme->accent[1], theme->accent[2], 1.0f);
+	if (part(ui, "HudTargetFrameBarBack", LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part(ui, "HudTargetFrameBarBack", LF_TYPE_UI_TEXTURE)),
+		                        theme->health[0] * 0.25f, theme->health[1] * 0.25f,
+		                        theme->health[2] * 0.25f, 0.95f);
+	if (part(ui, "HudTargetFrameBar", LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part(ui, "HudTargetFrameBar", LF_TYPE_UI_TEXTURE)),
+		                        theme->health[0], theme->health[1], theme->health[2], 1.0f);
+	if (part(ui, "HudTargetOfTargetBar", LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part(ui, "HudTargetOfTargetBar", LF_TYPE_UI_TEXTURE)),
+		                        theme->health[0], theme->health[1], theme->health[2], 1.0f);
+	if (part(ui, "HudFocusFrameBar", LF_TYPE_UI_TEXTURE) != NULL)
+		lf_ui_texture_set_color(LF_UI_TEXTURE(part(ui, "HudFocusFrameBar", LF_TYPE_UI_TEXTURE)),
+		                        theme->health[0], theme->health[1], theme->health[2], 1.0f);
+}
+
 /* --- the update --- */
 
 gboolean
@@ -1491,6 +1539,7 @@ lf_ui_hud_pieces_update(
 	g_object_get(lf_ui_manager_get_config(ui), "ui-hud-text-scale", &text_scale, NULL);
 	scale = (gfloat)text_scale;
 
+	paint_theme_chrome(ui);
 	update_tooltip(ui, session, hud, free_view, scale);
 	update_quick_loot(ui, session, hud, free_view, scale);
 	/* tab targeting: the targeting's frames, else the look rule's */

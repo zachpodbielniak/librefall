@@ -12,6 +12,7 @@
  */
 
 #include <librefall.h>
+#include "ui/lf-ui-theme-private.h"
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-writer.h"
 
@@ -1769,11 +1770,59 @@ test_skin_new_and_load_skin(
 	g_assert_true(LF_IS_UI_SKIN_MODERN(skin));
 	g_assert_cmpint(lf_ui_skin_modern_get_scale(LF_UI_SKIN_MODERN(skin)), ==, 0);
 	lf_ui_manager_layout(ui, 1920, 1080);
-	g_assert_cmpfloat_with_epsilon(lf_ui_manager_get_canvas_scale(ui), 5.4f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_manager_get_canvas_scale(ui),
+	                               (gfloat)LF_UI_SKIN_MODERN_REF_HEIGHT / 200.0f, 1e-4);
 	g_assert_true(lf_config_set_from_string(config, "ui.scale", "2", &error));
 	g_assert_cmpint(lf_ui_skin_modern_get_scale(LF_UI_SKIN_MODERN(skin)), ==, 2);
 	lf_ui_manager_layout(ui, 1920, 1080);
 	g_assert_cmpfloat(lf_ui_manager_get_canvas_scale(ui), ==, 2.0f);
+}
+
+/* ui.theme: nicks, palettes, the config property, and a rejected nick */
+static void
+test_ui_theme(void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	const LfUiThemePalette *ellesmere;
+	const LfUiThemePalette *gilt;
+	LfUiTheme theme;
+	gint value;
+
+	g_assert_true(lf_enum_from_nick(LF_TYPE_UI_THEME, "ellesmere", &value));
+	g_assert_cmpint(value, ==, (gint)LF_UI_THEME_ELLESMERE);
+	g_assert_true(lf_enum_from_nick(LF_TYPE_UI_THEME, "gilt", &value));
+	g_assert_cmpint(value, ==, (gint)LF_UI_THEME_GILT);
+	g_assert_cmpstr(lf_enum_to_nick(LF_TYPE_UI_THEME, LF_UI_THEME_GILT), ==, "gilt");
+
+	ellesmere = lf_ui_theme_get_palette(LF_UI_THEME_ELLESMERE);
+	gilt = lf_ui_theme_get_palette(LF_UI_THEME_GILT);
+	g_assert_nonnull(ellesmere);
+	g_assert_nonnull(gilt);
+	/* teal accent: green leads red. gilt: red leads green */
+	g_assert_cmpfloat(ellesmere->accent[1], >, ellesmere->accent[0]);
+	g_assert_cmpfloat(ellesmere->accent[1], >, ellesmere->accent[2]);
+	g_assert_cmpfloat(gilt->rim_top[0], >, gilt->rim_top[1]);
+	g_assert_cmpfloat(gilt->rim_top[1], >, gilt->rim_top[2]);
+
+	lf_ui_theme_set_active(LF_UI_THEME_GILT);
+	g_assert_cmpint((gint)lf_ui_theme_get_active(), ==, (gint)LF_UI_THEME_GILT);
+	lf_ui_theme_set_active((LfUiTheme)99);
+	g_assert_cmpint((gint)lf_ui_theme_get_active(), ==, (gint)LF_UI_THEME_ELLESMERE);
+
+	config = lf_config_new();
+	theme = LF_UI_THEME_GILT;
+	g_object_get(config, "ui-theme", &theme, NULL);
+	g_assert_cmpint((gint)theme, ==, (gint)LF_UI_THEME_ELLESMERE);
+	g_assert_true(lf_config_set_from_string(config, "ui.theme", "gilt", &error));
+	g_assert_no_error(error);
+	g_object_get(config, "ui-theme", &theme, NULL);
+	g_assert_cmpint((gint)theme, ==, (gint)LF_UI_THEME_GILT);
+	g_assert_false(lf_config_set_from_string(config, "ui.theme", "nope", &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	g_object_get(config, "ui-theme", &theme, NULL);
+	g_assert_cmpint((gint)theme, ==, (gint)LF_UI_THEME_GILT);
 }
 
 /* the modern skin: fractional canvas, theme sizes, headless metrics */
@@ -1785,8 +1834,9 @@ test_modern_canvas(void)
 	gfloat h;
 	gfloat s;
 
-	g_assert_cmpfloat_with_epsilon(lf_ui_skin_modern_compute_scale(0, 1920, 1080), 5.4f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_skin_modern_compute_scale(0, 1920, 1080), 3.6f, 1e-4);
 	g_assert_cmpfloat_with_epsilon(lf_ui_skin_modern_compute_scale(0, 1280, 720), 3.6f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(lf_ui_skin_modern_compute_scale(0, 2560, 1440), 3.6f, 1e-4);
 	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 640, 400), ==, 2.0f);
 	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 32, 20), ==, LF_UI_SKIN_MODERN_MIN_SCALE);
 	g_assert_cmpfloat(lf_ui_skin_modern_compute_scale(0, 0, 0), ==, 1.0f);
@@ -1805,11 +1855,19 @@ test_modern_canvas(void)
 	g_assert_cmpint(lf_ui_skin_modern_get_scale(skin), ==, 0);
 	g_assert_true(LF_IS_UI_SKIN_CLASSIC(lf_ui_skin_modern_get_classic(skin)));
 
-	/* 1920x1080: 320x200 fits at 5.4, so the canvas is 355.6 x 200 */
+	/* 1920x1080 holds the 1280x720 pixel size (3.6), canvas 533.3 x 300 */
 	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 1920, 1080, &w, &h, &s);
-	g_assert_cmpfloat_with_epsilon(s, 5.4f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(s, 3.6f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(h, 1080.0f / 3.6f, 1e-3);
+	g_assert_cmpfloat_with_epsilon(w, 1920.0f / 3.6f, 1e-3);
+	/* 2560x1440 uses the same pixel size, so the canvas is larger than 720p */
+	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 1280, 720, &w, &h, &s);
 	g_assert_cmpfloat_with_epsilon(h, 200.0f, 1e-3);
-	g_assert_cmpfloat_with_epsilon(w, 1920.0f / 5.4f, 1e-3);
+	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 2560, 1440, &w, &h, &s);
+	g_assert_cmpfloat_with_epsilon(s, 3.6f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(h, 400.0f, 1e-2);
+	g_assert_cmpfloat(h, >, 200.0f);
+	g_assert_cmpfloat_with_epsilon(w, 2560.0f / 3.6f, 1e-2);
 	lf_ui_skin_modern_set_scale(skin, 4);
 	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 1920, 1080, &w, &h, &s);
 	g_assert_cmpfloat(s, ==, 4.0f);
@@ -2316,6 +2374,7 @@ main(
 	g_test_add("/ui/skin/classic/load-errors", Data, NULL, data_setup,
 	           test_classic_load_errors, data_teardown);
 	g_test_add_func("/ui/skin/modern/canvas", test_modern_canvas);
+	g_test_add_func("/ui/theme/palette", test_ui_theme);
 	g_test_add("/ui/skin/modern/load-and-metrics", Data, NULL, data_setup,
 	           test_modern_load_and_metrics, data_teardown);
 	g_test_add("/ui/skin/new-and-load-skin", Data, NULL, data_setup,

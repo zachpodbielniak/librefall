@@ -34,6 +34,16 @@ G_BEGIN_DECLS
 #define LF_UI_SKIN_MODERN_MIN_SCALE (0.25f)
 
 /**
+ * LF_UI_SKIN_MODERN_REF_HEIGHT:
+ *
+ * Automatic scale holds one virtual unit at the pixel size it has when
+ * a 320x200 layout fills a window this many pixels tall (1280x720 is
+ * 720 / 200 = 3.6).  A taller window keeps that pixel size, so the
+ * canvas grows instead of stretching one 720p composition across it.
+ */
+#define LF_UI_SKIN_MODERN_REF_HEIGHT (720)
+
+/**
  * LF_UI_SKIN_MODERN_DEFAULT_FONT_SIZE:
  *
  * Text height, in virtual units, used when no classic font is loaded to
@@ -66,10 +76,11 @@ G_DECLARE_FINAL_TYPE(LfUiSkinModern, lf_ui_skin_modern, LF, UI_SKIN_MODERN, GObj
  *
  * The modern #LfUiSkin.
  *
- * - Canvas: the window divided by a fractional UI scale (`ui.scale`
- *   when positive, else the largest factor, not necessarily whole,
- *   that fits 320x200 into the window), so classic 320x200 windows fill
- *   the screen without letterboxing to a whole factor.
+ * - Canvas: the window divided by a fractional UI scale.  A positive
+ *   `ui.scale` is that many pixels per virtual unit, capped so a
+ *   320x200 window still fits.  Scale 0 holds the pixel size of a
+ *   1280x720 window (%LF_UI_SKIN_MODERN_REF_HEIGHT / 200), so a
+ *   2560x1440 window is a larger canvas, not the same layout stretched.
  * - Art: every #LfUiTextureSource kind, decoded exactly as the classic
  *   skin does (an embedded #LfUiSkinClassic) but filtered bilinearly at
  *   the fractional scale.
@@ -123,10 +134,12 @@ lf_ui_skin_modern_get_scale(LfUiSkinModern *self);
  * @screen_width: window width in pixels
  * @screen_height: window height in pixels
  *
- * Returns: the scale used for that window: the largest factor fitting
- *   320x200 into the window (at least %LF_UI_SKIN_MODERN_MIN_SCALE; 1
- *   for an empty window); a positive @scale is an upper bound (as the
- *   classic skin's; @scale itself for an empty window)
+ * Returns: the scale used for that window.  Automatic (@scale 0) is
+ *   %LF_UI_SKIN_MODERN_REF_HEIGHT / 200, capped by the largest factor
+ *   that still fits 320x200 (and by %LF_UI_SKIN_MODERN_MIN_SCALE).  A
+ *   positive @scale is that many pixels per unit, also capped so
+ *   320x200 fits (itself for an empty window; 1 when automatic and the
+ *   window is empty)
  */
 gfloat
 lf_ui_skin_modern_compute_scale(

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.1
+#+updated: 2026-10-20T12:00:00-04:00
+#+version: 0.1.2
 
 =lf_ui_hud_create(ui, session)= builds the HUD as named frames, so addons can hide, move, retexture or replace any part with the frame API.  It fails with =LF_ERROR_FAILED= when =HudFrame= exists; after an addon destroyed =HudFrame= it can be created again.  Layout and behaviour port Daggerfall Unity's =HUDCompass=, =HUDVitals= and =PopupText= (MIT, see [[file:../licenses.org][licenses.org]]).
 
@@ -69,5 +69,6 @@ Two solid bars drawn with =lf_ui_texture_set_color()= (Daggerfall Unity ships it
 | Option         | Effect |
 |----------------+--------|
 | =ui.skin=      | the skin: =classic= or =modern= ([[file:skins.org][skins.org]]) |
-| =ui.scale=     | the UI scale, 0 = automatic (whole in the classic skin, fractional in the modern one; [[file:skins.org][skins.org]]) |
+| =ui.scale=     | the UI scale, 0 = automatic (whole factor in the classic skin; modern and plus hold the 1280x720 pixel size; [[file:skins.org][skins.org]]) |
+| =ui.theme=     | colour set of the modern and Plus skins: =ellesmere= or =gilt= ([[file:skins.org][skins.org]]) |
 | =ui.crosshair= | =HudCrosshair= shown |

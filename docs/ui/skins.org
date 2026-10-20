@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-18T00:00:00-04:00
-#+version: 0.3.0
+#+updated: 2026-10-20T18:30:00-04:00
+#+version: 0.4.1
 
 * LfUiSkin
 
@@ -77,11 +77,11 @@ Loading, measuring, canvas computation and image decoding work headless (the tes
 
 * The modern skin
 
-=LfUiSkinModern= (=src/ui/lf-ui-skin-modern.{h,c}=, =ui.skin=modern=) keeps the classic layouts (every frame, HUD and addon works unchanged) but draws them at the window's native resolution.
+=LfUiSkinModern= (=src/ui/lf-ui-skin-modern.{h,c}=, =ui.skin=modern=) keeps the classic layouts (every frame, HUD and addon works unchanged) and draws them at a fractional scale, so a window larger than 1280x720 shows more of the canvas instead of stretching one 720p composition.
 
 ** Canvas and scale
 
-The scale need not be whole: =ui.scale= when positive (1..16), else the largest factor that fits 320x200 into the window, at least 0.25 (=lf_ui_skin_modern_compute_scale()=).  1920x1080 is scale 5.4 and a 355.6x200 canvas, 1280x720 scale 3.6; a classic 320x200 window therefore fills the window's height instead of stopping at the largest whole factor.
+The scale need not be whole.  =ui.scale= when positive (1..16) is that many pixels per virtual unit, capped so a 320x200 window still fits.  =ui.scale= 0 holds the pixel size a 320x200 layout has in a 1280x720 window (720 / 200 = 3.6; =LF_UI_SKIN_MODERN_REF_HEIGHT=), and shrinks only when the window is smaller than that (=lf_ui_skin_modern_compute_scale()=).  1280x720 is therefore still scale 3.6 and a 355.6x200 canvas, and a classic window still fills that window's height.  1920x1080 stays at 3.6, so the canvas is 533.3x300; 2560x1440 stays at 3.6 and the canvas is 711.1x400.  The same frames keep their pixel size and the extra resolution is extra room, instead of one 720p composition stretched to the window.  A larger =ui.scale= (up to the fit, 7.2 at 2560x1440) draws them bigger.
 
 ** Art and fills
 
@@ -100,17 +100,21 @@ Text is drawn with libregnum's default =LrgTheme= font (=lrg_theme_get_default_f
 
 Text written into classic art (the guild popup's service row over GILD00I0, the merchant popup's "SELL" over GNRC01I0) uses the =art:= ids: the art's own words are pixel letters, and a theme-font label beside them read as another font (the M6 verifier's "Make Spells" and "Sell").  Those labels are also in capitals and in the art's yellow (212, 203, 0) in both skins.  The classic skin ignores the prefix.
 
-Glyph spacing is a tenth of the size (raylib's convention); lines split at ="\n"=, stack with one virtual unit between them and are justified one by one.  Text without a colour uses the theme's text colour over a black shadow (60% of the text alpha) one screen pixel down and right; text with a colour has no shadow.
+Glyph spacing is a tenth of the size (raylib's convention); lines split at ="\n"=, stack with one virtual unit between them and are justified one by one.  Text without a colour uses the active =ui.theme= text colour (=lf_ui_theme_get_palette()=) over a black shadow (60% of the text alpha) one screen pixel down and right; text with a colour has no shadow.  Font sizes still come from libregnum's =LrgTheme=.
 
 The theme font needs a graphics context, so the skin only touches it after its first =begin= (a drawing pass) and drops it again with =release_gpu=.  Before that, =measure_text= uses the classic glyph metrics of the same font (the default font for theme names) scaled from the classic font's height to the wanted size, so layout and the tests work headless; =draw_text= outside a pass does nothing.  =lf_ui_skin_modern_get_font_size()= reports the size of an id.
 
+** Themes
+
+=ui.theme= (=LfUiTheme=, =src/ui/lf-ui-theme.c=, =src/ui/lf-ui-theme-private.h=) is the colour set of the modern and Plus skins.  It switches at once.  =ellesmere= (the default) is dark panels with a teal accent, health red, fatigue gold and magicka blue.  =gilt= is the original Plus look: dark slate and a gold rim.  The colours are librefall's own.  The name =ellesmere= credits the look it is inspired by; no code or art of that addon is included (see [[file:../licenses.org][licenses.org]] and the README).  Classic Daggerfall art keeps its own palette.
+
 ** Not yet
 
-Theme colours for the classic windows' buttons; the Plus skin (below) brings frames and button glows instead.
+Theme colours painted into the classic windows' own button art.  The Plus skin (below) restyles the frame, the plate and the hover glow from =ui.theme= instead.
 
 * The Plus skin
 
-=LfUiSkinPlus= (=src/ui/lf-ui-skin-plus.{h,c}=, M14 U14.5, =ui.skin: plus=) is the modern skin with librefall's own art on top.  It embeds an =LfUiSkinModern= for the canvas (native resolution, fractional scale; =lf_ui_skin_plus_set_scale()= forwards =ui.scale=), the text (the theme font at screen size, the same metrics and text scale) and the decoding of the player's Daggerfall art, and implements every vfunc of the interface itself:
+=LfUiSkinPlus= (=src/ui/lf-ui-skin-plus.{h,c}=, M14 U14.5, =ui.skin: plus=) is the modern skin with librefall's own art on top.  It embeds an =LfUiSkinModern= for the canvas (the same held scale; =lf_ui_skin_plus_set_scale()= forwards =ui.scale=), the text (the theme font at screen size, the same metrics and text scale) and the decoding of the player's Daggerfall art, and implements every vfunc of the interface itself:
 
 | Vfunc | The Plus skin |
 |-------+---------------|
@@ -129,9 +133,9 @@ All three panels are generated at run time by =lf_ui_skin_plus_build_panel_image
 
 | Panel | Look | Corner (virtual units) |
 |-------+------+------------------------|
-| =frame= | a dark slate body lighter at the top, a gilt rim (2.5 px, bright at the top, bronze at the bottom), a dark keyline, an inner highlight and a gilt stud in each corner slice | 7 |
+| =frame= | the theme's body (lighter at the top), rim (2.5 px, =rim-top= to =rim-bottom=), dark keyline, inner highlight and a stud in each corner slice.  =ellesmere= is teal; =gilt= is gold | 7 |
 | =plate= | a light grey vertical gradient with a dark edge and a bright rim (drawn tinted by the fill's colour) | 3 |
-| =glow= | a warm rim fading inwards over 7 px, clear in the middle | 5 |
+| =glow= | the theme's accent fading inwards over 7 px, clear in the middle | 5 |
 
 =lf_ui_skin_plus_nine_slice(rect, corner, out)= computes the nine destination rectangles (corners keep their size, clamped to half the rectangle; edges stretch along one axis, the centre along both); =lf_ui_skin_plus_draw_panel()= draws a panel into a rectangle with a tint inside a pass (outside one it does nothing).
 

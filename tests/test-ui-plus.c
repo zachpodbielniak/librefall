@@ -13,6 +13,7 @@
  */
 
 #include <librefall.h>
+#include "ui/lf-ui-theme-private.h"
 #include <libregnum.h>
 #include <raylib.h>
 #include "fixtures/lf-test-data.h"
@@ -192,9 +193,13 @@ test_canvas(void)
 	skin = lf_ui_skin_plus_new();
 	g_assert_cmpint(lf_ui_skin_plus_get_scale(skin), ==, 0);
 	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 1920, 1080, &w, &h, &s);
-	g_assert_cmpfloat_with_epsilon(s, 5.4f, 1e-4);
-	g_assert_cmpfloat_with_epsilon(w, 1920.0f / 5.4f, 1e-2);
-	g_assert_cmpfloat_with_epsilon(h, 200.0f, 1e-2);
+	g_assert_cmpfloat_with_epsilon(s, 3.6f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(w, 1920.0f / 3.6f, 1e-2);
+	g_assert_cmpfloat_with_epsilon(h, 1080.0f / 3.6f, 1e-2);
+	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 2560, 1440, &w, &h, &s);
+	g_assert_cmpfloat_with_epsilon(s, 3.6f, 1e-4);
+	g_assert_cmpfloat_with_epsilon(h, 400.0f, 1e-2);
+	g_assert_cmpfloat(w, >, 600.0f);
 	lf_ui_skin_get_canvas(LF_UI_SKIN(skin), 0, 0, &w, &h, &s);
 	g_assert_cmpfloat(w, ==, 320.0f);
 	g_assert_cmpfloat(h, ==, 200.0f);
@@ -409,6 +414,7 @@ test_panel_images(void)
 	gint mid;
 
 	mid = LF_UI_SKIN_PLUS_PANEL_IMAGE_SIZE / 2;
+	lf_ui_theme_set_active(LF_UI_THEME_ELLESMERE);
 	frame = lf_ui_skin_plus_build_panel_image(LF_UI_PLUS_PANEL_FRAME);
 	plate = lf_ui_skin_plus_build_panel_image(LF_UI_PLUS_PANEL_PLATE);
 	glow = lf_ui_skin_plus_build_panel_image(LF_UI_PLUS_PANEL_GLOW);
@@ -426,11 +432,26 @@ test_panel_images(void)
 	pixel(glow, 0, 0, p);
 	g_assert_cmpuint(p[3], ==, 0);
 
-	/* frame: a dark opaque body, a gilt rim at the top edge, studs */
+	/* default theme is ellesmere: dark body, teal rim and stud */
+	lf_ui_theme_set_active(LF_UI_THEME_ELLESMERE);
+	g_clear_object(&frame);
+	frame = lf_ui_skin_plus_build_panel_image(LF_UI_PLUS_PANEL_FRAME);
 	pixel(frame, mid, mid, p);
 	g_assert_cmpuint(p[3], >, 240);
 	g_assert_cmpuint(p[0], <, 60);
-	g_assert_cmpuint(p[2], >=, p[0]);
+	pixel(frame, mid, 1, p);
+	g_assert_cmpuint(p[3], ==, 255);
+	g_assert_cmpuint(p[1], >, 150);
+	g_assert_cmpuint(p[1], >, p[0]);
+	g_assert_cmpuint(p[1], >, p[2]);
+	pixel(frame, LF_UI_SKIN_PLUS_PANEL_SLICE / 2, LF_UI_SKIN_PLUS_PANEL_SLICE / 2, p);
+	g_assert_cmpuint(p[1], >, 180);
+	g_assert_cmpuint(p[3], ==, 255);
+
+	/* gilt keeps the original gold rim */
+	lf_ui_theme_set_active(LF_UI_THEME_GILT);
+	g_clear_object(&frame);
+	frame = lf_ui_skin_plus_build_panel_image(LF_UI_PLUS_PANEL_FRAME);
 	pixel(frame, mid, 1, p);
 	g_assert_cmpuint(p[3], ==, 255);
 	g_assert_cmpuint(p[0], >, 150);
@@ -438,7 +459,6 @@ test_panel_images(void)
 	g_assert_cmpuint(p[1], >, p[2]);
 	pixel(frame, LF_UI_SKIN_PLUS_PANEL_SLICE / 2, LF_UI_SKIN_PLUS_PANEL_SLICE / 2, p);
 	g_assert_cmpuint(p[0], >, 230);
-	g_assert_cmpuint(p[3], ==, 255);
 
 	/* plate: a light grey body, lighter at the top (tinted when drawn) */
 	{
@@ -458,7 +478,8 @@ test_panel_images(void)
 	g_assert_cmpuint(p[3], ==, 0);
 	pixel(glow, mid, 1, p);
 	g_assert_cmpuint(p[3], >, 100);
-	g_assert_cmpuint(p[0], ==, 255);
+	/* built above, before the gilt switch: ellesmere glow is teal, not white-red */
+	g_assert_cmpuint(p[1], >, p[0]);
 
 	/* generated, not loaded: the same bytes every time */
 	again = lf_ui_skin_plus_build_panel_image(LF_UI_PLUS_PANEL_FRAME);
@@ -466,6 +487,7 @@ test_panel_images(void)
 	                       (gsize)(LF_UI_SKIN_PLUS_PANEL_IMAGE_SIZE *
 	                               LF_UI_SKIN_PLUS_PANEL_IMAGE_SIZE * 4)), ==, 0);
 	g_assert_cmpuint(a_size, ==, b_size);
+	lf_ui_theme_set_active(LF_UI_THEME_ELLESMERE);
 }
 
 /* ------------------------------------------------------------------ */
@@ -547,6 +569,7 @@ test_draw_gpu(
 		g_test_skip("no display for a hidden window");
 		return;
 	}
+	lf_ui_theme_set_active(LF_UI_THEME_ELLESMERE);
 	skin = lf_ui_skin_plus_new();
 	g_assert_true(lf_ui_skin_load(LF_UI_SKIN(skin), d->assets, &error));
 	g_assert_no_error(error);
@@ -585,10 +608,10 @@ test_draw_gpu(
 	g_assert_cmpuint(plates, ==, 1);
 	g_assert_cmpuint(glows, ==, 1);
 
-	/* the frame's gilt rim just outside the art (left edge, middle) */
+	/* the frame's teal rim just outside the art (left edge, middle) */
 	c = read_at(&shot, (gint)(art.x - LF_UI_SKIN_PLUS_FRAME_BORDER) + 0, 60);
-	g_assert_cmpuint(c.r, >, 120);
-	g_assert_cmpuint(c.r, >, c.b);
+	g_assert_cmpuint(c.g, >, 120);
+	g_assert_cmpuint(c.g, >, c.r);
 	/* the plate: red, darker at the bottom than at the top */
 	{
 		Color top;
@@ -606,7 +629,7 @@ test_draw_gpu(
 	g_assert_cmpuint(c.r, ==, 0);
 	/* the glow warms the button's edge, its middle stays clear */
 	c = read_at(&shot, 90, (gint)button.y - 2);
-	g_assert_cmpuint(c.r, >, 40);
+	g_assert_cmpuint(c.g, >, 40);
 	c = read_at(&shot, 90, 155);
 	g_assert_cmpuint(c.r, ==, 0);
 	g_assert_cmpuint(c.b, ==, 255);

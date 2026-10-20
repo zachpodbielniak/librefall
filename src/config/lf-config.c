@@ -134,6 +134,7 @@ enum {
 
 	/* ui: */
 	PROP_UI_SKIN,
+	PROP_UI_THEME,
 	PROP_UI_SCALE,
 	PROP_UI_CROSSHAIR,
 	PROP_UI_QUEST_CLOCKS_AS_COUNTDOWN,
@@ -2238,12 +2239,26 @@ lf_config_class_init(LfConfigClass *klass)
 		LF_TYPE_UI_SKIN_KIND, LF_UI_SKIN_KIND_CLASSIC, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-theme:
+	 *
+	 * Colour set of the modern and Plus skins.
+	 */
+	properties[PROP_UI_THEME] = g_param_spec_enum("ui-theme", NULL,
+		"Colour set of the modern and Plus skins: ellesmere (dark panels, teal accent; "
+		"the default) or gilt (the original slate-and-gold panels). Switches at once",
+		LF_TYPE_UI_THEME, LF_UI_THEME_ELLESMERE, RW_FLAGS);
+
+	/**
 	 * LfConfig:ui-scale:
 	 *
-	 * UI scale factor; 0 picks the largest that fits.
+	 * Pixels per virtual unit.  0 is automatic: classic fills the window,
+	 * modern and plus hold the 1280x720 pixel size.
 	 */
 	properties[PROP_UI_SCALE] = g_param_spec_int("ui-scale", NULL,
-		"UI scale factor (0: the largest whole factor that fits the window)",
+		"Pixels per virtual unit (0: classic uses the largest whole factor that fits; "
+		"modern and plus keep the pixel size of a 1280x720 window, so a larger window "
+		"shows more instead of stretching that layout). 1..16 is an explicit size, "
+		"never more than fits a 320x200 window",
 		0, 16, 0, RW_FLAGS);
 
 	/**

@@ -3,13 +3,13 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-17T18:00:00-04:00
-#+version: 0.4.0
+#+updated: 2026-10-20T12:00:00-04:00
+#+version: 0.4.1
 
 The user interface is a tree of frames modelled on World of Warcraft's: built-in windows and UI addons (M10) use the same API, and a skin decides how everything looks.  It lives only on the presentation side (=LfGame=); headless sessions have no UI.  Implemented by M2 unit U2.7 ([[file:../design/m2-contract.org][m2-contract.org]]).
 
 - [[file:frames.org][frames.org]]: =LfUiFrame=, =LfUiManager=, widgets (=Texture=, =FontString=, =Button=), anchors and layout, strata, scripts, events, input routing, texture sources
-- [[file:skins.org][skins.org]]: the =LfUiSkin= interface, the classic skin (320x200 canvas, whole UI scale, FNT fonts, IMG/CIF art) and the modern skin (fractional scale, bilinear art, =LrgTheme= text)
+- [[file:skins.org][skins.org]]: the =LfUiSkin= interface, the classic skin (320x200 canvas, whole UI scale, FNT fonts, IMG/CIF art), the modern skin (a canvas that grows past 1280x720, bilinear art, theme text) and =ui.theme=
 - [[file:hud.org][hud.org]]: the classic HUD (=HudFrame=: compass, vitals, message queue, crosshair)
 - [[file:events.org][events.org]]: the typed UI event catalogue (names, fields, sources) and =LfUiEventBridge=
 - [[file:addons.org][addons.org]]: UI addons (M10): the =ui:= manifest section, declarative frame files and templates, =lf.ui=, saved variables, replacing built-in frames, bindings
@@ -40,6 +40,8 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 | =src/ui/lf-ui-skin.{h,c}=              | =LfUiSkin= interface, =lf_ui_skin_new()= |
 | =src/ui/lf-ui-skin-classic.{h,c}=      | =LfUiSkinClassic= |
 | =src/ui/lf-ui-skin-modern.{h,c}=       | =LfUiSkinModern= |
+| =src/ui/lf-ui-skin-plus.{h,c}=         | =LfUiSkinPlus= |
+| =src/ui/lf-ui-theme.c=                 | =LfUiTheme= palettes (=ui.theme=; private header) |
 | =src/ui/lf-ui-hud.{h,c}=               | the classic HUD |
 | =src/ui/lf-ui-private.h=               | internals shared by the files above (not installed, not scanned) |
 | =src/ui/windows/actionbar/*.{h,c}=     | the action bars on the HUD, the macro window, the key binding window (M8; [[file:action-bars.org][action-bars.org]]) |

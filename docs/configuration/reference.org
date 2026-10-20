@@ -97,7 +97,8 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =audio.music-enabled= | boolean | =true= |  | Play MIDI.BSA music chosen by the song manager |
 | =audio.alternate-music= | boolean | =false= |  | Use Daggerfall Unity's alternate song lists (AlternateMusic) for exteriors and dungeons |
 | =ui.skin= | enum | =classic= | classic, modern, plus | UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once |
-| =ui.scale= | integer | =0= | 0 .. 16 | UI scale factor (0: the largest whole factor that fits the window) |
+| =ui.theme= | enum | =ellesmere= | ellesmere, gilt | Colour set of the modern and Plus skins: ellesmere (dark panels, teal accent; the default) or gilt (the original slate-and-gold panels). Switches at once |
+| =ui.scale= | integer | =0= | 0 .. 16 | Pixels per virtual unit (0: classic uses the largest whole factor that fits; modern and plus keep the pixel size of a 1280x720 window, so a larger window shows more instead of stretching that layout). 1..16 is an explicit size, never more than fits a 320x200 window |
 | =ui.crosshair= | boolean | =true= |  | Draw a crosshair in the middle of the view |
 | =ui.quest-clocks-as-countdown= | boolean | =false= |  | Quest texts show the days left on a quest clock instead of the days it was set to (Daggerfall Unity ShowQuestJournalClocksAsCountdown) |
 | =ui.addons-enabled= | boolean | =true= |  | Load UI addons (mods with a ui: section; never with --no-mods) |

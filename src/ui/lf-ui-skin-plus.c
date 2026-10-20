@@ -8,14 +8,17 @@
  * art decoding) and adds librefall's own art, all generated here at run
  * time from signed distances to a rounded rectangle:
  *
- * - FRAME: a dark body with a gilt rim, a dark keyline, an inner
+ * - FRAME: a dark body with the theme's rim, a dark keyline, an inner
  *   highlight and four corner studs; drawn around every window's art,
  *   over a soft drop shadow;
- * - PLATE: a light grey vertical gradient with a bright rim, drawn
- *   tinted by a fill's colour so librefall's own filled windows keep
- *   their colours;
- * - GLOW: a warm rim fading inwards, clear in the middle; the hover
- *   glow of buttons.
+ * - PLATE: a light vertical gradient with a bright rim, drawn tinted
+ *   by a fill's colour so librefall's own filled windows keep their
+ *   colours;
+ * - GLOW: the theme's accent fading inwards, clear in the middle; the
+ *   hover glow of buttons.
+ *
+ * The colours come from the active LfUiTheme (ui.theme).  A change
+ * drops the uploaded panels on the next pass so they are built again.
  *
  * Panels are nine-sliced: the image's LF_UI_SKIN_PLUS_PANEL_SLICE
  * corners keep a fixed size in virtual units, the edges and centre
@@ -25,6 +28,7 @@
 
 #include "librefall.h"
 #include "ui/lf-ui-private.h"
+#include "ui/lf-ui-theme-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -53,6 +57,7 @@ struct _LfUiSkinPlus {
 	gfloat          scale;                /* of the current pass */
 	gboolean        gpu_ready;            /* a begin() ran since the last release */
 	GrlTexture     *textures[N_PANELS];   /* owned, nullable: uploaded panels */
+	LfUiTheme       panel_theme;          /* theme those textures were built for */
 
 	/* what the current pass drew (lf_ui_skin_plus_get_pass_counts()) */
 	guint           frames;
@@ -129,9 +134,9 @@ over(
 
 /*
  * frame_pixel:
- * The frame: body (dark slate, lighter at the top), inner highlight
- * 4..5 px in, a dark keyline 2.5..4 px in, the gilt rim on the outer
- * 2.5 px (brighter at the top), and gilt studs in the corner slices.
+ * The frame from the active theme: body lighter at the top, inner
+ * highlight 4..5 px in, a dark keyline 2.5..4 px in, the rim on the
+ * outer 2.5 px (brighter at the top), and studs in the corner slices.
  */
 static void
 frame_pixel(
@@ -140,29 +145,24 @@ frame_pixel(
 	gfloat  d,
 	gfloat *rgba
 ){
-	static const gfloat body_top[4] = { 0.13f, 0.15f, 0.20f, 0.97f };
-	static const gfloat body_bottom[4] = { 0.06f, 0.07f, 0.10f, 0.97f };
-	static const gfloat rim_top[4] = { 0.93f, 0.78f, 0.45f, 1.0f };
-	static const gfloat rim_bottom[4] = { 0.62f, 0.46f, 0.22f, 1.0f };
-	static const gfloat keyline[4] = { 0.02f, 0.02f, 0.03f, 1.0f };
-	static const gfloat highlight[4] = { 1.0f, 1.0f, 1.0f, 0.12f };
-	static const gfloat stud[4] = { 0.98f, 0.88f, 0.60f, 1.0f };
+	const LfUiThemePalette *theme;
 	gfloat size;
 	gfloat t;
 	gfloat c;
 	gfloat sx;
 	gfloat sy;
 
+	theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
 	size = (gfloat)LF_UI_SKIN_PLUS_PANEL_IMAGE_SIZE;
 	t = y / size;
 	if (d > -2.5f)
-		mix(rim_top, rim_bottom, t, rgba);
+		mix(theme->rim_top, theme->rim_bottom, t, rgba);
 	else if (d > -4.0f)
-		memcpy(rgba, keyline, sizeof(gfloat) * 4);
+		memcpy(rgba, theme->keyline, sizeof(gfloat) * 4);
 	else {
-		mix(body_top, body_bottom, t, rgba);
+		mix(theme->body_top, theme->body_bottom, t, rgba);
 		if (d > -5.0f)
-			over(rgba, highlight);
+			over(rgba, theme->highlight);
 	}
 
 	/* a stud in the middle of each corner slice, over the keyline */
@@ -170,7 +170,7 @@ frame_pixel(
 	sx = x < size * 0.5f ? c : size - c;
 	sy = y < size * 0.5f ? c : size - c;
 	if ((x - sx) * (x - sx) + (y - sy) * (y - sy) <= 2.2f * 2.2f)
-		memcpy(rgba, stud, sizeof(gfloat) * 4);
+		memcpy(rgba, theme->stud, sizeof(gfloat) * 4);
 }
 
 /* the plate: a light gradient (tinted when drawn) with a bright rim */
@@ -180,30 +180,31 @@ plate_pixel(
 	gfloat  d,
 	gfloat *rgba
 ){
-	static const gfloat top[4] = { 0.95f, 0.95f, 0.95f, 1.0f };
-	static const gfloat bottom[4] = { 0.62f, 0.62f, 0.64f, 1.0f };
-	static const gfloat rim[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-	static const gfloat edge[4] = { 0.30f, 0.30f, 0.32f, 1.0f };
+	const LfUiThemePalette *theme;
 
+	theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
 	if (d > -1.5f)
-		memcpy(rgba, edge, sizeof(gfloat) * 4);
+		memcpy(rgba, theme->plate_edge, sizeof(gfloat) * 4);
 	else if (d > -2.5f)
-		memcpy(rgba, rim, sizeof(gfloat) * 4);
+		memcpy(rgba, theme->plate_rim, sizeof(gfloat) * 4);
 	else
-		mix(top, bottom, y / (gfloat)LF_UI_SKIN_PLUS_PANEL_IMAGE_SIZE, rgba);
+		mix(theme->plate_top, theme->plate_bottom,
+		    y / (gfloat)LF_UI_SKIN_PLUS_PANEL_IMAGE_SIZE, rgba);
 }
 
-/* the glow: warm, strongest on the rim, gone 7 px in */
+/* the glow: the theme's accent, strongest on the rim, gone 7 px in */
 static void
 glow_pixel(
 	gfloat  d,
 	gfloat *rgba
 ){
+	const LfUiThemePalette *theme;
 	gfloat t;
 
-	rgba[0] = 1.0f;
-	rgba[1] = 0.84f;
-	rgba[2] = 0.48f;
+	theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
+	rgba[0] = theme->glow[0];
+	rgba[1] = theme->glow[1];
+	rgba[2] = theme->glow[2];
 	t = CLAMP(1.0f + d / 7.0f, 0.0f, 1.0f);
 	rgba[3] = 0.85f * t * t;
 }
@@ -578,6 +579,14 @@ plus_begin(
 	LfUiSkinPlus *self;
 
 	self = LF_UI_SKIN_PLUS(skin);
+	/* a theme change rebuilds the panels; the images are generated */
+	if (self->panel_theme != lf_ui_theme_get_active()) {
+		guint i;
+
+		for (i = 0; i < N_PANELS; i++)
+			g_clear_object(&self->textures[i]);
+		self->panel_theme = lf_ui_theme_get_active();
+	}
 	lf_ui_skin_begin(LF_UI_SKIN(self->modern), screen_width, screen_height);
 	self->scale = lf_ui_skin_modern_compute_scale(lf_ui_skin_modern_get_scale(self->modern),
 	                                              screen_width, screen_height);

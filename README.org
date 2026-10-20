@@ -91,3 +91,5 @@ make gir            # Librefall-1.gir / .typelib
 * License
 
 AGPL-3.0-or-later.  Portions are ported from Daggerfall Unity and Daggerfall Online (both MIT); see [[file:docs/licenses.org][docs/licenses.org]].  No Bethesda game data, text or art is included or redistributed: everything is read from your own install at run time.
+
+The default modern UI theme (=ui.theme= =ellesmere=) is inspired by [[https://www.curseforge.com/wow/addons/ellesmereui][EllesmereUI]] by Ellesmere, a World of Warcraft interface.  That is inspiration only: EllesmereUI reserves all rights, and none of its code, art, fonts or saved variables are included.  The panels and colours are librefall's own.  See [[file:docs/licenses.org][docs/licenses.org]].
