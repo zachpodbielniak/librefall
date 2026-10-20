@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall control multibox m22
 #+created: 2026-10-19T18:00:00-04:00
-#+updated: 2026-10-19T18:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T17:15:43-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -99,7 +99,7 @@ Wayland gives a client no say over where its window goes (the M16 launcher's =mu
 
 ** Starting the boxes through gowl
 
-With =multibox.compositor-spawn= (on) and the gowl placer, the launcher has gowl start every client (=lf_box_placer_spawn()=, gowl's =spawn= method with =floating=, the slot's =x=, =y=, =width=, =height= (=relative_to: layout=), its output and =multibox.tag=): gowl matches the first window to the pid it started and opens it floating in its slot, so no box is drawn tiled for a frame.  The client gets the launcher's environment and working directory, except =WAYLAND_DISPLAY=, =WAYLAND_SOCKET=, =DISPLAY= and =XDG_RUNTIME_DIR=: the window always opens on the compositor that starts it.  Its output goes to gowl's log.  It is not the launcher's child: the launcher watches it with a pidfd (=pidfd_open=; polling once a second without one) and cannot know its exit status, so it counts as having ended well.  If =spawn= fails, or with sway, none, or =multibox.compositor-spawn: false=, the launcher starts the client itself as before; under gowl its window then opens tiled and floats into its slot within about 150 ms.
+With =multibox.compositor-spawn= (on) and the gowl placer, the launcher has gowl start every client (=lf_box_placer_spawn()=, gowl's =spawn= method with =floating=, the slot's =x=, =y=, =width=, =height= (=relative_to: layout=), its output and =multibox.tag=): gowl matches the first window to the pid it started and opens it floating in its slot, so no box is drawn tiled for a frame.  The program is =lf_box_launch_program()=, the launcher's own binary.  gowl execs the path in the compositor process; under =cmacs --gowl= that process is emacs, and a literal =/proc/self/exe= would start emacs (a frame with no game window) instead of librefall.  The client gets the launcher's environment and working directory, except =WAYLAND_DISPLAY=, =WAYLAND_SOCKET=, =DISPLAY= and =XDG_RUNTIME_DIR=: the window always opens on the compositor that starts it.  Its output goes to gowl's log.  It is not the launcher's child: the launcher watches it with a pidfd (=pidfd_open=; polling once a second without one) and cannot know its exit status, so it counts as having ended well.  If =spawn= fails, or with sway, none, or =multibox.compositor-spawn: false=, the launcher starts the same binary itself; under gowl its window then opens tiled and floats into its slot within about 150 ms.
 
 ** Finding the box windows
 

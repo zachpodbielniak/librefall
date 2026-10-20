@@ -533,6 +533,23 @@ test_gowl_events(
 	g_assert_cmpuint(lf_box_controller_get_focused(f->controller), ==, 7);
 }
 
+/* the client executable is this process's binary, never the literal
+ * /proc/self/exe a compositor would exec as itself */
+static void
+test_launch_program(void)
+{
+	g_autofree gchar *program = NULL;
+	g_autofree gchar *self_exe = NULL;
+
+	program = lf_box_launch_program("librefall");
+	self_exe = g_file_read_link("/proc/self/exe", NULL);
+	g_assert_nonnull(program);
+	g_assert_cmpstr(program, !=, "/proc/self/exe");
+	g_assert_true(g_path_is_absolute(program));
+	g_assert_true(g_file_test(program, G_FILE_TEST_IS_EXECUTABLE));
+	g_assert_cmpstr(program, ==, self_exe);
+}
+
 /* the compositor starts a box floating in its slot (no tiled frame) */
 static void
 test_spawn(
@@ -568,6 +585,8 @@ test_spawn(
 	g_assert_cmpint(json_object_get_int_member(params, "y"), ==, slot->frame.y);
 	g_assert_cmpint(json_object_get_int_member(params, "width"), ==, slot->frame.width);
 	g_assert_cmpint(json_object_get_int_member(params, "height"), ==, slot->frame.height);
+	g_assert_cmpstr(json_array_get_string_element(json_object_get_array_member(params, "argv"), 0), ==,
+	               "/usr/bin/librefall");
 	g_assert_cmpstr(json_array_get_string_element(json_object_get_array_member(params, "argv"), 2), ==, "box-3");
 	g_assert_true(json_object_has_member(params, "cwd"));
 	/* the caller's environment, never another compositor's display */
@@ -576,6 +595,27 @@ test_spawn(
 	g_assert_false(json_object_has_member(env, "WAYLAND_DISPLAY"));
 	g_assert_false(json_object_has_member(env, "XDG_RUNTIME_DIR"));
 	g_unsetenv("LF_SPAWN_MARK");
+
+	/* gowl execs argv[0] in the compositor.  /proc/self/exe there is
+	 * emacs under cmacs --gowl, so the spawn carries the resolved binary. */
+	{
+		const gchar *self_argv[] = { "/proc/self/exe", "--profile", "box-3", NULL };
+		g_autofree gchar *self_exe = NULL;
+		const gchar *spawned;
+
+		self_exe = lf_box_launch_program(NULL);
+		lf_test_gowl_clear_calls(f->gowl);
+		g_assert_true(lf_box_placer_spawn(f->placer, self_argv, slot, &pid, &error));
+		g_assert_no_error(error);
+		g_clear_pointer(&calls, g_ptr_array_unref);
+		calls = lf_test_gowl_calls(f->gowl, "spawn");
+		g_assert_cmpuint(calls->len, ==, 1);
+		params = (JsonObject *)g_ptr_array_index(calls, 0);
+		spawned = json_array_get_string_element(json_object_get_array_member(params, "argv"), 0);
+		g_assert_cmpstr(spawned, ==, self_exe);
+		g_assert_cmpstr(spawned, !=, "/proc/self/exe");
+		g_assert_true(g_path_is_absolute(spawned));
+	}
 
 	/* no compositor protocol: the launcher starts it itself */
 	outputs = lf_box_parse_screen(NULL, NULL);
@@ -1259,6 +1299,7 @@ main(
 	g_test_add("/box-controller/lineup-and-swap", Fx, NULL, fx_setup, test_lineup_and_swap, fx_teardown);
 	g_test_add("/box-controller/gowl-events", Fx, NULL, fx_setup, test_gowl_events, fx_teardown);
 	g_test_add("/box-controller/spawn", Fx, NULL, fx_setup, test_spawn, fx_teardown);
+	g_test_add_func("/box-controller/launch-program", test_launch_program);
 	g_test_add_func("/box-controller/channel", test_channel);
 	g_test_add_func("/box-controller/seating", test_seating);
 	g_test_add_func("/box-controller/commands", test_commands);
