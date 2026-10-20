@@ -415,6 +415,39 @@ test_arrangements(void)
 	g_assert_cmpfloat(compass[1] + compass[3], >, canvas_h * 0.9f);
 }
 
+/*
+ * The M22 integration (batch 3's window review): in the classic
+ * arrangement a banner line too wide to stay centred ("You are entering
+ * Daggerfall.") is stepped aside from the quest tracker, and keeps
+ * LF_HUD_LAYOUT_ASIDE_GAP clear of it instead of running up to its first
+ * line.
+ */
+static void
+test_banner_beside_tracker(void)
+{
+	g_autoptr(LfHudLayout) layout = NULL;
+	gfloat canvas_w;
+	gfloat canvas_h;
+	gfloat messages[4];
+	gfloat tracker[4];
+
+	layout = new_layout();
+	canvas_for(LF_HUD_ARRANGEMENT_CLASSIC, 1280, 800, &canvas_w, &canvas_h);
+	lf_hud_layout_set_extent(layout, "quest-tracker", TRUE, 118.0f, 34.0f, 26.0f);
+	lf_hud_layout_set_extent(layout, "messages", TRUE, 130.0f, 9.0f, 9.0f);
+	lf_hud_layout_solve(layout, LF_HUD_ARRANGEMENT_CLASSIC, canvas_w, canvas_h);
+	g_assert_true(solved(layout, "messages", messages));
+	g_assert_true(solved(layout, "quest-tracker", tracker));
+	/* side by side in one row: the gap between them */
+	if (messages[1] < tracker[1] + tracker[3] && tracker[1] < messages[1] + messages[3]) {
+		if (messages[0] < tracker[0])
+			g_assert_cmpfloat(tracker[0] - (messages[0] + messages[2]), >=, LF_HUD_LAYOUT_ASIDE_GAP - 0.01f);
+		else
+			g_assert_cmpfloat(messages[0] - (tracker[0] + tracker[2]), >=, LF_HUD_LAYOUT_ASIDE_GAP - 0.01f);
+	}
+	g_assert_false(overlap(messages, tracker));
+}
+
 /* short of room: the lowest priority shrinks, then goes; a piece too big
  * for its region gives way itself; the player's placement wins */
 static void
@@ -920,6 +953,7 @@ main(
 
 	g_test_add_func("/hud-overlap/regions", test_regions);
 	g_test_add_func("/hud-overlap/arrangements", test_arrangements);
+	g_test_add_func("/hud-overlap/banner-beside-tracker", test_banner_beside_tracker);
 	g_test_add_func("/hud-overlap/room", test_room);
 	g_test_add_func("/hud-overlap/modern-ui-preset", test_modern_ui_preset);
 	g_test_add("/hud-overlap/frames", Fx, NULL, fx_setup, test_frames, fx_teardown);
