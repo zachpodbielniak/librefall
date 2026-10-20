@@ -137,7 +137,7 @@ main () {
 	local mode="${2}"
 	shift 3
 	mkdir -p -- "${shots}"
-	shots="$(cd -- "${shots}" && pwd)"
+	shots="$(CDPATH="" cd -- "${shots}" && pwd)"
 	export GIO_USE_PROXY_RESOLVER=dummy
 	# never the user's configuration, data, caches, state or runtime
 	# directory (the socket, instance m22-control, goes there too)
