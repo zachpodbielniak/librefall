@@ -2126,9 +2126,16 @@ test_session_deck_cut(
 	guint allies;
 	guint id;
 	guint helm_id;
+	LfEncounters *encounters;
 	gdouble morale;
 
 	(void)data;
+	/* six minutes off the decks can roll a wilderness encounter off the
+	   clock seed; count_crews() counts every hostile, and that foe is
+	   not a deck hand */
+	encounters = lf_session_get_encounters(t->session);
+	g_assert_nonnull(encounters);
+	lf_encounters_set_enabled(encounters, FALSE);
 	pirate = deck_pair(t, &helm);
 	id = pirate->id;
 	helm_id = helm->id;
