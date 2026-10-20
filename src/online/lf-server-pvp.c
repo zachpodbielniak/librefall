@@ -2584,6 +2584,10 @@ bot_evade(
 	gfloat point[3];
 	LfBotRole role;
 
+	/* set by nearest_enemy(); zeroed for older compilers that cannot see
+	 * through the short circuit (the AppImage's Ubuntu gcc) */
+	memset(enemy, 0, sizeof(enemy));
+	d = 0.0;
 	if (!lf_server_get_player_position(self->server, f->account, at) ||
 	    !nearest_enemy(self, m, f, at, enemy, &d) || d < 0.01) {
 		f->kiting = FALSE;
