@@ -129,6 +129,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.target-frame= | boolean | =false= |  | A frame at the top of the screen with the name and health of the foe the player looks at or hit last (M8) |
 | =ui.pickup-feed= | boolean | =false= |  | List the items and gold the player takes in a corner of the screen for a few seconds (M8) |
 | =ui.hit-numbers= | boolean | =false= |  | Damage the player deals floats up from the foe as numbers (M8) |
+| =ui.nameplates= | enum | =off= | off, enemies, all | Nameplates over characters' heads: off, enemies (hostile foes), or all (enemies, allies, town defenders and living people). The nameplates key (V) cycles off, enemies, all for this session |
 | =ui.damage-flash= | boolean | =false= |  | The edges of the screen flash red when the player is hurt, stronger for heavier hits (M8) |
 | =ui.mode-wheel= | boolean | =false= |  | Holding the interaction-wheel key shows a wheel of the steal, grab, info and talk modes; point at one and let go to choose it (M8) |
 | =ui.hud-text-scale= | number | =1= | 0.5 .. 3 | Size of the text of the HUD's pieces (messages, quest tracker, tooltips, plaques, feed, hit numbers), apart from ui.scale (M8) |
@@ -140,7 +141,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =ui.language= | string | ="auto"= |  | Language code of the interface ("de", "pt_BR"), or "auto" for the environment's; a language without a translation pack runs in English (M9) |
 | =ui.translation-pack= | string | =null= |  | Directory of a Daggerfall Unity translation pack (its Text folder: *.csv string tables, Books/*-LOC.txt, Quests/*-LOC.txt, NameGen.txt; null: $XDG_DATA_HOME/librefall/translations/LANGUAGE when present) (M9) |
 | =ui.fallback-font= | string | =null= |  | TTF or OTF font for characters the classic FNT fonts lack (null: the pack's Fonts/FONT000n-SDF face, else, with a pack, an installed free font found through fontconfig) (M9) |
-| =ui.map-window= | enum | =classic= | classic, unified | classic: M opens the automap or town map and V the travel map, each its own window; unified: both open one map window with world, region, town and dungeon tabs, the tabs offered by where the player stands (M10) |
+| =ui.map-window= | enum | =classic= | classic, unified | classic: M opens the automap or town map and RightShift+V the travel map, each its own window; unified: both open one map window with world, region, town and dungeon tabs, the tabs offered by where the player stands (M10) |
 | =ui.held-map= | boolean | =false= |  | The map key (and M with ui.map-window unified) raises a hand-drawn map held in the hands instead of opening a window; the held-map action raises it always (M10) |
 | =ui.dungeon-map= | enum | =classic= | classic, floor, inked | How the map window's dungeon tab draws first: classic (the automap's 3D render), floor (a 2D plan, one storey at a time) or inked (the 3D map inked by hand on parchment) (M10) |
 | =enhancements.enemy-infighting= | boolean | =true= |  | Enemies of different teams fight each other (Daggerfall Unity EnemyInfighting) |

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall map ui m10
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 0.1.1
 
 The one map window (=LF_UI_WINDOW_KIND_MAP=, nick =map=, root =MapWindow=) is built by =lf_ui_map_window_install()= from =lf_ui_windows_install()= with the frame helpers of the built-in windows ([[file:../ui/windows.org][ui/windows.org]]), on a 320 x 200 panel in both skins.  The windows stack opens and closes it and the game pauses while it is open; its root takes the keyboard while shown.
 
@@ -53,7 +53,7 @@ The one map window (=LF_UI_WINDOW_KIND_MAP=, nick =map=, root =MapWindow=) is bu
 
 - =map= (unbound): toggles the window on the place's default tab (the held map with =ui.held-map=);
 - =held-map= (unbound): raises and lowers the held map ([[file:held-map.org][held-map.org]]);
-- =ui.map-window= (=classic=, =unified=; default =classic=): unified sends M (=automap=) to the window on the place's default tab (the held map with =ui.held-map=) and V (=travel-map=) to its world tab (V again on the world tab closes it); classic leaves both keys to the classic windows;
+- =ui.map-window= (=classic=, =unified=; default =classic=): unified sends M (=automap=) to the window on the place's default tab (the held map with =ui.held-map=) and RightShift+V (=travel-map=) to its world tab (RightShift+V again on the world tab closes it); classic leaves both keys to the classic windows;
 - =ui.held-map= (default false);
 - =ui.dungeon-map= (=classic=, =floor=, =inked=; default =classic=): the dungeon tab's first style.
 

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall travel ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -73,7 +73,7 @@ Differences from DFU: the player's region is named rather than flashed on the ov
 
 * Until the contract wires it
 
-The window is the =LfUiWindowKind= =travel-map=: =lf_ui_windows_install()= builds it, its view state lives in the windows' state, the =travel-map= action (V) toggles it and the game holds the simulation while it is open (applied by the M6 contract).
+The window is the =LfUiWindowKind= =travel-map=: =lf_ui_windows_install()= builds it, its view state lives in the windows' state, the =travel-map= action (RightShift+V) toggles it and the game holds the simulation while it is open (applied by the M6 contract). V cycles nameplates ([[file:../ui/hud-pieces.org][ui/hud-pieces.org]]).
 
 * Quest marks (M8)
 

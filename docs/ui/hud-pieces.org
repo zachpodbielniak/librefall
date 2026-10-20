@@ -3,10 +3,10 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui hud m8
 #+created: 2026-10-17T18:00:00-04:00
-#+updated: 2026-10-17T18:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 0.1.1
 
-M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  Pieces of a modern HUD beside the classic one ([[file:hud.org][hud.org]]): every one is off by default (a plain run stays the base game), each has its own =ui.*= option, and =ui.modern-hud= turns them all on at once.  Where they sit is the HUD layout ([[file:hud-layout.org][hud-layout.org]]); the camera zoom of the same unit is in [[file:../game/camera.org][game/camera.org]].
+M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  Pieces of a modern HUD beside the classic one ([[file:hud.org][hud.org]]): every one is off by default (a plain run stays the base game), each has its own =ui.*= option, and =ui.modern-hud= turns them all on at once.  Nameplates are not one of those pieces: V cycles them on their own, and =ui.modern-hud= leaves them off.  Where they sit is the HUD layout ([[file:hud-layout.org][hud-layout.org]]); the camera zoom of the same unit is in [[file:../game/camera.org][game/camera.org]].
 
 * Model and presentation
 
@@ -20,6 +20,7 @@ The models live on the session and work headless (play scripts, addons, servers 
 | =LfTargetFrame= | =hud/lf-target-frame.h= | final GObject, signal =changed= | which foe the target frame shows |
 | =LfPickupFeed= | =hud/lf-pickup-feed.h= | final GObject over libregnum's =LrgFeed= | items and gold taken |
 | =LfHitNumbers= | =hud/lf-hit-numbers.h= | final GObject over libregnum's =LrgFloatingText= | damage numbers, the damage flash |
+| =LfNameplate= | =hud/lf-nameplates.h= | boxed record, =lf_nameplates_collect()= | who gets a plate over the head, and the V cycle |
 | =LfInteractionWheel= | =hud/lf-interaction-wheel.h= | final GObject over libregnum's =LrgRadialMenu= | the activation modes as a wheel |
 | =LfHudLayout= | =hud/lf-hud-layout.h= | final GObject over libregnum's =LrgHudLayout= | [[file:hud-layout.org][hud-layout.org]] |
 | HUD frames | =ui/windows/hud/lf-ui-hud-pieces.h= | frame tree =HudPieces= | the pieces on the screen, the layout applied to every piece |
@@ -96,6 +97,12 @@ M13 (U13.3): with =hunts.enabled= and a hunt under way, =HudHuntTracker= (=...Ba
 
 Gaps (G10): two more kinds of number, each behind its own option.  =ui.hit-number-misses=: a blow of the player's that misses (the melee's =miss= signal) puts a grey "Miss" on the foe, or two metres ahead for a swing at thin air.  =ui.hit-number-heals=: health the player gets back (the HUD notes the player's health every tick) rises as a green "+N" at the feet.  Both need =ui.hit-numbers=.
 
+* Nameplates
+
+=ui.nameplates= (=off=, =enemies=, =all=; default =off=) draws a plate over a character's head: the name, and a health bar when the character has combat health.  V cycles the three steps for this session.  =off= draws nothing.  =enemies= draws hostile foes.  =all= adds allies, town defenders and living people.  Neutrals (a passive foe that is not on the player's side) stay hidden in every step, and so do the player and the dead.  A townsperson has no combat health, so that plate is the name alone.  Plates farther than 40 m from the eye are left out, and at most 16 are drawn, the nearest first.  Each plate's bottom sits just above the head (=LF_NAMEPLATES_HEAD_HEIGHT=, above the hit numbers).  Hostile names use the theme's hostile colour and friendly names its friendly colour.  The plates hide while a window is open, while the view is unset, and while the head is off the screen.  They are drawn on every skin and are not part of =ui.modern-hud=.
+
+The frames are =HudNameplates= (=HudNameplate0= .. =HudNameplate15=, each =...Name=, =...BarBack= and =...Bar=).  =lf_nameplates_collect()= is the choice of who, so a test can run it without a window; the HUD pieces only project the records.
+
 * The interaction mode wheel
 
 =ui.mode-wheel=: holding =interaction-wheel= (Tab) opens a wheel of Daggerfall's activation modes in their order clockwise from the top: steal, grab, info, talk, with the current mode selected.  While it is open the mouse moves its pointer instead of the view (=lf_game_mouse_look_m8()=), the wheel steps it; letting the key go sets the mode pointed at (=lf_activation_set_mode()=) and posts "Talk mode." on the message line.  The four mode keys (F1 .. F4) keep working.  The mode icon of the large HUD and =ui.interaction-mode-icon= show the result as before.
@@ -110,8 +117,8 @@ Gaps (G10): two more kinds of number, each behind its own option.  =ui.hit-numbe
 
 * Frames
 
-=HudPieces= (stratum low, no clicks) holds =HudDamageFlash= (=HudDamageFlashTop0= .. =Right2=), =HudWorldTooltip= (=...Back=, =...Title=, =...Action=, =...Detail=), =HudQuickLoot= (=...Back=, =...Select=, =...Title=, =...Row0= .. =...Row5=, =...Hint=), =HudTargetFrame= (=...Back=, =...Name=, =...Badge=, =...BarBack=, =...Bar=, =...Hint=), =HudTargetOfTarget= and =HudFocusFrame= (each =...Back=, =...Name=, =...BarBack=, =...Bar=; tab targeting), =HudPickupFeed= (=...Row0= .. =...Row5=), =HudHitNumbers= (=HudHitNumber0= .. =HudHitNumber15=) and =HudModeWheel= (stratum high: =...Title=, =...Item0= .. =...Item3= with =...Text=).  Pieces hide while a built-in window is open; addons may hide or replace them by name ([[file:addons.org][addons.org]]).
+=HudPieces= (stratum low, no clicks) holds =HudDamageFlash= (=HudDamageFlashTop0= .. =Right2=), =HudWorldTooltip= (=...Back=, =...Title=, =...Action=, =...Detail=), =HudQuickLoot= (=...Back=, =...Select=, =...Title=, =...Row0= .. =...Row5=, =...Hint=), =HudTargetFrame= (=...Back=, =...Name=, =...Badge=, =...BarBack=, =...Bar=, =...Hint=), =HudTargetOfTarget= and =HudFocusFrame= (each =...Back=, =...Name=, =...BarBack=, =...Bar=; tab targeting), =HudPickupFeed= (=...Row0= .. =...Row5=), =HudHitNumbers= (=HudHitNumber0= .. =HudHitNumber15=), =HudNameplates= (=HudNameplate0= .. =HudNameplate15=, each =...Name=, =...BarBack=, =...Bar=) and =HudModeWheel= (stratum high: =...Title=, =...Item0= .. =...Item3= with =...Text=).  Pieces hide while a built-in window is open; addons may hide or replace them by name ([[file:addons.org][addons.org]]).
 
 * Scripts and tests
 
-=lf.hud.*= reads and drives everything here ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  =tests/test-hud.c= (models over the synthetic world: tooltips of piles, bodies, people, foes, doors, levers and exits, modes, the hook; plaque cycling and taking; target selection; the feed; numbers, the flash and =damage-applied=; the wheel; the layout file; the preset), =tests/test-ui-hud-pieces.c= (the frames, the text size, windows, the layout on screen, the editor), =tests/window/m8-hud.lua= and =m8-hud-modern.lua= (screenshots of every piece in both skins).
+=lf.hud.*= reads and drives everything here ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  =tests/test-hud.c= (models over the synthetic world: tooltips of piles, bodies, people, foes, doors, levers and exits, modes, the hook; plaque cycling and taking; target selection; the feed; numbers, the flash and =damage-applied=; the wheel; the layout file; the preset), =tests/test-nameplates.c= (the V cycle, =ui.nameplates=, who is collected), =tests/test-ui-hud-pieces.c= (the frames, the text size, windows, the layout on screen, the editor, a plate projected over a foe), =tests/window/m8-hud.lua= and =m8-hud-modern.lua= (screenshots of every piece in both skins).

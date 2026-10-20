@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T12:00:00-04:00
-#+version: 0.4.1
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 0.4.2
 
 The user interface is a tree of frames modelled on World of Warcraft's: built-in windows and UI addons (M10) use the same API, and a skin decides how everything looks.  It lives only on the presentation side (=LfGame=); headless sessions have no UI.  Implemented by M2 unit U2.7 ([[file:../design/m2-contract.org][m2-contract.org]]).
 
@@ -21,7 +21,7 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 - [[file:action-bars.org][action-bars.org]]: the action bars (M8): slots of spells, items, equipment sets, macros and actions, cooldowns, counts, pages, the HUD, dragging, gamepad glyphs and cursor assist, equipment sets
 - [[file:macros.org][macros.org]]: macros (M8): the language, slash commands and conditions, =/run= code as tasks on a per-frame budget, cancellation, mod commands, the macro window, the account's macros
 - [[file:key-bindings.org][key-bindings.org]]: the grouped key binding catalogue (M8): conflicts, mod actions, the key binding window, quick-bind mode, labels and glyphs
-- [[file:hud-pieces.org][hud-pieces.org]]: the modern HUD pieces (M8): world tooltips, the quick-loot plaque, the foe target frame, the pickup feed, hit numbers, the damage flash, the interaction mode wheel, the HUD text size, the modern HUD preset
+- [[file:hud-pieces.org][hud-pieces.org]]: the modern HUD pieces (M8): world tooltips, the quick-loot plaque, the foe target frame, the pickup feed, hit numbers, nameplates (V), the damage flash, the interaction mode wheel, the HUD text size, the modern HUD preset
 - [[file:hud-layout.org][hud-layout.org]]: the HUD layout (M8): moving, locking, hiding and resetting every HUD piece, the layout editor, the account's =hud-layout.yaml=
 - [[file:gamepad-navigation.org][gamepad-navigation.org]]: the focus ring (M21): driving every window with the d-pad, confirm, back and the bumpers
 - [[file:character-windows.org][character-windows.org]]: the character windows (M8): the skills tracker, the reputation window, the achievements window, the achievement toast
@@ -49,7 +49,7 @@ The user interface is a tree of frames modelled on World of Warcraft's: built-in
 | =src/ui/windows/hud/lf-ui-hud-layout-window.{h,c}= | the HUD layout editor (M8; [[file:hud-layout.org][hud-layout.org]]) |
 | =src/ui/windows/character/lf-ui-character-windows.{h,c}= | the skills, reputation and achievements windows, the achievement toast (M8; [[file:character-windows.org][character-windows.org]]) |
 | =src/character/*.{h,c}= | the skills tracker's and the reputation window's models (M8; [[file:character-windows.org][character-windows.org]]) |
-| =src/hud/*.{h,c}=                      | the HUD's models: =LfHud=, tooltips, quick loot, target frame, pickup feed, hit numbers, mode wheel, layout (M8; [[file:hud-pieces.org][hud-pieces.org]]) |
+| =src/hud/*.{h,c}=                      | the HUD's models: =LfHud=, tooltips, quick loot, target frame, pickup feed, hit numbers, nameplates, mode wheel, layout (M8; [[file:hud-pieces.org][hud-pieces.org]]) |
 | =src/ui/windows/magic/*.{h,c}=         | the M5 magic windows and HUD icons ([[file:magic-windows.org][magic-windows.org]]; =lf-ui-magic-private.h= holds their shared widgets) |
 | =src/ui/lf-ui-events.{h,c}=            | the UI event catalogue, =LfUiEventBridge= |
 | =src/ui/addons/*.{h,c}=                | =LfUiAddonHost=, frame files ([[file:addons.org][addons.org]]) |

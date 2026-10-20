@@ -163,6 +163,7 @@ local steps = {
 	  end,
 	  check = function()
 		lf.test.assert(lf.ui.is_open("travel-map"), "the Map button opens the travel map")
+		lf.test.press_key("RightShift")
 		lf.test.press_key("V")
 	  end },
 	{ name = "07-door-beacon", wait = 40,

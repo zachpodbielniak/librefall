@@ -125,7 +125,7 @@ lf_ui_travel_map_window_is_open(LfUiManager *ui);
  * @ui: the UI manager
  * @error: return location for a #GError
  *
- * The `travel-map` action (V): closes an open map, else opens it.
+ * The `travel-map` action (RightShift+V): closes an open map, else opens it.
  *
  * Returns: %TRUE when the map is open afterwards
  */

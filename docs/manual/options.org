@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-20T21:00:00-04:00
-#+version: 1.1.1
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 1.1.2
 
 * Where options come from
 
@@ -294,6 +294,7 @@ The interface.  The modern UI is one switch: =--modern-ui= for a run ([[file:com
 | =ui.target-frame= | =false= | boolean | A frame at the top of the screen with the name, level and health of the foe the player looks at or hit last (M8) |
 | =ui.pickup-feed= | =false= | boolean | List the items and gold the player takes in a corner of the screen for a few seconds (M8) |
 | =ui.hit-numbers= | =false= | boolean | Damage the player deals floats up from the foe as numbers (M8) |
+| =ui.nameplates= | =off= | off, enemies, all | Plates over characters' heads: the name, and a health bar for a fighter. =off= shows none; =enemies= shows hostile foes; =all= adds allies, town defenders and living people. Neutrals, the player and the dead stay hidden. V cycles the three for this session. A value in the configuration is what the next launch reads |
 | =ui.hit-number-misses= | =false= | boolean | With =ui.hit-numbers=: a blow of yours that misses shows a grey "Miss" on the foe (gaps) |
 | =ui.hit-number-heals= | =false= | boolean | With =ui.hit-numbers=: health you get back (a potion, a spell, a rest) shows a green number at your feet (gaps) |
 | =ui.damage-flash= | =false= | boolean | The edges of the screen flash red when the player is hurt, stronger for heavier hits (M8) |
@@ -307,7 +308,7 @@ The interface.  The modern UI is one switch: =--modern-ui= for a run ([[file:com
 | =ui.language= | =auto= | language code | The language of the interface and, with a translation pack, of the game text: =de=, =fr=, =pt_BR=, or =auto= for your desktop's language; a language without a pack runs in English (M9; [[file:translations.org][translations.org]]) |
 | =ui.translation-pack= | null | directory | A Daggerfall Unity translation pack (the folder holding =Text/=); null uses =~/.local/share/librefall/translations/LANGUAGE= when it exists.  A pack that is missing or broken is an error (M9) |
 | =ui.fallback-font= | null | TTF/OTF file | The font for characters Daggerfall's fonts lack (accents, other scripts); null: the pack's =Fonts/FONT000n-SDF= face, else, while a pack is in use, an installed free font found through fontconfig (M9) |
-| =ui.map-window= | =classic= | classic, unified | =classic=: M opens the automap or town map and V the travel map, each its own window; =unified=: both open one map window with world, region, town and dungeon tabs, the tabs offered by where you stand (M10; [[file:../map/map-window.org][map/map-window.org]]) |
+| =ui.map-window= | =classic= | classic, unified | =classic=: M opens the automap or town map and RightShift+V the travel map, each its own window; =unified=: both open one map window with world, region, town and dungeon tabs, the tabs offered by where you stand (M10; [[file:../map/map-window.org][map/map-window.org]]) |
 | =ui.held-map= | =false= | boolean | The =map= key (and M with =ui.map-window= unified) raises a hand-drawn map held in the hands instead of opening a window; the =held-map= key raises it always (M10; [[file:../map/held-map.org][map/held-map.org]]) |
 | =ui.shield-widget= | =false= | boolean | Draw the shield you wear in your off hand in first person, coloured by its material; it comes up into a guard while you swing (re-derived from Daggerfall Online's shield widget; M14; [[file:../combat/first-person-widgets.org][combat/first-person-widgets.org]]) |
 | =ui.weapon-widget= | =false= | boolean | Two small bars beside the view show the condition of your readied weapon and of your shield, green to red (re-derived from Daggerfall Online's weapon widget; M14) |

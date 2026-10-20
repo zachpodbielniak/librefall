@@ -426,6 +426,7 @@
 #include "hud/lf-target-frame.h"
 #include "hud/lf-pickup-feed.h"
 #include "hud/lf-hit-numbers.h"
+#include "hud/lf-nameplates.h"
 #include "hud/lf-interaction-wheel.h"
 #include "hud/lf-hud-layout.h"
 #include "hud/lf-hud.h"

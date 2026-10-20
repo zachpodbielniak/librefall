@@ -1737,6 +1737,36 @@ lf_game_route_ui_input(LfGame *game)
 	return consumed;
 }
 
+/* V: off, then enemies, then enemies and friendlies, then off again.
+ * The mode is the config option for this session.  A value written in
+ * the configuration is what the next launch reads. */
+static void
+cycle_nameplates(LfGame *game)
+{
+	LfNameplateMode mode;
+	const gchar *text;
+
+	if (game->config == NULL)
+		return;
+	g_object_get(game->config, "ui-nameplates", &mode, NULL);
+	mode = lf_nameplate_mode_next(mode);
+	g_object_set(game->config, "ui-nameplates", mode, NULL);
+	switch (mode) {
+	case LF_NAMEPLATE_MODE_ENEMIES:
+		text = LF_TR("Nameplates: enemies.");
+		break;
+	case LF_NAMEPLATE_MODE_ALL:
+		text = LF_TR("Nameplates: enemies and friendlies.");
+		break;
+	case LF_NAMEPLATE_MODE_OFF:
+	default:
+		text = LF_TR("Nameplates off.");
+		break;
+	}
+	if (game->session != NULL)
+		lf_session_post_message(game->session, text);
+}
+
 static void
 lf_game_window_pre_update_body(
 	LrgGameTemplate *template,
@@ -1837,8 +1867,12 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "potion-maker");
 		if (lf_input_was_pressed(game->input, "item-maker"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "item-maker");
-		/* lanes: the travel map (V) and the automaps (M); M6: the quest
-		 * journal (L) */
+		/* V cycles plates over heads; the travel map is RightShift+V.
+		 * The automaps stay on M; M6: the quest journal (L) */
+		if (lf_input_was_pressed(game->input, "nameplates")) {
+			cycle_nameplates(game);
+			ui_consumed = TRUE;
+		}
 		if (lf_input_was_pressed(game->input, "travel-map"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "travel-map");
 		if (lf_input_was_pressed(game->input, "automap"))

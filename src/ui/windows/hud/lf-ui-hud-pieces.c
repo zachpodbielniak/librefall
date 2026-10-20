@@ -17,6 +17,7 @@
  *   HudPickupFeed    at the bottom right: what was taken, fading
  *   HudHitNumbers    numbers projected from the foes' heads (the view
  *                    the game sets), rising, popping and fading
+ *   HudNameplates    names and health over heads (ui.nameplates; V)
  *   HudDamageFlash   red strips at the four edges, three each so they
  *                    shade from the edge inwards
  *   HudModeWheel     the four activation modes around the centre
@@ -54,6 +55,8 @@
 #define FLASH_ALPHA        (0.32f)
 #define NUMBER_MARGIN      (4.0f)
 #define NUMBER_SCALE       (1.5f)   /* numbers read at a glance: larger than text */
+#define PLATE_W            (52.0f)  /* wide enough for a short name on 320x200 */
+#define PLATE_BAR_H        (4.0f)
 
 /* one layout piece's bookkeeping */
 typedef struct {
@@ -975,6 +978,125 @@ update_numbers(
 	set_shown(root, TRUE);
 }
 
+/* --- nameplates: a name and a health bar over each head --- */
+
+static void
+update_nameplates(
+	LfUiManager *ui,
+	PiecesState *state,
+	LfSession   *session,
+	gboolean     free_view,
+	gfloat       scale
+){
+	static const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+	LfNameplate plates[LF_NAMEPLATES_MAX];
+	const LfUiThemePalette *theme;
+	LfUiFrame *root;
+	LfNameplateMode mode;
+	gfloat canvas_w;
+	gfloat canvas_h;
+	gfloat width;
+	guint count;
+	guint shown;
+	guint i;
+
+	root = part(ui, "HudNameplates", LF_TYPE_UI_FRAME);
+	if (root == NULL)
+		return;
+	mode = LF_NAMEPLATE_MODE_OFF;
+	g_object_get(lf_ui_manager_get_config(ui), "ui-nameplates", &mode, NULL);
+	/* a window, a missing view or off: the pool stays hidden */
+	if (mode == LF_NAMEPLATE_MODE_OFF || session == NULL || !free_view || !state->view_valid) {
+		set_shown(root, FALSE);
+		return;
+	}
+	count = lf_nameplates_collect(lf_session_get_entities(session), lf_session_get_npcs(session),
+	                              state->eye, mode, plates, LF_NAMEPLATES_MAX);
+	theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
+	lf_ui_manager_get_canvas_size(ui, &canvas_w, &canvas_h);
+	width = PLATE_W * scale;
+	shown = 0;
+	for (i = 0; i < LF_NAMEPLATES_MAX; i++) {
+		g_autofree gchar *name_id = NULL;
+		g_autofree gchar *back_id = NULL;
+		g_autofree gchar *bar_id = NULL;
+		LrgWaypointIndicator ind;
+		LfUiFrame *plate;
+		LfUiFrame *name;
+		LfUiFrame *back;
+		LfUiFrame *bar;
+		const gchar *label;
+		const gfloat *rgb;
+		gfloat head[3];
+		gfloat bar_w;
+
+		name_id = g_strdup_printf("HudNameplate%uName", i);
+		back_id = g_strdup_printf("HudNameplate%uBarBack", i);
+		bar_id = g_strdup_printf("HudNameplate%uBar", i);
+		plate = partf(ui, LF_TYPE_UI_FRAME, "HudNameplate", i);
+		name = part(ui, name_id, LF_TYPE_UI_FONT_STRING);
+		back = part(ui, back_id, LF_TYPE_UI_TEXTURE);
+		bar = part(ui, bar_id, LF_TYPE_UI_TEXTURE);
+		if (i >= count || plate == NULL) {
+			set_shown(plate, FALSE);
+			set_text(name, NULL, scale);
+			continue;
+		}
+		/* the plate's bottom sits on the head, above the hit numbers */
+		head[0] = plates[i].feet[0];
+		head[1] = plates[i].feet[1] + LF_NAMEPLATES_HEAD_HEIGHT;
+		head[2] = plates[i].feet[2];
+		if (!lrg_waypoint_indicator_compute(&ind, state->eye, state->target, up, state->fovy,
+		                                    canvas_w, canvas_h, NUMBER_MARGIN, head) ||
+		    !ind.on_screen) {
+			set_shown(plate, FALSE);
+			set_text(name, NULL, scale);
+			continue;
+		}
+		if (plates[i].name != NULL && plates[i].name[0] != '\0')
+			label = plates[i].name;
+		else if (plates[i].health < 0.0f)
+			label = LF_TR("Person");
+		else if (plates[i].hostile)
+			label = LF_TR("Foe");
+		else
+			label = LF_TR("Ally");
+		lf_ui_frame_clear_all_points(plate);
+		lf_ui_frame_set_size(plate, width, LINE_H * scale + PLATE_BAR_H);
+		lf_ui_frame_set_point(plate, LF_UI_POINT_BOTTOM, NULL, LF_UI_POINT_TOP_LEFT, ind.x, ind.y);
+		set_text(name, label, scale);
+		place_line(name, 0.0f, 0.0f, width, scale);
+		rgb = plates[i].hostile ? theme->hostile : theme->friendly;
+		if (name != NULL)
+			lf_ui_font_string_set_color(LF_UI_FONT_STRING(name), rgb[0], rgb[1], rgb[2], 1.0f);
+		/* a townsperson has no combat health: the name alone */
+		if (plates[i].health < 0.0f) {
+			set_shown(back, FALSE);
+			set_shown(bar, FALSE);
+		} else {
+			lf_ui_win_place(back, 2.0f, LINE_H * scale, width - 4.0f, PLATE_BAR_H);
+			if (back != NULL)
+				lf_ui_texture_set_color(LF_UI_TEXTURE(back), theme->health[0] * 0.25f,
+				                        theme->health[1] * 0.25f, theme->health[2] * 0.25f, 0.95f);
+			set_shown(back, TRUE);
+			bar_w = (width - 4.0f) * CLAMP(plates[i].health, 0.0f, 1.0f);
+			if (bar_w < 1.0f) {
+				set_shown(bar, FALSE);
+			} else {
+				lf_ui_win_place(bar, 2.0f, LINE_H * scale, bar_w, PLATE_BAR_H);
+				if (bar != NULL)
+					lf_ui_texture_set_color(LF_UI_TEXTURE(bar), theme->health[0], theme->health[1],
+					                        theme->health[2], 1.0f);
+				set_shown(bar, TRUE);
+			}
+		}
+		set_shown(plate, TRUE);
+		shown++;
+	}
+	lf_nameplates_clear(plates, count);
+	set_shown(root, shown > 0);
+}
+
 /* --- the damage flash --- */
 
 static void
@@ -1548,6 +1670,7 @@ lf_ui_hud_pieces_update(
 	update_feed(ui, hud, free_view, scale);
 	update_status(ui, session, free_view, scale);
 	update_numbers(ui, state, hud, free_view, scale);
+	update_nameplates(ui, state, session, free_view, scale);
 	update_flash(ui, state, hud);
 	update_wheel(ui, hud, scale);
 	anchor_placed(ui, hud);
@@ -1767,6 +1890,37 @@ lf_ui_hud_pieces_install(
 			g_autofree gchar *name = g_strdup_printf("HudHitNumber%u", i);
 
 			text_line(w, piece, name, LF_UI_JUSTIFY_CENTER, &local);
+		}
+	}
+
+	/* --- nameplates: one slot per plate, hidden until V asks for them --- */
+	piece = make(w, LF_N("Frame"), "HudNameplates", root, &local);
+	if (piece != NULL) {
+		lf_ui_frame_set_all_points(piece, NULL);
+		lf_ui_frame_hide(piece);
+		for (i = 0; i < LF_NAMEPLATES_MAX && local == NULL; i++) {
+			g_autofree gchar *slot = NULL;
+			g_autofree gchar *name = NULL;
+			g_autofree gchar *back = NULL;
+			g_autofree gchar *bar = NULL;
+			LfUiFrame *slot_frame;
+			LfUiFrame *child;
+
+			slot = g_strdup_printf("HudNameplate%u", i);
+			name = g_strdup_printf("HudNameplate%uName", i);
+			back = g_strdup_printf("HudNameplate%uBarBack", i);
+			bar = g_strdup_printf("HudNameplate%uBar", i);
+			slot_frame = make(w, LF_N("Frame"), slot, piece, &local);
+			if (slot_frame == NULL)
+				break;
+			lf_ui_frame_hide(slot_frame);
+			text_line(w, slot_frame, name, LF_UI_JUSTIFY_CENTER, &local);
+			child = fill(w, slot_frame, back, 0.18f, 0.03f, 0.03f, 0.95f, &local);
+			if (child != NULL)
+				lf_ui_frame_set_level(child, lf_ui_frame_get_level(slot_frame) + 1);
+			child = fill(w, slot_frame, bar, 0.82f, 0.1f, 0.08f, 1.0f, &local);
+			if (child != NULL)
+				lf_ui_frame_set_level(child, lf_ui_frame_get_level(slot_frame) + 2);
 		}
 	}
 

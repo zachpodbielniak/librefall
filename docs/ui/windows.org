@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T19:00:00-04:00
-#+version: 0.6.2
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 0.6.3
 
 The windows of milestone 3 (unit U3.7, [[file:../design/m3-contract.org][m3-contract.org]]) are ordinary frame trees of the WoW-style frame model ([[file:frames.org][frames.org]]): every part has a global name, so addons (M10) can hide, move, retexture or replace any of them, and both skins ([[file:skins.org][skins.org]]) draw them without any skin-specific code.  Layouts are the classic 320x200 ones of Daggerfall Unity's windows (MIT, see [[file:../licenses.org][licenses.org]]); the art comes from the user's ARENA2 at runtime.
 
@@ -210,7 +210,7 @@ The travel map (=TravelMapWindow=, [[file:../travel/travel-map.org][travel/trave
 
 | Action | Window |
 |--------+--------|
-| =travel-map= (V) | toggles the travel map, closing every other window first; a refusal (indoors, enemies near) goes to the HUD |
+| =travel-map= (RightShift+V) | toggles the travel map, closing every other window first; a refusal (indoors, enemies near) goes to the HUD |
 | =automap= (M) | toggles the town map outside, the automap inside (=lf_ui_automap_toggle()=), closing every other window first |
 
 While a map has the keyboard focus the game forwards Up, Down, Left, Right, PageUp, PageDown, Home and Tab to it (=lf_game_route_ui_input()=).  The town map's name plates come from the session's building directory (=lf_ui_exterior_automap_window_set_name_provider()=).

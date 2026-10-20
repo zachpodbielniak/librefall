@@ -87,6 +87,7 @@ static const struct {
 	{ "inventory", "Inventory", "interface" },
 	{ "character-sheet", "Character sheet", "interface" },
 	{ "rest", "Rest", "interface" },
+	{ "nameplates", "Nameplates", "interface" },
 	{ "travel-map", "Travel map", "interface" },
 	{ "transport", "Transport", "interface" },
 	{ "quest-journal", "Quest journal", "interface" },

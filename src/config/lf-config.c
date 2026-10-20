@@ -166,6 +166,7 @@ enum {
 	PROP_UI_TARGET_FRAME,
 	PROP_UI_PICKUP_FEED,
 	PROP_UI_HIT_NUMBERS,
+	PROP_UI_NAMEPLATES,
 	PROP_UI_DAMAGE_FLASH,
 	PROP_UI_MODE_WHEEL,
 	PROP_UI_HUD_TEXT_SCALE,
@@ -818,7 +819,10 @@ static const DefaultBinding default_bindings[] = {
 	{ "mode-talk",          { "F4", NULL } },
 	{ "toggle-camera",      { "F5", NULL } },
 	{ "toggle-free-camera", { "F6", NULL } },
-	{ "travel-map",         { "V", NULL } },
+	/* V cycles nameplates; the travel map keeps the same chord shape as
+	 * the keypad's second keys (RightShift+1 and the rest) */
+	{ "nameplates",         { "V", NULL } },
+	{ "travel-map",         { "RightShift+V", NULL } },
 	{ "transport",          { "T", NULL } },
 	/* M6: the quest journal (Daggerfall Unity LogBook) */
 	{ "quest-journal",      { "L", NULL } },
@@ -2570,6 +2574,17 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:ui-nameplates:
+	 *
+	 * Plates over characters' heads.  The nameplates key cycles this.
+	 */
+	properties[PROP_UI_NAMEPLATES] = g_param_spec_enum("ui-nameplates", NULL,
+		"Nameplates over characters' heads: off, enemies (hostile foes), or all "
+		"(enemies, allies, town defenders and living people). The nameplates key (V) "
+		"cycles off, enemies, all for this session",
+		LF_TYPE_NAMEPLATE_MODE, LF_NAMEPLATE_MODE_OFF, RW_FLAGS);
+
+	/**
 	 * LfConfig:ui-damage-flash:
 	 *
 	 * A red flash at the screen's edges when hit.
@@ -2688,7 +2703,7 @@ lf_config_class_init(LfConfigClass *klass)
 	 * Classic map windows or the one map window with tabs.
 	 */
 	properties[PROP_UI_MAP_WINDOW] = g_param_spec_enum("ui-map-window", NULL,
-		"classic: M opens the automap or town map and V the travel map, each its own window; "
+		"classic: M opens the automap or town map and RightShift+V the travel map, each its own window; "
 		"unified: both open one map window with world, region, town and dungeon tabs, the tabs "
 		"offered by where the player stands (M10)",
 		LF_TYPE_MAP_WINDOW_STYLE, LF_MAP_WINDOW_STYLE_CLASSIC, RW_FLAGS);

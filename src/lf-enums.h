@@ -1019,6 +1019,25 @@ GType lf_ui_theme_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_UI_THEME (lf_ui_theme_get_type())
 
 /**
+ * LfNameplateMode:
+ * @LF_NAMEPLATE_MODE_OFF: no plates
+ * @LF_NAMEPLATE_MODE_ENEMIES: hostile foes only
+ * @LF_NAMEPLATE_MODE_ALL: hostile foes, allies, town defenders and
+ *   living people
+ *
+ * The nameplate cycle (`ui.nameplates`).  V steps off, then enemies,
+ * then enemies and friendlies, then off again.
+ */
+typedef enum {
+	LF_NAMEPLATE_MODE_OFF,
+	LF_NAMEPLATE_MODE_ENEMIES,
+	LF_NAMEPLATE_MODE_ALL
+} LfNameplateMode;
+
+GType lf_nameplate_mode_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_NAMEPLATE_MODE (lf_nameplate_mode_get_type())
+
+/**
  * LfUiStrata:
  * @LF_UI_STRATA_BACKGROUND: below everything
  * @LF_UI_STRATA_LOW: HUD decorations

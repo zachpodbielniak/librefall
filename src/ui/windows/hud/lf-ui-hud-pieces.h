@@ -8,7 +8,8 @@
  * crosshair, the quick-loot plaque, the foe target frame, the pickup
  * feed, the floating hit numbers, the damage flash at the screen's
  * edges and the interaction mode wheel, each switched by its `ui.*`
- * option (or `ui.modern-hud`), in the HUD text size
+ * option (or `ui.modern-hud`), plus nameplates over characters' heads
+ * (`ui.nameplates`, the V key, apart from the modern HUD), in the HUD text size
  * (`ui.hud-text-scale`); and the HUD layout (#LfHudLayout) applied to
  * every HUD piece, the older ones included.  See docs/ui/hud-pieces.org
  * and docs/ui/hud-layout.org.
@@ -39,7 +40,9 @@ G_BEGIN_DECLS
  * "...Row0" .. "...Row5", "...Select", "...Hint"), "HudTargetFrame"
  * ("...Back", "...Name", "...BarBack", "...Bar"), "HudPickupFeed"
  * ("...Row0" .. "...Row5"), "HudHitNumbers" ("HudHitNumber0" ..
- * "HudHitNumber15"), "HudDamageFlash" (its edge strips) and
+ * "HudHitNumber15"), "HudNameplates" ("HudNameplate0" ..
+ * "HudNameplate15", each "...Name", "...BarBack", "...Bar"),
+ * "HudDamageFlash" (its edge strips) and
  * "HudModeWheel" ("...Title", "...Item0" .. "...Item3" with "...Text").
  */
 #define LF_UI_HUD_PIECES_NAME "HudPieces"

@@ -70,6 +70,9 @@ Your vault holds no such item.,Your vault holds no such item.
 The bank could not hand it over.,The bank could not hand it over.
 Caravan merchant bound for %s,Caravan merchant bound for %s
 There is no enemy in sight.,There is no enemy in sight.
+Nameplates: enemies.,Nameplates: enemies.
+Nameplates: enemies and friendlies.,Nameplates: enemies and friendlies.
+Nameplates off.,Nameplates off.
 The %s window is not available.,The %s window is not available.
 No controller found: plug one in.,No controller found: plug one in.
 Controller: %s,Controller: %s
@@ -765,6 +768,8 @@ Attacking  [%s] stop,Attacking  [%s] stop
 [%s] next,[%s] next
 Weakened %d:%02d (-%d),Weakened %d:%02d (-%d)
 Supplies in %ds,Supplies in %ds
+Person,Person
+Ally,Ally
 Top,Top
 Bottom,Bottom
 Left,Left

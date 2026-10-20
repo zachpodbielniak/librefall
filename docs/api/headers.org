@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall api
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 0.1.1
 
 Every header under =src/= that is not =*-private.h= is public: installed under =include/librefall/=, included by =src/librefall.h=, scanned into =Librefall-1.gir=.  Its gtk-doc comments are the API reference; the page beside it explains the design, the rules it ports and its tests.  =tests/test-m7-docs.c= fails when a public header is neither listed here nor named by any page under =docs/=, and when a link here points nowhere, so a new header comes with its documentation.
 
@@ -30,6 +30,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =hud/lf-target-frame.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
 | =hud/lf-pickup-feed.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
 | =hud/lf-hit-numbers.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
+| =hud/lf-nameplates.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
 | =hud/lf-interaction-wheel.h= | [[file:../ui/hud-pieces.org][ui/hud-pieces.org]] |
 | =hud/lf-hud-layout.h= | [[file:../ui/hud-layout.org][ui/hud-layout.org]] |
 

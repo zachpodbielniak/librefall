@@ -3,8 +3,8 @@
 #+categories: librefall game input
 #+authors: Zach Podbielniak
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T20:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-20T22:30:00-04:00
+#+version: 0.2.1
 
 * Model
 
@@ -70,7 +70,7 @@ Daggerfall Unity's analog look and movement (=JoystickLookSensitivity=, =Joystic
 | potion-maker       | F10             | the potion maker, the same way |
 | item-maker         | Equal           | the item maker, the same way |
 | attack             | MouseLeft       | swings the weapon; with a spell ready, casts it (M5, DFU ActivateCenterObject) |
-| activate, automap, travel-map, screenshot | E, M, V, F12 | bound for later systems |
+| activate, automap, nameplates, travel-map, screenshot | E, M, V, RightShift+V, F12 | nameplates cycle on V; the travel map is RightShift+V |
 | transport          | T               | the transport window: foot, horse, cart, ship (M7 parity, DFU Transport) |
 | notebook, status   | (none)          | the journal's notebook page and the status line (M7 parity, DFU NoteBook and Status; bind them in =input:=) |
 | auto-run           | MouseMiddle     | toggles running forwards; moving backwards cancels it (M7, DFU AutoRun) |
@@ -141,4 +141,4 @@ While the interaction mode wheel is open the mouse moves its pointer instead of 
 
 =lf_input_set_reader()= replaces the device sampler; =tests/test-game-shell.c= drives every input test through a hash-set reader, no window needed.
 
-=lf_input_inject(input, device, code, polls)= / =lf_input_inject_key(input, name, polls)= (M7) hold a physical input down for the next =polls= polls (at least one) on top of whatever the reader reports, then let it go; =lf_input_get_injected_count()= counts the ones still held.  Injecting an input already held keeps the longer hold.  Because the injection sits under the bindings, a test's press goes through exactly the player's path: the action's binding, =input-action= (and its consumption), then the game's routing of the action (=lf_ui_windows_handle_action()=, a focused window, the pause key freeing the pointer first).  Scripts reach it as =lf.test.press_key(name [, frames])= in a windowed run ([[file:../mods/scripting-api.org][mods/scripting-api.org]]); =tests/window/m7-polish.lua= opens the travel map (V), the automaps (M), the quest journal (L), the inventory (I), the character sheet (F7), the spellbook (B), the rest window (R) and the pause menu (Escape) and toggles the third person view (F5) that way.  =tests/test-m7-polish.c= (=/m7-polish/input/inject=) checks the five default keys V, M, L, I and F5 against their actions, holds, a consumed press and refused names with a reader that holds nothing.
+=lf_input_inject(input, device, code, polls)= / =lf_input_inject_key(input, name, polls)= (M7) hold a physical input down for the next =polls= polls (at least one) on top of whatever the reader reports, then let it go; =lf_input_get_injected_count()= counts the ones still held.  Injecting an input already held keeps the longer hold.  Because the injection sits under the bindings, a test's press goes through exactly the player's path: the action's binding, =input-action= (and its consumption), then the game's routing of the action (=lf_ui_windows_handle_action()=, a focused window, the pause key freeing the pointer first).  Scripts reach it as =lf.test.press_key(name [, frames])= in a windowed run ([[file:../mods/scripting-api.org][mods/scripting-api.org]]); =tests/window/m7-polish.lua= opens the travel map (RightShift and V held together; =press_key= takes one key name), the automaps (M), the quest journal (L), the inventory (I), the character sheet (F7), the spellbook (B), the rest window (R) and the pause menu (Escape) and toggles the third person view (F5) that way.  =tests/test-m7-polish.c= (=/m7-polish/input/inject=) checks V (nameplates), M, L, I and F5 against their actions, RightShift+V for the travel map, holds, a consumed press and refused names with a reader that holds nothing.

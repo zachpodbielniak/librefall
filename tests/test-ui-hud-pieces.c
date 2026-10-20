@@ -22,6 +22,7 @@
 
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
+#include "ui/lf-ui-theme-private.h"
 
 typedef struct {
 	LfTsWorld    world;
@@ -202,6 +203,7 @@ test_classic(
 	g_assert_false(visible(f, "HudTargetFrame"));
 	g_assert_false(visible(f, "HudPickupFeed"));
 	g_assert_false(visible(f, "HudHitNumbers"));
+	g_assert_false(visible(f, "HudNameplates"));
 	g_assert_false(visible(f, "HudDamageFlash"));
 	g_assert_false(visible(f, "HudModeWheel"));
 	g_assert_null(lf_hud_get_tooltip(f->hud));
@@ -346,6 +348,87 @@ test_target_numbers_flash(
 	lf_hud_update(f->hud, LF_HIT_NUMBERS_FLASH_SECONDS + 0.1);
 	tick(f);
 	g_assert_false(visible(f, "HudDamageFlash"));
+}
+
+/* V's plates: off until asked, then a name and a bar over the foe's head */
+static void
+test_nameplates(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	const LfUiThemePalette *theme;
+	LfEnemy *enemy;
+	LfUiRect rect;
+	gfloat rgba[4];
+	gfloat eye[3];
+	gfloat dir[3];
+	gfloat target[3];
+	gfloat feet[3];
+	gfloat yaw;
+	const gchar *name;
+
+	(void)data;
+	g_assert_true(lf_session_get_player_ray(f->session, eye, dir));
+	lf_session_get_player_look(f->session, &yaw, NULL);
+	lf_session_get_player_position(f->session, feet);
+	feet[0] += sinf(yaw * (gfloat)G_PI / 180.0f) * 6.0f;
+	feet[2] += cosf(yaw * (gfloat)G_PI / 180.0f) * 6.0f;
+	enemy = lf_entity_manager_spawn_enemy(lf_session_get_entities(f->session), 0, feet, &error);
+	g_assert_no_error(error);
+	lf_entity_set_max_health(LF_ENTITY(enemy), 40);
+	lf_entity_set_health(LF_ENTITY(enemy), 10);
+	name = lf_entity_get_name(LF_ENTITY(enemy));
+
+	/* looking at the foe, still off: nothing */
+	target[0] = eye[0] + sinf(yaw * (gfloat)G_PI / 180.0f);
+	target[1] = eye[1];
+	target[2] = eye[2] + cosf(yaw * (gfloat)G_PI / 180.0f);
+	lf_ui_hud_pieces_set_view(f->ui, eye, target, 60.0f);
+	tick(f);
+	g_assert_false(visible(f, "HudNameplates"));
+
+	g_object_set(f->world.config, "ui-nameplates", LF_NAMEPLATE_MODE_ENEMIES, NULL);
+	tick(f);
+	g_assert_true(visible(f, "HudNameplates"));
+	g_assert_true(visible(f, "HudNameplate0"));
+	g_assert_false(visible(f, "HudNameplate1"));
+	if (name != NULL && name[0] != '\0')
+		g_assert_cmpstr(text_of(f, "HudNameplate0Name"), ==, name);
+	else
+		g_assert_cmpstr(text_of(f, "HudNameplate0Name"), ==, "Foe");
+	theme = lf_ui_theme_get_palette(lf_ui_theme_get_active());
+	lf_ui_font_string_get_color(LF_UI_FONT_STRING(lf_ui_manager_get_frame(f->ui, "HudNameplate0Name")), rgba);
+	g_assert_cmpfloat_with_epsilon(rgba[0], theme->hostile[0], 0.01f);
+	g_assert_cmpfloat_with_epsilon(rgba[1], theme->hostile[1], 0.01f);
+	g_assert_cmpfloat_with_epsilon(rgba[2], theme->hostile[2], 0.01f);
+	rect_of(f, "HudNameplate0", &rect);
+	g_assert_cmpfloat(fabsf(rect.x + rect.width / 2.0f - 160.0f), <, 12.0f);
+	g_assert_cmpfloat(rect.y + rect.height, <, 130.0f);
+	g_assert_cmpfloat(rect.y, >, 10.0f);
+	rect_of(f, "HudNameplate0Bar", &rect);
+	g_assert_cmpfloat_with_epsilon(rect.width, 12.0f, 0.75f);
+
+	/* looking the other way: the head is off the screen */
+	target[0] = eye[0] - sinf(yaw * (gfloat)G_PI / 180.0f);
+	target[2] = eye[2] - cosf(yaw * (gfloat)G_PI / 180.0f);
+	lf_ui_hud_pieces_set_view(f->ui, eye, target, 60.0f);
+	tick(f);
+	g_assert_false(visible(f, "HudNameplates"));
+
+	/* a window hides them; off hides them */
+	target[0] = eye[0] + sinf(yaw * (gfloat)G_PI / 180.0f);
+	target[2] = eye[2] + cosf(yaw * (gfloat)G_PI / 180.0f);
+	lf_ui_hud_pieces_set_view(f->ui, eye, target, 60.0f);
+	g_assert_true(lf_ui_windows_open(f->ui, LF_UI_WINDOW_KIND_INVENTORY));
+	tick(f);
+	g_assert_false(visible(f, "HudNameplates"));
+	g_assert_true(lf_ui_windows_close(f->ui, LF_UI_WINDOW_KIND_INVENTORY));
+	tick(f);
+	g_assert_true(visible(f, "HudNameplates"));
+	g_object_set(f->world.config, "ui-nameplates", LF_NAMEPLATE_MODE_OFF, NULL);
+	tick(f);
+	g_assert_false(visible(f, "HudNameplates"));
 }
 
 /* --- G9: the status piece: the respawn penalty and the supply cooldown --- */
@@ -617,6 +700,7 @@ main(
 	g_test_add("/ui-hud-pieces/classic", Fx, NULL, fx_setup_classic, test_classic, fx_teardown);
 	g_test_add("/ui-hud-pieces/tooltip-and-plaque", Fx, NULL, fx_setup, test_tooltip_and_plaque, fx_teardown);
 	g_test_add("/ui-hud-pieces/target-numbers-flash", Fx, NULL, fx_setup, test_target_numbers_flash, fx_teardown);
+	g_test_add("/ui-hud-pieces/nameplates", Fx, NULL, fx_setup, test_nameplates, fx_teardown);
 	g_test_add("/ui-hud-pieces/status", Fx, NULL, fx_setup, test_status, fx_teardown);
 	g_test_add("/ui-hud-pieces/mode-wheel", Fx, NULL, fx_setup, test_mode_wheel, fx_teardown);
 	g_test_add("/ui-hud-pieces/layout-moves", Fx, NULL, fx_setup, test_layout_moves, fx_teardown);
