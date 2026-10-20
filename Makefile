@@ -18,6 +18,11 @@
 
 include config.mk
 
+# config.mk's show-config is the first rule in the file, so without this
+# a bare `make` prints the build configuration and exits.  The documented
+# default is the build.
+.DEFAULT_GOAL := all
+
 # =============================================================================
 # Sources
 # =============================================================================
