@@ -2361,7 +2361,7 @@ run_multibox(
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfConfig) config = NULL;
 	g_autofree gchar *yaml_path = NULL;
-	const gchar *program;
+	g_autofree gchar *program = NULL;
 	gint status;
 	guint i;
 
@@ -2404,7 +2404,8 @@ run_multibox(
 		}
 	}
 
-	program = g_file_test("/proc/self/exe", G_FILE_TEST_EXISTS) ? "/proc/self/exe" : original[0];
+	/* the real binary, not /proc/self/exe: gowl execs the path itself */
+	program = lf_box_launch_program(original[0]);
 	status = lf_box_launch((guint)count, opt_profile, program, config,
 	                       (const gchar * const *)extra->pdata, &error);
 	if (status < 0) {

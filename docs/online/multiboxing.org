@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall online multiboxing m16
 #+created: 2026-10-18T00:00:00-04:00
-#+updated: 2026-10-19T18:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-20T17:15:43-04:00
+#+version: 0.2.1
 
 * Overview
 
@@ -34,7 +34,7 @@ Every client is a profile (=--profile NAME=), so each has its own =config.yaml= 
 1. reads its own options (=config.yaml= and =-s=) for =multibox.*= and makes the box controller (=lf_box_controller_new_from_config()=): the placer (=multibox.placement=: gowl's IPC, sway's =swaymsg=, or none), the layouts (the built-ins and =multibox-layouts/*.yaml=), the saved seating (=multibox.restore-slots=), the layout for the main monitor (=multibox.layout=, =auto= by resolution and aspect ratio), and the slots;
 2. builds the clients' command lines with =lf_box_plan_launch()=: client /i/ runs =--profile BASE-i= (=BASE= is =--profile= when given, else =box=), =--set multibox.broadcast=true=, =--set multibox.group=BASE=, =--set multibox.leader=true= for client 1 and =false= for the others, =--set multibox.box=i=, =--set multibox.window-x/-y= and =--set video.width/-height= at its slot, then every other option of the original command line (so a later =--set= of the user wins);
 3. creates the profiles that do not exist yet (=lf_multibox_prepare_profiles()=; existing ones are left alone);
-4. opens the box channel, starts the clients (=g_spawn_async()= of =/proc/self/exe=) and runs its main loop until every client has ended, placing their windows as they open, taking =/box= commands and =librefall --box-command=; SIGINT and SIGTERM are passed on to the clients; it exits 0 when every client did, and saves the seating.
+4. opens the box channel, starts the clients and runs its main loop until every client has ended, placing their windows as they open, taking =/box= commands and =librefall --box-command=; SIGINT and SIGTERM are passed on to the clients; it exits 0 when every client did, and saves the seating.  Each client's program is =lf_box_launch_program()=: the path =/proc/self/exe= names in the launcher.  gowl's =spawn= execs that path in the compositor, and under =cmacs --gowl= the compositor is emacs, so the literal =/proc/self/exe= would open an emacs frame.  Where the compositor does not start the client, the launcher runs the same path itself.
 
 M16 tiled 960 x 540 windows in a grid as square as it got from the desktop's top left (=lf_multibox_plan_launch()=, still there for scripts); =multibox.window-x= and =-y= place a window when it opens (=grl_window_set_position()=), which Wayland compositors ignore: that is why the layouts go through the compositor.
 

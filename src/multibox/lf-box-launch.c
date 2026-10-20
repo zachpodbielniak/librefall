@@ -17,6 +17,35 @@
 
 #include <glib-unix.h>
 
+/* `/proc/self/exe` names this process.  A string passed to gowl's spawn
+ * is exec'd in the compositor, so the literal path would start emacs
+ * under `cmacs --gowl`.  Resolve it here, in the launcher. */
+gchar *
+lf_box_launch_program(const gchar *argv0)
+{
+	g_autofree gchar *linked = NULL;
+	gchar *deleted;
+	gchar *found;
+
+	linked = g_file_read_link("/proc/self/exe", NULL);
+	if (linked != NULL) {
+		deleted = strstr(linked, " (deleted)");
+		if (deleted != NULL && deleted[strlen(" (deleted)")] == '\0')
+			*deleted = '\0';
+	}
+	if (linked != NULL && linked[0] == '/' && g_file_test(linked, G_FILE_TEST_IS_EXECUTABLE))
+		return g_steal_pointer(&linked);
+	if (argv0 != NULL && argv0[0] == '/' && g_file_test(argv0, G_FILE_TEST_IS_EXECUTABLE))
+		return g_strdup(argv0);
+	if (argv0 != NULL && argv0[0] != '\0') {
+		found = g_find_program_in_path(argv0);
+		if (found != NULL)
+			return found;
+		return g_strdup(argv0);
+	}
+	return g_strdup("librefall");
+}
+
 GPtrArray *
 lf_box_plan_launch(
 	guint                count,

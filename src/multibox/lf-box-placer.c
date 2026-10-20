@@ -725,7 +725,11 @@ gowl_focus(
  * slot's output and (with multibox.tag) on its tag; the caller's
  * environment and directory, since gowl starts it with its own, except
  * the display variables and the runtime directory: the window opens on
- * the compositor that starts it, never on another one */
+ * the compositor that starts it, never on another one.
+ *
+ * argv[0] of "/proc/self/exe" is rewritten first.  gowl execs that
+ * string in the compositor process, and under cmacs --gowl the
+ * compositor is emacs, so the literal path opened an emacs frame. */
 static gboolean
 gowl_spawn(
 	LfBoxPlacer          *placer,
@@ -739,6 +743,7 @@ gowl_spawn(
 	g_autoptr(JsonNode) result = NULL;
 	g_auto(GStrv) environ_copy = NULL;
 	g_autofree gchar *cwd = NULL;
+	g_autofree gchar *resolved = NULL;
 	JsonArray *list;
 	JsonObject *env;
 	guint i;
@@ -746,8 +751,10 @@ gowl_spawn(
 	self = LF_BOX_PLACER_GOWL(placer);
 	params = json_object_new();
 	list = json_array_new();
+	if (argv[0] != NULL && strcmp(argv[0], "/proc/self/exe") == 0)
+		resolved = lf_box_launch_program(NULL);
 	for (i = 0; argv[i] != NULL; i++)
-		json_array_add_string_element(list, argv[i]);
+		json_array_add_string_element(list, (i == 0 && resolved != NULL) ? resolved : argv[i]);
 	json_object_set_array_member(params, "argv", list);
 	cwd = g_get_current_dir();
 	json_object_set_string_member(params, "cwd", cwd);

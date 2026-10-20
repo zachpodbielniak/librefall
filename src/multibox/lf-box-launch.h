@@ -30,6 +30,23 @@
 G_BEGIN_DECLS
 
 /**
+ * lf_box_launch_program:
+ * @argv0: (nullable): the launcher's argv[0], used when /proc/self/exe
+ *   cannot be resolved
+ *
+ * The librefall binary a box client should exec.  gowl's spawn runs the
+ * path in the compositor, where `/proc/self/exe` is the compositor
+ * itself (`cmacs --gowl` is emacs).  This returns the path that
+ * `/proc/self/exe` names in the launcher, so the client is this
+ * executable.
+ *
+ * Returns: (transfer full): an absolute path when the running binary
+ *   can be resolved, otherwise @argv0 or its `PATH` match
+ */
+gchar *
+lf_box_launch_program(const gchar *argv0);
+
+/**
  * lf_box_plan_launch:
  * @count: clients, 2 .. %LF_MULTIBOX_MAX_CLIENTS
  * @base: (nullable): the profiles' prefix and the group, %NULL for "box"
