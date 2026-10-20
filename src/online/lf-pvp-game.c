@@ -41,6 +41,8 @@ struct _LfPvpGame {
 	gulong          damage_id;
 	gulong          arrow_id;    /* M19 integration: shots at rivals */
 	gulong          spell_id;    /* M19 integration: spells at rivals */
+	gulong          miss_id;     /* on the melee */
+	LfMelee        *melee;       /* weak: the session's */
 	gulong          event_id;
 	gulong          changed_id;
 	GHashTable     *rivals;      /* guint64* entity -> LfEnemy* (the manager owns it) */
@@ -247,6 +249,26 @@ on_damage(
 	return FALSE;
 }
 
+/* a local miss at a rival is still the realm's blow */
+static void
+on_melee_miss(
+	LfMelee  *melee,
+	LfEntity *target,
+	gpointer  user_data
+){
+	LfPvpGame *self;
+	guint64 entity;
+
+	(void)melee;
+	self = (LfPvpGame *)user_data;
+	if (target == NULL || self->world == NULL)
+		return;
+	entity = rival_entity(self, lf_entity_get_load_id(target));
+	if (entity == 0)
+		return;
+	lf_online_world_request(self->world, LF_WORLD_ACTION_ATTACK, entity, NULL, 0);
+}
+
 /* M19 integration: the player's arrow landed on a rival: the realm shoots
  * (U17.5's shot, the harm guard U19.2 installs), the arrow is not
  * recovered locally */
@@ -449,6 +471,11 @@ follow_map(
 static void
 detach(LfPvpGame *self)
 {
+	if (self->melee != NULL) {
+		g_clear_signal_handler(&self->miss_id, self->melee);
+		g_object_remove_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
+		self->melee = NULL;
+	}
 	if (self->session != NULL) {
 		LfMacroRunner *runner;
 		LfWorld *world;
@@ -490,6 +517,11 @@ attach(
 	                                     LF_HOOK_PRIORITY_LATE);
 	self->spell_id = lf_hook_bus_connect(self->hooks, LF_HOOK_SPELL_HIT, on_spell_hit, self, NULL,
 	                                     LF_HOOK_PRIORITY_DEFAULT);
+	self->melee = lf_session_get_melee(session);
+	if (self->melee != NULL) {
+		g_object_add_weak_pointer(G_OBJECT(self->melee), (gpointer *)&self->melee);
+		self->miss_id = g_signal_connect(self->melee, "miss", G_CALLBACK(on_melee_miss), self);
+	}
 }
 
 void

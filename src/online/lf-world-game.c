@@ -2406,7 +2406,11 @@ on_activate(
 	return TRUE;
 }
 
-/* a swing that hit nothing may hit a realm door in front: a bash */
+/*
+ * A swing that missed a puppet in reach is still the realm's blow: the
+ * local to-hit is not the realm's.  A swing that hit nothing may hit a
+ * realm door in front: a bash.
+ */
 static void
 on_melee_miss(
 	LfMelee  *melee,
@@ -2424,8 +2428,21 @@ on_melee_miss(
 
 	(void)melee;
 	self = (LfWorldGame *)user_data;
-	if (target != NULL || !self->deferring || self->session == NULL)
+	if (!self->deferring || self->session == NULL)
 		return;
+	if (target != NULL) {
+		guint64 entity;
+		LfEnemy *puppet;
+
+		entity = puppet_entity(self, lf_entity_get_load_id(target));
+		if (entity == 0 || g_hash_table_contains(self->allies, &entity))
+			return;
+		puppet = (LfEnemy *)g_hash_table_lookup(self->puppets, &entity);
+		if (puppet != NULL &&
+		    player_distance(self, LF_ENTITY(puppet)) <= LF_MELEE_REACH + 1.0)
+			lf_online_world_request(self->world, LF_WORLD_ACTION_ATTACK, entity, NULL, 0);
+		return;
+	}
 	lf_session_get_player_position(self->session, feet);
 	lf_session_get_player_look(self->session, &yaw, NULL);
 	/* LfCameraRig: 0 degrees looks along +Z */

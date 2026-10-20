@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall online m17
 #+created: 2026-10-18T18:00:00-04:00
-#+updated: 2026-10-18T18:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -106,7 +106,7 @@ The realm's blows, shots, casts and picks raise the realm character's skills (U1
 
 ** Messages on the client
 
-The game routes its own bow and spells to the realm when the target is a realm puppet (=LfWorldGame=, [[file:world.org][world.org]] "The game's side"): =arrow-landed= on a puppet sends =shoot= (and the arrow is not recovered locally), =spell-hit= on a puppet sends =cast= with the player's last released spell, and only a blow within reach is still an =attack=.  The M17 integration wired the party target (M16 left it an account, other players had no bodies to aim at): a touch or single-target spell cast while a member of the online group is the party target (=/target Name=, a party frame, =lf.party.set_target()=) and that member's body is replicated in the realm-run room becomes =cast= at the member's body; the local cast is called off before any spell point is spent (a deny vote on =spell-cast=, the spell stays ready) and the realm takes its own spell points.  Since the gaps unit the game sends its own landed shot and spell with =LF_WORLD_ACTION_LANDED= in the action's number: the arrow or missile already flew to the puppet and struck locally, so the realm does not fly it a second time but lands it at its next tick (still checked against where the target stands, the range and the sight; =LfServerCombatStats.landed_shots=).  Hits land when they look instead of after a second flight.  The puppets' damage stays zero locally; the realm's answers arrive as events: "X's arrow hits you for N", "X's spell hurts you for N", "X looses an arrow at you", "That was your last arrow", "The spell is resisted", "The spell misses".
+The game routes its own bow and spells to the realm when the target is a realm puppet (=LfWorldGame=, [[file:world.org][world.org]] "The game's side"): =arrow-landed= on a puppet sends =shoot= (and the arrow is not recovered locally), =spell-hit= on a puppet sends =cast= with the player's last released spell, and a blow within reach, or a swing at a puppet within reach whose local roll missed, is still an =attack=.  The M17 integration wired the party target (M16 left it an account, other players had no bodies to aim at): a touch or single-target spell cast while a member of the online group is the party target (=/target Name=, a party frame, =lf.party.set_target()=) and that member's body is replicated in the realm-run room becomes =cast= at the member's body; the local cast is called off before any spell point is spent (a deny vote on =spell-cast=, the spell stays ready) and the realm takes its own spell points.  Since the gaps unit the game sends its own landed shot and spell with =LF_WORLD_ACTION_LANDED= in the action's number: the arrow or missile already flew to the puppet and struck locally, so the realm does not fly it a second time but lands it at its next tick (still checked against where the target stands, the range and the sight; =LfServerCombatStats.landed_shots=).  Hits land when they look instead of after a second flight.  The puppets' damage stays zero locally; the realm's answers arrive as events: "X's arrow hits you for N", "X's spell hurts you for N", "X looses an arrow at you", "That was your last arrow", "The spell is resisted", "The spell misses".
 
 * PvP: the harm guard
 

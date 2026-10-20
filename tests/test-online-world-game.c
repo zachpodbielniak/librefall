@@ -569,6 +569,17 @@ test_defer(
 		g_assert_cmpuint(lf_world_game_find_entity(f->session,
 		                                           LF_ENTITY(lf_session_get_player(f->session))), ==, 0);
 		g_assert_null(lf_world_game_find_body(f->session, foe + 12345));
+		/* a local miss at the puppet is still sent; thin air is not a blow */
+		g_assert_nonnull(lf_session_get_melee(f->session));
+		g_ptr_array_set_size(f->events, 0);
+		g_signal_emit_by_name(lf_session_get_melee(f->session), "miss", LF_ENTITY(puppet));
+		run_for(f, 0.6);
+		g_assert_true(heard(f, "missed:") || heard(f, "damaged:"));
+		g_ptr_array_set_size(f->events, 0);
+		g_signal_emit_by_name(lf_session_get_melee(f->session), "miss", NULL);
+		run_for(f, 0.6);
+		g_assert_false(heard(f, "missed:"));
+		g_assert_false(heard(f, "damaged:"));
 		for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
 			LfEntity *entity;
 
