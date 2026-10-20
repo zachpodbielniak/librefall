@@ -1,0 +1,97 @@
+#+title: Control protocol
+#+description: The control socket's wire protocol: where it is, the text dialect, JSON-RPC 2.0 requests, notifications and batches, errors, events, the token, ids and ordering, with sessions in both dialects
+#+authors: Zach Podbielniak
+#+categories: librefall control protocol
+#+created: 2026-10-19T17:00:00-04:00
+#+updated: 2026-10-19T17:00:00-04:00
+#+version: 0.1.0
+
+The protocol is libregnum's =lrg-control= version 1 ([[file:../../deps/libregnum/docs/modules/control/index.org][libregnum control module]]); this page is how librefall serves it.  It follows gowl's IPC design: one connection, two dialects, one line each way.
+
+* The socket
+
+- =$XDG_RUNTIME_DIR/librefall/<instance>.sock= (=<tmp>/librefall-<uid>/= without a runtime directory); the instance is =control.instance=, else the =--profile= name, else =pid-<pid>= ([[file:architecture.org][architecture.org]]).
+- A Unix stream socket, mode 0600 in a 0700 directory; peers of another user are hung up on.
+- No handshake: connect and send.  =rpc.discover= (text: =discover=) says what is there.
+- Any language with a Unix socket and a JSON parser can talk to it: =socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/librefall/agent-1.sock=, Python's =socket.AF_UNIX=, =librefallctl= ([[file:librefallctl.org][librefallctl.org]]).
+
+* Framing
+
+One value per line, UTF-8, =\n= ends it (a trailing =\r= is dropped), at most 1 MiB.  A line whose first non-blank character is ={= is a JSON-RPC request, =[= a batch, anything else a text command.  Replies never contain a raw newline.  A peer that does not read its output is dropped past 16 MiB.
+
+* The text dialect
+
+=COMMAND ARGUMENTS...=, split like a shell (quotes, backslashes).  Arguments fill the command's parameters in order; =name=value= sets one by name; the last parameter of some commands takes the rest of the words (=lua=, =set=, =online.say=, =window.title=).  Numbers may be negative (=turn -90=).
+
+| Reply | Meaning |
+|-------+---------|
+| =OK <json>= | the result, one line of JSON (=null= for none) |
+| =ERROR <code> <message>= | the JSON-RPC code of the error and its message |
+| =EVENT <topic> <json>= | an event, after =subscribe= |
+
+Built in: =ping= (=OK pong=), =help= (every command's name, group, summary), =help COMMAND= (its description and JSON schema), =discover=, =auth TOKEN=, =subscribe [TOPIC...]= (all without topics; globs: =quest*=), =unsubscribe=.
+
+#+begin_example
+> status
+< OK {"character":{"name":"Nameless","class":"Spellsword","level":1,"gold":100},"vitals":{...},...}
+> walk-to 12.0 0 4.5
+< OK {"status":"done","kills":0,"looted":0,"position":{"x":12.1,"y":0.0,"z":4.4},"seconds":6.2}
+> attack 999
+< ERROR -32001 no entity 999
+> subscribe messages combat
+< OK {"subscribed":true,"events":["messages","combat"]}
+< EVENT messages {"seq":3,"time":41.5,"text":"You are too far away."}
+#+end_example
+
+* JSON-RPC 2.0
+
+#+begin_src json
+{"jsonrpc":"2.0","id":7,"method":"walk-to","params":{"x":12.0,"y":0,"z":4.5}}
+{"jsonrpc":"2.0","id":7,"result":{"status":"done","position":{"x":12.1,"y":0.0,"z":4.4},"seconds":6.2}}
+#+end_src
+
+- =method= is a command's name (=status=, =walk-to=, =autoplay.start=) or a built-in method; =params= an object (arrays are refused) checked against the command's schema: unknown names, missing required ones and wrong types are -32602 with the parameter named.
+- =id= a string, an integer or null, echoed; without =id= the request is a notification: it runs and nothing is sent back.
+- =jsonrpc= is optional; when present it must be ="2.0"=.
+- A batch (a JSON array) runs in order and answers in one line, an array of the replies (notifications left out).
+
+Built-in methods: =rpc.ping=, =rpc.discover= (=protocol=, =version=, =server= ("librefall 0.x.y"), =instance=, =auth_required=, =caller=, =info= (=pid=, =headless=), =methods=, =events=), =rpc.describe= (={"method": NAME}= one command, else all: name, group, summary, description, example, read_only, async, destructive, params, schema), =auth= (={"token": ...}=), =events.subscribe= (={"events": [...], "add": bool}=), =events.unsubscribe=.
+
+* Errors
+
+| Code | Meaning | What to do |
+|------+---------+------------|
+| -32700 | not JSON | fix the serializer |
+| -32600 | not a request (no method, a bad id, an empty batch, a line too long) | fix the request |
+| -32601 | no such command | =help=, =rpc.discover= |
+| -32602 | a bad parameter (the message names it) | =help COMMAND= |
+| -32000 | the command failed (a walk got stuck or timed out, a spell could not be cast) | read the message |
+| -32001 | not found (an id, an item, a person, a save slot) | look again: =nearby=, =inventory= |
+| -32002 | refused (no game, the player dead, not in a shop) | change the situation first |
+| -32003 | unsupported here (a screenshot headless, Lua missing from the build) | degrade |
+| -32004 | cancelled (replaced by a newer command, =stop=, the game ended) | resend if still wanted |
+| -32005 | the token is missing or wrong | =auth TOKEN= |
+
+=error.data.method= names the failing method (useful in a batch).
+
+* Commands that take time
+
+=walk-to=, =approach=, =follow-waypoint=, =exit=, =attack=, =fight=, =loot-all=, =move=, =jump=, =rest=, =wait=, =screenshot= reply when they end (their =async= is true in =rpc.describe=).  Replies keep the request order of their connection, so a walk holds the replies to later requests on the same connection: use one connection for long commands and another for questions (=status= while walking), as gowl recommends for events.  A connection that closes cancels its pending commands; one that only half-closes (=shutdown(SHUT_WR)=) still gets every reply.
+
+* Events
+
+=events.subscribe= (or =subscribe=) with topics or globs; =*= or none for every topic.  JSON subscribers get notifications:
+
+#+begin_src json
+{"jsonrpc":"2.0","method":"event","params":{"event":"combat","seq":12,"time":1792366904270,"data":{"hook":"entity-died","load-id":42,"name":"Rat","killer-load-id":1,"x":3.2,"y":0.0,"z":7.9}}}
+#+end_src
+
+=seq= grows by one per event across the game's life (a gap after reconnecting means missed events: read =status= and =messages=); =time= is wall-clock milliseconds.  The events a request causes go out before its reply.  The topics are in [[file:commands.org][commands.org]] ("Events") and [[file:architecture.org][architecture.org]].
+
+* The token
+
+With =control.token= set, every connection first sends =auth TOKEN= (JSON: =auth= with ={"token": ...}=); before that only =ping=, =discover= and =auth= answer, everything else -32005.  The socket's permissions already keep other users out; the token is for programs of the same user that should not drive the game (a sandboxed agent given only the token it needs).  =librefallctl --token= or =LIBREFALL_CONTROL_TOKEN=.
+
+* Ids
+
+Load ids are unsigned 64-bit numbers; JSON integers are signed 64-bit, so ids above 2^63 appear negative.  Send them back as they came (a number, or a string such as ="-2743810135730795870"=, or =#N=).  Commands that take a unit also take =nearest=, =target= (the tab target) and a name (the nearest living unit whose name contains it).

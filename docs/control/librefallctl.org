@@ -1,0 +1,93 @@
+#+title: librefallctl
+#+description: The librefallctl manual: drive a running librefall game from a shell; instances, commands, groups, JSON output, events, scripts, every instance at once, exit statuses and completion
+#+authors: Zach Podbielniak
+#+categories: librefall control manual
+#+created: 2026-10-19T17:00:00-04:00
+#+updated: 2026-10-19T17:00:00-04:00
+#+version: 0.1.0
+
+* Synopsis
+
+#+begin_example
+librefallctl [OPTIONS] COMMAND [ARGUMENTS...]
+librefallctl list
+librefallctl help [COMMAND]
+librefallctl subscribe [TOPIC...]
+librefallctl run FILE
+librefallctl call METHOD [JSON]
+#+end_example
+
+=librefallctl= (=tools/librefallctl.c=, installed beside =librefall=) talks to the control socket of a running game: one started with =--headless=, or a windowed one with =control.enabled=.  The commands are the game's ([[file:commands.org][commands.org]]); =librefallctl help= lists the build's.
+
+* Options
+
+Options may come before or after the command; =--= ends them (every word after it is the command's).  A negative number is a word, not an option (=turn -90=).
+
+| Option | Effect |
+|--------+--------|
+| =-i=, =--instance NAME= | the game to talk to: its =--profile= or =control.instance=; default =$LIBREFALL_INSTANCE=, else the only game running (several: an error listing them) |
+| =--socket PATH= | a socket's path instead of an instance |
+| =-t=, =--token TOKEN= | the game's =control.token= (default =$LIBREFALL_CONTROL_TOKEN=) |
+| =-j=, =--json= | print results as JSON, one line (=-p= indents) |
+| =-p=, =--pretty= | indent JSON |
+| =-a=, =--all= | send the command to every running game, one after another (multibox: =librefallctl -a pause=) |
+| =-T=, =--timeout S= | seconds to wait for a reply (600; 0 waits forever): commands such as =walk-to= reply when they end |
+| =-q=, =--quiet= | print nothing on success |
+| =--completion bash= | print a bash completion script: =source <(librefallctl --completion bash)= (instances and the running game's commands) |
+| =-V=, =--version=, =--license=, =-h=, =--help= | |
+
+* Commands
+
+- =list= (=instances=): every running game: instance, pid, headless or windowed, character.  =list --names=: the names only.
+- =help [COMMAND]=: the game's commands (name, group, summary), or one command's description and parameters.
+- =subscribe [TOPIC...]=: print events until interrupted: messages as their text, other events as =[topic] field: value ...= (=-j=: the event objects).
+- =run FILE=: run a script (=.lua=, =.py=, =.js=, =.c=) in the game (=run-script= with the absolute path).
+- =call METHOD [JSON]=: a JSON-RPC call with a parameters object: =librefallctl call walk-to '{"x":12,"y":0,"z":4.5}'=.
+- Anything else is sent as a text command.  Two words of a group join with a dot: =autoplay start grind= is =autoplay.start grind=, =window focus= is =window.focus=; the groups are =autoplay=, =window=, =online=, =party=, =realm=, =mail=, =finder=, =market= (=party= alone is still the =party= command).
+
+* Output
+
+Without =-j= results are printed as indented =key: value= lines; an object of plain values (a unit, an item, a position) on one line; lists as =- ...= lines; =null= as =ok=.  With =-a= each game's result follows its =[instance]= line (=-j=: ={"instance": ..., "result": ...}= per line).  Errors go to standard error as =librefallctl: MESSAGE=.
+
+* Exit status
+
+| Status | Meaning |
+|--------+---------|
+| 0 | ok |
+| 1 | the command failed (the game said why) |
+| 2 | usage (no command, several games without =-i=, a bad option) |
+| 3 | no game answered (none running, the instance gone, the connection broke) |
+
+* Examples
+
+#+begin_src sh
+librefall --headless --profile agent-1 --new-game &   # a game for an agent
+librefallctl list
+librefallctl status
+librefallctl -i agent-1 nearby 20 hostile
+librefallctl walk-to 12.0 0 4.5
+librefallctl attack nearest
+librefallctl loot-all
+librefallctl -j inventory | yq -p json '.items[] | select(.equipped == false) | .name'
+librefallctl subscribe messages combat death
+librefallctl run ~/autoplay/hunt-and-loot.lua
+librefallctl autoplay start grind radius=30
+librefallctl autoplay status
+librefallctl lua 'lf.player.health() .. "/" .. lf.player.max_health()'
+librefallctl time-scale 4
+librefallctl save agent-1 'Before the dungeon' && librefallctl quit
+librefallctl -a pause                      # every box of a multibox setup
+librefallctl -i box-3 focus                # the window commands a layout manager uses
+librefallctl call rpc.discover
+librefallctl status --json                 # options after the command
+librefallctl -i agent-1 online connect     # (password from LIBREFALL_ONLINE_PASSWORD)
+librefallctl -i agent-1 party invite agent-2
+librefallctl -i agent-2 party accept
+librefallctl -i agent-1 realm import && librefallctl -i agent-1 attack nearest
+librefallctl -i agent-1 realm loot && librefallctl -i agent-1 realm take gold
+librefallctl -i agent-2 autoplay start follow leader=agent-1
+#+end_src
+
+* Tests
+
+=tests/test-librefallctl.c= runs the built program against a built =librefall --headless= on the synthetic world: the options, =list= with and without a game, =status= as JSON, =vitals=, =call=, =-a pause= as JSON, =autoplay list=, a negative argument, the exit status of a failing and an unknown command, and =quit save=...= (the game exits 0, the save is written, the socket is gone).

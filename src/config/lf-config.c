@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", NULL
+	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", NULL
 };
 
 enum {
@@ -741,6 +741,14 @@ enum {
 	PROP_LAW_FENCE_MARKUP,
 	PROP_HUNTS_DUNGEON_LAIRS,
 	PROP_WORLDQUESTS_DUNGEON_RESCUES,
+	/* M22 (U22.1): the control socket and autoplay */
+	PROP_CONTROL_ENABLED,
+	PROP_CONTROL_TOKEN,
+	PROP_CONTROL_INSTANCE,
+	PROP_AUTOPLAY_RADIUS,
+	PROP_AUTOPLAY_REST_BELOW,
+	PROP_AUTOPLAY_MAX_MINUTES,
+	PROP_AUTOPLAY_MAX_DEATHS,
 
 	N_PROPS
 };
@@ -7097,6 +7105,76 @@ lf_config_class_init(LfConfigClass *klass)
 		"A rescue rolls in one of the region's dungeons: the captive and the guards wait deep inside it, taken up "
 		"on entering (gaps)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:control-enabled:
+	 *
+	 * The control socket in a windowed game (M22, U22.1).
+	 */
+	properties[PROP_CONTROL_ENABLED] = g_param_spec_boolean("control-enabled", NULL,
+		"Open the control socket ($XDG_RUNTIME_DIR/librefall/<instance>.sock: librefallctl, agents, MCP) in a "
+		"windowed game too; a --headless game always opens it unless --no-control (M22)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:control-token:
+	 *
+	 * A secret the control socket's clients must give.
+	 */
+	properties[PROP_CONTROL_TOKEN] = g_param_spec_string("control-token", NULL,
+		"A secret every control connection must give first (auth TOKEN; librefallctl --token or "
+		"LIBREFALL_CONTROL_TOKEN); null: the socket's owner-only permissions are the only check (M22)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:control-instance:
+	 *
+	 * The control socket's instance name.
+	 */
+	properties[PROP_CONTROL_INSTANCE] = g_param_spec_string("control-instance", NULL,
+		"The instance's name, the control socket's file name (librefallctl -i NAME); null: the --profile "
+		"name, else pid-<pid> (M22)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:autoplay-radius:
+	 *
+	 * How far autoplay hunts.
+	 */
+	properties[PROP_AUTOPLAY_RADIUS] = g_param_spec_double("autoplay-radius", NULL,
+		"Metres around the player within which autoplay's grind and hunt fight foes, and how far grind "
+		"wanders from where it started (M22) [4 .. 500]",
+		4.0, 500.0, 40.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:autoplay-rest-below:
+	 *
+	 * When autoplay rests.
+	 */
+	properties[PROP_AUTOPLAY_REST_BELOW] = g_param_spec_int("autoplay-rest-below", NULL,
+		"Autoplay rests until healed when health falls below this percent and no foe is within 20 metres; "
+		"0 never rests (M22) [0 .. 100]",
+		0, 100, 40, RW_FLAGS);
+
+	/**
+	 * LfConfig:autoplay-max-minutes:
+	 *
+	 * How long autoplay runs.
+	 */
+	properties[PROP_AUTOPLAY_MAX_MINUTES] = g_param_spec_int("autoplay-max-minutes", NULL,
+		"Autoplay stops after this many minutes of simulation (real minutes at time-scale 1); 0: no limit "
+		"(M22) [0 .. 100000]",
+		0, 100000, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:autoplay-max-deaths:
+	 *
+	 * How often autoplay comes back from a death.
+	 */
+	properties[PROP_AUTOPLAY_MAX_DEATHS] = g_param_spec_int("autoplay-max-deaths", NULL,
+		"With death.mode respawn or spirit, autoplay brings the player back and goes on this many times; a "
+		"death more (and any death with death.mode classic) stops it (M22) [0 .. 1000]",
+		0, 1000, 0, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

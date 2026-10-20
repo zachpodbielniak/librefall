@@ -55,6 +55,7 @@ A script can play against a real realm (the gaps unit).  Its header lines tell =
 | =-- window-realm: [SERVER FLAGS]= | starts an isolated =librefall-server= (the one next to =librefall=) before the game: =--bind 127.0.0.1 --port 0 --no-console=, a fresh self-signed certificate (=--generate-cert localhost=) and a SQLite store in a temporary directory, the realm named =Window Realm=, plus =SERVER FLAGS=; the word =@ARENA2@= in them is the game data (=$LIBREFALL_ARENA2=, else the first install =librefall --list-installs= finds), so =--set arena2=@ARENA2@= gives the realm its own copy of the world and realm-run rooms (M17) |
 | =-- window-accounts: NAME ...= | creates those accounts first (=--create-account=), all with one random password of the run; the game reads it from =$LIBREFALL_ONLINE_PASSWORD= for =lf.online.log_in()=, so scripts never see a password |
 | =-- window-size: WxH= | the private display's size (=WINDOW_SIZE= of =run-display.sh=), e.g. =1920x1080= for the windows of a =--multibox N= start, which tile 960x540 each |
+| =-- window-env: NAME=VALUE ...= | (M22) exports those variables for the game; =@EMPTYDIR@= in a value is a fresh empty directory (=LIBDECOR_PLUGIN_DIR=@EMPTYDIR@= takes libdecor's plugins away, as =m22-realm-login.lua= does) |
 
 The runner waits for the server's "on port N" line (60 s at most), then starts the game with the start flags followed by =--set features.online=true --set online.server=localhost:N --set online.ca-file=CERT= and =--set online.account=FIRST= (the first account).  The script logs in with =lf.online.log_in([mode[, account]])= ([[file:../../docs/mods/scripting-api.org][mods/scripting-api.org]]) and waits for =lf.online.state()= to be ="online"=.  When the game ends the server is stopped with =SIGTERM= (it saves and tells its players) and its log is kept as =server.log= beside the screenshots.  =GIO_USE_PROXY_RESOLVER=dummy= is exported, as the realm tests need in isolated directories.
 
@@ -190,3 +191,15 @@ Look at every PNG after a run that changed rendering, the UI or the camera:
 - windows are centred on the 320x200 canvas over the dimmed view, art and text inside their frames, the save and load windows list the slot.
 
 The scripts use only engine state and the user's own data; the PNGs show Bethesda art and must never be committed.
+
+* The control socket (M22)
+
+=tests/window/run-control.sh SHOTS MODE -- LIBREFALL [ARGS...]= runs a windowed game with =control.enabled= on the =run-display.sh= display (isolated XDG directories) and drives it from outside with =librefallctl=, as an agent or a multibox layout does: =status=, the quick start's message boxes answered (=answer -1=), =window info=, =window title=, =window geometry 0 0 1024 640=, =window focus=, a look and a walk, =nearby=, =autoplay start hunt= / =status= / =stop=, a save and =quit=, with =screenshot= PNGs (=01-start=, =02-geometry=, =03-walked=, =04-autoplay=) in =SHOTS/m22-control/=.  It is run by hand, not by =make test-window=:
+
+#+begin_src sh
+tests/window/run-control.sh build/release/screenshots headless -- \
+	build/release/librefall --no-yaml-config --no-c-config --no-mods --seed 1
+#+end_src
+
+=m22-realm-login.lua= (=make test-window=, a live realm, =window-env: LIBDECOR_PLUGIN_DIR=@EMPTYDIR@=): the log-in completes with no toolkit iterating the GLib main context (the game's frame dispatches it); =01-online=.
+

@@ -25,6 +25,7 @@ librefall plays /The Elder Scrolls II: Daggerfall/ (1996) from the data of your 
 - [[file:options.org][options.org]]: the options window and every key of =config.yaml=, section by section
 - [[file:c-config.org][c-config.org]]: =config.c=, the compiled C configuration, and hooks with examples
 - [[file:mods.org][mods.org]]: installing, enabling and writing mods and UI addons, with examples
+- [[file:headless.org][headless.org]]: playing without a window, =librefallctl=, letting the game play itself, agents and scripts at the control socket (M22)
 - [[file:loot-filter.org][loot-filter.org]]: choosing what you loot: rules by rarity, value, weight and more, presets, the editor, profile files (M21)
 - [[file:overhauls.org][overhauls.org]]: texture, UI, sound and music packs you own, the Overhauls picker and =--list-packs= (M9)
 - [[file:translations.org][translations.org]]: playing in another language: the language option, Daggerfall Unity translation packs, fonts for accented and other characters, translating librefall's own text

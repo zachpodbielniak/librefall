@@ -798,6 +798,10 @@
 /* G7 (U8.8): the picker window (bookshelves, map pins) */
 #include "ui/windows/picker/lf-ui-picker-window.h"
 
+/* M22 (U22.1): headless control: the command layer, the control socket, autoplay */
+#include "control/lf-control.h"
+#include "control/lf-autoplay.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

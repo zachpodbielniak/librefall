@@ -208,6 +208,7 @@ install-data:
 	$(INSTALL_DATA) data/default-config.yaml data/default-config.c data/example-config.c \
 		$(DESTDIR)$(DATADIR)/librefall/
 	cp -r data/mods $(DESTDIR)$(DATADIR)/librefall/
+	cp -r data/autoplay $(DESTDIR)$(DATADIR)/librefall/
 	$(MKDIR_P) $(DESTDIR)$(DATADIR)/applications $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps
 	$(INSTALL_DATA) data/desktop/librefall.desktop $(DESTDIR)$(DATADIR)/applications/
 	$(INSTALL_DATA) data/desktop/librefall.svg $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/

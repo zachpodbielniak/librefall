@@ -1070,6 +1070,27 @@ input:
   toggle-camera: ["Tab"]
 #+end_src
 
+** =control=
+
+The control socket (M22; [[file:headless.org][headless.org]], [[file:../control/00_index.org][control/]]): =$XDG_RUNTIME_DIR/librefall/<instance>.sock=, owner only, for =librefallctl=, agents and MCP.  A =--headless= game always opens it (unless =--no-control=); a windowed game when this says so.
+
+| Key | Default | Range | Meaning |
+|-----+---------+-------+---------|
+| =control.enabled= | =false= | boolean | Open the control socket in a windowed game too (=--no-control= wins) |
+| =control.token= | =null= | text | A secret every connection must give first (=auth TOKEN=; =librefallctl --token= or =LIBREFALL_CONTROL_TOKEN=); without it the socket's owner-only permissions are the only check |
+| =control.instance= | =null= | text | The instance's name (=librefallctl -i NAME=, the socket's file name): letters, digits, =-=, =_=, =.=; without it the =--profile= name, else =pid-<pid>= |
+
+** =autoplay=
+
+The game playing itself (M22; [[file:headless.org][headless.org]], [[file:../control/autoplay.org][control/autoplay.org]]): =--autoplay NAME= or =librefallctl autoplay start NAME=.
+
+| Key | Default | Range | Meaning |
+|-----+---------+-------+---------|
+| =autoplay.radius= | =40= | 4 .. 500 | Metres around the player within which grind and hunt fight foes, and how far grind wanders from where it started |
+| =autoplay.rest-below= | =40= | 0 .. 100 | Rest until healed when health falls below this percent and no foe is within 20 m; 0 never rests |
+| =autoplay.max-minutes= | =0= | 0 .. 100000 | Stop after this many minutes of simulation (real minutes at time-scale 1); 0: no limit |
+| =autoplay.max-deaths= | =0= | 0 .. 1000 | With =death.mode= respawn or spirit, come back and go on this many times; a death more (and any death with =death.mode= classic) stops it |
+
 ** =features=
 
 Optional gameplay features, by id: =true= / =false=, or a mapping with =enabled:= and the feature's own options.  =librefall --list-features= lists them with their state.

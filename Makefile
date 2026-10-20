@@ -257,10 +257,12 @@ test-certify: bin
 # Regenerate files derived from the LfConfig schema.  test-config fails
 # when data/default-config.yaml drifts from the schema.
 regen: bin tools
-	@echo "  REGEN   data/default-config.yaml docs/configuration/reference.org data/l10n/en.csv"
+	@echo "  REGEN   data/default-config.yaml docs/configuration/reference.org docs/control/commands.org data/l10n/en.csv"
 	@$(BIN) --generate-yaml-config > data/default-config.yaml
 	@$(MKDIR_P) docs/configuration
 	@$(BIN) --generate-config-reference > docs/configuration/reference.org
+	@$(MKDIR_P) docs/control
+	@$(BIN) --generate-control-reference > docs/control/commands.org
 	@$(MKDIR_P) data/l10n
 	@$(OUTDIR)/lf-l10n-scan $(sort $(LIB_SRCS) src/main.c) > data/l10n/en.csv.tmp && \
 		mv data/l10n/en.csv.tmp data/l10n/en.csv
@@ -281,7 +283,7 @@ help:
 	@echo "  test-window  run tests/window/*.lua in a window, keep screenshots"
 	@echo "               (WINDOW_DISPLAY=auto|host|headless|xvfb, WINDOW_TIMEOUT=180, WINDOW_JOBS)"
 	@echo "  gir          $(GIR_FILE) and $(TYPELIB_FILE)"
-	@echo "  regen        regenerate default-config.yaml and the option reference"
+	@echo "  regen        regenerate default-config.yaml, the option and the control command references"
 	@echo "  compile-commands  write compile_commands.json for clangd"
 	@echo "  install-deps install (or, on an image-based host, print) the build packages"
 	@echo "               (INSTALL_DEPS_ARGS=\"--print\", \"--dry-run\", \"--minimal\", \"--dev\")"

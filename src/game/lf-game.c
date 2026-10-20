@@ -943,6 +943,11 @@ update_session(
 		return;
 	}
 
+	/* M22: results of worker threads (a realm connection's handshake)
+	 * complete on the default main context, which nothing else iterates
+	 * unless a toolkit (libdecor's GTK plugin) happens to */
+	lf_game_dispatch_main_context();
+
 	/* M14 (U14.7): the headset turns the camera before the input reads it */
 	lf_game_vr_frame(game, delta);
 	if (lf_game_photo_active(game)) {
@@ -3268,4 +3273,37 @@ lf_game_get_vr(LfGame *self)
 	g_return_val_if_fail(LF_IS_GAME(self), NULL);
 
 	return self->vr;
+}
+
+/* ------------------------------------------------------------------ */
+/* M22 (U22.1): headless games and the main context                    */
+
+void
+lf_game_start_headless(LfGame *game)
+{
+	g_return_if_fail(LF_IS_GAME(game));
+
+	if (game->features == NULL)
+		game->features = lf_feature_activate_all(game, game->config);
+}
+
+void
+lf_game_stop_headless(LfGame *game)
+{
+	g_return_if_fail(LF_IS_GAME(game));
+
+	if (game->features != NULL) {
+		lf_feature_deactivate_all(game, game->features);
+		g_clear_pointer(&game->features, g_ptr_array_unref);
+	}
+}
+
+void
+lf_game_dispatch_main_context(void)
+{
+	guint dispatched = 0;
+
+	/* bounded: a source that keeps itself ready cannot hold the frame */
+	while (dispatched < 64 && g_main_context_iteration(NULL, FALSE))
+		dispatched++;
 }
