@@ -140,11 +140,11 @@ zoom_modifier_held(
 
 /*
  * input_hud_m8:
- * The wheel goes to the first that wants it: Shift over an action bar
- * (with the pointer free) turns its page, the open mode wheel steps,
- * the shown quick-loot plaque cycles (no modifier held), the camera
- * zooms (controls.camera-zoom-modifier).  Then, in play, the zoom keys,
- * the quick-loot keys and the mode wheel's key.
+ * The wheel goes to the first that wants it: an open map zooms, Shift
+ * over an action bar (with the pointer free) turns its page, the open
+ * mode wheel steps, the shown quick-loot plaque cycles (no modifier
+ * held), the camera zooms (controls.camera-zoom-modifier).  Then, in
+ * play, the zoom keys, the quick-loot keys and the mode wheel's key.
  */
 static void
 input_hud_m8(
@@ -175,7 +175,10 @@ input_hud_m8(
 	/* --- the mouse wheel --- */
 	notches = grl_input_get_mouse_wheel_move();
 	if (notches != 0.0f) {
-		if (shift && !game->captured &&
+		if (game->ui != NULL &&
+		    lf_ui_windows_map_wheel(game->ui, notches, pointer_x, pointer_y)) {
+			/* an open map zoomed; the camera and the bars do not */
+		} else if (shift && !game->captured &&
 		    lf_ui_action_bars_wheel(game->ui, pointer_x, pointer_y, notches)) {
 			/* U8.3: the bar under the pointer turned */
 		} else if (play && wheel != NULL && lf_interaction_wheel_is_open(wheel)) {

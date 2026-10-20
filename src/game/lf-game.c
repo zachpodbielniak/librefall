@@ -1867,8 +1867,9 @@ lf_game_window_pre_update_body(
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "potion-maker");
 		if (lf_input_was_pressed(game->input, "item-maker"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "item-maker");
-		/* V cycles plates over heads; the travel map is RightShift+V.
-		 * The automaps stay on M; M6: the quest journal (L) */
+		/* V cycles plates over heads.  M is the map: the local map, then
+		 * the world map, then closed.  travel-map stays unbound unless
+		 * the player binds it.  M6: the quest journal (L) */
 		if (lf_input_was_pressed(game->input, "nameplates")) {
 			cycle_nameplates(game);
 			ui_consumed = TRUE;

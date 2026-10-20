@@ -791,8 +791,8 @@ seen_has(
  * V, M, L, I and F5 injected one poll each press their default actions
  * (nameplates, the automaps, the quest journal, the inventory, the
  * camera toggle) for exactly one poll and fire input-action as the
- * keyboard does.  RightShift and V together press the travel map and
- * not nameplates.  A held injection stays down for its polls; a consumed
+ * keyboard does.  RightShift and V together still press nameplates:
+ * the travel map has no key.  A held injection stays down for its polls; a consumed
  * press is invisible; unknown key names are refused.
  */
 static void
@@ -842,18 +842,18 @@ test_input_inject(void)
 		g_assert_true(seen_has(&seen, up));
 	}
 
-	/* RightShift+V is the travel map; V alone stays nameplates and is not also down */
+	/* V is nameplates even with Right Shift held; the travel map has no key */
 	g_assert_true(lf_input_inject_key(input, "RightShift", 1));
 	g_assert_true(lf_input_inject_key(input, "V", 1));
 	lf_input_poll(input);
-	g_assert_true(lf_input_was_pressed(input, "travel-map"));
-	g_assert_true(lf_input_is_down(input, "travel-map"));
-	g_assert_false(lf_input_was_pressed(input, "nameplates"));
-	g_assert_false(lf_input_is_down(input, "nameplates"));
-	lf_input_poll(input);
+	g_assert_true(lf_input_was_pressed(input, "nameplates"));
+	g_assert_true(lf_input_is_down(input, "nameplates"));
 	g_assert_false(lf_input_was_pressed(input, "travel-map"));
 	g_assert_false(lf_input_is_down(input, "travel-map"));
+	lf_input_poll(input);
+	g_assert_false(lf_input_was_pressed(input, "nameplates"));
 	g_assert_false(lf_input_is_down(input, "nameplates"));
+	g_assert_false(lf_input_is_down(input, "travel-map"));
 
 	/* held for three polls: one press, down three times */
 	g_assert_true(lf_input_inject_key(input, "W", 3));

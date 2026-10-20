@@ -163,8 +163,7 @@ local steps = {
 	  end,
 	  check = function()
 		lf.test.assert(lf.ui.is_open("travel-map"), "the Map button opens the travel map")
-		lf.test.press_key("RightShift")
-		lf.test.press_key("V")
+		lf.test.press_key("M")
 	  end },
 	{ name = "07-door-beacon", wait = 40,
 	  act = function()
@@ -194,7 +193,7 @@ local steps = {
 	  act = function() lf.test.press_key("M") end,
 	  check = function()
 		lf.test.assert(lf.ui.any_open(), "M opens the town map")
-		lf.test.press_key("M")
+		lf.test.press_key("Escape")
 	  end },
 	{ name = "10-brisienna-beacon", wait = 40,
 	  act = function()

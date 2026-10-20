@@ -432,9 +432,27 @@ test_window_travel(void)
 	lf_ui_manager_key(t.ui, "Enter", TRUE);
 	g_assert_false(visible(&t, "TravelMapWindowPrompt"));
 	g_assert_cmpstr(lf_ui_travel_map_window_get_selection(t.ui, NULL, NULL), ==, LF_TS_TOWN_NAME);
+	/* the wheel zooms the open region, and a notch back returns to the whole map */
+	g_assert_cmpfloat(lf_ui_travel_map_window_get_zoom(t.ui), ==, 1.0f);
+	g_assert_true(lf_ui_travel_map_window_wheel(t.ui, 1.0f, 0.0f, 0.0f));
+	g_assert_cmpfloat(lf_ui_travel_map_window_get_zoom(t.ui), >, 1.2f);
+	g_assert_cmpfloat(lf_ui_travel_map_window_get_zoom(t.ui), <, 1.3f);
+	g_assert_true(lf_ui_travel_map_window_wheel(t.ui, -1.0f, 0.0f, 0.0f));
+	g_assert_cmpfloat(lf_ui_travel_map_window_get_zoom(t.ui), <, 1.05f);
 	g_assert_true(lf_ui_manager_key(t.ui, "Escape", TRUE));
 	g_assert_cmpint(lf_ui_travel_map_window_get_region(t.ui), ==, -1);
-	g_assert_true(lf_ui_manager_key(t.ui, "Escape", TRUE));
+	/* Find stays on the overview and searches every region; m closes the map */
+	g_assert_true(visible(&t, "TravelMapWindowFind"));
+	g_assert_true(lf_ui_manager_key(t.ui, "f", TRUE));
+	g_assert_true(visible(&t, "TravelMapWindowPrompt"));
+	lf_ui_manager_key(t.ui, "m", TRUE);
+	g_assert_cmpstr(text_of(&t, "TravelMapWindowPromptText"), ==, "m_");
+	lf_ui_manager_key(t.ui, "Escape", TRUE);
+	g_assert_false(visible(&t, "TravelMapWindowPrompt"));
+	g_assert_cmpuint(lf_ui_travel_map_window_find(t.ui, LF_TS_TOWN_NAME), ==, 1);
+	g_assert_cmpint(lf_ui_travel_map_window_get_region(t.ui), ==, 0);
+	g_assert_cmpstr(lf_ui_travel_map_window_get_selection(t.ui, NULL, NULL), ==, LF_TS_TOWN_NAME);
+	g_assert_true(lf_ui_manager_key(t.ui, "m", TRUE));
 	g_assert_false(lf_ui_travel_map_window_is_open(t.ui));
 	win_close(&t);
 }

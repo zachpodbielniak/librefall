@@ -2222,7 +2222,7 @@ lf_ui_windows_handle_action(
 		return TRUE;
 
 	/* M10 (U10.1): the map key, the held map, and with ui.map-window
-	 * unified the automap (M) and travel map (V) keys */
+	 * unified the automap (M) and travel-map actions */
 	if (lf_ui_map_window_handle_action(ui, action))
 		return TRUE;
 
@@ -2356,20 +2356,21 @@ lf_ui_windows_handle_action(
 		return lf_ui_windows_open(ui, kind);
 	}
 
-	/* lanes: the travel map (V) and the automaps (M) toggle, closing the
-	 * other windows first; their refusals go to the HUD themselves */
+	/* The travel-map action toggles the world map.  M (automap) is the
+	 * map key: the local map, then the world map, then closed.  A travel
+	 * refusal (indoors, enemies near) closes the local map instead, which
+	 * is what a second M did before the world map shared the key. */
 	if (strcmp(action, "travel-map") == 0 || strcmp(action, "automap") == 0) {
 		gboolean travel;
+		gboolean local;
 
 		travel = strcmp(action, "travel-map") == 0;
+		local = kind_is_open(w, LF_UI_WINDOW_KIND_AUTOMAP) ||
+		        kind_is_open(w, LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP);
 		if (travel && kind_is_open(w, LF_UI_WINDOW_KIND_TRAVEL_MAP))
 			return lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_TRAVEL_MAP);
-		if (!travel && (kind_is_open(w, LF_UI_WINDOW_KIND_AUTOMAP) ||
-		                kind_is_open(w, LF_UI_WINDOW_KIND_EXTERIOR_AUTOMAP))) {
-			lf_ui_automap_toggle(ui);
-			stack_prune(w);
-			return TRUE;
-		}
+		if (!travel && kind_is_open(w, LF_UI_WINDOW_KIND_TRAVEL_MAP))
+			return lf_ui_windows_close(ui, LF_UI_WINDOW_KIND_TRAVEL_MAP);
 		while (w->stack->len > 0) {
 			LfUiWindowKind top;
 
@@ -2377,13 +2378,20 @@ lf_ui_windows_handle_action(
 			if (!lf_ui_windows_close(ui, top))
 				g_array_remove_index(w->stack, w->stack->len - 1);
 		}
-		if (travel) {
+		if (travel || local) {
+			g_autoptr(GError) error = NULL;
+
+			/* local map open: M steps to the world map.  Refused, the
+			 * local map stays closed. */
+			if (!lf_ui_travel_map_window_toggle(ui, &error))
+				return TRUE;
+		} else if (lf_ui_automap_toggle(ui)) {
+			/* the place's own map */
+		} else {
 			g_autoptr(GError) error = NULL;
 
 			if (!lf_ui_travel_map_window_toggle(ui, &error))
 				return FALSE;
-		} else if (!lf_ui_automap_toggle(ui)) {
-			return FALSE;
 		}
 		stack_prune(w);
 		return TRUE;
@@ -2432,5 +2440,30 @@ lf_ui_windows_handle_action(
 		}
 		return lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_INVENTORY);
 	}
+	return FALSE;
+}
+
+/*
+ * lf_ui_windows_map_wheel:
+ * The first open map owns the wheel, so a scroll never also turns an
+ * action-bar page or the camera.
+ */
+gboolean
+lf_ui_windows_map_wheel(
+	LfUiManager *ui,
+	gfloat       notches,
+	gfloat       x,
+	gfloat       y
+){
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	if (lf_ui_travel_map_window_wheel(ui, notches, x, y))
+		return TRUE;
+	if (lf_ui_automap_window_wheel(ui, notches))
+		return TRUE;
+	if (lf_ui_exterior_automap_window_wheel(ui, notches))
+		return TRUE;
+	if (lf_ui_map_window_wheel(ui, notches))
+		return TRUE;
 	return FALSE;
 }

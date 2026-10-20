@@ -819,10 +819,12 @@ static const DefaultBinding default_bindings[] = {
 	{ "mode-talk",          { "F4", NULL } },
 	{ "toggle-camera",      { "F5", NULL } },
 	{ "toggle-free-camera", { "F6", NULL } },
-	/* V cycles nameplates; the travel map keeps the same chord shape as
-	 * the keypad's second keys (RightShift+1 and the rest) */
+	/* V cycles nameplates.  The travel map has no key of its own: M
+	 * opens the local map, then the world map, then closes it.  A saved
+	 * input.travel-map of "V" (the binding from before nameplates) is
+	 * dropped when the configuration is read, so it cannot take V. */
 	{ "nameplates",         { "V", NULL } },
-	{ "travel-map",         { "RightShift+V", NULL } },
+	{ "travel-map",         { NULL } },
 	{ "transport",          { "T", NULL } },
 	/* M6: the quest journal (Daggerfall Unity LogBook) */
 	{ "quest-journal",      { "L", NULL } },
@@ -2703,9 +2705,10 @@ lf_config_class_init(LfConfigClass *klass)
 	 * Classic map windows or the one map window with tabs.
 	 */
 	properties[PROP_UI_MAP_WINDOW] = g_param_spec_enum("ui-map-window", NULL,
-		"classic: M opens the automap or town map and RightShift+V the travel map, each its own window; "
-		"unified: both open one map window with world, region, town and dungeon tabs, the tabs "
-		"offered by where the player stands (M10)",
+		"classic: M opens the automap or town map, M again the travel map, M again closes it "
+		"(the wheel zooms, F finds a place); the travel-map action starts unbound; "
+		"unified: M opens one map window with world, region, town and dungeon tabs, the tabs "
+		"offered by where the player stands (the wheel zooms, F finds a place) (M10)",
 		LF_TYPE_MAP_WINDOW_STYLE, LF_MAP_WINDOW_STYLE_CLASSIC, RW_FLAGS);
 
 	/**
@@ -7731,6 +7734,17 @@ stage_input_section(
 		}
 
 		g_ptr_array_add(keys, NULL);
+		/* The factory travel map key was V until nameplates took that
+		 * key.  A configuration saved with that one binding would still
+		 * open the world map on V and the nameplates cycle would never
+		 * be what the key does.  Drop that binding so the default
+		 * (unbound; M reaches the world map) applies.  Any other
+		 * binding, including one the player chose, is kept. */
+		if (g_strcmp0(action, "travel-map") == 0 && keys->len == 2 &&
+		    g_ascii_strcasecmp((const gchar *)g_ptr_array_index(keys, 0), "V") == 0) {
+			g_ptr_array_unref(keys);
+			continue;
+		}
 		g_hash_table_replace(staging->bindings, g_strdup(action),
 		                     g_ptr_array_free(keys, FALSE));
 	}

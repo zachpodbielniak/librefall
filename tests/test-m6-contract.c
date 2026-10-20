@@ -170,10 +170,10 @@ test_config(void)
 	g_assert_true(lf_config_set_from_string(config, "debug.reveal-automap", "true", &error));
 	g_assert_no_error(error);
 
-	/* the quest journal (L), nameplates (V) and the lanes' maps (RightShift+V, M) */
+	/* the quest journal (L), nameplates (V) and the map (M).  travel-map is unbound */
 	g_assert_cmpstr(lf_config_get_binding(config, "quest-journal")[0], ==, "L");
 	g_assert_cmpstr(lf_config_get_binding(config, "nameplates")[0], ==, "V");
-	g_assert_cmpstr(lf_config_get_binding(config, "travel-map")[0], ==, "RightShift+V");
+	g_assert_null(lf_config_get_binding(config, "travel-map")[0]);
 	g_assert_cmpstr(lf_config_get_binding(config, "automap")[0], ==, "M");
 }
 

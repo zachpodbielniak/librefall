@@ -151,7 +151,9 @@ lf_ui_automap_window_is_open(LfUiManager *ui);
  * q e (or , .) rotate, r f (PageUp PageDown) move the slice, + - zoom,
  * g, space or Tab switch the view mode, h or Home reset the view, n
  * writes a note at the player (editing one within 2 m), x removes the
- * note nearest the player (within 3 m), Escape or m close.  While the
+ * note nearest the player (within 3 m), Escape closes.  m steps to the
+ * travel map, or closes this map when travel is refused.  The mouse
+ * wheel zooms.  While the
  * note prompt is open, keys type into it (Enter keeps, Escape drops).
  *
  * Returns: %TRUE when the key was used
@@ -160,6 +162,19 @@ gboolean
 lf_ui_automap_window_handle_key(
 	LfUiManager *ui,
 	const gchar *key
+);
+
+/**
+ * lf_ui_automap_window_wheel:
+ * @ui: the UI manager
+ * @notches: wheel notches, positive zooming in
+ *
+ * Returns: %TRUE when the automap is open and took the wheel
+ */
+gboolean
+lf_ui_automap_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches
 );
 
 /**

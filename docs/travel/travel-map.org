@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall travel ui
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T22:30:00-04:00
-#+version: 0.1.1
+#+updated: 2026-10-20T23:59:00-04:00
+#+version: 0.1.2
 
 * Overview
 
@@ -63,17 +63,17 @@ Root =TravelMapWindow= (fullscreen, black backdrop) with the 320 x 200 panel =Tr
 Behaviour:
 
 - Opening (=lf_ui_travel_map_window_open()=) applies =lf_travel_check_can_travel()=; a refusal goes to the HUD and the window stays shut.  The overview names the player's region; Enter opens it.
-- A click on a dot selects the location and opens the popup (DFU selects on hover and opens on click).  Right click zooms twice around the point (=ZoomMapTextures=) and back.
+- A click on a dot selects the location and opens the popup (DFU selects on hover and opens on click).  Right click zooms twice around the point (=ZoomMapTextures=) and back.  The mouse wheel zooms in steps of 1.25 up to 8, keeping the point under the pointer; on the overview the wheel is eaten and does not zoom.
 - The popup re-plans on every toggle (=lf_travel_plan()=) and shows the player's gold, the cost and the days.  Begin checks the gold ("You do not have enough gold."), then counts the days down at 0.05 s each (=TickCountdown=) and calls =lf_travel_execute()=; success closes the map, a refusal shows under the popup.
-- Find (=TravelMapWindowFind= or F) asks for a name; one match is selected and marked with the crosshair (a click or the popup opens it), several are listed; L lists the region's shown locations by name.
-- Keys: Escape steps back (popup, prompt, list, region, window), B or Enter begin, E closes the popup, S / T / I toggle speed, transport and sleep.
+- Find (=TravelMapWindowFind= or F, on the overview as well as in a region) asks for a name.  From the overview the search covers every region.  One match is selected and marked with the crosshair (a click or the popup opens it), several in one region are listed, and several regions open the first and say so; L lists the region's shown locations by name.
+- Keys: M closes the map, Escape steps back (popup, prompt, list, region, window), B or Enter begin, E closes the popup, S / T / I toggle speed, transport and sleep.
 - The crosshair flashes four times (half a second each) when a region opens on the player or a location is found (=AnimateIdentify=).
 
 Differences from DFU: the player's region is named rather than flashed on the overview; the find prompt and the list are librefall panels (DFU uses its message boxes with TEXT.RSC texts, which librefall does not copy); no confirmation box after a find (the popup is the confirmation); the dots have no outline.
 
 * Until the contract wires it
 
-The window is the =LfUiWindowKind= =travel-map=: =lf_ui_windows_install()= builds it, its view state lives in the windows' state, the =travel-map= action (RightShift+V) toggles it and the game holds the simulation while it is open (applied by the M6 contract). V cycles nameplates ([[file:../ui/hud-pieces.org][ui/hud-pieces.org]]).
+The window is the =LfUiWindowKind= =travel-map=: =lf_ui_windows_install()= builds it, its view state lives in the windows' state, and the game holds the simulation while it is open (applied by the M6 contract).  The =travel-map= action toggles it and starts unbound.  M opens the local map, then this map, then closes it.  V cycles nameplates ([[file:../ui/hud-pieces.org][ui/hud-pieces.org]]).  A saved =input.travel-map= of =V= (the key from before nameplates) is ignored when the configuration is read.
 
 * Quest marks (M8)
 

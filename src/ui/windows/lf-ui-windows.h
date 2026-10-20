@@ -143,6 +143,8 @@ lf_ui_windows_any_open(LfUiManager *ui);
  *   pointer first);
  * - `transport`, `notebook`, `status` (M7 parity): first asked of
  *   lf_ui_parity_handle_action();
+ * - `automap` (M): the local map, then the world map, then closed.
+ *   `travel-map` (unbound) toggles the world map directly;
  * - any action while the death screen shows is consumed.
  *
  * Returns: %TRUE when a window consumed the action
@@ -151,6 +153,28 @@ gboolean
 lf_ui_windows_handle_action(
 	LfUiManager *ui,
 	const gchar *action
+);
+
+/**
+ * lf_ui_windows_map_wheel:
+ * @ui: the UI manager
+ * @notches: wheel notches, positive zooming in
+ * @x: the pointer, in the same space as frame rectangles
+ * @y: its Y
+ *
+ * The open map takes the wheel: the travel map (about the pointer),
+ * the dungeon automap, the town map, then the one map window or the
+ * held map.  The overview of the travel map eats the wheel without
+ * zooming.
+ *
+ * Returns: %TRUE when a map consumed the wheel
+ */
+gboolean
+lf_ui_windows_map_wheel(
+	LfUiManager *ui,
+	gfloat       notches,
+	gfloat       x,
+	gfloat       y
 );
 
 G_END_DECLS

@@ -376,7 +376,7 @@ ui:
   translation-pack: null
   # TTF or OTF font for characters the classic FNT fonts lack (null: the pack's Fonts/FONT000n-SDF face, else, with a pack, an installed free font found through fontconfig) (M9)
   fallback-font: null
-  # classic: M opens the automap or town map and RightShift+V the travel map, each its own window; unified: both open one map window with world, region, town and dungeon tabs, the tabs offered by where the player stands (M10) [classic, unified]
+  # classic: M opens the automap or town map, M again the travel map, M again closes it (the wheel zooms, F finds a place); the travel-map action starts unbound; unified: M opens one map window with world, region, town and dungeon tabs, the tabs offered by where the player stands (the wheel zooms, F finds a place) (M10) [classic, unified]
   map-window: classic
   # The map key (and M with ui.map-window unified) raises a hand-drawn map held in the hands instead of opening a window; the held-map action raises it always (M10)
   held-map: false
@@ -1449,7 +1449,7 @@ input:
   toggle-camera: ["F5"]
   toggle-free-camera: ["F6"]
   transport: ["T"]
-  travel-map: ["RightShift+V"]
+  travel-map: []
   travel-view: ["KPSubtract", "RightShift+Minus"]
   turn-left: ["Left"]
   turn-right: ["Right"]

@@ -223,8 +223,15 @@ lf_ui_exterior_automap_window_handle_key(
 		id = BUTTON_GRID;
 	else if (g_strcmp0(key, "h") == 0 || g_strcmp0(key, "Home") == 0)
 		id = BUTTON_COMPASS;
-	else if (g_ascii_strcasecmp(key, "Escape") == 0 || g_ascii_strcasecmp(key, "m") == 0)
+	else if (g_ascii_strcasecmp(key, "Escape") == 0)
 		id = BUTTON_EXIT;
+	else if (g_ascii_strcasecmp(key, "m") == 0) {
+		/* M steps to the travel map.  Refused, or with no window
+		 * stack, this town map closes. */
+		if (lf_ui_windows_handle_action(ui, "automap"))
+			return TRUE;
+		return lf_ui_exterior_automap_window_close(ui);
+	}
 	else if (g_strcmp0(key, "p") == 0) {
 		/* DFU's focus on the player (the reset centres on the town) */
 		if (!lf_ui_automap_view_focus_player(state->view))
@@ -235,6 +242,27 @@ lf_ui_exterior_automap_window_handle_key(
 	if (id < 0)
 		return FALSE;
 	press(state, id);
+	return TRUE;
+}
+
+gboolean
+lf_ui_exterior_automap_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches
+){
+	ExteriorState *state;
+	gfloat factor;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = get_state(ui);
+	if (state == NULL || !lf_ui_exterior_automap_window_is_open(ui) || state->view == NULL ||
+	    notches == 0.0f || !isfinite(notches))
+		return FALSE;
+	/* upstairs zooms in: a larger factor shows the town closer */
+	factor = powf(ZOOM_STEP, notches);
+	lf_ui_automap_view_zoom_exterior(state->view, factor);
+	refresh(state);
 	return TRUE;
 }
 

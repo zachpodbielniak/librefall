@@ -29,6 +29,7 @@
 #include "travel/lf-travel.h"
 #include "travel/lf-travel-map.h"
 
+#include <math.h>
 #include <string.h>
 
 
@@ -50,8 +51,10 @@
 #define POPUP_W (223.0f)
 #define POPUP_H (97.0f)
 
-/* the zoom (DFU zoomfactor) */
+/* the zoom (DFU zoomfactor).  The wheel steps by ZOOM_WHEEL up to ZOOM_MAX. */
 #define ZOOM_FACTOR (2)
+#define ZOOM_WHEEL  (1.25f)
+#define ZOOM_MAX    (8.0f)
 
 /* identify: flash interval and flashes (DFU identifyFlash*) */
 #define IDENTIFY_INTERVAL (0.5)
@@ -104,6 +107,7 @@ typedef struct {
 	LfTravelMapFilter   filters;
 
 	gboolean            zoom;
+	gfloat              zoom_scale;       /* 1 shows the region; 2 is the right-click zoom */
 	gint                zoom_x;           /* panel pixel at the zoomed top-left */
 	gint                zoom_y;
 
@@ -271,6 +275,24 @@ click_point(
 	return *out_x >= 0 && *out_y >= 0 && *out_x < (gint)width && *out_y < (gint)height;
 }
 
+/* the scale in use: 1 when the region is shown whole */
+static gfloat
+zoom_now(TravelState *state)
+{
+	if (!state->zoom || state->zoom_scale < 1.0f)
+		return 1.0f;
+	return state->zoom_scale;
+}
+
+static void
+clear_zoom(TravelState *state)
+{
+	state->zoom = FALSE;
+	state->zoom_scale = 1.0f;
+	state->zoom_x = 0;
+	state->zoom_y = 0;
+}
+
 /* a region panel point (zoom applied) to the unzoomed panel */
 static void
 unzoom(
@@ -278,10 +300,13 @@ unzoom(
 	gint        *x,
 	gint        *y
 ){
-	if (!state->zoom)
+	gfloat scale;
+
+	scale = zoom_now(state);
+	if (scale <= 1.0f)
 		return;
-	*x = state->zoom_x + *x / ZOOM_FACTOR;
-	*y = state->zoom_y + *y / ZOOM_FACTOR;
+	*x = state->zoom_x + (gint)((gfloat)*x / scale);
+	*y = state->zoom_y + (gint)((gfloat)*y / scale);
 }
 
 /* an unzoomed panel point to the shown panel; FALSE when outside */
@@ -291,11 +316,52 @@ zoom_point(
 	gint        *x,
 	gint        *y
 ){
-	if (state->zoom) {
-		*x = (*x - state->zoom_x) * ZOOM_FACTOR;
-		*y = (*y - state->zoom_y) * ZOOM_FACTOR;
+	gfloat scale;
+
+	scale = zoom_now(state);
+	if (scale > 1.0f) {
+		*x = (gint)((gfloat)(*x - state->zoom_x) * scale);
+		*y = (gint)((gfloat)(*y - state->zoom_y) * scale);
 	}
 	return *x >= 0 && *y >= 0 && *x < LF_TRAVEL_MAP_REGION_W && *y < LF_TRAVEL_MAP_REGION_H;
+}
+
+/*
+ * zoom_around:
+ * The point under @view_x, @view_y (panel pixels of the picture as
+ * drawn) stays there.  A scale of 1 shows the whole region.
+ */
+static void
+zoom_around(
+	TravelState *state,
+	gfloat       new_scale,
+	gint         view_x,
+	gint         view_y
+){
+	gfloat old_scale;
+	gfloat ux;
+	gfloat uy;
+	gfloat view_w;
+	gfloat view_h;
+	gfloat zx;
+	gfloat zy;
+
+	old_scale = zoom_now(state);
+	new_scale = CLAMP(new_scale, 1.0f, ZOOM_MAX);
+	ux = old_scale <= 1.0f ? (gfloat)view_x : (gfloat)state->zoom_x + (gfloat)view_x / old_scale;
+	uy = old_scale <= 1.0f ? (gfloat)view_y : (gfloat)state->zoom_y + (gfloat)view_y / old_scale;
+	if (new_scale <= 1.0f) {
+		clear_zoom(state);
+		return;
+	}
+	view_w = (gfloat)LF_TRAVEL_MAP_REGION_W / new_scale;
+	view_h = (gfloat)LF_TRAVEL_MAP_REGION_H / new_scale;
+	zx = ux - (gfloat)view_x / new_scale;
+	zy = uy - (gfloat)view_y / new_scale;
+	state->zoom = TRUE;
+	state->zoom_scale = new_scale;
+	state->zoom_x = (gint)CLAMP(zx, 0.0f, (gfloat)LF_TRAVEL_MAP_REGION_W - view_w);
+	state->zoom_y = (gint)CLAMP(zy, 0.0f, (gfloat)LF_TRAVEL_MAP_REGION_H - view_h);
 }
 
 /* the player's map pixel and region, -1 / -1 without */
@@ -378,8 +444,7 @@ refresh_dots(
 			lf_ui_frame_set_mouse_enabled(frame, FALSE);
 			state->dot_frames++;
 		}
-		lf_ui_win_place(frame, (gfloat)x, (gfloat)y, state->zoom ? (gfloat)ZOOM_FACTOR : 1.0f,
-		                state->zoom ? (gfloat)ZOOM_FACTOR : 1.0f);
+		lf_ui_win_place(frame, (gfloat)x, (gfloat)y, zoom_now(state), zoom_now(state));
 		lf_travel_map_get_dot_color(state->map, dot->kind, rgb);
 		lf_ui_texture_set_color(LF_UI_TEXTURE(frame), (gfloat)rgb[0] / 255.0f,
 		                        (gfloat)rgb[1] / 255.0f, (gfloat)rgb[2] / 255.0f, 1.0f);
@@ -741,8 +806,8 @@ refresh_region_art(
 		ratio_y = (gfloat)height / (gfloat)LF_TRAVEL_MAP_REGION_H;
 		source = g_strdup_printf("%s#%d,%d,%d,%d", plain, (gint)((gfloat)state->zoom_x * ratio_x),
 		                         (gint)((gfloat)state->zoom_y * ratio_y),
-		                         (gint)((gfloat)(LF_TRAVEL_MAP_REGION_W / ZOOM_FACTOR) * ratio_x),
-		                         (gint)((gfloat)(LF_TRAVEL_MAP_REGION_H / ZOOM_FACTOR) * ratio_y));
+		                         (gint)((gfloat)LF_TRAVEL_MAP_REGION_W / zoom_now(state) * ratio_x),
+		                         (gint)((gfloat)LF_TRAVEL_MAP_REGION_H / zoom_now(state) * ratio_y));
 		lf_ui_win_set_source(w, "TravelMapWindowRegion", source);
 	} else {
 		lf_ui_win_set_source(w, "TravelMapWindowRegion", plain);
@@ -777,7 +842,8 @@ refresh_buttons(
 	                     state->map_index % 2 == 0 ? ARROW_RIGHT : ARROW_LEFT);
 	lf_ui_win_set_shown(w, "TravelMapWindowArrowV", count > 2);
 	lf_ui_win_set_source(w, "TravelMapWindowArrowV", state->map_index > 1 ? ARROW_UP : ARROW_DOWN);
-	lf_ui_win_set_shown(w, "TravelMapWindowFind", state->region >= 0);
+	/* Find stays on the overview too: F searches every region from there */
+	lf_ui_win_set_shown(w, "TravelMapWindowFind", TRUE);
 }
 
 /* the region label: the region, or "region : location" */
@@ -987,7 +1053,7 @@ open_region(
 		return FALSE;
 	state->region = region;
 	state->map_index = 0;
-	state->zoom = FALSE;
+	clear_zoom(state);
 	state->prompt = FALSE;
 	state->listing = FALSE;
 	state->popup = FALSE;
@@ -1007,7 +1073,7 @@ close_region(TravelState *state)
 {
 	state->region = -1;
 	state->map_index = 0;
-	state->zoom = FALSE;
+	clear_zoom(state);
 	state->identifying = FALSE;
 	state->prompt = FALSE;
 	state->listing = FALSE;
@@ -1030,7 +1096,100 @@ open_popup(TravelState *state)
 	g_clear_pointer(&state->note, g_free);
 }
 
-/* the find prompt's answer: HandleLocationFindEvent */
+/* one match of a search: a location in one region */
+typedef struct {
+	guint region;
+	guint index;
+	gboolean exact;
+} PlaceHit;
+
+/* the open region's matches, or every region's when the overview is up.
+ * An exact name anywhere wins over a partial one. */
+static GArray *
+collect_hits(
+	TravelState *state,
+	LfTravel    *travel,
+	const gchar *name
+){
+	GArray *hits;
+	guint first;
+	guint count;
+	guint region;
+
+	hits = g_array_new(FALSE, FALSE, sizeof(PlaceHit));
+	if (state->map == NULL || name == NULL || name[0] == '\0')
+		return hits;
+	if (state->region >= 0) {
+		first = (guint)state->region;
+		count = 1;
+	} else {
+		first = 0;
+		count = LF_REGION_COUNT;
+	}
+	for (region = first; region < first + count; region++) {
+		g_autoptr(GArray) matches = NULL;
+		g_autoptr(LfRegion) info = NULL;
+		guint i;
+
+		if (lf_travel_map_get_map_count(state->map, region) == 0)
+			continue;
+		matches = lf_travel_map_find(state->map, travel, region, name);
+		info = lf_maps_file_get_region(lf_travel_map_get_maps(state->map), region, NULL);
+		for (i = 0; matches != NULL && i < matches->len; i++) {
+			const LfLocationSummary *summary;
+			PlaceHit hit;
+			guint index;
+
+			index = g_array_index(matches, guint, i);
+			summary = info != NULL ? lf_region_get_location(info, index) : NULL;
+			hit.region = region;
+			hit.index = index;
+			hit.exact = summary != NULL && summary->name != NULL &&
+			            g_ascii_strcasecmp(summary->name, name) == 0;
+			g_array_append_val(hits, hit);
+		}
+	}
+	return hits;
+}
+
+/* shows the matches that share @region (one selected, several listed) */
+static guint
+show_hits(
+	LfUiWindows *w,
+	TravelState *state,
+	GArray      *hits,
+	guint        region
+){
+	guint i;
+	guint count;
+
+	if (state->region != (gint)region && !open_region(w, state, (gint)region))
+		return 0;
+	g_array_set_size(state->list, 0);
+	count = 0;
+	for (i = 0; i < hits->len; i++) {
+		PlaceHit *hit;
+
+		hit = &g_array_index(hits, PlaceHit, i);
+		if (hit->region != region)
+			continue;
+		g_array_append_val(state->list, hit->index);
+		count++;
+	}
+	if (count == 1) {
+		select_location(state, g_array_index(state->list, guint, 0));
+		start_identify(state, state->selection.map_x, state->selection.map_y);
+		state->identify_flashes = IDENTIFY_FLASHES - 2;
+		state->listing = FALSE;
+		return 1;
+	}
+	state->list_scroll = 0;
+	state->listing = count > 1;
+	return count;
+}
+
+/* the find prompt's answer: HandleLocationFindEvent.
+ * On the overview the name is looked for in every region. */
 static guint
 find_location(
 	LfUiWindows *w,
@@ -1038,32 +1197,51 @@ find_location(
 	const gchar *name
 ){
 	g_autoptr(LfSession) session = NULL;
-	g_autoptr(GArray) matches = NULL;
-	guint count;
+	g_autoptr(GArray) hits = NULL;
+	g_autoptr(GArray) chosen = NULL;
+	guint i;
+	guint exact;
+	guint region;
+	guint shown;
+	gboolean several;
 
 	session = lf_ui_windows_get_session(w);
 	state->prompt = FALSE;
-	if (state->map == NULL || state->region < 0)
+	if (state->map == NULL)
 		return 0;
-	matches = lf_travel_map_find(state->map, session_travel(session), (guint)state->region, name);
-	count = matches->len;
-	if (count == 0) {
+	hits = collect_hits(state, session_travel(session), name);
+	exact = 0;
+	for (i = 0; i < hits->len; i++) {
+		if (g_array_index(hits, PlaceHit, i).exact)
+			exact++;
+	}
+	chosen = g_array_new(FALSE, FALSE, sizeof(PlaceHit));
+	for (i = 0; i < hits->len; i++) {
+		PlaceHit *hit;
+
+		hit = &g_array_index(hits, PlaceHit, i);
+		if (exact > 0 && !hit->exact)
+			continue;
+		g_array_append_val(chosen, *hit);
+	}
+	if (chosen->len == 0) {
 		lf_ui_win_set_text(w, "TravelMapWindowRegionLabel", "No such place.");
 		if (session != NULL)
-			lf_session_post_message(session, "There is no such place in this region.");
+			lf_session_post_message(session, state->region < 0
+			                        ? "There is no such place."
+			                        : "There is no such place in this region.");
 		return 0;
 	}
-	if (count == 1) {
-		select_location(state, g_array_index(matches, guint, 0));
-		start_identify(state, state->selection.map_x, state->selection.map_y);
-		state->identify_flashes = IDENTIFY_FLASHES - 2;
-		return 1;
+	region = g_array_index(chosen, PlaceHit, 0).region;
+	several = FALSE;
+	for (i = 1; i < chosen->len; i++) {
+		if (g_array_index(chosen, PlaceHit, i).region != region)
+			several = TRUE;
 	}
-	g_array_set_size(state->list, 0);
-	g_array_append_vals(state->list, matches->data, matches->len);
-	state->list_scroll = 0;
-	state->listing = TRUE;
-	return count;
+	shown = show_hits(w, state, chosen, region);
+	if (several && session != NULL)
+		lf_session_post_message(session, "Several regions have a place by that name.");
+	return shown;
 }
 
 /* orders location indices by name (DFU's OrderBy) */
@@ -1157,13 +1335,14 @@ region_click(
 	session = lf_ui_windows_get_session(w);
 	button = args != NULL ? lf_hook_event_get_int(args, "button", 0) : 0;
 
-	/* right click: zoom around the point (ZoomMapTextures) */
+	/* right click: the classic twice zoom, centred on the point */
 	if (button == 1) {
 		if (state->zoom) {
-			state->zoom = FALSE;
+			clear_zoom(state);
 			return;
 		}
 		state->zoom = TRUE;
+		state->zoom_scale = (gfloat)ZOOM_FACTOR;
 		state->zoom_x = CLAMP(x - LF_TRAVEL_MAP_REGION_W / (2 * ZOOM_FACTOR), 0,
 		                      LF_TRAVEL_MAP_REGION_W - LF_TRAVEL_MAP_REGION_W / ZOOM_FACTOR);
 		state->zoom_y = CLAMP(y - LF_TRAVEL_MAP_REGION_H / (2 * ZOOM_FACTOR), 0,
@@ -1298,10 +1477,8 @@ travel_action(
 		region_click(w, state, args);
 		break;
 	case ACT_FIND:
-		if (state->region >= 0) {
-			state->prompt = TRUE;
-			g_string_truncate(state->typed, 0);
-		}
+		state->prompt = TRUE;
+		g_string_truncate(state->typed, 0);
 		break;
 	case ACT_AT:
 		/* AtButtonClickHandler: the crosshair back on the player */
@@ -1325,7 +1502,7 @@ travel_action(
 		if (state->region >= 0 && state->map != NULL) {
 			state->map_index = lf_travel_map_next_map(state->map, (guint)state->region,
 			                                          state->map_index, id == ACT_ARROW_V);
-			state->zoom = FALSE;
+			clear_zoom(state);
 		}
 		break;
 	case ACT_EXIT:
@@ -1433,6 +1610,11 @@ on_key(
 		           state->typed->len < FIND_MAX_CHARS) {
 			g_string_append_c(state->typed, key[0]);
 		}
+	} else if (g_ascii_strcasecmp(key, "m") == 0) {
+		/* M steps the map: the world map closes (the local map opened it) */
+		lf_ui_windows_handle_action(w->ui, "automap");
+		lf_ui_windows_state_unref(w);
+		return;
 	} else if (state->popup) {
 		if (g_ascii_strcasecmp(key, "Escape") == 0 || g_ascii_strcasecmp(key, "e") == 0)
 			action = ACT_POPUP_EXIT;
@@ -1450,14 +1632,15 @@ on_key(
 			action = ACT_LIST_CLOSE;
 	} else if (g_ascii_strcasecmp(key, "Escape") == 0) {
 		action = ACT_EXIT;
+	} else if (g_ascii_strcasecmp(key, "f") == 0) {
+		/* Find on the overview searches every region */
+		action = ACT_FIND;
 	} else if (state->region < 0) {
 		g_autoptr(LfSession) session = lf_ui_windows_get_session(w);
 
 		/* Enter opens the player's region while identifying */
 		if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0)
 			open_region(w, state, player_region(state, session, NULL, NULL));
-	} else if (g_ascii_strcasecmp(key, "f") == 0) {
-		action = ACT_FIND;
 	} else if (g_ascii_strcasecmp(key, "l") == 0) {
 		list_region(w, state);
 	}
@@ -1849,6 +2032,7 @@ lf_ui_travel_map_window_create(
 	/* --- the view state and the scripts --- */
 	state = g_new0(TravelState, 1);
 	state->region = -1;
+	state->zoom_scale = 1.0f;
 	state->typed = g_string_new(NULL);
 	state->list = g_array_new(FALSE, FALSE, sizeof(guint));
 	lf_travel_get_choices(lf_travel_get_for_session(session), &state->choices);
@@ -2012,6 +2196,62 @@ lf_ui_travel_map_window_get_region(LfUiManager *ui)
 
 	state = travel_state(ui);
 	return state != NULL ? state->region : -1;
+}
+
+gfloat
+lf_ui_travel_map_window_get_zoom(LfUiManager *ui)
+{
+	TravelState *state;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), 1.0f);
+
+	state = travel_state(ui);
+	return state != NULL ? zoom_now(state) : 1.0f;
+}
+
+gboolean
+lf_ui_travel_map_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches,
+	gfloat       x,
+	gfloat       y
+){
+	LfUiWindows *w;
+	TravelState *state;
+	LfUiFrame *frame;
+	LfUiRect rect;
+	gint vx;
+	gint vy;
+	gint px;
+	gint py;
+	gfloat scale;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = travel_state(ui);
+	if (state == NULL || !state->open || notches == 0.0f || !isfinite(notches))
+		return FALSE;
+	/* the overview has nothing to zoom; the wheel still belongs to the map */
+	if (state->region < 0 || state->counting)
+		return TRUE;
+	w = lf_ui_windows_state_peek(ui);
+	vx = LF_TRAVEL_MAP_REGION_W / 2;
+	vy = LF_TRAVEL_MAP_REGION_H / 2;
+	frame = w != NULL ? lf_ui_win_get(w, "TravelMapWindowRegion", LF_TYPE_UI_FRAME) : NULL;
+	if (frame != NULL && isfinite(x) && isfinite(y) &&
+	    lf_ui_frame_get_rect(frame, &rect) && rect.width > 0.0f && rect.height > 0.0f) {
+		px = (gint)((x - rect.x) * (gfloat)LF_TRAVEL_MAP_REGION_W / rect.width);
+		py = (gint)((y - rect.y) * (gfloat)LF_TRAVEL_MAP_REGION_H / rect.height);
+		if (px >= 0 && py >= 0 && px < LF_TRAVEL_MAP_REGION_W && py < LF_TRAVEL_MAP_REGION_H) {
+			vx = px;
+			vy = py;
+		}
+	}
+	scale = zoom_now(state);
+	zoom_around(state, scale * powf(ZOOM_WHEEL, notches), vx, vy);
+	if (w != NULL)
+		refresh(w);
+	return TRUE;
 }
 
 guint

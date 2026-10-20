@@ -430,6 +430,93 @@ test_town_held(
 	g_assert_false(lf_held_map_get_held(held));
 }
 
+/* classic mode: M is the local map, then the world map, then closed */
+static void
+test_classic_cycle_town(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	g_assert_true(lf_ui_windows_handle_action(f->ui, "automap"));
+	g_assert_true(lf_ui_exterior_automap_window_is_open(f->ui));
+	g_assert_false(lf_ui_travel_map_window_is_open(f->ui));
+	g_assert_true(lf_ui_exterior_automap_window_wheel(f->ui, 1.0f));
+	g_assert_true(lf_ui_windows_handle_action(f->ui, "automap"));
+	g_assert_false(lf_ui_exterior_automap_window_is_open(f->ui));
+	g_assert_true(lf_ui_travel_map_window_is_open(f->ui));
+	g_assert_cmpint(lf_ui_travel_map_window_get_region(f->ui), ==, -1);
+	g_assert_cmpuint(lf_ui_travel_map_window_find(f->ui, LF_TS_TOWN_NAME), ==, 1);
+	g_assert_cmpstr(lf_ui_travel_map_window_get_selection(f->ui, NULL, NULL), ==, LF_TS_TOWN_NAME);
+	g_assert_true(lf_ui_travel_map_window_wheel(f->ui, 1.0f, 0.0f, 0.0f));
+	g_assert_cmpfloat(lf_ui_travel_map_window_get_zoom(f->ui), >, 1.2f);
+	g_assert_true(lf_ui_windows_handle_action(f->ui, "automap"));
+	g_assert_false(lf_ui_travel_map_window_is_open(f->ui));
+	g_assert_false(lf_ui_windows_any_open(f->ui));
+}
+
+/* indoors the world map is refused, so the second M closes the automap */
+static void
+test_classic_cycle_dungeon(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfAutomapCamera *camera;
+	gfloat before;
+
+	(void)data;
+	g_assert_true(lf_ui_windows_handle_action(f->ui, "automap"));
+	g_assert_true(lf_ui_automap_window_is_open(f->ui));
+	camera = lf_ui_automap_window_get_camera(f->ui);
+	g_assert_nonnull(camera);
+	before = lf_automap_camera_get_zoom(camera);
+	g_assert_true(lf_ui_automap_window_wheel(f->ui, 1.0f));
+	g_assert_cmpfloat(lf_automap_camera_get_zoom(camera), <, before);
+	g_assert_true(lf_ui_windows_handle_action(f->ui, "automap"));
+	g_assert_false(lf_ui_automap_window_is_open(f->ui));
+	g_assert_false(lf_ui_travel_map_window_is_open(f->ui));
+}
+
+/* unified: the wheel zooms, F finds on the world tab, m still closes */
+static void
+test_unified_find(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfMapModel *model;
+	const gchar *cursor;
+	gdouble zoom;
+	gchar keyname[2];
+
+	(void)data;
+	g_object_set(f->world.config, "ui-map-window", LF_MAP_WINDOW_STYLE_UNIFIED, NULL);
+	g_assert_true(lf_ui_map_window_open(f->ui, LF_MAP_TAB_WORLD));
+	model = lf_ui_map_window_get_model(f->ui);
+	zoom = lf_map_model_get_zoom(model, LF_MAP_TAB_WORLD);
+	g_assert_true(lf_ui_map_window_wheel(f->ui, 1.0f));
+	g_assert_cmpfloat(lf_map_model_get_zoom(model, LF_MAP_TAB_WORLD), >, zoom);
+
+	key(f, "f");
+	g_assert_true(g_str_has_prefix(lf_ui_map_window_get_status(f->ui), "Find: "));
+	key(f, "z");
+	key(f, "z");
+	key(f, "Enter");
+	g_assert_cmpstr(lf_ui_map_window_get_status(f->ui), ==, "No such place.");
+
+	key(f, "f");
+	keyname[1] = '\0';
+	for (cursor = LF_TS_TOWN_NAME; *cursor != '\0'; cursor++) {
+		keyname[0] = *cursor;
+		key(f, keyname);
+	}
+	g_assert_nonnull(strstr(lf_ui_map_window_get_status(f->ui), "Find: "));
+	key(f, "Enter");
+	g_assert_cmpint(lf_map_model_get_selected(model), ==,
+	                lf_map_model_find_place(model, LF_TS_TOWN_NAME));
+	g_assert_nonnull(strstr(lf_ui_map_window_get_status(f->ui), LF_TS_TOWN_NAME));
+	key(f, "m");
+	g_assert_false(lf_ui_map_window_is_open(f->ui));
+}
+
 /* --- the dungeon --- */
 
 static void
@@ -485,6 +572,16 @@ test_dungeon(
 		g_assert_cmpfloat(yaw, ==, 345.0f);
 		g_assert_cmpfloat(pitch, ==, 65.0f);
 	}
+	/* f still tilts a dungeon; it does not start a find */
+	key(f, "f");
+	{
+		gfloat yaw;
+		gfloat pitch;
+
+		lf_map_model_get_ink_angles(model, &yaw, &pitch);
+		g_assert_cmpfloat(pitch, ==, 55.0f);
+	}
+	g_assert_null(strstr(lf_ui_map_window_get_status(f->ui), "Find:"));
 	canvas = lf_ui_map_window_get_canvas(f->ui);
 	g_assert_cmpuint(inked(canvas, LF_MAP_INK_LINE, 30), >, 50);
 	g_assert_nonnull(strstr(lf_ui_map_window_get_status(f->ui), "Inked"));
@@ -689,6 +786,10 @@ main(
 	g_test_add("/ui-map/town/tabs", Fx, NULL, fx_setup_town, test_town_tabs, fx_teardown);
 	g_test_add("/ui-map/town/travel", Fx, NULL, fx_setup_town, test_town_travel, fx_teardown);
 	g_test_add("/ui-map/town/styles", Fx, NULL, fx_setup_town, test_town_styles, fx_teardown);
+	g_test_add("/ui-map/town/classic-cycle", Fx, NULL, fx_setup_town, test_classic_cycle_town, fx_teardown);
+	g_test_add("/ui-map/town/find", Fx, NULL, fx_setup_town, test_unified_find, fx_teardown);
+	g_test_add("/ui-map/dungeon/classic-cycle", Fx, NULL, fx_setup_dungeon, test_classic_cycle_dungeon,
+	           fx_teardown);
 	g_test_add("/ui-map/town/held", Fx, NULL, fx_setup_town, test_town_held, fx_teardown);
 	g_test_add("/ui-map/dungeon", Fx, NULL, fx_setup_dungeon, test_dungeon, fx_teardown);
 	g_test_add("/ui-map/script", Fx, NULL, fx_setup_town, test_script, fx_teardown);

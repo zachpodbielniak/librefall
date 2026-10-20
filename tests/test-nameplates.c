@@ -71,7 +71,19 @@ test_cycle_and_option(void)
 	g_object_get(config, "ui-nameplates", &mode, NULL);
 	g_assert_cmpint(mode, ==, LF_NAMEPLATE_MODE_OFF);
 	g_assert_cmpstr(lf_config_get_binding(config, "nameplates")[0], ==, "V");
-	g_assert_cmpstr(lf_config_get_binding(config, "travel-map")[0], ==, "RightShift+V");
+	g_assert_null(lf_config_get_binding(config, "travel-map")[0]);
+
+	/* a configuration saved when the travel map was V must not keep that key */
+	g_assert_true(lf_config_load_yaml_data(config, "input:\n  travel-map: [\"V\"]\n", -1, &error));
+	g_assert_no_error(error);
+	g_assert_null(lf_config_get_binding(config, "travel-map")[0]);
+	g_assert_cmpstr(lf_config_get_binding(config, "nameplates")[0], ==, "V");
+	g_assert_true(lf_config_load_yaml_data(config, "input:\n  travel-map: v\n", -1, &error));
+	g_assert_no_error(error);
+	g_assert_null(lf_config_get_binding(config, "travel-map")[0]);
+	g_assert_true(lf_config_load_yaml_data(config, "input:\n  travel-map: [\"K\"]\n", -1, &error));
+	g_assert_no_error(error);
+	g_assert_cmpstr(lf_config_get_binding(config, "travel-map")[0], ==, "K");
 
 	g_assert_true(lf_config_set_from_string(config, "ui.nameplates", "enemies", &error));
 	g_assert_no_error(error);

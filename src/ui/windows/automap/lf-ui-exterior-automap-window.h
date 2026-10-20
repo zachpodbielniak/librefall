@@ -109,7 +109,8 @@ lf_ui_exterior_automap_window_is_open(LfUiManager *ui);
  *
  * w a s d or the arrows pan, q e (, .) rotate, r f (PageUp PageDown)
  * and + - zoom, g, space or Tab colour every building, h or Home reset
- * the view, Escape or m close.
+ * the view, Escape closes.  m steps to the travel map (or closes this
+ * map when travel is refused).  The mouse wheel zooms.
  *
  * Returns: %TRUE when the key was used
  */
@@ -117,6 +118,19 @@ gboolean
 lf_ui_exterior_automap_window_handle_key(
 	LfUiManager *ui,
 	const gchar *key
+);
+
+/**
+ * lf_ui_exterior_automap_window_wheel:
+ * @ui: the UI manager
+ * @notches: wheel notches, positive zooming in
+ *
+ * Returns: %TRUE when the town map is open and took the wheel
+ */
+gboolean
+lf_ui_exterior_automap_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches
 );
 
 /**

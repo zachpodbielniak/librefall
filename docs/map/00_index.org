@@ -3,10 +3,10 @@
 #+authors: Zach Podbielniak
 #+categories: librefall map m10
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-20T22:30:00-04:00
-#+version: 0.1.1
+#+updated: 2026-10-20T23:59:00-04:00
+#+version: 0.1.2
 
-Daggerfall Online's map system, re-implemented natively (M10, unit U10.1; [[file:../design/m10-contract.org][design/m10-contract.org]]).  Daggerfall has three map windows on two keys: the travel map (RightShift+V), the town map and the dungeon automap (M).  The one map puts what they show on the tabs of one window, gated by where the player stands, adds a 2D floor plan and an inked 3D map for dungeons, and a hand-drawn map held up in the view.  With =ui.map-window= =classic= (the default) nothing changes: the classic windows keep their keys.  V cycles nameplates.
+Daggerfall Online's map system, re-implemented natively (M10, unit U10.1; [[file:../design/m10-contract.org][design/m10-contract.org]]).  Daggerfall has three map windows.  M opens the town map or the dungeon automap, then the travel map, then closes it.  The one map puts what they show on the tabs of one window, gated by where the player stands, adds a 2D floor plan and an inked 3D map for dungeons, and a hand-drawn map held up in the view.  With =ui.map-window= =classic= (the default) M cycles those classic windows.  With =unified=, M opens the one window.  The wheel zooms an open map, and F finds a place.  V cycles nameplates.
 
 - [[file:model.org][model.org]]: =LfMapModel=: the tabs each place offers, the place filters, the world's places and regions, the markers of every source (the player, the M8 quest marks, automap notes and the entrance, script markers, map pins), the planes of the tabs and the conversions between them, the views (=LfMapTransform=)
 - [[file:floor-plan.org][floor-plan.org]]: =LfMapFloorPlan=: storeys read from the automap geometry, their cells, doors, water and walls

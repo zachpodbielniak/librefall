@@ -134,12 +134,32 @@ lf_ui_map_window_handle_action(
  *   "PageUp", "PageDown", "q", "e", "r", "f", "y", "Enter", "Escape",
  *   "m")
  *
+ * On the world and region tabs `f` starts a find typed into the status
+ * line (Enter searches, Escape cancels, and `m` is a letter until it
+ * ends).  On the dungeon tab `f` still tilts.  `m` otherwise closes.
+ *
  * Returns: %TRUE when the open window took the key
  */
 gboolean
 lf_ui_map_window_handle_key(
 	LfUiManager *ui,
 	const gchar *key
+);
+
+/**
+ * lf_ui_map_window_wheel:
+ * @ui: the UI manager
+ * @notches: wheel notches, positive zooming in
+ *
+ * Zooms the open map window (or the held map, when that is up) by
+ * %LF_UI_MAP_WINDOW_ZOOM_STEP per notch.
+ *
+ * Returns: %TRUE when a map took the wheel
+ */
+gboolean
+lf_ui_map_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches
 );
 
 /**

@@ -13,8 +13,9 @@
  * 126, left 149, right 170, rotate left 193, rotate right 214, upstairs
  * 237, downstairs 258, exit 281), the compass panel at (3, 172, 76, 17).
  * DFU moves the view while a button is held; here one click is one
- * step (LF_UI_AUTOMAP_*_STEP).  DFU's mouse dragging, wheel zoom and
- * teleporter markers are not ported; notes are written at the player's
+ * step (LF_UI_AUTOMAP_*_STEP).  The mouse wheel zooms
+ * (lf_ui_automap_window_wheel()); DFU's mouse dragging and
+ * teleporter markers are not ported.  Notes are written at the player's
  * position (DFU places them where the map is double-clicked).
  *
  * The window is the LfUiWindowKind "automap" (applied by the M6
@@ -407,8 +408,16 @@ lf_ui_automap_window_handle_key(
 		id = BUTTON_GRID;
 	else if (g_strcmp0(key, "h") == 0 || g_strcmp0(key, "Home") == 0)
 		id = BUTTON_COMPASS;
-	else if (g_ascii_strcasecmp(key, "Escape") == 0 || g_ascii_strcasecmp(key, "m") == 0)
+	else if (g_ascii_strcasecmp(key, "Escape") == 0)
 		id = BUTTON_EXIT;
+	else if (g_ascii_strcasecmp(key, "m") == 0) {
+		/* M steps to the travel map.  Indoors that is refused, and a
+		 * window built without the window stack has nothing to step
+		 * to: either way this map closes. */
+		if (lf_ui_windows_handle_action(ui, "automap"))
+			return TRUE;
+		return lf_ui_automap_window_close(ui);
+	}
 	if (id >= 0) {
 		press(state, id);
 		return TRUE;
@@ -659,6 +668,28 @@ lf_ui_automap_window_is_open(LfUiManager *ui)
 
 	root = lf_ui_manager_get_frame(ui, LF_UI_AUTOMAP_WINDOW_NAME);
 	return root != NULL && lf_ui_frame_is_shown(root);
+}
+
+gboolean
+lf_ui_automap_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches
+){
+	AutomapState *state;
+	gfloat factor;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	state = get_state(ui);
+	if (state == NULL || !lf_ui_automap_window_is_open(ui) || state->camera == NULL ||
+	    notches == 0.0f || !isfinite(notches))
+		return FALSE;
+	/* + zooms in by dividing the camera zoom (a larger zoom shows more) */
+	factor = powf(LF_UI_AUTOMAP_ZOOM_STEP, -notches);
+	lf_automap_camera_zoom(state->camera, factor);
+	if (!state->prompt)
+		refresh(state);
+	return TRUE;
 }
 
 LfAutomapCamera *

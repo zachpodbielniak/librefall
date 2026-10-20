@@ -58,12 +58,15 @@ G_BEGIN_DECLS
  * and exit.  A click on a dot selects the location and opens the
  * travel popup (TRAV0I04.IMG: cautious / reckless, foot or horse / ship,
  * inns / camp out, the player's gold, the trip's cost and days); a
- * right click zooms the region map twice.  Find asks for a name
- * (lf_travel_map_find(): one match is selected, several are listed).
+ * right click zooms the region map twice.  The mouse wheel zooms in
+ * steps around the pointer (lf_ui_travel_map_window_wheel()).  Find
+ * asks for a name (lf_travel_map_find(): one match is selected, several
+ * are listed).  On the overview, Find searches every region.
  * Begin counts the days down (%LF_UI_TRAVEL_MAP_COUNTDOWN_TICK each)
  * and runs lf_travel_execute(); its refusals (not enough gold, a
  * handler) show under the popup.  Keys: Escape steps back (popup,
- * prompt, list, region, window), F finds, L lists the region's
+ * prompt, list, region, window), F finds (on the overview too), M
+ * closes the map, L lists the region's
  * locations, B / Enter begin, S / T / I toggle the popup's speed,
  * transport and sleep, E closes the popup.
  *
@@ -125,7 +128,7 @@ lf_ui_travel_map_window_is_open(LfUiManager *ui);
  * @ui: the UI manager
  * @error: return location for a #GError
  *
- * The `travel-map` action (RightShift+V): closes an open map, else opens it.
+ * The `travel-map` action (unbound; M reaches this map): closes an open map, else opens it.
  *
  * Returns: %TRUE when the map is open afterwards
  */
@@ -167,6 +170,36 @@ lf_ui_travel_map_window_get_region(LfUiManager *ui);
  */
 guint
 lf_ui_travel_map_window_get_dot_count(LfUiManager *ui);
+
+/**
+ * lf_ui_travel_map_window_get_zoom:
+ * @ui: the UI manager
+ *
+ * Returns: the region map's zoom (1 shows the whole region)
+ */
+gfloat
+lf_ui_travel_map_window_get_zoom(LfUiManager *ui);
+
+/**
+ * lf_ui_travel_map_window_wheel:
+ * @ui: the UI manager
+ * @notches: wheel notches, positive zooming in
+ * @x: pointer X in the same space as a click, or a non-finite value
+ *   to zoom on the centre
+ * @y: pointer Y
+ *
+ * Zooms the open region map around the pointer.  On the overview the
+ * wheel is taken and nothing zooms.
+ *
+ * Returns: %TRUE when the travel map is open
+ */
+gboolean
+lf_ui_travel_map_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches,
+	gfloat       x,
+	gfloat       y
+);
 
 /**
  * lf_ui_travel_map_window_find:

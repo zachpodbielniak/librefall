@@ -13,9 +13,9 @@
 -- of each step: the HUD, the third person view (F5), the inventory (I),
 -- the character sheet (F7), the spellbook (B), the rest window (R), the
 -- pause menu (Escape), the options, save and load windows, the automap
--- from the top and in 3D (M, its grid button) closed again with M; then
+-- from the top and in 3D (M, its grid button) closed again with Escape; then
 -- Daggerfall at noon: a townsperson in sight in front of the camera,
--- the travel map (RightShift+V), the town map (M, centred on the town), the quest
+-- the travel map (M, then M), the town map (M, centred on the town, Escape closes), the quest
 -- journal (L); a tavern keeper, a book dealer, the merchant popup and
 -- its trade window (the books' prices are checked), the Mages Guild's
 -- person and services; last a shoplifting attempt (lf.economy.steal).
@@ -144,15 +144,6 @@ local function press(key)
 	end
 end
 
--- act(): holds @mod and @key on the same poll (press_key cannot parse a chord)
-local function press_chord(mod, key)
-	return function()
-		dismiss_messages()
-		lf.test.press_key(mod)
-		lf.test.press_key(key)
-	end
-end
-
 local function expect_open(kind, key)
 	return function()
 		lf.test.assert(lf.ui.is_open(kind), key .. " opens " .. kind)
@@ -228,12 +219,12 @@ local steps = {
 	{ name = "12-automap-3d", wait = 15, act = function() lf.automap.click("Grid") end,
 	  check = function()
 		lf.automap.click("Grid")
-		lf.test.press_key("M")
+		lf.test.press_key("Escape")
 	  end },
 	-- --- Daggerfall at noon ---
 	{ name = "13-daggerfall-person", wait = 60,
 	  act = function()
-		lf.test.assert(not lf.ui.is_open("automap"), "M closes the automap")
+		lf.test.assert(not lf.ui.is_open("automap"), "Escape closes the automap")
 		lf.world.advance_to_hour(12)
 		lf.world.teleport_to("Daggerfall", "Daggerfall")
 		approached = false
@@ -256,24 +247,33 @@ local steps = {
 		return find_person("mobile", nil, 4.0, 30.0)()
 	  end,
 	  aim = frame_subject },
-	{ name = "14-travel-map", wait = 30, act = press_chord("RightShift", "V"),
+	{ name = "14-travel-map", wait = 40,
+	  act = function() lf.test.press_key("M") end,
+	  ready = function()
+		if lf.ui.is_open("travel-map") then
+			return true
+		end
+		if lf.ui.is_open("exterior-automap") and lf.test.keys_held() == 0 then
+			lf.test.press_key("M")
+		end
+		return false
+	  end,
 	  check = function()
-		expect_open("travel-map", "RightShift+V")()
-		lf.test.press_key("RightShift")
-		lf.test.press_key("V")
+		expect_open("travel-map", "M")()
+		lf.test.press_key("M")
 	  end },
 	{ name = "15-town-map", wait = 30,
 	  act = function()
-		lf.test.assert(not lf.ui.is_open("travel-map"), "RightShift+V closes the travel map")
+		lf.test.assert(not lf.ui.is_open("travel-map"), "M closes the travel map")
 		lf.test.press_key("M")
 	  end,
 	  check = function()
 		expect_open("exterior-automap", "M")()
-		lf.test.press_key("M")
+		lf.test.press_key("Escape")
 	  end },
 	{ name = "16-quest-journal", wait = 30,
 	  act = function()
-		lf.test.assert(not lf.ui.is_open("exterior-automap"), "M closes the town map")
+		lf.test.assert(not lf.ui.is_open("exterior-automap"), "Escape closes the town map")
 		lf.test.press_key("L")
 	  end,
 	  check = function()

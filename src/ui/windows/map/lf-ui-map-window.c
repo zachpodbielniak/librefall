@@ -10,10 +10,10 @@
  * key, waypoints and quest marks on every sheet, the places filtered by
  * kind, and the held map in the hands.  The classic travel map, town map
  * and automap windows stay as they were: with `ui.map-window` classic
- * (the default) M and V open them; unified, both open this window, and
- * its Travel button hands the selected place to the classic travel
- * map's popup (the journey, its options and its costs stay one code
- * path).
+ * (the default) M opens the local map, then the world map, then closes
+ * it, and V cycles nameplates.  Unified, M opens this window, and its
+ * Travel button hands the selected place to the classic travel map's
+ * popup (the journey, its options and its costs stay one code path).
  *
  * The window is the LfUiWindowKind "map": lf_ui_windows_install() builds
  * it through lf_ui_map_window_install(), the windows stack opens and
@@ -40,6 +40,9 @@
 
 /* a click finds a place within this many sheet pixels */
 #define PICK_RADIUS    (8.0)
+
+/* the status-line find keeps this many typed characters */
+#define FIND_MAX_CHARS (32)
 
 /* G7 (U10.1): the identify crosshair's flashes, as the classic travel map
  * (Daggerfall Unity's identifyFlashInterval and identifyFlashCount) */
@@ -113,6 +116,12 @@ typedef struct {
 	gulong       changed_id;  /* the model's "changed" handler */
 	gboolean     refreshing;
 
+	/* F on the world and region tabs types a place name into the status line */
+	gboolean     finding;
+	GString     *query;
+	gchar       *note;        /* replaces the status line until the next key */
+	guint        find_matches; /* > 1 appends a count to the status line */
+
 	/* G7 (U10.1): the identify crosshair: flashing, its pixel, the phase */
 	gboolean     identifying;
 	gboolean     identify_on;
@@ -133,6 +142,9 @@ state_free(gpointer data)
 		g_signal_handler_disconnect(state->model, state->changed_id);
 	g_clear_object(&state->model);
 	g_clear_object(&state->held);
+	if (state->query != NULL)
+		g_string_free(state->query, TRUE);
+	g_free(state->note);
 	g_free(state->status);
 	g_free(state);
 }
@@ -440,7 +452,20 @@ refresh(MapState *state)
 	}
 
 	g_free(state->status);
-	state->status = status_text(state);
+	if (state->finding && state->query != NULL)
+		state->status = g_strdup_printf("Find: %s_", state->query->str);
+	else if (state->note != NULL)
+		state->status = g_strdup(state->note);
+	else
+		state->status = status_text(state);
+	/* several matches: the first is selected, and the line says how many */
+	if (!state->finding && state->note == NULL && state->find_matches > 1) {
+		gchar *with;
+
+		with = g_strdup_printf("%s (%u matches)", state->status, state->find_matches);
+		g_free(state->status);
+		state->status = with;
+	}
 	set_text(state, STATUS_NAME, state->status);
 }
 
@@ -748,6 +773,163 @@ zoom(
 	lf_map_model_zoom(state->model, tab, factor);
 }
 
+/* F on a place tab: the status line becomes the find field */
+static void
+start_find(MapState *state)
+{
+	state->finding = TRUE;
+	state->find_matches = 0;
+	g_clear_pointer(&state->note, g_free);
+	if (state->query == NULL)
+		state->query = g_string_new("");
+	else
+		g_string_truncate(state->query, 0);
+}
+
+/*
+ * run_find:
+ * Exact name, then a prefix, then a name that contains the text.  The
+ * first place of the best tier is selected and centred; a region tab
+ * switches to that place's region.
+ */
+static void
+run_find(MapState *state)
+{
+	const LfMapPlace *places;
+	g_autofree gchar *needle = NULL;
+	LfMapTab tab;
+	gint best;
+	gint best_tier;
+	gint region;
+	gint map_x;
+	gint map_y;
+	guint count;
+	guint n;
+	guint i;
+
+	tab = lf_map_model_get_tab(state->model);
+	places = lf_map_model_get_places(state->model, &n);
+	needle = state->query != NULL ? g_ascii_strdown(state->query->str, -1) : g_strdup("");
+	g_strstrip(needle);
+	best = -1;
+	best_tier = -1;
+	count = 0;
+	for (i = 0; places != NULL && needle[0] != '\0' && i < n; i++) {
+		g_autofree gchar *candidate = NULL;
+		gint tier;
+
+		if (!places[i].discovered || places[i].name == NULL)
+			continue;
+		candidate = g_ascii_strdown(places[i].name, -1);
+		if (strcmp(candidate, needle) == 0)
+			tier = 2;
+		else if (g_str_has_prefix(candidate, needle))
+			tier = 1;
+		else if (strstr(candidate, needle) != NULL)
+			tier = 0;
+		else
+			tier = -1;
+		if (tier < 0)
+			continue;
+		if (tier > best_tier) {
+			best_tier = tier;
+			best = (gint)i;
+			count = 1;
+		} else if (tier == best_tier) {
+			count++;
+		}
+	}
+
+	state->finding = FALSE;
+	if (state->query != NULL)
+		g_string_truncate(state->query, 0);
+	g_clear_pointer(&state->note, g_free);
+	state->find_matches = 0;
+	if (best < 0) {
+		state->note = g_strdup("No such place.");
+		refresh(state);
+		return;
+	}
+
+	/* copy before the model notifies: a refresh must not use a stale row */
+	region = places[best].region;
+	map_x = places[best].map_x;
+	map_y = places[best].map_y;
+	if (count > 1)
+		state->find_matches = count;
+	if (tab == LF_MAP_TAB_REGION && region != lf_map_model_get_region(state->model))
+		lf_map_model_set_region(state->model, region);
+	lf_map_model_set_selected(state->model, best);
+	identify_selected(state);
+	lf_map_model_centre_on(state->model, lf_map_model_get_tab(state->model),
+	                       (gdouble)map_x + 0.5, (gdouble)map_y + 0.5);
+	refresh(state);
+}
+
+/* letters go into the find field; Escape cancels, Enter searches */
+static gboolean
+find_key(
+	MapState    *state,
+	const gchar *key
+){
+	if (!state->finding)
+		return FALSE;
+	if (g_ascii_strcasecmp(key, "Escape") == 0) {
+		state->finding = FALSE;
+		state->find_matches = 0;
+		g_clear_pointer(&state->note, g_free);
+		if (state->query != NULL)
+			g_string_truncate(state->query, 0);
+		refresh(state);
+		return TRUE;
+	}
+	if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0) {
+		run_find(state);
+		return TRUE;
+	}
+	if (g_ascii_strcasecmp(key, "Backspace") == 0) {
+		if (state->query != NULL && state->query->len > 0)
+			g_string_truncate(state->query, state->query->len - 1);
+		refresh(state);
+		return TRUE;
+	}
+	/* m is a letter here: the map stays open while the name is typed */
+	if (state->query != NULL && strlen(key) == 1 && g_ascii_isprint(key[0]) &&
+	    state->query->len < FIND_MAX_CHARS)
+		g_string_append_c(state->query, key[0]);
+	refresh(state);
+	return TRUE;
+}
+
+gboolean
+lf_ui_map_window_wheel(
+	LfUiManager *ui,
+	gfloat       notches
+){
+	MapState *state;
+	gdouble factor;
+
+	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
+
+	if (notches == 0.0f || !isfinite(notches))
+		return FALSE;
+	state = get_state(ui);
+	if (state == NULL)
+		return FALSE;
+	factor = pow(LF_UI_MAP_WINDOW_ZOOM_STEP, (gdouble)notches);
+	if (lf_ui_map_window_is_open(ui)) {
+		zoom(state, factor);
+		refresh(state);
+		return TRUE;
+	}
+	/* the sheet held in the view zooms the same way */
+	if (state->held != NULL && lf_held_map_get_held(state->held)) {
+		lf_held_map_zoom(state->held, factor);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 gboolean
 lf_ui_map_window_handle_key(
 	LfUiManager *ui,
@@ -755,6 +937,7 @@ lf_ui_map_window_handle_key(
 ){
 	MapState *state;
 	LfMapTab tab;
+	gboolean cleared;
 
 	g_return_val_if_fail(LF_IS_UI_MANAGER(ui), FALSE);
 	g_return_val_if_fail(key != NULL, FALSE);
@@ -762,6 +945,16 @@ lf_ui_map_window_handle_key(
 	state = get_state(ui);
 	if (state == NULL || !lf_ui_map_window_is_open(ui))
 		return FALSE;
+	if (find_key(state, key))
+		return TRUE;
+
+	/* a find's note lasts until the next key */
+	cleared = FALSE;
+	if (state->note != NULL || state->find_matches > 1) {
+		g_clear_pointer(&state->note, g_free);
+		state->find_matches = 0;
+		cleared = TRUE;
+	}
 	tab = lf_map_model_get_tab(state->model);
 
 	if (g_ascii_strcasecmp(key, "Escape") == 0 || g_ascii_strcasecmp(key, "m") == 0)
@@ -795,13 +988,19 @@ lf_ui_map_window_handle_key(
 		turn(state, 15.0f, 0.0f);
 	} else if (g_strcmp0(key, "r") == 0) {
 		turn(state, 0.0f, 10.0f);
-	} else if (g_strcmp0(key, "f") == 0) {
-		turn(state, 0.0f, -10.0f);
+	} else if (g_ascii_strcasecmp(key, "f") == 0) {
+		/* world and region: Find, as the classic travel map.  A dungeon still tilts. */
+		if (tab == LF_MAP_TAB_WORLD || tab == LF_MAP_TAB_REGION)
+			start_find(state);
+		else
+			turn(state, 0.0f, -10.0f);
 	} else if (g_strcmp0(key, "y") == 0) {
 		return press(state, BUTTON_STYLE);
 	} else if (g_ascii_strcasecmp(key, "Enter") == 0 || g_ascii_strcasecmp(key, "Return") == 0) {
 		return travel(state);
 	} else {
+		if (cleared)
+			refresh(state);
 		return FALSE;
 	}
 	refresh(state);
@@ -1113,6 +1312,7 @@ lf_ui_map_window_install(
 
 	/* --- the state and the scripts --- */
 	state = g_new0(MapState, 1);
+	state->query = g_string_new("");
 	state->ui = ui;
 	g_weak_ref_init(&state->session, session);
 	state->model = (LfMapModel *)g_object_ref(lf_map_model_attach(session));
