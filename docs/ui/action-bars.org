@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui actionbar m8
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-19T23:58:00-04:00
+#+version: 0.1.1
 
 M8 unit U8.3 ([[file:../design/m8-contract.org][m8-contract.org]]).  Action bars after World of Warcraft's: rows of buttons at the bottom of the screen, each holding something the player does often, used with a key, a click or a macro.  Off by default (=ui.action-bars: false=): classic Daggerfall has none, and a plain run stays the base game.  Macros are [[file:macros.org][macros.org]], the key binding catalogue and quick binding are [[file:key-bindings.org][key-bindings.org]].
 
@@ -48,7 +48,7 @@ The one Daggerfall cooldown of this kind is the cast's recovery: the hand's anim
 
 * The HUD
 
-=HudActionBars= (=src/ui/windows/actionbar/lf-ui-action-bars.h=, both skins) centres the shown bars at the bottom of the screen between the vitals and the compass, the first lowest: =LF_UI_ACTION_BARS_SLOT_SIZE= (14) units square buttons with
+=HudActionBars= (=src/ui/windows/actionbar/lf-ui-action-bars.h=, both skins) centres the shown bars at the bottom of the screen (in the classic arrangement, between the vitals and the compass), the first lowest: =LF_UI_ACTION_BARS_SLOT_SIZE= (14) units square buttons with
 
 - the content's icon (a spell's icon of =ICON00I0.IMG=, an item's inventory image, a macro's or set's chosen spell icon), or the name's first three letters;
 - the bound key in the top left corner (=lf_key_bindings_key_label()=: "1", "-", "=", "Sh"); while the gamepad is the last device used (=lf_input_get_last_device()=) the gamepad binding instead, a glyph name ("A", "LB", "DU") on a coloured disc (A green, B red, X blue, Y yellow, the rest grey);

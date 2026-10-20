@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall game m4
 #+created: 2026-10-15T19:00:00-04:00
-#+updated: 2026-10-19T20:00:00-04:00
-#+version: 0.3.1
+#+updated: 2026-10-19T23:58:00-04:00
+#+version: 0.3.2
 
 The front end is what a windowed launch shows before the game runs: the intro cinematics, the classic title menu (Load Game, Start New Game, Exit, plus Options), the character creation windows, then the loading screen and the world.  It is milestone 4's unit U4.7 ([[file:../design/m4-contract.org][m4-contract.org]]); the intro playback is U4.8 ([[file:../media/video.org][media/video.org]]) and the creation windows U4.2 ([[file:../ui/chargen.org][ui/chargen.org]]).  Since M8 (U8.6) the title stage shows librefall's full main menu (=MainMenu=) unless =ui.main-menu= is =classic=; the classic title below is built beside it and is what =ui.main-menu: classic= (or the menu's Classic button) shows ([[file:../frontend/main-menu.org][frontend/main-menu.org]]).  =lf_front_end_handle_action()= also drops the developer console down on =console= ([[file:../frontend/console.org][frontend/console.org]]).
 
@@ -58,7 +58,7 @@ What each stage shows (=sync_ui()= on every stage change):
 | chargen | title hidden; the creation windows (=lf_chargen_windows_install()=, installed by =new_game= before the stage changes, so a failure leaves the title with the reason); options and load windows closed; gameplay HUD roots stay hidden |
 | game | title hidden, creation windows uninstalled, options and load windows closed, the gameplay HUD roots that were shown come back |
 
-The gameplay HUD roots are the shown top-level frames at strata =background= or =low=: =HudFrame=, the action bars, the quest tracker, the pieces, the extras, addon panels such as the example HUD, and the rest.  They stay off the intro, the title and character creation.  A root that was already hidden (the fishing HUD, the loot banner) is left hidden.  The action bars are hidden in these stages even while they sit at =fullscreen-dialog= over a window that edits them.  The title and the main menu are strata =high= and stay.
+The gameplay HUD roots are the shown top-level frames at strata =background= or =low=: =HudFrame=, the action bars, the quest tracker, the pieces, the extras, addon panels such as the example HUD, and the rest.  They stay off the intro, the title and character creation.  =lf_front_end_conceal_hud()= repeats the hide every frame, before the HUD's updates and again after layout: the example HUD is built after the front end has entered (addons load once the window has started), and an update can show a root again.  A root that was already hidden (the fishing HUD, the loot banner) is left hidden.  The action bars are hidden in these stages even while they sit at =fullscreen-dialog= over a window that edits them.  The title and the main menu are strata =high= and stay.
 
 * Title menu (=TitleMenu=)
 

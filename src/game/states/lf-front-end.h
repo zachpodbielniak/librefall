@@ -262,7 +262,10 @@ lf_front_end_quit(LfFrontEnd *self);
  * the action bars, the quest tracker, addon panels and the rest) is
  * hidden while the stage is not %LF_FRONT_END_STAGE_GAME, and only those
  * that were shown come back; the action bars stay hidden while they are
- * raised over a window.  The menu's buttons call
+ * raised over a window.  lf_front_end_conceal_hud() repeats that hide
+ * every frame, so a root built after attach (the example HUD loads once
+ * the window has started) or shown again by an update stays off the
+ * intro.  The menu's buttons call
  * lf_front_end_new_game(), open the load window
  * (%LF_UI_WINDOW_KIND_LOAD) and the options window
  * (%LF_UI_WINDOW_KIND_OPTIONS) of lf_ui_windows_install(), and
@@ -278,6 +281,20 @@ lf_front_end_attach_ui(
 	LfUiManager  *ui,
 	GError      **error
 );
+
+/**
+ * lf_front_end_conceal_hud:
+ * @self: an #LfFrontEnd
+ *
+ * Hides the gameplay HUD roots while the stage is not
+ * %LF_FRONT_END_STAGE_GAME.  The window calls this every frame before
+ * the HUD's updates and again after layout, so a root created after
+ * attach or shown again does not draw over the intro.  Roots hidden
+ * here are the ones lf_front_end_attach_ui() brings back at
+ * %LF_FRONT_END_STAGE_GAME.  A no-op in the game stage, or with no UI.
+ */
+void
+lf_front_end_conceal_hud(LfFrontEnd *self);
 
 /**
  * lf_front_end_detach_ui:

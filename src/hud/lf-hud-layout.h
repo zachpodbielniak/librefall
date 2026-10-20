@@ -65,8 +65,8 @@ G_BEGIN_DECLS
  *   party and raid frames
  * @LF_HUD_REGION_TARGET: right of the player's frame, stacking down: the
  *   target frame, the target's target, the focus frame
- * @LF_HUD_REGION_RIGHT: top right, stacking down: the compass, the
- *   active effects, the status lines, then the quest and other trackers
+ * @LF_HUD_REGION_RIGHT: top right, stacking down: the active effects,
+ *   the status lines, then the quest and other trackers
  * @LF_HUD_REGION_BANNER: the central upper band, stacking down: the
  *   messages, the herald, toasts, banners and boss bars
  * @LF_HUD_REGION_CROSSHAIR: under the crosshair, stacking down: the world
@@ -75,8 +75,9 @@ G_BEGIN_DECLS
  *   the quick-loot plaque
  * @LF_HUD_REGION_BOTTOM: bottom centre, stacking up: the large HUD, the
  *   action bars, the controller's prompts, the breath and journey bars
- * @LF_HUD_REGION_BOTTOM_LEFT: bottom left, stacking up: the chat, the
- *   survival needs, the classic vitals and mode icon
+ * @LF_HUD_REGION_BOTTOM_LEFT: bottom left, stacking up: the compass
+ *   in the modern arrangement, the chat, the survival needs, the
+ *   classic vitals and mode icon
  * @LF_HUD_REGION_BOTTOM_RIGHT: bottom right, stacking up: the pickup
  *   feed, the classic compass
  * @LF_HUD_REGION_LEFT: the left edge below the unit frames, stacking
@@ -112,9 +113,9 @@ GType lf_hud_region_get_type(void);
  *   (the compass bottom right, the vitals bottom left, the messages at
  *   the top), the modern pieces around them (the classic skin)
  * @LF_HUD_ARRANGEMENT_MODERN: an MMO's arrangement: unit frames top
- *   left, the target beside them, the compass, effects and trackers top
- *   right, the chat bottom left, the action bars bottom centre (the
- *   modern and plus skins)
+ *   left, the target beside them, effects and trackers top right, the
+ *   compass and the chat bottom left, the action bars bottom centre
+ *   (the modern and plus skins)
  *
  * Which region table lf_hud_layout_solve() uses.
  */

@@ -428,6 +428,17 @@ test_hud_roots_wait(
 		g_assert_false(visible(t, roots[i]));
 	g_assert_false(visible(t, "LowHudSibling"));
 	g_assert_true(visible(t, LF_UI_TITLE_MENU_NAME));
+
+	/* a panel built after attach, and a root an update showed again */
+	extra = lf_ui_manager_create_frame(t->ui, "Frame", "LateHud", NULL, NULL, &error);
+	g_assert_no_error(error);
+	lf_ui_frame_set_strata(extra, LF_UI_STRATA_LOW);
+	lf_ui_frame_show(extra);
+	lf_ui_frame_show(frame_of(t, LF_UI_HUD_NAME));
+	lf_front_end_conceal_hud(t->front_end);
+	g_assert_false(visible(t, "LateHud"));
+	g_assert_false(visible(t, LF_UI_HUD_NAME));
+	g_assert_true(visible(t, LF_UI_TITLE_MENU_NAME));
 	if (fishing != NULL)
 		g_assert_false(lf_ui_frame_is_shown(fishing));
 
@@ -438,6 +449,7 @@ test_hud_roots_wait(
 	for (i = 0; i < G_N_ELEMENTS(roots); i++)
 		g_assert_true(visible(t, roots[i]));
 	g_assert_true(visible(t, "LowHudSibling"));
+	g_assert_true(visible(t, "LateHud"));
 	g_assert_false(visible(t, LF_UI_TITLE_MENU_NAME));
 	if (fishing != NULL)
 		g_assert_false(lf_ui_frame_is_shown(fishing));

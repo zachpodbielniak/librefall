@@ -391,11 +391,12 @@ test_arrangements(void)
 	g_assert_cmpfloat(vitals[1], <, canvas_h * 0.1f);
 	g_assert_cmpfloat(target[0], >=, vitals[0] + vitals[2]);
 	g_assert_cmpfloat(target[1], <, canvas_h * 0.1f);
-	/* the compass top right, the tracker under it */
-	g_assert_cmpfloat(compass[0] + compass[2], >, canvas_w * 0.9f);
-	g_assert_cmpfloat(compass[1], <, canvas_h * 0.1f);
-	g_assert_cmpfloat(tracker[1], >=, compass[1] + compass[3]);
+	/* the compass lower left, the chat above it, the tracker on the right */
+	g_assert_cmpfloat(compass[0], <, canvas_w * 0.15f);
+	g_assert_cmpfloat(compass[1] + compass[3], >, canvas_h * 0.9f);
+	g_assert_cmpfloat(chat[1] + chat[3], <=, compass[1] + 0.01f);
 	g_assert_cmpfloat(tracker[0] + tracker[2], >, canvas_w * 0.9f);
+	g_assert_false(overlap(compass, tracker));
 	/* the bars bottom centre, the chat bottom left, messages in the upper band */
 	g_assert_cmpfloat(fabsf(bars[0] + bars[2] * 0.5f - canvas_w * 0.5f), <, 1.0f);
 	g_assert_cmpfloat(bars[1] + bars[3], >, canvas_h * 0.9f);
@@ -417,8 +418,8 @@ test_arrangements(void)
 
 /*
  * The shipped example HUD is a top-right panel the layout does not place.
- * In the modern arrangement the compass and the quest tracker stack under
- * it instead of drawing on its title and location line.
+ * In the modern arrangement the quest tracker stacks under it.  The
+ * compass sits at the lower left, clear of that column.
  */
 static void
 test_addon_panel_clears_right_column(void)
@@ -448,8 +449,9 @@ test_addon_panel_clears_right_column(void)
 	g_assert_false(overlap(panel, compass));
 	g_assert_false(overlap(panel, tracker));
 	g_assert_false(overlap(compass, tracker));
-	g_assert_cmpfloat(compass[1], >=, panel[1] + panel[3]);
-	g_assert_cmpfloat(tracker[1], >=, compass[1] + compass[3]);
+	g_assert_cmpfloat(compass[0], <, canvas_w * 0.15f);
+	g_assert_cmpfloat(compass[1] + compass[3], >, canvas_h * 0.9f);
+	g_assert_cmpfloat(tracker[1], >=, panel[1] + panel[3]);
 }
 
 /*
@@ -495,7 +497,7 @@ test_room(void)
 	gfloat other[4];
 
 	layout = lf_hud_layout_new();
-	/* the right column: the compass, then a tracker too tall for it */
+	/* the right column: a tracker too tall for it */
 	lf_hud_layout_set_extent(layout, "compass", TRUE, 69.0f, 17.0f, 17.0f);
 	lf_hud_layout_set_extent(layout, "quest-tracker", TRUE, 118.0f, 400.0f, 30.0f);
 	lf_hud_layout_solve(layout, LF_HUD_ARRANGEMENT_MODERN, 320.0f, 200.0f);
@@ -511,13 +513,13 @@ test_room(void)
 	g_assert_false(solved(layout, "quest-herald", rect));
 	g_assert_true(solved(layout, "compass", rect));
 
-	/* two pieces of one region that cannot both fit: the lower priority goes */
+	/* two pieces of the lower left that cannot both fit: the lower priority goes */
 	lf_hud_layout_clear_extents(layout);
-	lf_hud_layout_set_extent(layout, "pickup-feed", TRUE, 100.0f, 120.0f, 120.0f);
+	lf_hud_layout_set_extent(layout, "chat-lines", TRUE, 140.0f, 120.0f, 120.0f);
 	lf_hud_layout_set_extent(layout, "compass", TRUE, 69.0f, 90.0f, 90.0f);
 	lf_hud_layout_solve(layout, LF_HUD_ARRANGEMENT_MODERN, 320.0f, 200.0f);
 	g_assert_true(solved(layout, "compass", rect));
-	g_assert_true(lf_hud_layout_is_dropped(layout, "pickup-feed"));
+	g_assert_true(lf_hud_layout_is_dropped(layout, "chat-lines"));
 
 	/* the player's placement stays where it is, the flow keeps clear */
 	lf_hud_layout_clear_extents(layout);

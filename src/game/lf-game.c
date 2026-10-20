@@ -1771,6 +1771,10 @@ lf_game_window_pre_update_body(
 		/* M8 (U8.6): screenshots of the menus too; console lines run */
 		lf_game_frontend_actions(game);
 		lf_game_frontend_update_menus(game, delta);
+		/* before the HUD's updates, so a root built after attach (the
+		 * example HUD) or shown again does not run or draw this frame */
+		if (game->front_end != NULL)
+			lf_front_end_conceal_hud(game->front_end);
 		if (game->ui != NULL)
 			lf_ui_manager_update(game->ui, delta);
 		if (lf_session_get_quit_requested(game->session, NULL))
@@ -2516,6 +2520,9 @@ lf_game_window_draw_ui(LrgGame3DTemplate *template)
 		lf_front_end_state_draw_ui(self->game, width, height);
 		if (self->game->ui != NULL) {
 			lf_ui_manager_layout(self->game->ui, width, height);
+			/* layout can show a piece; the intro still paints without it */
+			if (self->game->front_end != NULL)
+				lf_front_end_conceal_hud(self->game->front_end);
 			lf_ui_manager_draw(self->game->ui, width, height);
 		}
 		emit_draw_hud(self->game, width, height, TRUE);

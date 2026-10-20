@@ -136,8 +136,10 @@ static const struct {
 	 * the vitals, the mode icon, the player's effect icons), kept
 	 * exactly; the others flow around them (the others' effect icons too:
 	 * Daggerfall Unity's (27, 177) lies over the vitals and mode icon) */
+	/* modern: the lower left.  The top right is the quest tracker and
+	 * addon panels; the classic corner stays bottom right */
 	{ "compass", "Compass", "HudCompass", FALSE, LRG_HUD_ANCHOR_BOTTOM_RIGHT, 0.0f, 0.0f,
-	  LF_HUD_REGION_NONE, LF_HUD_REGION_RIGHT, 0, 90 },
+	  LF_HUD_REGION_NONE, LF_HUD_REGION_BOTTOM_LEFT, 0, 90 },
 	{ "vitals", "Vitals", "HudVitals", FALSE, LRG_HUD_ANCHOR_BOTTOM_LEFT, 0.0f, 0.0f,
 	  LF_HUD_REGION_NONE, LF_HUD_REGION_UNIT, 0, 100 },
 	{ "messages", "Messages", "HudMessages", FALSE, LRG_HUD_ANCHOR_TOP, 0.0f, 0.0f,
@@ -772,7 +774,7 @@ rects_overlap(
 	       a[1] < b[1] + b[3] - 0.01f && b[1] < a[1] + a[3] - 0.01f;
 }
 
-/* regions in the order they claim space: the player's frame, the compass
+/* regions in the order they claim space: the player's frame, the right
  * column, the target beside the player, the bottom rows, then the crosshair's
  * neighbours and last the banner, which stacks under whatever is there */
 static const LfHudRegion region_order[] = {

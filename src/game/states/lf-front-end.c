@@ -1232,10 +1232,19 @@ hide_gameplay_hud(LfFrontEnd *self)
 		const gchar *name;
 
 		child = lf_ui_frame_get_child(root, i);
-		if (child == NULL || !lf_ui_frame_is_shown(child) || !is_gameplay_hud(child))
+		if (child == NULL || !is_gameplay_hud(child))
 			continue;
 		name = lf_ui_frame_get_name(child);
-		if (name == NULL || *name == '\0' || hud_was_hidden(self, name))
+		if (name == NULL || *name == '\0')
+			continue;
+		/* already recorded: a later show (an update, a panel built after
+		 * attach) is taken down again, and still restored at the game */
+		if (hud_was_hidden(self, name)) {
+			if (lf_ui_frame_is_shown(child))
+				lf_ui_frame_hide(child);
+			continue;
+		}
+		if (!lf_ui_frame_is_shown(child))
 			continue;
 		lf_ui_frame_hide(child);
 		g_ptr_array_add(self->hud_hidden, g_strdup(name));
@@ -1330,6 +1339,17 @@ sync_ui(LfFrontEnd *self)
 		restore_gameplay_hud(self);
 	else
 		hide_gameplay_hud(self);
+}
+
+/* every frame of the intro, the title and character creation */
+void
+lf_front_end_conceal_hud(LfFrontEnd *self)
+{
+	g_return_if_fail(LF_IS_FRONT_END(self));
+
+	if (self->ui == NULL || self->stage == LF_FRONT_END_STAGE_GAME)
+		return;
+	hide_gameplay_hud(self);
 }
 
 gboolean

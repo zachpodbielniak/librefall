@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall ui hud m8
 #+created: 2026-10-17T18:00:00-04:00
-#+updated: 2026-10-19T20:00:00-04:00
-#+version: 0.2.1
+#+updated: 2026-10-19T23:58:00-04:00
+#+version: 0.2.2
 
 M8 unit U8.4 ([[file:../design/m8-contract.org][m8-contract.org]]).  The player arranges the HUD: every piece can be moved, locked in place, hidden and reset, in the layout editor (=hud-layout=, End) or from scripts; the arrangement is the account's and kept in a small YAML file.  The pieces themselves are [[file:hud-pieces.org][hud-pieces.org]].
 
@@ -14,7 +14,7 @@ Every piece of the HUD is a layout piece: drawn by frames (=Frame= is the frame 
 
 | Id | Label | Frame | Classic | Modern | Order | Priority |
 |----+-------+-------+---------+--------+-------+----------|
-| =compass= | Compass | =HudCompass= | none (Daggerfall's corner) | right | 0 | 90 |
+| =compass= | Compass | =HudCompass= | none (Daggerfall's corner) | bottom-left | 0 | 90 |
 | =vitals= | Vitals | =HudVitals= | none (Daggerfall's corner) | unit | 0 | 100 |
 | =messages= | Messages | =HudMessages= | banner | banner | 10 | 89 |
 | =mode-icon= | Mode icon | =HudModeIcon= | none (beside the vitals) | unit | 1 | 40 |
@@ -57,7 +57,7 @@ Every piece of the HUD is a layout piece: drawn by frames (=Frame= is the frame 
 
 Not pieces: what is drawn at points of the world (hit numbers, the quest beacon's and the map pin's labels, name plates, dungeon-sense marks), what covers the whole view (the damage flash, the near-death veil, the riding view, the weather), the large HUD's button tooltip, which follows the pointer, and the windows.
 
-Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (an anchored piece: it stays at its anchor and the flowing pieces keep clear of it); a module that wants its piece to flow adds one line, =lf_hud_layout_set_flow(layout, id, classic_region, modern_region, order, priority)=.  A top-level addon frame at strata =background= or =low= is registered that way when it is built (id and label are the frame's name, not placed, region =none= in both arrangements), so the compass and the quest tracker stack under the example HUD instead of drawing on it.  A medium or higher frame is a window and is not registered.
+Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label, frame, anchor, x, y)= (an anchored piece: it stays at its anchor and the flowing pieces keep clear of it); a module that wants its piece to flow adds one line, =lf_hud_layout_set_flow(layout, id, classic_region, modern_region, order, priority)=.  A top-level addon frame at strata =background= or =low= is registered that way when it is built (id and label are the frame's name, not placed, region =none= in both arrangements), so the quest tracker stacks under the example HUD instead of drawing on it.  The modern compass is in the lower left, clear of that column.  A medium or higher frame is a window and is not registered.
 
 * The regions
 
@@ -67,12 +67,12 @@ Mods add theirs with =lf_hud_layout_add_piece()= or =lf.hud.add_piece(id, label,
 |--------+-----------+--------+----------------------+-----|
 | =unit= | the left edge | down from the top | 0 .. 0.75 | the player's frame, the party frames |
 | =target= | the right of the unit region's first piece | down from the top | 0 .. 0.45 | the target, its target, the focus |
-| =right= | the right edge | down from the top | 0 .. 1 | the compass, effects, status lines, trackers |
+| =right= | the right edge | down from the top | 0 .. 1 | effects, status lines, trackers |
 | =banner= | the centre | down from the top, under whatever is there | 0 .. 0.46 | messages, the herald, toasts, banners, boss bars, the journey |
 | =crosshair= | the centre | down from 7 below the centre | 0.5 .. 0.92 | the world tooltip |
 | =crosshair-right= | 10 right of the centre | down from 10 above the centre | 0.25 .. 0.92 | the quick-loot plaque |
 | =bottom= | the centre | up from the bottom | 0 .. 1 | the action bars, the fishing act, the ghost's banner |
-| =bottom-left= | the left edge | up from the bottom | 0.30 .. 1 | the chat, the survival needs, the classic vitals |
+| =bottom-left= | the left edge | up from the bottom | 0.30 .. 1 | the modern compass, the chat, the survival needs, the classic vitals |
 | =bottom-right= | the right edge | up from the bottom | 0.30 .. 1 | the pickup feed, the classic compass, the condition bars |
 | =left= | the left edge | down from 0.30 | 0.25 .. 0.92 | the escorted people's faces |
 | =none= | its anchor, or where its module keeps it | | | the crosshair, the large HUD, mods' pieces |
