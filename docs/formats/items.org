@@ -4,7 +4,7 @@
 #+categories: librefall formats m3
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-20T00:00:00-04:00
-#+version: 0.1.1
+#+version: 0.1.2
 
 * Overview
 
@@ -14,7 +14,7 @@ What an item is /in play/ (its group, group index, equip slot, weapon type) does
 
 * Finding FALL.EXE
 
-=lf_items_file_find(vfs)= looks for a regular file named =FALL.EXE= (any case) beside ARENA2 (the =DAGGER= directory) first, then inside ARENA2.  The Steam install has =DF/DAGGER/FALL.EXE= next to =DF/DAGGER/ARENA2=.  A missing file leaves the install =incomplete= (=--list-installs= names =FALL.EXE=) and the session warns once that item templates are unavailable.  The game still runs: containers stay empty and the player has no starting gear.
+=lf_items_file_find(vfs)= looks for a regular file named =FALL.EXE= (any case) beside ARENA2 (the =DAGGER= directory) first, then inside ARENA2.  The Steam install has =DF/DAGGER/FALL.EXE= next to =DF/DAGGER/ARENA2=.  A missing file leaves the install =incomplete= (=--list-installs= names =FALL.EXE=) and the session prints one message that item templates are unavailable.  The game still runs: containers stay empty and the player has no starting gear.  Any other missing required file is not started.
 
 * Record layout
 

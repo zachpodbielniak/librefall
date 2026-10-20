@@ -7,7 +7,9 @@
  * Structure: each gather_*() function appends Candidate records for one
  * launcher or convention.  Gathering only reads small metadata files and
  * lists directories; validation (lf_install_new) runs afterwards, and
- * resolution stops at the first valid autodetected candidate.
+ * resolution stops at the first valid autodetected candidate.  An
+ * install missing only FALL.EXE is still used: item templates are
+ * absent, and --list-installs keeps the incomplete status.
  */
 
 #include "librefall.h"
@@ -817,6 +819,25 @@ lf_install_locator_scan(LfInstallLocator *self)
 	return result;
 }
 
+/*
+ * only_missing_fall_exe:
+ * FALL.EXE supplies item templates.  Without it containers stay empty
+ * and a new character has no starting gear, but every other file is
+ * present, so the game can still run.  Any other missing file is a
+ * real incomplete install and is not started.
+ */
+static gboolean
+only_missing_fall_exe(LfInstall *install)
+{
+	const gchar * const *missing;
+
+	if (lf_install_get_status(install) != LF_INSTALL_STATUS_INCOMPLETE)
+		return FALSE;
+	missing = lf_install_get_missing(install);
+	return missing != NULL && missing[0] != NULL && missing[1] == NULL &&
+	       g_strcmp0(missing[0], "FALL.EXE") == 0;
+}
+
 static void
 set_failure(
 	GError       **error,
@@ -842,6 +863,7 @@ lf_install_locator_resolve(
 	g_autoptr(GPtrArray) explicit_list = NULL;
 	g_autoptr(GPtrArray) auto_list = NULL;
 	g_autoptr(GString) checked = NULL;
+	g_autoptr(LfInstall) fall_exe_only = NULL;
 	gboolean any_incomplete;
 	LfInstallSource decisive;
 	gboolean have_explicit;
@@ -869,7 +891,7 @@ lf_install_locator_resolve(
 			break;
 
 		install = lf_install_new(c->source, c->path, c->detail);
-		if (lf_install_is_valid(install)) {
+		if (lf_install_is_valid(install) || only_missing_fall_exe(install)) {
 			g_info("Daggerfall data: %s (from %s)",
 			       lf_install_get_arena2_path(install),
 			       lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)c->source));
@@ -914,6 +936,13 @@ lf_install_locator_resolve(
 			return g_steal_pointer(&install);
 		}
 
+		/* a later fully valid install still wins */
+		if (only_missing_fall_exe(install)) {
+			if (fall_exe_only == NULL)
+				fall_exe_only = g_steal_pointer(&install);
+			continue;
+		}
+
 		if (lf_install_get_status(install) == LF_INSTALL_STATUS_INCOMPLETE) {
 			g_autofree gchar *line = NULL;
 
@@ -925,6 +954,14 @@ lf_install_locator_resolve(
 			                       lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE, (gint)c->source),
 			                       c->path);
 		}
+	}
+
+	if (fall_exe_only != NULL) {
+		g_info("Daggerfall data: %s (autodetected via %s)",
+		       lf_install_get_arena2_path(fall_exe_only),
+		       lf_enum_to_nick(LF_TYPE_INSTALL_SOURCE,
+		                       (gint)lf_install_get_source(fall_exe_only)));
+		return g_steal_pointer(&fall_exe_only);
 	}
 
 	if (auto_list->len == 0)

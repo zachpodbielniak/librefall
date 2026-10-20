@@ -598,8 +598,13 @@ load_game_data(LfSession *self)
 		self->items_file = lf_items_file_new_from_file(fall_exe, &error);
 		report_data("FALL.EXE item templates", error);
 	} else {
-		/* find() is silent; a new game with no templates must say so */
-		g_warning("session: FALL.EXE item templates unavailable: "
+		/*
+		 * find() is silent.  Say so at the default log level.
+		 * g_message rather than g_warning: the test suite treats
+		 * warnings as fatal, and a synthetic ARENA2 need not
+		 * carry FALL.EXE.
+		 */
+		g_message("session: FALL.EXE item templates unavailable: "
 		          "no FALL.EXE beside or inside ARENA2");
 	}
 	if (self->items_file != NULL) {

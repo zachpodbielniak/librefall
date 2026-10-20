@@ -519,6 +519,8 @@ test_fall_exe_required(
 	g_autoptr(LfInstall) beside_ok = NULL;
 	g_autoptr(LfInstall) inside_ok = NULL;
 	g_autoptr(LfInstall) missing = NULL;
+	g_autoptr(LfInstall) resolved = NULL;
+	g_autoptr(GError) error = NULL;
 
 	(void)data;
 
@@ -538,6 +540,14 @@ test_fall_exe_required(
 	missing = lf_install_new(LF_INSTALL_SOURCE_CLI, arena2, NULL);
 	g_assert_cmpint(lf_install_get_status(missing), ==, LF_INSTALL_STATUS_INCOMPLETE);
 	g_assert_true(g_strv_contains(lf_install_get_missing(missing), "FALL.EXE"));
+
+	/* listed incomplete, and still the install the game starts */
+	lf_install_locator_set_explicit(f->locator, LF_INSTALL_SOURCE_CLI, arena2);
+	resolved = lf_install_locator_resolve(f->locator, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(resolved);
+	g_assert_cmpint(lf_install_get_status(resolved), ==, LF_INSTALL_STATUS_INCOMPLETE);
+	g_assert_true(g_strv_contains(lf_install_get_missing(resolved), "FALL.EXE"));
 }
 
 /* env beats CLI beats C config beats YAML beats autodetection */

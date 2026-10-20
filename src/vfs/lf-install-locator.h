@@ -150,10 +150,12 @@ lf_install_locator_scan(LfInstallLocator *self);
  * @self: an #LfInstallLocator
  * @error: return location for a #GError
  *
- * Applies the precedence rules and returns the install to use.  On
- * failure the error message lists every location examined and how to
- * set the path manually (%LF_ERROR_INSTALL_NOT_FOUND or
- * %LF_ERROR_INSTALL_INCOMPLETE).
+ * Applies the precedence rules and returns the install to use.  An
+ * install whose only missing file is FALL.EXE is still returned (its
+ * status stays incomplete; the session says the templates are
+ * missing).  On failure the error message lists every location
+ * examined and how to set the path manually
+ * (%LF_ERROR_INSTALL_NOT_FOUND or %LF_ERROR_INSTALL_INCOMPLETE).
  *
  * Returns: (transfer full) (nullable): the chosen install, or %NULL
  */

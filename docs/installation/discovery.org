@@ -4,7 +4,7 @@
 #+categories: librefall installation
 #+created: 2026-10-15T00:00:00-04:00
 #+updated: 2026-10-20T00:00:00-04:00
-#+version: 0.1.1
+#+version: 0.1.2
 
 * Quick answers
 
@@ -41,7 +41,7 @@ The highest explicit source that is set decides alone: if it is wrong, librefall
 
 * Validation
 
-Below the candidate, the locator tries =.=, =ARENA2=, =DAGGER/ARENA2= and =DF/DAGGER/ARENA2=.  A directory is ARENA2 when it holds =ARCH3D.BSA=, =BLOCKS.BSA= or =MAPS.BSA=.  It is complete (same rules as Daggerfall Unity's validator) when it also has =DAGGER.SND=, =WOODS.WLD=, all three archives, and at least 472 =TEXTURE.nnn= files.  librefall also requires =FALL.EXE=, beside =ARENA2= (the =DAGGER= directory, where Steam and the CD put it) or inside =ARENA2=.  Without it the install is =incomplete= and a new game warns that item templates are missing; the game still runs.
+Below the candidate, the locator tries =.=, =ARENA2=, =DAGGER/ARENA2= and =DF/DAGGER/ARENA2=.  A directory is ARENA2 when it holds =ARCH3D.BSA=, =BLOCKS.BSA= or =MAPS.BSA=.  It is complete (same rules as Daggerfall Unity's validator) when it also has =DAGGER.SND=, =WOODS.WLD=, all three archives, and at least 472 =TEXTURE.nnn= files.  librefall also requires =FALL.EXE=, beside =ARENA2= (the =DAGGER= directory, where Steam and the CD put it) or inside =ARENA2=.  Without it the install is =incomplete= and a new game prints one message that item templates are missing; the game still runs.  An install missing any other required file is not started.
 
 | Status       | Meaning                                                                  |
 |--------------+--------------------------------------------------------------------------|
