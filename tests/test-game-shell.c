@@ -792,6 +792,38 @@ static const gchar *yaml_body_bad =
 	"  third-person-body:\n"
 	"    archive: nope\n";
 
+/* hud and third-person-body are the only features on by default */
+static const gchar *yaml_online_tilde =
+	"features:\n"
+	"  hud: false\n"
+	"  third-person-body: false\n"
+	"  test-refusing: false\n"
+	"  online: true\n"
+	"online:\n"
+	"  ca-file: ~/librefall-no-such-ca.pem\n";
+
+/* a leading ~/ in online.ca-file is the home directory, not a relative path */
+static void
+test_online_ca_file_expands_tilde(
+	GameFixture   *f,
+	gconstpointer  data
+){
+	g_autofree gchar *pattern = NULL;
+	g_autofree gchar *home = NULL;
+	GPtrArray *active;
+
+	(void)data;
+	home = g_strdup(g_get_home_dir());
+	g_assert_nonnull(home);
+	g_assert_false(g_str_has_prefix(home, "~"));
+	pattern = g_strdup_printf("*TLS trust %s/librefall-no-such-ca.pem*", home);
+	g_test_expect_message("Librefall", G_LOG_LEVEL_WARNING, pattern);
+	active = activate(f);
+	g_test_assert_expected_messages();
+	g_assert_null(find_active(active, "online"));
+	g_ptr_array_unref(active);
+}
+
 /*
  * The game window draws no world of its own: libregnum's
  * LrgGame3DTemplate draws a reference grid at the origin by default,
@@ -842,6 +874,8 @@ main(
 	           game_fixture_setup, test_features_activation, game_fixture_teardown);
 	g_test_add("/game-shell/features/bad-option", GameFixture, yaml_body_bad,
 	           game_fixture_setup, test_features_bad_option, game_fixture_teardown);
+	g_test_add("/game-shell/features/online-ca-tilde", GameFixture, yaml_online_tilde,
+	           game_fixture_setup, test_online_ca_file_expands_tilde, game_fixture_teardown);
 	g_test_add("/game-shell/game/accessors", GameFixture, NULL,
 	           game_fixture_setup, test_game_accessors, game_fixture_teardown);
 

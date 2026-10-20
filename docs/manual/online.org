@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual online m16
 #+created: 2026-10-18T00:00:00-04:00
-#+updated: 2026-10-18T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.1.1
 
 librefall plays alone by default and never connects anywhere.  Online play is the =online= feature: turn it on, choose a realm (a =librefall-server=), and log in with an account or as a guest.
 
@@ -22,7 +22,7 @@ online:
   rule-timeout: 250                 # ms a formula the realm decides may wait for it
 #+end_src
 
-Every key is in [[file:options.org][options.org]] (=online=).  The online window edits =server=, =account= and =display-name= and keeps them in your configuration; the password is never written anywhere.  A realm keeps one player per display name: the name you first played as on a realm stays yours there, and when another player holds the name you ask for you play as it with a number ("Wren 2"), told so when you log in.
+Every key is in [[file:options.org][options.org]] (=online=).  A =ca-file= that starts with =~/= is expanded to the home directory before it is opened; =~user= is left as written.  The online window edits =server=, =account= and =display-name= and keeps them in your configuration; the password is never written anywhere.  A realm keeps one player per display name: the name you first played as on a realm stays yours there, and when another player holds the name you ask for you play as it with a number ("Wren 2"), told so when you log in.
 
 * The online window
 

@@ -1080,6 +1080,8 @@ online_activate(
 ){
 	LfFeatureOnline *self;
 	g_autofree gchar *ca_file = NULL;
+	g_autofree gchar *ca_expanded = NULL;
+	const gchar *home;
 	LfConfig *config;
 	LfUiManager *ui;
 	LfSession *session;
@@ -1095,11 +1097,15 @@ online_activate(
 		g_object_get(config, "online-datagrams", &datagrams, NULL);
 		lf_online_client_set_datagrams(self->client, datagrams);
 	}
+	/* a leading ~/ is the account's home; the stored option stays as written */
 	g_object_get(config, "online-ca-file", &ca_file, NULL);
-	if (ca_file != NULL && ca_file[0] != '\0' &&
-	    !lf_online_client_set_trust_file(self->client, ca_file, error)) {
-		g_clear_object(&self->client);
-		return FALSE;
+	if (ca_file != NULL && ca_file[0] != '\0') {
+		home = g_get_home_dir();
+		ca_expanded = lf_fs_expand_home(ca_file, home != NULL ? home : "");
+		if (!lf_online_client_set_trust_file(self->client, ca_expanded, error)) {
+			g_clear_object(&self->client);
+			return FALSE;
+		}
 	}
 	self->estate = lf_online_estate_new(self->client);
 	self->state_id = g_signal_connect(self->client, "state-changed", G_CALLBACK(on_state), self);
