@@ -33,6 +33,16 @@
  * happen only for the cells the search touches.  When the goal cell
  * cannot be reached (a door in a wall) the path ends at the reached
  * cell nearest to it, and the goal follows.
+ *
+ * Levels (the M22 integration, after Castle Daggerfall's raised landing
+ * in m8-waypoint): every corner is on the level the walker reaches from
+ * its feet.  A cell's ground is the surface within a step of the cell
+ * it was reached from, not the topmost one under the probe (a landing
+ * low over the ground is passed under, a ledge too tall to step is no
+ * edge); and the goal, appended last, is lowered onto the level of the
+ * last reached corner when it lies more than EXT_GOAL_CLIMB above it (a
+ * door on a landing the walker stands under: the walker heads for the
+ * spot under it, never for a point over its head).
  * ========================================================================= */
 
 #define EXT_CELL        (LF_EXTERIOR_PATH_CELL)
@@ -49,6 +59,7 @@
 #define EXT_TIGHT_COST  (3.0f)
 #define EXT_HEURISTIC   (1.3f)   /* weighted A*: a little greedy, far fewer cells */
 #define EXT_DOOR_SLACK  (4.0f)   /* a straight line blocked this near the goal is the goal's wall */
+#define EXT_GOAL_CLIMB  (EXT_PROBE_UP) /* a goal higher than this over the last corner is on another level */
 
 typedef struct {
 	gint      width;
@@ -142,8 +153,33 @@ ext_ground(
 		p->state[cell] = 3;
 		return FALSE;
 	}
+	/* a surface over a step above the cell this one is reached from (a
+	 * landing low over the ground, a sill) is not where the walker
+	 * comes: probe again from just above a step, for the ground under it */
+	if (height > from_height + EXT_MAX_STEP) {
+		gfloat lower;
+
+		probe[1] = from_height + EXT_MAX_STEP;
+		p->stats.probes++;
+		if (lf_collision_world_probe_ground(collision, probe, EXT_MAX_STEP + EXT_PROBE_DROP, &lower))
+			height = lower;
+	}
 	p->height[cell] = height;
 	return TRUE;
+}
+
+/*
+ * ext_goal_level:
+ * The goal as the last corner: lowered onto @level when it lies more
+ * than EXT_GOAL_CLIMB above it (another level, over the walker's head).
+ */
+static void
+ext_goal_level(
+	gfloat *goal,
+	gfloat  level
+){
+	if (goal[1] > level + EXT_GOAL_CLIMB)
+		goal[1] = level;
 }
 
 /* the edge between two probed cells: a small step and nothing in the way */
@@ -289,14 +325,16 @@ ext_plan_free(ExtPlan *p)
  * under each sample (probed from the one before), a small height step,
  * two rays between samples and, at the knee, one a capsule's radius to
  * each side.  Returns how far along the line (metres) it
- * stayed clear; the whole length when the line is open.
+ * stayed clear; the whole length when the line is open.  @last_height
+ * is the ground of the last clear sample (the level the line ends on).
  */
 static gfloat
 ext_straight(
 	LfCollisionWorld    *collision,
 	const gfloat        *feet,
 	const gfloat        *target,
-	LfExteriorPathStats *stats
+	LfExteriorPathStats *stats,
+	gfloat              *last_height
 ){
 	static const gfloat heights[] = { EXT_RAY_KNEE, EXT_RAY_CHEST };
 	gfloat dx;
@@ -307,6 +345,7 @@ ext_straight(
 	guint steps;
 	guint i;
 
+	*last_height = feet[1];
 	dx = target[0] - feet[0];
 	dz = target[2] - feet[2];
 	length = hypotf(dx, dz);
@@ -375,6 +414,7 @@ ext_straight(
 			}
 		}
 		memcpy(last, here, sizeof(last));
+		*last_height = height;
 	}
 	return length;
 }
@@ -430,6 +470,7 @@ plan_grid(
 	ExtPlan p;
 	LfExteriorPathStats none;
 	gfloat reach;
+	gfloat line_height;
 	gfloat target[3];
 	gfloat min_x;
 	gfloat min_z;
@@ -461,13 +502,15 @@ plan_grid(
 	}
 
 	/* --- the straight line first: open ground never starts a search --- */
-	reach = ext_straight(collision, feet, target, out_stats);
+	reach = ext_straight(collision, feet, target, out_stats, &line_height);
 	if (reach >= hypotf(target[0] - feet[0], target[2] - feet[2]) - EXT_DOOR_SLACK &&
 	    (reach > 0.0f || hypotf(target[0] - feet[0], target[2] - feet[2]) <= EXT_DOOR_SLACK)) {
 		gfloat *line;
 
 		line = g_new(gfloat, 6);
 		memcpy(line, feet, sizeof(gfloat) * 3);
+		/* the goal on the level the line ends on (a door on a landing over it) */
+		ext_goal_level(target, line_height);
 		memcpy(&line[3], target, sizeof(gfloat) * 3);
 		out_stats->straight = TRUE;
 		*n_floats = 6;
@@ -587,6 +630,8 @@ plan_grid(
 		if (cell == start)
 			break;
 	}
+	/* the goal on the best cell's level (a door on a landing over it) */
+	ext_goal_level(target, p.height[best]);
 	g_array_append_vals(corners, target, 3);
 	ext_simplify(corners);
 	p.stats.expanded = (guint)expanded;

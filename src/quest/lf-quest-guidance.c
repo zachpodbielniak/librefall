@@ -56,6 +56,12 @@
 #define EXT_PATH_AGE_US  (30 * G_USEC_PER_SEC)
 #define EXT_PATH_NEAR    (3.0f)
 #define EXT_CORNER_REACHED (1.4f)
+/* ... and re-planned when its next corner is this far over the walker's
+ * head (the walker fell or stepped off the plan's level: a plan kept by
+ * flat distance would point up at a landing it stands under) */
+#define EXT_CORNER_ABOVE   (2.5f)
+/* ... at most this often (a goal no plan brings nearer stays where it is) */
+#define EXT_PATH_REPLAN_US (G_USEC_PER_SEC)
 
 /* the title made from a journal step stops here */
 #define TITLE_MAX_CHARS      (40)
@@ -2562,6 +2568,25 @@ chain_distance(
 	return best;
 }
 
+/* a new exterior plan from @feet to @goal, replacing the kept one */
+static void
+exterior_plan(
+	LfQuestGuidance  *self,
+	LfCollisionWorld *collision,
+	const gchar      *space,
+	gint64            now,
+	const gfloat     *feet,
+	const gfloat     *goal
+){
+	path_clear(&self->path);
+	self->path.valid = TRUE;
+	self->path.space = g_strdup(space);
+	self->path.stamp = now;
+	memcpy(self->path.start, feet, sizeof(gfloat) * 3);
+	memcpy(self->path.goal, goal, sizeof(gfloat) * 3);
+	self->path.points = lf_exterior_path_plan(collision, feet, goal, &self->path.n_floats, NULL);
+}
+
 /*
  * exterior_corner:
  * Outside, the next corner of the exterior planner's path
@@ -2597,13 +2622,7 @@ exterior_corner(
 	    now - self->path.stamp > EXT_PATH_AGE_US ||
 	    (self->path.points != NULL &&
 	     chain_distance(self->path.points, self->path.n_floats, feet) > EXT_PATH_STRAY)) {
-		path_clear(&self->path);
-		self->path.valid = TRUE;
-		self->path.space = g_strdup(space);
-		self->path.stamp = now;
-		memcpy(self->path.start, feet, sizeof(feet));
-		memcpy(self->path.goal, goal, sizeof(gfloat) * 3);
-		self->path.points = lf_exterior_path_plan(collision, feet, goal, &self->path.n_floats, NULL);
+		exterior_plan(self, collision, space, now, feet, goal);
 	}
 	if (self->path.points == NULL)
 		return;
@@ -2612,6 +2631,23 @@ exterior_corner(
 	 * a corner passed stays passed (lf_exterior_path_next_corner()) --- */
 	i = lf_exterior_path_next_corner(self->path.points, self->path.n_floats, feet,
 	                                 EXT_CORNER_REACHED, &self->path.reached);
+	/* M22 integration: plan again from where the walker stands when a
+	 * kept plan's next corner is over its head (from another level: the
+	 * planner keeps every corner on the feet's level), or when its last
+	 * corner is reached short of the goal (a far goal clamped into the
+	 * planner's grid, a door behind a wall: the next plan goes on), not
+	 * only when the plan grows old */
+	if (now - self->path.stamp > EXT_PATH_REPLAN_US &&
+	    (self->path.points[i + 1] - feet[1] > EXT_CORNER_ABOVE ||
+	     (i + 3 >= self->path.n_floats &&
+	      flat_distance(feet, &self->path.points[i]) <= EXT_CORNER_REACHED &&
+	      flat_distance(feet, goal) > EXT_PATH_NEAR))) {
+		exterior_plan(self, collision, space, now, feet, goal);
+		if (self->path.points == NULL)
+			return;
+		i = lf_exterior_path_next_corner(self->path.points, self->path.n_floats, feet,
+		                                 EXT_CORNER_REACHED, &self->path.reached);
+	}
 	memcpy(out, &self->path.points[i], sizeof(gfloat) * 3);
 }
 
