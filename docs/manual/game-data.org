@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
-#+version: 1.0.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 1.0.1
 
 librefall contains no game data.  It reads the original files of Daggerfall (the =ARENA2= directory: models, textures, maps, quests, music, sounds, videos and text) from your own copy, at run time, and never copies or changes them.  Bethesda gives the game away for free.
 
@@ -31,7 +31,7 @@ steam-flatpak   valid      ~/.var/app/com.valvesoftware.Steam/.local/share/Steam
 
 | Status | Meaning |
 |--------+---------|
-| =valid= | usable: =ARCH3D.BSA=, =BLOCKS.BSA=, =MAPS.BSA=, =DAGGER.SND=, =WOODS.WLD= and at least 472 =TEXTURE.nnn= files (Daggerfall Unity's own test) |
+| =valid= | usable: =ARCH3D.BSA=, =BLOCKS.BSA=, =MAPS.BSA=, =DAGGER.SND=, =WOODS.WLD=, at least 472 =TEXTURE.nnn= files, and =FALL.EXE= beside =ARENA2= or inside it |
 | =incomplete= | an ARENA2 directory with files missing; listed, never used |
 | =not-found= | nothing that looks like ARENA2 at or below the path |
 

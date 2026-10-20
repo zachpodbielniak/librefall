@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall session
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-20T00:00:00-04:00
+#+version: 0.1.1
 
 * Overview
 
@@ -107,7 +107,7 @@ A new session looks north (yaw 180), like the camera rig.
 
 * Gameplay (M3)
 
-The session also owns the game data (tables, CLASS*.CFG careers, MONSTER.BSA, FALL.EXE, item templates, loot generator, enemy catalog; each optional, a missing file is a debug line) and the gameplay subsystems: the seeded =LfRandom= gameplay stream, the =LfPlayer=, the =LfEntityManager=, the =LfLootSystem=, the =LfMelee= and the =LfSaveGame=.  The full wiring is in [[file:../design/m3-contract.org][design/m3-contract.org]] ("Session wiring" and "Integration"); in short:
+The session also owns the game data (tables, CLASS*.CFG careers, MONSTER.BSA, FALL.EXE, item templates, loot generator, enemy catalog; each optional, a missing CLASS or MONSTER file is a debug line, a missing FALL.EXE is a warning) and the gameplay subsystems: the seeded =LfRandom= gameplay stream, the =LfPlayer=, the =LfEntityManager=, the =LfLootSystem=, the =LfMelee= and the =LfSaveGame=.  The full wiring is in [[file:../design/m3-contract.org][design/m3-contract.org]] ("Session wiring" and "Integration"); in short:
 
 - every tick the player entity takes the motor's feet and the look yaw, then the melee and the entity manager update; a dead player's motor stops;
 - =LfEntityManager::sound= (enemy barks and attack sounds) becomes =lf_session_play_sound()= at the enemy's feet, which emits =LfSession::sound= for =LfSfx= (see [[file:../audio/00_index.org][audio/]]);

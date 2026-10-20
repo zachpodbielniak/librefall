@@ -6,7 +6,9 @@
  *
  * Validation mirrors Daggerfall Unity's DFValidator (MIT, Daggerfall
  * Workshop): the core archives must exist and at least 472 TEXTURE.nnn
- * files must be present.  Videos are optional, as in DFU.
+ * files must be present.  Videos are optional, as in DFU.  librefall
+ * also requires FALL.EXE, beside ARENA2 or inside it: item templates
+ * live there, and a copy of ARENA2 alone is not a complete install.
  */
 
 #include "librefall.h"
@@ -81,6 +83,26 @@ lf_install_find_arena2(const gchar *path)
 }
 
 /*
+ * fall_exe_present:
+ * FALL.EXE is not an ARENA2 child.  Steam and the CD put it in the
+ * DAGGER directory beside ARENA2; a hand copy may drop it inside.
+ */
+static gboolean
+fall_exe_present(const gchar *arena2)
+{
+	g_autofree gchar *parent = NULL;
+	g_autofree gchar *found = NULL;
+
+	parent = g_path_get_dirname(arena2);
+	found = lf_fs_find_child_ci(parent, "FALL.EXE");
+	if (found != NULL && g_file_test(found, G_FILE_TEST_IS_REGULAR))
+		return TRUE;
+	g_clear_pointer(&found, g_free);
+	found = lf_fs_find_child_ci(arena2, "FALL.EXE");
+	return found != NULL && g_file_test(found, G_FILE_TEST_IS_REGULAR);
+}
+
+/*
  * validate:
  * Fills arena2_path, status and missing from self->path.
  */
@@ -113,6 +135,9 @@ validate(LfInstall *self)
 	if (textures < LF_INSTALL_MIN_TEXTURES)
 		g_ptr_array_add(missing, g_strdup_printf("TEXTURE.??? (%u of %d)",
 		                                         textures, LF_INSTALL_MIN_TEXTURES));
+
+	if (!fall_exe_present(self->arena2_path))
+		g_ptr_array_add(missing, g_strdup("FALL.EXE"));
 
 	self->status = missing->len == 0 ? LF_INSTALL_STATUS_VALID
 	                                 : LF_INSTALL_STATUS_INCOMPLETE;

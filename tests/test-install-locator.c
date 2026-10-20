@@ -85,6 +85,13 @@ make_arena2(
 		name = g_strdup_printf(upper ? "TEXTURE.%03u" : "texture.%03u", i);
 		touch(dir, name);
 	}
+	{
+		g_autofree gchar *parent = NULL;
+
+		/* FALL.EXE lives beside ARENA2, the way Steam and the CD ship it */
+		parent = g_path_get_dirname(dir);
+		touch(parent, upper ? "FALL.EXE" : "fall.exe");
+	}
 	return dir;
 }
 
@@ -496,6 +503,41 @@ test_incomplete_reported(
 	only = (LfInstall *)g_ptr_array_index(all, 0);
 	g_assert_cmpint(lf_install_get_status(only), ==, LF_INSTALL_STATUS_INCOMPLETE);
 	g_assert_true(g_strv_contains(lf_install_get_missing(only), "DAGGER.SND"));
+	g_assert_true(g_strv_contains(lf_install_get_missing(only), "FALL.EXE"));
+}
+
+/* FALL.EXE beside ARENA2, or inside it; missing either way is incomplete */
+static void
+test_fall_exe_required(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *parent = NULL;
+	g_autofree gchar *beside = NULL;
+	g_autofree gchar *inside = NULL;
+	g_autoptr(LfInstall) beside_ok = NULL;
+	g_autoptr(LfInstall) inside_ok = NULL;
+	g_autoptr(LfInstall) missing = NULL;
+
+	(void)data;
+
+	arena2 = make_arena2(f->root, "fall/ARENA2", TRUE, TRUE);
+	beside_ok = lf_install_new(LF_INSTALL_SOURCE_CLI, arena2, NULL);
+	g_assert_cmpint(lf_install_get_status(beside_ok), ==, LF_INSTALL_STATUS_VALID);
+
+	parent = g_path_get_dirname(arena2);
+	beside = g_build_filename(parent, "FALL.EXE", NULL);
+	g_assert_cmpint(g_unlink(beside), ==, 0);
+	touch(arena2, "FALL.EXE");
+	inside_ok = lf_install_new(LF_INSTALL_SOURCE_CLI, arena2, NULL);
+	g_assert_cmpint(lf_install_get_status(inside_ok), ==, LF_INSTALL_STATUS_VALID);
+
+	inside = g_build_filename(arena2, "FALL.EXE", NULL);
+	g_assert_cmpint(g_unlink(inside), ==, 0);
+	missing = lf_install_new(LF_INSTALL_SOURCE_CLI, arena2, NULL);
+	g_assert_cmpint(lf_install_get_status(missing), ==, LF_INSTALL_STATUS_INCOMPLETE);
+	g_assert_true(g_strv_contains(lf_install_get_missing(missing), "FALL.EXE"));
 }
 
 /* env beats CLI beats C config beats YAML beats autodetection */
@@ -693,6 +735,7 @@ main(
 	ADD("/install-locator/daggerfall-unity-settings", test_daggerfall_unity_settings);
 	ADD("/install-locator/search-paths-and-standard", test_search_paths_and_standard);
 	ADD("/install-locator/incomplete-reported", test_incomplete_reported);
+	ADD("/install-locator/fall-exe-required", test_fall_exe_required);
 	ADD("/install-locator/precedence", test_precedence);
 	ADD("/install-locator/env-list-fallthrough", test_env_list_fallthrough);
 	ADD("/install-locator/explicit-invalid-no-fallback", test_explicit_invalid_does_not_fall_back);
