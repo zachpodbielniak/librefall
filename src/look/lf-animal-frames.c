@@ -31,6 +31,64 @@ lf_animal_frames_names_animal(
 	return filename[length] == '\0' || filename[length] == '.';
 }
 
+/* whether @dir holds a regular file named for one of the animals */
+static gboolean
+holds_animal_frame(const gchar *dir)
+{
+	static const gchar * const animals[] = {
+		"horse", "dog", "pig", "cow", "cat", "camel", "seagull", NULL
+	};
+	GDir *handle;
+	const gchar *entry;
+	gboolean found;
+
+	handle = g_dir_open(dir, 0, NULL);
+	if (handle == NULL)
+		return FALSE;
+	found = FALSE;
+	while (!found && (entry = g_dir_read_name(handle)) != NULL) {
+		guint i;
+
+		for (i = 0; animals[i] != NULL; i++) {
+			if (lf_animal_frames_names_animal(entry, animals[i])) {
+				found = TRUE;
+				break;
+			}
+		}
+	}
+	g_dir_close(handle);
+	return found;
+}
+
+gchar *
+lf_animal_frames_find_in_pack(LfAssetStore *store)
+{
+	/* image extensions, matched as name endings (no art file is named here) */
+	static const gchar * const suffixes[] = { "png", "tga", "bmp", "img", NULL };
+	g_auto(GStrv) textures = NULL;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ASSET_STORE(store), NULL);
+
+	/* the Daggerfall Unity layout: <root>/Textures/<archive>_<record>-<frame> images */
+	textures = lf_asset_store_find_dirs_named(store, LF_ANIMAL_FRAMES_ASSET_PACK, "Textures");
+	if (textures[0] != NULL)
+		return g_path_get_dirname(textures[0]);
+
+	/* otherwise image files named for the animals (horse, cat.0 and an extension) */
+	for (i = 0; suffixes[i] != NULL; i++) {
+		g_auto(GStrv) dirs = NULL;
+		guint j;
+
+		dirs = lf_asset_store_find_dirs_with_suffix(store, LF_ANIMAL_FRAMES_ASSET_PACK, suffixes[i]);
+		for (j = 0; dirs[j] != NULL; j++) {
+			if (holds_animal_frame(dirs[j]))
+				return g_strdup(dirs[j]);
+		}
+	}
+	return NULL;
+}
+
 gboolean
 lf_animal_frames_install(
 	LfConfig *config,
@@ -47,8 +105,26 @@ lf_animal_frames_install(
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
 
 	g_object_get(config, "look-animal-frames", &path, NULL);
-	if (path == NULL || path[0] == '\0')
+	if (path == NULL || path[0] == '\0') {
+		g_autoptr(LfAssetStore) store = NULL;
+		g_autoptr(LfAssetManifest) manifest = NULL;
+		g_autofree gchar *found = NULL;
+
+		/* empty: the game's sprites, or the downloaded pack's frames */
+		store = lf_asset_store_new_for_config(config);
+		manifest = lf_asset_store_get_manifest(store, LF_ANIMAL_FRAMES_ASSET_PACK);
+		if (manifest == NULL)
+			return TRUE;
+		found = lf_animal_frames_find_in_pack(store);
+		if (found == NULL) {
+			g_message("look.animal-frames: the %s pack in %s has no Textures directory and no "
+			          "frame named for an animal; keeping the game's sprites",
+			          LF_ANIMAL_FRAMES_ASSET_PACK, manifest->path);
+			return TRUE;
+		}
+		lf_vfs_add_overlay(vfs, found, "animal-frames");
 		return TRUE;
+	}
 
 	expanded = lf_fs_expand_user_path(path);
 	local = NULL;

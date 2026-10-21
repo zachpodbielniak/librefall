@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall licensing
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T12:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.2.1
 
 * librefall
@@ -388,6 +388,10 @@ Lives of Raiders, Daggerfall Enemy Expansion, Low Poly Trees and Reanimated Anim
 Airships, Drafty Secret Doors, Sit and Loiter and Piece of Chalk of M23 (U23.4: =src/travel/lf-airship.c=, =src/audio/lf-drafty-doors.c=, =src/game/lf-seat.c=, =src/items/lf-chalk.c=) re-derive the described behaviour.  No licence page of those mods was read for this unit.  No code, number, mesh, sample, icon or text of them is used.  One airship is sold in the three major cities and flown on a deck of our size at our price; a hand-opened dungeon door uses the game's own wind clip; a seat is a surface in a height band and a throne is a collision tag; chalk is one shop item and marks stored per interior.  Nothing is shipped ([[file:travel/airships.org][travel/airships.org]], [[file:audio/drafty-doors.org][audio/drafty-doors.org]], [[file:game/seat.org][game/seat.org]], [[file:items/chalk.org][items/chalk.org]]).
 
 Bards and Balladeers, Skulduggery, Random Little Quests and Black Horse Courier of M23 (U23.5: =src/society/lf-bards.c=, =src/items/lf-thief-gear.c=, =src/quest/lf-little-events.c=, =src/quest/lf-courier.c=) re-derive the described behaviour.  No licence page of those mods was read for this unit.  No code, number, mesh, sample or text of them is used.  Pay, weights, jobs, events and the sheet are librefall's own.  The song a performance plays is the game's own unused =D1.HMI=.  Nothing of theirs is shipped ([[file:society/bards.org][society/bards.org]], [[file:crime/skulduggery.org][crime/skulduggery.org]], [[file:items/thief-gear.org][items/thief-gear.org]], [[file:quests/little-events.org][quests/little-events.org]], [[file:quests/courier.org][quests/courier.org]]).
+
+** Downloaded asset packs
+
+=--fetch-assets= and =--install-asset= ([[file:assets/fetching.org][assets/fetching.org]], =src/assets/=, =data/tables/asset-packs.yaml=) download the community packs of the M23 features (World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard and the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals, Fixed Dungeon Exteriors) from their authors' Nexus Mods pages, on the player's behalf, with the player's own account and API key, into the player's own =assets.dir=.  Nothing of them is in librefall's repository or packages: the catalogue holds page numbers, pack names and the names of the files to pick, and is librefall's own (AGPL-3.0-or-later).  librefall never redistributes a pack, never mirrors one and never sends one anywhere; the download is the one the player would make by hand, and each pack stays under its author's terms.  The Nexus Mods API is used as documented for applications (=apikey=, =Application-Name=, =Application-Version=); download links are asked for only as the API allows (premium accounts, or the key of the site's own nxm:// link).
 
 * Excluded sources
 

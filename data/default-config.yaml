@@ -1277,6 +1277,14 @@ dfmod:
   # A directory of Vorbis setup headers (setup_XXXXXXXX.bin, named by their CRC-32) that Vorbis AudioClips in .dfmod bundles are rebuilt with; FMOD keeps only the header's CRC (null: <your data directory>/librefall/vorbis-setups) (gaps G8)
   vorbis-setups: null
 
+assets:
+  # The directory of downloaded asset packs, one subdirectory per pack id; --fetch-assets and --install-asset write there, and the .dfmod, world-data, world-pack, enemy and animal loaders read it (null: $XDG_DATA_HOME/librefall/assets; --assets-dir)
+  dir: null
+  # The file whose first line is your Nexus Mods API key (chmod 600 it); $NEXUS_API_KEY wins over it (null: $XDG_CONFIG_HOME/librefall/nexus-api-key)
+  nexus-key-file: null
+  # The Nexus Mods API base URL --fetch-assets and --install-asset nxm:// talk to (tests and mirrors)
+  nexus-url: "https://api.nexusmods.com"
+
 morrowind:
   # Your own Morrowind install root or its Data Files directory, for the opt-in Morrowind assets (null: autodetect when morrowind.autodetect is on)
   path: null

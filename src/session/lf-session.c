@@ -453,10 +453,55 @@ seed_random(
 }
 
 /*
+ * load_asset_world_data:
+ * Every WorldData directory (any case, down to LF_ASSET_STORE_SEARCH_DEPTH)
+ * of each installed asset pack, owned by "asset:ID", at
+ * LF_WORLD_DATA_PRIORITY_ASSETS plus the pack's place in the load order:
+ * below the loose directory, above the mods.  Earlier registrations of
+ * these owners are dropped first, so a second session sees the packs as
+ * they are now.
+ */
+static void
+load_asset_world_data(
+	LfSession   *self,
+	LfWorldData *world_data
+){
+	g_autoptr(LfAssetStore) store = NULL;
+	g_autoptr(GPtrArray) installed = NULL;
+	guint i;
+
+	store = lf_asset_store_new_for_config(self->config);
+	installed = lf_asset_store_list_installed(store, lf_asset_catalog_get_default());
+	for (i = 0; i < installed->len; i++) {
+		g_auto(GStrv) dirs = NULL;
+		g_autofree gchar *owner = NULL;
+		LfAssetManifest *manifest;
+		guint j;
+
+		manifest = (LfAssetManifest *)g_ptr_array_index(installed, i);
+		owner = g_strdup_printf("asset:%s", manifest->id);
+		lf_world_data_remove_owner(world_data, owner);
+		dirs = lf_asset_store_find_dirs_named(store, manifest->id, LF_WORLD_DATA_DIRECTORY);
+		for (j = 0; dirs[j] != NULL; j++) {
+			g_autoptr(GError) load_error = NULL;
+			gint loaded;
+
+			loaded = lf_world_data_load_directory(world_data, dirs[j], owner,
+			                                     LF_WORLD_DATA_PRIORITY_ASSETS + (gint)i, &load_error);
+			if (loaded < 0)
+				g_message("session: world data %s: %s", dirs[j], load_error->message);
+			else if (loaded > 0)
+				g_message("session: %d world-data override(s) from asset pack %s", loaded, manifest->id);
+		}
+	}
+}
+
+/*
  * attach_world_data:
  * M9 (U9.5): serves MAPS.BSA and BLOCKS.BSA through the VFS's world-data
  * registry (filled by the mods as they loaded) after loading the loose
- * WorldData directory into it, which wins over every mod.  Reloading the
+ * WorldData directory into it, which wins over every mod, and the
+ * downloaded asset packs' WorldData below it.  Reloading the
  * loose files first makes a second session on the same VFS see the
  * directory as it is now.  mods.world-data off keeps the classic data.
  */
@@ -498,6 +543,7 @@ attach_world_data(
 			g_message("session: world data %s: %s", path, load_error->message);
 		else if (loaded > 0)
 			g_message("session: %d world-data override(s) from %s", loaded, path);
+		load_asset_world_data(self, world_data);
 
 		lf_maps_file_set_world_data(self->maps, world_data);
 		lf_blocks_file_set_world_data(self->blocks, world_data);

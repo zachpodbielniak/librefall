@@ -96,6 +96,12 @@ groups:
     fedora: "lz4-devel xz-devel"
     arch: "lz4 xz"
     ubuntu: "liblz4-dev liblzma-dev"
+  asset-packs:
+    purpose: "Unpacking the asset packs --fetch-assets and --install-asset download (.7z, .zip, .rar)"
+    kind: optional
+    fedora: "libarchive-devel"
+    arch: "libarchive"
+    ubuntu: "libarchive-dev"
   photo-export:
     purpose: "Photo mode's JPEG and WebP files (libjpeg-turbo, libwebp; PNG needs nothing)"
     kind: optional

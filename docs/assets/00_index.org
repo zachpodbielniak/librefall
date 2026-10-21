@@ -1,9 +1,10 @@
 #+title: Assets
-#+description: Virtual filesystem, asset caches, texture overrides and model batching
+#+description: Virtual filesystem, asset caches, texture overrides, model batching and the downloaded asset packs
 #+authors: Zach Podbielniak
 #+categories: librefall assets
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 0.1.1
 
 - [[file:overview.org][overview.org]]: LfVfs layering, LfAssets caches and override order, LfModelBatch, replacement models through LfModelRegistry ([[file:../mods/models.org][mods/models.org]])
+- [[file:fetching.org][fetching.org]]: =--fetch-assets=, =--install-asset=, =--list-assets=: the asset-pack catalogue, the Nexus Mods API (premium, free, nxm:// links, the key), =assets.dir= and its manifests, safe extraction, what loads from an installed pack

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.1.0
 
 Status: implemented (M9, U9.2).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/arena2/test-arena2-dfmod.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
@@ -56,7 +56,7 @@ The TextAsset =<mod>.dfmod.json= is Daggerfall Unity's =ModInfo=: =ModTitle=, =M
 
 ** Discovery and load order
 
-=LfDfmodLibrary= searches, in order: =dfmod.mods-dir=; the =DaggerfallUnity_Data/StreamingAssets/Mods= of =dfmod.dfu-path= (the install root, its data folder, =StreamingAssets= or =Mods= itself are accepted); or, when =dfmod.dfu-path= is unset and =dfmod.autodetect= is on, the first install found under =~/DaggerfallUnity=, =~/Daggerfall Unity=, =~/Games/DaggerfallUnity=, =~/Games/Daggerfall Unity=, =~/Games/daggerfall-unity=, =~/.local/share/DaggerfallUnity= or =~/Applications/DaggerfallUnity=.  In each folder the =*.dfmod= files (any case) load sorted by name; a name already loaded from an earlier folder is the same mod and is skipped; names in =dfmod.disabled= are skipped and reported (=lf_dfmod_library_get_skipped()=).  An explicit =dfmod.dfu-path= that is not an install, a missing =dfmod.mods-dir= and a bundle that fails to open are failures (=LF_ERROR_CONFIG= / the bundle's error), printed at startup; the other bundles still load.
+=LfDfmodLibrary= searches, in order: =dfmod.mods-dir=; the =DaggerfallUnity_Data/StreamingAssets/Mods= of =dfmod.dfu-path= (the install root, its data folder, =StreamingAssets= or =Mods= itself are accepted); or, when =dfmod.dfu-path= is unset and =dfmod.autodetect= is on, the first install found under =~/DaggerfallUnity=, =~/Daggerfall Unity=, =~/Games/DaggerfallUnity=, =~/Games/Daggerfall Unity=, =~/Games/daggerfall-unity=, =~/.local/share/DaggerfallUnity= or =~/Applications/DaggerfallUnity=; then every directory holding a =.dfmod= in the asset packs installed under =assets.dir= (=--fetch-assets=, catalogue order, [[file:../assets/fetching.org][assets/fetching.org]]), never required.  In each folder the =*.dfmod= files (any case) load sorted by name; a name already loaded from an earlier folder is the same mod and is skipped; names in =dfmod.disabled= are skipped and reported (=lf_dfmod_library_get_skipped()=).  An explicit =dfmod.dfu-path= that is not an install, a missing =dfmod.mods-dir= and a bundle that fails to open are failures (=LF_ERROR_CONFIG= / the bundle's error), printed at startup; the other bundles still load.
 
 =lf_dfmod_library_mount()= adds the bundles in load order with owner =dfmod:<name>=, so a later bundle wins over an earlier one.  =main.c= mounts them before the librefall mods' overlays, so librefall mods (and loose-file packs mounted after) win over bundles.  =--no-mods= skips bundles; =--list-mods= lists them (=name version dfmod loaded (N of M assets used; title)=).  The options default to nothing, so a plain run is the base game.
 

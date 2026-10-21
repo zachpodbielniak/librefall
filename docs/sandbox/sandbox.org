@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall sandbox tooling
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.1.0
 
 * Why
@@ -30,7 +30,7 @@ The lock is applied in =main()= after the configuration (YAML, then =config.c=, 
 
 - The system: =/usr=, =/etc=, =/opt=, =/lib*=, =/bin=, =/sbin=, =/sys=, =/proc=, =/nix/store=, =/gnu/store=, the font caches and the XDG data directories (fonts, icons).
 - The toolkit's files in the home directory: =~/.Xauthority= (or =$XAUTHORITY=), =~/.fonts=, =~/.icons=, =~/.drirc=, =~/.local/share/fonts= and =icons=, =~/.config/fontconfig=, =pulse=, =openxr=, =gtk-3.0=, =~/.cache/fontconfig=.
-- The game: the Daggerfall install (ARENA2 and the directory around it, where =FALL.EXE= and the classic =SAVE0= .. =SAVE5= live), =morrowind.path=, =dfmod.mods-dir=, =dfmod.dfu-path=, =replacements.dir=, =audio.soundfont=, =mods.search-paths=, the user's =~/.local/share/librefall=, =~/.config/librefall= and =~/.cache/librefall= (and the profile's), the installed data (=$(DATADIR)/librefall=, or the AppImage's), the program's own prefix, and for a build run from its source tree that tree and its libregnum.
+- The game: the Daggerfall install (ARENA2 and the directory around it, where =FALL.EXE= and the classic =SAVE0= .. =SAVE5= live), =morrowind.path=, =dfmod.mods-dir=, =dfmod.dfu-path=, =replacements.dir=, =assets.dir= and =assets.nexus-key-file= ([[file:../assets/fetching.org][assets/fetching.org]]), =audio.soundfont=, =mods.search-paths=, the user's =~/.local/share/librefall=, =~/.config/librefall= and =~/.cache/librefall= (and the profile's), the installed data (=$(DATADIR)/librefall=, or the AppImage's), the program's own prefix, and for a build run from its source tree that tree and its libregnum.
 - Sockets: =$XDG_RUNTIME_DIR= (Wayland, PipeWire/PulseAudio, the session bus) and =/tmp/.X11-unix= may be connected to.
 - Devices: =/dev/dri=, =/dev/snd=, =/dev/input=, =/dev/kfd=, =/dev/nvidia*=, =/dev/hidraw*= (controllers, headsets) and =/dev/null=, =zero=, =full=, =random=, =urandom= (read, write and ioctl); never the rest of =/dev= (terminals, disks).
 

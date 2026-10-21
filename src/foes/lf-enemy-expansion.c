@@ -67,12 +67,19 @@ dir_has_name(
 	return FALSE;
 }
 
-/* a file at the path, or (path empty) the same relative name on a mounted bundle */
+/*
+ * sprite_present:
+ * A file at the path; or, the path empty, a file of that name anywhere
+ * in the installed enemy-expansion asset pack (@store, see
+ * docs/assets/fetching.org), then the same relative name on a mounted
+ * bundle.
+ */
 static gboolean
 sprite_present(
-	const gchar *directory,
-	LfVfs       *vfs,
-	const gchar *sprite
+	const gchar  *directory,
+	LfAssetStore *store,
+	LfVfs        *vfs,
+	const gchar  *sprite
 ){
 	g_autofree gchar *found = NULL;
 	g_autofree gchar *textures = NULL;
@@ -81,6 +88,13 @@ sprite_present(
 		return FALSE;
 	if (directory != NULL && directory[0] != '\0')
 		return dir_has_name(directory, sprite);
+	if (store != NULL) {
+		g_autofree gchar *in_pack = NULL;
+
+		in_pack = lf_asset_store_find_file(store, LF_ENEMY_EXPANSION_ASSET_PACK, sprite);
+		if (in_pack != NULL)
+			return TRUE;
+	}
 	if (vfs == NULL)
 		return FALSE;
 	found = lf_vfs_find_override(vfs, sprite, NULL);
@@ -257,6 +271,7 @@ apply_table(
 	LfEnemyCatalog *catalog,
 	LfTables       *tables,
 	const gchar    *directory,
+	LfAssetStore   *store,
 	LfVfs          *vfs,
 	GError        **error
 ){
@@ -321,7 +336,7 @@ apply_table(
 			row = row_child(newcomers, i);
 			if (!read_deltas(row, &id, &min_d, &max_d, &armor_d, &copy_of, &sprite, TRUE, error))
 				return FALSE;
-			if (!sprite_present(directory, vfs, sprite)) {
+			if (!sprite_present(directory, store, vfs, sprite)) {
 				skipped = TRUE;
 				continue;
 			}
@@ -333,8 +348,9 @@ apply_table(
 		}
 	}
 	if (skipped)
-		g_warning("enemy expansion: foes.expansion is on with no sprites at foes.expansion-path and "
-		          "no mounted pack; new enemy ids will not spawn");
+		g_warning("enemy expansion: foes.expansion is on with no sprites at foes.expansion-path, "
+		          "in the enemy-expansion asset pack or in a mounted pack; new enemy ids will not "
+		          "spawn (librefall --fetch-assets enemy-expansion)");
 	return TRUE;
 }
 
@@ -348,6 +364,7 @@ lf_enemy_expansion_prepare(
 ){
 	g_autofree gchar *path = NULL;
 	g_autofree gchar *expanded = NULL;
+	g_autoptr(LfAssetStore) store = NULL;
 	gboolean on;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), FALSE);
@@ -361,6 +378,9 @@ lf_enemy_expansion_prepare(
 	if (path != NULL && path[0] != '\0') {
 		if (!require_directory("foes.expansion-path", path, &expanded, error))
 			return FALSE;
+	} else {
+		/* the path empty: the downloaded pack (found nothing when not installed) */
+		store = lf_asset_store_new_for_config(config);
 	}
 	if (*catalog == NULL) {
 		if (!LF_IS_TABLES(tables)) {
@@ -371,5 +391,5 @@ lf_enemy_expansion_prepare(
 		if (*catalog == NULL)
 			return FALSE;
 	}
-	return apply_table(*catalog, tables, expanded, vfs, error);
+	return apply_table(*catalog, tables, expanded, store, vfs, error);
 }

@@ -574,6 +574,11 @@
 #include "mod/lf-dfmod.h"
 #include "mod/lf-dfmod-library.h"
 
+/* asset packs: the catalogue, the installed packs, the Nexus Mods client */
+#include "assets/lf-asset-catalog.h"
+#include "assets/lf-asset-store.h"
+#include "assets/lf-nexus-client.h"
+
 /* M9 (U9.6): localization */
 #include "l10n/lf-l10n.h"
 

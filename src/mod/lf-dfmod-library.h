@@ -97,7 +97,10 @@ lf_dfmod_library_set_disabled(
  * Adds the directories the dfmod.* options name: dfmod.mods-dir, then
  * the StreamingAssets/Mods of dfmod.dfu-path (or, with
  * dfmod.autodetect, of the first Daggerfall Unity install found), and
- * takes dfmod.disabled.  A dfmod.dfu-path that is not a Daggerfall Unity
+ * takes dfmod.disabled; then every directory of an installed asset pack
+ * that holds a .dfmod (assets.dir, lf_asset_store_find_dirs_with_suffix(),
+ * not required).  The packs come last, so a bundle of the same name in a
+ * configured directory is the copy used.  A dfmod.dfu-path that is not a Daggerfall Unity
  * install fails with %LF_ERROR_CONFIG (an explicit broken path is never
  * silently ignored); the library is still configured with the rest.
  *

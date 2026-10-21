@@ -1,0 +1,135 @@
+# asset-packs.yaml - the asset packs librefall downloads for the player
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The Nexus Mods pages of the M23 packs (docs/assets/fetching.org).
+# Only ids, page numbers and the names of the files to pick are kept
+# here: no file of any pack is in the repository, and librefall only
+# downloads a pack on the player's behalf, with the player's own Nexus
+# account, from the author's page (--fetch-assets, --install-asset).
+#
+# A pack lists the packs it requires; every one of them must be listed
+# earlier, so this order is also the load order (a pack wins over the
+# packs it is built on).  The file is the newest file of category MAIN
+# whose name matches `file` by `match` (exact, prefix or contains, any
+# case) and holds none of the `exclude` words (any case).  `option` is
+# the setting that turns the pack on; a pack without one is a dependency
+# or loads whenever it is installed.
+#
+# Finding My Religion (344) is listed by Nexus as a requirement of the
+# city and village packs, but it is a C# code mod librefall cannot run,
+# so it is not here.
+provenance:
+  source: "Nexus Mods, game daggerfallunity (2927): mod pages and files.json, looked up 2026-10-21"
+  license: "AGPL-3.0-or-later"
+  notes: "page numbers and file names only; nothing of a pack is shipped"
+data:
+  game-domain: "daggerfallunity"
+  game-id: 2927
+  packs:
+    - id: "rmb-resource-pack"
+      name: "RMB Resource Pack"
+      nexus-mod: 528
+      file: "RMB Resource Pack"
+      match: "prefix"
+      exclude: ["OSX", "Android"]
+      requires: []
+    - id: "fixed-desert-architecture"
+      name: "Fixed Desert Architecture"
+      nexus-mod: 333
+      file: "Fixed Desert Architecture"
+      match: "prefix"
+      exclude: ["Android"]
+      requires: []
+    - id: "expanded-textures"
+      name: "Daggerfall Expanded Textures"
+      nexus-mod: 307
+      file: "DET - Standard release"
+      match: "prefix"
+      exclude: []
+      requires: []
+    - id: "det-harvestable-crops"
+      name: "DET Harvestable Crops"
+      nexus-mod: 882
+      file: "DET Harvestable Crops"
+      match: "prefix"
+      exclude: ["Android"]
+      requires: []
+    - id: "rosys-resources"
+      name: "Rosy's Resources"
+      nexus-mod: 1053
+      file: "Rosy's Resources (Linux)"
+      match: "prefix"
+      exclude: []
+      requires: []
+    - id: "new-paintings"
+      name: "New Paintings"
+      nexus-mod: 417
+      file: "New Paintings"
+      match: "prefix"
+      exclude: ["HD"]
+      requires: []
+    - id: "windmills"
+      name: "Windmills of Daggerfall"
+      nexus-mod: 33
+      file: "(Windows)(Linux)(Mac)"
+      match: "contains"
+      exclude: []
+      requires: []
+      option: "world-pack.windmills"
+    - id: "world-of-daggerfall"
+      name: "World of Daggerfall"
+      nexus-mod: 249
+      file: "World of Daggerfall"
+      match: "prefix"
+      exclude: ["Android", "OSX"]
+      requires: ["expanded-textures"]
+      option: "world-pack.world-of-daggerfall"
+    - id: "beautiful-villages"
+      name: "Beautiful Villages of Daggerfall"
+      nexus-mod: 566
+      file: "Beautiful Villages of Daggerfall"
+      match: "prefix"
+      exclude: ["Android"]
+      requires: ["expanded-textures", "fixed-desert-architecture", "rmb-resource-pack", "windmills", "det-harvestable-crops"]
+      option: "world-pack.beautiful-villages"
+    - id: "beautiful-cities"
+      name: "Beautiful Cities of Daggerfall"
+      nexus-mod: 720
+      file: "Beautiful Cities of Daggerfall"
+      match: "prefix"
+      exclude: ["Android"]
+      requires: ["rmb-resource-pack", "windmills", "fixed-desert-architecture", "expanded-textures", "det-harvestable-crops", "rosys-resources", "new-paintings"]
+      option: "world-pack.beautiful-cities"
+    - id: "fishguard"
+      name: "Village of Fishguard"
+      nexus-mod: 584
+      file: "Village of Fishguard (Vanilla)"
+      match: "prefix"
+      exclude: []
+      requires: []
+      option: "world-pack.fishguard"
+    - id: "enemy-expansion"
+      name: "Daggerfall Enemy Expansion"
+      nexus-mod: 372
+      file: "Daggerfall Enemy Expansion"
+      match: "prefix"
+      exclude: ["Android", "Sans Spiders"]
+      requires: []
+      option: "foes.expansion"
+    - id: "reanimated-animals"
+      name: "Reanimated Animals"
+      nexus-mod: 804
+      file: "Reanimated Animals (Linux)"
+      match: "prefix"
+      exclude: []
+      requires: []
+      option: "look.animal-frames"
+    - id: "fixed-dungeon-exteriors"
+      name: "Fixed Dungeon Exteriors"
+      nexus-mod: 225
+      file: "Fixed Dungeon Exteriors"
+      match: "prefix"
+      exclude: ["Android"]
+      requires: []

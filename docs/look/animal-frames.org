@@ -3,10 +3,14 @@
 #+authors: Zach Podbielniak
 #+categories: librefall look m23
 #+created: 2026-10-21T12:00:00-04:00
-#+updated: 2026-10-21T12:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.15.17
 
-M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =look.animal-frames= is empty in a plain run, and an empty path keeps the game's sprites.
+M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =look.animal-frames= is empty in a plain run, and an empty path keeps the game's sprites, unless the =reanimated-animals= asset pack is installed (=librefall --fetch-assets reanimated-animals=, [[file:../assets/fetching.org][assets/fetching.org]]).
+
+* The downloaded pack
+
+With the path empty and the pack installed, =lf_animal_frames_find_in_pack()= picks the overlay root inside it: the parent of its first =Textures= directory (any case, four levels down, name order), which is Daggerfall Unity's loose layout (=Textures/<archive>_<record>-<frame>.png=) the overlay resolves; failing that, the first directory holding a =.png=, =.tga=, =.bmp= or =.img= frame named for an animal (below).  That directory is overlaid as =animal-frames=, as a set path would be.  A pack with neither logs a message and keeps the game's sprites; a pack published as a =.dfmod= applies through the bundle loader anyway.  The pack's real layout was not inspected for this change.
 
 * The overlay
 
@@ -20,6 +24,6 @@ A frame file is the animal's name, or that name, a dot and any suffix, in any ca
 
 * API
 
-- =src/look/lf-animal-frames.h=: =lf_animal_frames_install()=, =lf_animal_frames_names_animal()=.
+- =src/look/lf-animal-frames.h=: =LF_ANIMAL_FRAMES_ASSET_PACK=, =lf_animal_frames_install()=, =lf_animal_frames_find_in_pack()=, =lf_animal_frames_names_animal()=.
 
 The behaviour is re-derived. No pack is shipped ([[file:../licenses.org][licenses.org]]).

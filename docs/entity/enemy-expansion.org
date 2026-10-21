@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall entity m23
 #+created: 2026-10-21T12:00:00-04:00
-#+updated: 2026-10-21T12:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.15.17
 
 M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =foes.expansion= is off in a plain run. Off, the classic catalog is unchanged, and a broken =foes.expansion-path= is not read.
@@ -12,7 +12,7 @@ M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). 
 
 On, =data/tables/enemy-expansion.yaml= is applied at session start. The adjustments raise the health and armor of classic ids already in the catalog. A new id is a copy of a classic enemy plus its own deltas, and it is inserted only when a file of the row's =sprite= name is present. The file is a presence gate: its bytes are not read, and the enemy is drawn with the classic sprite it was copied from. Nothing is committed.
 
-The file is looked up in =foes.expansion-path= when that path is set. An explicitly set path that is missing, or that is not a directory, fails session start and names the path. Empty, the same relative name is taken from a mounted bundle (the overlay stack, including =Textures/= under it). Empty with no such file: the adjustments still apply, the new id is not added, and one warning is logged.
+The file is looked up in =foes.expansion-path= when that path is set. An explicitly set path that is missing, or that is not a directory, fails session start and names the path. Empty, a file of that name anywhere in the installed =enemy-expansion= asset pack counts (=librefall --fetch-assets enemy-expansion=, [[file:../assets/fetching.org][assets/fetching.org]]), then the same relative name on a mounted bundle (the overlay stack, including =Textures/= under it). Empty with no such file: the adjustments still apply, the new id is not added, and one warning is logged.
 
 An adjustment whose id is not in the catalog fails session start. That is a broken table, not a skipped enemy.
 
@@ -22,7 +22,7 @@ A saved enemy whose mobile id the catalog does not have is omitted and logged (=
 
 * API
 
-- =src/foes/lf-enemy-expansion.h=: =LF_ENEMY_EXPANSION_TABLE=, =lf_enemy_expansion_prepare()=, =lf_enemy_expansion_newcomer_id()=, =lf_enemy_expansion_newcomer_sprite()=.
+- =src/foes/lf-enemy-expansion.h=: =LF_ENEMY_EXPANSION_TABLE=, =LF_ENEMY_EXPANSION_ASSET_PACK=, =lf_enemy_expansion_prepare()=, =lf_enemy_expansion_newcomer_id()=, =lf_enemy_expansion_newcomer_sprite()=.
 - =lf_enemy_catalog_adjust()= and =lf_enemy_catalog_add_copy()= on the catalog the session already builds.
 
 The numbers are librefall's. No mod table, sprite or text is used ([[file:../licenses.org][licenses.org]]).

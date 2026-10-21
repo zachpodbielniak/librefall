@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-20T23:40:00-04:00
-#+version: 1.0.2
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 1.0.3
 
 =librefall --help= prints the same list with examples.  Options given on the command line win over =config.c=, =config.yaml= and the defaults, and are never saved: the options window writes only what it changed ([[file:options.org][options.org]]).  A quoted path that starts with =~/= is the home directory (=~user= is left as written); the command line does not save it.
 
@@ -93,6 +93,19 @@ These start a viewer of a place instead of a game (no character, no quests):
 | =--list-packs= | find the replacement packs (=replacements.dir=), print their order, state and what they replace, and exit; needs no game data ([[file:overhauls.org][overhauls.org]]) |
 | =--list-features= | list the optional features with their state and exit |
 
+* Asset packs
+
+The packs librefall can download for you from Nexus Mods with your own account: World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard, the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals and Fixed Dungeon Exteriors ([[file:../assets/fetching.org][assets/fetching.org]]).  They go to =assets.dir= (=~/.local/share/librefall/assets/=), one directory per pack, and load from there.  These flags need no game data and exit when done; =--install-asset= runs first, then =--fetch-assets=, then =--list-assets=.
+
+| Option | Effect |
+|--------+--------|
+| =--assets-dir DIR= | the asset pack directory for this run (=assets.dir=); a test or a second set of packs |
+| =--fetch-assets LIST= | download =all= or the packs named (ids separated by commas) and the packs they require, through the Nexus Mods API with your API key (=$NEXUS_API_KEY= or =assets.nexus-key-file=); a pack already installed at the newest file is skipped.  A free account cannot download through the API: each pack's files page is printed instead, for =--install-asset=.  Exit status 12 when a pack was not installed |
+| =--install-asset FILE= | install a pack from an archive you downloaded (=.7z=, =.zip=, =.rar=); the pack is read from the Nexus file name =NAME-MOD-VERSION-TIME.7z= (repeatable) |
+| =--install-asset NXM= | install the file of the site's "Mod Manager Download" link (=nxm://daggerfallunity/mods/MOD/files/FILE?key=...=, quoted); works with a free account |
+| =--asset-pack ID= | the pack one =--install-asset= archive installs as, when its name does not say |
+| =--list-assets= | every pack: installed or not, version, Nexus file id (=local= for an archive you installed) and the option that turns it on |
+
 * Headless and scripted runs
 
 | Option | Effect |
@@ -144,6 +157,7 @@ The tools =librefall-mcp= (the stdio relay: =--instance=, =--socket=, =--list=, 
 | =LIBREFALL_SANDBOX_OUTER= | set by the =sandbox.bubblewrap= layer inside bubblewrap so the game does not wrap itself again; not for users |
 | =LIBREFALL_MCP_SOCKET= | the socket =--mcp= listens on and =librefall-mcp= connects to (over the profile's) |
 | =LIBREFALL_MCP_TOKEN= | the bearer token =--mcp-http= requires from clients |
+| =NEXUS_API_KEY= | your Nexus Mods API key for =--fetch-assets= and =--install-asset nxm://=; wins over =assets.nexus-key-file= ([[file:../assets/fetching.org][assets/fetching.org]]) |
 | =XR_RUNTIME_JSON= | the OpenXR loader's runtime manifest for =--vr= (else the active runtime of =/etc/xdg/openxr/1/= or =~/.config/openxr/1/=) |
 
 * Exit status
@@ -162,6 +176,7 @@ The tools =librefall-mcp= (the stdio relay: =--instance=, =--socket=, =--list=, 
 | 9 | =--vr= (or =video.vr=): no OpenXR runtime, no connected headset, or a librefall built without the OpenXR loader; the message after =librefall: --vr:= says which (M14) |
 | 10 | =--sandbox= (or =sandbox.enabled=) could not be applied: no Landlock with =sandbox.require-landlock=, an unsupported architecture, or =sandbox.bubblewrap=always= without a working =bwrap= (tooling lane) |
 | 11 | =--headless=: the control socket could not be opened (another game uses the instance's name, or the runtime directory is not writable); =--no-control= runs without it (M22) |
+| 12 | =--fetch-assets= or =--install-asset= left a pack uninstalled (no API key, a free account, an archive refused, no network); the message says which ([[file:../assets/fetching.org][assets/fetching.org]]) |
 | N | a script's =lf.test.quit(N)=, or a =librefallctl quit code=N= |
 
 * Examples
@@ -199,6 +214,12 @@ librefall --dungeon "Privateer's Hold" --camera free
 librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600
 librefall -s mods.disabled=example-lua,example-python
 librefall --list-packs
+librefall --list-assets
+librefall --fetch-assets all                          # every pack (premium Nexus account)
+librefall --fetch-assets beautiful-cities,enemy-expansion --assets-dir ~/games/df-assets
+librefall --install-asset ~/Downloads/World\ of\ Daggerfall-249-1-3-1700000000.7z
+librefall --install-asset ~/Downloads/wod.7z --asset-pack world-of-daggerfall
+librefall --install-asset 'nxm://daggerfallunity/mods/249/files/1234?key=K&expires=E&user_id=U'
 librefall -s replacements.disabled=ui-pack
 librefall --generate-yaml-config > ~/.config/librefall/config.yaml
 #+end_src

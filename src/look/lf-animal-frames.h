@@ -19,8 +19,17 @@
 #include <glib.h>
 
 #include "lf-types.h"
+#include "assets/lf-asset-store.h"
 
 G_BEGIN_DECLS
+
+/**
+ * LF_ANIMAL_FRAMES_ASSET_PACK:
+ *
+ * The asset pack (data/tables/asset-packs.yaml) overlaid when
+ * look.animal-frames is empty and it is installed.
+ */
+#define LF_ANIMAL_FRAMES_ASSET_PACK "reanimated-animals"
 
 /**
  * lf_animal_frames_install:
@@ -28,7 +37,11 @@ G_BEGIN_DECLS
  * @vfs: the virtual file system
  * @error: return location for a #GError
  *
- * An empty path does nothing. A set path must be a readable directory;
+ * An empty path keeps the game's sprites, unless the
+ * %LF_ANIMAL_FRAMES_ASSET_PACK asset pack is installed: then the
+ * directory lf_animal_frames_find_in_pack() names is overlaid instead
+ * (none found: a message, and the game's sprites). A set path must be a
+ * readable directory;
  * it is pushed as an overlay owned by "animal-frames", the same layer a
  * mounted bundle uses. A missing path, or a path that is not a
  * directory, is an error and names the path.
@@ -41,6 +54,23 @@ lf_animal_frames_install(
 	LfVfs    *vfs,
 	GError  **error
 );
+
+/**
+ * lf_animal_frames_find_in_pack:
+ * @store: the installed asset packs
+ *
+ * The overlay root inside the installed %LF_ANIMAL_FRAMES_ASSET_PACK
+ * pack: the parent of its first `Textures` directory (any case; the
+ * Daggerfall Unity loose layout the overlay resolves), else the first
+ * directory holding a frame file named for an animal
+ * (lf_animal_frames_names_animal()).  Searched as by
+ * lf_asset_store_find_dirs_named().
+ *
+ * Returns: (transfer full) (nullable): the directory, or %NULL when the
+ *   pack is not installed or holds neither
+ */
+gchar *
+lf_animal_frames_find_in_pack(LfAssetStore *store);
 
 /**
  * lf_animal_frames_names_animal:
