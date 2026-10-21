@@ -11,14 +11,19 @@
  * starting after the start, projection near a goal off the floor, path
  * repair), doors as tagged areas (the caller's door function, blocked
  * doors), drops, ladders, failures, equivalence with the walk grid on
- * simple levels, and the ai.navigation option.
+ * simple levels, the ai.navigation option, and lf.nav.path honouring its
+ * search limit when the door flag is passed.
  */
 
 #include <librefall.h>
+#include <libregnum.h>
 #include "entity/lf-nav-mesh-private.h"
 #include <glib/gstdio.h>
 #include <math.h>
 #include <string.h>
+
+#include "fixtures/lf-test-m3.h"
+#include "fixtures/lf-test-session.h"
 
 /* ------------------------------------------------------------------ */
 /* Geometry                                                             */
@@ -741,6 +746,122 @@ test_bake_cache(void)
 	                 lf_navigator_get_node_count(LF_NAVIGATOR(baked)));
 }
 
+/*
+ * test_script_path_limit:
+ * An 8-argument lf.nav.path is (limit, doors).  Reading the limit only
+ * when there were exactly 7 arguments searched the navigator's default
+ * on every door-crossing call, so a cap of 1 still found this snake.
+ */
+static void
+test_script_path_limit(void)
+{
+	static const gchar source[] =
+		"local sx, sy, sz = -5, 0, -6\n"
+		"local gx, gy, gz = 5, 0, 6\n"
+		"local function classify(ok, result)\n"
+		"  if not ok then return 'error:' .. tostring(result) end\n"
+		"  if result == nil then return 'nil' end\n"
+		"  return 'path'\n"
+		"end\n"
+		"six = classify(pcall(lf.nav.path, sx, sy, sz, gx, gy, gz))\n"
+		"seven = classify(pcall(lf.nav.path, sx, sy, sz, gx, gy, gz, 100000))\n"
+		"seven_bad = classify(pcall(lf.nav.path, sx, sy, sz, gx, gy, gz, 1e20))\n"
+		"eight_cap = classify(pcall(lf.nav.path, sx, sy, sz, gx, gy, gz, 1, true))\n"
+		"eight = classify(pcall(lf.nav.path, sx, sy, sz, gx, gy, gz, 100000, true))\n"
+		"eight_bad = classify(pcall(lf.nav.path, sx, sy, sz, gx, gy, gz, 1e20, true))\n";
+	static const gfloat start[3] = { -5.0f, 0.0f, -6.0f };
+	static const gfloat goal[3] = { 5.0f, 0.0f, 6.0f };
+	g_autoptr(LfCollisionGeometry) g = NULL;
+	g_autoptr(LfCollisionWorld) collision = NULL;
+	g_autoptr(LfNavGrid) grid = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfModHost) host = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *owner = NULL;
+	g_autofree gfloat *none = NULL;
+	LfTsWorld world;
+	LfWorld *game;
+	LrgScripting *scripting;
+	GValue value = G_VALUE_INIT;
+	const gchar *text;
+	guint n;
+
+	if (!lrg_scripting_manager_is_available(lrg_scripting_manager_get_default(),
+	                                        LRG_SCRIPT_LANGUAGE_LUA)) {
+		g_test_skip("the lua scripting backend is not built into libregnum");
+		return;
+	}
+
+	/* the snake, baked on its own collision, then hung on the game's
+	 * world so lf.nav.path searches it instead of the synthetic dungeon */
+	g = lf_collision_geometry_new();
+	snake(g);
+	collision = collision_of(g);
+	grid = bake_grid(g, collision, NULL);
+	n = 7;
+	none = lf_navigator_find_path(LF_NAVIGATOR(grid), start, goal, 1, NULL, NULL, NULL, &n, &error);
+	g_assert_null(none);
+	g_assert_cmpuint(n, ==, 0);
+	g_clear_error(&error);
+
+	memset(&world, 0, sizeof(world));
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	saves = g_build_filename(world.root, "saves", NULL);
+	g_object_set(world.config, "debug-seed", 3, "saves-dir", saves, "saves-autosave", FALSE, NULL);
+	session = lf_ts_world_new_session(&world);
+	options = lf_new_game_options_new_from_config(world.config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	game = lf_session_get_world(session);
+	g_assert_cmpint(lf_world_get_space(game), ==, LF_SPACE_DUNGEON);
+	g_assert_nonnull(lf_world_get_collision(game));
+	g_assert_nonnull(lf_world_get_scene(game));
+	lf_nav_grid_attach(grid, lf_world_get_collision(game), lf_world_get_scene(game));
+
+	host = lf_mod_host_new(world.config, world.hooks, NULL);
+	lf_mod_host_set_session(host, session);
+	dir = g_build_filename(g_get_user_data_dir(), "scripts", NULL);
+	g_assert_cmpint(g_mkdir_with_parents(dir, 0700), ==, 0);
+	path = g_build_filename(dir, "nav-path.lua", NULL);
+	g_assert_true(g_file_set_contents(path, source, -1, &error));
+	g_assert_no_error(error);
+	owner = lf_mod_host_load_script_file(host, path, &error);
+	if (owner == NULL)
+		g_error("nav-path.lua failed to load: %s", error->message);
+	scripting = LRG_SCRIPTING(lf_mod_host_get_scripting(host, owner));
+
+#define CHECK_PREFIX(name, prefix) \
+	g_assert_true(lrg_scripting_get_global(scripting, (name), &value, &error)); \
+	g_assert_no_error(error); \
+	g_assert_true(G_VALUE_HOLDS_STRING(&value)); \
+	text = g_value_get_string(&value); \
+	g_assert_true(g_str_has_prefix(text, (prefix))); \
+	g_value_unset(&value)
+
+	CHECK_PREFIX("six", "path");
+	CHECK_PREFIX("seven", "path");
+	CHECK_PREFIX("seven_bad", "error:");
+	g_assert_true(lrg_scripting_get_global(scripting, "seven_bad", &value, &error));
+	g_assert_true(g_strstr_len(g_value_get_string(&value), -1, "10000000") != NULL);
+	g_value_unset(&value);
+	CHECK_PREFIX("eight_cap", "nil");
+	CHECK_PREFIX("eight", "path");
+	CHECK_PREFIX("eight_bad", "error:");
+	g_assert_true(lrg_scripting_get_global(scripting, "eight_bad", &value, &error));
+	g_assert_true(g_strstr_len(g_value_get_string(&value), -1, "10000000") != NULL);
+	g_value_unset(&value);
+#undef CHECK_PREFIX
+
+	g_clear_object(&host);
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
+}
+
 int
 main(
 	int    argc,
@@ -755,5 +876,6 @@ main(
 	g_test_add_func("/nav-mesh/failures", test_failures);
 	g_test_add_func("/nav-mesh/option", test_option);
 	g_test_add_func("/nav-mesh/bake-cache", test_bake_cache);
+	g_test_add_func("/nav-mesh/script-path-limit", test_script_path_limit);
 	return g_test_run();
 }
