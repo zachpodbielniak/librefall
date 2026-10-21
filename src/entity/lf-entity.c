@@ -1139,10 +1139,62 @@ lf_entity_apply_career(LfEntity *self)
 }
 
 /*
+ * emit_applied:
+ * The damage-applied broadcast.  A real hit reports what was subtracted
+ * (@fatal when that reached 0).  A god-mode cancel reports the blow that
+ * was not subtracted (@god_mode, @would_kill when the blow alone was at
+ * least the health left) so a log can see it; health and ::damaged stay
+ * untouched, and the HUD, the rumble and the blood skip @god_mode.
+ */
+static void
+emit_applied(
+	LfEntity       *self,
+	gint            amount,
+	LfDamageSource  source,
+	LfEntity       *attacker,
+	gint            health,
+	gboolean        fatal,
+	gboolean        god_mode,
+	gboolean        would_kill
+){
+	g_autoptr(LfHookEvent) event = NULL;
+	LfEntityPrivate *priv;
+	gfloat at[3];
+
+	priv = get_priv(self);
+	if (priv->hooks == NULL)
+		return;
+	lf_entity_get_position(self, at);
+	event = lf_hook_event_new(LF_HOOK_DAMAGE_APPLIED);
+	lf_hook_event_set_int(event, "amount", (gint64)amount);
+	lf_hook_event_set_string(event, "source",
+	                         lf_enum_to_nick(LF_TYPE_DAMAGE_SOURCE, (gint)source));
+	lf_hook_event_set_int(event, "target-load-id", (gint64)priv->load_id);
+	lf_hook_event_set_string(event, "target-kind",
+	                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)priv->kind));
+	if (attacker != NULL)
+		lf_hook_event_set_int(event, "attacker-load-id",
+		                      (gint64)lf_entity_get_load_id(attacker));
+	lf_hook_event_set_int(event, "health", (gint64)health);
+	lf_hook_event_set_int(event, "max-health", (gint64)lf_entity_get_max_health(self));
+	lf_hook_event_set_boolean(event, "fatal", fatal);
+	lf_hook_event_set_double(event, "x", (gdouble)at[0]);
+	lf_hook_event_set_double(event, "y", (gdouble)at[1]);
+	lf_hook_event_set_double(event, "z", (gdouble)at[2]);
+	if (god_mode) {
+		lf_hook_event_set_boolean(event, "god-mode", TRUE);
+		lf_hook_event_set_boolean(event, "would-kill", would_kill);
+	}
+	lf_hook_event_set_subject(event, self);
+	lf_hook_bus_emit(priv->hooks, event);
+}
+
+/*
  * lf_entity_damage:
  * The damage transform hook, god mode, then health; death at 0.
  * #LfEntity::damaged fires only when something was applied (a handler
- * setting the amount to 0 cancels the hit entirely).
+ * setting the amount to 0 cancels the hit entirely).  God mode still
+ * emits damage-applied for the blow it cancelled.
  */
 gint
 lf_entity_damage(
@@ -1185,9 +1237,13 @@ lf_entity_damage(
 	}
 	applied = (gint)CLAMP(transformed, 0, (gint64)G_MAXINT);
 
-	/* --- god mode: the player's hits apply nothing --- */
-	if (LF_IS_PLAYER(self) && lf_player_get_god_mode(LF_PLAYER(self)))
-		applied = 0;
+	/* --- god mode: the player's hits apply nothing, but the blow is logged --- */
+	if (LF_IS_PLAYER(self) && lf_player_get_god_mode(LF_PLAYER(self))) {
+		if (applied > 0)
+			emit_applied(self, applied, source, attacker, priv->health, FALSE, TRUE,
+			             applied >= priv->health);
+		return 0;
+	}
 	if (applied <= 0 || priv->dead)
 		return 0;
 
@@ -1198,30 +1254,7 @@ lf_entity_damage(
 	g_signal_emit(self, signals[SIGNAL_DAMAGED], 0, applied, source, attacker);
 
 	/* --- M8 (U8.4): what the hit did, for hit numbers and logs --- */
-	if (priv->hooks != NULL) {
-		g_autoptr(LfHookEvent) event = NULL;
-		gfloat at[3];
-
-		lf_entity_get_position(self, at);
-		event = lf_hook_event_new(LF_HOOK_DAMAGE_APPLIED);
-		lf_hook_event_set_int(event, "amount", (gint64)applied);
-		lf_hook_event_set_string(event, "source",
-		                         lf_enum_to_nick(LF_TYPE_DAMAGE_SOURCE, (gint)source));
-		lf_hook_event_set_int(event, "target-load-id", (gint64)priv->load_id);
-		lf_hook_event_set_string(event, "target-kind",
-		                         lf_enum_to_nick(LF_TYPE_ENTITY_KIND, (gint)priv->kind));
-		if (attacker != NULL)
-			lf_hook_event_set_int(event, "attacker-load-id",
-			                      (gint64)lf_entity_get_load_id(attacker));
-		lf_hook_event_set_int(event, "health", (gint64)priv->health);
-		lf_hook_event_set_int(event, "max-health", (gint64)lf_entity_get_max_health(self));
-		lf_hook_event_set_boolean(event, "fatal", priv->health <= 0);
-		lf_hook_event_set_double(event, "x", (gdouble)at[0]);
-		lf_hook_event_set_double(event, "y", (gdouble)at[1]);
-		lf_hook_event_set_double(event, "z", (gdouble)at[2]);
-		lf_hook_event_set_subject(event, self);
-		lf_hook_bus_emit(priv->hooks, event);
-	}
+	emit_applied(self, applied, source, attacker, priv->health, priv->health <= 0, FALSE, FALSE);
 
 	if (priv->health <= 0)
 		lf_entity_die(self, attacker);

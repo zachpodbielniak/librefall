@@ -945,6 +945,9 @@ on_damage_seen(
 	GObject *subject;
 
 	self = LF_MASTERY(user_data);
+	/* a blow god mode cancelled did not happen, for the real-use law */
+	if (lf_hook_event_get_boolean(event, "god-mode", FALSE))
+		return FALSE;
 	player = player_of(self) != NULL ? LF_ENTITY(player_of(self)) : NULL;
 	entities = self->session != NULL ? lf_session_get_entities(self->session) : NULL;
 	subject = lf_hook_event_get_subject(event);

@@ -34,6 +34,6 @@ The bonus points of a level up are =LfProgression='s (the character sheet spends
 
 * Other state
 
-- God mode (=lf_player_set_god_mode()=): the session mirrors =debug.god-mode= into it; damage to the player applies 0.
+- God mode (=lf_player_set_god_mode()=): the session mirrors =debug.god-mode= into it; damage to the player applies 0.  A blow the transform left above 0 still emits =damage-applied= (=god-mode= true, =would-kill= when that blow alone was at least the health left, =fatal= false, health unchanged).
 - Readied weapon (=lf_player_set_weapon_ready()=): the =ready-weapon= action toggles it (U3.5); a sheathed weapon also tells enhanced combat AI not to retreat.
 - Encumbrance: the inventory's weight plus gold at 400 pieces per kilogram.
