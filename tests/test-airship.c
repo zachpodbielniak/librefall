@@ -215,7 +215,13 @@ test_sale_and_flight(void)
 
 	cargo = lf_airship_make_hold_item(airship, &error);
 	g_assert_no_error(error);
-	g_assert_cmpstr(lf_item_get_name(cargo), ==, LF_AIRSHIP_HOLD_ITEM);
+	{
+		g_autofree gchar *name = NULL;
+
+		/* lf_item_get_name returns a new string */
+		name = lf_item_get_name(cargo);
+		g_assert_cmpstr(name, ==, LF_AIRSHIP_HOLD_ITEM);
+	}
 	lf_item_collection_add(lf_container_get_items(lf_airship_get_hold(airship)), cargo);
 
 	g_clear_object(&session);
@@ -328,9 +334,12 @@ test_save(void)
 
 		for (i = 0; i < lf_item_collection_get_count(hold); i++) {
 			LfItem *item;
+			g_autofree gchar *name = NULL;
 
 			item = lf_item_collection_get_item(hold, i);
-			if (item != NULL && g_strcmp0(lf_item_get_name(item), LF_AIRSHIP_HOLD_ITEM) == 0)
+			if (item != NULL)
+				name = lf_item_get_name(item);
+			if (name != NULL && g_strcmp0(name, LF_AIRSHIP_HOLD_ITEM) == 0)
 				found = TRUE;
 		}
 	}

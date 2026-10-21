@@ -86,9 +86,12 @@ count_named(
 	n = lf_item_collection_get_count(stock);
 	for (i = 0; i < n; i++) {
 		LfItem *item;
+		g_autofree gchar *got = NULL;
 
 		item = lf_item_collection_get_item(stock, i);
-		if (item != NULL && g_strcmp0(lf_item_get_name(item), name) == 0)
+		if (item != NULL)
+			got = lf_item_get_name(item);
+		if (got != NULL && g_strcmp0(got, name) == 0)
 			found++;
 	}
 	return found;

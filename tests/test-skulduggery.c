@@ -191,8 +191,9 @@ test_session_paths(void)
 	g_assert_false(lf_thief_gear_container_allowed(player, kept, 100));
 	g_assert_true(lf_thief_gear_container_allowed(player, kept, 1));
 	{
-		LfContainer *drop;
+		g_autoptr(LfContainer) drop = NULL;
 
+		/* the loot system keeps its own ref; this one is the caller's */
 		drop = lf_container_new(LF_CONTAINER_KIND_DROPPED_LOOT, 9102, feet);
 		lf_item_collection_add(lf_container_get_items(drop), kept);
 		lf_loot_system_add(loot, drop);
