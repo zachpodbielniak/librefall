@@ -10,6 +10,7 @@
 - [[file:controller.org][controller.org]]: controller families, the one-click setup, the pad's profile, rumble, the Steam Deck layout (M21)
 - [[file:camera.org][camera.org]]: =LfCameraRig=, free / first-person / third-person
 - [[file:front-end.org][front-end.org]]: intro, title menu, character creation host, options and loads from the title (M4)
+- [[file:seat.org][seat.org]]: =LfSeat= (M23, U23.4): Activate sits on a chair, bench or stool and stands again; a castle throne is not a seat
 
 * LfGame
 

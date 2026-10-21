@@ -74,6 +74,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =audio/lf-ambience.h= | [[file:../audio/ambience.org][audio/ambience.org]] |
 | =audio/lf-better-ambience.h= | [[file:../audio/better-ambience.org][audio/better-ambience.org]] |
+| =audio/lf-drafty-doors.h= | [[file:../audio/drafty-doors.org][audio/drafty-doors.org]] |
 | =audio/lf-footsteps.h= | [[file:../audio/footsteps.org][audio/footsteps.org]] |
 | =audio/lf-music.h= | [[file:../audio/music.org][audio/music.org]] |
 | =audio/lf-music-player.h= | [[file:../audio/music.org][audio/music.org]] |
@@ -220,6 +221,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =game/lf-game.h= | [[file:../game/00_index.org][game/00_index.org]] |
 | =game/lf-input.h= | [[file:../game/input.org][game/input.org]] |
 | =game/lf-new-game.h= | [[file:../session/new-game.org][session/new-game.org]] |
+| =game/lf-seat.h= | [[file:../game/seat.org][game/seat.org]] |
 
 * =src/game/states/=
 
@@ -245,6 +247,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 
 | Header | Documented in |
 |--------+---------------|
+| =items/lf-chalk.h= | [[file:../items/chalk.org][items/chalk.org]] |
 | =items/lf-container.h= | [[file:../items/containers.org][items/containers.org]] |
 | =items/lf-enchant.h= | [[file:../items/magic.org][items/magic.org]] |
 | =items/lf-equip-table.h= | [[file:../items/equipment.org][items/equipment.org]] |
@@ -462,6 +465,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =travel/lf-roads.h= | [[file:../travel/roads.org][travel/roads.org]] |
 | =travel/lf-journey.h= | [[file:../travel/realtime.org][travel/realtime.org]] |
 | =travel/lf-portal-stone.h= | [[file:../travel/portal-stone.org][travel/portal-stone.org]] |
+| =travel/lf-airship.h= | [[file:../travel/airships.org][travel/airships.org]] |
 | =travel/lf-carriages.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
 | =travel/lf-travel-view.h= | [[file:../travel/travel-view.org][travel/travel-view.org]] |
 | =ui/windows/travel/lf-ui-journey.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
@@ -753,6 +757,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =travel/lf-roads.h= | [[file:../travel/roads.org][travel/roads.org]] |
 | =travel/lf-journey.h= | [[file:../travel/realtime.org][travel/realtime.org]] |
 | =travel/lf-portal-stone.h= | [[file:../travel/portal-stone.org][travel/portal-stone.org]] |
+| =travel/lf-airship.h= | [[file:../travel/airships.org][travel/airships.org]] |
 | =travel/lf-carriages.h= | [[file:../travel/carriages.org][travel/carriages.org]] |
 | =travel/lf-travel-view.h= | [[file:../travel/travel-view.org][travel/travel-view.org]] |
 | =ui/windows/travel/lf-ui-journey.h= | [[file:../travel/carriages.org][travel/carriages.org]] |

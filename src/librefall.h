@@ -820,6 +820,12 @@
 #include "multibox/lf-box-client.h"
 #include "multibox/lf-box-launch.h"
 
+/* M23 (U23.4): airships, drafty secret doors, sitting, chalk marks */
+#include "travel/lf-airship.h"
+#include "audio/lf-drafty-doors.h"
+#include "game/lf-seat.h"
+#include "items/lf-chalk.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

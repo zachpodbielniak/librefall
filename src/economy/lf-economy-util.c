@@ -899,8 +899,13 @@ lf_economy_stock_shop(
 		g_object_get(lf_session_get_config(session), "economy-condition-prices", &stock_condition, NULL);
 	lf_item_collection_clear(stock);
 	templates = session != NULL ? lf_session_get_item_templates(session) : NULL;
-	if (templates == NULL)
+	/* M23: chalk is our own template, so a general store stocks it even
+	 * when FALL.EXE templates are absent. A real shelf adds it once below. */
+	if (templates == NULL) {
+		if (building_type == LF_BUILDING_TYPE_GENERAL_STORE)
+			lf_chalk_add_to_stock(session, stock, building_type);
 		return;
+	}
 	player_level_gender(session, &level, &gender);
 
 	/* --- the type's fixed goods --- */
@@ -939,6 +944,7 @@ lf_economy_stock_shop(
 			if (item != NULL)
 				lf_item_collection_add(stock, item);
 		}
+		lf_chalk_add_to_stock(session, stock, building_type);
 	}
 
 	/* --- the groups --- */

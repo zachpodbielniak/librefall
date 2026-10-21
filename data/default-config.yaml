@@ -254,6 +254,10 @@ travel:
   streams: false
   # An accelerated journey carries the traveller through the character's collision a couple of metres at a time, so a wall or a tree on the way stops it ("blocked") instead of being passed through (gaps)
   journey-collide: false
+  # On, a shipwright in Daggerfall, Wayrest and Sentinel sells one flyable airship, and a charter desk sells a passage. Choosing a destination on the travel map while aboard flies there in real time on a walkable deck. Off, there is no airship (M23)
+  airships: false
+  # On, other airships cross the bay. They cannot be boarded. Off, none are drawn (M23)
+  air-traffic: false
 
 map:
   # Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) [1 .. 1000]
@@ -300,6 +304,14 @@ audio:
   midi-out: null
   # Positional sound effects behind walls are muffled and quieter, per voice (one wall: a low-passed copy at 0.65 of the volume; two or more: a duller copy at 0.4), decided when the voice starts; needs audio.positional-sfx (gaps G8)
   occlusion: false
+  # On, a dungeon door opened by hand plays a quiet wind from the game's clips while you are in range. A door opened by a lever or a switch stays silent. Off, no wind (M23)
+  drafty-doors: false
+  # Volume of the wind at a hand-opened dungeon door, before distance (M23) [0 .. 1]
+  drafty-volume: 0.20000000000000001
+  # Metres from a hand-opened dungeon door at which its wind falls silent (M23) [0 .. 64]
+  drafty-distance: 8
+  # Pitch of the dungeon-door wind. The one-shot request cannot take a pitch; this is the value a looped wind would use (M23) [0.5 .. 2]
+  drafty-pitch: 0.84999999999999998
 
 ui:
   # UI skin: classic (Daggerfall's art, 320x200), modern (libregnum theme) or plus (modern with librefall's own panels); switches at once [classic, modern, plus]

@@ -23,6 +23,7 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 | simulation + presentation (M14) | =LfBetterAmbience=: reverb zones, the underwater low-pass on the mix, the dungeon fog (Better Ambience, MIT) | a session; libregnum =LrgReverb=, =LrgLowPass= | [[file:better-ambience.org][better-ambience.org]] |
 | simulation + presentation (M14) | =LfSoundBeds=: layered ambient loops, the wind bed | a session, =data/tables/sound-beds.yaml=; libregnum =LrgSoundBed= | [[file:sound-beds.org][sound-beds.org]] |
 | presentation (M14) | MIDI out: =LfMusicPlayer= through libregnum's =LrgMidiSequencer= to an ALSA port | =audio.midi-out=, ALSA (optional) | [[file:midi-out.org][midi-out.org]] |
+| simulation (M23) | =LfDraftyDoors=: a quiet wind from a dungeon secret door opened by hand | a session, the game's wind clip | [[file:drafty-doors.org][drafty-doors.org]] |
 
 * Flow
 
@@ -54,6 +55,7 @@ The audio unit (M3, U3.8) lives in =src/audio/= and splits into a headless half 
 | =audio.reverb=, =audio.low-pass=, =audio.dungeon-fog= | Better Ambience (M14), see [[file:better-ambience.org][better-ambience.org]] |
 | =audio.sound-beds=, =audio.sound-bed-volume= | the sound beds (M14), see [[file:sound-beds.org][sound-beds.org]] |
 | =audio.midi-out= | the music to a system MIDI port (M14), see [[file:midi-out.org][midi-out.org]] |
+| =audio.drafty-doors=, =audio.drafty-volume=, =audio.drafty-distance=, =audio.drafty-pitch= | a hand-opened dungeon secret door (M23), see [[file:drafty-doors.org][drafty-doors.org]] |
 
 * Tools and tests
 

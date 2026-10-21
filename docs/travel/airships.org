@@ -1,0 +1,38 @@
+#+title: Airships
+#+description: One flyable airship sold in the major cities, a charter, and other ships crossing the bay
+#+authors: Zach Podbielniak
+#+categories: librefall travel m23
+#+created: 2026-10-21T16:00:00-04:00
+#+updated: 2026-10-21T16:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.4 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =travel.airships= and =travel.air-traffic= are off in a plain run. Off, a purchase spends nothing, a charter is refused, and a travel request is left to the usual travel code. The owned sea ship (=sea=, [[file:../sea/ships.org][sea/ships.org]]) and fast travel ([[file:fast-travel.org][fast-travel.org]]) are not this system. =transport= and =sea= are not bumped.
+
+* The sale
+
+On, a shipwright in Daggerfall, Wayrest or Sentinel sells one airship for =LF_AIRSHIP_PRICE= (50000) gold. The name has to match those three cities; "Sentinel Docks" is not one of them. The player has to be able to pay, and a second purchase does not spend the gold and does not replace the ship. Buying does not put the player aboard. The hull is ours: no mesh is added. The price is ours.
+
+The hold is an ordinary container ([[file:../items/containers.org][items/containers.org]]). It starts empty. =lf_airship_make_hold_item()= builds one piece of cargo named "Stowed Goods" on the airship's own item table, so a save of the hold does not need FALL.EXE templates.
+
+* The flight
+
+=lf_airship_board()= steps aboard the owned ship. While the player is aboard and the option is on, =travel-request= is denied and the airship flies the requested leg itself, from =from-x= / =from-y= to =map-x= / =map-y=, at =LF_AIRSHIP_SPEED= (16) map pixels a second. A leg of no length arrives inside that handler. A second request during the flight is still denied and does not restart the leg.
+
+For that transit the deck is walkable: |x| at most =LF_AIRSHIP_DECK_HALF_X= (3), y from 0 to =LF_AIRSHIP_DECK_HEIGHT= (0.4), |z| at most =LF_AIRSHIP_DECK_HALF_Z= (6). The same slab is a static collision mesh and is removed when the flight arrives, is aborted, the option is turned off, or the game is loaded or started. Arrival stores the destination on the airship. A world teleport that cannot be done is logged and the flight still finishes. An owned ship stays boarded. Turning the option off mid-flight drops the player off the deck and keeps the ship.
+
+A charter desk in the same three cities sells one passage for =LF_AIRSHIP_CHARTER= (800) gold. That steps aboard and does not set ownership. It is refused when the player already owns the ship, is already aboard, or cannot pay. The passage ends on arrival: the player is no longer aboard. A charter is not saved.
+
+* Other airships
+
+=travel.air-traffic= draws =LF_AIRSHIP_TRAFFIC_COUNT= (3) other airships crossing the bay. They move on =pre-update= and are never boarded. Off, the count is 0. No mesh is added for them either.
+
+* Save
+
+Section =airship=, version 1 ([[file:../save/conversion.org][save/conversion.org]]): =owned= (bool), =city= (string), =map-x= and =map-y= (ints), =hold= (the container's state). Aboard, the passage and a flight in progress are not stored. A load clears those and keeps the ship. A new game clears ownership and the hold. A save with no =airship= section loads with no ship. A hold that cannot be read fails the load and leaves the previous hold.
+
+* API
+
+- =src/travel/lf-airship.h=: =LfAirship=, =LF_AIRSHIP_SAVE_SECTION=, =LF_AIRSHIP_PRICE=, =LF_AIRSHIP_CHARTER=, =LF_AIRSHIP_SPEED=, =LF_AIRSHIP_DECK_HALF_X=, =LF_AIRSHIP_DECK_HALF_Z=, =LF_AIRSHIP_DECK_HEIGHT=, =LF_AIRSHIP_TRAFFIC_COUNT=, =LF_AIRSHIP_HOLD_ITEM=; =lf_airship_attach()=, =_get_for_session()=, =_buy()=, =_charter()=, =_board()=, =_get_owned()=, =_get_aboard()=, =_get_in_transit()=, =_get_progress()=, =_get_city()=, =_get_map()=, =_deck_contains()=, =_get_hold()=, =_make_hold_item()=, =_get_traffic_count()=, =_traffic_boardable()=, =_get_traffic_position()=.
+- Hooks already emitted: =travel-request= (decision; the airship denies it while aboard) and =pre-update= ([[file:../hooks/reference.org][hooks/reference.org]]). No new hook point. No new window. No script function.
+
+The behaviour is re-derived. No mod number, mesh, text or art is used ([[file:../licenses.org][licenses.org]]).

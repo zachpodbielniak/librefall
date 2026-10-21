@@ -1,0 +1,32 @@
+#+title: Sitting
+#+description: Activate sits on a chair, bench or stool; a castle throne is not a seat
+#+authors: Zach Podbielniak
+#+categories: librefall game m23
+#+created: 2026-10-21T16:00:00-04:00
+#+updated: 2026-10-21T16:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.4 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =rest.sit= is off in a plain run. Off, Activate does not sit, and the rest key is unchanged. Sitting is not a save section.
+
+* What is a seat
+
+Activate, with the option on, casts the look ray. A hit whose surface is =LF_SEAT_LOW= to =LF_SEAT_HIGH= (0.30 to 0.70) metres above the floor, whose normal points up, and whose collision tag is not =LF_SEAT_TAG_THRONE= (=LF_COLLISION_TAG_USER_FIRST= + 2) is a chair, a bench or a stool. The player sits: the next ticks zero forward, right, up and jump, force a crouch, and still step the motor so the camera drops to the crouch height. Activate again stands. A throne returns false, so the rest of Activate still runs. The throne is a tag on the castle model's furniture. No mesh is added, and the NPC seat finder is not used: it does not return the hit's tag.
+
+Turning the option off while seated stands the player. A load and a new game stand without cancelling a rest this sit did not start.
+
+* The rest options
+
+All three default to off.
+
+- =rest.sit-only=: =lf_rest_start()= and the rest key refuse with "rest: sit down first" until the player is seated. Sitting starts one hour of loitering. If that rest cannot start, the player is still seated. Standing cancels that rest only when this sit started it.
+- =rest.sit-menu=: the sit asks the game to open the rest window once. A second read of that flag is false until the next sit.
+- =rest.sit-fatigue=: each second seated restores =LF_SEAT_FATIGUE_PER_SECOND= (64) classic fatigue units, counted on =pre-update= for the tick that actually ran.
+
+One tick is at most a quarter of a second, so one step restores 16 units.
+
+* API
+
+- =src/game/lf-seat.h=: =LfSeat=, =LF_SEAT_LOW=, =LF_SEAT_HIGH=, =LF_SEAT_TAG_THRONE=, =LF_SEAT_FATIGUE_PER_SECOND=; =lf_seat_attach()=, =_get_for_session()=, =_is_seated()=, =_activate()=, =_apply_input()=, =_rest_key_allowed()=, =_take_rest_menu()=.
+- No new hook point. No script function. The sea helm keeps the session's single input filter; sitting does not take that slot.
+
+The behaviour is re-derived. No mod number, mesh or text is used ([[file:../licenses.org][licenses.org]]).

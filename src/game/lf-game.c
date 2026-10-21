@@ -1850,7 +1850,8 @@ lf_game_window_pre_update_body(
 		/* M4: the character sheet and the rest window */
 		if (lf_input_was_pressed(game->input, "character-sheet"))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "character-sheet");
-		if (lf_input_was_pressed(game->input, "rest"))
+		if (lf_input_was_pressed(game->input, "rest") &&
+		    lf_seat_rest_key_allowed(game->session))
 			ui_consumed |= lf_ui_windows_handle_action(game->ui, "rest");
 		/* M5: the spellbook and the use magic item window */
 		if (lf_input_was_pressed(game->input, "cast-spell"))
@@ -1920,6 +1921,16 @@ lf_game_window_pre_update_body(
 		/* windows want the pointer */
 		if (game->captured && lf_ui_windows_any_open(game->ui))
 			set_capture(self, FALSE);
+	}
+	/* M23 (U23.4): chalk is unbound and runs with or without the windows.
+	 * Sitting with rest.sit-menu opens the rest window once. */
+	if (game->session != NULL) {
+		if (lf_input_was_pressed(game->input, "chalk-place"))
+			lf_chalk_place(game->session, NULL);
+		if (lf_input_was_pressed(game->input, "chalk-remove"))
+			lf_chalk_remove(game->session);
+		if (game->ui != NULL && lf_seat_take_rest_menu(game->session))
+			lf_ui_windows_handle_action(game->ui, "rest");
 	}
 	/* M10 (U10.2): the autopilot's and the travel view's keys; the
 	 * view lets the mouse go and takes its clicks */

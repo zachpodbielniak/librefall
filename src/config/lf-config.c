@@ -782,6 +782,18 @@ enum {
 	PROP_FOES_EXPANSION,
 	PROP_FOES_EXPANSION_PATH,
 	PROP_LOOK_ANIMAL_FRAMES,
+	/* M23 (U23.4): airships, drafty doors, sitting, chalk */
+	PROP_TRAVEL_AIRSHIPS,
+	PROP_TRAVEL_AIR_TRAFFIC,
+	PROP_AUDIO_DRAFTY_DOORS,
+	PROP_AUDIO_DRAFTY_VOLUME,
+	PROP_AUDIO_DRAFTY_DISTANCE,
+	PROP_AUDIO_DRAFTY_PITCH,
+	PROP_REST_SIT,
+	PROP_REST_SIT_ONLY,
+	PROP_REST_SIT_MENU,
+	PROP_REST_SIT_FATIGUE,
+	PROP_ITEMS_CHALK,
 
 	N_PROPS
 };
@@ -7534,6 +7546,126 @@ lf_config_class_init(LfConfigClass *klass)
 		"game's sprites. Empty uses the game's sprites. A path that is set and missing or not a "
 		"directory is an error at session start (M23)",
 		"", RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-airships:
+	 *
+	 * A shipwright in each major city sells one flyable airship (M23).
+	 */
+	properties[PROP_TRAVEL_AIRSHIPS] = g_param_spec_boolean(
+		"travel-airships", NULL,
+		"On, a shipwright in Daggerfall, Wayrest and Sentinel sells one flyable airship, and a "
+		"charter desk sells a passage. Choosing a destination on the travel map while aboard "
+		"flies there in real time on a walkable deck. Off, there is no airship (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:travel-air-traffic:
+	 *
+	 * Other airships cross the bay and cannot be boarded (M23).
+	 */
+	properties[PROP_TRAVEL_AIR_TRAFFIC] = g_param_spec_boolean(
+		"travel-air-traffic", NULL,
+		"On, other airships cross the bay. They cannot be boarded. Off, none are drawn (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-drafty-doors:
+	 *
+	 * A hand-opened dungeon door lets in a quiet wind (M23).
+	 */
+	properties[PROP_AUDIO_DRAFTY_DOORS] = g_param_spec_boolean(
+		"audio-drafty-doors", NULL,
+		"On, a dungeon door opened by hand plays a quiet wind from the game's clips while you "
+		"are in range. A door opened by a lever or a switch stays silent. Off, no wind (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-drafty-volume:
+	 *
+	 * Volume of that wind at the door (M23).
+	 */
+	properties[PROP_AUDIO_DRAFTY_VOLUME] = g_param_spec_double(
+		"audio-drafty-volume", NULL,
+		"Volume of the wind at a hand-opened dungeon door, before distance (M23)",
+		0.0, 1.0, 0.2, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-drafty-distance:
+	 *
+	 * Metres at which the wind falls silent (M23).
+	 */
+	properties[PROP_AUDIO_DRAFTY_DISTANCE] = g_param_spec_double(
+		"audio-drafty-distance", NULL,
+		"Metres from a hand-opened dungeon door at which its wind falls silent (M23)",
+		0.0, 64.0, 8.0, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-drafty-pitch:
+	 *
+	 * Pitch a looped wind would use (M23).
+	 */
+	properties[PROP_AUDIO_DRAFTY_PITCH] = g_param_spec_double(
+		"audio-drafty-pitch", NULL,
+		"Pitch of the dungeon-door wind. The one-shot request cannot take a pitch; this is the "
+		"value a looped wind would use (M23)",
+		0.5, 2.0, 0.85, RW_FLAGS);
+
+	/**
+	 * LfConfig:rest-sit:
+	 *
+	 * Activate on a chair, bench or stool sits (M23).
+	 */
+	properties[PROP_REST_SIT] = g_param_spec_boolean(
+		"rest-sit", NULL,
+		"On, Activate on a chair, bench or stool sits (the motor stops and the camera drops) "
+		"and Activate again stands. A throne that is part of the castle model is not a seat. "
+		"Off, Activate does not sit (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:rest-sit-only:
+	 *
+	 * The rest key does nothing unless seated (M23).
+	 */
+	properties[PROP_REST_SIT_ONLY] = g_param_spec_boolean(
+		"rest-sit-only", NULL,
+		"On, the rest key and a rest request do nothing unless you are seated; sitting is what "
+		"starts a loiter. Off, rest works as usual (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:rest-sit-menu:
+	 *
+	 * Sitting opens the rest window once (M23).
+	 */
+	properties[PROP_REST_SIT_MENU] = g_param_spec_boolean(
+		"rest-sit-menu", NULL,
+		"On, the rest window opens when you sit. Off, sitting does not open it (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:rest-sit-fatigue:
+	 *
+	 * Seated, fatigue recovers at our rate (M23).
+	 */
+	properties[PROP_REST_SIT_FATIGUE] = g_param_spec_boolean(
+		"rest-sit-fatigue", NULL,
+		"On, sitting recovers 64 classic fatigue units a second, clamped to the maximum. Off, "
+		"sitting does not recover fatigue (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:items-chalk:
+	 *
+	 * General stores stock a piece of chalk (M23).
+	 */
+	properties[PROP_ITEMS_CHALK] = g_param_spec_boolean(
+		"items-chalk", NULL,
+		"On, general stores stock a piece of chalk, and the unbound chalk-place and chalk-remove "
+		"actions mark or clear the dungeon floor. Marks are saved per interior and drawn on the "
+		"3D automap. Off, no chalk is stocked and a mark is refused (M23)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

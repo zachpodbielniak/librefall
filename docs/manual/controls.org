@@ -118,6 +118,8 @@ With =combat.tab-targeting= (or =--tab-targeting=; [[file:../combat/targeting.or
 | =survival-pack= | unbound (the survival page: the needs, the temperature, the pack's provisions to eat, drink, burn or camp with; with =survival.enabled=; gaps G10, [[file:../survival/survival.org][survival/survival.org]]) |
 | =activities= | Enter (the activities of the place: the card table in a tavern, the arena in a city, the family tree; with the =activities.*= options; M13) |
 | =ship-helm= | unbound (take the helm of your ship in reach, or leave it, with =sea.enabled=; Activate does the same; M15) |
+| =chalk-place= | unbound (with =items.chalk=: mark the dungeon floor under you; the same spot cycles the icon; M23; [[file:../items/chalk.org][items/chalk.org]]) |
+| =chalk-remove= | unbound (clear the chalk marks at your feet; M23) |
 | =ship-anchor= | unbound (drop or weigh the anchor at the helm; Jump does the same; M15) |
 | =ship-sail-raise= | unbound (a quarter more canvas at the helm; Run + Forward sets it gradually; M15) |
 | =ship-sail-lower= | unbound (a quarter less canvas at the helm; Run + Back takes it in; M15) |

@@ -122,6 +122,7 @@ draw_dungeon(
 
 		g_autoptr(GArray) marks = NULL;
 		LfMapPins *pins;
+		LfChalk *chalk;
 
 		session = (LfSession *)g_weak_ref_get(&self->session);
 		guidance = session != NULL ? lf_quest_guidance_get_for_session(session) : NULL;
@@ -144,6 +145,10 @@ draw_dungeon(
 			if (points != NULL)
 				g_array_append_vals(marks, points, n_floats);
 		}
+		/* M23 (U23.4): chalk marks in this interior join the 3D automap */
+		chalk = session != NULL ? lf_chalk_get_for_session(session) : NULL;
+		if (chalk != NULL)
+			lf_chalk_append_automap_marks(chalk, marks);
 		lf_automap_renderer_set_marks(self->renderer, marks->len > 0 ? (const gfloat *)(gpointer)marks->data
 		                                                             : NULL, marks->len);
 	}

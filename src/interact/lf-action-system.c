@@ -48,12 +48,14 @@ typedef struct {
 	gfloat         door_phase;        /* 0 closed, 1 open */
 	guint          activation_count;
 	gboolean       door_detached;     /* removed from the collision world while open */
+	gboolean       door_by_hand;      /* this open was the player's hand or bash */
 } LfActionEntry;
 
 /* one swing that ended during an update, reported after the loop */
 typedef struct {
 	LfSceneObject *object;            /* owned */
 	gboolean       open;
+	gboolean       by_hand;
 } LfDoorFinished;
 
 struct _LfActionSystem {
@@ -534,7 +536,8 @@ static void
 emit_door_opened(
 	LfActionSystem *self,
 	LfSceneObject  *door,
-	gboolean        open
+	gboolean        open,
+	gboolean        by_hand
 ){
 	g_autoptr(LfHookEvent) event = NULL;
 
@@ -543,6 +546,8 @@ emit_door_opened(
 	event = lf_hook_event_new(LF_HOOK_DOOR_OPENED);
 	lf_hook_event_set_int(event, "load-id", (gint64)lf_scene_object_get_load_id(door));
 	lf_hook_event_set_boolean(event, "open", open);
+	/* M23 (U23.4): a lever or a switch is false; the player's toggle and bash are true */
+	lf_hook_event_set_boolean(event, "by-hand", by_hand);
 	lf_hook_event_set_int(event, "lock-level", (gint64)lf_action_system_get_door_lock(self, door));
 	event_set_position(event, door);
 	lf_hook_event_set_subject(event, door);
@@ -631,6 +636,8 @@ door_toggle(
 			            lf_scene_object_get_load_id(door), lock);
 			return FALSE;
 		}
+		/* recorded before the swing so the finished hook can say who opened it */
+		entry->door_by_hand = by_player;
 		door_start_open(self, entry);
 	}
 
@@ -719,6 +726,8 @@ run_door_action(
 		if (door_is_open_state(entry) || entry_is_moving(entry))
 			break;
 		door_set_lock(object, 0);
+		/* a lever or a switch, not the player's hand */
+		entry->door_by_hand = FALSE;
 		door_start_open(self, entry);
 		break;
 	case LF_ACTION_KIND_CLOSE_DOOR:
@@ -1392,6 +1401,7 @@ lf_action_system_update(
 				done = g_new0(LfDoorFinished, 1);
 				done->object = (LfSceneObject *)g_object_ref(entry->object);
 				done->open = entry->door_state == LF_ACTION_STATE_END;
+				done->by_hand = entry->door_by_hand;
 				g_ptr_array_add(finished, done);
 				lf_scene_object_set_open(entry->object, done->open);
 			}
@@ -1408,7 +1418,7 @@ lf_action_system_update(
 
 	for (i = 0; i < finished->len; i++) {
 		done = (LfDoorFinished *)g_ptr_array_index(finished, i);
-		emit_door_opened(self, done->object, done->open);
+		emit_door_opened(self, done->object, done->open, done->by_hand);
 	}
 }
 

@@ -2004,6 +2004,12 @@ create_m7(LfSession *self)
 	lf_living_attach(self);
 	/* M23 (U23.3): farm raids (save section "farms"; town raids stay in living) */
 	lf_farm_raids_attach(self);
+	/* M23 (U23.4): an owned airship (save section "airship"), a wind through
+	 * a hand-opened dungeon door, sitting, and chalk marks (save section "chalk") */
+	lf_airship_attach(self);
+	lf_drafty_doors_attach(self);
+	lf_seat_attach(self);
+	lf_chalk_attach(self);
 	/* U13.7: survival (survival.*, save section "survival") */
 	lf_survival_attach(self);
 	/* U13.8: law and standing (save section "law"; off by default) */
@@ -2343,6 +2349,9 @@ run_tick_body(
 	input.yaw = self->yaw;
 	/* movement lane: levitation flies along the look */
 	input.pitch = self->pitch;
+	/* M23 (U23.4): seated, the walk keys do nothing and the body crouches;
+	 * the motor still steps so the eye can drop */
+	lf_seat_apply_input(self, &input);
 	/* M4: a resting player does not move (the rest passes the hours) */
 	if (!self->player_dead && !(self->rest != NULL && lf_rest_is_resting(self->rest)) &&
 	    /* M15 (U15.1): at a ship's helm the keys steer the ship */
@@ -2848,6 +2857,17 @@ lf_session_activate(
 	 * stone or its corpse, and passes doorways; it touches nothing else --- */
 	if (lf_spirit_session_is_ghost(self))
 		return activate_as_ghost(self, eye, direction, out_result, error);
+
+	/* M23 (U23.4): a chair, bench or stool sits; a throne returns false
+	 * so the rest of Activate still runs */
+	if (lf_seat_activate(self, eye, direction)) {
+		if (out_result != NULL) {
+			memset(out_result, 0, sizeof(*out_result));
+			out_result->outcome = LF_ACTIVATION_OUTCOME_CONSUMED;
+			out_result->hit = TRUE;
+		}
+		return TRUE;
+	}
 
 	/* --- M3: a container in reach, not behind the first wall, opens --- */
 	if (self->loot != NULL) {

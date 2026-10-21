@@ -1,0 +1,24 @@
+#+title: Drafty secret doors
+#+description: A quiet wind from a dungeon secret door the player opens by hand
+#+authors: Zach Podbielniak
+#+categories: librefall audio m23
+#+created: 2026-10-21T16:00:00-04:00
+#+updated: 2026-10-21T16:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.4 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =audio.drafty-doors= is off in a plain run. Off, a door that opens stays silent. No sample is added: the loop is the game's own =ambient-wind-moan= clip ([[file:sound-library.org][sound-library.org]]).
+
+* When it sounds
+
+On, a dungeon door that finishes opening because the player opened it by hand starts a quiet loop. A door a lever, a switch or any other action opens stays silent: =door-opened= carries =by-hand= (bool), and a missing field is false. The bash that the player starts counts as by hand. Closing the same door stops the loop.
+
+The player has to be in a dungeon and within =audio.drafty-distance= (default 8, range 0 to 64). At that distance or past it the loop stops. A distance of 0 never sounds. Leaving the dungeon, turning the option off, or a new game or a load stops it. Raising the distance does not restart a loop that has already stopped; the door has to be closed and opened by hand again.
+
+Gain is =audio.drafty-volume= (default 0.2, range 0 to 1) times the fraction of the reach still left. =audio.drafty-pitch= (default 0.85, range 0.5 to 2) is stored with the loop. Playback goes through =lf_session_play_sound()=, so a headless run still records that the loop is playing. The clip is played once per opening; the object keeps it sounding until a stop.
+
+* API
+
+- =src/audio/lf-drafty-doors.h=: =LfDraftyDoors=; =lf_drafty_doors_attach()=, =_get_for_session()=, =_is_sounding()=, =_get_clip_name()=, =_get_gain()=, =_get_pitch()=.
+- =door-opened= gains =by-hand= ([[file:../hooks/reference.org][hooks/reference.org]]). No new hook point. No script function.
+
+The behaviour is re-derived. No mod number, sample or text is used ([[file:../licenses.org][licenses.org]]).

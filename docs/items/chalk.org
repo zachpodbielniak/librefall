@@ -1,0 +1,32 @@
+#+title: Chalk marks
+#+description: A piece of chalk from a general store, and marks on the dungeon floor and the automap
+#+authors: Zach Podbielniak
+#+categories: librefall items m23
+#+created: 2026-10-21T16:00:00-04:00
+#+updated: 2026-10-21T16:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.4 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =items.chalk= is off in a plain run. Off, no shop stocks chalk and a mark is refused. No icon file is added.
+
+* The piece
+
+On, a general store stocks one item named "Piece of Chalk" (price 5, weight 0.1), from chalk's own item table, so a shop with no FALL.EXE templates still receives it. Any other building type stocks none. The piece has to be in the player's inventory before a mark will take. The inventory item itself is not part of the chalk save: a whole-game save of it still goes through the player section, which needs the game's templates.
+
+* The marks
+
+=chalk-place= and =chalk-remove= are unbound actions in the interface group ([[file:../manual/controls.org][manual/controls.org]]). Y is not bound to either. In a dungeon, place drops a ray 4 metres down from the feet and writes a mark on the hit, or at the feet when nothing is hit. A downward normal is flipped to face up, so the mark follows a slope. The same spot, within =LF_CHALK_CYCLE_RADIUS= (0.35 m), cycles the icon through =LF_CHALK_ICON_COUNT= (4) shapes. The first is the arrow (=LF_CHALK_ICON_ARROW=, 0). A town, the wilderness and any space that is not a dungeon refuse the mark.
+
+=chalk-remove= clears every mark of the current interior within =LF_CHALK_REMOVE_RADIUS= (0.50 m) of the feet, not of the mark's own point.
+
+The current interior's marks are appended to the 3D automap after the map's own pins ([[file:../automap/automap.org][automap/automap.org]]): three floats each.
+
+* Save
+
+Section =chalk=, version 1 ([[file:../save/conversion.org][save/conversion.org]]): =spaces= maps each interior's key to its marks. A mark is =x=, =y=, =z=, =nx=, =ny=, =nz= (doubles) and =icon= (int). A new game clears them. A load does not: the marks come back with the section. A save with no =chalk= section, or with no =spaces= key, has no marks. A mark that cannot be read fails the load and leaves the previous marks.
+
+* API
+
+- =src/items/lf-chalk.h=: =LfChalk=, =LF_CHALK_SAVE_SECTION=, =LF_CHALK_ITEM_NAME=, =LF_CHALK_ICON_COUNT=, =LF_CHALK_ICON_ARROW=, =LF_CHALK_CYCLE_RADIUS=, =LF_CHALK_REMOVE_RADIUS=; =lf_chalk_attach()=, =_get_for_session()=, =_add_to_stock()=, =_make_item()=, =_place()=, =_remove()=, =_get_count()=, =_get_mark()=, =_append_automap_marks()=.
+- No new hook point. No script function.
+
+The behaviour is re-derived. No mod number, icon or text is used ([[file:../licenses.org][licenses.org]]).

@@ -104,6 +104,8 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_BANK_VAULT     (1)   /* economy/lf-bank-vault.c (the gaps unit, G4) */
 #define LF_SAVE_VERSION_WORLD_VARIANTS (1)   /* session/lf-session.c (G7): the world-data variants chosen */
 #define LF_SAVE_VERSION_FARMS          (1)   /* living/lf-farm-raids.c (M23 U23.3): farms a raid destroyed */
+#define LF_SAVE_VERSION_AIRSHIP        (1)   /* travel/lf-airship.c (M23 U23.4): the owned airship, its hold, where it is */
+#define LF_SAVE_VERSION_CHALK          (1)   /* items/lf-chalk.c (M23 U23.4): chalk marks per interior */
 
 /*
  * lf_save_migrations_builtin_version:

@@ -127,6 +127,9 @@ static const struct {
 	/* M15 (U15.1): unbound (at the helm the movement keys, Run and Jump
 	 * steer, set the sails and drop the anchor) */
 	{ "ship-helm", "Take or leave the helm", "movement" },
+	/* M23 (U23.4): unbound. Y is not bound. */
+	{ "chalk-place", "Place a chalk mark on the dungeon floor", "interface" },
+	{ "chalk-remove", "Clear chalk marks at your feet", "interface" },
 	{ "ship-anchor", "Drop or weigh the anchor", "movement" },
 	{ "ship-sail-raise", "Set more sail", "movement" },
 	{ "ship-sail-lower", "Take in sail", "movement" },

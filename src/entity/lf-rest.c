@@ -270,6 +270,11 @@ lf_rest_start(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "rest: unknown mode %d", (gint)mode);
 		return FALSE;
 	}
+	/* M23 (U23.4): rest.sit-only refuses until the player is seated */
+	if (!lf_seat_rest_key_allowed(session)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "rest: sit down first");
+		return FALSE;
+	}
 	requested = 0;
 	capped = FALSE;
 	if (mode != LF_REST_MODE_UNTIL_HEALED) {

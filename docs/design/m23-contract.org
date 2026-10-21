@@ -189,6 +189,22 @@ U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the 
 
 =src/config/lf-config.c= (=combat-dramatic-deaths=, =video-blood-fall=), =src/librefall.h= (one header), =src/entity/lf-entity.h= and =.c= (=struck=, the defer, health 0 with =dead= false restores), =src/entity/lf-enemy-ai.c= (the fall and the commit), =src/effects/lf-decals.h= and =.c= (the gap), =docs/api/headers.org=, =docs/hooks/reference.org=, =docs/licenses.org=, =docs/manual/options.org=, =docs/combat/death.org=, =docs/combat/blood-decals.org=, =docs/entity/entities.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
 
+** U23.4 places (=feat/m23=)
+
+*** Landed
+
+- =travel.airships= and =travel.air-traffic= (both =false=). On, =lf_airship_buy()= (=src/travel/lf-airship.h=) sells one ship in Daggerfall, Wayrest or Sentinel for 50000 gold and does not board. "Sentinel Docks" is refused. A second sale does not spend. The hold is an ordinary container. Aboard, =travel-request= is denied and the flight runs at 16 map pixels a second; the deck slab is walkable only during that transit. A charter spends 800, does not set ownership, and ends on arrival. Other airships (=LF_AIRSHIP_TRAFFIC_COUNT= 3) are never boarded. Section =airship= version 1 stores owned, city, map pixel and hold. Aboard, a charter and a flight are not stored. =transport= and =sea= are not bumped. No mesh, window or script function.
+- =audio.drafty-doors= (=false=), with =audio.drafty-volume= 0.2, =audio.drafty-distance= 8 and =audio.drafty-pitch= 0.85. =lf_drafty_doors= (=src/audio/lf-drafty-doors.h=) loops the game's =ambient-wind-moan= when a dungeon door finishes opening by hand and the player is inside the reach. A lever or a switch leaves =by-hand= false and stays silent. No new sample.
+- =rest.sit= (=false=), and =rest.sit-only=, =rest.sit-menu=, =rest.sit-fatigue= (all =false=). =lf_seat_activate()= (=src/game/lf-seat.h=) sits on an upward surface 0.30 to 0.70 m above the floor and stands on the next Activate. Tag =LF_SEAT_TAG_THRONE= is not a seat. The motor still steps so the crouch can finish. Sit-only refuses rest until seated and starts one hour of loitering. Sit-menu opens the rest window once. Sit-fatigue restores 64 classic fatigue units a second. Sitting is not saved. No mesh.
+- =items.chalk= (=false=). General stores stock one "Piece of Chalk". =chalk-place= and =chalk-remove= are unbound and are not Y. Marks follow the floor, cycle four icons on the same spot, persist per interior in section =chalk= version 1, and are appended to the 3D automap. A new game clears them. A load does not.
+- =door-opened= gains =by-hand=. No new hook point.
+- Docs: =docs/travel/airships.org=, =docs/audio/drafty-doors.org=, =docs/game/seat.org=, =docs/items/chalk.org=, =docs/manual/options.org=, =docs/manual/controls.org=, =docs/hooks/reference.org=, =docs/save/conversion.org=, =docs/licenses.org= (re-derive; no licence page was read; no code, number, mesh, sample, icon or text from those mods is used).
+- Tests: =tests/test-airship.c=, =tests/test-drafty-doors.c=, =tests/test-seat.c=, =tests/test-chalk.c=. =tests/window/m23-places.lua= photographs the start with the four options on. There is no script call that buys a ship, sits or places a mark. Screenshots are not committed.
+
+*** Shared files touched (append-only)
+
+=src/config/lf-config.c= (the eleven properties), =src/librefall.h= (four headers), =src/session/lf-session.c= (attach, Activate, the seated input), =src/interact/lf-action-system.c= (=by-hand=), =src/entity/lf-rest.c= (sit-only), =src/game/lf-game.c= (the rest key, the rest window, the chalk actions), =src/economy/lf-economy-util.c= (the general-store piece), =src/ui/windows/automap/lf-ui-automap-view.c= (the marks), =src/actionbar/lf-key-bindings.c= (the two unbound actions), =src/save/lf-save-migrations-private.h= and =src/save/lf-save-migrations.c= (=airship= and =chalk= at version 1), =docs/api/headers.org=, =docs/hooks/reference.org=, =docs/licenses.org=, =docs/manual/options.org=, =docs/manual/controls.org=, =docs/save/conversion.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
+
 * Out of scope
 
 - Mods the two films name that this list does not.
