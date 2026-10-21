@@ -135,6 +135,7 @@
 #include "combat/lf-melee.h"
 #include "combat/lf-weapon-view.h"
 #include "combat/lf-death.h"
+#include "combat/lf-dramatic-death.h"
 #include "save/lf-save-game.h"
 #include "audio/lf-sound-library.h"
 #include "audio/lf-sfx.h"

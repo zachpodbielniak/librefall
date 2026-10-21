@@ -276,6 +276,115 @@ lf_decals_spray_kind(
 	return added;
 }
 
+/*
+ * scaled_size:
+ * Our own radius for a blow: 0.10 m plus 0.012 m a point, up to 100
+ * points, plus a little from the seed. Not a number from a blood mod.
+ */
+static gfloat
+scaled_size(
+	gint     damage,
+	guint32 *state
+){
+	gfloat size;
+
+	size = 0.10f + 0.012f * (gfloat)CLAMP(damage, 0, 100);
+	size += 0.04f * next_unit(state);
+	return size;
+}
+
+/* the nearest surface along a ray; FALSE when nothing is there */
+static gboolean
+cast_ray(
+	LfCollisionWorld   *collision,
+	const gfloat       *origin,
+	const gfloat       *direction,
+	gfloat              reach,
+	LfCollisionHit     *hit
+){
+	memset(hit, 0, sizeof(*hit));
+	return lf_collision_world_raycast(collision, origin, direction, reach, hit);
+}
+
+/*
+ * lf_decals_blood_fall:
+ * Damage-scaled pool, a ceiling drip, and extra pools on an overkill.
+ * lf_decals_spray() is left alone; this only adds.
+ */
+guint
+lf_decals_blood_fall(
+	LfDecals         *self,
+	LfCollisionWorld *collision,
+	const gfloat     *origin,
+	gint              damage,
+	gint              remaining,
+	guint32           seed
+){
+	LfCollisionHit hit;
+	gfloat down[3];
+	gfloat up[3];
+	gfloat size;
+	guint32 state;
+	guint added;
+	gint extra;
+	gint i;
+
+	g_return_val_if_fail(LF_IS_DECALS(self), 0);
+	g_return_val_if_fail(LF_IS_COLLISION_WORLD(collision), 0);
+	g_return_val_if_fail(origin != NULL, 0);
+
+	if (!finite3(origin) || damage <= 0)
+		return 0;
+	state = seed != 0 ? seed : 0xB100DF11u;
+	size = scaled_size(damage, &state);
+	down[0] = 0.0f;
+	down[1] = -1.0f;
+	down[2] = 0.0f;
+	up[0] = 0.0f;
+	up[1] = 1.0f;
+	up[2] = 0.0f;
+	added = 0;
+
+	/* the pool under the body, larger when the blow was */
+	if (cast_ray(collision, origin, down, LF_DECALS_BLOOD_FALL_REACH, &hit) &&
+	    lf_decals_add(self, hit.position, hit.normal, size, next_random(&state)))
+		added++;
+
+	/* the ceiling, then a smaller drip on the floor beneath that hit */
+	if (cast_ray(collision, origin, up, LF_DECALS_BLOOD_FALL_REACH, &hit) &&
+	    hit.position[1] > origin[1] + 0.2f &&
+	    lf_decals_add(self, hit.position, hit.normal, size * 0.55f, next_random(&state))) {
+		gfloat drip_from[3];
+		gfloat ceiling_y;
+
+		added++;
+		ceiling_y = hit.position[1];
+		drip_from[0] = hit.position[0];
+		drip_from[1] = ceiling_y - 0.2f;
+		drip_from[2] = hit.position[2];
+		if (cast_ray(collision, drip_from, down, LF_DECALS_BLOOD_FALL_REACH, &hit) &&
+		    hit.position[1] < drip_from[1] - 0.05f &&
+		    lf_decals_add(self, hit.position, hit.normal, size * 0.35f, next_random(&state)))
+			added++;
+	}
+
+	/* overkill: the blow was more than the health left */
+	extra = 0;
+	if (remaining > 0 && damage > remaining)
+		extra = 1 + MIN((damage - remaining) / MAX(remaining, 1), 3);
+	for (i = 0; i < extra; i++) {
+		gfloat slant[3];
+
+		slant[0] = (next_unit(&state) - 0.5f) * 0.8f;
+		slant[1] = -1.0f;
+		slant[2] = (next_unit(&state) - 0.5f) * 0.8f;
+		if (cast_ray(collision, origin, slant, LF_DECALS_BLOOD_FALL_REACH, &hit) &&
+		    lf_decals_add(self, hit.position, hit.normal, size * 0.45f, next_random(&state)))
+			added++;
+	}
+	return added;
+}
+
 void
 lf_decals_update(
 	LfDecals *self,
@@ -478,6 +587,8 @@ on_damage_applied(
 	gfloat origin[3];
 	gfloat direction[3];
 	gboolean enabled;
+	gboolean blood_fall;
+	gboolean feel;
 	guint32 seed;
 	gint64 attacker;
 
@@ -486,8 +597,11 @@ on_damage_applied(
 	if (lf_hook_event_get_boolean(event, "god-mode", FALSE))
 		return FALSE;
 	enabled = FALSE;
+	blood_fall = FALSE;
 	g_object_get(self->config, "video-blood-decals", &enabled, NULL);
-	if (!enabled)
+	g_object_get(self->config, "video-blood-fall", &blood_fall, NULL);
+	/* both off: the spray path is exactly what it was */
+	if (!enabled && !blood_fall)
 		return FALSE;
 	session = (LfSession *)g_weak_ref_get(&self->session);
 	if (session == NULL)
@@ -500,7 +614,13 @@ on_damage_applied(
 	/* with combat.impact-sprays on, the combat feel's own spray (followed
 	 * through on_impact()) leaves the marks of a live target, so these
 	 * two never double; a killing blow throws no spray, so it stays ours */
-	if (feel_sprays(self, event))
+	/*
+	 * with combat.impact-sprays on, the combat feel's own spray leaves
+	 * the marks, so the decal spray does not also run. video.blood-fall
+	 * still adds its own gap on this hit.
+	 */
+	feel = feel_sprays(self, event);
+	if (feel && !blood_fall)
 		return FALSE;
 
 	origin[0] = (gfloat)lf_hook_event_get_double(event, "x", 0.0);
@@ -536,8 +656,25 @@ on_damage_applied(
 		direction[0] = cosf(angle);
 		direction[2] = sinf(angle);
 	}
-	lf_decals_spray(self, lf_world_get_collision(world), origin, direction, seed);
-	self->sprays++;
+	/* the existing spray, unchanged, and only when this hook owns it */
+	if (!feel && enabled) {
+		lf_decals_spray(self, lf_world_get_collision(world), origin, direction, seed);
+		self->sprays++;
+	}
+	if (blood_fall) {
+		gint amount;
+		gint struck;
+		gint health_after;
+		gint remaining;
+
+		amount = (gint)lf_hook_event_get_int(event, "amount", 0);
+		struck = (gint)lf_hook_event_get_int(event, "struck", amount);
+		health_after = (gint)lf_hook_event_get_int(event, "health", 0);
+		remaining = health_after + amount;
+		if (remaining < 1)
+			remaining = amount;
+		lf_decals_blood_fall(self, lf_world_get_collision(world), origin, struck, remaining, seed);
+	}
 	return FALSE;
 }
 

@@ -774,6 +774,9 @@ enum {
 	PROP_WORLD_PACK_WINDMILLS,
 	PROP_WORLD_PACK_FISHGUARD,
 	PROP_WORLD_DUNGEON_EXTERIORS,
+	/* M23 (U23.2): a death that waits, and the blood M14 does not draw */
+	PROP_COMBAT_DRAMATIC_DEATHS,
+	PROP_VIDEO_BLOOD_FALL,
 
 	N_PROPS
 };
@@ -7453,6 +7456,30 @@ lf_config_class_init(LfConfigClass *klass)
 		"unchanged, and a ship does not draw the Mantellan Crux entrance). Applied as the location "
 		"is built, not saved (M23)",
 		LF_TYPE_DUNGEON_EXTERIOR_MODE, LF_DUNGEON_EXTERIOR_MODE_CLASSIC, RW_FLAGS);
+
+	/**
+	 * LfConfig:combat-dramatic-deaths:
+	 *
+	 * A killing blow waits until the body has stopped (M23).
+	 */
+	properties[PROP_COMBAT_DRAMATIC_DEATHS] = g_param_spec_boolean(
+		"combat-dramatic-deaths", NULL,
+		"A killed enemy stays up until its knockback is spent and the body has stopped, then "
+		"becomes the usual lootable corpse; a flying enemy falls first. Off, the corpse appears "
+		"on the blow. A save during the fall stores the enemy still alive (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:video-blood-fall:
+	 *
+	 * Damage-scaled blood, ceiling drips and overkill (M23).
+	 */
+	properties[PROP_VIDEO_BLOOD_FALL] = g_param_spec_boolean(
+		"video-blood-fall", NULL,
+		"On top of video.blood-decals (or with that option off): a floor pool that grows with the "
+		"blow, a drip from the ceiling, and extra pools when the blow was more than the health "
+		"left. Generated splats, no texture (M23)",
+		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

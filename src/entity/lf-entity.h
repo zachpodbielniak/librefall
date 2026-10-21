@@ -641,7 +641,9 @@ lf_entity_is_dead(LfEntity *self);
  * "equipment" (lf_equip_table_save_state()), "spellbook"
  * (lf_spellbook_save_state()), "effects" (lf_effect_manager_save_state()),
  * plus subclass fields.  The spellbook and the effects are optional when
- * restoring (saves before M5).
+ * restoring (saves before M5).  "dead" is true only for a corpse.
+ * Health 0 with "dead" false is a killing blow that has not made the
+ * corpse yet.
  *
  * Returns: (transfer full): a floating-free `a{sv}` #GVariant
  */

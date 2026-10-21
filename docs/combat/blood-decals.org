@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall combat m14
 #+created: 2026-10-18T00:00:00-04:00
-#+updated: 2026-10-18T00:00:00-04:00
+#+updated: 2026-10-21T12:00:00-04:00
 #+version: 0.1.0
 
 With =video.blood-decals= (off by default) a hit leaves blood where its spray lands: splashes on the wall behind the target and a pool on the floor under it.  =LfDecals= (=src/effects/lf-decals.{h,c}=) keeps them; =LfGame= ages them every presented frame and draws them in the 3D pass after M11's loot beams (=src/game/lf-game-uifx.c=).  Presentation only: decals are not saved, and a new space starts clean.  Classic Daggerfall and Daggerfall Unity draw no decals; the behaviour is re-derived from what DFU's blood-decal mods do (no code of them is used).
@@ -20,6 +20,17 @@ With =video.blood-decals= (off by default) a hit leaves blood where its spray la
 | 5 | straight down | a pool, 0.32 .. 0.44 m |
 
 A direction of zero casts only ray 5.  Each hit adds a decal on the surface (=lf_decals_add()=): lifted =LF_DECALS_SURFACE_OFFSET= (12 mm) along the normal so it never fights the wall's depth, its radius clamped to 0.05 .. 2 m, turned by an angle from its seed.  Non-finite positions and zero normals are refused.  The seed comes from the target, the amount and the spray count, so the same hit lays the same splats.
+
+* The gap (=video.blood-fall=, M23)
+
+=video.blood-fall= (off by default) adds what the spray above does not draw: a floor pool whose radius grows with the blow, a ceiling splat and a smaller drip under it, and extra pools when the blow was more than the health left.  It does not replace =lf_decals_spray()=.  With both options on, the spray runs exactly as it does with =video.blood-fall= off, and these marks are added after it.  With only =video.blood-fall= on, the spray does not run and these marks still do.  =combat.impact-sprays= still suppresses the decal spray for a living target; the gap is added on that hit anyway.  No texture is loaded.  The sizes are librefall's own, not a blood mod's:
+
+- pool radius = 0.10 m + 0.012 m per point of the blow, up to 100 points, plus up to 0.04 m from the seed; =lf_decals_add()= still clamps 0.05 .. 2 m
+- ceiling splat at 0.55 of that, only when an upward ray of =LF_DECALS_BLOOD_FALL_REACH= (6 m) hits above the chest
+- drip at 0.35 of that, cast down from just under the ceiling hit
+- overkill: one to four extra slanted pools at 0.45 of that, when the blow (=struck= on =damage-applied=, the amount before the health cap) is greater than the health that was left
+
+The blow is =struck=.  =amount= stays the health actually subtracted, so a killing hit can still be an overkill.
 
 * Ageing and the cap
 

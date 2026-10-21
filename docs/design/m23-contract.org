@@ -174,6 +174,21 @@ U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the 
 
 =src/config/lf-config.c= (section =world-pack= after =world=, six properties at the end of the property list), =src/lf-enums.h= and =src/lf-enums.c= (=LfDungeonExteriorMode=), =src/librefall.h= (two headers), =src/session/lf-session.c= (the pack check fails session start), =src/world/lf-location-builder.h= and =.c=, =src/world/lf-overworld.h= and =.c=, =src/world/lf-world.c=, =src/main.c= (the location viewer's exterior path), =src/automap/lf-exterior-automap.h= and =.c=, =src/map/lf-map-model.c=, =src/ui/windows/automap/lf-ui-exterior-automap-window.c=, =src/sea/lf-sea.c= (the helm sets the overworld's from-ship flag), =docs/world/00_index.org=, =docs/api/headers.org=, =docs/licenses.org=, =docs/manual/mods.org=, =docs/manual/options.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
 
+** U23.2 deaths and blood (=feat/m23=)
+
+*** Landed
+
+- =combat.dramatic-deaths= (=false=). On, =lf_dramatic_death_begin()= (=src/combat/lf-dramatic-death.h=) stops =lf_entity_die()= before the die vfunc for an enemy that has an AI. Health is 0, =dead= stays false, and the enemy's bark (or clip 15) plays from the game's set. =LfEnemyAi= makes the corpse when the knockback is spent and the body is grounded with no vertical speed, through the existing =lf_death_handle()= path (clip 15 again, =lf_loot_system_add_corpse()=). A flying enemy is moved with gravity once its knockback is spent. Off, or with the option turned off mid-fall, the corpse is immediate. A player and an enemy with no AI are never held.
+- No save section. A save during the fall is the entity's existing =health= 0 and =dead= false. =lf_entity_restore_state()= accepts that pair (a corpse whose health is not 0 is still rejected) and, with the option on, the next update re-enters the fall. =lf_entity_set_health(0)= does not die; the next update does, when the option is on and the body has stopped.
+- =video.blood-fall= (=false=). =lf_decals_blood_fall()= adds a floor pool (0.10 m + 0.012 m per point, up to 100, plus up to 0.04 m), a ceiling splat at 0.55 of that and a drip at 0.35 when a 6 m upward ray hits, and one to four extra pools at 0.45 when =struck= exceeds the health left. =lf_decals_spray()= is not changed. No texture.
+- =damage-applied= gains =struck= (the blow before the health cap). No new hook point. No script function, input action or CLI flag.
+- Docs: =docs/combat/death.org=, =docs/combat/blood-decals.org=, =docs/manual/options.org=, =docs/hooks/reference.org=, =docs/licenses.org= (re-derive; no licence page was read; no code, number or texture from either mod is used).
+- Tests: =tests/test-dramatic-death.c= (the option off is instant, including no AI and the player; the wait and the bark; the option off mid-fall; the flier; the save and the loaded fall; the spray unchanged, the ceiling and the drip, the size, the overkill; no repaint suffix in the sources). =tests/window/m23-deaths.lua= photographs one fall. Screenshots are not committed.
+
+*** Shared files touched (append-only)
+
+=src/config/lf-config.c= (=combat-dramatic-deaths=, =video-blood-fall=), =src/librefall.h= (one header), =src/entity/lf-entity.h= and =.c= (=struck=, the defer, health 0 with =dead= false restores), =src/entity/lf-enemy-ai.c= (the fall and the commit), =src/effects/lf-decals.h= and =.c= (the gap), =docs/api/headers.org=, =docs/hooks/reference.org=, =docs/licenses.org=, =docs/manual/options.org=, =docs/combat/death.org=, =docs/combat/blood-decals.org=, =docs/entity/entities.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
+
 * Out of scope
 
 - Mods the two films name that this list does not.

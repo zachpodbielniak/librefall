@@ -4876,6 +4876,14 @@ lf_enemy_ai_update(
 	billboard = lf_enemy_get_billboard(self->enemy);
 	self->moving = FALSE;
 
+	/*
+	 * M23: the option went off while this enemy was still falling.
+	 * Finish now. A living enemy at 0 health would otherwise ignore
+	 * every later blow (damage applies nothing once health is 0).
+	 */
+	if (lf_dramatic_death_ready(entity, FALSE))
+		lf_dramatic_death_commit(entity);
+
 	/* --- the dead only lie there (their arrows still fly) --- */
 	if (lf_entity_is_dead(entity)) {
 		if (self->windup > 0.0f)
@@ -4982,6 +4990,18 @@ lf_enemy_ai_update(
 	}
 	airborne = flies(self) || swims(self) || levitating(self);
 	self->flyer_falls = FALSE;
+	/*
+	 * M23: flyer_falls does not make a flyer descend (a flying move is
+	 * airborne and skips gravity). A dying flyer whose knockback is
+	 * already spent falls by a grounded move, after the reset above.
+	 */
+	if (lf_dramatic_death_is_pending(entity) && flies(self) && !swims(self) &&
+	    !levitating(self) && self->knockback_speed <= 0.0f) {
+		gfloat still[3] = { 0.0f, 0.0f, 0.0f };
+
+		self->flyer_falls = TRUE;
+		move(self, manager, still, FALSE, delta);
+	}
 	track_player(self, manager, delta);
 
 	/* a detour ends early once its point is reached */
@@ -5041,6 +5061,9 @@ lf_enemy_ai_update(
 		if (!self->grounded)
 			self->falls = TRUE;
 		apply_fall_damage(self, manager);
+		if (lf_dramatic_death_ready(entity, self->knockback_speed <= 0.0f &&
+		                            self->grounded && self->velocity_y == 0.0f))
+			lf_dramatic_death_commit(entity);
 		g_clear_weak_pointer(&self->manager);
 		return;
 	}
@@ -5085,6 +5108,9 @@ lf_enemy_ai_update(
 	}
 	if (self->staggered)
 		can_act = FALSE;
+	/* a body that is already dying does not swing or chase */
+	if (lf_dramatic_death_is_pending(entity))
+		can_act = FALSE;
 	if (can_act)
 		take_action(self, manager, delta, enhanced);
 	if (!self->moving && !airborne && !gravity_done) {
@@ -5103,7 +5129,8 @@ lf_enemy_ai_update(
 
 		animation = lf_mobile_billboard_get_state(billboard);
 		if (animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM1 &&
-		    animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM2 && !self->staggered)
+		    animation != LF_MOBILE_STATE_SEDUCER_TRANSFORM2 && !self->staggered &&
+		    !lf_dramatic_death_is_pending(entity))
 			melee_animation(self, manager, enhanced);
 	}
 
@@ -5136,6 +5163,10 @@ lf_enemy_ai_update(
 		self->rotating = fabsf(lf_entity_angle_delta(self->last_yaw, lf_entity_get_yaw(entity))) > 1e-3f;
 		self->last_yaw = lf_entity_get_yaw(entity);
 	}
+	/* the corpse is set before the sprite steps, so a settled body does not animate */
+	if (lf_dramatic_death_ready(entity, self->knockback_speed <= 0.0f &&
+	                            self->grounded && self->velocity_y == 0.0f))
+		lf_dramatic_death_commit(entity);
 	if (billboard != NULL)
 		lf_mobile_billboard_set_tell(billboard, tell_strength(self));
 	if (billboard != NULL)

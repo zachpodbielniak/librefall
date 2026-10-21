@@ -553,7 +553,7 @@ The names came from Shpan's [[https://www.youtube.com/watch?v=9QDzXSpEM9U][The B
 | Unit | Scope | Status |
 |------+-------+--------|
 | U23.1 | World packs the player supplies (World of Daggerfall, Beautiful Cities and Villages, Windmills, Fishguard, DET) and our matched dungeon exteriors ([[file:design/m23-contract.org][design/m23-contract.org]]) | done |
-| U23.2 | Dramatic Deaths, and the Bloodfall gap over M14's decals | not started |
+| U23.2 | Dramatic Deaths, and the Bloodfall gap over M14's decals | done |
 | U23.3 | Farm raids, Daggerfall Enemy Expansion, the tree-climate audit, Reanimated Animals as a player overlay | not started |
 | U23.4 | Airships, Drafty Secret Doors, Sit and Loiter, Piece of Chalk | not started |
 | U23.5 | Bards and Balladeers, Skulduggery, Random Little Quests and Black Horse Courier as our own lines | not started |

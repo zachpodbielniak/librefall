@@ -1155,7 +1155,8 @@ emit_applied(
 	gint            health,
 	gboolean        fatal,
 	gboolean        god_mode,
-	gboolean        would_kill
+	gboolean        would_kill,
+	gint            struck
 ){
 	g_autoptr(LfHookEvent) event = NULL;
 	LfEntityPrivate *priv;
@@ -1178,6 +1179,7 @@ emit_applied(
 	lf_hook_event_set_int(event, "health", (gint64)health);
 	lf_hook_event_set_int(event, "max-health", (gint64)lf_entity_get_max_health(self));
 	lf_hook_event_set_boolean(event, "fatal", fatal);
+	lf_hook_event_set_int(event, "struck", (gint64)struck);
 	lf_hook_event_set_double(event, "x", (gdouble)at[0]);
 	lf_hook_event_set_double(event, "y", (gdouble)at[1]);
 	lf_hook_event_set_double(event, "z", (gdouble)at[2]);
@@ -1207,6 +1209,7 @@ lf_entity_damage(
 	LfEntityPrivate *priv;
 	gint64 transformed;
 	gint applied;
+	gint struck;
 
 	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
 	g_return_val_if_fail(attacker == NULL || LF_IS_ENTITY(attacker), 0);
@@ -1236,12 +1239,14 @@ lf_entity_damage(
 		transformed = lf_hook_event_get_int(event, "amount", transformed);
 	}
 	applied = (gint)CLAMP(transformed, 0, (gint64)G_MAXINT);
+	/* the blow before the health cap, so a killing hit can still be overkill */
+	struck = applied;
 
 	/* --- god mode: the player's hits apply nothing, but the blow is logged --- */
 	if (LF_IS_PLAYER(self) && lf_player_get_god_mode(LF_PLAYER(self))) {
 		if (applied > 0)
 			emit_applied(self, applied, source, attacker, priv->health, FALSE, TRUE,
-			             applied >= priv->health);
+			             applied >= priv->health, struck);
 		return 0;
 	}
 	if (applied <= 0 || priv->dead)
@@ -1254,7 +1259,8 @@ lf_entity_damage(
 	g_signal_emit(self, signals[SIGNAL_DAMAGED], 0, applied, source, attacker);
 
 	/* --- M8 (U8.4): what the hit did, for hit numbers and logs --- */
-	emit_applied(self, applied, source, attacker, priv->health, priv->health <= 0, FALSE, FALSE);
+	emit_applied(self, applied, source, attacker, priv->health, priv->health <= 0, FALSE, FALSE,
+	             struck);
 
 	if (priv->health <= 0)
 		lf_entity_die(self, attacker);
@@ -1283,6 +1289,17 @@ lf_entity_die(
 	if (priv->dead)
 		return;
 	hold = (LfEntity *)g_object_ref(self);
+
+	/*
+	 * M23: combat.dramatic-deaths holds an enemy with a brain at 0
+	 * health until its body stops. The finishing call sets a mark
+	 * lf_dramatic_death_begin() refuses, and this path runs.
+	 */
+	if (lf_dramatic_death_begin(self, killer)) {
+		priv->health = 0;
+		vitals_changed(self);
+		return;
+	}
 
 	LF_ENTITY_GET_CLASS(self)->die(self, killer);
 	priv->health = 0;
@@ -1551,7 +1568,13 @@ parse_base(
 		            "entity state: \"yaw\", \"load-id\" or \"dead\" missing");
 		return FALSE;
 	}
-	if (out->dead != (out->health == 0)) {
+	/*
+	 * A corpse is dead, so dead with health left is a bad record.
+	 * Health 0 and dead false is a killing blow that has not made the
+	 * corpse yet (combat.dramatic-deaths): the save stores the enemy
+	 * still alive, and the next update finishes the fall.
+	 */
+	if (out->dead && out->health != 0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "entity state: \"dead\" contradicts \"health\"");
 		return FALSE;

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall combat m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-18T20:00:00-04:00
+#+updated: 2026-10-21T12:00:00-04:00
 #+version: 0.1.0
 
 * The flow
@@ -17,6 +17,16 @@
 - The billboard switches to the corpse (=lf_mobile_billboard_set_corpse()=).
 - The corpse container: =lf_loot_system_add_corpse()= (U3.4: at the body, with the enemy's load id, its rolled loot and inventory, and =lf_enemy_set_corpse()=).  If the loot system makes none, a bare =corpse= container is created instead (same load id and position, the enemy's name, its corpse texture: the female one for a female enemy that has one, DFU's rule; weak link to the entity) so a dead enemy is always lootable and saveable.  An enemy that already has a corpse keeps it (repeated or restored deaths).
 - =BodyFall= (clip 15) plays at the body.
+
+* A killing blow that waits (=combat.dramatic-deaths=, M23)
+
+Off (the default), the flow above is unchanged: the corpse is made on the blow.
+
+On, =lf_entity_die()= returns before the die vfunc for an enemy that has an AI.  Health is 0 and =dead= stays false, so a save taken during the fall stores the enemy still alive (the existing =health= and =dead= fields; no new section, and the in-memory mark is not written).  The killing blow plays that enemy's bark from the game's table, or =BodyFall= (clip 15) when the bark is unset, through =lf_session_play_sound()=.  A second blow while the fall is pending does not play it again.
+
+=LfEnemyAi= finishes the fall.  Turning the option off mid-fall makes the corpse on the next update, so a living enemy at 0 health is not immortal.  Otherwise the corpse waits until the knockback speed is spent and the body is on the ground with no vertical speed.  A flying enemy (not a swimmer, not levitating) whose knockback is already spent is moved with gravity after each update clears =flyer_falls=, so it lands before the corpse exists.  The finishing call is the real =lf_entity_die()=, which builds the lootable corpse and plays clip 15 again.
+
+A player, and an enemy built without an AI, are never held.  =lf_entity_set_health(0)= does not die by itself.  With the option on, the next update treats that enemy as a loaded fall (health 0, not dead, no mark) and makes the corpse once the body has stopped.  With the option off, it stays alive.  Loading a save from the fall does the same: health 0 and =dead= false re-enter the fall while the option is on.
 
 * The player (=PlayerDeath=)
 

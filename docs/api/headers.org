@@ -99,6 +99,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =combat/lf-death.h= | [[file:../combat/death.org][combat/death.org]] |
+| =combat/lf-dramatic-death.h= | [[file:../combat/death.org][combat/death.org]] |
 | =combat/lf-enemy-spells.h= | [[file:../combat/spells.org][combat/spells.org]] |
 | =combat/lf-melee.h= | [[file:../combat/melee.org][combat/melee.org]] |
 | =combat/lf-targeting.h= | [[file:../combat/targeting.org][combat/targeting.org]] |

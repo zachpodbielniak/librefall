@@ -116,6 +116,8 @@ video:
   river-beds: 0
   # With video.aspect-correct, the HUD and the windows go into the same 4:3 rectangle, their pixels 1.2 times as tall as wide (the classic art as a 1990s monitor showed it), the pointer mapped along (gaps)
   aspect-correct-ui: false
+  # On top of video.blood-decals (or with that option off): a floor pool that grows with the blow, a drip from the ceiling, and extra pools when the blow was more than the health left. Generated splats, no texture (M23)
+  blood-fall: false
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -704,6 +706,8 @@ combat:
   tab-targeting-auto-shot: false
   # Mouse-look mode: the left click always swings as in classic Daggerfall and never selects; targets come from Tab, the right click and macros (with combat.tab-targeting)
   tab-targeting-click-swings: false
+  # A killed enemy stays up until its knockback is spent and the body has stopped, then becomes the usual lootable corpse; a flying enemy falls first. Off, the corpse appears on the blow. A save during the fall stores the enemy still alive (M23)
+  dramatic-deaths: false
 
 wallet:
   # The purse holds at most wallet.capacity gold; more goes to the region's bank or onto the ground (M11)

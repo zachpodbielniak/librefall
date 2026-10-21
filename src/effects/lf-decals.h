@@ -55,6 +55,14 @@ G_BEGIN_DECLS
 #define LF_DECALS_SPRAY_REACH (2.5f)
 
 /**
+ * LF_DECALS_BLOOD_FALL_REACH:
+ *
+ * Metres the upward ceiling ray of =video.blood-fall= travels. Longer
+ * than a spray: a room's ceiling is often above %LF_DECALS_SPRAY_REACH.
+ */
+#define LF_DECALS_BLOOD_FALL_REACH (6.0f)
+
+/**
  * LF_DECALS_CHEST_HEIGHT:
  *
  * Metres above the target's feet a hit's spray starts.
@@ -242,6 +250,33 @@ lf_decals_spray_kind(
 	const gfloat     *direction,
 	guint32           seed,
 	gint              kind
+);
+
+/**
+ * lf_decals_blood_fall:
+ * @self: an #LfDecals
+ * @collision: the space's collision world
+ * @origin: (array fixed-size=3): the chest the blood leaves
+ * @damage: the blow before it was capped by the health left
+ * @remaining: health before the blow
+ * @seed: the splat's randomness
+ *
+ * The blood =video.blood-decals= does not already draw (M23): one
+ * floor pool whose radius grows with @damage, a ceiling hit with a
+ * smaller drip on the floor under it, and extra floor pools when
+ * @damage is greater than @remaining. Generated geometry only; no
+ * texture is loaded. =lf_decals_spray()= is not called.
+ *
+ * Returns: the decals added
+ */
+guint
+lf_decals_blood_fall(
+	LfDecals         *self,
+	LfCollisionWorld *collision,
+	const gfloat     *origin,
+	gint              damage,
+	gint              remaining,
+	guint32           seed
 );
 
 /**

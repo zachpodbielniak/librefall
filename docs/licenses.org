@@ -381,6 +381,8 @@ Captain's Sea, cabins, detailed ships, ocean holes and the Eltheric Ocean of M15
 
 The world packs of M23 (U23.1: =src/world/lf-world-packs.c=, =src/world/lf-dungeon-exteriors.c=) re-derive the behaviour of World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard, Daggerfall Expanded Textures (and the sibling packs Beautiful Cities is built on) and Fixed Dungeon Exteriors from the descriptions of what they do.  No licence page of those mods was read for this unit.  No code, number, mesh, texture, quest, book or text of them is used.  A switch that is on requires the player's own files and the existing world-data and =.dfmod= loaders apply them; nothing is shipped.  Matched dungeon exteriors use the game's own RMB block names and only a block =BLOCKS.BSA= already holds ([[file:world/packs.org][world/packs.org]], [[file:world/dungeon-exteriors.org][world/dungeon-exteriors.org]]).
 
+Dramatic Deaths and Bloodfall of M23 (U23.2: =src/combat/lf-dramatic-death.c=, the blood gap in =src/effects/lf-decals.c=) re-derive the described behaviour: a killing blow waits until the knockback is spent and the body has stopped, a flyer falls first, and blood gains a damage-scaled pool, a ceiling drip and extra pools on an overkill.  No licence page of either mod was read for this unit.  No code, number, texture or text of them is used.  The bark and the body-fall clip are the game's own.  The splat sizes are librefall's own.  Nothing is shipped ([[file:combat/death.org][combat/death.org]], [[file:combat/blood-decals.org][combat/blood-decals.org]]).
+
 * Excluded sources
 
 These are never ported, only re-derived from documented behaviour:
