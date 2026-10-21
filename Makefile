@@ -172,9 +172,13 @@ test: tests
 ARENA2_TEST_SRCS := $(sort $(wildcard tests/arena2/test-arena2-*.c))
 ARENA2_TEST_BINS := $(patsubst tests/arena2/%.c,$(OUTDIR)/tests/arena2/%,$(ARENA2_TEST_SRCS))
 
+# The player's installed asset packs (test-arena2-asset-packs), named
+# before the runner moves XDG_DATA_HOME into its scratch tree.
+LIBREFALL_ASSETS_DIR ?= $(if $(XDG_DATA_HOME),$(XDG_DATA_HOME),$(HOME)/.local/share)/librefall/assets
+
 test-arena2: lib $(BIN) $(OUTDIR)/librefall-server $(OUTDIR)/lf-dump $(ARENA2_TEST_BINS)
-	@$(RUN_PARALLEL) $(TEST_JOBS) ARENA2 "Real-data test binaries" \
-		$(ARENA2_TEST_BINS) -- @ITEM@
+	@LIBREFALL_ASSETS_DIR="$(LIBREFALL_ASSETS_DIR)" $(RUN_PARALLEL) $(TEST_JOBS) ARENA2 \
+		"Real-data test binaries" $(ARENA2_TEST_BINS) -- @ITEM@
 
 # Opt-in: scripted play-throughs against real data (LIBREFALL_ARENA2 or
 # the autodetected install).  Each tests/play/*.lua drives a headless
