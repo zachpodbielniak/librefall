@@ -657,6 +657,62 @@ test_ruined_castle_name(
 	g_assert_cmpstr(preferred, ==, "CASTDL00.RMB");
 }
 
+/* a city with a castle dungeon under it keeps its own streets */
+static void
+test_city_keeps_blocks(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfLocation) base = NULL;
+	g_autoptr(LfWorldData) world_data = NULL;
+	g_autoptr(GPtrArray) list = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(JsonParser) parser = NULL;
+	g_autofree gchar *dumped = NULL;
+	g_autofree gchar *text = NULL;
+	JsonObject *root;
+	JsonObject *table;
+	gchar *name;
+
+	(void)data;
+
+	blocks = open_blocks(f);
+	maps = open_maps(f);
+	base = find_named(maps, "Castle Test");
+	dumped = lf_world_data_dump_location(base, LF_WORLD_DATA_FORMAT_JSON, &error);
+	g_assert_no_error(error);
+	parser = json_parser_new();
+	g_assert_true(json_parser_load_from_data(parser, dumped, -1, &error));
+	g_assert_no_error(error);
+	root = json_node_get_object(json_parser_get_root(parser));
+	json_object_set_string_member(root, "Name", "Castle Town");
+	table = json_object_get_object_member(root, "MapTableData");
+	json_object_set_int_member(table, "MapId", 77);
+	json_object_set_string_member(table, "LocationType", "TownCity");
+	json_object_set_boolean_member(root, "HasDungeon", TRUE);
+	text = json_to_string(json_parser_get_root(parser), TRUE);
+	world_data = lf_world_data_new();
+	g_assert_true(lf_world_data_add_text(world_data, "locationnew-Town-0.json", text, -1, "test", 0, &error));
+	g_assert_no_error(error);
+	list = lf_world_data_get_new_locations(world_data, 0);
+	g_assert_cmpuint(list->len, >=, 1);
+	location = lf_location_ref((LfLocation *)g_ptr_array_index(list, 0));
+	g_assert_cmpint(lf_location_get_summary(location)->location_type, ==, LF_LOCATION_TYPE_TOWN_CITY);
+	g_assert_true(lf_location_has_dungeon(location));
+
+	name = NULL;
+	g_assert_cmpint(lf_dungeon_exteriors_select(location, blocks, NULL, LF_DUNGEON_EXTERIOR_MODE_MATCHED,
+	                                            LF_CLIMATE_BASE_TEMPERATE, FALSE, 0, 0, &name),
+	                ==, LF_DUNGEON_EXTERIOR_KEEP);
+	g_assert_null(name);
+	build_location(f, blocks, location, LF_DUNGEON_EXTERIOR_MODE_MATCHED, FALSE);
+	g_assert_true(placed(f->scene, MODEL_CLASSIC));
+	g_assert_false(placed(f->scene, MODEL_MATCHED));
+}
+
 gint
 main(
 	gint    argc,
@@ -678,6 +734,7 @@ main(
 	ADD("/dungeon-exteriors/block-override", BLOCK_ALL, test_block_override_wins);
 	ADD("/dungeon-exteriors/automap", BLOCK_ALL, test_automap_matched);
 	ADD("/dungeon-exteriors/ruined-castle-name", BLOCK_ALL, test_ruined_castle_name);
+	ADD("/dungeon-exteriors/city-keeps-blocks", BLOCK_ALL, test_city_keeps_blocks);
 #undef ADD
 	return g_test_run();
 }

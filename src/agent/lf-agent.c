@@ -62,6 +62,12 @@
  * motor climbs. */
 #define STEP_HEIGHT (2.5f)
 
+/* a climb toward a corner no higher than STEP_HEIGHT above the feet is
+ * given up once the feet are this far above the corner, or after this
+ * many seconds: past that it is a wall, not a ledge on the route */
+#define CLIMB_OVERSHOOT (1.0f)
+#define CLIMB_GIVE_UP   (3.0)
+
 /* re-plan a path after this many seconds, or when the goal moved this far */
 #define REPLAN_SECONDS (3.0)
 #define REPLAN_MOVED   (0.75f)
@@ -153,6 +159,7 @@ struct _LfAgent {
 	gfloat         progress_from[3];
 	gdouble        progress_time;
 	guint          stuck_count;
+	gdouble        climb_time;     /* seconds climbing or hanging toward a low corner */
 	gdouble        sidestep;       /* seconds left stepping aside */
 	gboolean       jump_next;      /* unstick(): jump on the next step */
 	gfloat         sidestep_dir;   /* -1 left, 1 right */
@@ -228,6 +235,7 @@ reset_walker(LfAgent *self)
 	self->path_direct = FALSE;
 	self->progress_time = 0.0;
 	self->stuck_count = 0;
+	self->climb_time = 0.0;
 	self->sidestep = 0.0;
 	if (self->session != NULL)
 		lf_session_get_player_position(self->session, self->progress_from);
@@ -543,7 +551,10 @@ follow(
 
 	/* holding a wall whose top is not the goal: forward keeps the climb
 	 * going and the flat stuck test never trips, because the scrape
-	 * moves.  Standing clears forward, which aborts a classic climb. */
+	 * moves.  Standing clears forward, which aborts a classic climb.
+	 * A short climb onto a ledge or a raised floor on the route is
+	 * walking, so only a climb that has risen past the corner or has
+	 * lasted CLIMB_GIVE_UP seconds is given up. */
 	{
 		LfWorld *world;
 		LfPlayerMotor *motor;
@@ -555,9 +566,14 @@ follow(
 			mode = motor != NULL ? lf_player_motor_get_mode(motor) : LF_MOTOR_MODE_GROUND;
 			if ((mode == LF_MOTOR_MODE_CLIMB || mode == LF_MOTOR_MODE_HANG) &&
 			    corner[1] <= feet[1] + STEP_HEIGHT) {
-				stand(self);
-				finish(self, LF_AGENT_STATUS_FAILED, "stuck");
-				return FALSE;
+				self->climb_time += delta;
+				if (feet[1] > corner[1] + CLIMB_OVERSHOOT || self->climb_time >= CLIMB_GIVE_UP) {
+					stand(self);
+					finish(self, LF_AGENT_STATUS_FAILED, "stuck");
+					return FALSE;
+				}
+			} else {
+				self->climb_time = 0.0;
 			}
 		}
 	}

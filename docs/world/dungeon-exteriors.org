@@ -30,7 +30,7 @@ A block the rule actually swapped may carry another climate's ground letter.  It
 
 Privateer's Hold is never replaced.  The name =Privateer's Hold= or =Privateers Hold=, map id 187853213, or map pixel (109, 158) all count.
 
-A location with no dungeon keeps the block it has, except the Mantellan Crux seen from a ship's helm.  In =matched= mode that entrance is not drawn, even when a pack has replaced the location and even when the record has no dungeon.  =classic= still draws it.  The Crux is the name containing "mantellan crux", map id 1001, or the main-quest site id.
+Only a place that is itself a dungeon is matched: a labyrinth, keep, ruin, graveyard or coven location type.  A city, hamlet, village, home, temple or tavern with a dungeon under it (Daggerfall and Castle Daggerfall) keeps its own blocks, so its halls, shops and doors stay.  A location with no dungeon keeps the block it has, except the Mantellan Crux seen from a ship's helm.  In =matched= mode that entrance is not drawn, even when a pack has replaced the location and even when the record has no dungeon.  =classic= still draws it.  The Crux is the name containing "mantellan crux", map id 1001, or the main-quest site id.
 
 * From a ship
 

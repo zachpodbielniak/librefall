@@ -252,6 +252,27 @@ search_archive(
 	return NULL;
 }
 
+/*
+ * Only a place that is itself a dungeon gets a matched exterior: the
+ * labyrinths, keeps, ruins, graveyards and covens.  A city, hamlet,
+ * village, home, temple or tavern that also has a dungeon is drawn from
+ * its own blocks, or its halls, shops and doors would be gone.
+ */
+static gboolean
+is_dungeon_site(LfLocationType type)
+{
+	switch (type) {
+	case LF_LOCATION_TYPE_DUNGEON_LABYRINTH:
+	case LF_LOCATION_TYPE_DUNGEON_KEEP:
+	case LF_LOCATION_TYPE_DUNGEON_RUIN:
+	case LF_LOCATION_TYPE_GRAVEYARD:
+	case LF_LOCATION_TYPE_COVEN:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 LfDungeonExteriorChoice
 lf_dungeon_exteriors_select(
 	LfLocation               *location,
@@ -288,6 +309,9 @@ lf_dungeon_exteriors_select(
 	summary = lf_location_get_summary(location);
 	if (!lf_location_has_dungeon(location) || summary == NULL ||
 	    summary->dungeon_type == LF_DUNGEON_TYPE_NO_DUNGEON)
+		return LF_DUNGEON_EXTERIOR_KEEP;
+	/* a town with a dungeon under it (Castle Daggerfall) keeps its streets */
+	if (!is_dungeon_site(summary->location_type))
 		return LF_DUNGEON_EXTERIOR_KEEP;
 
 	classic = lf_location_get_block_name(location, x, y);
