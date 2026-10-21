@@ -403,9 +403,9 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =activities.tavern-games= | boolean | =false= |  | Tavern games: Twenty-One and the mill board against patrons, for wagers (M13) |
 | =activities.arena= | boolean | =false= |  | The arena league: a ladder of champions to fight in the big cities, with ranks and purses (M13) |
 | =activities.anywhere= | boolean | =false= |  | Play the tavern games and arena bouts anywhere, not only in taverns and cities (for scripts and testing) |
-| =video.sky-bodies= | boolean | =false= |  | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky |
-| =video.sky-procedural= | boolean | =false= |  | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) |
-| =video.sky-clouds= | boolean | =false= |  | Draw a drifting, layered cloud deck whose cover follows the weather |
+| =video.sky-bodies= | boolean | =true= |  | Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky |
+| =video.sky-procedural= | boolean | =true= |  | Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow) |
+| =video.sky-clouds= | boolean | =true= |  | Draw a drifting, layered cloud deck whose cover follows the weather |
 | =video.sky-cloud-shadows= | boolean | =false= |  | The clouds' shadows drift over the ground by day (with video.sky-clouds) |
 | =video.sky-time-lapse= | boolean | =false= |  | While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time |
 | =weather.fronts= | boolean | =false= |  | Weather fronts drift across the Iliac Bay on the day's wind instead of each climate rolling its weather every morning; the world and region maps show them |

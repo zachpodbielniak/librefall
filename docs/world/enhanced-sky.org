@@ -8,7 +8,7 @@
 
 * Overview
 
-Milestone 14's sky and weather unit (U14.2) adds a modern sky and a simulated weather on top of the classic painted sky ([[file:sky.org][sky.org]]) and the classic regional weather ([[file:weather.org][weather.org]]).  Every part has its own option (=video.sky-*= for what is drawn, =weather.*= for what is simulated); with all of them off, the default, the game draws and rolls exactly what it did before.
+Milestone 14's sky and weather unit (U14.2) adds a modern sky and a simulated weather on top of the classic painted sky ([[file:sky.org][sky.org]]) and the classic regional weather ([[file:weather.org][weather.org]]).  Every part has its own option (=video.sky-*= for what is drawn, =weather.*= for what is simulated); since =v0.16.5= the sun, moons and stars (=video.sky-bodies=), the procedural sky (=video.sky-procedural=) and the cloud deck (=video.sky-clouds=) are on by default; with every option off the game draws and rolls exactly what it did before.
 
 The generic parts live upstream in libregnum (=docs/modules/weather/index.org=, =docs/modules/graphics/sky-bodies.org=): =LrgCelestial= (moon phases, the lit part of a moon disc, orbits, a deterministic star field, thunder delay), =LrgSkyBodies= (the sun disc, moons and stars), =LrgCloudLayer= (the cloud deck, its noise shared by CPU and GLSL, cloud shadows), =LrgWeatherField= (fronts carried by the wind), =LrgSnowCover= (lying snow and tracks), =LrgGroundOverlay= (snow and cloud shadows as a second terrain pass), =LrgLightning='s distance-delayed thunder and =LrgBillboardBatch='s wind sway.  librefall adds two types:
 

@@ -22,10 +22,11 @@ static const LfGraphicsPresetValues preset_values[] = {
 	/* low */
 	{ 1, "point", 0.5, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
 	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
-	/* medium: the defaults (the classic look) */
+	/* medium: the defaults (the classic look, with the sun, moons, stars,
+	 * procedural sky and clouds on since v0.16.5) */
 	{ 2, "point-mipmapped", 1.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE,
 	  LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
-	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
+	  TRUE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
 	/* high: M14 shadows, clusters, daylit interiors, the time-of-day grade;
 	 * the sun, moons, stars, procedural sky and clouds; the water shader,
 	 * real windows and the distant land */

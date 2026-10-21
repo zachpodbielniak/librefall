@@ -5272,7 +5272,7 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_VIDEO_SKY_BODIES] = g_param_spec_boolean("video-sky-bodies", NULL,
 		"Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star "
-		"field that turns with the night and the season over the sky", FALSE, RW_FLAGS);
+		"field that turns with the night and the season over the sky", TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:video-sky-procedural:
@@ -5282,7 +5282,7 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_VIDEO_SKY_PROCEDURAL] = g_param_spec_boolean("video-sky-procedural", NULL,
 		"Replace the painted SKY pictures with a procedural sky whose colours follow the time of "
 		"day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow)",
-		FALSE, RW_FLAGS);
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:video-sky-clouds:
@@ -5290,7 +5290,7 @@ lf_config_class_init(LfConfigClass *klass)
 	 * Volumetric cloud deck.
 	 */
 	properties[PROP_VIDEO_SKY_CLOUDS] = g_param_spec_boolean("video-sky-clouds", NULL,
-		"Draw a drifting, layered cloud deck whose cover follows the weather", FALSE, RW_FLAGS);
+		"Draw a drifting, layered cloud deck whose cover follows the weather", TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:video-sky-cloud-shadows:

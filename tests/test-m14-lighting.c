@@ -282,11 +282,12 @@ test_presets(void)
 	g_assert_false(tod);
 
 	/* M14 integration: the sky (U14.2) and the world look (U14.3) join
-	 * the presets: medium and low keep the classic look */
+	 * the presets: medium keeps the classic look but for the sky (on
+	 * since v0.16.5); low keeps it all classic */
 	g_object_get(config, "video-sky-bodies", &sky, "video-sky-cloud-shadows", &cloud_shadows,
 	             "video-water", &water, "video-windows", &windows, "video-horizon-ring", &ring,
 	             "video-grass", &grass, "video-trees", &trees, "video-heat-haze", &haze, NULL);
-	g_assert_false(sky);
+	g_assert_true(sky);
 	g_assert_false(cloud_shadows);
 	g_assert_cmpint(water, ==, LF_WATER_LOOK_CLASSIC);
 	g_assert_cmpint(windows, ==, LF_WINDOW_LOOK_CLASSIC);

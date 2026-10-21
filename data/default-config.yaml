@@ -63,11 +63,11 @@ video:
   # Play in a VR headset through OpenXR (--vr): stereo, head tracking, motion controllers, the windows and HUD on a panel in front of you; without an OpenXR runtime and a connected headset the game refuses to start (exit status 9); the vr.* options tune it
   vr: false
   # Draw the sun's disc, Masser and Secunda with their phases from the calendar and a star field that turns with the night and the season over the sky
-  sky-bodies: false
+  sky-bodies: true
   # Replace the painted SKY pictures with a procedural sky whose colours follow the time of day and the weather's preset sky (sunny, cloudy, overcast, fog, rain, storm, snow)
-  sky-procedural: false
+  sky-procedural: true
   # Draw a drifting, layered cloud deck whose cover follows the weather
-  sky-clouds: false
+  sky-clouds: true
   # The clouds' shadows drift over the ground by day (with video.sky-clouds)
   sky-cloud-shadows: false
   # While you rest or loiter the sun, moons, stars and clouds glide through the hours instead of jumping an hour at a time

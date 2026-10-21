@@ -448,7 +448,7 @@ test_seasonal_flats(void)
 	g_assert_cmpuint(spring[1], >, spring[2]);
 }
 
-/* every option defaults off and maps from YAML */
+/* the defaults (sky on, the rest off) and the YAML mapping */
 static void
 test_options(void)
 {
@@ -477,11 +477,13 @@ test_options(void)
 	g_autoptr(GError) error = NULL;
 	guint i;
 
+	/* the first three (bodies, procedural sky, clouds) are on since
+	 * v0.16.5; the rest stay off */
 	for (i = 0; keys[i] != NULL; i++) {
-		gboolean value = TRUE;
+		gboolean value = i < 3 ? FALSE : TRUE;
 
 		g_object_get(config, keys[i], &value, NULL);
-		g_assert_false(value);
+		g_assert_cmpint(value, ==, i < 3);
 	}
 	g_assert_true(lf_config_load_yaml_data(config, yaml, -1, &error));
 	g_assert_no_error(error);
@@ -616,7 +618,7 @@ test_session_fronts(void)
 		g_assert_true(lf_sky_view_get_wind(view, &wind[0], &wind[1], &wind[2], &wind[3], &wind[4],
 		                                   &wind_time));
 		g_assert_cmpfloat(wind[2], >, 0.0f);
-		g_assert_false(lf_sky_view_is_procedural(view));
+		g_assert_true(lf_sky_view_is_procedural(view)); /* video.sky-procedural is on by default */
 
 		/* resting with the time-lapse: the sky runs ahead of the clock
 		 * within the hour */
