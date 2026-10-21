@@ -1,0 +1,168 @@
+#+title: M23 contract: the DFU mod list
+#+description: Units, ordering and shared rules of milestone 23: the DFU mods named on the roadmap, loaded from the player's files or re-derived as options that default to classic
+#+authors: Zach Podbielniak
+#+categories: librefall design m23
+#+created: 2026-10-21T00:40:00-04:00
+#+updated: 2026-10-21T00:40:00-04:00
+#+version: 0.1.0
+
+* Goal
+
+M23 (=v0.16.0=) takes the roadmap's DFU mod review list and makes it a milestone.  The user's request: assets come in through a loader; behaviour that needs code is baked in as a feature; everything that list names is in scope, one unit at a time.
+
+Two kinds of work, and they stay apart.
+
+- *Asset packs* (locations, textures, sprites, models) are the player's files.  M9 already reads loose world data, =.dfmod= bundles and loose glTF ([[file:../mods/world-data.org][mods/world-data.org]], [[file:../mods/dfmod.org][mods/dfmod.org]], [[file:../mods/models.org][mods/models.org]]).  U23.1 adds a pack switch that turns a named pack on and fails clearly when the files are not there.  This milestone does not redraw their cities, invent their 200 000 locations, or commit their art.
+- *Behaviour* is an =LfConfig= option, off in a plain run, so classic play does not change.  The unit re-derives it from the behaviour this contract describes.  It reads that mod's licence first and records the verdict in [[file:../licenses.org][licenses.org]] in the same change.  An MIT (or AGPL/GPL-compatible) text may be ported with the notice kept in the file header and in =licenses.org=.  An unread licence, or a licence that is not open, means no code, number, mesh, picture, sound or text of the mod is used.
+
+A =.dfmod='s C# never runs.  Quest lines, books, newspaper issues and repainted textures are never committed.  A loader may read them from the player's own install.  DFO packs whose only licence is a permission granted to its packager stay unused (Come Sail Away's code and art, =low-poly-trees=).  Bethesda data stays in the player's ARENA2.
+
+Every unit copies this file onto its branch and fills its Landed section.  The integration merges those sections into this one.
+
+* How M23 runs
+
+Units work in parallel worktrees (=trees/m23-<unit>= on =feat/m23-<unit>=, from master =b5543955=), as M10 onward did.  This contract unit edits no C file, adds no option, hook, action, save section or script function, and does not bump =config.mk=.  A later unit appends only the shared lines its own feature needs, at the end of each list, and records them under Landed.  The integration merges in the unit order below and is the commit that sets =v0.16.0=.  Units that land before that stay micros of 0.15.
+
+A plain run keeps every new option at its default.  An explicitly set path that is missing or unreadable is an error, never a silent fallback (the data-path rule in =AGENTS.md=).  A boolean left at its default never looks for a pack.
+
+* Already done
+
+These names are on the review list and are not open work.  A unit that finds a real gap writes it under Landed and does not rebuild what is already there.
+
+- Come Sail Away is M15 ([[file:../sea/ships.org][sea/ships.org]], [[file:../licenses.org][licenses.org]]).  The three follow-ups the review note named are in: ramming ([[file:../sea/naval.org][sea/naval.org]]), a walkable deck on AI ships (=sea.deck-boarding= with =sea.detailed-ships=), and a quay with collision ([[file:../sea/harbours.org][sea/harbours.org]], =lf_sea_get_quay()=).  Leave the mod's code and art where they are.
+- Low-poly wilderness trees are M14's, and they are ours ([[file:../look/world-look.org][look/world-look.org]], =video.trees= =low-poly=).  Climates already covered: desert, rainforest, swamp, mountain, woods, haunted woods, winter.  U23.3 audits that list against the mod's and adds only a climate we still draw as a billboard tree, with our own mesh.  SquidKamer's meshes and DFO's =low-poly-trees= pack are not imported.
+- Blood on walls and a pool under the body are M14 ([[file:../combat/blood-decals.org][combat/blood-decals.org]], =video.blood-decals=).  U23.2 reads Bloodfall's page and adds only a behaviour that page describes and that file does not already draw.
+- Raiding parties on towns are M13 ([[file:../living/roads.org][living/roads.org]], =living.raids=).  U23.3 adds the farm raids, not a second town-raid system.
+- Thief skills, the guild fence and house loot exist.  U23.5 is the rebalance, behind its option.
+
+* Units
+
+| Unit | Worktree | Scope |
+|------+----------+-------|
+| U23.1 | =m23-world= | Pack switches for World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard and the packs Beautiful Cities requires; our own matched dungeon exteriors; DET as textures the player already mounts |
+| U23.2 | =m23-deaths= | Dramatic Deaths; the Bloodfall gap over M14's decals |
+| U23.3 | =m23-wilds= | Farm raids (Lives of Raiders); Daggerfall Enemy Expansion as a table switch plus the player's sprites; the tree-climate audit; Reanimated Animals as a player texture overlay |
+| U23.4 | =m23-places= | Airships; Drafty Secret Doors; Sit and Loiter; Piece of Chalk |
+| U23.5 | =m23-work= | Bards and Balladeers; Skulduggery; Random Little Quests and Black Horse Courier as our own lines on the described structure |
+| U23.6 | (integration) | The merges, in the order U23.1 .. U23.5, then =v0.16.0= |
+
+* Licence gate
+
+Before the first line of a port, the unit fetches that mod's licence (the Nexus page, the repository, or the file the pack ships) and writes the verdict in [[file:../licenses.org][licenses.org]]: who holds it, what was read, and whether the change is a port or a re-derive.  An unread page blocks the port and does not block a re-derive from this contract's behaviour text.  Tests use synthetic files written in the tree ([[file:../../tests/fixtures/][tests/fixtures/]]).  They do not download a Nexus pack, and they do not read the developer's mod directory.
+
+* U23.1 world packs
+
+The player's packs already load when their =WorldData/= files sit in the loose directory or inside a mounted =.dfmod= ([[file:../mods/world-data.org][mods/world-data.org]]).  This unit does not write a second reader.  It adds a catalogue of the named packs and a switch for each.
+
+| Option | Default | When on |
+|--------+---------+---------|
+| =world.pack.world-of-daggerfall= | =false= | The Location Loader content is mounted: wilderness rocks, mountains, docks, camps, forts, towers, ruins, shrines.  The prefab editor and the QGIS kit are not ported |
+| =world.pack.beautiful-cities= | =false= | Iliac Bay city layouts from the player's pack, including the farms and windmills that pack places |
+| =world.pack.beautiful-villages= | =false= | The villages pack from the same chapter, same rule |
+| =world.pack.windmills= | =false= | Kamer's windmills.  =beautiful-cities= requires this and turns it on itself |
+| =world.pack.fishguard= | =false= | The handcrafted Betony settlement (blocks, interiors, the dungeon, the bank and the two homes) from the player's files.  We do not rebuild the village |
+| =world.dungeon-exteriors= | =classic= | =matched=: our own rule, below.  =classic= leaves every exterior as the archives drew it |
+
+=beautiful-cities= also requires, and names in the error when one is missing: the RMB Resource Pack, Fixed Desert Architecture, Daggerfall Expanded Textures, DET Harvestable Crops, Rosy's Resources and New Paintings.  Taverns Redone, Soldier's Luxury, the Interior Enrichment Project, Detailed City Walls and the Bards and Balladeers patch are used when the player has them and are not required.  Visitable Crypts and Town Graveyard Dungeons stay incompatible: with =beautiful-cities= on, those two packs are refused with a message, not mounted over the cities.
+
+A switch set true looks for that pack's files in the loose world-data directory and in mounted =.dfmod= bundles, by the pack's own names.  Present: the existing layer applies them.  Absent: session start fails with =LF_ERROR= naming the pack and the directory it looked in.  =false= never looks.  Crop density stays the RMB pack's own slider when that pack has one; we do not add a second density control in this unit.
+
+*Matched dungeon exteriors* (=world.dungeon-exteriors= =matched=) are our rule, not Cliffworms' file.  For each dungeon except Privateer's Hold, the exterior block is chosen from the game's own exterior blocks so the block agrees with the dungeon's type and name (a castle is not a cave mound), and a ground texture that disagrees with the climate is replaced from the game's own set.  The Mantellan Crux entrance is not drawn for a ship.  A mounted Fixed Dungeon Exteriors =.dfmod= still wins through M9's priority when the player has it; our rule is what runs with no pack.  Files: =src/world/lf-dungeon-exteriors.h= and =.c=.  No save section: the choice is applied as the location is built.
+
+*Daggerfall Expanded Textures* places nothing.  Textures in a mounted =.dfmod= already overlay ([[file:../mods/dfmod.org][mods/dfmod.org]]).  Meshes in a bundle stay unread; a model id the pack adds is a loose glTF the player supplies ([[file:../mods/models.org][mods/models.org]]).  This unit documents that and does not extend the bundle reader to Unity meshes.  No option of its own: it is a dependency of =beautiful-cities=.
+
+Docs: =docs/world/packs.org=, =docs/world/dungeon-exteriors.org=, the manual's mods page.  Tests: =tests/test-world-packs.c= (a switch with the files, a switch without them, the crypt incompatibility), =tests/test-dungeon-exteriors.c= (type and name pick a block, Privateer's Hold unchanged, a ship does not see the Crux entrance) on synthetic locations.
+
+* U23.2 deaths and blood
+
+*Dramatic Deaths.* =combat.dramatic-deaths= (=false=).  On, a killed enemy stays a living billboard until its knockback is spent and the body has stopped, then becomes the lootable corpse the game already builds ([[file:../combat/death.org][combat/death.org]], =lf_loot_system_add_corpse()=).  The killing blow plays a death sound from the game's own clips.  A flying enemy falls to the ground before the corpse is made.  Off, the corpse appears on the blow, as now.  No new art.  No save change: a save taken during the fall stores the enemy still alive, and loading it resumes the fall.  Files: =src/combat/lf-dramatic-death.h= and =.c=, called from the existing death path.
+
+*Bloodfall.* Read the mod's about text first (Nexus mods/325; the rescaled repaint at mods/350 is not used).  Record the verdict.  Compare it with [[file:../combat/blood-decals.org][combat/blood-decals.org]].  Add only the missing behaviours, behind =video.blood-decals= or one new boolean defaulting false if they would change how the existing decals look.  Candidates the review note names and M14 may not draw: damage-scaled splatters, ceiling drips, overkill.  DaggerBlood is a different mod and is not in this milestone.  No repainted textures.
+
+Tests: =tests/test-dramatic-death.c= (the corpse waits, a flier falls, the option off is instant, a sound plays from the game's set).  A window script photographs one fall if the corpse's timing is visible.
+
+* U23.3 wilds
+
+*Farm raids* (Lives of Raiders).  =living.farm-raids= (=false=).  On, entering a farm rolls one of: a bandit party recruiting a criminal, or a raid a non-criminal is there to defend.  Losing the raid destroys that farm (its doors shut, as a plundered building does; the flag is the new =farms= save section, version 1, not a bump of =living=).  Orc and giant raids are in the same roll.  Town raids are untouched.  Kidnapping, smuggling and ransom were still planned on the mod's page and are out of scope.  The v2.0 dependency on Daggerfall Enemy Expansion is the =foes.expansion= option: when both are on, a raid may draw an expansion enemy the player has sprites for; when expansion is off, the raid uses the classic bandits, orcs and giants.  Files: =src/living/lf-farm-raids.h= and =.c=.  Script: append =lf.living= farm calls to =lf-script-api-living.c=.  A hook only if a script must refuse the roll; otherwise none.
+
+*Daggerfall Enemy Expansion.* =foes.expansion= (=false=) and =foes.expansion-path= (empty).  Off, the classic encounter tables and the classic monster stats stay.  On, two layers.  Table changes to original monsters (the rebalance the page describes) apply with no art.  New monstrous and human enemy ids spawn only when their sprites are in the player's pack at =foes.expansion-path=, or in a mounted =.dfmod= when the path is empty.  An explicitly set path that is missing or broken is an error at session start.  On, with an empty path and no pack, the new ids are not spawned and one warning is logged; the table changes still apply.  A save that meets an unknown enemy id skips that entity and logs it; it does not crash.  No new sprites are drawn by us and none are committed.  Files: =src/foes/lf-enemy-expansion.h= and =.c=, plus a provenance-tagged table under =data/tables/= for the number changes only.
+
+*Trees.* Audit =lf_world_look_tree_shape()= against the climates Low Poly Trees lists (woodland, woodland hills, haunted woodland, mountains, swamp, and the desert, rainforest and steppes the page had not done).  Add a shape only for a climate that still falls through to a billboard tree.  Our mesh, our colours.  No collision (billboard trees have none, and neither do ours).  No option beyond =video.trees=.
+
+*Reanimated Animals.* =look.animal-frames= (empty).  Empty uses the game's sprites.  A set path overlays the player's frames for the non-hostile animals (horse, dog, pig, cow, cat, camel, seagull) through the existing texture overlay.  Camel and seagull are the ones that did not animate; the overlay may give them frames the pack carries.  A broken path is an error.  We do not repaint, and we do not commit the pack.  Files: a small loader under =src/look/=, or an append to the overlay if that is enough.  Docs say a player installs DaveDraws' pack themselves.
+
+Tests: =tests/test-farm-raids.c=, =tests/test-enemy-expansion.c= (tables on and off, a missing path, an unknown id in a save), =tests/test-animal-frames.c= (empty path, a synthetic overlay, a broken path).
+
+* U23.4 places
+
+Four features, one unit, four pairs of files.  Each option defaults so a plain run is unchanged.
+
+*Airships* (Kaedius).  =travel.airships= (=false=) and =travel.air-traffic= (=false=).  On, a shipwright in each major city sells one flyable airship (our hull, our price, a loot hold that is an ordinary container).  Choosing a destination on the travel map while aboard flies there in real time; the deck is walkable for that transit, on the same idea as a ship's deck.  A charter desk in those cities sells a passage.  =travel.air-traffic= draws other airships crossing the bay on routes; they are not boarded.  Save section =airship=, version 1 (the owned ship, its hold, where it is).  Do not bump =transport= or =sea=.  Files: =src/travel/lf-airship.h= and =.c=.  Script: append to =lf-script-api-travel.c=.  A window only if the charter and the sale do not fit the travel map and the existing trade window.
+
+*Drafty Secret Doors.* =audio.drafty-doors= (=false=), with =audio.drafty-volume=, =audio.drafty-distance= and =audio.drafty-pitch=.  On, a dungeon secret door that opens by hand emits a quiet loop from the game's wind clips, attenuated by distance, while the player is in range.  A door that needs a lever or a switch stays silent.  No new samples.  Files: =src/audio/lf-drafty-doors.h= and =.c=.
+
+*Sit and Loiter.* =rest.sit= (=false=).  On, Activate on a chair, bench or stool sits the player (the motor stops, the camera drops).  Activate again stands.  A throne that is part of the castle model is not a seat.  Sub-options, all default false: =rest.sit-only= (the rest key does nothing unless seated; the sit action is what rests), =rest.sit-menu= (the rest window opens on sitting), =rest.sit-fatigue= (a fatigue recovery rate while seated, our number, documented).  Sitting is not saved.  Files: =src/game/lf-seat.h= and =.c=.  The seat test uses a synthetic interior with one stool and one castle throne.
+
+*Piece of Chalk.* =items.chalk= (=false=).  On, general stores stock a chalk item (our template, no imported icon).  The unbound actions =chalk-place= and =chalk-remove= draw or clear a mark on the dungeon floor under the player: an arrow or one of a small set of our icons, following the floor's slope.  Marks persist for that interior across visits and in the save (section =chalk=, version 1) and are drawn on the 3D automap.  The mod's default key was Y; we do not bind Y.  Files: =src/items/lf-chalk.h= and =.c=, and an automap draw append.  Script: append to =lf-script-api-items.c= only if a test needs to place a mark without the action.
+
+Tests: one GTest binary per feature.  A window script for the airship deck, a seated player and one chalk mark, screenshots reviewed and not committed.
+
+* U23.5 work
+
+Our lines.  None of the mods' quest text, books or newspaper issues are copied, paraphrased or committed.
+
+*Bards and Balladeers.* =guilds.bards= (=false=).  On, the player may perform in a tavern and in the street.  The audience's pay is a roll of chance and Personality (our formula, written down).  The songs are the original game's unused MIDI tracks, played through the song player.  A Bards guild offers membership and work: our own performance quests and other jobs, offered through the existing guild and quest windows.  Membership rides the existing guild save; if an unknown guild id does not round-trip, add a conversion step ([[file:../save/conversion.org][save/conversion.org]]) and say so.  Beautiful Cities' compatibility patch is the player's file (U23.1), not ours to write.  Files: =src/society/lf-bards.h= and =.c=, quest sources under =data/= as our text.  Script: append to =lf-script-api-society.c=.
+
+*Skulduggery.* =rules.skulduggery= (=false=).  On, lockpicking, pickpocket and stealth stop scaling with level and use the skill plus the attributes (our weights, documented).  Stealth trains while the player is sneaking.  Crouching raises it.  Armour lowers it.  Mastery halves that armour penalty.  A locked shop at night is a stealth roll.  Taking from a container is a pickpocket roll by the item's weight.  House loot follows the building's quality and the player's Luck.  The fence sells five of our items (lockpicks, a guild mark, a bracelet, a hook and rope, pebbles), each a skill bonus while equipped.  Off, every classic formula stays.  No save bump: the items are ordinary items, the formulas read the option.  Files: the formula site those skills already use, plus =src/items/lf-thief-gear.h= and =.c= if the fence stock does not fit the economy tables.  A provenance-tagged table for the weights.
+
+*Random Little Quests.* =quests.little-events= (=false=).  On, a small outdoor event can fire in a city, hamlet or village.  The roll follows the weather (fog, snow, rain, cloud, sun), with a 2/3 chance every 9 to 14 hours.  A second kind plagues one city in the current region for a week and is gated by level.  The events are ours, unrelated to each other, and they use the quest machine.  The mod's lines stay the author's.
+
+*Black Horse Courier.* =quests.courier= (=false=).  On, a printer in one city sells a press pass.  A main line of four of our jobs, seven side jobs, and issues of a paper whose text we write from things the living world already simulates (a raid, a guild rank, a voyage).  Five books are not shipped.  Eleven issues of someone else's paper are not shipped.  The mod is unfinished upstream; we ship this structure, not their draft.
+
+Tests: =tests/test-bards.c= (a performance pays from Personality, the unused song is one of ours from MIDI.BSA's names, the option off has no guild), =tests/test-skulduggery.c= (level does not scale the three skills when on, and does when off; the fence stock exists only when on), =tests/test-little-events.c= (the weather roll, the week-long city event, the option off), =tests/test-courier.c= (the pass, four main beats, an issue built from a raid, no imported text).  Quest sources in the tree are grep-clean of the mods' proper names for their articles and books.
+
+* Shared files
+
+This contract touches =docs/design/m23-contract.org=, =docs/design/00_index.org=, =docs/roadmap.org=, =docs/design/dfo-gap.org=, =README.org= and the version line in =AGENTS.md=.
+
+Later units append, and only their own lines:
+
+| File | Who appends |
+|------+-------------|
+| =src/config/lf-config.c= (then =make regen=) | the unit that owns the option, at the end of =property_sections= |
+| =src/librefall.h= | the unit, one include per new public header, at the end |
+| =src/lf-enums.h= and the hook reduction switch | a unit that had to add a hook, values after every existing one |
+| =docs/hooks/reference.org= | that same unit |
+| =src/scripting/lf-script-api-private.h= | nobody adds a module; append functions inside the area file named above |
+| =src/main.c=, =tools/lf-dump.h= | nobody, unless a unit's Landed section explains a flag or a dump subcommand |
+| the key binding catalogue | U23.4, the two chalk actions, unbound, group Interface |
+| =docs/api/headers.org=, =docs/00_index.org=, =docs/manual/options.org=, =docs/manual/controls.org= | each unit, for what it added |
+| =docs/licenses.org= | each unit, the verdict for the mods it touched |
+
+No two units edit the same new file.  Appending to =lf-config.c=, =librefall.h= and the docs indexes will conflict; the integration keeps both sides in unit order.
+
+* Saves
+
+New sections, each version 1, follow [[file:../save/conversion.org][save/conversion.org]].  Older saves load with the section absent, which is the classic state.
+
+| Section | Unit | Holds |
+|---------+------+-------|
+| =farms= | U23.3 | farms a raid destroyed |
+| =airship= | U23.4 | the owned airship, its hold, where it is |
+| =chalk= | U23.4 | marks per interior |
+
+No other unit bumps a section version unless its Landed section shows a round-trip that failed without one.
+
+* Exit
+
+U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the ASAN build, =make test-arena2= (a synthetic pack and a synthetic expansion sprite, never a downloaded mod), =make test-play=, =make test-window= for every unit that draws, and =make test-certify= once with every new option still at its default (a plain run) and once with the behaviour options on and no pack switch set (the packs need files the certification does not carry).  =config.mk= becomes 0.16.0 in that merge and nowhere earlier.
+
+* Out of scope
+
+- Mods the two films name that this list does not.
+- Porting a pack's C#, its prefab editor or its QGIS kit.
+- Writing World of Daggerfall's locations, Beautiful Cities' blocks or Fishguard's village ourselves.
+- DaggerBlood, Longer Loiter, Bossfall, DREAM.
+- Lives of Raiders' unshipped kidnapping, smuggling and ransom.
+- Online play of any of these.  A realm keeps the classic rules until a later milestone says otherwise.
+- Binding Y, or any other key a classic game already uses, to chalk.

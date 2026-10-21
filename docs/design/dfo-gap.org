@@ -248,7 +248,7 @@ Columns: status (missing / partial / done, with the librefall evidence), licence
 | MIDI out to a device | =midiOut.js= | done (U14.6, =audio.midi-out=: ALSA sequencer; not tried on real hardware; [[file:../audio/midi-out.org][audio/midi-out.org]]) | MIT | - | S | 14 |
 | Reduced motion, colour-blind and high-contrast palettes | =uiPrefs.js= | done (U14.8: =a11y.reduced-motion=, =a11y.flash-intensity=, =a11y.colour-blind= on libregnum's real filter, =a11y.high-contrast=) | MIT | - | S | 14 |
 | Tamriel continent beyond the bay | =Tamriel= | missing | MIT (map art: confirm) | art, lrg | M | 14 |
-| Beautiful villages and cities, World of Daggerfall, windmills, aquatic sprites | =Beautiful-Towns= and others | missing | re-derive / with credit | wdr, art | L | 9 (data as user mods) |
+| Beautiful villages and cities, World of Daggerfall, windmills, aquatic sprites | =Beautiful-Towns= and others | scheduled (M23 U23.1: the player's packs through M9's world data; aquatic sprites not in that unit) | re-derive / with credit | wdr, art | L | 23 |
 
 ** The sea
 

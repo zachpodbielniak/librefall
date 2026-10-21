@@ -15,7 +15,7 @@ native).
 - Executable: `librefall`; tools in `tools/` (e.g. `lf-dump`)
 - License: AGPL-3.0-or-later
 - Status and phase plan: `docs/roadmap.org`; user manual: `docs/manual/`; docs index: `docs/00_index.org`;
-  architecture: `docs/architecture.org`; current milestone contract: `docs/design/m7-contract.org`
+  architecture: `docs/architecture.org`; current milestone contract: `docs/design/m23-contract.org`
 
 ## Build Commands
 
@@ -130,7 +130,7 @@ bumps once (minor if any unit is a major feature, else micro).
   release.
 - **Milestones set the minor.** A milestone's completion bumps the minor to the version the
   roadmap gives it (`docs/roadmap.org`: M8 `v0.2.0`, M9 `v0.3.0`, M10 `v0.4.0` ... M19
-  `v0.13.0`, M21 `v0.14.0`, M22 `v0.15.0`; M20 is unscheduled), micro back to 0. Units merged before the milestone completes are micros of the
+  `v0.13.0`, M21 `v0.14.0`, M22 `v0.15.0`, M23 `v0.16.0`; M20 is unscheduled), micro back to 0. Units merged before the milestone completes are micros of the
   previous minor. Tag the milestone right after `make clean all`, `make tests` and `make gir`
   pass with zero warnings; the long opt-in suites (the ASAN build, `test-arena2`, `test-play`,
   `test-certify`, `test-window`) run afterwards, and every fix they need lands as its own micro
