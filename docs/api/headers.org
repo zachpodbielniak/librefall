@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall api
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-20T22:30:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.1.1
 
 Every header under =src/= that is not =*-private.h= is public: installed under =include/librefall/=, included by =src/librefall.h=, scanned into =Librefall-1.gir=.  Its gtk-doc comments are the API reference; the page beside it explains the design, the rules it ports and its tests.  =tests/test-m7-docs.c= fails when a public header is neither listed here nor named by any page under =docs/=, and when a link here points nowhere, so a new header comes with its documentation.
@@ -64,9 +64,12 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 
 | Header | Documented in |
 |--------+---------------|
+| =assets/lf-asset-catalog.h= | [[file:../assets/fetching.org][assets/fetching.org]] |
+| =assets/lf-asset-store.h= | [[file:../assets/fetching.org][assets/fetching.org]] |
 | =assets/lf-assets.h= | [[file:../assets/overview.org][assets/overview.org]] |
 | =assets/lf-model-batch.h= | [[file:../assets/overview.org][assets/overview.org]] |
 | =assets/lf-model-registry.h= | [[file:../mods/models.org][mods/models.org]] |
+| =assets/lf-nexus-client.h= | [[file:../assets/fetching.org][assets/fetching.org]] |
 
 * =src/audio/=
 

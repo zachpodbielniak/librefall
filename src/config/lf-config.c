@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "world-pack", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", "look",
+	"replacements", "dfmod", "assets", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", "look",
 	"guilds", "rules", NULL
 };
 
@@ -801,6 +801,10 @@ enum {
 	PROP_RULES_SKULDUGGERY,
 	PROP_QUESTS_LITTLE_EVENTS,
 	PROP_QUESTS_COURIER,
+	/* assets: the downloaded asset packs (--fetch-assets, docs/assets/fetching.org) */
+	PROP_ASSETS_DIR,
+	PROP_ASSETS_NEXUS_KEY_FILE,
+	PROP_ASSETS_NEXUS_URL,
 
 	N_PROPS
 };
@@ -7733,6 +7737,38 @@ lf_config_class_init(LfConfigClass *klass)
 		"do not, and an issue is written from a raid, a guild rank and a voyage. Off, the printer "
 		"sells nothing and no issue is written (M23)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:assets-dir:
+	 *
+	 * Where --fetch-assets and --install-asset put the asset packs, and
+	 * where the loaders look for them.
+	 */
+	properties[PROP_ASSETS_DIR] = g_param_spec_string("assets-dir", NULL,
+		"The directory of downloaded asset packs, one subdirectory per pack id; --fetch-assets "
+		"and --install-asset write there, and the .dfmod, world-data, world-pack, enemy and "
+		"animal loaders read it (null: $XDG_DATA_HOME/librefall/assets; --assets-dir)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:assets-nexus-key-file:
+	 *
+	 * The file holding the player's Nexus Mods API key.
+	 */
+	properties[PROP_ASSETS_NEXUS_KEY_FILE] = g_param_spec_string("assets-nexus-key-file", NULL,
+		"The file whose first line is your Nexus Mods API key (chmod 600 it); $NEXUS_API_KEY "
+		"wins over it (null: $XDG_CONFIG_HOME/librefall/nexus-api-key)",
+		NULL, RW_FLAGS);
+
+	/**
+	 * LfConfig:assets-nexus-url:
+	 *
+	 * The Nexus Mods API the packs are fetched through.
+	 */
+	properties[PROP_ASSETS_NEXUS_URL] = g_param_spec_string("assets-nexus-url", NULL,
+		"The Nexus Mods API base URL --fetch-assets and --install-asset nxm:// talk to "
+		"(tests and mirrors)",
+		"https://api.nexusmods.com", RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

@@ -195,6 +195,17 @@ DEP_CFLAGS += -DLF_HAS_GNUTLS=1 $(shell $(PKG_CONFIG) --cflags gnutls)
 DEP_LIBS += $(shell $(PKG_CONFIG) --libs gnutls)
 endif
 
+# Asset packs (--fetch-assets, --install-asset): the downloaded .7z, .zip
+# and .rar archives are unpacked with libarchive (Fedora:
+# libarchive-devel).  Optional: without it fetching and installing fail
+# with LF_ERROR_UNSUPPORTED naming the package; installed packs still
+# load.  HAS_LIBARCHIVE=0 builds without it even when it is installed.
+HAS_LIBARCHIVE ?= $(shell $(PKG_CONFIG) --exists libarchive 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_LIBARCHIVE),1)
+DEP_CFLAGS += -DLF_HAS_LIBARCHIVE=1 $(shell $(PKG_CONFIG) --cflags libarchive)
+DEP_LIBS += $(shell $(PKG_CONFIG) --libs libarchive)
+endif
+
 # Gaps (G10, U21.5): photo mode's JPEG and WebP files are encoded with the
 # system's libjpeg (Fedora: libjpeg-turbo-devel) and libwebp (Fedora:
 # libwebp-devel); raylib's vendored build has no JPEG encoder.  Optional:
@@ -355,3 +366,4 @@ show-config:
 	@echo "  ASAN/UBSAN   = $(ASAN)/$(UBSAN)"
 	@echo "  scripting    = lua=$(HAS_LUAJIT) python=$(HAS_PYTHON) gjs=$(HAS_GJS) gi=$(HAS_GI) crispy=$(HAS_CRISPY)"
 	@echo "  dfmod        = lz4=$(HAS_LZ4) lzma=$(HAS_LZMA)"
+	@echo "  assets       = libarchive=$(HAS_LIBARCHIVE)"

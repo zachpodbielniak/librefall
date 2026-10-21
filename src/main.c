@@ -44,6 +44,7 @@
 #define LF_EXIT_VR          (9)  /* --vr: no OpenXR runtime, headset or VR build */
 #define LF_EXIT_SANDBOX     (10) /* --sandbox could not be applied */
 #define LF_EXIT_CONTROL     (11) /* --headless: the control socket could not be opened */
+#define LF_EXIT_ASSETS      (12) /* --fetch-assets / --install-asset left a pack uninstalled */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -67,6 +68,11 @@ static gboolean   opt_list_features = FALSE;
 static gboolean   opt_no_window = FALSE;
 static gboolean   opt_list_mods = FALSE;
 static gboolean   opt_list_packs = FALSE;
+static gchar     *opt_assets_dir = NULL;
+static gchar     *opt_fetch_assets = NULL;
+static gchar    **opt_install_asset = NULL;
+static gchar     *opt_asset_pack = NULL;
+static gboolean   opt_list_assets = FALSE;
 /* M9 (U9.1): the replacement packs, handed to the game's Overhauls window */
 static LfOverhauls *replacement_packs = NULL;
 static gboolean   opt_no_mods = FALSE;
@@ -175,6 +181,19 @@ static GOptionEntry entries[] = {
 	{ "list-packs", 0, 0, G_OPTION_ARG_NONE, &opt_list_packs,
 	  "Find the replacement packs (replacements.dir), print their order, state and contents, "
 	  "and exit", NULL },
+	{ "assets-dir", 0, 0, G_OPTION_ARG_FILENAME, &opt_assets_dir,
+	  "Directory of the downloaded asset packs for this run (assets.dir)", "DIR" },
+	{ "fetch-assets", 0, 0, G_OPTION_ARG_STRING, &opt_fetch_assets,
+	  "Download asset packs from Nexus Mods with your API key into assets.dir and exit: all, "
+	  "or pack ids separated by commas (the packs they require come too)", "LIST" },
+	{ "install-asset", 0, 0, G_OPTION_ARG_FILENAME_ARRAY, &opt_install_asset,
+	  "Install an asset pack from an archive you downloaded or from the site's nxm:// link "
+	  "and exit (repeatable)", "FILE|NXM" },
+	{ "asset-pack", 0, 0, G_OPTION_ARG_STRING, &opt_asset_pack,
+	  "The pack id one --install-asset archive installs as, when its file name does not say", "ID" },
+	{ "list-assets", 0, 0, G_OPTION_ARG_NONE, &opt_list_assets,
+	  "List the asset packs: installed or not, version, Nexus file id and the option that "
+	  "turns each on, and exit", NULL },
 	{ "no-mods", 0, 0, G_OPTION_ARG_NONE, &opt_no_mods,
 	  "Start without loading any mod", NULL },
 	{ "new-game", 'n', 0, G_OPTION_ARG_NONE, &opt_new_game,
@@ -322,13 +341,16 @@ static const gchar help_description[] =
 	"  ~/.cache/librefall/config/        compiled C configuration cache\n"
 	"  ~/.local/share/librefall/mods/    mods (then mods.search-paths)\n"
 	"  ~/.cache/librefall/mods/          compiled crispy C mod cache\n"
+	"  ~/.local/share/librefall/assets/  downloaded asset packs (assets.dir, --assets-dir)\n"
+	"  ~/.config/librefall/nexus-api-key your Nexus Mods API key (chmod 600; or $NEXUS_API_KEY)\n"
 	"\n"
 	"Exit status:\n"
 	"  0 ok, 1 usage, 2 data missing or unreadable, 3 configuration,\n"
 	"  4 game failed, 5 --script failed to load, 6 --script never quit,\n"
 	"  7 --load failed, 8 --upgrade-saves failed, 9 --vr found no OpenXR\n"
 	"  runtime or headset, 10 --sandbox could not be applied, 11 the control\n"
-	"  socket could not be opened (--headless);\n"
+	"  socket could not be opened (--headless), 12 an asset pack was not\n"
+	"  installed (--fetch-assets, --install-asset);\n"
 	"  a --script's lf.test.quit(N) exits with N\n"
 	"\n"
 	"Examples:\n"
@@ -377,6 +399,12 @@ static const gchar help_description[] =
 	"  librefall --overworld --location \"Privateer's Hold\" --region \"Daggerfall\" --no-window\n"
 	"  librefall --list-mods\n"
 	"  librefall --list-packs\n"
+	"  librefall --list-assets\n"
+	"  librefall --fetch-assets all\n"
+	"  librefall --fetch-assets beautiful-cities,enemy-expansion --assets-dir ~/games/df-assets\n"
+	"  librefall --install-asset ~/Downloads/World\\ of\\ Daggerfall-249-1-3-1700000000.7z\n"
+	"  librefall --install-asset ~/Downloads/wod.7z --asset-pack world-of-daggerfall\n"
+	"  librefall --install-asset 'nxm://daggerfallunity/mods/249/files/1234?key=K&expires=E&user_id=U'\n"
 	"  librefall --no-mods --location Wayrest\n"
 	"  librefall -s mods.disabled=example-lua,example-python\n"
 	"  librefall --generate-yaml-config > ~/.config/librefall/config.yaml\n"
@@ -384,6 +412,228 @@ static const gchar help_description[] =
 	"  librefall --recompile\n"
 	"  librefall --generate-l10n-template > pack/Text/Librefall_Strings.csv\n"
 	"  librefall -s ui.language=de -s ui.translation-pack=~/packs/german\n";
+
+/*
+ * The asset packs (docs/assets/fetching.org): --install-asset, then
+ * --fetch-assets, then --list-assets, in that order when several are
+ * given, all before any game data is looked for.  Progress goes to
+ * stderr, the listing to stdout.  A pack left uninstalled exits
+ * LF_EXIT_ASSETS.
+ */
+
+/* the Nexus client, made on first need (it needs the API key) */
+static LfNexusClient *
+assets_client(
+	LfConfig        *config,
+	LfAssetCatalog  *catalog,
+	LfNexusClient  **client
+){
+	g_autoptr(GError) error = NULL;
+
+	if (*client != NULL)
+		return *client;
+	*client = lf_nexus_client_new_for_config(config, catalog, &error);
+	if (*client == NULL)
+		g_printerr("librefall: %s\n", error->message);
+	return *client;
+}
+
+/* one --install-asset argument: a local archive or an nxm:// link */
+static gboolean
+assets_install_one(
+	LfConfig        *config,
+	LfAssetCatalog  *catalog,
+	LfAssetStore    *store,
+	LfNexusClient  **client,
+	const gchar     *argument
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfAssetManifest) manifest = NULL;
+
+	if (g_ascii_strncasecmp(argument, "nxm://", 6) == 0) {
+		if (assets_client(config, catalog, client) == NULL)
+			return FALSE;
+		g_printerr("assets: installing from an nxm:// link\n");
+		manifest = lf_nexus_client_install_nxm(*client, store, catalog, argument, opt_asset_pack, &error);
+	} else {
+		g_autofree gchar *path = NULL;
+		g_autofree gchar *base = NULL;
+		g_autofree gchar *version = NULL;
+		LfAssetPack *pack;
+
+		path = lf_fs_expand_user_path(argument);
+		base = g_path_get_basename(path);
+		if (opt_asset_pack != NULL) {
+			pack = lf_asset_catalog_lookup(catalog, opt_asset_pack);
+			if (pack == NULL) {
+				g_printerr("librefall: --asset-pack: unknown asset pack \"%s\" (--list-assets lists them)\n",
+				           opt_asset_pack);
+				return FALSE;
+			}
+			lf_asset_catalog_infer_file(catalog, base, &version);
+		} else {
+			pack = lf_asset_catalog_infer_file(catalog, base, &version);
+			if (pack == NULL) {
+				g_printerr("librefall: --install-asset: cannot tell which pack %s is (Nexus names "
+				           "archives NAME-MOD-VERSION-TIME.7z); name it with --asset-pack ID\n", base);
+				return FALSE;
+			}
+		}
+		g_printerr("assets: installing %s from %s\n", lf_asset_pack_get_id(pack), path);
+		manifest = lf_asset_store_install_archive(store, lf_asset_pack_get_id(pack), path,
+		                                          lf_asset_pack_get_nexus_mod(pack), 0, base, version,
+		                                          &error);
+	}
+	if (manifest == NULL) {
+		g_printerr("librefall: --install-asset: %s\n", error->message);
+		return FALSE;
+	}
+	g_printerr("assets: %s installed in %s\n", manifest->id, manifest->path);
+	return TRUE;
+}
+
+/* --fetch-assets LIST */
+static gint
+assets_fetch(
+	LfConfig        *config,
+	LfAssetCatalog  *catalog,
+	LfAssetStore    *store,
+	LfNexusClient  **client
+){
+	g_autoptr(GPtrArray) packs = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *account = NULL;
+	gboolean premium;
+	guint installed;
+	guint i;
+
+	packs = lf_asset_catalog_resolve(catalog, opt_fetch_assets, &error);
+	if (packs == NULL) {
+		g_printerr("librefall: --fetch-assets: %s\n", error->message);
+		return LF_EXIT_USAGE;
+	}
+	if (!lf_asset_store_can_extract()) {
+		g_printerr("librefall: --fetch-assets: this librefall was built without libarchive and "
+		           "cannot unpack the packs (install the Fedora package libarchive-devel and rebuild)\n");
+		return LF_EXIT_ASSETS;
+	}
+	if (assets_client(config, catalog, client) == NULL)
+		return LF_EXIT_ASSETS;
+	if (!lf_nexus_client_validate(*client, &premium, &account, &error)) {
+		g_printerr("librefall: --fetch-assets: %s\n", error->message);
+		return LF_EXIT_ASSETS;
+	}
+	g_printerr("assets: Nexus Mods account %s (%s), into %s\n", account != NULL ? account : "?",
+	           premium ? "premium" : "free: the files pages are listed for you to download",
+	           lf_asset_store_get_dir(store));
+
+	installed = 0;
+	for (i = 0; i < packs->len; i++) {
+		g_autoptr(LfAssetManifest) manifest = NULL;
+		g_autoptr(GError) fetch_error = NULL;
+		LfAssetPack *pack;
+		gboolean up_to_date;
+
+		pack = (LfAssetPack *)g_ptr_array_index(packs, i);
+		g_printerr("assets: [%u/%u] %s (%s)\n", i + 1, packs->len, lf_asset_pack_get_id(pack),
+		           lf_asset_pack_get_name(pack));
+		manifest = lf_nexus_client_fetch_pack(*client, store, pack, premium, &up_to_date, &fetch_error);
+		if (manifest == NULL) {
+			g_printerr("assets:   not installed: %s\n", fetch_error->message);
+			continue;
+		}
+		installed++;
+		g_printerr("assets:   %s %s (file %u)\n", up_to_date ? "up to date at" : "installed",
+		           manifest->version != NULL ? manifest->version : "?", manifest->file_id);
+	}
+	g_printerr("assets: %u of %u packs installed\n", installed, packs->len);
+	return installed == packs->len ? LF_EXIT_OK : LF_EXIT_ASSETS;
+}
+
+/* --list-assets: one line per catalogue pack */
+static void
+assets_list(
+	LfAssetCatalog *catalog,
+	LfAssetStore   *store
+){
+	GPtrArray *packs;
+	guint i;
+
+	packs = lf_asset_catalog_get_packs(catalog);
+	g_print("Asset packs in %s%s:\n", lf_asset_store_get_dir(store),
+	        lf_asset_store_can_extract() ? "" : " (built without libarchive: cannot install)");
+	g_print("%-26s %-14s %-12s %-9s %s\n", "ID", "STATE", "VERSION", "FILE", "TURNED ON BY");
+	for (i = 0; i < packs->len; i++) {
+		g_autoptr(LfAssetManifest) manifest = NULL;
+		g_autoptr(GString) needed = NULL;
+		g_autofree gchar *file = NULL;
+		LfAssetPack *pack;
+		const gchar *option;
+		guint j;
+
+		pack = (LfAssetPack *)g_ptr_array_index(packs, i);
+		manifest = lf_asset_store_get_manifest(store, lf_asset_pack_get_id(pack));
+		option = lf_asset_pack_get_option(pack);
+		needed = g_string_new(NULL);
+		if (option == NULL) {
+			/* a dependency: which packs need it, or loaded whenever installed */
+			for (j = 0; j < packs->len; j++) {
+				LfAssetPack *other;
+
+				other = (LfAssetPack *)g_ptr_array_index(packs, j);
+				if (g_strv_contains(lf_asset_pack_get_requires(other), lf_asset_pack_get_id(pack)))
+					g_string_append_printf(needed, "%s%s", needed->len == 0 ? "needed by " : ", ",
+					                       lf_asset_pack_get_id(other));
+			}
+			if (needed->len == 0)
+				g_string_append(needed, "loads when installed");
+		}
+		file = manifest != NULL && manifest->file_id != 0 ? g_strdup_printf("%u", manifest->file_id) :
+		       g_strdup(manifest != NULL ? "local" : "-");
+		g_print("%-26s %-14s %-12s %-9s %s\n", lf_asset_pack_get_id(pack),
+		        manifest != NULL ? "installed" : "not installed",
+		        manifest != NULL && manifest->version != NULL ? manifest->version : "-",
+		        file, option != NULL ? option : needed->str);
+	}
+}
+
+static gint
+run_assets(LfConfig *config)
+{
+	g_autoptr(LfAssetStore) store = NULL;
+	g_autoptr(LfNexusClient) client = NULL;
+	LfAssetCatalog *catalog;
+	gint status;
+	guint i;
+
+	catalog = lf_asset_catalog_get_default();
+	if (catalog == NULL) {
+		g_printerr("librefall: the built-in asset catalogue is unusable\n");
+		return LF_EXIT_ASSETS;
+	}
+	if (opt_asset_pack != NULL &&
+	    (opt_install_asset == NULL || g_strv_length(opt_install_asset) != 1)) {
+		g_printerr("librefall: --asset-pack names the pack of exactly one --install-asset\n");
+		return LF_EXIT_USAGE;
+	}
+	store = lf_asset_store_new_for_config(config);
+	status = LF_EXIT_OK;
+
+	for (i = 0; opt_install_asset != NULL && opt_install_asset[i] != NULL; i++) {
+		if (!assets_install_one(config, catalog, store, &client, opt_install_asset[i]))
+			status = LF_EXIT_ASSETS;
+	}
+	if (opt_fetch_assets != NULL) {
+		gint fetched;
+
+		fetched = assets_fetch(config, catalog, store, &client);
+		if (fetched != LF_EXIT_OK)
+			status = fetched;
+	}
+	if (opt_list_assets)
+		assets_list(catalog, store);
+	return status;
+}
 
 /*
  * apply_c_config:
@@ -721,6 +971,8 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "debug-fixed-dt", opt_fixed_dt_value, NULL);
 	if (opt_saves_dir != NULL)
 		g_object_set(config, "saves-dir", opt_saves_dir, NULL);
+	if (opt_assets_dir != NULL)
+		g_object_set(config, "assets-dir", opt_assets_dir, NULL);
 	if (opt_perf_log != NULL)
 		g_object_set(config, "debug-perf-log", opt_perf_log, NULL);
 	/* the modern UI preset, before -s so single options still override */
@@ -2775,6 +3027,14 @@ main(
 		lf_l10n_bind_config(lf_l10n_get_default(), config);
 	}
 
+	/* asset packs are fetched, installed and listed with no game data */
+	if (opt_fetch_assets != NULL || opt_install_asset != NULL || opt_list_assets)
+		return run_assets(config);
+	if (opt_asset_pack != NULL) {
+		g_printerr("librefall: --asset-pack names the pack of an --install-asset archive\n");
+		return LF_EXIT_USAGE;
+	}
+
 	/* listing saves needs no game data either */
 	if (opt_list_saves)
 		return print_saves(config);
@@ -3025,6 +3285,10 @@ main(
 	g_strfreev(opt_set);
 	g_free(opt_mcp_socket);
 	g_free(opt_mcp_http);
+	g_free(opt_assets_dir);
+	g_free(opt_fetch_assets);
+	g_strfreev(opt_install_asset);
+	g_free(opt_asset_pack);
 
 	return status;
 }

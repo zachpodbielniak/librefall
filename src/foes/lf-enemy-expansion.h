@@ -31,6 +31,14 @@ G_BEGIN_DECLS
 #define LF_ENEMY_EXPANSION_TABLE "enemy-expansion"
 
 /**
+ * LF_ENEMY_EXPANSION_ASSET_PACK:
+ *
+ * The asset pack (data/tables/asset-packs.yaml) searched for the sprite
+ * files when foes.expansion-path is empty.
+ */
+#define LF_ENEMY_EXPANSION_ASSET_PACK "enemy-expansion"
+
+/**
  * lf_enemy_expansion_prepare:
  * @config: the configuration
  * @vfs: (nullable): the virtual file system, for a mounted bundle when
@@ -43,8 +51,9 @@ G_BEGIN_DECLS
  * The option off returns without reading the path, so a stale broken
  * path does not change a classic run. On, table changes to original
  * monsters always apply. A new id is added only when its sprite file is
- * in @foes.expansion-path, or, when that path is empty, a mounted bundle
- * already provides it. An explicitly set path that is missing or not a
+ * in @foes.expansion-path, or, when that path is empty, anywhere in the
+ * installed %LF_ENEMY_EXPANSION_ASSET_PACK asset pack (assets.dir) or on
+ * a mounted bundle. An explicitly set path that is missing or not a
  * directory is an error. On, with no sprite anywhere, one warning is
  * logged and the new ids are left out.
  *

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -24,6 +24,7 @@ The layer sits at the reader level: =LfBlocksFile= and =LfMapsFile= serve the ar
 
 | Source | Directory | Owner | Priority |
 |--------+-----------+-------+----------|
+| every installed asset pack (=assets.dir=, [[file:../assets/fetching.org][assets/fetching.org]]), in catalogue order | each =WorldData= directory in the pack (any case, four levels down) | =asset:<id>= | =LF_WORLD_DATA_PRIORITY_ASSETS= (500000) + its place in the catalogue |
 | every mounted =.dfmod= bundle, in load order | its =WorldData/= text assets | =dfmod:<name>= | =LF_WORLD_DATA_PRIORITY_DFMOD= (500) + its place in the load order |
 | every loaded mod, in load order | =<mod data directory>/WorldData/= (=data/WorldData/= by default; =data_path= in =mod.yaml= moves it) | the mod id | =LF_WORLD_DATA_PRIORITY_MODS= (1000) + its place in the load order |
 | the loose-file directory | =mods.world-data-path= (default =$XDG_DATA_HOME/librefall/WorldData=), Daggerfall Unity's =StreamingAssets/WorldData= | =loose= | =LF_WORLD_DATA_PRIORITY_LOOSE= (1000000) |

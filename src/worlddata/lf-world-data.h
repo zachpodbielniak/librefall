@@ -61,6 +61,18 @@ G_BEGIN_DECLS
 #define LF_WORLD_DATA_PRIORITY_LOOSE (1000000)
 
 /**
+ * LF_WORLD_DATA_PRIORITY_ASSETS:
+ *
+ * The priority of the first downloaded asset pack's WorldData
+ * directories (assets.dir, docs/assets/fetching.org); every later pack
+ * in the catalogue's load order gets one more.  Below
+ * %LF_WORLD_DATA_PRIORITY_LOOSE, so the player's own loose files still
+ * win, and above the mods, as a pack's loose WorldData is in Daggerfall
+ * Unity.
+ */
+#define LF_WORLD_DATA_PRIORITY_ASSETS (500000)
+
+/**
  * LF_WORLD_DATA_PRIORITY_OWNER:
  *
  * Passed as a priority: use the priority registered for the owner with

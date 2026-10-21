@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall rules tables
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.1.0
 
 * Purpose
@@ -97,6 +97,7 @@ The session holds a reference to the default set (=lf_session_get_tables()=); th
 | =arena-league= | U13.9 | the arena ladder: ranks, fee, purses, level and health scaling, the champions' enemy ids and titles ([[file:../activities/arena.org][activities/arena.org]]) | enemy ids (DFU, MIT); numbers and titles librefall's |
 | =crimes= | U6.6 | per crime (=LfCrime= nicks): the legal reputation a witnessed crime costs, the court's penalty (points per legal reputation point, base, minimum, maximum); the guards' cap and count, the arrest, witness and pickpocket distances, the city watch's enemy id ([[file:../crime/crime.org][crime/crime.org]], [[file:../crime/court.org][crime/court.org]]) | DFU =PlayerEntity.reputationLossPerCrime=, =DaggerfallCourtWindow= (FALL.EXE offset 0x1B34E0), =SpawnCityGuards=, =PlayerActivate.PickpocketDistance= |
 | =estate= | U13.5 | the property market (base values, listing chances, the drift, region conditions' chances and price effects, rent, upkeep, repairs), tenants, the furniture catalog, businesses (setup costs, demand, prices, staff, events) and investments (deposit terms, ventures, shares, bonds, stakes) ([[file:../economy/estate.org][economy/estate.org]]) | librefall's own numbers |
+| =asset-packs= | assets | the asset packs librefall downloads for the player: id, name, Nexus Mods page, the file to pick (=file=, =match=, =exclude=), =requires= (listed earlier: the load order) and the =option= that turns it on ([[file:../assets/fetching.org][assets/fetching.org]]) | Nexus Mods pages, looked up 2026-10-21; page numbers and file names only |
 | =ships= | U15.1 | the five ship types (rig, price, hull, cargo, crew, oars, sail, turn, acceleration, mass, length, beam, depth, masts, block coefficient), the wind the sails are rated in, the upgrades, the crew hall's fee, the resale share, the harbours' berth depth, quay reach and berths ([[file:../sea/ships.org][sea/ships.org]]) | librefall's own; behaviour re-derived from Come Sail Away's description |
 
 ** The mobiles table: exactly which fields and why

@@ -1,0 +1,177 @@
+#+title: Fetching asset packs
+#+description: --fetch-assets, --install-asset and --list-assets: the asset-pack catalogue, the Nexus Mods API flow, premium and free accounts, nxm:// links, the assets directory, its manifest, the extraction safety rules and what loads from where
+#+authors: Zach Podbielniak
+#+categories: librefall assets packs nexus
+#+created: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 0.16.3
+
+* Overview
+
+The M23 features that draw new art (the world packs, the enemy expansion's new foes, the reanimated animals) use the player's own copies of community packs ([[file:../world/packs.org][world/packs.org]], [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]], [[file:../look/animal-frames.org][look/animal-frames.org]]).  librefall never ships or redistributes those packs.  All of them are published on Nexus Mods, game domain =daggerfallunity= (game 2927), and librefall downloads them for the player, with the player's own Nexus Mods account, from the author's page into one directory:
+
+#+begin_src sh
+librefall --fetch-assets all                 # a premium account: everything, with dependencies
+librefall --fetch-assets beautiful-cities    # one pack and the seven it is built on
+librefall --list-assets                      # what is installed, and which option turns it on
+#+end_src
+
+The packs then load by themselves the next time the game starts: nothing has to be copied into a Daggerfall Unity tree, and no =dfmod.mods-dir= is needed.  The option that turns a feature on (=world-pack.beautiful-cities=, =foes.expansion=) is still the player's choice.
+
+Three pieces, all in =src/assets/=:
+
+| Type | Header | Role |
+|------+--------+------|
+| =LfAssetCatalog=, =LfAssetPack= | =assets/lf-asset-catalog.h= | the packs librefall knows (=data/tables/asset-packs.yaml=), dependency expansion, the file choice, archive name inference |
+| =LfAssetStore=, =LfAssetManifest= | =assets/lf-asset-store.h= | the assets directory: installed packs and their manifests, safe extraction (libarchive), the searches the loaders use; no network |
+| =LfNexusClient=, =LfNexusFile= | =assets/lf-nexus-client.h= | the Nexus Mods v1 REST API over libsoup 3: validate, files, download links, the download, the fetch and nxm:// flows |
+
+The store is separate from the client so everything on disk is testable without HTTP.  =src/main.c= runs the three flags before any game data is looked for, like the other listing flags.
+
+* The catalogue
+
+=data/tables/asset-packs.yaml= is an embedded, provenance-tagged table ([[file:../rules/tables.org][rules/tables.org]]).  It holds page numbers and file names only, looked up on Nexus Mods on 2026-10-21.  A pack's =requires= must be listed earlier in the table, so the table order is the load order: a pack wins over the packs it is built on.  =lf_asset_catalog_new_from_tables()= validates the whole table first (unique ids, unique pages, known requirements listed earlier, a known =match=).
+
+| Pack id | Name | Nexus mod | File picked (category MAIN) | Requires | Turned on by |
+|---------+------+-----------+-----------------------------+----------+--------------|
+| =rmb-resource-pack= | RMB Resource Pack | 528 | name starts "RMB Resource Pack", not OSX or Android | | needed by the city and village packs |
+| =fixed-desert-architecture= | Fixed Desert Architecture | 333 | starts "Fixed Desert Architecture", not Android | | needed by the city and village packs |
+| =expanded-textures= | Daggerfall Expanded Textures | 307 | starts "DET - Standard release" | | needed by World of Daggerfall and the city and village packs |
+| =det-harvestable-crops= | DET Harvestable Crops | 882 | starts "DET Harvestable Crops", not Android | | needed by the city and village packs |
+| =rosys-resources= | Rosy's Resources | 1053 | starts "Rosy's Resources (Linux)" (page 1053 is the Interior Enrichment Project; only this file) | | needed by Beautiful Cities |
+| =new-paintings= | New Paintings | 417 | starts "New Paintings", not the HD pack | | needed by Beautiful Cities |
+| =windmills= | Windmills of Daggerfall | 33 | contains "(Windows)(Linux)(Mac)" | | =world-pack.windmills= |
+| =world-of-daggerfall= | World of Daggerfall | 249 | starts "World of Daggerfall", not Android or OSX | =expanded-textures= | =world-pack.world-of-daggerfall= |
+| =beautiful-villages= | Beautiful Villages of Daggerfall | 566 | starts "Beautiful Villages of Daggerfall", not Android | =expanded-textures=, =fixed-desert-architecture=, =rmb-resource-pack=, =windmills=, =det-harvestable-crops= | =world-pack.beautiful-villages= |
+| =beautiful-cities= | Beautiful Cities of Daggerfall | 720 | starts "Beautiful Cities of Daggerfall", not Android | =rmb-resource-pack=, =windmills=, =fixed-desert-architecture=, =expanded-textures=, =det-harvestable-crops=, =rosys-resources=, =new-paintings= | =world-pack.beautiful-cities= |
+| =fishguard= | Village of Fishguard | 584 | starts "Village of Fishguard (Vanilla)" | | =world-pack.fishguard= |
+| =enemy-expansion= | Daggerfall Enemy Expansion | 372 | starts "Daggerfall Enemy Expansion", not Android, not "Sans Spiders" | | =foes.expansion= |
+| =reanimated-animals= | Reanimated Animals | 804 | starts "Reanimated Animals (Linux)" | | =look.animal-frames= (empty) |
+| =fixed-dungeon-exteriors= | Fixed Dungeon Exteriors | 225 | starts "Fixed Dungeon Exteriors", not Android | | loads when installed; its =.dfmod= wins over =world.dungeon-exteriors= =matched= |
+
+** Finding My Religion is not included
+
+Nexus lists Finding My Religion (344) as a requirement of the city and village packs.  It is a C# code mod; librefall does not run a =.dfmod='s C#, so it is not in the catalogue and is never downloaded.  The world packs' data loads without it.
+
+** Choosing a file
+
+A page holds many files: old versions, Android and macOS builds, optional extras.  The choice is data, not code.  Each row names =file=, a =match= (=exact=, =prefix= or =contains=) and =exclude= words.  Names are compared with everything but letters and digits dropped and case folded, so "Rosy's Resources (Linux)" and "Rosy’s Resources - Linux" are the same name and a changed separator on the site does not lose the file.  A name holding an excluded word never matches.  Among the files of category =MAIN= that match, the newest by upload time wins (=lf_nexus_pick_file()=).  When nothing matches, the fetch says so and names the files page; =--install-asset FILE --asset-pack ID= installs a file picked by hand.
+
+** Dependencies
+
+=--fetch-assets beautiful-cities= also fetches the seven packs it is built on.  =lf_asset_catalog_resolve()= takes =all= or ids separated by commas, adds every requirement recursively, and returns each pack once in load order, requirements first.  An unknown id is a usage error (exit status 1).
+
+* The Nexus Mods API
+
+The client talks to the v1 REST API at =assets.nexus-url= (default =https://api.nexusmods.com=; a test or a mirror sets another).  Every API request carries the headers =apikey=, =Application-Name: librefall= and =Application-Version: <librefall version>=.
+
+1. =GET /v1/users/validate.json=: is the key accepted, and is the account premium (=is_premium=)?
+2. For each pack, =GET /v1/games/daggerfallunity/mods/MOD/files.json=: the page's files; the file is chosen as above.  A pack already installed with the same file id is skipped ("up to date"); nothing is downloaded.
+3. Premium: =GET /v1/games/daggerfallunity/mods/MOD/files/FILE/download_link.json=, a list of ={"name", "short_name", "URI"}= mirrors; the first =URI= is used.
+4. The archive is streamed into a private =<assets.dir>/.download-ID-XXXXXX/= directory, installed (below), and the download is removed.
+
+The API key goes to the API only.  The download link points at the site's CDN and is requested without the key.  Neither the key nor an nxm:// link's key appears in a message: errors name the request path, never its query.  Replies are capped (16 MiB of JSON, the archive at the extraction cap) and read field by field: an HTTP error is a =GError= with the status and the API's own =message= (=LF_ERROR_NOT_ALLOWED= for 403, =LF_ERROR_NOT_FOUND= for 404, a 401 says the key was refused), malformed JSON is =LF_ERROR_INVALID_DATA=, and no reply crashes the program.
+
+** Premium and free accounts
+
+Nexus Mods gives download links through the API only to premium accounts.  With a free account, =--fetch-assets= still validates the key and finds each pack's file, then prints its files page instead of downloading:
+
+#+begin_example
+assets: [7/8] windmills (Windmills of Daggerfall)
+assets:   not installed: Windmills of Daggerfall: a free Nexus Mods account cannot download through the API; open https://www.nexusmods.com/daggerfallunity/mods/33?tab=files&file_id=1234, then run librefall --install-asset with the downloaded archive (or with the page's "Mod Manager Download" nxm:// link)
+#+end_example
+
+The exit status is 12 when any requested pack was not installed.  From there, either:
+
+- download the file with the site's "Manual download" button and run =librefall --install-asset ~/Downloads/<file>.7z=, or
+- copy the link of the site's "Mod Manager Download" button and run =librefall --install-asset 'nxm://daggerfallunity/mods/MOD/files/FILE?key=K&expires=E&user_id=U'= (quoted: the shell would split it at =&=).
+
+** The nxm:// link
+
+The site's "Mod Manager Download" link is =nxm://daggerfallunity/mods/MOD/files/FILE?key=K&expires=E&user_id=U=.  Its =key= and =expires= are the site's permission for that one download, and the API accepts them from a free account: =lf_nexus_client_install_nxm()= passes them as query parameters to =download_link.json=, downloads the first URI and installs it.  A link for another game, or a path that is not =/mods/MOD/files/FILE=, is refused.  The pack is the catalogue pack of page MOD, or the one =--asset-pack ID= names.  An expired link is refused by the site (HTTP 403, exit status 12); copy a fresh one.  librefall does not register itself as the desktop's nxm:// handler.
+
+** The API key
+
+The key is the player's own, from https://www.nexusmods.com/users/myaccount?tab=api (the "Personal API Key").  librefall reads it from:
+
+1. =$NEXUS_API_KEY=, when set and not empty, then
+2. the first line of =assets.nexus-key-file= (default =$XDG_CONFIG_HOME/librefall/nexus-api-key=, =~/.config/librefall/nexus-api-key=), whitespace trimmed.
+
+#+begin_src sh
+install -m 600 /dev/null ~/.config/librefall/nexus-api-key
+$EDITOR ~/.config/librefall/nexus-api-key
+#+end_src
+
+The key file should be =chmod 600=: a key file other users can read is still used, and a message says to fix its mode.  Without a key, =--fetch-assets= and an nxm:// install stop with the place to put one (exit status 12).  A local archive needs no key.
+
+* Installing an archive
+
+=--install-asset FILE= installs an archive the player downloaded.  The pack comes from the Nexus file name, =<name>-<mod>-<version parts>-<timestamp>.<7z|zip|rar>= (=World of Daggerfall-249-1-3-1700000000.7z= is page 249, version 1.3): the first dash-separated number that is a catalogue page names the pack (=lf_asset_catalog_infer_file()=).  A renamed archive needs =--asset-pack ID=.  Its manifest records file id 0 ("local" in =--list-assets=), so a later =--fetch-assets= of that pack downloads the newest file over it.
+
+* The assets directory
+
+=assets.dir= (=--assets-dir= for one run; default =$XDG_DATA_HOME/librefall/assets=, =~/.local/share/librefall/assets=; a leading =~/= is the home directory).  Profiles share it.  One directory per installed pack, named by its id:
+
+#+begin_example
+~/.local/share/librefall/assets/
+  windmills/
+    librefall-asset.yaml          the manifest
+    ...                           the archive's files, as they are in it
+  beautiful-cities/
+    librefall-asset.yaml
+    ...
+#+end_example
+
+The manifest:
+
+#+begin_src yaml
+# Written by librefall when it installed this pack; do not edit.
+id: "windmills"
+nexus-mod: 33
+file-id: 1234
+file-name: "Windmills of Daggerfall-33-1-0-1700000000.zip"
+version: "1.0"
+installed: 1792000000
+installed-at: "2026-10-21T22:00:00Z"
+#+end_src
+
+A pack counts as installed when its directory (a real directory, not a link) holds a manifest naming that id.  Directories starting with a dot (=.staging-*=, =.download-*=, =.old-*=) are work in progress and never count.  To remove a pack, remove its directory.
+
+** Extraction and its safety rules
+
+Archives are untrusted input.  =lf_asset_store_install_archive()= unpacks with libarchive (any of its formats: =.7z=, =.zip=, =.rar=, tar):
+
+- Into =<assets.dir>/.staging-ID-XXXXXX= first.  Only when the whole archive extracted and the manifest is written is it renamed to =<assets.dir>/ID=.  An older install is swapped out in one step (=renameat2= =RENAME_EXCHANGE=, with a two-rename fallback on file systems without it) and then removed, so the pack is never half there and a failed update leaves the old version untouched.
+- An entry with an absolute path, a drive letter (=C:=) or a =..= component fails the install.  =\= separates like =/= (Windows zips); empty and =.= components drop out.
+- A symbolic link whose target is absolute or holds =..= fails the install (a link through another link can climb out even when its text looks inside, so =..= is refused outright).  A downward link is created, but nothing is ever written through one: every directory is opened with =O_NOFOLLOW= from a descriptor of the staging directory, and files are created with =O_EXCL | O_NOFOLLOW=.
+- A hard link must point at a file already extracted in the same archive.
+- A device, FIFO or socket fails the install.
+- At most =LF_ASSET_STORE_MAX_ENTRIES= (200000) entries and =LF_ASSET_STORE_MAX_BYTES= (4 GiB) extracted (=lf_asset_store_set_limits()=).
+
+Any failure removes the staging directory (without following links) and names the archive and the entry.
+
+** Without libarchive
+
+libarchive is optional at build time (=LF_HAS_LIBARCHIVE=, pkg-config =libarchive=; Fedora =libarchive-devel=, Arch =libarchive=, Ubuntu =libarchive-dev=; =packaging/deps.yaml= group =asset-packs=).  Built without it, =--fetch-assets= stops before contacting Nexus and =--install-asset= fails with =LF_ERROR_UNSUPPORTED= naming the Fedora package; =--list-assets= says so, and packs already on disk still load.  =make HAS_LIBARCHIVE=0= builds without it on purpose.
+
+* What loads from where
+
+Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4) directory levels, in name order, never through a symbolic link, and always after the player's explicit settings, so an explicit path still wins.  The archives' layouts were not inspected for this change (nothing was downloaded); the loaders assume the Daggerfall Unity layouts these packs are published in and look for them anywhere in the pack.
+
+| What | Where in a pack | Loaded by | Order |
+|------+-----------------+-----------+-------|
+| =.dfmod= bundles | every directory holding a =.dfmod= | =lf_dfmod_library_configure()= ([[file:../mods/dfmod.org][mods/dfmod.org]]) | after =dfmod.mods-dir= and =dfmod.dfu-path=, the packs in catalogue order: a bundle name already found in a configured directory is that copy (the first found is used), and among different bundles a later one wins, so a pack wins over the packs it is built on; =dfmod.disabled= still applies |
+| world data | every =WorldData= directory (any case) | the session's world-data step ([[file:../mods/world-data.org][mods/world-data.org]]) | owner =asset:ID=, priority =LF_WORLD_DATA_PRIORITY_ASSETS= (500000) plus the pack's place: below the loose =mods.world-data-path= directory, above the mods and bundles; only with =mods.world-data= on |
+| the world-pack check | the installed pack itself | =lf_world_packs_check()= ([[file:../world/packs.org][world/packs.org]]) | an installed pack counts as present by its id and its published name; the error for a missing pack adds "run librefall --fetch-assets ID" and names the assets directory |
+| enemy sprites | a file of the sprite's name anywhere | =lf_enemy_expansion_prepare()= ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) | with =foes.expansion-path= empty: the =enemy-expansion= pack, then a mounted bundle; a set path is used alone |
+| animal frames | the parent of the first =Textures= directory, else the first directory holding a frame named for an animal (=horse.png=, =cat.0.png=) | =lf_animal_frames_install()= ([[file:../look/animal-frames.org][look/animal-frames.org]]) | with =look.animal-frames= empty: the =reanimated-animals= pack overlaid as =animal-frames=; neither found: a message and the game's sprites; a set path is used alone |
+
+A pack published as a =.dfmod= (the usual case) applies through the first row whatever else it holds.  Installing a pack loads its bundles and world data at the next start whether or not its option is on, as a bundle in =dfmod.mods-dir= does; the option turns on the feature that needs it.
+
+* Nothing is redistributed
+
+librefall's repository and packages hold only the catalogue: page numbers, pack names and the names of the files to pick.  The archives travel from the author's Nexus Mods page to the player's own disk, through the player's own account, at the player's request, exactly as a manual download would ([[file:../licenses.org][licenses.org]]).  The tests use archives they write themselves and a local fake server; nothing contacts Nexus Mods and no real key is read.
+
+* Tests
+
+=tests/test-asset-packs.c= (hermetic: isolated XDG directories, =NEXUS_API_KEY= unset, a =SoupServer= on 127.0.0.1 with a random port reached through =assets.nexus-url=, archives written with libarchive): the built-in catalogue (unique ids, requirements earlier, real options, Finding My Religion absent), dependency expansion and its order, the file choice and exclusions, the archive name inference, nxm:// parsing, =.zip= and =.7z= installs, an atomic reinstall and a failed update that keeps the old one, refused traversal, absolute paths, escaping symbolic and hard links, writing through a link and the size cap with nothing left behind, the key's sources, a premium fetch end to end (the key reaches the API and not the CDN; a second fetch is "up to date"), a free account's message and the nxm:// install, HTTP errors and malformed JSON, the command line (exit statuses 0, 1 and 12, =--assets-dir= and =-s assets.dir=, =--install-asset FILE=, =--list-assets=), and the loaders (=.dfmod= directories and their order, the world-pack check, the enemy sprite, the animal frames).  Built without libarchive, the tests that need it skip.

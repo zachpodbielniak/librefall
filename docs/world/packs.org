@@ -3,12 +3,14 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world packs
 #+created: 2026-10-21T00:00:00-04:00
-#+updated: 2026-10-21T00:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.15.17
 
 * Overview
 
 =src/world/lf-world-packs.h= is the check =lf_session_new()= runs after the loose world-data directory has been loaded (M23, U23.1).  The packs themselves are not read here.  A =.dfmod= and a loose =WorldData= directory already apply through the M9 loaders ([[file:../mods/world-data.org][mods/world-data.org]], [[file:../mods/dfmod.org][mods/dfmod.org]]).  A switch that is off does not look for its pack, and files already mounted still apply.  A switch that is on requires the pack's published name to be present, or the session does not start.
+
+A pack installed with =librefall --fetch-assets= (or =--install-asset=) under =assets.dir= counts as present by its catalogue id and its published name; its =.dfmod= bundles and =WorldData= files load from there ([[file:../assets/fetching.org][assets/fetching.org]]).  A missing pack's error adds =run librefall --fetch-assets ID= and names the assets directory among the places looked in.
 
 The names are matched with spaces, punctuation and case dropped, one file or directory at a time.  =World of Daggerfall.dfmod= and =WorldOfDaggerfall= are the same pack.  =windmills= does not match a block named =WINDMILL=.  The places looked in are the loose world-data directory (and one directory under it), =dfmod.mods-dir=, =dfmod.dfu-path= and that tree's =DaggerfallUnity_Data/StreamingAssets/Mods=, plus any world-data key or owner already registered.  A missing directory is named in the error.  A path that exists and is not a directory, or a directory that cannot be listed, is an error and is not a silent fallback.
 
@@ -45,4 +47,4 @@ There is no option of its own.  The texture archive already overlays through a m
 
 * What is not done
 
-No pack is shipped.  The Iliac Bay is not redrawn, World of Daggerfall's location list is not generated, and Fishguard is not rebuilt.  A =.dfmod='s C# never runs.
+No pack is shipped; =--fetch-assets= downloads it from the author's page with the player's own Nexus Mods account.  Finding My Religion, which Nexus lists for the city and village packs, is a C# code mod and is not fetched or required.  The Iliac Bay is not redrawn, World of Daggerfall's location list is not generated, and Fishguard is not rebuilt.  A =.dfmod='s C# never runs.

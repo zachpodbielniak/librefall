@@ -218,6 +218,38 @@ lf_dfmod_library_autodetect(const gchar *home)
 	return NULL;
 }
 
+/*
+ * add_asset_pack_dirs:
+ * Every directory of an installed asset pack (assets.dir, down to
+ * LF_ASSET_STORE_SEARCH_DEPTH levels) that holds a .dfmod, packs in the
+ * catalogue's load order.  Not required: a pack removed since is simply
+ * gone.  Added after the configured directories: a bundle name already
+ * found in an earlier directory is skipped, so the player's own copy in
+ * dfmod.mods-dir or dfmod.dfu-path is the one used.
+ */
+static void
+add_asset_pack_dirs(
+	LfDfmodLibrary *self,
+	LfConfig       *config
+){
+	g_autoptr(LfAssetStore) store = NULL;
+	g_autoptr(GPtrArray) installed = NULL;
+	guint i;
+
+	store = lf_asset_store_new_for_config(config);
+	installed = lf_asset_store_list_installed(store, lf_asset_catalog_get_default());
+	for (i = 0; i < installed->len; i++) {
+		g_auto(GStrv) dirs = NULL;
+		LfAssetManifest *manifest;
+		guint j;
+
+		manifest = (LfAssetManifest *)g_ptr_array_index(installed, i);
+		dirs = lf_asset_store_find_dirs_with_suffix(store, manifest->id, ".dfmod");
+		for (j = 0; dirs[j] != NULL; j++)
+			lf_dfmod_library_add_directory(self, dirs[j], FALSE);
+	}
+}
+
 gboolean
 lf_dfmod_library_configure(
 	LfDfmodLibrary  *self,
@@ -291,6 +323,7 @@ lf_dfmod_library_configure(
 		if (found != NULL)
 			lf_dfmod_library_add_directory(self, found, FALSE);
 	}
+	add_asset_pack_dirs(self, config);
 	return ok;
 }
 

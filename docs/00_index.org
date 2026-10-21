@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall index
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 0.5.0
 
 * Overview
@@ -21,7 +21,7 @@
 - [[file:configuration/00_index.org][configuration/]]: YAML configuration, C configuration, generated option reference
 - [[file:hooks/00_index.org][hooks/]]: the hook bus, reductions, hook point reference
 - [[file:installation/00_index.org][installation/]]: finding the Daggerfall data (Steam, GOG, Wine, env vars)
-- [[file:assets/00_index.org][assets/]]: virtual filesystem, texture overrides, model batching
+- [[file:assets/00_index.org][assets/]]: virtual filesystem, texture overrides, model batching, downloading the asset packs ([[file:assets/fetching.org][assets/fetching.org]])
 - [[file:mods/00_index.org][mods/]]: mod packaging and scripting backends
 - [[file:formats/00_index.org][formats/]]: Daggerfall file formats (one page per reader)
 - [[file:world/00_index.org][world/]]: coordinates, terrain, locations, dungeons, lighting, weather

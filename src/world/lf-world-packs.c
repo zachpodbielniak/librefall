@@ -23,15 +23,16 @@ typedef struct {
 	const gchar *title;
 	const gchar *needle;
 	const gchar *needle_also; /* a second accepted spelling, or NULL */
+	const gchar *asset_id;    /* the asset-packs catalogue id, or NULL */
 } PackName;
 
 /* the five switches, in the order a missing pack is reported */
 static const PackName switch_packs[] = {
-	{ "world-pack-world-of-daggerfall", "World of Daggerfall", "worldofdaggerfall", NULL },
-	{ "world-pack-beautiful-cities", "Beautiful Cities", "beautifulcities", NULL },
-	{ "world-pack-beautiful-villages", "Beautiful Villages", "beautifulvillages", NULL },
-	{ "world-pack-windmills", "Windmills", "windmills", NULL },
-	{ "world-pack-fishguard", "Fishguard", "fishguard", NULL }
+	{ "world-pack-world-of-daggerfall", "World of Daggerfall", "worldofdaggerfall", NULL, "world-of-daggerfall" },
+	{ "world-pack-beautiful-cities", "Beautiful Cities", "beautifulcities", NULL, "beautiful-cities" },
+	{ "world-pack-beautiful-villages", "Beautiful Villages", "beautifulvillages", NULL, "beautiful-villages" },
+	{ "world-pack-windmills", "Windmills", "windmills", NULL, "windmills" },
+	{ "world-pack-fishguard", "Fishguard", "fishguard", NULL, "fishguard" }
 };
 
 /*
@@ -41,18 +42,18 @@ static const PackName switch_packs[] = {
  * accepted under either spelling of the apostrophe.
  */
 static const PackName city_requires[] = {
-	{ NULL, "RMB Resource Pack", "rmbresource", NULL },
-	{ NULL, "Fixed Desert Architecture", "fixeddesert", NULL },
-	{ NULL, "Daggerfall Expanded Textures", "expandedtextures", NULL },
-	{ NULL, "DET Harvestable Crops", "harvestablecrops", NULL },
-	{ NULL, "Rosy's Resources", "rosysresources", "rosyresources" },
-	{ NULL, "New Paintings", "newpaintings", NULL }
+	{ NULL, "RMB Resource Pack", "rmbresource", NULL, "rmb-resource-pack" },
+	{ NULL, "Fixed Desert Architecture", "fixeddesert", NULL, "fixed-desert-architecture" },
+	{ NULL, "Daggerfall Expanded Textures", "expandedtextures", NULL, "expanded-textures" },
+	{ NULL, "DET Harvestable Crops", "harvestablecrops", NULL, "det-harvestable-crops" },
+	{ NULL, "Rosy's Resources", "rosysresources", "rosyresources", "rosys-resources" },
+	{ NULL, "New Paintings", "newpaintings", NULL, "new-paintings" }
 };
 
 /* refused over the city layouts: a message, not a mount on top */
 static const PackName city_refuses[] = {
-	{ NULL, "Visitable Crypts", "visitablecrypts", NULL },
-	{ NULL, "Town Graveyard Dungeons", "towngraveyard", NULL }
+	{ NULL, "Visitable Crypts", "visitablecrypts", NULL, NULL },
+	{ NULL, "Town Graveyard Dungeons", "towngraveyard", NULL, NULL }
 };
 
 /* letters and digits only, folded to lower case; the caller frees it */
@@ -260,6 +261,41 @@ add_dfu_mod_dirs(
 	}
 }
 
+/*
+ * scan_asset_packs:
+ * The packs installed under assets.dir count by their catalogue id and
+ * published name (folded like every other name).  Only installed packs,
+ * those with a manifest: a .staging- or .download- directory left by an
+ * interrupted fetch never counts.  The assets directory is named in the
+ * error after the scan.
+ */
+static void
+scan_asset_packs(
+	LfConfig    *config,
+	GPtrArray   *names,
+	GPtrArray   *dirs
+){
+	g_autoptr(LfAssetStore) store = NULL;
+	g_autoptr(GPtrArray) installed = NULL;
+	LfAssetCatalog *catalog;
+	guint i;
+
+	store = lf_asset_store_new_for_config(config);
+	catalog = lf_asset_catalog_get_default();
+	installed = lf_asset_store_list_installed(store, catalog);
+	for (i = 0; i < installed->len; i++) {
+		LfAssetManifest *manifest;
+		LfAssetPack *pack;
+
+		manifest = (LfAssetManifest *)g_ptr_array_index(installed, i);
+		add_folded(names, manifest->id);
+		pack = catalog != NULL ? lf_asset_catalog_lookup(catalog, manifest->id) : NULL;
+		if (pack != NULL)
+			add_folded(names, lf_asset_pack_get_name(pack));
+	}
+	remember_dir(dirs, lf_asset_store_get_dir(store));
+}
+
 static gboolean
 missing_pack(
 	const PackName  *pack,
@@ -269,8 +305,13 @@ missing_pack(
 	gchar *where;
 
 	where = looked_in(dirs);
-	g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
-	            "%s was not found in %s", pack->title, where);
+	if (pack->asset_id != NULL)
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s was not found in %s; run librefall --fetch-assets %s",
+		            pack->title, where, pack->asset_id);
+	else
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+		            "%s was not found in %s", pack->title, where);
 	g_free(where);
 	return FALSE;
 }
@@ -358,6 +399,7 @@ lf_world_packs_check(
 	for (i = 0; i < dirs->len; i++)
 		scan_directory((const gchar *)g_ptr_array_index(dirs, i), TRUE, names, &unreadable);
 	scan_world_data(world_data, names);
+	scan_asset_packs(config, names, dirs);
 	if (unreadable) {
 		gchar *where;
 

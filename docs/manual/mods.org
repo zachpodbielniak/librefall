@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-17T20:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
 #+version: 1.0.0
 
 librefall has two kinds of add-on content, both found in the same mod directories:
@@ -74,6 +74,18 @@ What is used and what is not:
 - not used: the mod's C# code (librefall never runs it: the features of script mods come from librefall's own mods), crunch-compressed textures, sounds imported as Vorbis (Unity's default; the FMOD format they are stored in drops part of the Vorbis stream, so they cannot be rebuilt: use the mod's loose-file release if it has one), meshes, prefabs and materials.
 
 Decoded files are cached in =~/.cache/librefall/dfmod/= the first time the game asks for them (a bundle that changes gets a new cache folder; the cache can be deleted at any time).  Bundles are never modified, and librefall ships none.
+
+** Downloading the packs
+
+The packs the M23 features draw with (World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard and the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals, Fixed Dungeon Exteriors) do not have to be copied anywhere by hand.  With your Nexus Mods API key in =~/.config/librefall/nexus-api-key= (=chmod 600=) or =$NEXUS_API_KEY=:
+
+#+begin_src sh
+librefall --fetch-assets beautiful-cities     # and the seven packs it is built on
+librefall --fetch-assets all
+librefall --list-assets
+#+end_src
+
+They go to =~/.local/share/librefall/assets/= (=assets.dir=, =--assets-dir=), one folder per pack, and load from there: their bundles after =dfmod.mods-dir= and =dfmod.dfu-path= (a bundle you already have there is the copy used), their =WorldData= below your own loose world-data folder.  A free Nexus account cannot download through the API: =--fetch-assets= prints each pack's files page, and =librefall --install-asset FILE= installs what you downloaded (or =--install-asset 'nxm://...'= the page's "Mod Manager Download" link).  Finding My Religion, which Nexus lists for the city packs, is a C# code mod and is not fetched.  librefall never ships these packs; see [[file:../assets/fetching.org][assets/fetching.org]].
 
 * Built-in mods
 

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-20T23:59:00-04:00
-#+version: 1.1.3
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 1.1.4
 
 * Where options come from
 
@@ -911,6 +911,16 @@ Daggerfall Unity mod bundles (=.dfmod= files) you already have: their textures, 
 | =dfmod.autodetect= | =false= | boolean | Look for a Daggerfall Unity install (~/DaggerfallUnity, ~/Games/DaggerfallUnity, ...) and load its StreamingAssets/Mods bundles when dfmod.dfu-path is unset |
 | =dfmod.disabled= | =[]= | list of strings | .dfmod bundles (file names without .dfmod, any case) that are never loaded |
 | =dfmod.vorbis-setups= | =null= | string | A directory of Vorbis setup headers (=setup_XXXXXXXX.bin=, named by their CRC-32) that Vorbis AudioClips in .dfmod bundles are rebuilt with; FMOD keeps only the header's CRC (null: =<your data directory>/librefall/vorbis-setups=; gaps G8; [[file:../formats/dfmod.org][formats/dfmod.org]]) |
+
+** =assets=
+
+The asset packs =--fetch-assets= and =--install-asset= put on disk for you ([[file:../assets/fetching.org][assets/fetching.org]]).  Installed packs load by themselves: their =.dfmod= bundles, their =WorldData= files, the enemy sprites and the animal frames; the =world-pack= switches count them as present.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =assets.dir= | =null= | string | The directory of downloaded asset packs, one subdirectory per pack id; --fetch-assets and --install-asset write there, and the .dfmod, world-data, world-pack, enemy and animal loaders read it (null: =$XDG_DATA_HOME/librefall/assets=; =--assets-dir=) |
+| =assets.nexus-key-file= | =null= | string | The file whose first line is your Nexus Mods API key (=chmod 600= it); =$NEXUS_API_KEY= wins over it (null: =$XDG_CONFIG_HOME/librefall/nexus-api-key=) |
+| =assets.nexus-url= | ="https://api.nexusmods.com"= | string | The Nexus Mods API base URL --fetch-assets and --install-asset nxm:// talk to (tests and mirrors) |
 
 ** =debug=
 
