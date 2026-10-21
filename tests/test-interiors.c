@@ -371,11 +371,13 @@ test_errors(
 	(void)data;
 
 	/* outside ARMRGL01.RMB the bad-model filter keeps 31000, which the
-	 * synthetic ARCH3D lacks */
+	 * synthetic ARCH3D lacks: like a Daggerfall Unity mod's prefab model
+	 * it is left out (reported once), not the building */
 	block = make_block("TEST.RMB", TRUE);
-	g_assert_false(lf_interior_builder_build(f->scene, block, 1, NULL, &error));
-	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
-	g_clear_error(&error);
+	g_test_expect_message("Librefall", G_LOG_LEVEL_MESSAGE, "*model 31000*skipped*");
+	g_assert_true(lf_interior_builder_build(f->scene, block, 1, NULL, &error));
+	g_assert_no_error(error);
+	g_test_assert_expected_messages();
 
 	/* building 0 has no interior models (DFU AssignBlockData throws) */
 	g_assert_false(lf_interior_builder_build(f->scene, block, 0, NULL, &error));
@@ -396,6 +398,11 @@ test_errors(
 		people = g_build_filename(f->arena2, "TEXTURE.182", NULL);
 		g_assert_cmpint(g_unlink(people), ==, 0);
 	}
+	/* fresh assets: the build above cached the archive */
+	g_clear_object(&f->scene);
+	g_clear_object(&f->assets);
+	f->assets = lf_assets_new(f->vfs, f->hooks);
+	f->scene = lf_scene_new(f->assets, f->hooks);
 	g_assert_false(lf_interior_builder_build(f->scene, block, 1, NULL, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 	g_assert_nonnull(strstr(error->message, "TEXTURE.182"));

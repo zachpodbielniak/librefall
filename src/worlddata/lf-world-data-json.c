@@ -154,6 +154,232 @@ value_of(
 }
 
 /* ================================================================== */
+/* The lenient pass (FullSerializer's grammar)                         */
+/* ================================================================== */
+
+/* where a container's scan is (lf_wd_json_repair) */
+typedef enum {
+	REPAIR_KEY,     /* object: a key or } (after { or ,) */
+	REPAIR_COLON,   /* object: the : after a key */
+	REPAIR_VALUE,   /* object: a member's value */
+	REPAIR_ELEMENT, /* array: an element or ] (after [ or ,) */
+	REPAIR_SEP      /* after a complete member or element: , or the close */
+} RepairState;
+
+typedef struct {
+	gboolean    object;      /* { } rather than [ ] */
+	RepairState state;
+	gboolean    after_comma; /* the last token at this level was a comma */
+	gsize       comma_at;    /* its offset in the output */
+} RepairLevel;
+
+/* a character that ends a bare literal (number, true, false, null) */
+static gboolean
+repair_is_delimiter(gchar c)
+{
+	return g_ascii_isspace(c) || c == ',' || c == ':' || c == '{' || c == '}' ||
+	       c == '[' || c == ']' || c == '"' || c == '/';
+}
+
+/*
+ * repair_value_start:
+ * A value (or key) begins at this level: a comma is inserted when the
+ * previous member or element is complete and none followed it (the
+ * separator FullSerializer treats as optional).  Returns the state the
+ * level is in for this token.
+ */
+static void
+repair_value_start(
+	RepairLevel *level,
+	GString     *out,
+	guint       *inserted
+){
+	if (level == NULL)
+		return;
+	if (level->state == REPAIR_SEP) {
+		g_string_append_c(out, ',');
+		(*inserted)++;
+		level->state = level->object ? REPAIR_KEY : REPAIR_ELEMENT;
+	}
+	level->after_comma = FALSE;
+}
+
+/* the value at this level is complete (a key moves on to its colon) */
+static void
+repair_value_done(RepairLevel *level)
+{
+	if (level == NULL)
+		return;
+	if (level->object && level->state == REPAIR_KEY)
+		level->state = REPAIR_COLON;
+	else
+		level->state = REPAIR_SEP;
+}
+
+/* documented in lf-world-data-json-private.h */
+gchar *
+lf_wd_json_repair(
+	const gchar *text,
+	gsize        length,
+	guint       *out_inserted,
+	guint       *out_dropped,
+	guint       *out_comments
+){
+	g_autoptr(GString) out = NULL;
+	RepairLevel stack[LF_WD_JSON_REPAIR_MAX_DEPTH];
+	RepairLevel *level;
+	guint depth;
+	guint inserted;
+	guint dropped;
+	guint comments;
+	gsize i;
+
+	g_return_val_if_fail(text != NULL, NULL);
+
+	out = g_string_sized_new(length + 64);
+	depth = 0;
+	inserted = 0;
+	dropped = 0;
+	comments = 0;
+	i = 0;
+	while (i < length) {
+		gchar c;
+
+		c = text[i];
+		level = depth > 0 ? &stack[depth - 1] : NULL;
+
+		/* whitespace is copied */
+		if (g_ascii_isspace(c)) {
+			g_string_append_c(out, c);
+			i++;
+			continue;
+		}
+
+		/* comments become blanks, their newlines kept */
+		if (c == '/' && i + 1 < length && (text[i + 1] == '/' || text[i + 1] == '*')) {
+			gboolean block;
+
+			block = text[i + 1] == '*';
+			g_string_append(out, "  ");
+			i += 2;
+			while (i < length) {
+				if (!block && text[i] == '\n')
+					break;
+				if (block && text[i] == '*' && i + 1 < length && text[i + 1] == '/') {
+					g_string_append(out, "  ");
+					i += 2;
+					break;
+				}
+				if (block && i + 1 >= length)
+					return NULL;   /* an unterminated comment */
+				g_string_append_c(out, text[i] == '\n' ? '\n' : ' ');
+				i++;
+			}
+			comments++;
+			continue;
+		}
+
+		switch (c) {
+		case '{':
+		case '[':
+			if (depth >= LF_WD_JSON_REPAIR_MAX_DEPTH)
+				return NULL;
+			repair_value_start(level, out, &inserted);
+			repair_value_done(level);
+			stack[depth].object = c == '{';
+			stack[depth].state = c == '{' ? REPAIR_KEY : REPAIR_ELEMENT;
+			stack[depth].after_comma = FALSE;
+			stack[depth].comma_at = 0;
+			depth++;
+			g_string_append_c(out, c);
+			i++;
+			break;
+
+		case '}':
+		case ']':
+			/* a comma right before the close is dropped (blanked) */
+			if (level != NULL && level->after_comma &&
+			    (level->state == REPAIR_KEY || level->state == REPAIR_ELEMENT)) {
+				out->str[level->comma_at] = ' ';
+				dropped++;
+			}
+			if (depth > 0)
+				depth--;
+			g_string_append_c(out, c);
+			i++;
+			break;
+
+		case ',':
+			if (level != NULL && level->state == REPAIR_SEP) {
+				level->state = level->object ? REPAIR_KEY : REPAIR_ELEMENT;
+				level->after_comma = TRUE;
+				level->comma_at = out->len;
+			}
+			/* anywhere else it is copied, and json-glib rejects it */
+			g_string_append_c(out, c);
+			i++;
+			break;
+
+		case ':':
+			if (level != NULL && level->object && level->state == REPAIR_COLON)
+				level->state = REPAIR_VALUE;
+			g_string_append_c(out, c);
+			i++;
+			break;
+
+		case '"': {
+			gsize start;
+
+			repair_value_start(level, out, &inserted);
+			start = i;
+			i++;
+			while (i < length && text[i] != '"') {
+				if (text[i] == '\\')
+					i++;
+				i++;
+			}
+			if (i >= length)
+				return NULL;   /* an unterminated string */
+			i++;
+			g_string_append_len(out, text + start, (gssize)(i - start));
+			repair_value_done(level);
+			break;
+		}
+
+		default: {
+			gsize start;
+
+			/* a bare literal: number, true, false, null (json-glib
+			 * judges its spelling) */
+			repair_value_start(level, out, &inserted);
+			start = i;
+			while (i < length && !repair_is_delimiter(text[i]))
+				i++;
+			if (i == start) {
+				/* a lone '/' that starts no comment */
+				g_string_append_c(out, c);
+				i++;
+				break;
+			}
+			g_string_append_len(out, text + start, (gssize)(i - start));
+			repair_value_done(level);
+			break;
+		}
+		}
+	}
+
+	if (out_inserted != NULL)
+		*out_inserted = inserted;
+	if (out_dropped != NULL)
+		*out_dropped = dropped;
+	if (out_comments != NULL)
+		*out_comments = comments;
+	if (inserted + dropped + comments == 0)
+		return NULL;
+	return g_string_free((GString *)g_steal_pointer(&out), FALSE);
+}
+
+/* ================================================================== */
 /* Parsing and printing                                                */
 /* ================================================================== */
 
@@ -191,9 +417,23 @@ lf_wd_json_parse(
 
 		parser = json_parser_new();
 		if (!json_parser_load_from_data(parser, text, length, &local)) {
-			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			            "%s: malformed JSON: %s", what, local->message);
-			return NULL;
+			g_autofree gchar *repaired = NULL;
+			guint inserted;
+			guint dropped;
+			guint comments;
+
+			/* strict first; then what FullSerializer also accepts
+			 * (missing or trailing commas, comments), logged */
+			repaired = lf_wd_json_repair(text, length < 0 ? strlen(text) : (gsize)length,
+			                             &inserted, &dropped, &comments);
+			if (repaired == NULL || !json_parser_load_from_data(parser, repaired, -1, NULL)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "%s: malformed JSON: %s", what, local->message);
+				return NULL;
+			}
+			g_message("%s: repaired lenient JSON as Daggerfall Unity reads it "
+			          "(%u comma(s) inserted, %u trailing comma(s) dropped, %u comment(s))",
+			          what, inserted, dropped, comments);
 		}
 		root = json_parser_get_root(parser);
 		if (root == NULL) {
@@ -793,6 +1033,18 @@ model_from_json(
 	m->z_pos1 = m->z_pos;
 }
 
+/* the classic texture word (archive << 7 | record), 0 for a custom
+ * archive or record it cannot hold */
+static guint16
+texture_word(
+	gint archive,
+	gint record
+){
+	if (archive < 0 || archive > 511 || record < 0 || record > 127)
+		return 0;
+	return (guint16)((archive << 7) | record);
+}
+
 /* RmbBlockFlatObjectRecord and RmbBlockPeopleRecord share a shape */
 static JsonNode *
 flat_fields_to_json(
@@ -831,10 +1083,12 @@ flat_from_json(
 	f->x_pos = (gint32)int_member(rd, o, path, "XPos", G_MININT32, G_MAXINT32);
 	f->y_pos = (gint32)int_member(rd, o, path, "YPos", G_MININT32, G_MAXINT32);
 	f->z_pos = (gint32)int_member(rd, o, path, "ZPos", G_MININT32, G_MAXINT32);
-	/* the bitfield holds 9 bits of archive and 7 of record */
-	f->texture_archive = (gint)int_member(rd, o, path, "TextureArchive", 0, 511);
-	f->texture_record = (gint)int_member(rd, o, path, "TextureRecord", 0, 127);
-	f->texture_bitfield = (guint16)((f->texture_archive << 7) | f->texture_record);
+	/* custom archives past the classic 9 bits are images a mod ships
+	 * (Textures/<archive>_<record>-<frame>.png); the classic word only
+	 * holds 9 bits of archive and 7 of record */
+	f->texture_archive = (gint)int_member(rd, o, path, "TextureArchive", 0, LF_RMB_MAX_TEXTURE_ARCHIVE);
+	f->texture_record = (gint)int_member(rd, o, path, "TextureRecord", 0, LF_RMB_MAX_TEXTURE_RECORD);
+	f->texture_bitfield = texture_word(f->texture_archive, f->texture_record);
 	f->faction_id = (gint16)int_member(rd, o, path, "FactionID", G_MININT16, G_MAXINT16);
 	f->flags = (guint8)int_member(rd, o, path, "Flags", 0, G_MAXUINT8);
 }
@@ -943,7 +1197,9 @@ part_to_json(const RmbPart *p)
  * part_from_json:
  * Fills @p (empty arrays) and @header from an RmbBlockData object.  The
  * header counts are taken from the arrays, which is what every reader
- * iterates; a count above 255 cannot be stored and is an error.
+ * iterates.  Daggerfall Unity keeps the records in plain arrays (only
+ * the classic binary record stores byte counts), so a list may hold up
+ * to LF_RMB_MAX_RECORDS.
  */
 static void
 part_from_json(
@@ -963,7 +1219,7 @@ part_from_json(
 		return;
 
 	/* models */
-	a = bounded_array(rd, o, path, "Block3dObjectRecords", G_MAXUINT8);
+	a = bounded_array(rd, o, path, "Block3dObjectRecords", LF_RMB_MAX_RECORDS);
 	n = a != NULL ? json_array_get_length(a) : 0;
 	g_free(ap);
 	ap = sub_path(path, "Block3dObjectRecords");
@@ -975,10 +1231,10 @@ part_from_json(
 		model_from_json(rd, arr_object(rd, a, i, ip), ip, &m);
 		g_array_append_val(p->models, m);
 	}
-	header->num_3d_object_records = (guint8)n;
+	header->num_3d_object_records = (guint16)n;
 
 	/* flats */
-	a = bounded_array(rd, o, path, "BlockFlatObjectRecords", G_MAXUINT8);
+	a = bounded_array(rd, o, path, "BlockFlatObjectRecords", LF_RMB_MAX_RECORDS);
 	n = a != NULL ? json_array_get_length(a) : 0;
 	g_free(ap);
 	ap = sub_path(path, "BlockFlatObjectRecords");
@@ -990,10 +1246,10 @@ part_from_json(
 		flat_from_json(rd, arr_object(rd, a, i, ip), ip, &f);
 		g_array_append_val(p->flats, f);
 	}
-	header->num_flat_object_records = (guint8)n;
+	header->num_flat_object_records = (guint16)n;
 
 	/* section 3 */
-	a = bounded_array(rd, o, path, "BlockSection3Records", G_MAXUINT8);
+	a = bounded_array(rd, o, path, "BlockSection3Records", LF_RMB_MAX_RECORDS);
 	n = a != NULL ? json_array_get_length(a) : 0;
 	g_free(ap);
 	ap = sub_path(path, "BlockSection3Records");
@@ -1010,10 +1266,10 @@ part_from_json(
 		s.z_pos = (gint32)int_member(rd, so, ip, "ZPos", G_MININT32, G_MAXINT32);
 		g_array_append_val(p->section3, s);
 	}
-	header->num_section3_records = (guint8)n;
+	header->num_section3_records = (guint16)n;
 
 	/* people (the flat shape) */
-	a = bounded_array(rd, o, path, "BlockPeopleRecords", G_MAXUINT8);
+	a = bounded_array(rd, o, path, "BlockPeopleRecords", LF_RMB_MAX_RECORDS);
 	n = a != NULL ? json_array_get_length(a) : 0;
 	g_free(ap);
 	ap = sub_path(path, "BlockPeopleRecords");
@@ -1036,10 +1292,10 @@ part_from_json(
 		person.flags = f.flags;
 		g_array_append_val(p->people, person);
 	}
-	header->num_people_records = (guint8)n;
+	header->num_people_records = (guint16)n;
 
 	/* doors */
-	a = bounded_array(rd, o, path, "BlockDoorRecords", G_MAXUINT8);
+	a = bounded_array(rd, o, path, "BlockDoorRecords", LF_RMB_MAX_RECORDS);
 	n = a != NULL ? json_array_get_length(a) : 0;
 	g_free(ap);
 	ap = sub_path(path, "BlockDoorRecords");
@@ -1051,7 +1307,7 @@ part_from_json(
 		door_from_json(rd, arr_object(rd, a, i, ip), ip, &d);
 		g_array_append_val(p->doors, d);
 	}
-	header->num_door_records = (guint8)n;
+	header->num_door_records = (guint16)n;
 }
 
 /* RmbSubRecord */
@@ -1435,7 +1691,7 @@ rmb_fill_from_json(
 	}
 
 	/* the block-level records */
-	a = bounded_array(rd, rmb, "RmbBlock", "Misc3dObjectRecords", G_MAXUINT8);
+	a = bounded_array(rd, rmb, "RmbBlock", "Misc3dObjectRecords", LF_RMB_MAX_RECORDS);
 	n = a != NULL ? json_array_get_length(a) : 0;
 	for (i = 0; i < n && !rd->failed; i++) {
 		g_autofree gchar *ip = NULL;
@@ -1445,9 +1701,9 @@ rmb_fill_from_json(
 		model_from_json(rd, arr_object(rd, a, i, ip), ip, &m);
 		g_array_append_val(block->misc_models, m);
 	}
-	block->num_misc_3d_object_records = (guint8)block->misc_models->len;
+	block->num_misc_3d_object_records = (guint16)block->misc_models->len;
 
-	a = bounded_array(rd, rmb, "RmbBlock", "MiscFlatObjectRecords", G_MAXUINT8);
+	a = bounded_array(rd, rmb, "RmbBlock", "MiscFlatObjectRecords", LF_RMB_MAX_RECORDS);
 	n = a != NULL ? json_array_get_length(a) : 0;
 	for (i = 0; i < n && !rd->failed; i++) {
 		g_autofree gchar *ip = NULL;
@@ -1457,7 +1713,7 @@ rmb_fill_from_json(
 		flat_from_json(rd, arr_object(rd, a, i, ip), ip, &f);
 		g_array_append_val(block->misc_flats, f);
 	}
-	block->num_misc_flat_object_records = (guint8)block->misc_flats->len;
+	block->num_misc_flat_object_records = (guint16)block->misc_flats->len;
 }
 
 LfRmbBlock *
@@ -1767,9 +2023,9 @@ rdb_object_from_json(
 		fp = sub_path(rp, "FlatResource");
 		r = obj_member(rd, res, rp, "FlatResource", FALSE);
 		f->position = int_member(rd, r, fp, "Position", G_MININT32, G_MAXINT32);
-		f->texture_archive = (gint)int_member(rd, r, fp, "TextureArchive", 0, 511);
-		f->texture_record = (gint)int_member(rd, r, fp, "TextureRecord", 0, 127);
-		f->texture_bitfield = (guint16)((f->texture_archive << 7) | f->texture_record);
+		f->texture_archive = (gint)int_member(rd, r, fp, "TextureArchive", 0, LF_RMB_MAX_TEXTURE_ARCHIVE);
+		f->texture_record = (gint)int_member(rd, r, fp, "TextureRecord", 0, LF_RMB_MAX_TEXTURE_RECORD);
+		f->texture_bitfield = texture_word(f->texture_archive, f->texture_record);
 		f->flags = (guint16)int_member(rd, r, fp, "Flags", 0, G_MAXUINT16);
 		f->magnitude = (guint8)int_member(rd, r, fp, "Magnitude", 0, G_MAXUINT8);
 		f->sound_index = (guint8)int_member(rd, r, fp, "SoundIndex", 0, G_MAXUINT8);

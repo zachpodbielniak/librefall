@@ -12,6 +12,7 @@
 
 #include "librefall.h"
 #include "formats/lf-unity-private.h"
+#include "worlddata/lf-world-data-private.h"
 
 #include <string.h>
 
@@ -537,6 +538,9 @@ mount_world_data(
 		}
 		g_message("dfmod %s: world data %s: %s (ignored)", lf_dfmod_get_name(mod), path,
 		          error != NULL ? error->message : "unreadable");
+		if (error == NULL)
+			g_set_error(&error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: unreadable", path);
+		lf_world_data_add_failure(world_data, owner, error);
 	}
 	return loaded;
 }

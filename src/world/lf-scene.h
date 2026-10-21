@@ -246,8 +246,12 @@ lf_scene_get_models(LfScene *self);
  * (lf_assets_get_billboard_size()).  When a mod replaces the billboard
  * with a 3D model (lf_assets_get_flat_model()), the model stands on the
  * flat's base instead and collides (lf_scene_get_flat_model()).
+ * A custom archive (lf_assets_is_custom_archive()) draws its pack
+ * images; a custom record no pack provides is skipped (reported once
+ * by the assets), so one missing image never fails a whole build.
  *
- * Returns: %TRUE when added (or deliberately skipped by a hook)
+ * Returns: %TRUE when added (or deliberately skipped by a hook, or a
+ *   custom flat without an image)
  */
 gboolean
 lf_scene_add_flat(

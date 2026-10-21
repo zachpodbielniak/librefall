@@ -1277,15 +1277,28 @@ lf_world_data_load_directory(
 		}
 		/* the classic (or the next mod's) data stays in place */
 		g_message("world data %s: %s (ignored)", path, local->message);
-		g_mutex_lock(&self->lock);
-		g_ptr_array_add(self->failures, g_error_new(local->domain, local->code, "%s: %s",
-		                                            owner != NULL ? owner : "world data",
-		                                            local->message));
-		g_mutex_unlock(&self->lock);
+		lf_world_data_add_failure(self, owner, local);
 	}
 	if (loaded > 0)
 		g_debug("world data: %d override(s) from %s", loaded, directory);
 	return loaded;
+}
+
+/* documented in lf-world-data-private.h */
+void
+lf_world_data_add_failure(
+	LfWorldData  *self,
+	const gchar  *owner,
+	const GError *failure
+){
+	g_return_if_fail(LF_IS_WORLD_DATA(self));
+	g_return_if_fail(failure != NULL);
+
+	g_mutex_lock(&self->lock);
+	g_ptr_array_add(self->failures, g_error_new(failure->domain, failure->code, "%s: %s",
+	                                            owner != NULL ? owner : "world data",
+	                                            failure->message));
+	g_mutex_unlock(&self->lock);
 }
 
 GPtrArray *

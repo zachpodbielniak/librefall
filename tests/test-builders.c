@@ -497,8 +497,19 @@ test_scene_animation_and_bounds(
 	g_assert_cmpfloat(min[0], ==, 1.0f);
 	g_assert_cmpfloat(max[2], ==, 3.0f);
 
-	g_assert_false(lf_scene_add_flat(f->scene, 777, 0, origin, &error));
+	/* a missing archive of the classic range is an error */
+	g_assert_false(lf_scene_add_flat(f->scene, 377, 0, origin, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* past it, an archive without TEXTURE.nnn is custom: with no pack
+	 * image the flat is skipped (reported once), not the build */
+	g_test_expect_message("Librefall", G_LOG_LEVEL_MESSAGE, "*custom flat archive 777 record 0*");
+	g_assert_true(lf_scene_add_flat(f->scene, 777, 0, origin, &error));
+	g_assert_no_error(error);
+	g_test_assert_expected_messages();
+	g_assert_true(lf_assets_is_custom_archive(f->assets, 777));
+	g_assert_cmpuint(lf_scene_get_flat_count(f->scene), ==, 1);
 }
 
 /* the culling box: the flat's quad (half its width around the base on

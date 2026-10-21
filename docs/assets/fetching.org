@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets packs nexus
 #+created: 2026-10-21T18:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T20:00:00-04:00
 #+version: 0.16.3
 
 * Overview
@@ -166,7 +166,19 @@ Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4
 | enemy sprites | a file of the sprite's name anywhere | =lf_enemy_expansion_prepare()= ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) | with =foes.expansion-path= empty: the =enemy-expansion= pack, then a mounted bundle; a set path is used alone |
 | animal frames | the parent of the first =Textures= directory, else the first directory holding a frame named for an animal (=horse.png=, =cat.0.png=) | =lf_animal_frames_install()= ([[file:../look/animal-frames.org][look/animal-frames.org]]) | with =look.animal-frames= empty: the =reanimated-animals= pack overlaid as =animal-frames=; neither found: a message and the game's sprites; a set path is used alone |
 
-A pack published as a =.dfmod= (the usual case) applies through the first row whatever else it holds.  Installing a pack loads its bundles and world data at the next start whether or not its option is on, as a bundle in =dfmod.mods-dir= does; the option turns on the feature that needs it.
+A pack published as a =.dfmod= (the usual case) applies through the first row whatever else it holds.
+
+Every world-data file of the catalogue's packs now loads.  Before custom flat archives, record lists past 255 and Daggerfall Unity's lenient JSON were read ([[file:../mods/world-data.org][mods/world-data.org]]), a start with all of them installed ignored 780 files:
+
+| Pack | Ignored before | Why | Ignored now | Overrides it wins now |
+|------+----------------+-----+-------------+---------------|
+| Beautiful Cities | 584 | 581 custom flat archives, 3 lists past 255 | 0 | 1021 |
+| Beautiful Villages | 184 | 178 custom flat archives, 6 lists past 255 | 0 | 7497 |
+| Fixed Desert Architecture | 8 | temple interiors with 258 .. 454 models | 0 | 193 |
+| Village of Fishguard | 2 | a list past 255, a missing comma (=locationnew-50602-19.json=) | 0 | 4 |
+| World of Daggerfall | 2 | archive 1010, 277 misc models (=FOO.RMB=) | 0 | 22 |
+
+Fixed Dungeon Exteriors (1782 overrides) loaded before and still does; the other packs carry no world data.  What still does not draw: models only a mod's prefab provides (ids ARCH3D lacks, left out with a message) and the BC7 textures some custom flats use ([[file:../mods/dfmod.org][mods/dfmod.org]], "Limits").  =tests/arena2/test-arena2-asset-packs.c= (=make test-arena2=) checks the installed packs: none of their files ignored, overrides from Beautiful Cities and Villages, and the city of Daggerfall built with every custom flat's image found or listed in a format not decoded.  Installing a pack loads its bundles and world data at the next start whether or not its option is on, as a bundle in =dfmod.mods-dir= does; the option turns on the feature that needs it.
 
 * Nothing is redistributed
 

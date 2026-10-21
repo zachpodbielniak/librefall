@@ -128,7 +128,7 @@ add_flat(
 	flat.texture_record = (gint)record;
 	flat.texture_bitfield = (guint16)((archive << 7) | (record & 0x7f));
 	g_array_append_val(block->misc_flats, flat);
-	block->num_misc_flat_object_records = (guint8)MIN(block->misc_flats->len, 255u);
+	block->num_misc_flat_object_records = (guint16)MIN(block->misc_flats->len, (guint)LF_RMB_MAX_RECORDS);
 	/* the cells are taken: the town's walkers go round them */
 	block->automap[y * CELLS + x] = GROUND_FLAT;
 }

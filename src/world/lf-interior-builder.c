@@ -370,6 +370,7 @@ add_models(
 	guint        building,
 	GError     **error
 ){
+	g_autoptr(GError) failure = NULL;
 	const LfRmbModelRecord *models;
 	LfAssets *assets;
 	guint n_models;
@@ -389,9 +390,16 @@ add_models(
 		if (is_bad_model(block, building, obj->model_id_num))
 			continue;
 
-		mesh = lf_assets_get_mesh(assets, obj->model_id_num, error);
-		if (mesh == NULL)
+		mesh = lf_assets_get_mesh(assets, obj->model_id_num, &failure);
+		if (mesh == NULL) {
+			/* a mod's model no ARCH3D has is left out, not the building */
+			if (lf_assets_skip_missing_model(assets, obj->model_id_num, failure)) {
+				g_clear_error(&failure);
+				continue;
+			}
+			g_propagate_error(error, g_steal_pointer(&failure));
 			return FALSE;
+		}
 
 		if (obj->object_type == LF_INTERIOR_PROP_OBJECT_TYPE) {
 			gfloat min[3];
