@@ -1287,11 +1287,49 @@ on_inventory_changed(
 }
 
 /*
+ * try_shipwright:
+ * A ship building in Daggerfall, Wayrest or Sentinel, while
+ * travel.airships is on, sells from the trade window. 0 leaves the
+ * click on the talk path. -1 is an open that failed (the error is set).
+ * 1 means the buy window is open.
+ */
+static gint
+try_shipwright(
+	LfUiManager  *ui,
+	LfSession    *session,
+	LfNpc        *npc,
+	gboolean     *opened,
+	GError      **error
+){
+	LfAirship *airship;
+	LfEconomy *economy;
+	const LfBuildingInfo *building;
+	gint key;
+
+	*opened = FALSE;
+	if (session == NULL)
+		return 0;
+	airship = lf_airship_get_for_session(session);
+	if (airship == NULL || !lf_airship_shipwright_here(airship))
+		return 0;
+	key = lf_npc_get_building_key(npc);
+	economy = lf_session_get_economy(session);
+	building = economy != NULL ? lf_economy_lookup_building(economy, key) : NULL;
+	if (building == NULL || building->building_type != LF_BUILDING_TYPE_SHIP)
+		return 0;
+	*opened = lf_ui_trade_window_open(ui, LF_TRADE_MODE_BUY, key, error);
+	if (!*opened)
+		return -1;
+	return 1;
+}
+
+/*
  * on_npc_activated:
  * M6 routing: a person's default service opens its window (the talk
  * window, the shopkeeper's, guild's, bank's or tavern's), closing what
  * else is open first.  A refusal (the person will not talk) goes to the
- * HUD as the window's error.
+ * HUD as the window's error. A shipwright in a major city opens the
+ * buy window instead of talk.
  */
 static void
 on_npc_activated(
@@ -1339,8 +1377,16 @@ on_npc_activated(
 	case LF_NPC_SERVICE_TALK:
 	default:
 		/* M6 integration: a talker in the building a "work" answer
-		 * named offers that work (DFU TalkToStaticNPC's QuestOffer) */
+		 * named offers that work (DFU TalkToStaticNPC's QuestOffer).
+		 * A major-city shipwright sells before that. */
 		session = lf_ui_windows_get_session(w);
+		{
+			gint ship;
+
+			ship = try_shipwright(ui, session, npc, &opened, &error);
+			if (ship != 0)
+				break;
+		}
 		if (session != NULL && lf_session_get_talk(session) != NULL &&
 		    lf_talk_manager_take_work(lf_session_get_talk(session), npc)) {
 			opened = lf_ui_quest_offer_window_open(ui, npc, &error);

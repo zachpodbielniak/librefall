@@ -640,6 +640,20 @@ do_service(
 	if (guilds == NULL)
 		return;
 
+	/* M23: Get Quest also offers a singer's job, before this hall's own check.
+	 * Off, or a player who has not joined, the offer returns 0 and sets
+	 * no error, so every other guild's Get Quest is otherwise unchanged. */
+	if (service == LF_GUILD_SERVICE_QUESTS && session != NULL) {
+		LfBards *bards;
+
+		bards = lf_bards_get_for_session(session);
+		if (bards != NULL) {
+			g_autoptr(GError) bard_error = NULL;
+
+			(void)lf_bards_offer_job(bards, &bard_error);
+		}
+	}
+
 	/* covens summon by their own faction */
 	access_faction = state->coven ? state->npc_faction : state->hall_faction;
 	if (!lf_guild_manager_check_service(guilds, session, access_faction, service, &error)) {

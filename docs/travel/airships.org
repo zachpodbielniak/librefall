@@ -10,7 +10,9 @@ M23, unit U23.4 ([[file:../design/m23-contract.org][design/m23-contract.org]]). 
 
 * The sale
 
-On, a shipwright in Daggerfall, Wayrest or Sentinel sells one airship for =LF_AIRSHIP_PRICE= (50000) gold. The name has to match those three cities; "Sentinel Docks" is not one of them. The player has to be able to pay, and a second purchase does not spend the gold and does not replace the ship. Buying does not put the player aboard. The hull is ours: no mesh is added. The price is ours.
+On, a shipwright in Daggerfall, Wayrest or Sentinel sells one airship for =LF_AIRSHIP_PRICE= (50000) gold. The name has to match those three cities; "Sentinel Docks" is not one of them. The city is the one remembered from location-enter, and from new-game (that event is emitted after location-enter). When none was remembered, the live location is used. The player has to be able to pay, and a second purchase does not spend the gold and does not replace the ship. Buying does not put the player aboard. The hull is ours: no mesh is added. The price is ours.
+
+The sale is the ship building's trade window. While =travel.airships= is on, that building trades, and its shelf carries price-0 tokens: "Airship", "Charter Passage", and, once the ship is owned, "Board the Airship". The window's offer is the feature's price (the ship, the passage, or nothing to board). A 0-value item would otherwise be quoted at CalculateCost's floor of 1 gold, which would block boarding on an empty purse. =lf_shop_buy()= hands one token to =lf_airship_buy()=, =lf_airship_charter()= or =lf_airship_board()=, which charge that same price, and the token is removed rather than carried home. A click on the shipwright (talk service, the building type is a ship, and =lf_airship_shipwright_here()= is true) opens that buy window. Anywhere else the click stays talk, and a direct purchase is refused.
 
 The hold is an ordinary container ([[file:../items/containers.org][items/containers.org]]). It starts empty. =lf_airship_make_hold_item()= builds one piece of cargo named "Stowed Goods" on the airship's own item table, so a save of the hold does not need FALL.EXE templates.
 
@@ -24,7 +26,7 @@ A charter desk in the same three cities sells one passage for =LF_AIRSHIP_CHARTE
 
 * Other airships
 
-=travel.air-traffic= draws =LF_AIRSHIP_TRAFFIC_COUNT= (3) other airships crossing the bay. They move on =pre-update= and are never boarded. Off, the count is 0. No mesh is added for them either.
+=travel.air-traffic= draws =LF_AIRSHIP_TRAFFIC_COUNT= (3) other airships crossing the bay. They move on =pre-update=, which stores the pixels =lf_airship_get_drawn_traffic()= returns, and the travel map paints those as =TravelMapWindowAirshipN= in the open region (pale blue, no mesh). A pixel outside the open region is not drawn. Off, the stored count is 0. They are never boarded. The formula in =lf_airship_get_traffic_position()= is unchanged.
 
 * Save
 
@@ -32,7 +34,7 @@ Section =airship=, version 1 ([[file:../save/conversion.org][save/conversion.org
 
 * API
 
-- =src/travel/lf-airship.h=: =LfAirship=, =LF_AIRSHIP_SAVE_SECTION=, =LF_AIRSHIP_PRICE=, =LF_AIRSHIP_CHARTER=, =LF_AIRSHIP_SPEED=, =LF_AIRSHIP_DECK_HALF_X=, =LF_AIRSHIP_DECK_HALF_Z=, =LF_AIRSHIP_DECK_HEIGHT=, =LF_AIRSHIP_TRAFFIC_COUNT=, =LF_AIRSHIP_HOLD_ITEM=; =lf_airship_attach()=, =_get_for_session()=, =_buy()=, =_charter()=, =_board()=, =_get_owned()=, =_get_aboard()=, =_get_in_transit()=, =_get_progress()=, =_get_city()=, =_get_map()=, =_deck_contains()=, =_get_hold()=, =_make_hold_item()=, =_get_traffic_count()=, =_traffic_boardable()=, =_get_traffic_position()=.
+- =src/travel/lf-airship.h=: =LfAirship=, =LF_AIRSHIP_SAVE_SECTION=, =LF_AIRSHIP_PRICE=, =LF_AIRSHIP_CHARTER=, =LF_AIRSHIP_SPEED=, =LF_AIRSHIP_DECK_HALF_X=, =LF_AIRSHIP_DECK_HALF_Z=, =LF_AIRSHIP_DECK_HEIGHT=, =LF_AIRSHIP_TRAFFIC_COUNT=, =LF_AIRSHIP_HOLD_ITEM=, =LF_AIRSHIP_TRADE_BUY=, =LF_AIRSHIP_TRADE_CHARTER=, =LF_AIRSHIP_TRADE_BOARD=; =lf_airship_attach()=, =_get_for_session()=, =_buy()=, =_charter()=, =_board()=, =_get_owned()=, =_get_aboard()=, =_get_in_transit()=, =_get_progress()=, =_get_city()=, =_get_map()=, =_deck_contains()=, =_get_hold()=, =_make_hold_item()=, =_get_traffic_count()=, =_traffic_boardable()=, =_get_traffic_position()=, =_shipwright_here()=, =_add_to_stock()=, =_fulfill_purchase()=, =_get_drawn_traffic()=.
 - Hooks already emitted: =travel-request= (decision; the airship denies it while aboard) and =pre-update= ([[file:../hooks/reference.org][hooks/reference.org]]). No new hook point. No new window. No script function.
 
 The behaviour is re-derived. No mod number, mesh, text or art is used ([[file:../licenses.org][licenses.org]]).

@@ -146,6 +146,8 @@ typedef struct {
 	guint               pins_shown;
 	guint               event_frames;     /* M13 U13.4: gate and boss mark frames created */
 	guint               events_shown;
+	guint               traffic_frames;   /* M23: airship traffic marks created */
+	guint               traffic_shown;
 	gboolean            open;
 
 	/* M7 parity (U7.3): a pick mode (the Mages Guild's teleport) takes
@@ -739,6 +741,90 @@ refresh_event_marks(
 	state->events_shown = shown;
 }
 
+/*
+ * place_airship_mark:
+ * One crossing airship of the open region. Pale blue, no mesh. The
+ * pre-update hook stored the pixel; a pixel outside this region is skipped.
+ */
+static gboolean
+place_airship_mark(
+	LfUiWindows *w,
+	TravelState *state,
+	LfUiFrame   *region_frame,
+	guint        index,
+	gint         map_x,
+	gint         map_y
+){
+	g_autofree gchar *name = NULL;
+	LfUiFrame *frame;
+	gfloat size;
+	gint x;
+	gint y;
+
+	if (map_x < 0 || map_y < 0 ||
+	    lf_travel_map_get_region_of_pixel(state->map, map_x, map_y) != state->region)
+		return FALSE;
+	lf_travel_map_pixel_to_panel(state->map, (guint)state->region, state->map_index,
+	                             map_x, map_y, &x, &y);
+	if (!zoom_point(state, &x, &y))
+		return FALSE;
+	name = g_strdup_printf("TravelMapWindowAirship%u", index);
+	frame = lf_ui_win_get(w, name, LF_TYPE_UI_TEXTURE);
+	if (frame == NULL) {
+		g_autoptr(GError) error = NULL;
+
+		frame = lf_ui_win_make(w, "Texture", name, region_frame, &error);
+		if (frame == NULL)
+			return FALSE;
+		lf_ui_frame_set_mouse_enabled(frame, FALSE);
+		lf_ui_frame_set_level(frame, lf_ui_frame_get_level(region_frame) + 12);
+		state->traffic_frames++;
+	}
+	lf_ui_texture_set_color(LF_UI_TEXTURE(frame), 0.65f, 0.80f, 0.95f, 1.0f);
+	size = state->zoom ? 5.0f : 4.0f;
+	lf_ui_win_place(frame, (gfloat)x + 1.0f, (gfloat)y + 1.0f, size, size);
+	lf_ui_frame_show(frame);
+	return TRUE;
+}
+
+/* the airships pre-update stored, painted only in the open region */
+static void
+refresh_traffic(
+	LfUiWindows *w,
+	TravelState *state,
+	LfSession   *session
+){
+	LfUiFrame *region_frame;
+	LfAirship *airship;
+	guint shown;
+	guint i;
+
+	shown = 0;
+	region_frame = lf_ui_win_get(w, "TravelMapWindowRegion", LF_TYPE_UI_TEXTURE);
+	airship = session != NULL ? lf_airship_get_for_session(session) : NULL;
+	for (i = 0; i < LF_AIRSHIP_TRAFFIC_COUNT; i++) {
+		g_autofree gchar *name = NULL;
+		gint map_x;
+		gint map_y;
+		gboolean placed;
+
+		map_x = 0;
+		map_y = 0;
+		placed = FALSE;
+		if (state->region >= 0 && state->map != NULL && region_frame != NULL &&
+		    airship != NULL && lf_airship_get_drawn_traffic(airship, i, &map_x, &map_y))
+			placed = place_airship_mark(w, state, region_frame, i, map_x, map_y);
+		if (placed) {
+			shown++;
+			continue;
+		}
+		/* outside this region, or not stored: the old mark must not linger */
+		name = g_strdup_printf("TravelMapWindowAirship%u", i);
+		lf_ui_win_set_shown(w, name, FALSE);
+	}
+	state->traffic_shown = shown;
+}
+
 /* the crosshair lines through the identified pixel */
 static void
 refresh_crosshair(
@@ -988,6 +1074,7 @@ refresh(LfUiWindows *w)
 	refresh_quest_marks(w, state, session);
 	refresh_pin_marks(w, state, session);
 	refresh_event_marks(w, state, session);
+	refresh_traffic(w, state, session);
 	refresh_crosshair(w, state);
 	refresh_buttons(w, state);
 	refresh_label(w, state, session);

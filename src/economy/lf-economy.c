@@ -390,6 +390,31 @@ lf_economy_get_buildings(LfEconomy *self)
 	return out;
 }
 
+/* a ship is a counter only while travel.airships is on; the yaml stays classic */
+static gboolean
+airship_trades(
+	LfEconomy *self,
+	gint       building_type
+){
+	gboolean on;
+
+	if (building_type != (gint)LF_BUILDING_TYPE_SHIP)
+		return FALSE;
+	if (self->session == NULL || lf_session_get_config(self->session) == NULL)
+		return FALSE;
+	on = FALSE;
+	g_object_get(lf_session_get_config(self->session), "travel-airships", &on, NULL);
+	return on;
+}
+
+static gboolean
+building_trades(
+	LfEconomy *self,
+	gint       building_type
+){
+	return lf_economy_is_trading_type(building_type) || airship_trades(self, building_type);
+}
+
 LfShop *
 lf_economy_get_shop(
 	LfEconomy *self,
@@ -406,7 +431,7 @@ lf_economy_get_shop(
 	if (shop != NULL)
 		return shop;
 	info = lf_economy_lookup_building(self, key);
-	if (info == NULL || !lf_economy_is_trading_type((gint)info->building_type))
+	if (info == NULL || !building_trades(self, (gint)info->building_type))
 		return NULL;
 	shop = lf_shop_new(info);
 	lf_shop_set_random(shop, self->random);
@@ -424,7 +449,7 @@ lf_economy_add_shop(
 	g_return_val_if_fail(LF_IS_ECONOMY(self), NULL);
 	g_return_val_if_fail(building != NULL, NULL);
 
-	if (!lf_economy_is_trading_type((gint)building->building_type))
+	if (!building_trades(self, (gint)building->building_type))
 		return NULL;
 	lf_economy_add_building(self, building);
 	/* a fresh record replaces an older shop of the same key */

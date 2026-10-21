@@ -16,8 +16,8 @@
 #include <string.h>
 
 #define COURIER_DATA_KEY "lf-courier"
+#define COURIER_OWNER    "lf-courier"
 #define COURIER_TABLE    "courier"
-#define PASS_NAME        "Press Pass"
 #define PASS_WEIGHT      (0.1)
 
 typedef struct {
@@ -47,8 +47,12 @@ struct _LfCourier {
 	GObject              parent_instance;
 
 	LfSession           *session; /* weak */
+	LfHookBus           *hooks;   /* owned, nullable */
+	gchar               *owner;   /* hook owner; freed in finalize */
+	gchar               *here;    /* location-enter name; freed in finalize */
 	gint                 next_main;
-	LfItemTemplateTable *table;   /* owned, nullable, lazy */
+	LfItemTemplateTable *table;   /* owned, nullable, the priced pass */
+	LfItemTemplateTable *shelf;   /* owned, nullable, the price-0 token */
 };
 
 G_DEFINE_FINAL_TYPE(LfCourier, lf_courier, G_TYPE_OBJECT)
@@ -110,8 +114,11 @@ is_printer_city(const gchar *city)
 }
 
 static LfItemTemplateTable *
-pass_table(GError **error)
-{
+pass_table(
+	gint     price,
+	gdouble  weight,
+	GError **error
+){
 	LfItemTemplate tmpl;
 	GVariantBuilder root;
 	GVariantBuilder groups;
@@ -127,9 +134,9 @@ pass_table(GError **error)
 
 	memset(&tmpl, 0, sizeof(tmpl));
 	tmpl.index = 0;
-	tmpl.name = (gchar *)PASS_NAME;
-	tmpl.base_price = LF_COURIER_PASS_PRICE;
-	tmpl.base_weight = PASS_WEIGHT;
+	tmpl.name = (gchar *)LF_COURIER_PASS_NAME;
+	tmpl.base_price = price;
+	tmpl.base_weight = weight;
 	tmpl.hit_points = 1;
 	g_variant_builder_init(&list, G_VARIANT_TYPE("av"));
 	g_variant_builder_add(&list, "v", g_variant_new_int64(0));
@@ -170,7 +177,7 @@ ensure_table(
 
 	if (self->table != NULL)
 		return TRUE;
-	self->table = pass_table(&local);
+	self->table = pass_table(LF_COURIER_PASS_PRICE, PASS_WEIGHT, &local);
 	if (self->table == NULL) {
 		g_debug("courier: pass template was not built (%s)",
 		        local != NULL ? local->message : "no table");
@@ -216,17 +223,71 @@ start_job(
 }
 
 static void
+remember_place(
+	LfCourier   *self,
+	const gchar *name
+){
+	g_free(self->here);
+	self->here = g_strdup(name);
+}
+
+static gboolean
+on_new_game(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	/* new-game carries the start's name and runs after location-enter.
+	 * next_main is a printer's progress and is not cleared. */
+	remember_place(LF_COURIER(user_data), lf_hook_event_get_string(event, "location-name"));
+	return FALSE;
+}
+
+static gboolean
+on_location_enter(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	remember_place(LF_COURIER(user_data), lf_hook_event_get_string(event, "location-name"));
+	return FALSE;
+}
+
+static gboolean
+on_location_exit(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	remember_place(LF_COURIER(user_data), NULL);
+	return FALSE;
+}
+
+static void
 lf_courier_dispose(GObject *object)
 {
 	LfCourier *self;
 
 	self = LF_COURIER(object);
+	if (self->hooks != NULL && self->owner != NULL)
+		lf_hook_bus_disconnect_owner(self->hooks, self->owner);
+	g_clear_object(&self->hooks);
 	g_clear_object(&self->table);
+	g_clear_object(&self->shelf);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
 		self->session = NULL;
 	}
 	G_OBJECT_CLASS(lf_courier_parent_class)->dispose(object);
+}
+
+static void
+lf_courier_finalize(GObject *object)
+{
+	LfCourier *self;
+
+	self = LF_COURIER(object);
+	g_free(self->owner);
+	g_free(self->here);
+	G_OBJECT_CLASS(lf_courier_parent_class)->finalize(object);
 }
 
 static void
@@ -236,6 +297,7 @@ lf_courier_class_init(LfCourierClass *klass)
 
 	object_class = G_OBJECT_CLASS(klass);
 	object_class->dispose = lf_courier_dispose;
+	object_class->finalize = lf_courier_finalize;
 }
 
 static void
@@ -258,6 +320,16 @@ lf_courier_attach(LfSession *session)
 	self->session = session;
 	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
 	g_object_set_data_full(G_OBJECT(session), COURIER_DATA_KEY, self, g_object_unref);
+	if (lf_session_get_hooks(session) != NULL) {
+		self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
+		self->owner = g_strdup_printf("%s:%p", COURIER_OWNER, (gpointer)self);
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, self->owner,
+		                         on_new_game, self, NULL, 0);
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOCATION_ENTER, self->owner,
+		                         on_location_enter, self, NULL, 0);
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOCATION_EXIT, self->owner,
+		                         on_location_exit, self, NULL, 0);
+	}
 	return self;
 }
 
@@ -324,7 +396,7 @@ lf_courier_buy(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "courier: the printer is shut");
 		return FALSE;
 	}
-	city = player_city(self->session);
+	city = lf_courier_get_place(self);
 	if (!is_printer_city(city)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "courier: this city has no printer");
 		return FALSE;
@@ -372,6 +444,12 @@ lf_courier_start_side(
 	}
 	if (index < 0 || index >= LF_COURIER_SIDE_COUNT) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "courier: there is no such note");
+		return 0;
+	}
+	if (self->session != NULL && lf_session_get_quest_machine(self->session) != NULL &&
+	    lf_quest_machine_find_quest(lf_session_get_quest_machine(self->session),
+	                                SIDES[index].id) != 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "courier: that note is already out");
 		return 0;
 	}
 	return start_job(self, &SIDES[index], "sides", index, error);
@@ -497,4 +575,137 @@ lf_courier_compose_issue(LfCourier *self)
 		append_sentence(text, "issue/novoyage", "The sheet notes no voyage.");
 	}
 	return g_string_free(g_steal_pointer(&text), FALSE);
+}
+
+const gchar *
+lf_courier_get_place(LfCourier *self)
+{
+	g_return_val_if_fail(LF_IS_COURIER(self), NULL);
+
+	if (self->here != NULL && self->here[0] != '\0')
+		return self->here;
+	return player_city(self->session);
+}
+
+static gboolean
+is_shelf_token(LfItem *item)
+{
+	g_autofree gchar *name = NULL;
+
+	if (item == NULL)
+		return FALSE;
+	name = lf_item_get_name(item);
+	/* the real pass is the same name at the real price; only the token is free */
+	return g_strcmp0(name, LF_COURIER_PASS_NAME) == 0 && lf_item_get_value(item) == 0;
+}
+
+static void
+drop_shelf_tokens(LfItemCollection *stock)
+{
+	guint i;
+
+	i = lf_item_collection_get_count(stock);
+	while (i > 0) {
+		LfItem *item;
+
+		i--;
+		item = lf_item_collection_get_item(stock, i);
+		if (is_shelf_token(item))
+			lf_item_collection_remove(stock, item);
+	}
+}
+
+static gboolean
+ensure_shelf(
+	LfCourier *self,
+	GError   **error
+){
+	g_autoptr(GError) local = NULL;
+
+	if (self->shelf != NULL)
+		return TRUE;
+	self->shelf = pass_table(0, 0.0, &local);
+	if (self->shelf == NULL) {
+		g_debug("courier: shelf token was not built (%s)",
+		        local != NULL ? local->message : "no table");
+		g_propagate_error(error, g_steal_pointer(&local));
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void
+lf_courier_add_to_stock(
+	LfSession        *session,
+	LfItemCollection *stock,
+	gint              building_type
+){
+	LfCourier *self;
+	g_autoptr(LfItem) item = NULL;
+	g_autoptr(GError) error = NULL;
+
+	g_return_if_fail(stock == NULL || LF_IS_ITEM_COLLECTION(stock));
+
+	if (session == NULL || stock == NULL || building_type != (gint)LF_BUILDING_TYPE_BOOKSELLER)
+		return;
+	self = lf_courier_get_for_session(session);
+	if (self == NULL || !option_on(self))
+		return;
+	/* a purchase the same day puts the token back; a wrong city takes it off */
+	drop_shelf_tokens(stock);
+	if (!is_printer_city(lf_courier_get_place(self)))
+		return;
+	if (!ensure_shelf(self, &error))
+		return;
+	item = lf_item_new(self->shelf, LF_ITEM_GROUP_MISC_ITEMS, 0, &error);
+	if (item == NULL) {
+		g_debug("courier: the pass was not stocked (%s)",
+		        error != NULL ? error->message : "no item");
+		return;
+	}
+	lf_item_collection_add(stock, item);
+}
+
+gint
+lf_courier_fulfill_purchase(
+	LfSession         *session,
+	LfItemCollection  *stock,
+	GPtrArray         *items,
+	GError           **error
+){
+	LfCourier *self;
+	LfItem *token;
+	guint i;
+	gboolean saw;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), -1);
+	g_return_val_if_fail(LF_IS_ITEM_COLLECTION(stock), -1);
+	g_return_val_if_fail(items != NULL, -1);
+	g_return_val_if_fail(error == NULL || *error == NULL, -1);
+
+	self = lf_courier_get_for_session(session);
+	if (self == NULL || items->len == 0)
+		return -1;
+	saw = FALSE;
+	token = NULL;
+	for (i = 0; i < items->len; i++) {
+		LfItem *item;
+
+		item = LF_ITEM(g_ptr_array_index(items, i));
+		if (!is_shelf_token(item))
+			continue;
+		if (saw || items->len != 1) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Buy that on its own.");
+			return 0;
+		}
+		saw = TRUE;
+		token = item;
+	}
+	if (!saw)
+		return -1;
+	if (!lf_courier_sell_pass(self, lf_courier_get_place(self), error))
+		return 0;
+	lf_item_collection_remove(stock, token);
+	lf_courier_add_to_stock(session, stock, (gint)LF_BUILDING_TYPE_BOOKSELLER);
+	return 1;
 }

@@ -20,7 +20,9 @@ A performance plays =D1.HMI= through =lf_music_play_song()=. That record is a re
 
 Joining stores rank 0 on the guild manager's optional =bards-rank= key. -1 is not a member, and that is how a new game and a save with no key restore. The key is written only when the rank is at least 0. The guild section version is not bumped and there is no conversion step ([[file:../save/conversion.org][save/conversion.org]]). An unknown faction id still does not round-trip.
 
-=lf_bards_offer_job()= starts the first of three jobs that is not already running: "A Lane Ballad", "A Hall Request", "A Street Verse". The lines are in =data/tables/bards-quests.yaml=, with the same words as a fallback in =src/society/lf-bards.c=. Get Quest on the other guilds is unchanged.
+=lf_bards_offer_job()= starts the first of three jobs that is not already running: "A Lane Ballad", "A Hall Request", "A Street Verse". The lines are in =data/tables/bards-quests.yaml=, with the same words as a fallback in =src/society/lf-bards.c=. There is no bard guild kind and no bard guild window.
+
+In play, while =guilds.bards= is on, the tavern popup shows Perform, Join and Request under the art. Perform calls =lf_bards_perform()= in the tavern (roll 0, so the session draws 1 .. 100) and leaves the popup open. Join calls =lf_bards_join()=. Request calls =lf_bards_offer_job()=, which refuses until the player has joined. Off, those buttons are hidden. Get Quest on the other guilds still runs that guild's own offer; before the access check it also calls =lf_bards_offer_job()=, which does nothing when the option is off or the player has not joined.
 
 * API
 

@@ -29,6 +29,13 @@
 #define AIRSHIP_OWNER    "airship"
 #define AIRSHIP_HOLD_ID  (0xA1954101ULL)
 
+enum {
+	TRADE_BUY = 0,
+	TRADE_CHARTER,
+	TRADE_BOARD,
+	TRADE_COUNT
+};
+
 struct _LfAirship {
 	GObject parent_instance;
 
@@ -40,7 +47,8 @@ struct _LfAirship {
 	gboolean     aboard;
 	gboolean     passage;     /* a charter; not saved */
 	gboolean     in_transit;
-	gchar       *city;        /* owned, nullable */
+	gchar       *city;        /* owned, nullable: where the ship was bought */
+	gchar       *here;        /* owned, nullable: location-enter city */
 	gint         map_x;
 	gint         map_y;
 
@@ -53,9 +61,13 @@ struct _LfAirship {
 
 	guint        deck_chunk;  /* 0 when the slab is not in the world */
 	gdouble      traffic_phase;
+	gint         traffic_drawn_x[LF_AIRSHIP_TRAFFIC_COUNT];
+	gint         traffic_drawn_y[LF_AIRSHIP_TRAFFIC_COUNT];
+	guint        traffic_drawn; /* 0 until pre-update stores crossings */
 
-	LfContainer         *hold;     /* owned */
-	LfItemTemplateTable *table;    /* owned, nullable, lazy */
+	LfContainer         *hold;              /* owned */
+	LfItemTemplateTable *table;             /* owned, nullable, lazy */
+	LfItemTemplateTable *trade[TRADE_COUNT]; /* owned, nullable, lazy */
 };
 
 G_DEFINE_FINAL_TYPE(LfAirship, lf_airship, G_TYPE_OBJECT)
@@ -160,6 +172,12 @@ ensure_table(
 	return TRUE;
 }
 
+static const gchar *const TRADE_NAMES[TRADE_COUNT] = {
+	LF_AIRSHIP_TRADE_BUY,
+	LF_AIRSHIP_TRADE_CHARTER,
+	LF_AIRSHIP_TRADE_BOARD
+};
+
 /* Daggerfall, Wayrest and Sentinel. "Sentinel Docks" is not one of them. */
 static const gchar *
 major_city(const gchar *name)
@@ -200,6 +218,52 @@ set_gold(
 	player = lf_session_get_player(self->session);
 	if (player != NULL)
 		lf_entity_set_gold(LF_ENTITY(player), gold);
+}
+
+/*
+ * live_city:
+ * The location the world says the player is in. Hermetic sessions often
+ * have none, which is why location-enter is remembered separately.
+ */
+static const gchar *
+live_city(LfSession *session)
+{
+	LfWorld *world;
+	LfLocation *location;
+	LfOverworld *overworld;
+
+	if (session == NULL)
+		return NULL;
+	world = lf_session_get_world(session);
+	if (world == NULL)
+		return NULL;
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR) {
+		overworld = lf_world_get_overworld(world);
+		location = overworld != NULL ? lf_overworld_get_current_location(overworld) : NULL;
+	} else {
+		location = lf_world_get_location(world);
+	}
+	if (location == NULL)
+		return NULL;
+	return lf_location_get_name(location);
+}
+
+/* the remembered city, else the live one */
+static const gchar *
+place_name(LfAirship *self)
+{
+	if (self->here != NULL && self->here[0] != '\0')
+		return self->here;
+	return live_city(self->session);
+}
+
+static void
+remember_place(
+	LfAirship   *self,
+	const gchar *name
+){
+	g_free(self->here);
+	self->here = g_strdup(name);
 }
 
 /* ------------------------------------------------------------------ */
@@ -318,6 +382,27 @@ clear_ownership(LfAirship *self)
 /* ------------------------------------------------------------------ */
 /* Hooks                                                                */
 
+/* what pre-update last placed; empty while the option is off */
+static void
+store_traffic(LfAirship *self)
+{
+	guint i;
+
+	self->traffic_drawn = 0;
+	if (!option_on(self, "travel-air-traffic"))
+		return;
+	for (i = 0; i < LF_AIRSHIP_TRAFFIC_COUNT; i++) {
+		gint x;
+		gint y;
+
+		if (!lf_airship_get_traffic_position(self, i, &x, &y))
+			break;
+		self->traffic_drawn_x[i] = x;
+		self->traffic_drawn_y[i] = y;
+		self->traffic_drawn++;
+	}
+}
+
 static gboolean
 on_travel(
 	LfHookEvent *event,
@@ -375,6 +460,8 @@ on_pre_update(
 		if (self->traffic_phase >= 1.0)
 			self->traffic_phase -= floor(self->traffic_phase);
 	}
+	/* the map paints these stored pixels, not the formula on its own */
+	store_traffic(self);
 	if (!option_on(self, "travel-airships")) {
 		if (self->in_transit || self->aboard)
 			abort_flight(self);
@@ -394,8 +481,31 @@ on_new_game(
 	LfHookEvent *event,
 	gpointer     user_data
 ){
+	LfAirship *self;
+
+	self = LF_AIRSHIP(user_data);
+	clear_ownership(self);
+	/* new-game carries the start's name and runs after location-enter */
+	remember_place(self, lf_hook_event_get_string(event, "location-name"));
+	return FALSE;
+}
+
+static gboolean
+on_location_enter(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	remember_place(LF_AIRSHIP(user_data), lf_hook_event_get_string(event, "location-name"));
+	return FALSE;
+}
+
+static gboolean
+on_location_exit(
+	LfHookEvent *event,
+	gpointer     user_data
+){
 	(void)event;
-	clear_ownership(LF_AIRSHIP(user_data));
+	remember_place(LF_AIRSHIP(user_data), NULL);
 	return FALSE;
 }
 
@@ -522,6 +632,12 @@ lf_airship_dispose(GObject *object)
 	}
 	g_clear_object(&self->hold);
 	g_clear_object(&self->table);
+	{
+		guint i;
+
+		for (i = 0; i < TRADE_COUNT; i++)
+			g_clear_object(&self->trade[i]);
+	}
 	G_OBJECT_CLASS(lf_airship_parent_class)->dispose(object);
 }
 
@@ -533,6 +649,7 @@ lf_airship_finalize(GObject *object)
 	self = LF_AIRSHIP(object);
 	g_free(self->owner);
 	g_free(self->city);
+	g_free(self->here);
 	G_OBJECT_CLASS(lf_airship_parent_class)->finalize(object);
 }
 
@@ -586,6 +703,10 @@ lf_airship_attach(LfSession *session)
 		                         on_new_game, self, NULL, 0);
 		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOAD, self->owner,
 		                         on_load, self, NULL, 0);
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOCATION_ENTER, self->owner,
+		                         on_location_enter, self, NULL, 0);
+		lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOCATION_EXIT, self->owner,
+		                         on_location_exit, self, NULL, 0);
 	}
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
@@ -848,5 +969,180 @@ lf_airship_get_traffic_position(
 	}
 	*map_x = x;
 	*map_y = y;
+	return TRUE;
+}
+
+gboolean
+lf_airship_shipwright_here(LfAirship *self)
+{
+	g_return_val_if_fail(LF_IS_AIRSHIP(self), FALSE);
+
+	if (!option_on(self, "travel-airships"))
+		return FALSE;
+	return major_city(place_name(self)) != NULL;
+}
+
+static gint
+trade_kind(LfItem *item)
+{
+	g_autofree gchar *name = NULL;
+	guint i;
+
+	name = lf_item_get_name(item);
+	for (i = 0; i < TRADE_COUNT; i++)
+		if (g_strcmp0(name, TRADE_NAMES[i]) == 0)
+			return (gint)i;
+	return -1;
+}
+
+static gboolean
+token_wanted(
+	LfAirship *self,
+	guint      which
+){
+	if (which == TRADE_BUY)
+		return !self->owned;
+	if (which == TRADE_CHARTER)
+		return !self->owned && !self->aboard;
+	return self->owned && !self->aboard;
+}
+
+static void
+drop_trade_tokens(LfItemCollection *stock)
+{
+	guint i;
+
+	i = lf_item_collection_get_count(stock);
+	while (i > 0) {
+		LfItem *item;
+		gint kind;
+
+		i--;
+		item = lf_item_collection_get_item(stock, i);
+		kind = trade_kind(item);
+		if (kind >= 0)
+			lf_item_collection_remove(stock, item);
+	}
+}
+
+static LfItem *
+make_trade_item(
+	LfAirship  *self,
+	guint       which,
+	GError    **error
+){
+	if (self->trade[which] == NULL) {
+		self->trade[which] = misc_table(TRADE_NAMES[which], 0, 0.0, error);
+		if (self->trade[which] == NULL)
+			return NULL;
+	}
+	return lf_item_new(self->trade[which], LF_ITEM_GROUP_MISC_ITEMS, 0, error);
+}
+
+void
+lf_airship_add_to_stock(
+	LfSession        *session,
+	LfItemCollection *stock,
+	gint              building_type
+){
+	LfAirship *self;
+	guint i;
+
+	g_return_if_fail(stock == NULL || LF_IS_ITEM_COLLECTION(stock));
+
+	if (session == NULL || stock == NULL || building_type != (gint)LF_BUILDING_TYPE_SHIP)
+		return;
+	self = lf_airship_get_for_session(session);
+	if (self == NULL || !option_on(self, "travel-airships"))
+		return;
+	/* replace the service row so a purchase the same day offers the next one */
+	drop_trade_tokens(stock);
+	for (i = 0; i < TRADE_COUNT; i++) {
+		g_autoptr(LfItem) item = NULL;
+		g_autoptr(GError) error = NULL;
+
+		if (!token_wanted(self, i))
+			continue;
+		item = make_trade_item(self, i, &error);
+		if (item == NULL) {
+			g_debug("airship: %s was not stocked (%s)", TRADE_NAMES[i],
+			        error != NULL ? error->message : "no item");
+			continue;
+		}
+		lf_item_collection_add(stock, item);
+	}
+}
+
+gint
+lf_airship_fulfill_purchase(
+	LfSession         *session,
+	LfItemCollection  *stock,
+	GPtrArray         *items,
+	GError           **error
+){
+	LfAirship *self;
+	LfItem *token;
+	gint which;
+	guint i;
+	gboolean ok;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), -1);
+	g_return_val_if_fail(LF_IS_ITEM_COLLECTION(stock), -1);
+	g_return_val_if_fail(items != NULL, -1);
+	g_return_val_if_fail(error == NULL || *error == NULL, -1);
+
+	self = lf_airship_get_for_session(session);
+	if (self == NULL || items->len == 0)
+		return -1;
+	which = -1;
+	token = NULL;
+	for (i = 0; i < items->len; i++) {
+		gint kind;
+
+		kind = trade_kind(LF_ITEM(g_ptr_array_index(items, i)));
+		if (kind < 0)
+			continue;
+		if (which >= 0 || items->len != 1) {
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "Buy that on its own.");
+			return 0;
+		}
+		which = kind;
+		token = LF_ITEM(g_ptr_array_index(items, i));
+	}
+	if (which < 0)
+		return -1;
+	ok = FALSE;
+	if (which == TRADE_BUY)
+		ok = lf_airship_buy(self, place_name(self), error);
+	else if (which == TRADE_CHARTER)
+		ok = lf_airship_charter(self, place_name(self), error);
+	else {
+		ok = lf_airship_board(self);
+		if (!ok && (error == NULL || *error == NULL))
+			g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+			                    "airship: you cannot board");
+	}
+	if (!ok)
+		return 0;
+	lf_item_collection_remove(stock, token);
+	lf_airship_add_to_stock(session, stock, (gint)LF_BUILDING_TYPE_SHIP);
+	return 1;
+}
+
+gboolean
+lf_airship_get_drawn_traffic(
+	LfAirship *self,
+	guint      index,
+	gint      *map_x,
+	gint      *map_y
+){
+	g_return_val_if_fail(LF_IS_AIRSHIP(self), FALSE);
+
+	if (index >= self->traffic_drawn)
+		return FALSE;
+	if (map_x != NULL)
+		*map_x = self->traffic_drawn_x[index];
+	if (map_y != NULL)
+		*map_y = self->traffic_drawn_y[index];
 	return TRUE;
 }

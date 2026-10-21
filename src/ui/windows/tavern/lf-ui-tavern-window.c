@@ -36,6 +36,9 @@ enum {
 	TV_TALK,
 	TV_FOOD,
 	TV_EXIT,
+	TV_PERFORM,     /* M23: singers, while guilds.bards is on */
+	TV_JOIN,
+	TV_REQUEST,
 	TV_PROMPT_OK,
 	TV_PROMPT_CANCEL,
 	TV_POPUP_YES,
@@ -102,6 +105,63 @@ session_economy(LfSession *session)
 	return session != NULL ? lf_session_get_economy(session) : NULL;
 }
 
+static gboolean
+bards_option(LfUiWindows *w)
+{
+	g_autoptr(LfSession) session = NULL;
+	gboolean on;
+
+	session = lf_ui_windows_get_session(w);
+	if (session == NULL || lf_session_get_config(session) == NULL)
+		return FALSE;
+	on = FALSE;
+	g_object_get(lf_session_get_config(session), "guilds-bards", &on, NULL);
+	return on;
+}
+
+/* Perform, Join and Request stay on the tavern; membership is not required to sing */
+static void
+bard_action(
+	LfUiWindows *w,
+	gint         id
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	LfBards *bards;
+	gboolean failed;
+
+	session = lf_ui_windows_get_session(w);
+	bards = session != NULL ? lf_bards_get_for_session(session) : NULL;
+	if (bards == NULL || session == NULL)
+		return;
+	failed = FALSE;
+	if (id == TV_PERFORM)
+		failed = lf_bards_perform(bards, TRUE, 0, &error) == 0 && error != NULL;
+	else if (id == TV_JOIN)
+		failed = !lf_bards_join(bards, &error) && error != NULL;
+	else
+		failed = lf_bards_offer_job(bards, &error) == 0 && error != NULL;
+	if (failed)
+		lf_session_post_message(session, error->message);
+}
+
+static void
+place_bard_button(
+	LfUiFrame *button,
+	gfloat     y,
+	gboolean   show
+){
+	if (button == NULL)
+		return;
+	lf_ui_frame_clear_all_points(button);
+	lf_ui_frame_set_point(button, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, y);
+	lf_ui_frame_set_size(button, TAVERN_W, 10.0f);
+	if (show)
+		lf_ui_frame_show(button);
+	else
+		lf_ui_frame_hide(button);
+}
+
 static void
 tavern_refresh(LfUiWindows *w)
 {
@@ -125,6 +185,16 @@ tavern_refresh(LfUiWindows *w)
 	lf_ui_magic_set_button_text(w, "TavernWindowTalk", classic ? NULL : "Talk");
 	lf_ui_magic_set_button_text(w, "TavernWindowFood", classic ? NULL : "Food and drink");
 	lf_ui_magic_set_button_text(w, "TavernWindowExit", classic ? NULL : "Exit");
+	{
+		gboolean singers;
+		gfloat y;
+
+		singers = bards_option(w);
+		y = TAVERN_Y + TAVERN_H + 4.0f;
+		place_bard_button(lf_ui_win_get(w, "TavernWindowPerform", LF_TYPE_UI_BUTTON), y, singers);
+		place_bard_button(lf_ui_win_get(w, "TavernWindowJoin", LF_TYPE_UI_BUTTON), y + 12.0f, singers);
+		place_bard_button(lf_ui_win_get(w, "TavernWindowRequest", LF_TYPE_UI_BUTTON), y + 24.0f, singers);
+	}
 	lf_ui_magic_prompt_show(w, &state->prompt);
 	lf_ui_magic_picker_show(w, &state->picker);
 	lf_ui_magic_popup_show(w, &state->popup);
@@ -330,6 +400,11 @@ tavern_action(
 		case TV_EXIT:
 			lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_TAVERN);
 			return;
+		case TV_PERFORM:
+		case TV_JOIN:
+		case TV_REQUEST:
+			bard_action(w, id);
+			break;
 		default:
 			break;
 		}
@@ -417,6 +492,26 @@ lf_ui_tavern_window_create(
 	                   &local);
 	lf_ui_magic_button(w, art, "TavernWindowExit", 5.0f, 32.0f, 120.0f, 7.0f, tavern_action, TV_EXIT,
 	                   &local);
+	/* M23: under the art, on the panel. Hidden until guilds.bards is on. */
+	if (panel != NULL && local == NULL) {
+		const gchar *names[] = {
+			"TavernWindowPerform", "TavernWindowJoin", "TavernWindowRequest"
+		};
+		const gchar *labels[] = { "Perform", "Join", "Request" };
+		gint ids[] = { TV_PERFORM, TV_JOIN, TV_REQUEST };
+		guint n;
+
+		for (n = 0; n < G_N_ELEMENTS(names) && local == NULL; n++) {
+			LfUiFrame *button;
+
+			button = lf_ui_win_make(w, "Button", names[n], panel, &local);
+			if (button == NULL)
+				continue;
+			lf_ui_button_set_text(LF_UI_BUTTON(button), labels[n]);
+			lf_ui_win_on_click(button, w, tavern_action, ids[n]);
+			lf_ui_frame_hide(button);
+		}
+	}
 	lf_ui_magic_prompt_build(w, panel, &state->prompt, tavern_prompt, tavern_action, TV_PROMPT_OK,
 	                         TV_PROMPT_CANCEL, &local);
 	lf_ui_magic_picker_build(w, panel, &state->picker, tavern_action, TV_PICK_ROW, TV_PICK_CANCEL,

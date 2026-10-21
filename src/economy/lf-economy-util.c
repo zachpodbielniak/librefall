@@ -904,6 +904,9 @@ lf_economy_stock_shop(
 	if (templates == NULL) {
 		if (building_type == LF_BUILDING_TYPE_GENERAL_STORE)
 			lf_chalk_add_to_stock(session, stock, building_type);
+		/* hermetic shops have no FALL.EXE; the service tokens are ours */
+		lf_airship_add_to_stock(session, stock, building_type);
+		lf_courier_add_to_stock(session, stock, building_type);
 		return;
 	}
 	player_level_gender(session, &level, &gender);
@@ -1016,6 +1019,8 @@ lf_economy_stock_shop(
 				lf_item_collection_add(stock, item);
 		}
 	}
+	lf_airship_add_to_stock(session, stock, building_type);
+	lf_courier_add_to_stock(session, stock, building_type);
 }
 
 /* the private property row of a model record (StockHouseContainer's ladder) */

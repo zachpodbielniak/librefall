@@ -10,7 +10,9 @@ M23, unit U23.5 ([[file:../design/m23-contract.org][design/m23-contract.org]]). 
 
 * The pass
 
-The printer is in =LF_COURIER_CITY= ("Daggerfall") only. =lf_courier_buy()= reads the player's current city and refuses any other name, including one that merely starts the same way. The purse does not change. =lf_courier_sell_pass()= is the sale itself: the city argument must be Daggerfall, the price is =LF_COURIER_PASS_PRICE= (40), and the inventory gains one item named "Press Pass" from the courier's own item table.
+The printer is in =LF_COURIER_CITY= ("Daggerfall") only. The city is the one remembered from location-enter, and from new-game (that event is emitted after location-enter); =lf_courier_get_place()= falls back to the live location when none was remembered. =lf_courier_buy()= uses that name and refuses any other, including one that merely starts the same way. The purse does not change. =lf_courier_sell_pass()= is the sale itself: the city argument must be Daggerfall, the price is =LF_COURIER_PASS_PRICE= (40), and the inventory gains one item named "Press Pass" from the courier's own item table.
+
+In play the printer is a bookseller. While =quests.courier= is on, the merchant services window shows Press pass, Next sheet, A side note and The issue (the city does not hide them; Press pass outside Daggerfall changes no gold). Press pass calls =lf_courier_sell_pass()=. Next sheet calls =lf_courier_start_main()= for the first beat that is the next one. A side note calls =lf_courier_start_side()= for a note that is not already out; a second start of the same note is refused. The issue calls =lf_courier_compose_issue()= and posts the sheet. The same bookseller, in Daggerfall, also shelves a price-0 "Press Pass" token. The window's offer is =LF_COURIER_PASS_PRICE=, not CalculateCost's floor of 1; buying it is =lf_courier_sell_pass()= and the token is not carried home.
 
 * The jobs
 
@@ -22,7 +24,7 @@ One issue is three sentences plus a rank and a voyage, appended, not printed as 
 
 * API
 
-- =src/quest/lf-courier.h=: =LfCourier=, =LF_COURIER_CITY=, =LF_COURIER_PASS_PRICE=, =LF_COURIER_MAIN_COUNT=, =LF_COURIER_SIDE_COUNT=; =lf_courier_attach()=, =_get_for_session()=, =_buy()=, =_sell_pass()=, =_start_main()=, =_start_side()=, =_side_count()=, =_compose_issue()=.
+- =src/quest/lf-courier.h=: =LfCourier=, =LF_COURIER_CITY=, =LF_COURIER_PASS_NAME=, =LF_COURIER_PASS_PRICE=, =LF_COURIER_MAIN_COUNT=, =LF_COURIER_SIDE_COUNT=; =lf_courier_attach()=, =_get_for_session()=, =_buy()=, =_sell_pass()=, =_start_main()=, =_start_side()=, =_side_count()=, =_compose_issue()=, =_get_place()=, =_add_to_stock()=, =_fulfill_purchase()=.
 - No new hook point. No script function. No new key.
 
 The behaviour is re-derived. No mod issue, article or text is used ([[file:../licenses.org][licenses.org]]).

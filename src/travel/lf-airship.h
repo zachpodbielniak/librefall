@@ -88,6 +88,30 @@ G_BEGIN_DECLS
  */
 #define LF_AIRSHIP_HOLD_ITEM "Stowed Goods"
 
+/**
+ * LF_AIRSHIP_TRADE_BUY:
+ *
+ * The shipwright's buy-window token for the ship itself. Price 0: the
+ * sale charges %LF_AIRSHIP_PRICE inside lf_airship_buy().
+ */
+#define LF_AIRSHIP_TRADE_BUY "Airship"
+
+/**
+ * LF_AIRSHIP_TRADE_CHARTER:
+ *
+ * The shipwright's token for one passage. The sale charges
+ * %LF_AIRSHIP_CHARTER inside lf_airship_charter().
+ */
+#define LF_AIRSHIP_TRADE_CHARTER "Charter Passage"
+
+/**
+ * LF_AIRSHIP_TRADE_BOARD:
+ *
+ * The shipwright's token for stepping aboard the owned ship. It spends
+ * nothing; lf_airship_board() does the step.
+ */
+#define LF_AIRSHIP_TRADE_BOARD "Board the Airship"
+
 #define LF_TYPE_AIRSHIP (lf_airship_get_type())
 
 G_DECLARE_FINAL_TYPE(LfAirship, lf_airship, LF, AIRSHIP, GObject)
@@ -306,6 +330,82 @@ lf_airship_traffic_boardable(
  */
 gboolean
 lf_airship_get_traffic_position(
+	LfAirship *self,
+	guint      index,
+	gint      *map_x,
+	gint      *map_y
+);
+
+/**
+ * lf_airship_shipwright_here:
+ * @self: an #LfAirship
+ *
+ * %TRUE when travel.airships is on and the city remembered from
+ * location-enter (or the live location, when none was remembered) is
+ * Daggerfall, Wayrest or Sentinel. "Sentinel Docks" is not one of them.
+ *
+ * Returns: whether a shipwright sells here
+ */
+gboolean
+lf_airship_shipwright_here(LfAirship *self);
+
+/**
+ * lf_airship_add_to_stock:
+ * @session: the session
+ * @stock: a shop's stock
+ * @building_type: the building's type
+ *
+ * A ship building, while travel.airships is on, gains the service tokens
+ * the player can use: the ship when they do not own one, a charter when
+ * they own none and are not aboard, boarding when they own one and are
+ * not aboard. Any other building is left alone. The tokens cost nothing
+ * on the shelf; the sale functions charge the real price.
+ */
+void
+lf_airship_add_to_stock(
+	LfSession        *session,
+	LfItemCollection *stock,
+	gint              building_type
+);
+
+/**
+ * lf_airship_fulfill_purchase:
+ * @session: the session
+ * @stock: the shop stock the token came from
+ * @items: (element-type LfItem): the basket
+ * @error: return location for a #GError
+ *
+ * The trade window's buy path. A basket that is not one airship token
+ * is left to the shop. One token is removed and lf_airship_buy(),
+ * lf_airship_charter() or lf_airship_board() does the real work. A mixed
+ * basket is refused.
+ *
+ * Returns: -1 when the basket is not ours, 0 when the sale failed, 1
+ *   when this function handled it
+ */
+gint
+lf_airship_fulfill_purchase(
+	LfSession         *session,
+	LfItemCollection  *stock,
+	GPtrArray         *items,
+	GError           **error
+);
+
+/**
+ * lf_airship_get_drawn_traffic:
+ * @self: an #LfAirship
+ * @index: a traffic index
+ * @map_x: (out) (optional): map pixel X the pre-update hook stored
+ * @map_y: (out) (optional): map pixel Y
+ *
+ * Only what the pre-update hook stored for the travel map. Empty until
+ * that hook has run with travel.air-traffic on. The formula in
+ * lf_airship_get_traffic_position() is unchanged.
+ *
+ * Returns: %FALSE when the hook has stored nothing at @index
+ */
+gboolean
+lf_airship_get_drawn_traffic(
 	LfAirship *self,
 	guint      index,
 	gint      *map_x,

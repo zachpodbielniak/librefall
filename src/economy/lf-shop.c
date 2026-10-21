@@ -153,6 +153,19 @@ lf_shop_is_open(
 
 	if (session == NULL)
 		return TRUE;
+	/*
+	 * A ship is not in the open-hours table, and the directory treats its
+	 * door as the player's sea ship. While travel.airships is on the
+	 * shipwright stays open; off, it stays closed.
+	 */
+	if (self->building->building_type == LF_BUILDING_TYPE_SHIP) {
+		gboolean on;
+
+		on = FALSE;
+		if (lf_session_get_config(session) != NULL)
+			g_object_get(lf_session_get_config(session), "travel-airships", &on, NULL);
+		return on;
+	}
 	buildings = lf_session_get_buildings(session);
 	if (buildings != NULL && lf_building_directory_lookup(buildings, self->building->key) != NULL &&
 	    lf_session_get_world_time(session) != NULL)
@@ -291,6 +304,7 @@ lf_shop_buy(
 	LfItemCollection *stock;
 	LfEntity *player;
 	gint price;
+	gint handled;
 	guint i;
 
 	g_return_val_if_fail(LF_IS_SHOP(self), FALSE);
@@ -307,6 +321,20 @@ lf_shop_buy(
 	for (i = 0; i < items->len; i++)
 		if (!lf_item_collection_contains(stock, LF_ITEM(g_ptr_array_index(items, i))))
 			return refuse(error, "That is not for sale here.");
+
+	/*
+	 * Airship and press-pass tokens are price 0 on the shelf. The feature
+	 * charges the real gold and the token is removed, not carried home.
+	 */
+	handled = lf_airship_fulfill_purchase(session, stock, items, error);
+	if (handled == 0)
+		return FALSE;
+	if (handled < 0)
+		handled = lf_courier_fulfill_purchase(session, stock, items, error);
+	if (handled == 0)
+		return FALSE;
+	if (handled > 0)
+		return TRUE;
 
 	/* --- the price of the basket, the purse and the load --- */
 	price = lf_trade_get_total_price(session, items, LF_TRADE_MODE_BUY, lf_shop_get_quality(self),

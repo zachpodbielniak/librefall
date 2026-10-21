@@ -64,7 +64,11 @@ enum {
 	SV_SELL,
 	SV_REPAIR,
 	SV_EXIT,
-	SV_TRANSMOG     /* M21 (U21.2): armourers, weapon smiths and tailors */
+	SV_TRANSMOG,    /* M21 (U21.2): armourers, weapon smiths and tailors */
+	SV_PRESS_PASS,  /* M23: the Daggerfall printer, on a bookseller */
+	SV_NEXT_SHEET,
+	SV_SIDE_NOTE,
+	SV_ISSUE
 };
 
 typedef struct {
@@ -72,6 +76,7 @@ typedef struct {
 	gint      key;          /* the shop */
 	gboolean  repair;       /* the repair variant (armorer, weapon smith) */
 	gboolean  transmog;     /* M21: this counter changes how things look */
+	gboolean  printer;      /* M23: a bookseller while quests.courier is on */
 } MerchantState;
 
 static void
@@ -281,6 +286,7 @@ trade_cutout(
  * goes into the basket; Sell sells them at once.
  */
 static void select_junk(LfUiWindows *w, TradeState *state);
+static gint service_price(LfItem *item);
 
 static gboolean
 in_basket(
@@ -501,6 +507,31 @@ mode_container_icon(LfTradeMode mode)
 	}
 }
 
+/*
+ * service_price:
+ * CalculateCost floors a 0-value item at 1 gold. An airship token and
+ * the printer's shelf pass are not goods: the feature charges its own
+ * price, and boarding charges nothing. -1 means an ordinary item.
+ */
+static gint
+service_price(LfItem *item)
+{
+	g_autofree gchar *name = NULL;
+
+	name = lf_item_get_name(item);
+	if (name == NULL)
+		return -1;
+	if (g_strcmp0(name, LF_AIRSHIP_TRADE_BUY) == 0)
+		return LF_AIRSHIP_PRICE;
+	if (g_strcmp0(name, LF_AIRSHIP_TRADE_CHARTER) == 0)
+		return LF_AIRSHIP_CHARTER;
+	if (g_strcmp0(name, LF_AIRSHIP_TRADE_BOARD) == 0)
+		return 0;
+	if (g_strcmp0(name, LF_COURIER_PASS_NAME) == 0 && lf_item_get_value(item) == 0)
+		return LF_COURIER_PASS_PRICE;
+	return -1;
+}
+
 /* the price of the basket (the repairs in progress cost nothing more) */
 static gint
 basket_price(
@@ -508,10 +539,17 @@ basket_price(
 	TradeState *state
 ){
 	LfShop *shop;
+	gint service;
 
 	shop = trade_shop(session, state);
 	if (shop == NULL || state->basket->len == 0)
 		return 0;
+	/* one service token: the window asks for the feature's price */
+	if (state->mode == LF_TRADE_MODE_BUY && state->basket->len == 1) {
+		service = service_price(LF_ITEM(g_ptr_array_index(state->basket, 0)));
+		if (service >= 0)
+			return service;
+	}
 	return lf_trade_get_total_price(session, state->basket, state->mode,
 	                                lf_shop_get_quality(shop), lf_shop_get_guild_faction(shop));
 }
@@ -622,16 +660,20 @@ show_list(
 		if (button != NULL) {
 			gboolean selling;
 			gboolean buying;
+			gint tip_price;
 
 			selling = !remote && (state->mode == LF_TRADE_MODE_SELL || state->mode == LF_TRADE_MODE_SELL_MAGIC);
 			buying = remote && state->mode == LF_TRADE_MODE_BUY;
+			tip_price = buying ? service_price(item) : -1;
+			if (tip_price < 0 && shop != NULL)
+				tip_price = lf_trade_get_price(session, item, state->mode,
+				                               lf_shop_get_quality(shop),
+				                               lf_shop_get_guild_faction(shop));
 			if ((selling || buying) && shop != NULL)
 				lf_ui_item_tooltip_bind(button, item,
 				                        buying ? LF_TOOLTIP_SOURCE_SHOP_BUY : LF_TOOLTIP_SOURCE_SHOP_SELL,
 				                        buying ? "Buy Price" : "Sell Price",
-				                        lf_trade_get_price(session, item, state->mode,
-				                                           lf_shop_get_quality(shop),
-				                                           lf_shop_get_guild_faction(shop)));
+				                        tip_price);
 			else
 				lf_ui_item_tooltip_bind(button, item,
 				                        remote ? LF_TOOLTIP_SOURCE_SHOP_BUY : LF_TOOLTIP_SOURCE_SHOP_SELL,
@@ -1605,6 +1647,69 @@ lf_ui_trade_window_open(
 /* the services popup                                                        */
 /* ========================================================================= */
 
+static gboolean
+courier_option(LfSession *session)
+{
+	gboolean on;
+
+	if (session == NULL || lf_session_get_config(session) == NULL)
+		return FALSE;
+	on = FALSE;
+	g_object_get(lf_session_get_config(session), "quests-courier", &on, NULL);
+	return on;
+}
+
+/* the printer's four buttons; the window stays open so several can be used */
+static void
+courier_action(
+	LfUiWindows *w,
+	gint         id
+){
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	LfCourier *courier;
+	guint64 uid;
+	gint i;
+
+	session = lf_ui_windows_get_session(w);
+	courier = session != NULL ? lf_courier_get_for_session(session) : NULL;
+	if (courier == NULL || session == NULL)
+		return;
+	if (id == SV_PRESS_PASS) {
+		if (!lf_courier_sell_pass(courier, lf_courier_get_place(courier), &error) &&
+		    error != NULL)
+			lf_session_post_message(session, error->message);
+		return;
+	}
+	if (id == SV_ISSUE) {
+		text = lf_courier_compose_issue(courier);
+		if (text != NULL)
+			lf_session_post_message(session, text);
+		return;
+	}
+	uid = 0;
+	if (id == SV_NEXT_SHEET) {
+		for (i = 0; i < LF_COURIER_MAIN_COUNT; i++) {
+			g_clear_error(&error);
+			uid = lf_courier_start_main(courier, i, &error);
+			if (uid != 0)
+				return;
+		}
+		if (error != NULL)
+			lf_session_post_message(session, error->message);
+		return;
+	}
+	for (i = 0; i < LF_COURIER_SIDE_COUNT; i++) {
+		g_clear_error(&error);
+		uid = lf_courier_start_side(courier, i, &error);
+		if (uid != 0)
+			return;
+	}
+	if (error != NULL)
+		lf_session_post_message(session, error->message);
+}
+
 /* shows the art of the variant, or the buttons' labels without it */
 static void
 services_refresh(LfUiWindows *w)
@@ -1665,6 +1770,36 @@ services_refresh(LfUiWindows *w)
 				lf_ui_frame_hide(button);
 		}
 	}
+	/* M23: the printer, under the art (and under transmog when that shows) */
+	{
+		const gchar *names[] = {
+			"MerchantServicesWindowPressPass",
+			"MerchantServicesWindowNextSheet",
+			"MerchantServicesWindowSideNote",
+			"MerchantServicesWindowIssue"
+		};
+		gfloat y;
+		guint n;
+
+		y = SERVICES_Y + (state->repair ? SERVICES_REPAIR_H : SERVICES_H) + 4.0f;
+		if (state->transmog)
+			y += 14.0f;
+		for (n = 0; n < G_N_ELEMENTS(names); n++) {
+			LfUiFrame *button;
+
+			button = lf_ui_win_get(w, names[n], LF_TYPE_UI_BUTTON);
+			if (button == NULL)
+				continue;
+			lf_ui_frame_clear_all_points(button);
+			lf_ui_frame_set_point(button, LF_UI_POINT_TOP, NULL, LF_UI_POINT_TOP, 0.0f, y);
+			lf_ui_frame_set_size(button, SERVICES_W, 10.0f);
+			y += 12.0f;
+			if (state->printer)
+				lf_ui_frame_show(button);
+			else
+				lf_ui_frame_hide(button);
+		}
+	}
 	lf_ui_magic_set_button_text(w, "MerchantServicesWindowTalk", classic ? NULL : "Talk");
 	/* GNRC01I0's second row is blank: DFU writes "Sell" over it (its
 	 * serviceLabel); REPR01I0 has the word in its art */
@@ -1707,6 +1842,13 @@ services_action(
 	if (state == NULL)
 		return;
 	npc = (LfNpc *)g_weak_ref_get(&state->npc);
+	/* the printer stays open: a pass, a sheet, a note and the issue */
+	if (id == SV_PRESS_PASS || id == SV_NEXT_SHEET || id == SV_SIDE_NOTE || id == SV_ISSUE) {
+		courier_action(w, id);
+		if (lf_ui_windows_is_open(w->ui, LF_UI_WINDOW_KIND_MERCHANT_SERVICES))
+			services_refresh(w);
+		return;
+	}
 	lf_ui_windows_close(w->ui, LF_UI_WINDOW_KIND_MERCHANT_SERVICES);
 	ok = TRUE;
 	switch (id) {
@@ -1816,6 +1958,34 @@ lf_ui_merchant_services_create(
 			lf_ui_frame_hide(button);
 		}
 	}
+	/* M23: bookseller printer. Hidden until quests.courier is on. */
+	if (panel != NULL && local == NULL) {
+		const gchar *names[] = {
+			"MerchantServicesWindowPressPass",
+			"MerchantServicesWindowNextSheet",
+			"MerchantServicesWindowSideNote",
+			"MerchantServicesWindowIssue"
+		};
+		const gchar *labels[] = {
+			"Press pass",
+			"Next sheet",
+			"A side note",
+			"The issue"
+		};
+		gint ids[] = { SV_PRESS_PASS, SV_NEXT_SHEET, SV_SIDE_NOTE, SV_ISSUE };
+		guint n;
+
+		for (n = 0; n < G_N_ELEMENTS(names) && local == NULL; n++) {
+			LfUiFrame *button;
+
+			button = lf_ui_win_make(w, "Button", names[n], panel, &local);
+			if (button == NULL)
+				continue;
+			lf_ui_button_set_text(LF_UI_BUTTON(button), labels[n]);
+			lf_ui_win_on_click(button, w, services_action, ids[n]);
+			lf_ui_frame_hide(button);
+		}
+	}
 
 	if (local != NULL) {
 		root = lf_ui_manager_get_frame(ui, LF_UI_MERCHANT_SERVICES_NAME);
@@ -1872,6 +2042,9 @@ lf_ui_merchant_services_open(
 	                  (info->building_type == LF_BUILDING_TYPE_CLOTHING_STORE ||
 	                   info->building_type == LF_BUILDING_TYPE_ARMORER ||
 	                   info->building_type == LF_BUILDING_TYPE_WEAPON_SMITH);
+	/* the city does not hide these; the sale itself refuses outside Daggerfall */
+	state->printer = info != NULL && info->building_type == LF_BUILDING_TYPE_BOOKSELLER &&
+	                 courier_option(session);
 	if (!lf_ui_windows_open(ui, LF_UI_WINDOW_KIND_MERCHANT_SERVICES)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "lf_ui_merchant_services_open: the window is not installed");
 		return FALSE;
