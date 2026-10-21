@@ -1152,7 +1152,8 @@ add_topics(LfControl *self)
 		"a message line (the HUD's): seq, time, text");
 	lrg_command_registry_add_topic(self->registry, "combat",
 		"hits the player gave or took (damage-applied: amount, source, target-load-id, attacker-load-id, "
-		"health, max-health, fatal) and deaths (entity-died: load-id, kind, name, killer-load-id)");
+		"health, max-health, fatal; a god-mode cancel adds god-mode and would-kill, health unchanged) "
+		"and deaths (entity-died: load-id, kind, name, killer-load-id)");
 	lrg_command_registry_add_topic(self->registry, "death",
 		"the player died (player-died: killer-load-id, killer-name, x, y, z)");
 	lrg_command_registry_add_topic(self->registry, "level-up",

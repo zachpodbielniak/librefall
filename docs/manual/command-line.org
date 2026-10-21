@@ -56,6 +56,7 @@
 | =--import-classic N= | start a new game, then import the classic save =SAVEN= (0 .. 5) beside ARENA2 |
 | =--list-classic-saves= | list the classic saves beside ARENA2 and exit |
 | =--unlimited-magicka= | the player's spells cost nothing (=debug.unlimited-magicka=) |
+| =--god-mode= | the player takes no damage (=debug.god-mode=) |
 
 * VR
 

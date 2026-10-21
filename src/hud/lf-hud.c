@@ -395,6 +395,9 @@ on_damage_applied(
 	gfloat feet[3];
 
 	self = LF_HUD(user_data);
+	/* a god-mode cancel is the blow that did not land: no flash, no number */
+	if (lf_hook_event_get_boolean(event, "god-mode", FALSE))
+		return FALSE;
 	if (self->session == NULL)
 		return FALSE;
 	target_id = (guint64)lf_hook_event_get_int(event, "target-load-id", 0);

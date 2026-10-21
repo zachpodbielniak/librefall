@@ -482,6 +482,9 @@ on_damage_applied(
 	gint64 attacker;
 
 	self = LF_DECALS(user_data);
+	/* a cancelled god-mode blow did not land, so it leaves no blood */
+	if (lf_hook_event_get_boolean(event, "god-mode", FALSE))
+		return FALSE;
 	enabled = FALSE;
 	g_object_get(self->config, "video-blood-decals", &enabled, NULL);
 	if (!enabled)

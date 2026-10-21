@@ -7,9 +7,11 @@
  * A new game in the synthetic world (lf-test-session.h: it starts in the
  * 14-block "Castle Test" dungeon, the Privateer's Hold stand-in), stepped
  * headless with a fixed step: the agent fights a rat, loots its body
- * and a pile, walks out through the exit door and to a point outside;
- * "play itself" hands the game to a script task and takes it back at
- * the first input action.  Nothing here teleports the player.
+ * and a pile, walks out through the exit door and to a point outside.
+ * Inside, a same-floor point with no route fails "no path" and a point
+ * above the feet stays running.  "play itself" hands the game to a
+ * script task and takes it back at the first input action.  Nothing
+ * here teleports the player.
  */
 
 #include <librefall.h>
@@ -265,6 +267,32 @@ test_exit_and_walk(
 
 	(void)data;
 	g_assert_cmpint(lf_world_get_space(lf_session_get_world(f->session)), ==, LF_SPACE_DUNGEON);
+
+	/* --- the synthetic dungeon has no floor, so a same-floor point has
+	 * no route and must fail before the motor climbs the wall.  A point
+	 * above the feet is the climb to a door on a landing and stays running. --- */
+	lf_session_get_player_position(f->session, feet);
+	goal[0] = feet[0] + 8.0f;
+	goal[1] = feet[1];
+	goal[2] = feet[2];
+	g_assert_true(lf_agent_goto(f->agent, goal, 1.0f, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(run_agent(f, 2.0), ==, LF_AGENT_STATUS_FAILED);
+	g_assert_cmpstr(lf_agent_get_message(f->agent), ==, "no path");
+	lf_session_get_player_position(f->session, after);
+	g_assert_cmpfloat(hypotf(after[0] - feet[0], after[2] - feet[2]), <, 0.5f);
+	{
+		LfPlayerMotor *motor;
+
+		motor = lf_session_get_player_motor(f->session);
+		if (motor != NULL)
+			g_assert_cmpint(lf_player_motor_get_mode(motor), !=, LF_MOTOR_MODE_CLIMB);
+	}
+	goal[1] = feet[1] + 4.0f;
+	g_assert_true(lf_agent_goto(f->agent, goal, 1.0f, &error));
+	g_assert_cmpint(run_agent(f, 0.4), ==, LF_AGENT_STATUS_RUNNING);
+	g_assert_cmpstr(lf_agent_get_message(f->agent), !=, "no path");
+	lf_agent_stop(f->agent);
 
 	/* --- in the dungeon the agent heads for its exit door (walking
 	 * all the way out is the real-data play script's: the synthetic

@@ -991,6 +991,10 @@ lf_controller_handle_damage(
 	g_return_val_if_fail(LF_IS_CONTROLLER(self), FALSE);
 	g_return_val_if_fail(LF_IS_HOOK_EVENT(event), FALSE);
 
+	/* the player was not hurt; rumbling would say that they were */
+	if (lf_hook_event_get_boolean(event, "god-mode", FALSE))
+		return FALSE;
+
 	amount = lf_hook_event_get_int(event, "amount", 0);
 	max_health = lf_hook_event_get_int(event, "max-health", 0);
 	target = lf_hook_event_get_int(event, "target-load-id", 0);

@@ -106,11 +106,16 @@ host_nav_path(
 	guint i;
 
 	(void)scripting;
+	/* 0 asks the navigator for its own default (40000 grid samples,
+	 * 20000 mesh polygons).  The limit is argument 6 whenever it is
+	 * present: an 8-argument call is (limit, doors), and reading the
+	 * limit only for exactly 7 arguments searched the default on every
+	 * door-crossing call, including a caller's small cap. */
 	max_search = 0.0;
 	if (!lf_script_check_arity("lf.nav.path", n_args, 6, 8, error) ||
 	    !lf_script_require_position("lf.nav.path", args, 0, start, error) ||
 	    !lf_script_require_position("lf.nav.path", args, 3, goal, error) ||
-	    (n_args == 7 && !lf_script_require_number("lf.nav.path", args, 6, &max_search, error)))
+	    (n_args >= 7 && !lf_script_require_number("lf.nav.path", args, 6, &max_search, error)))
 		return FALSE;
 	if (!isfinite(max_search) || max_search < 0.0 || max_search > 10000000.0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,

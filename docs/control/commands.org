@@ -1738,7 +1738,7 @@ Subscribe with =librefallctl subscribe TOPIC...= (=events.subscribe= on the sock
 |-------+---------|
 | =autoplay= | autoplay started, changed what it does, or stopped (state, behaviour, activity, reason) |
 | =chat= | a chat line reached the log online (chat-received) |
-| =combat= | hits the player gave or took (damage-applied: amount, source, target-load-id, attacker-load-id, health, max-health, fatal) and deaths (entity-died: load-id, kind, name, killer-load-id) |
+| =combat= | hits the player gave or took (damage-applied: amount, source, target-load-id, attacker-load-id, health, max-health, fatal; a god-mode cancel adds god-mode and would-kill, health unchanged) and deaths (entity-died: load-id, kind, name, killer-load-id) |
 | =control= | the control layer: paused, resumed, time-scale, quitting |
 | =death= | the player died (player-died: killer-load-id, killer-name, x, y, z) |
 | =level-up= | the player gained a level (level-up: level, previous-level) or a skill point (skill-raised) |

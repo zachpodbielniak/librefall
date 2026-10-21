@@ -11,12 +11,18 @@
  *   follow()    the shared walker.  Inside (a dungeon or an interior) it
  *               asks the walk grid for a path through the doors (the
  *               grid's door links, as the quest guidance does) and walks
- *               corner by corner; outside it walks straight and casts
- *               three rays ahead at knee height, turning to the freest
- *               side when the way is blocked.  No progress for a second
- *               counts as stuck: the agent then tries, in turn, to open
- *               what it faces (lf_session_activate()), to jump, to step
- *               aside and to plan again; ten stuck seconds fail the goal.
+ *               corner by corner.  No route on the same floor fails the
+ *               goal ("no path") instead of walking into the wall, which
+ *               starts a climb; a goal more than STEP_HEIGHT above the
+ *               feet is still walked straight so a door on a landing can
+ *               be climbed.  A climb or a hang toward a corner that is
+ *               not up there stands and fails ("stuck").  Outside it
+ *               walks straight and casts three rays ahead at knee height,
+ *               turning to the freest side when the way is blocked.  No
+ *               progress for a second counts as stuck: the agent then
+ *               tries, in turn, to open what it faces
+ *               (lf_session_activate()), to jump, to step aside and to
+ *               plan again; ten stuck seconds fail the goal.
  *   goals       the walker towards a point, the guidance's waypoint, the
  *               nearest foe (then swings), the nearest body or pile
  *               (then takes everything), the exit door (then goes
@@ -49,6 +55,12 @@
 
 /* a goal off the walk grid is approached from the floor within this radius */
 #define GOAL_NEAR_RADIUS (2.5f)
+
+/* same floor as the feet, and the height a climb is for (a door on a
+ * landing, as at Castle Daggerfall).  A same-floor goal with no route
+ * is "no path": walking it straight holds forward into the wall and the
+ * motor climbs. */
+#define STEP_HEIGHT (2.5f)
 
 /* re-plan a path after this many seconds, or when the goal moved this far */
 #define REPLAN_SECONDS (3.0)
@@ -349,7 +361,10 @@ door_links(
 }
 
 /* asks the grid (inside) or the exterior planner (outside) for a path to
- * @goal; without one, straight */
+ * @goal.  Outside, or toward a goal more than STEP_HEIGHT above the
+ * feet, no route means walk straight (the climb to a door overhead).
+ * On the same floor, no route leaves path_direct clear so follow()
+ * fails the goal with "no path" instead of walking into the wall. */
 static void
 plan(
 	LfAgent      *self,
@@ -381,12 +396,14 @@ plan(
 		self->path_age = -REPLAN_SECONDS * 2.0;
 		return;
 	}
+	lf_session_get_player_position(self->session, feet);
 	grid = lf_navigator_ensure_for_world(world, &error);
-	if (grid == NULL)
+	if (grid == NULL) {
+		self->path_direct = (goal[1] - feet[1]) > STEP_HEIGHT;
 		return;
+	}
 	doors.scene = lf_world_get_scene(world);
 	doors.actions = lf_session_get_action_system(self->session);
-	lf_session_get_player_position(self->session, feet);
 	self->path = lf_navigator_find_path(grid, feet, goal, 0, door_links, &doors,
 	                                    NULL, &self->path_floats, NULL);
 	if (self->path == NULL) {
@@ -404,7 +421,15 @@ plan(
 			}
 		}
 	}
-	self->path_direct = self->path == NULL || self->path_floats < 3;
+	/* an empty result is no route.  Only a goal above the feet is then
+	 * walked straight; the wall under a same-floor goal is not a climb. */
+	if (self->path == NULL || self->path_floats < 3) {
+		g_clear_pointer(&self->path, g_free);
+		self->path_floats = 0;
+		self->path_direct = (goal[1] - feet[1]) > STEP_HEIGHT;
+	} else {
+		self->path_direct = FALSE;
+	}
 }
 
 /*
@@ -492,7 +517,7 @@ follow(
 	gboolean jump;
 
 	lf_session_get_player_position(self->session, feet);
-	if (flat_distance(feet, goal) <= tolerance && fabsf(feet[1] - goal[1]) < 2.5f) {
+	if (flat_distance(feet, goal) <= tolerance && fabsf(feet[1] - goal[1]) < STEP_HEIGHT) {
 		stand(self);
 		return TRUE;
 	}
@@ -502,6 +527,11 @@ follow(
 	if ((self->path == NULL && !self->path_direct) || self->path_age >= REPLAN_SECONDS ||
 	    flat_distance(self->path_goal, goal) > REPLAN_MOVED)
 		plan(self, goal);
+	/* plan() cleared path_direct: there is no route and the goal is not a climb */
+	if (!self->path_direct && self->path == NULL) {
+		finish(self, LF_AGENT_STATUS_FAILED, "no path");
+		return FALSE;
+	}
 	while (!self->path_direct && self->path_index + 3 < self->path_floats &&
 	       flat_distance(&self->path[self->path_index], feet) <=
 	       (lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR ? EXT_CORNER : CORNER_REACHED))
@@ -510,6 +540,27 @@ follow(
 		memcpy(corner, goal, sizeof(corner));
 	else
 		memcpy(corner, &self->path[self->path_index], sizeof(corner));
+
+	/* holding a wall whose top is not the goal: forward keeps the climb
+	 * going and the flat stuck test never trips, because the scrape
+	 * moves.  Standing clears forward, which aborts a classic climb. */
+	{
+		LfWorld *world;
+		LfPlayerMotor *motor;
+		LfMotorMode mode;
+
+		world = agent_world(self);
+		if (world != NULL && lf_world_get_space(world) != LF_SPACE_EXTERIOR) {
+			motor = lf_session_get_player_motor(self->session);
+			mode = motor != NULL ? lf_player_motor_get_mode(motor) : LF_MOTOR_MODE_GROUND;
+			if ((mode == LF_MOTOR_MODE_CLIMB || mode == LF_MOTOR_MODE_HANG) &&
+			    corner[1] <= feet[1] + STEP_HEIGHT) {
+				stand(self);
+				finish(self, LF_AGENT_STATUS_FAILED, "stuck");
+				return FALSE;
+			}
+		}
+	}
 
 	/* --- progress: stuck after a second without a quarter metre --- */
 	self->progress_time += delta;
@@ -787,14 +838,14 @@ tick_waypoint(
 		 * climbing) when the way up is not walked */
 		if (waypoint->has_target && waypoint->has_position &&
 		    flat_distance(feet, waypoint->position) <= DOOR_REACH &&
-		    fabsf(waypoint->position[1] - feet[1]) > 2.5f) {
+		    fabsf(waypoint->position[1] - feet[1]) > STEP_HEIGHT) {
 			follow(self, door, 0.6f, self->run, delta);
 			return;
 		}
 		break;
 	case LF_QUEST_WAYPOINT_STEP_TARGET:
 		if (waypoint->has_target && flat_distance(feet, waypoint->target) <= TARGET_REACH &&
-		    fabsf(feet[1] - waypoint->target[1]) < 2.5f) {
+		    fabsf(feet[1] - waypoint->target[1]) < STEP_HEIGHT) {
 			stand(self);
 			face(self, waypoint->target);
 			finish(self, LF_AGENT_STATUS_DONE, NULL);

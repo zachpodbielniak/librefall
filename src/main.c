@@ -94,6 +94,7 @@ static gchar     *opt_profile = NULL;
 static gchar    **opt_set = NULL;
 static gchar     *opt_spells = NULL;
 static gboolean   opt_unlimited_magicka = FALSE;
+static gboolean   opt_god_mode = FALSE;
 static gboolean   opt_vr = FALSE;
 static gboolean   opt_tab_targeting = FALSE;
 static gboolean   opt_sandbox = FALSE;
@@ -189,6 +190,8 @@ static GOptionEntry entries[] = {
 	  "Read the standard spells from this SPELLS.STD (magic.spells-path)", "FILE" },
 	{ "unlimited-magicka", 0, 0, G_OPTION_ARG_NONE, &opt_unlimited_magicka,
 	  "The player's spells cost nothing (debug.unlimited-magicka)", NULL },
+	{ "god-mode", 0, 0, G_OPTION_ARG_NONE, &opt_god_mode,
+	  "The player takes no damage (debug.god-mode)", NULL },
 	{ "quest-source", 0, 0, G_OPTION_ARG_STRING, &opt_quest_source,
 	  "Where quests come from: qbn, dfu or qbn+dfu-override (quests.source)", "MODE" },
 	{ "dfu-path", 0, 0, G_OPTION_ARG_FILENAME, &opt_dfu_path,
@@ -333,7 +336,7 @@ static const gchar help_description[] =
 	"  librefall --tab-targeting --new-game -s combat.tab-targeting-auto-face=true\n"
 	"  librefall --sandbox --new-game\n"
 	"  librefall --sandbox -s sandbox.bubblewrap=auto -s sandbox.write-paths=~/Pictures\n"
-	"  librefall --new-game --spells ~/games/DAGGER/SPELLS.STD --unlimited-magicka\n"
+	"  librefall --new-game --spells ~/games/DAGGER/SPELLS.STD --unlimited-magicka --god-mode\n"
 	"  librefall -s start.skip-intro=true -s start.skip-chargen=true\n"
 	"  librefall --new-game --no-start-in-dungeon --camera third\n"
 	"  librefall --new-game --start-cell 207,213\n"
@@ -674,6 +677,8 @@ apply_cli_overrides(LfConfig *config)
 		g_object_set(config, "magic-spells-path", opt_spells, NULL);
 	if (opt_unlimited_magicka)
 		g_object_set(config, "debug-unlimited-magicka", TRUE, NULL);
+	if (opt_god_mode)
+		g_object_set(config, "debug-god-mode", TRUE, NULL);
 	/* M14 (U14.7): the headset */
 	if (opt_vr)
 		g_object_set(config, "video-vr", TRUE, NULL);

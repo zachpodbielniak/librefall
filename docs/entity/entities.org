@@ -40,10 +40,10 @@ Then the vitals are refilled (=FillVitalSigns=): maximum fatigue =(Strength + En
 
 1. a dead entity takes nothing (returns 0);
 2. the =damage= transform hook runs with =amount= (negative amounts become 0), =source=, =target-load-id=, =target-kind=, =attacker-load-id= and the target as subject; =amount= is read back and clamped to 0 ..;
-3. =debug.god-mode= (=lf_player_set_god_mode()=) turns the player's hits into 0;
-4. 0 cancels the hit: nothing changes, no signal;
+3. =debug.god-mode= (=lf_player_set_god_mode()=) applies 0 to the player.  A blow the transform left above 0 still emits =damage-applied= (=god-mode= true, =would-kill= when that blow alone was at least the health left, =health= unchanged, =fatal= false) and returns 0; =damaged= does not fire;
+4. 0 (or a dead entity) cancels the hit: nothing changes, no signal, no =damage-applied=;
 5. health drops by the amount (at most the remaining health), =vitals-changed= and =damaged= (amount, source, attacker) fire;
-6. M8 (U8.4): the =damage-applied= broadcast hook reports what the hit did: =amount= (applied), =source=, =target-load-id=, =target-kind=, =attacker-load-id=, =health=, =max-health=, =fatal=, =x=, =y=, =z= (hit numbers, the target frame, the damage flash: [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]);
+6. M8 (U8.4): the =damage-applied= broadcast hook reports what the hit did: =amount= (applied, or the blow god mode cancelled), =source=, =target-load-id=, =target-kind=, =attacker-load-id=, =health=, =max-health=, =fatal=, =x=, =y=, =z=; a god-mode cancel also sets =god-mode= and =would-kill= (hit numbers, the target frame, the damage flash, the rumble and the blood skip =god-mode=: [[file:../ui/hud-pieces.org][ui/hud-pieces.org]]);
 7. at 0 health =lf_entity_die(entity, attacker)=.
 
 =lf_entity_die()= runs once: the =die= vfunc (base: health 0, dead flag; =LfEnemy= also turns its billboard into a corpse), =died= (killer), then the =entity-died= hook (=load-id=, =kind=, =name=, =mobile-id= for enemies, =killer-load-id=, =x=, =y=, =z=).  The session connects every entity's =died= to =lf_death_handle()= (U3.5) and the player's to =LfSession::player-died=.

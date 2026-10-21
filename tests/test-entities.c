@@ -717,6 +717,49 @@ test_enemy_new(void)
 	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
 }
 
+/* a god-mode blow: damage-applied reports it, ::damaged does not */
+typedef struct {
+	guint    applied;
+	guint    damaged;
+	gint64   amount;
+	gint64   health;
+	gboolean fatal;
+	gboolean god_mode;
+	gboolean would_kill;
+} GodHit;
+
+static gboolean
+on_god_applied(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	GodHit *hit;
+
+	hit = (GodHit *)user_data;
+	hit->applied++;
+	hit->amount = lf_hook_event_get_int(event, "amount", -1);
+	hit->health = lf_hook_event_get_int(event, "health", -1);
+	hit->fatal = lf_hook_event_get_boolean(event, "fatal", TRUE);
+	hit->god_mode = lf_hook_event_get_boolean(event, "god-mode", FALSE);
+	hit->would_kill = lf_hook_event_get_boolean(event, "would-kill", FALSE);
+	return FALSE;
+}
+
+static void
+on_god_damaged(
+	LfEntity       *entity,
+	gint            amount,
+	LfDamageSource  source,
+	LfEntity       *attacker,
+	gpointer        user_data
+){
+	(void)entity;
+	(void)amount;
+	(void)source;
+	(void)attacker;
+	((GodHit *)user_data)->damaged++;
+}
+
 static void
 test_entity_damage_and_death(void)
 {
@@ -796,13 +839,48 @@ test_entity_damage_and_death(void)
 	g_assert_cmpint(log.died, ==, 1);
 	g_assert_cmpuint(count_nick(&hook_log, "entity-died"), ==, 1);
 
-	/* --- god mode: the player's hits apply nothing --- */
-	lf_player_set_god_mode(player, TRUE);
-	g_assert_cmpint(lf_entity_damage(LF_ENTITY(player), 10, LF_DAMAGE_SOURCE_MELEE, entity), ==, 0);
-	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==, 25);
-	lf_player_set_god_mode(player, FALSE);
-	g_assert_cmpint(lf_entity_damage(LF_ENTITY(player), 10, LF_DAMAGE_SOURCE_MELEE, NULL), ==, 10);
-	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==, 15);
+	/* --- god mode: the player's hits apply nothing, and the blow is logged --- */
+	{
+		GodHit god_hit;
+		guint id;
+
+		memset(&god_hit, 0, sizeof(god_hit));
+		lf_player_set_god_mode(player, TRUE);
+		g_signal_connect(player, "damaged", G_CALLBACK(on_god_damaged), &god_hit);
+		id = lf_hook_bus_connect(hooks, LF_HOOK_DAMAGE_APPLIED, on_god_applied, &god_hit, NULL, 0);
+		g_assert_cmpint(lf_entity_damage(LF_ENTITY(player), 10, LF_DAMAGE_SOURCE_MELEE, entity), ==, 0);
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==, 25);
+		g_assert_cmpuint(god_hit.applied, ==, 1);
+		g_assert_cmpint(god_hit.amount, ==, 10);
+		g_assert_cmpint(god_hit.health, ==, 25);
+		g_assert_false(god_hit.fatal);
+		g_assert_true(god_hit.god_mode);
+		g_assert_false(god_hit.would_kill);
+		g_assert_cmpuint(god_hit.damaged, ==, 0);
+		g_assert_cmpint(lf_entity_damage(LF_ENTITY(player), 1000, LF_DAMAGE_SOURCE_MELEE, entity), ==, 0);
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==, 25);
+		g_assert_cmpuint(god_hit.applied, ==, 2);
+		g_assert_cmpint(god_hit.amount, ==, 1000);
+		g_assert_cmpint(god_hit.health, ==, 25);
+		g_assert_false(god_hit.fatal);
+		g_assert_true(god_hit.god_mode);
+		g_assert_true(god_hit.would_kill);
+		g_assert_cmpuint(god_hit.damaged, ==, 0);
+		g_assert_cmpint(lf_entity_damage(LF_ENTITY(player), 0, LF_DAMAGE_SOURCE_SCRIPT, NULL), ==, 0);
+		g_assert_cmpuint(god_hit.applied, ==, 2);
+		/* a real hit does not carry the god-mode fields */
+		lf_player_set_god_mode(player, FALSE);
+		g_assert_cmpint(lf_entity_damage(LF_ENTITY(player), 10, LF_DAMAGE_SOURCE_MELEE, NULL), ==, 10);
+		g_assert_cmpint(lf_entity_get_health(LF_ENTITY(player)), ==, 15);
+		g_assert_cmpuint(god_hit.applied, ==, 3);
+		g_assert_cmpint(god_hit.amount, ==, 10);
+		g_assert_false(god_hit.fatal);
+		g_assert_false(god_hit.god_mode);
+		g_assert_false(god_hit.would_kill);
+		g_assert_cmpuint(god_hit.damaged, ==, 1);
+		lf_hook_bus_disconnect(hooks, id);
+		g_signal_handlers_disconnect_by_data(player, &god_hit);
+	}
 
 	/* without a hook bus damage and death still work */
 	lf_entity_set_hook_bus(LF_ENTITY(player), NULL);
