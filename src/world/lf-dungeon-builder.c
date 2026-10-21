@@ -685,6 +685,7 @@ add_model(
 	guint32 model_id;
 	LfTransform local;
 	LfTransform engine;
+	g_autoptr(GError) failure = NULL;
 	LfMesh *mesh;
 	gboolean collide;
 
@@ -711,9 +712,14 @@ add_model(
 		return add_action_door(scene, bb, obj, ref, &local, error);
 
 	lf_transform_from_unity(&local, &engine);
-	mesh = lf_assets_get_mesh(lf_scene_get_assets(scene), model_id, error);
-	if (mesh == NULL)
+	mesh = lf_assets_get_mesh(lf_scene_get_assets(scene), model_id, &failure);
+	if (mesh == NULL) {
+		/* a mod's model no ARCH3D has is left out, not the dungeon */
+		if (lf_assets_skip_missing_model(lf_scene_get_assets(scene), model_id, failure))
+			return TRUE;
+		g_propagate_error(error, g_steal_pointer(&failure));
 		return FALSE;
+	}
 
 	if (has_action(obj)) {
 		g_autoptr(LfSceneObject) object = NULL;

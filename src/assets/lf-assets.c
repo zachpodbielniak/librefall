@@ -46,6 +46,9 @@ struct _LfAssets {
 	GHashTable   *meshes;         /* GUINT_TO_POINTER(model id) -> LfMesh* */
 	GHashTable   *textures;       /* guint64* key -> GrlTexture* */
 	GHashTable   *billboard_scales; /* archive << 16 | record -> gfloat[2] */
+	GHashTable   *archive_kinds;  /* archive -> ARCHIVE_CLASSIC / ARCHIVE_CUSTOM */
+	GHashTable   *custom_records; /* guint64* archive << 32 | record -> CustomRecord* */
+	GHashTable   *missing_models; /* model ids reported missing (skipped) */
 	GHashTable   *broken;         /* replacement paths reported unreadable */
 	gint          sampling;       /* LrgTextureSampling of opaque textures */
 	LfModelRegistry *models;      /* replacement and added models (U9.3) */
@@ -54,6 +57,27 @@ struct _LfAssets {
 	                               * kept alive for what still draws them */
 	guint         generation;     /* G7: lf_assets_reload_textures() runs */
 };
+
+/* whether TEXTURE.nnn exists (custom archives only have pack images) */
+#define ARCHIVE_CLASSIC (1)
+#define ARCHIVE_CUSTOM  (2)
+
+/* frames probed for a custom record (DFU imports until one is missing) */
+#define CUSTOM_MAX_FRAMES (64)
+
+/*
+ * CustomRecord:
+ * A record of a custom archive as the packs provide it: the size of its
+ * first frame's image and the number of consecutive frames
+ * (`<archive>_<record>-<frame>.png`), or found FALSE when no pack has
+ * frame 0 (reported once).
+ */
+typedef struct {
+	gboolean found;
+	guint    width;
+	guint    height;
+	guint    frames;
+} CustomRecord;
 
 /* the texture filter names (LrgTextureSampling nicks) */
 static const struct {
@@ -69,6 +93,7 @@ static const struct {
 G_DEFINE_FINAL_TYPE(LfAssets, lf_assets, G_TYPE_OBJECT)
 
 static void texture_sampling(LfAssets *self, GrlTexture *texture, gboolean cutout);
+static const CustomRecord *custom_record(LfAssets *self, guint archive, guint record);
 
 static void
 lf_assets_dispose(GObject *object)
@@ -105,6 +130,9 @@ lf_assets_finalize(GObject *object)
 	g_hash_table_unref(self->meshes);
 	g_hash_table_unref(self->textures);
 	g_hash_table_unref(self->billboard_scales);
+	g_hash_table_unref(self->archive_kinds);
+	g_hash_table_unref(self->custom_records);
+	g_hash_table_unref(self->missing_models);
 	g_hash_table_unref(self->broken);
 	g_hash_table_unref(self->image_textures);
 	g_ptr_array_unref(self->retired);
@@ -132,6 +160,9 @@ lf_assets_init(LfAssets *self)
 	self->textures = g_hash_table_new_full(g_int64_hash, g_int64_equal,
 	                                       g_free, texture_value_free);
 	self->billboard_scales = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	self->archive_kinds = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->custom_records = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->missing_models = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->broken = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	/* DFU MaterialReader: MainFilterMode Point, MipMaps true */
 	self->sampling = LRG_TEXTURE_SAMPLING_POINT_MIPMAPPED;
@@ -227,6 +258,22 @@ lf_assets_get_texture_size(
 	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
 	g_return_val_if_fail(width != NULL && height != NULL, FALSE);
 
+	/* a custom archive's texels are its pack image's pixels */
+	if (lf_assets_is_custom_archive(self, archive)) {
+		const CustomRecord *custom;
+
+		custom = custom_record(self, archive, record);
+		if (!custom->found) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+			            "custom flat archive %u record %u has no image (Textures/%u_%u-0.png)",
+			            archive, record, archive, record);
+			return FALSE;
+		}
+		*width = custom->width;
+		*height = custom->height;
+		return TRUE;
+	}
+
 	file = lf_assets_get_texture_file(self, archive, error);
 	if (file == NULL)
 		return FALSE;
@@ -263,12 +310,20 @@ lf_assets_get_billboard_size(
 	if (!lf_assets_get_texture_size(self, archive, record, &w, &h, error))
 		return FALSE;
 
-	file = lf_assets_get_texture_file(self, archive, NULL);
-	lf_texture_file_get_scale(file, record, &sx, &sy);
+	if (lf_assets_is_custom_archive(self, archive)) {
+		/* MaterialReader.GetMaterial for a texture without a
+		 * TextureFile: the albedo's size and a record scale of 1, so
+		 * GetBillboardMesh still adds (int)(size * 1 / 256) */
+		grown_w = (gint)w + (gint)((gfloat)w * (1.0f / 256.0f));
+		grown_h = (gint)h + (gint)((gfloat)h * (1.0f / 256.0f));
+	} else {
+		file = lf_assets_get_texture_file(self, archive, NULL);
+		lf_texture_file_get_scale(file, record, &sx, &sy);
 
-	/* DFU truncates the change to an int before adding it */
-	grown_w = (gint)w + (gint)((gfloat)w * ((gfloat)sx / 256.0f));
-	grown_h = (gint)h + (gint)((gfloat)h * ((gfloat)sy / 256.0f));
+		/* DFU truncates the change to an int before adding it */
+		grown_w = (gint)w + (gint)((gfloat)w * ((gfloat)sx / 256.0f));
+		grown_h = (gint)h + (gint)((gfloat)h * ((gfloat)sy / 256.0f));
+	}
 
 	*width = (gfloat)MAX(grown_w, 1) * LF_WORLD_SCALE;
 	*height = (gfloat)MAX(grown_h, 1) * LF_WORLD_SCALE;
@@ -440,6 +495,110 @@ load_replacement_once(
 		g_hash_table_add(self->broken, g_strdup(path));
 	}
 	return image;
+}
+
+/*
+ * custom_record:
+ * What the packs provide for @record of custom archive @archive
+ * (TextureReplacement.LoadFromCacheOrImport and the frame loop of
+ * GetStaticBillboardMaterial, Daggerfall Unity, MIT, Copyright (C)
+ * 2009-2023 Daggerfall Workshop): frame 0's image gives the size, the
+ * frames run while `<archive>_<record>-<frame>.png` exists.  Probed
+ * once; a record no pack has is reported once and remembered as
+ * missing.
+ */
+static const CustomRecord *
+custom_record(
+	LfAssets *self,
+	guint     archive,
+	guint     record
+){
+	g_autofree gchar *path = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	CustomRecord *custom;
+	const gchar *owner;
+	guint64 *key;
+	guint64 k;
+
+	k = (guint64)archive << 32 | (guint64)record;
+	custom = (CustomRecord *)g_hash_table_lookup(self->custom_records, &k);
+	if (custom != NULL)
+		return custom;
+
+	custom = g_new0(CustomRecord, 1);
+	owner = NULL;
+	path = lf_dfu_find_texture(self->vfs, archive, record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, &owner);
+	if (path != NULL)
+		image = load_replacement_once(self, path, owner);
+	if (image != NULL) {
+		custom->found = TRUE;
+		custom->width = (guint)grl_image_get_width(image);
+		custom->height = (guint)grl_image_get_height(image);
+		custom->frames = 1;
+		while (custom->frames < CUSTOM_MAX_FRAMES) {
+			g_autofree gchar *next = NULL;
+
+			next = lf_dfu_find_texture(self->vfs, archive, record, custom->frames,
+			                           LF_DFU_TEXTURE_MAP_ALBEDO, NULL);
+			if (next == NULL)
+				break;
+			custom->frames++;
+		}
+		g_debug("assets: custom flat %u-%u from %s (%ux%u, %u frame(s))", archive, record,
+		        owner != NULL ? owner : path, custom->width, custom->height, custom->frames);
+	} else {
+		g_message("assets: custom flat archive %u record %u: no pack or mod provides a readable "
+		          "Textures/%u_%u-0.png; its flats are skipped", archive, record, archive, record);
+	}
+
+	key = g_new(guint64, 1);
+	*key = k;
+	g_hash_table_insert(self->custom_records, key, custom);
+	return custom;
+}
+
+gboolean
+lf_assets_is_custom_archive(
+	LfAssets *self,
+	guint     archive
+){
+	g_autoptr(GError) local = NULL;
+	gint kind;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
+
+	kind = GPOINTER_TO_INT(g_hash_table_lookup(self->archive_kinds, GUINT_TO_POINTER(archive)));
+	if (kind == 0) {
+		/* TextureFile.Load failing is what makes DFU treat an
+		 * archive as non-classic.  Here only past the 9 bits classic
+		 * records hold: a missing archive of the classic range is a
+		 * broken install and stays an error, as is a broken file */
+		kind = ARCHIVE_CLASSIC;
+		if (archive > LF_ASSETS_MAX_CLASSIC_ARCHIVE &&
+		    lf_assets_get_texture_file(self, archive, &local) == NULL &&
+		    g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND))
+			kind = ARCHIVE_CUSTOM;
+		g_hash_table_insert(self->archive_kinds, GUINT_TO_POINTER(archive), GINT_TO_POINTER(kind));
+	}
+	return kind == ARCHIVE_CUSTOM;
+}
+
+guint
+lf_assets_get_flat_frame_count(
+	LfAssets *self,
+	guint     archive,
+	guint     record
+){
+	LfTextureFile *file;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
+
+	if (lf_assets_is_custom_archive(self, archive))
+		return custom_record(self, archive, record)->frames;
+	file = lf_assets_get_texture_file(self, archive, NULL);
+	if (file == NULL || record >= lf_texture_file_get_record_count(file))
+		return 0;
+	return lf_texture_file_get_frame_count(file, record);
 }
 
 GrlImage *
@@ -865,6 +1024,24 @@ lf_assets_get_mesh(
 	return mesh;
 }
 
+gboolean
+lf_assets_skip_missing_model(
+	LfAssets     *self,
+	guint32       model_id,
+	const GError *failure
+){
+	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
+
+	if (failure == NULL || !g_error_matches(failure, LF_ERROR, LF_ERROR_NOT_FOUND))
+		return FALSE;
+	if (!g_hash_table_contains(self->missing_models, GUINT_TO_POINTER(model_id))) {
+		g_hash_table_add(self->missing_models, GUINT_TO_POINTER(model_id));
+		g_message("assets: model %u: %s; skipped (a Daggerfall Unity mod's prefab?)", model_id,
+		          failure->message);
+	}
+	return TRUE;
+}
+
 void
 lf_assets_clear_gpu(LfAssets *self)
 {
@@ -898,8 +1075,10 @@ lf_assets_reload_textures(LfAssets *self)
 
 	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
 
-	/* a file reported broken may be fixed or gone with the new packs */
+	/* a file reported broken may be fixed or gone with the new packs,
+	 * and custom flats may have gained or lost their images */
 	g_hash_table_remove_all(self->broken);
+	g_hash_table_remove_all(self->custom_records);
 	self->generation++;
 
 	/* the keys first: a resized texture is put back under its key */

@@ -44,6 +44,38 @@ G_BEGIN_DECLS
 #define LF_RMB_MAX_SUBRECORDS (32)
 
 /**
+ * LF_RMB_MAX_RECORDS:
+ *
+ * The most records one list of a block may hold (a building's models,
+ * flats, section 3, people or doors, the block's misc models or misc
+ * flats).  The classic RMB record stores these counts in a byte (255);
+ * Daggerfall Unity's world data keeps them in plain arrays, so a JSON
+ * or YAML block may carry more, up to this bound of the 16-bit
+ * in-memory counts.
+ */
+#define LF_RMB_MAX_RECORDS (65535)
+
+/**
+ * LF_RMB_MAX_TEXTURE_ARCHIVE:
+ *
+ * The highest flat texture archive world data may name.  Classic
+ * records hold 9 bits (511); Daggerfall Unity reads `TextureArchive` as
+ * an int but keys its billboard materials by a 16-bit archive
+ * (MaterialReader.MakeTextureKey), so archives that differ by 65536
+ * collide there; librefall accepts the distinct range.
+ */
+#define LF_RMB_MAX_TEXTURE_ARCHIVE (65535)
+
+/**
+ * LF_RMB_MAX_TEXTURE_RECORD:
+ *
+ * The highest flat texture record world data may name: Daggerfall
+ * Unity keys billboard materials by a byte record (classic records hold
+ * 7 bits, 127).
+ */
+#define LF_RMB_MAX_TEXTURE_RECORD (255)
+
+/**
  * LF_RMB_GROUND_HEADER_SIZE:
  *
  * Size of the unknown header in front of the RMB ground data.
@@ -236,15 +268,17 @@ typedef struct {
  * @unknown6: unknown
  *
  * Header of one exterior or interior record set (DFU `RmbBlockHeader`),
- * 17 bytes on disk.
+ * 17 bytes on disk.  The classic record stores each count in a byte;
+ * world data (Daggerfall Unity JSON or YAML) carries any number of
+ * records up to %LF_RMB_MAX_RECORDS, so the counts are 16-bit here.
  */
 typedef struct {
 	gint64  position;
-	guint8  num_3d_object_records;
-	guint8  num_flat_object_records;
-	guint8  num_section3_records;
-	guint8  num_people_records;
-	guint8  num_door_records;
+	guint16 num_3d_object_records;
+	guint16 num_flat_object_records;
+	guint16 num_section3_records;
+	guint16 num_people_records;
+	guint16 num_door_records;
 	gint16  unknown1;
 	gint16  unknown2;
 	gint16  unknown3;
@@ -329,6 +363,12 @@ typedef struct {
  *
  * A billboard ("flat") placed in an RMB block (DFU
  * `RmbBlockFlatObjectRecord`), 17 bytes on disk.
+ *
+ * World data may name a custom archive past 511 (up to
+ * %LF_RMB_MAX_TEXTURE_ARCHIVE, record up to %LF_RMB_MAX_TEXTURE_RECORD)
+ * whose images only a mod's `Textures/<archive>_<record>-<frame>.png`
+ * provides; @texture_bitfield is then 0, since the classic word holds
+ * 9 bits of archive and 7 of record.
  */
 typedef struct {
 	gint64  position;
@@ -356,6 +396,12 @@ typedef struct {
  *
  * An NPC placed in an RMB building record set (DFU
  * `RmbBlockPeopleRecord`); same 17-byte layout as #LfRmbFlatRecord.
+ *
+ * World data may name a custom archive past 511 (up to
+ * %LF_RMB_MAX_TEXTURE_ARCHIVE, record up to %LF_RMB_MAX_TEXTURE_RECORD)
+ * whose images only a mod's `Textures/<archive>_<record>-<frame>.png`
+ * provides; @texture_bitfield is then 0, since the classic word holds
+ * 9 bits of archive and 7 of record.
  */
 typedef struct {
 	gint64  position;
@@ -953,6 +999,12 @@ typedef struct {
  * @action: action byte
  *
  * Data of an RDB flat object (DFU `RdbFlatResource`), 11 bytes on disk.
+ *
+ * World data may name a custom archive past 511 (up to
+ * %LF_RMB_MAX_TEXTURE_ARCHIVE, record up to %LF_RMB_MAX_TEXTURE_RECORD)
+ * whose images only a mod's `Textures/<archive>_<record>-<frame>.png`
+ * provides; @texture_bitfield is then 0, since the classic word holds
+ * 9 bits of archive and 7 of record.
  */
 typedef struct {
 	gint64  position;

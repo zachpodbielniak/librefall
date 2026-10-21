@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T20:00:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -31,7 +31,7 @@ The layer sits at the reader level: =LfBlocksFile= and =LfMapsFile= serve the ar
 | scripts (=lf.worlddata.add()=) | | the mod (or script) | the mod's |
 | C code (=lf_world_data_add_*()=) | | any | any |
 
-The directories are read once, in name order, when a mod loads (=LfModHost=) and when the session opens the archives (the loose directory, re-read for every new session).  Copying a Daggerfall Unity mod's =WorldData= files into the loose directory, or into a librefall mod's =data/WorldData/=, is all it takes; a =.dfmod= bundle's =WorldData/= assets join when the bundle mounts, owner =dfmod:<name>=, at =LF_WORLD_DATA_PRIORITY_DFMOD= (500) plus the bundle's place in the load order, below every librefall mod ([[file:dfmod.org][dfmod.org]], "World data").  Block records may name model ids ARCH3D lacks; a mod's =models/<id>.glb= provides them ([[file:models.org][models.org]]).  =mods.world-data= =false= turns the layer off (the archives are served as they are); with no world-data files at all the world is classic either way.
+The directories are read once, in name order, when a mod loads (=LfModHost=) and when the session opens the archives (the loose directory, re-read for every new session).  Copying a Daggerfall Unity mod's =WorldData= files into the loose directory, or into a librefall mod's =data/WorldData/=, is all it takes; a =.dfmod= bundle's =WorldData/= assets join when the bundle mounts, owner =dfmod:<name>=, at =LF_WORLD_DATA_PRIORITY_DFMOD= (500) plus the bundle's place in the load order, below every librefall mod ([[file:dfmod.org][dfmod.org]], "World data").  Block records may name model ids ARCH3D lacks; a mod's =models/<id>.glb= provides them ([[file:models.org][models.org]]), and without one the builders leave that model out (=lf_assets_skip_missing_model()=, one message per model id: Daggerfall Unity takes such models from the mod's prefabs, which librefall does not read from bundles) instead of failing the town.  =mods.world-data= =false= turns the layer off (the archives are served as they are); with no world-data files at all the world is classic either way.
 
 * Precedence
 
@@ -65,13 +65,26 @@ Shared blocks are never changed in place: the reader serves a private copy with 
 
 Not a Daggerfall Unity file: a list of crafting stations for the professions ([[file:../professions/professions.org][professions/professions.org]]) placed in building interiors.  ={"Stations": [{"Station": "anvil", "Block": "BLACKSM1.RMB", "Record": 2, "Location": "Daggerfall", "Position": [x, y, z]}]}=: =Station= is a station id of =data/tables/professions.yaml= (=forge=, =anvil=, =loom=, =hearth=, ...), =Block= (optional: every block) and =Record= (optional, -1: every building of the block) name the building whose interior holds it, =Location= (optional) limits it to one town, =Position= is in the block's record units as the RMB model and flat records place things (=lf-dump worlddata --location NAME.RMB --record N= shows a building's records).  Files of different names add up; the same name follows the usual precedence (=lf_world_data_add_stations()=, =lf_world_data_list_stations()=).  When the player enters an interior, the professions place the records that match its block, building and town (=lf_world_data_station_to_engine()=) and take them away on leaving; a station within reach serves its recipes as a building type's station does.  An unknown station id is skipped with a warning.
 
+** Custom flat archives
+
+Flat records (block flats, building flats and people, RDB flats) may name a =TextureArchive= past 511, which no classic record can hold and no TEXTURE.nnn exists for: Beautiful Cities, Beautiful Villages and World of Daggerfall use 1010, 1035 .. 1627, 10021, 56790 and more, whose images Daggerfall Expanded Textures, Rosy's Resources and the RMB Resource Pack ship as =Textures/<archive>_<record>-<frame>.png=.  The reader accepts archives up to 65535 and records up to 255 (Daggerfall Unity's material keys, [[file:../formats/world-data.org][formats/world-data.org]], "Serialisation rules").  =LfAssets= treats an archive past 511 without a TEXTURE file as custom (=lf_assets_is_custom_archive()=) and draws it the way Daggerfall Unity's =TextureReplacement= does for a texture without a =TextureFile= (=GetStaticBillboardMaterial=, =LoadFromCacheOrImport=, =MaterialReader.GetMaterial=):
+
+- the image is the first =Textures/<archive>_<record>-0.png= of the overlay stack (loose replacement packs, librefall mods, mounted =.dfmod= bundles; =lf_dfu_find_texture()=), so a bundle's custom textures need nothing more than mounting ([[file:dfmod.org][dfmod.org]], "Custom billboard textures");
+- its frames run while =-1.png=, =-2.png= ... exist (up to 64; =lf_assets_get_flat_frame_count()=) and animate like a classic flat's;
+- its size is the image's in texels with a record scale of 1, so it grows by =(int)(size / 256)= like any billboard (=MeshReader.GetBillboardMesh=): a 260 x 40 image stands 261 x 40 texels at =LF_WORLD_SCALE= units per texel; a sidecar =Textures/<archive>_<record>-0.xml= (=scaleX=, =scaleY=) scales it as it scales a replaced classic flat;
+- a custom record no pack provides a readable image for (missing, or in a bundle format librefall does not decode) is reported once (=assets: custom flat archive A record R: no pack or mod provides a readable Textures/A_R-0.png; its flats are skipped=) and its flats are left out; the rest of the file, block and town still build.
+
+A missing archive of the classic range (0 .. 511) stays an error: that is a broken install, not a mod's art.
+
 * Saves
 
 Nothing about world data is saved and no save layout changed.  Saves already name places by stable ids: the map pixel, the location and region names, and inside a town the block coordinates, record and block name of a building ([[file:../save/save-games.org][save/save-games.org]]); none of them is a location index, so the indices new locations take never reach a save.  A save made in a town a mod re-laid out loads in the same layout as long as the mod is installed; without it the building references point into the classic layout (the same as in Daggerfall Unity).
 
 * Failures
 
-A file that does not parse, has a member of the wrong type, a value out of range or an array of the wrong size registers nothing ([[file:../formats/world-data.org][formats/world-data.org]], "Serialisation rules"): the game keeps the classic data (or the next mod's), the problem is logged (=world data PATH: MESSAGE (ignored)=) and kept in =lf_world_data_get_failures()=, and the rest of the directory still loads.  A file name that is not a world-data name is ignored by the directory scan and is =LF_ERROR_UNSUPPORTED= from =lf_world_data_add_text()=.  =lf-dump worlddata --stats DIR= lists what a directory overrides and every file that fails.
+JSON that json-glib rejects but Daggerfall Unity's FullSerializer accepts (a comma missing between members or elements, a trailing comma, comments) is repaired once and loads, with a message naming the file ([[file:../formats/world-data.org][formats/world-data.org]], "Serialisation rules"); Fishguard's =locationnew-50602-19.json= needs it.  Record lists past 255 load (up to 65535), as do custom flat archives (above).
+
+A file that does not parse, has a member of the wrong type, a value out of range or an array of the wrong size registers nothing ([[file:../formats/world-data.org][formats/world-data.org]], "Serialisation rules"): the game keeps the classic data (or the next mod's), the problem is logged (=world data PATH: MESSAGE (ignored)=) and kept in =lf_world_data_get_failures()= (a =.dfmod= bundle's too, =dfmod NAME: world data PATH: MESSAGE (ignored)=), and the rest of the directory still loads.  With every pack of the M23 catalogue installed, none of their world-data files is ignored any more (780 were before: 760 custom archives, 19 lists past 255, 1 missing comma; =tests/arena2/test-arena2-asset-packs.c=).  A file name that is not a world-data name is ignored by the directory scan and is =LF_ERROR_UNSUPPORTED= from =lf_world_data_add_text()=.  =lf-dump worlddata --stats DIR= lists what a directory overrides and every file that fails.
 
 * Making an override
 

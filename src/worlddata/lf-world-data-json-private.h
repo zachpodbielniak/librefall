@@ -39,6 +39,33 @@ lf_wd_json_parse(
 	GError            **error
 );
 
+/*
+ * lf_wd_json_repair:
+ * The lenient pass lf_wd_json_parse() runs on JSON that json-glib
+ * rejects: what Daggerfall Unity's FullSerializer (fsJsonParser) also
+ * accepts.  Its object and array loops take the separating comma as
+ * optional and allow one before the closing bracket, and its SkipSpace()
+ * skips // and slash-star comments.  So the pass inserts a comma where a
+ * member or element follows a complete one without it, drops a comma
+ * directly before } or ], and blanks comments (newlines kept, so a later
+ * parse error still names the right line).  Strings are copied verbatim;
+ * nothing else is touched, so a text that is still not JSON stays
+ * unparseable.  Bounded: one pass over the text, nesting at most
+ * LF_WD_JSON_REPAIR_MAX_DEPTH (deeper text is returned unrepaired).
+ * Returns the repaired text (NULL when nothing was changed) and the
+ * number of commas inserted, commas dropped and comments blanked.
+ */
+#define LF_WD_JSON_REPAIR_MAX_DEPTH (256)
+
+G_GNUC_INTERNAL gchar *
+lf_wd_json_repair(
+	const gchar *text,
+	gsize        length,
+	guint       *out_inserted,
+	guint       *out_dropped,
+	guint       *out_comments
+);
+
 /* @node as @format text (indented); NULL only on a YAML emitter error */
 G_GNUC_INTERNAL gchar *
 lf_wd_json_print(

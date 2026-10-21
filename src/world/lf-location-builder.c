@@ -137,6 +137,7 @@ add_model(
 	const LfTransform  *unity_world,
 	GError            **error
 ){
+	g_autoptr(GError) failure = NULL;
 	LfTransform engine;
 	LfBuildingKey key;
 	LfMesh *mesh;
@@ -154,11 +155,16 @@ add_model(
 	if (tinted)
 		lf_model_batch_set_tint(lf_scene_get_models(scene), tint);
 	lf_transform_from_unity(unity_world, &engine);
-	mesh = lf_scene_geometry_add_static_model(scene, model_id, &engine, TRUE, error);
+	mesh = lf_scene_geometry_add_static_model(scene, model_id, &engine, TRUE, &failure);
 	if (tinted)
 		lf_model_batch_set_tint(lf_scene_get_models(scene), NULL);
-	if (mesh == NULL)
+	if (mesh == NULL) {
+		/* a mod's model no ARCH3D has is left out, not the town */
+		if (lf_assets_skip_missing_model(lf_scene_get_assets(scene), model_id, failure))
+			return TRUE;
+		g_propagate_error(error, g_steal_pointer(&failure));
 		return FALSE;
+	}
 
 	/* M8 (U8.8): RMBLayout's bulletin board model (DaggerfallBulletinBoard)
 	 * is found again by its centre when the player activates it */

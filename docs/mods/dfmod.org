@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T20:00:00-04:00
 #+version: 0.1.0
 
 Status: implemented (M9, U9.2).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/arena2/test-arena2-dfmod.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
@@ -86,7 +86,11 @@ Neither U9.1 nor U9.6 added a Daggerfall Unity install option, so =dfmod.dfu-pat
 
 * World data
 
-Unless =mods.world-data= is off, =lf_dfmod_library_mount()= also hands every =WorldData/= text asset with a world-data file name (=NAME.RMB.json=, =location-R-I.json=, ...) to the VFS's world-data layer (=lf_world_data_get_for_vfs()=, [[file:world-data.org][world-data.org]]) with the bundle's owner =dfmod:<name>= and priority =LF_WORLD_DATA_PRIORITY_DFMOD= (500) plus the bundle's place in the load order: a later bundle wins, every librefall mod (1000 ..) and the loose directory win over bundles.  A file that does not parse is a message naming the bundle; the classic data stays.  =lf_dfmod_library_unmount()= removes the bundle's entries.  Covered by =/world-data/dfmod-and-models= in =tests/test-world-data.c=.
+Unless =mods.world-data= is off, =lf_dfmod_library_mount()= also hands every =WorldData/= text asset with a world-data file name (=NAME.RMB.json=, =location-R-I.json=, ...) to the VFS's world-data layer (=lf_world_data_get_for_vfs()=, [[file:world-data.org][world-data.org]]) with the bundle's owner =dfmod:<name>= and priority =LF_WORLD_DATA_PRIORITY_DFMOD= (500) plus the bundle's place in the load order: a later bundle wins, every librefall mod (1000 ..) and the loose directory win over bundles.  A file that does not parse is a message naming the bundle (=dfmod NAME: world data PATH: MESSAGE (ignored)=) and is kept in =lf_world_data_get_failures()= under the bundle's owner; the classic data stays.  Daggerfall Unity's lenient JSON, record lists past 255 and custom flat archives load ([[file:world-data.org][world-data.org]]).  =lf_dfmod_library_unmount()= removes the bundle's entries.  Covered by =/world-data/dfmod-and-models= in =tests/test-world-data.c=.
+
+* Custom billboard textures
+
+World data from the city and village packs names flat archives past 511 that the game data does not have (1010, 1200 .. 1627, 10010, 10021, 56790, ...).  Their images live in the texture packs' bundles (Daggerfall Expanded Textures, Rosy's Resources, the RMB Resource Pack) as =Texture2D= assets named =<archive>_<record>-<frame>= (=10021_16-0=), the name Daggerfall Unity's =TextureReplacement.GetName()= gives (=lf-dump dfmod= lists them as =-> Textures/10021_16-0.png=, the "any other texture" row above).  Nothing special is needed to use them: the bundle's =find_file()= decodes the image into the cache when =LfAssets= asks for =Textures/<archive>_<record>-<frame>.png=, frames are asked for until one is missing, and a sidecar =Textures/<archive>_<record>-0.xml= scales the billboard ([[file:world-data.org][world-data.org]], "Custom flat archives").  A record whose image a bundle lists but cannot decode (see "Limits") is reported once and its flats are skipped.
 
 * Translation packs
 
@@ -95,7 +99,7 @@ Translation packs are not read from bundles or mod overlays: =LfL10n= is process
 * Limits
 
 - Vorbis AudioClips (Unity's default import for sounds) are rebuilt since the gaps pass when the Vorbis setup header their bank names is in =dfmod.vorbis-setups= (FMOD keeps only the header's CRC-32; librefall does not ship the known table, which was extracted from FMOD: [[file:../formats/dfmod.org][formats/dfmod.org]], "FSB5 Vorbis"); without it the clip is listed with the file it wants.  GC ADPCM, IMA ADPCM and the PlayStation VAG / HEVAG clips (console AudioClips) are rebuilt as 16-bit PCM WAV and exposed as =Sound/<name>.wav=; XMA, CELT, ATRAC9 and xWMA need their platform decoders and are not.  Such clips are listed with the reason; the player can use the mod's loose-file release.
-- Crunch-compressed textures (DXT1Crunched, DXT5Crunched) are listed, not decoded.
+- Crunch-compressed textures (DXT1Crunched, DXT5Crunched) and BC7 textures (Unity format 25) are listed, not decoded.  BC7 matters for the installed packs: 340 textures use it (World of Daggerfall - Biomes 224, the RMB Resource Pack 55, Beautiful Villages 30, Beautiful Cities 21, World of Daggerfall 10), among them the custom flats 1210-13, 1210-16, 1210-19 and 1210-20 the city of Daggerfall places (24 of its 977 custom flat records), which are skipped until a BC7 decoder joins libregnum's =LrgDdsImage= (where the S3TC one lives).
 - Meshes, prefabs and materials are not read from bundles (model replacement is U9.3's, from glTF / loose files).
 - C# code is never compiled or run; behaviour from script mods comes from librefall's own mods.
 - Objects in other serialized files of a multi-file bundle are only reachable when they are in that file's own container (the reader resolves =m_FileID= 0 only).

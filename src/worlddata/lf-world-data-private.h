@@ -38,6 +38,19 @@ lf_world_data_building_new_private(
 	const guint8 *automap
 );
 
+/*
+ * lf_world_data_add_failure:
+ * Keeps a file that failed to load in lf_world_data_get_failures(), as
+ * "@owner: message" (the loose directories and the .dfmod bundles both
+ * report through it).
+ */
+G_GNUC_INTERNAL void
+lf_world_data_add_failure(
+	LfWorldData  *self,
+	const gchar  *owner,
+	const GError *failure
+);
+
 G_END_DECLS
 
 #endif /* LF_WORLD_DATA_PRIVATE_H */

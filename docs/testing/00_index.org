@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall testing
 #+created: 2026-10-15T13:30:00-04:00
-#+updated: 2026-10-20T19:45:54-04:00
+#+updated: 2026-10-21T20:00:00-04:00
 #+version: 0.2.1
 
 - [[file:playthrough.org][playthrough.org]]: the manual windowed checklist for each milestone (M2 walking the opening to M7 the lanes, the main quest and the endings)
@@ -24,4 +24,4 @@
 | =tests/test-m7-docs.c= (in =make tests=)  | the source tree's =docs/=    | every docs directory has a =00_index.org= that links all its pages, every =file:= link of =docs/= and =README.org= resolves, every public header and every option is documented |
 | manual                                    | real =ARENA2=                | the windowed game: [[file:playthrough.org][playthrough.org]] |
 
-Real data is never committed: =make test-arena2=, =make test-play=, =make test-certify= and =make test-window= read the install found by =LIBREFALL_ARENA2= or the install locator ([[file:../installation/00_index.org][installation/]]).  Since the M7 contract each of them runs with the XDG data, config, cache and state directories in a temporary directory (and =--saves-dir= a temporary one), so nothing reaches the user's saves, addon variables or caches; the real-data C tests find the install first and then call =g_test_init()= with =G_TEST_OPTION_ISOLATE_DIRS=.
+Real data is never committed: =make test-arena2=, =make test-play=, =make test-certify= and =make test-window= read the install found by =LIBREFALL_ARENA2= or the install locator ([[file:../installation/00_index.org][installation/]]).  Since the M7 contract each of them runs with the XDG data, config, cache and state directories in a temporary directory (and =--saves-dir= a temporary one), so nothing reaches the user's saves, addon variables or caches; the real-data C tests find the install first and then call =g_test_init()= with =G_TEST_OPTION_ISOLATE_DIRS=.  =make test-arena2= also passes =LIBREFALL_ASSETS_DIR= (default =$XDG_DATA_HOME/librefall/assets=, named before the isolation) so =tests/arena2/test-arena2-asset-packs.c= finds the player's installed asset packs; it skips without them.

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall formats m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-21T20:00:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -38,7 +38,11 @@ These follow FullSerializer and the processors Daggerfall Unity registers on its
 - an RDB object (=RdbObjectProcessor=) carries only the resource its =Type= uses;
 - an RMB model record with zero scales leaves =XScale= / =YScale= / =ZScale= out.
 
-Readers are tolerant the way hand-written and YAML files need: a number may be an integer, a whole double, a boolean or a numeric string (YAML reads =109= where JSON said ="109"=); a missing member is zero; an array's length is the record count (the =Header= counts are recomputed from the arrays).  Strict where it matters: a member of the wrong type, a value outside its field (a rotation past 16 bits, a block count past 255, a ground record past 63), an array of the wrong size (256 ground tiles, 4096 automap bytes, =Width= x =Height= block names) or more than 32 buildings in a block is =LF_ERROR_INVALID_DATA= naming the file and the member path (=TVRNAS01.RMB.json: RmbBlock.SubRecords[3].Exterior.Block3dObjectRecords[0].XRotation: 70000 is outside [-32768, 32767]=), and nothing from that file is used.
+Readers are tolerant the way hand-written and YAML files need: a number may be an integer, a whole double, a boolean or a numeric string (YAML reads =109= where JSON said ="109"=); a missing member is zero; an array's length is the record count (the =Header= counts are recomputed from the arrays).  Strict where it matters: a member of the wrong type, a value outside its field (a rotation past 16 bits, a record list past =LF_RMB_MAX_RECORDS= (65535), a flat archive past 65535 or record past 255, a ground record past 63), an array of the wrong size (256 ground tiles, 4096 automap bytes, =Width= x =Height= block names) or more than 32 buildings in a block is =LF_ERROR_INVALID_DATA= naming the file and the member path (=TVRNAS01.RMB.json: RmbBlock.SubRecords[3].Exterior.Block3dObjectRecords[0].XRotation: 70000 is outside [-32768, 32767]=), and nothing from that file is used.
+
+Limits are Daggerfall Unity's, not the classic binary record's.  Its in-memory records are plain arrays, so a building's models, flats, section 3 records, people and doors and a block's misc models and flats may hold more than the byte count the classic RMB record stores: up to =LF_RMB_MAX_RECORDS= (65535) each (=LfRmbBlockHeader= keeps 16-bit counts; the classic reader still reads its bytes, and nothing writes the binary format).  Real packs need it: Fixed Desert Architecture's temple interiors hold up to 454 models, World of Daggerfall's =FOO.RMB= 277 misc models.  =TextureArchive= and =TextureRecord= follow its billboard material keys (=MaterialReader.MakeTextureKey=: a 16-bit archive, a byte record) rather than the 9 + 7 bits of the classic word: an archive past 511 is a /custom archive/ whose images a mod ships (=Textures/<archive>_<record>-<frame>.png=; [[file:../mods/world-data.org][mods/world-data.org]], "Custom flat archives"), and its record's classic =TextureBitfield= is 0.
+
+JSON is read the way FullSerializer reads it.  A strict parse comes first; a document json-glib rejects gets one bounded repair pass (=lf_wd_json_repair()=) for what FullSerializer's =fsJsonParser= accepts and json-glib does not: its object and array loops take the separating comma as optional and allow one before the closing bracket, and its =SkipSpace()= skips =//= and =/* */= comments.  The pass inserts a missing comma between two members or two elements, drops a comma right before =}= or =]=, and blanks comments (their newlines kept); strings are copied untouched, nesting is capped at 256, and the result is parsed strictly again.  A repaired file is logged (=NAME: repaired lenient JSON as Daggerfall Unity reads it (N comma(s) inserted, M trailing comma(s) dropped, K comment(s))=).  Anything else (a missing colon, an empty element, an unterminated string or comment, mismatched brackets) is still malformed JSON and the file is ignored.  YAML is never repaired.  Fishguard's =locationnew-50602-19.json= is the case that needed it (two members without their comma).
 
 * Blocks (=DFBlock=)
 
@@ -60,7 +64,7 @@ Readers are tolerant the way hand-written and YAML files need: a number may be a
 | Array | Element members |
 |-------+-----------------|
 | =Block3dObjectRecords=, =Misc3dObjectRecords= | =ModelId= (string), =ModelIdNum=, =ObjectType=, =XPos=, =YPos=, =ZPos=, optional =XScale= / =YScale= / =ZScale=, =XRotation=, =YRotation=, =ZRotation= |
-| =BlockFlatObjectRecords=, =BlockPeopleRecords=, =MiscFlatObjectRecords= | =Position=, =XPos=, =YPos=, =ZPos=, =TextureArchive= (0-511), =TextureRecord= (0-127), =FactionID=, =Flags= |
+| =BlockFlatObjectRecords=, =BlockPeopleRecords=, =MiscFlatObjectRecords= | =Position=, =XPos=, =YPos=, =ZPos=, =TextureArchive= (0-65535; past 511 a custom archive), =TextureRecord= (0-255), =FactionID=, =Flags= |
 | =BlockSection3Records= | =XPos=, =YPos=, =ZPos= |
 | =BlockDoorRecords= | =Position=, =XPos=, =YPos=, =ZPos=, =YRotation=, =OpenRotation=, =DoorModelIndex= |
 
@@ -111,4 +115,4 @@ The YAML form is the JSON tree written as YAML (yaml-glib converts in both direc
 
 * Round trip
 
-Dumping a block, location or building and reading it back gives the same text again, in either format, and a location built from dumped overrides is the classic build exactly (=tests/test-world-data.c=, =/world-data/round-trip/*=; =tests/arena2/test-arena2-worlddata.c= on real data).  What the dump leaves out is what Daggerfall Unity leaves out: the internal bytes and unknown fields above, which no reader or builder uses.
+Dumping a block, location or building and reading it back gives the same text again, in either format, and a location built from dumped overrides is the classic build exactly (=tests/test-world-data.c=, =/world-data/round-trip/*=; =tests/arena2/test-arena2-worlddata.c= on real data).  What the dump leaves out is what Daggerfall Unity leaves out: the internal bytes and unknown fields above, which no reader or builder uses.  =tests/test-world-data-ext.c= covers what the packs carry beyond the classic format: a custom flat archive drawn from an overlay image (frames, size) and two without images skipped, archives and records past the material keys refused, 300 records in four lists loaded from JSON and YAML and built, and the lenient pass (missing and trailing commas, comments, strings untouched; broken text still ignored).  =tests/arena2/test-arena2-asset-packs.c= runs the installed packs.

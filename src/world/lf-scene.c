@@ -335,7 +335,6 @@ add_flat(
 	gboolean       centered,
 	GError       **error
 ){
-	LfTextureFile *file;
 	LfMesh *replacement;
 	Flat flat;
 	gfloat width;
@@ -371,9 +370,13 @@ add_flat(
 		flat.position[2] = (gfloat)lf_hook_event_get_double(event, "z", position[2]);
 	}
 
+	/* a custom archive's flat whose image no pack provides is skipped
+	 * (lf_assets reports it once); the rest of the build goes on */
+	if (lf_assets_is_custom_archive(self->assets, archive) &&
+	    lf_assets_get_flat_frame_count(self->assets, archive, record) == 0)
+		return TRUE;
 	if (!lf_assets_get_billboard_size(self->assets, archive, record, &width, &height, error))
 		return FALSE;
-	file = lf_assets_get_texture_file(self->assets, archive, NULL);
 
 	/* the batch pivots at the base; lift centred placements down */
 	if (centered)
@@ -381,7 +384,7 @@ add_flat(
 
 	flat.archive = archive;
 	flat.record = record;
-	flat.frames = MAX(lf_texture_file_get_frame_count(file, record), 1u);
+	flat.frames = MAX(lf_assets_get_flat_frame_count(self->assets, archive, record), 1u);
 	flat.frame = 0;
 	flat.visible = TRUE;
 	flat.width = width;

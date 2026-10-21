@@ -35,9 +35,9 @@ struct _LfRmbBlock {
 	gchar              *name;
 
 	/* FLD header */
-	guint8              num_block_data_records;
-	guint8              num_misc_3d_object_records;
-	guint8              num_misc_flat_object_records;
+	guint8              num_block_data_records;   /* at most LF_RMB_MAX_SUBRECORDS */
+	guint16             num_misc_3d_object_records;   /* byte on disk, LF_RMB_MAX_RECORDS in world data */
+	guint16             num_misc_flat_object_records;
 	LfRmbBlockPosition  block_positions[LF_RMB_MAX_SUBRECORDS];
 	LfRmbBuildingData   building_data[LF_RMB_MAX_SUBRECORDS];
 	guint32             section2_unknown_data[LF_RMB_MAX_SUBRECORDS];

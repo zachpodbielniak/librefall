@@ -144,6 +144,13 @@ lf_assets_get_texture_size(
  * `Textures/nnn_<record>-0.xml` when a pack or mod has one
  * (lf_dfu_get_billboard_scale(); read once per record).
  *
+ * A custom archive (lf_assets_is_custom_archive()) takes its size from
+ * the pack image `Textures/<archive>_<record>-0.png` and a record scale
+ * of 1 (Daggerfall Unity's MaterialReader for a texture without a
+ * TextureFile), so it grows by (gint)(size / 256) texels; the sidecar
+ * scale applies the same way.  A custom record no pack provides is
+ * %LF_ERROR_NOT_FOUND.
+ *
  * Returns: %TRUE on success
  */
 gboolean
@@ -154,6 +161,63 @@ lf_assets_get_billboard_size(
 	gfloat    *width,
 	gfloat    *height,
 	GError   **error
+);
+
+/**
+ * LF_ASSETS_MAX_CLASSIC_ARCHIVE:
+ *
+ * The highest archive a classic record can name (9 bits).  Archives
+ * past it are custom when the game data has no TEXTURE file for them
+ * (lf_assets_is_custom_archive()).
+ */
+#define LF_ASSETS_MAX_CLASSIC_ARCHIVE (511)
+
+/**
+ * lf_assets_is_custom_archive:
+ * @self: an #LfAssets
+ * @archive: a flat texture archive number
+ *
+ * Whether @archive is a custom archive: world data may name archives
+ * the game data has no TEXTURE.nnn for (Daggerfall Unity mods use 1010,
+ * 10021, 56790 ...), whose images only packs and mods provide as
+ * `Textures/<archive>_<record>-<frame>.png` (Daggerfall Unity's
+ * TextureReplacement).  lf_assets_get_texture_size(),
+ * lf_assets_get_billboard_size(), lf_assets_get_flat_frame_count() and
+ * lf_assets_get_texture() then read those images.  Decided once per
+ * archive; a TEXTURE file that exists but is broken is not custom.
+ *
+ * Only archives past %LF_ASSETS_MAX_CLASSIC_ARCHIVE can be custom: a
+ * missing archive of the classic range is a broken install and stays an
+ * error wherever it is read.
+ *
+ * Returns: %TRUE when @archive is past the classic range and no
+ *   TEXTURE.nnn exists for it
+ */
+gboolean
+lf_assets_is_custom_archive(
+	LfAssets *self,
+	guint     archive
+);
+
+/**
+ * lf_assets_get_flat_frame_count:
+ * @self: an #LfAssets
+ * @archive: a flat texture archive number
+ * @record: record index
+ *
+ * The animation frames of a flat: the TEXTURE record's frame count, or
+ * for a custom archive the consecutive frames its pack images provide
+ * (`<archive>_<record>-0.png`, `-1.png`, ... up to 64; Daggerfall Unity
+ * imports until one is missing).  A custom record with no image is
+ * reported once (a message) and has 0 frames.
+ *
+ * Returns: the frame count, 0 when the record does not exist
+ */
+guint
+lf_assets_get_flat_frame_count(
+	LfAssets *self,
+	guint     archive,
+	guint     record
 );
 
 /**
@@ -375,6 +439,30 @@ lf_assets_get_mesh(
 	LfAssets  *self,
 	guint32    model_id,
 	GError   **error
+);
+
+/**
+ * lf_assets_skip_missing_model:
+ * @self: an #LfAssets
+ * @model_id: the model a build asked for
+ * @failure: (nullable): the error lf_assets_get_mesh() gave
+ *
+ * Whether a builder skips a model it cannot load instead of failing:
+ * world data from Daggerfall Unity mods names models that are in no
+ * ARCH3D.BSA, which Daggerfall Unity takes from the mod's prefabs
+ * (MeshReplacement.ImportCustomGameobject; librefall does not read
+ * bundle prefabs, docs/mods/dfmod.org) and otherwise leaves out, so one
+ * such model must not fail a whole town.  %TRUE for a not-found failure
+ * (%LF_ERROR_NOT_FOUND), reported once per model id as a message;
+ * %FALSE for anything else (a broken ARCH3D stays an error).
+ *
+ * Returns: %TRUE when the model is skipped
+ */
+gboolean
+lf_assets_skip_missing_model(
+	LfAssets     *self,
+	guint32       model_id,
+	const GError *failure
 );
 
 /**

@@ -592,6 +592,11 @@ lf_world_data_load_directory(
  * lf_world_data_get_failures:
  * @self: a registry
  *
+ * Every world-data file that failed to load and was ignored, from the
+ * loose directories (lf_world_data_load_directory()) and the .dfmod
+ * bundles (lf_dfmod_library_mount()), each message prefixed by its
+ * owner.
+ *
  * Returns: (transfer none) (element-type GError): every file that failed
  *   to load, in order
  */
