@@ -591,6 +591,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =look/lf-render-quality.h= | [[file:../world/shadows.org][world/shadows.org]] |
 | =look/lf-look-luts.h= | [[file:../look/luts.org][look/luts.org]] |
 | =look/lf-world-look.h= | [[file:../look/world-look.org][look/world-look.org]] |
+| =look/lf-animal-frames.h= | [[file:../look/animal-frames.org][look/animal-frames.org]] |
 | =look/lf-accessibility.h= | [[file:../look/accessibility.org][look/accessibility.org]] |
 | =explore/lf-map-pins.h= | [[file:../explore/map-pins.org][explore/map-pins.org]] |
 | =explore/lf-way-out.h= | [[file:../explore/way-out.org][explore/way-out.org]] |
@@ -763,6 +764,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =ui/windows/gear/lf-ui-gear.h= | [[file:../items/tiers.org][items/tiers.org]] |
 | =foes/lf-foe-rank.h= | [[file:../entity/foes.org][entity/foes.org]] |
 | =foes/lf-foes.h= | [[file:../entity/foes.org][entity/foes.org]] |
+| =foes/lf-enemy-expansion.h= | [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]] |
 | =mastery/lf-mastery-rules.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =mastery/lf-mastery.h= | [[file:../entity/mastery.org][entity/mastery.org]] |
 | =feel/lf-combat-feel.h= | [[file:../combat/feel.org][combat/feel.org]] |
@@ -846,6 +848,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 |--------+---------------|
 | =living/lf-day-plan.h= | [[file:../living/day-plans.org][living/day-plans.org]] |
 | =living/lf-living.h= | [[file:../living/roads.org][living/roads.org]] |
+| =living/lf-farm-raids.h= | [[file:../living/farm-raids.org][living/farm-raids.org]] |
 
 * =src/activities/=
 

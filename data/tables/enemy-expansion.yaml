@@ -1,0 +1,35 @@
+# enemy-expansion.yaml - health and armor changes, and one new id (M23)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Re-derived. These numbers are librefall's. They are not taken from
+# Daggerfall Enemy Expansion or from any other mod. A new id is a copy
+# of a classic enemy (copy-of) plus the deltas, and it is added only
+# when the player has a file named by sprite. That file is a presence
+# gate; its bytes are not a texture we draw.
+provenance:
+  source: "librefall, re-derived for M23 U23.3; not a mod's table"
+  license: "AGPL-3.0-or-later"
+  notes: "health deltas are added to the classic row and clamped to 1..100000; armor to 0..100000; a new id copies a classic id"
+data:
+  adjustments:
+    - id: 0
+      min-health-delta: 3
+      max-health-delta: 5
+      armor-delta: 1
+    - id: 7
+      min-health-delta: 7
+      max-health-delta: 9
+      armor-delta: 2
+    - id: 16
+      min-health-delta: 11
+      max-health-delta: 13
+      armor-delta: 1
+  newcomers:
+    - id: 900
+      copy-of: 138
+      min-health-delta: 6
+      max-health-delta: 8
+      armor-delta: 2
+      sprite: "900.img"

@@ -2002,6 +2002,8 @@ create_m7(LfSession *self)
 	lf_professions_stock_register(self);
 	/* M13 (U13.6): the living world (save section "living") */
 	lf_living_attach(self);
+	/* M23 (U23.3): farm raids (save section "farms"; town raids stay in living) */
+	lf_farm_raids_attach(self);
 	/* U13.7: survival (survival.*, save section "survival") */
 	lf_survival_attach(self);
 	/* U13.8: law and standing (save section "law"; off by default) */
@@ -2178,6 +2180,15 @@ lf_session_new(
 
 	/* --- M3: game data, then the gameplay subsystems --- */
 	load_game_data(self);
+	/*
+	 * M23 (U23.3): expansion tables, a catalog when farm raids need one,
+	 * and the animal-frame overlay. A broken path fails the session.
+	 * The option off ignores a stale expansion path.
+	 */
+	if (!lf_enemy_expansion_prepare(self->config, self->vfs, self->tables, &self->enemies, error) ||
+	    !lf_farm_raids_ensure_catalog(self->config, self->tables, &self->enemies, error) ||
+	    !lf_animal_frames_install(self->config, self->vfs, error))
+		return NULL;
 	create_gameplay(self);
 
 	/* the camera rig's default heading: looking north (-Z) */

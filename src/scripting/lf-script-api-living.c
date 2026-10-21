@@ -44,6 +44,7 @@
  *   lf.living.repair_cost(town) -> int    gold for every wrecked building
  *   lf.living.repair(town) -> int         the player pays; buildings repaired
  *   lf.living.next_raid() -> number      world second of the next raid
+ *   lf.living.farm_destroyed(region, x, y) -> bool   a farm a raid shut (M23)
  */
 
 #include "librefall.h"
@@ -1025,6 +1026,37 @@ host_repair(
 	return TRUE;
 }
 
+/* lf.living.farm_destroyed(region, x, y) -> bool; no farm-raid object is not destroyed */
+static gboolean
+host_farm_destroyed(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfFarmRaids *raids;
+	const gchar *region;
+	gint x;
+	gint y;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.living.farm_destroyed", n_args, 3, 3, error))
+		return FALSE;
+	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.living.farm_destroyed", error);
+	if (session == NULL)
+		return FALSE;
+	region = lf_script_require_string("lf.living.farm_destroyed", args, 0, error);
+	if (region == NULL || !int_arg("lf.living.farm_destroyed", args, 1, &x, error) ||
+	    !int_arg("lf.living.farm_destroyed", args, 2, &y, error))
+		return FALSE;
+	raids = lf_farm_raids_get_for_session(session);
+	lf_script_return_boolean(return_value, raids != NULL && lf_farm_raids_is_destroyed(raids, region, x, y));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_living_functions[] = {
 	{ "lf_living_enabled", host_enabled },
 	{ "lf_living_activity", host_activity },
@@ -1057,5 +1089,6 @@ const LfHostFunction lf_script_api_living_functions[] = {
 	{ "lf_living_repair", host_repair },
 	{ "lf_living_next_raid", host_next_raid },
 	{ "lf_living_posed", host_posed },
+	{ "lf_living_farm_destroyed", host_farm_destroyed },
 	{ NULL, NULL }
 };

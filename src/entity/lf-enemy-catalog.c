@@ -709,6 +709,85 @@ lf_enemy_catalog_lookup(
 	return (const LfMobileEnemy *)g_hash_table_lookup(self->enemies, GINT_TO_POINTER(mobile_id));
 }
 
+/* a stat plus a delta, clamped; health stays at least 1, armor at least 0 */
+static gint
+clamp_shifted(
+	gint value,
+	gint delta,
+	gint lo,
+	gint hi
+){
+	gint64 next;
+
+	next = (gint64)value + (gint64)delta;
+	if (next < (gint64)lo)
+		next = lo;
+	if (next > (gint64)hi)
+		next = hi;
+	return (gint)next;
+}
+
+static void
+shift_enemy(
+	LfMobileEnemy *enemy,
+	gint           min_health_delta,
+	gint           max_health_delta,
+	gint           armor_delta
+){
+	enemy->min_health = clamp_shifted(enemy->min_health, min_health_delta, 1, 100000);
+	enemy->max_health = clamp_shifted(enemy->max_health, max_health_delta, 1, 100000);
+	if (enemy->min_health > enemy->max_health)
+		enemy->max_health = enemy->min_health;
+	enemy->armor_value = clamp_shifted(enemy->armor_value, armor_delta, 0, 100000);
+}
+
+gboolean
+lf_enemy_catalog_adjust(
+	LfEnemyCatalog *self,
+	gint            mobile_id,
+	gint            min_health_delta,
+	gint            max_health_delta,
+	gint            armor_delta
+){
+	LfMobileEnemy *enemy;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), FALSE);
+
+	enemy = (LfMobileEnemy *)g_hash_table_lookup(self->enemies, GINT_TO_POINTER(mobile_id));
+	if (enemy == NULL)
+		return FALSE;
+	shift_enemy(enemy, min_health_delta, max_health_delta, armor_delta);
+	return TRUE;
+}
+
+gboolean
+lf_enemy_catalog_add_copy(
+	LfEnemyCatalog *self,
+	gint            new_id,
+	gint            copy_of,
+	gint            min_health_delta,
+	gint            max_health_delta,
+	gint            armor_delta
+){
+	const LfMobileEnemy *source;
+	LfMobileEnemy *copy;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), FALSE);
+
+	if (g_hash_table_contains(self->enemies, GINT_TO_POINTER(new_id)))
+		return FALSE;
+	source = lf_enemy_catalog_lookup(self, copy_of);
+	if (source == NULL)
+		return FALSE;
+	copy = lf_mobile_enemy_copy(source);
+	copy->id = new_id;
+	shift_enemy(copy, min_health_delta, max_health_delta, armor_delta);
+	g_hash_table_insert(self->enemies, GINT_TO_POINTER(copy->id), copy);
+	g_array_append_val(self->ids, copy->id);
+	g_array_sort(self->ids, compare_ids);
+	return TRUE;
+}
+
 /*
  * lf_enemy_catalog_get_career:
  * Monsters (ids below 128) read ENEMYnnn.CFG from MONSTER.BSA once;

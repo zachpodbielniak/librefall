@@ -2089,6 +2089,7 @@ Day plans, parties on the roads and raids.  Functions that act return =true= (or
 | =defend(id, strength)= | boolean | defenders added to a pending raid's town |
 | =outcome(id)= | ="pending"=, ="repelled"=, ="plundered"= or =nil= | |
 | =plundered(town)= | boolean | while the plunder lasts |
+| =farm_destroyed(region, x, y)= | boolean | a farm raid shut that farm (=living.farm-raids=; false when the object is absent) |
 | =damage(town, buildings, casualties)= | int | what a plundering raid does: wrecks up to =buildings= buildings (at most 40 % of those that can be wrecked) and loses =casualties= townspeople; the buildings wrecked |
 | =wrecked(town)= | ="key,key"= | the keys of the wrecked buildings ( =lf_building_directory_make_key()= ) |
 | =casualties(town)= | int | townspeople lost and not yet replaced |

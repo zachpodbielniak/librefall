@@ -409,6 +409,14 @@ Achievements ([[file:../achievements/achievements.org][achievements/achievements
 |-----+---------+--------+---------|
 | =achievements.enabled= | =true= | boolean | Count achievements (quests, guilds, exploration, combat, the story, the endings) for the character and the account; the achievements window lists them either way (M8) |
 
+** =look=
+
+Frames the player supplies for the passive animals (M23, [[file:../look/animal-frames.org][look/animal-frames.org]]).  Empty keeps the game's sprites.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =look.animal-frames= | empty | a directory | Frames for horse, dog, pig, cow, cat, camel and seagull, overlaid on the game's sprites; empty uses the game's sprites; a path that is set and missing or not a directory is an error at session start (M23) |
+
 ** =colour=
 
 The look of the 3D view ([[file:../look/colour.org][look/colour.org]]): a preset, adjusted by the other keys; the defaults are the base game's look.
@@ -500,6 +508,8 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.elite-dungeons= | =false= | boolean | Elite Dungeons: a share of the dungeons are marked (a stable draw per dungeon and game); in a marked dungeon half the eligible foes spawn as elites and a fifth as champions, whatever =foes.elites= and =foes.champions= say (G9) |
 | =foes.elite-dungeon-chance= | =100= | 0 .. 1000 | Per mille of the dungeons Elite Dungeons marks (G9) |
 | =foes.tough-dungeons= | =false= | boolean | Tougher dungeons past 100: foes spawned in a dungeon have more health and hit harder as the best skill of the character climbs from 100 to 200, up to double health and a half more damage (G9) |
+| =foes.expansion= | =false= | boolean | Enemy expansion: the enemy-expansion table changes the health and armor of original monsters, and a new enemy id is added only when its sprite file is present (M23; [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
+| =foes.expansion-path= | empty | a directory | Sprite files that allow those new enemy ids; empty uses a mounted bundle and otherwise skips the new ids after one warning; a path that is set and missing or not a directory is an error when =foes.expansion= is on (M23) |
 
 ** =progression=
 
@@ -731,6 +741,7 @@ The living world (M13, [[file:../living/00_index.org][living/]]): day plans in t
 | =living.raid-damage= | =true= | boolean | A raid that plunders a town wrecks some of its buildings (their doors stay shut) and kills townspeople until the town mends or you pay for the repairs (needs =living.raids=; M13) |
 | =living.repair-days= | =3= | number 1 .. 60 | Game days a plundered town takes to repair one wrecked building and fill one of the lost townspeople's places (M13) |
 | =living.burnt-look= | =true= | boolean | A building wrecked by a raid is drawn charred (its models darkened) the next time its town is built (gaps) |
+| =living.farm-raids= | =false= | boolean | Entering a farm rolls a bandit party that recruits a criminal, or a raid a non-criminal defends (bandits, orcs or a giant); losing shuts that farm's doors and is remembered in the farms save section; off, farms and town raids are unchanged (M23; [[file:../living/farm-raids.org][living/farm-raids.org]]) |
 
 ** =survival=
 

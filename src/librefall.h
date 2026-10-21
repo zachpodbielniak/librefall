@@ -475,6 +475,7 @@
 /* M11 (U11.2): elite and champion foes */
 #include "foes/lf-foe-rank.h"
 #include "foes/lf-foes.h"
+#include "foes/lf-enemy-expansion.h"
 /* M11 (U11.4): skills past 100, master perks, leveling, specialisations,
  * signature spells */
 #include "mastery/lf-mastery-rules.h"
@@ -617,6 +618,7 @@
 /* M13 (U13.6): the living world */
 #include "living/lf-day-plan.h"
 #include "living/lf-living.h"
+#include "living/lf-farm-raids.h"
 
 /* M13 (U13.7): survival */
 #include "survival/lf-survival.h"
@@ -647,6 +649,7 @@
 
 /* M14 (U14.3): the world look (water, windows, haze, horizon, landforms, grass, trees) */
 #include "look/lf-world-look.h"
+#include "look/lf-animal-frames.h"
 
 /* M14 (U14.5): weapon glow, blood decals, the first-person widgets */
 #include "effects/lf-weapon-glow.h"

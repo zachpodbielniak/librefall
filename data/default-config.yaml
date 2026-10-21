@@ -634,6 +634,10 @@ foes:
   revenant-arc: true
   # A spared revenant that becomes your ally fights at your side (a companion with a bot brain) until it falls or you leave the place (off: it leaves at once, as M12)
   revenant-companion: false
+  # On, the enemy-expansion table changes the health and armor of original monsters, and new enemy ids are added when their sprite file is present. Off, the classic table is unchanged (M23)
+  expansion: false
+  # Directory of sprite files for new enemy ids. Empty, with foes.expansion on, uses a mounted bundle and otherwise skips the new ids after one warning. A path that is set and missing or not a directory is an error at session start when the option is on (M23)
+  expansion-path: ""
 
 progression:
   # Career skills keep rising past 100 up to 200, each point much slower to earn and worth a quarter of one below 100, with milestones at 125, 150, 175 and 200; the 95 lock is lifted (M11; false: Daggerfall's 100)
@@ -908,6 +912,8 @@ living:
   repair-days: 3
   # A building wrecked by a raid (living.raid-damage) is drawn charred (its models darkened) the next time its town is built
   burnt-look: true
+  # On, entering a farm rolls a bandit party that recruits a criminal, or a raid a non-criminal defends (bandits, orcs or a giant). Losing shuts that farm's doors and is remembered in the farms save section. Off, farms are unchanged and town raids are untouched (M23)
+  farm-raids: false
 
 survival:
   # Survival: hunger, thirst, sleep debt, wetness and a felt temperature from climate, season, hour, weather, clothes and fires; camping, campfires, regional tavern menus (M13; false: Daggerfall's rules)
@@ -1376,6 +1382,10 @@ autoplay:
   max-minutes: 0
   # With death.mode respawn or spirit, autoplay brings the player back and goes on this many times; a death more (and any death with death.mode classic) stops it (M22) [0 .. 1000] [0 .. 1000]
   max-deaths: 0
+
+look:
+  # Directory of frames for horse, dog, pig, cow, cat, camel and seagull, overlaid on the game's sprites. Empty uses the game's sprites. A path that is set and missing or not a directory is an error at session start (M23)
+  animal-frames: ""
 
 # Input bindings: action: key or [keys]
 input:

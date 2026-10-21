@@ -846,6 +846,45 @@ record_mobile_id(GVariant *record)
 	return mobile_id;
 }
 
+/* the record's key, load id and mobile id agree; a bad shape fails the whole restore */
+static gboolean
+record_shape_ok(
+	const gchar *key,
+	GVariant    *record
+){
+	guint64 load_id;
+	guint64 stored;
+
+	if (!g_ascii_string_to_unsigned(key, 10, 0, G_MAXUINT64, &load_id, NULL))
+		return FALSE;
+	if (!g_variant_is_of_type(record, G_VARIANT_TYPE_VARDICT))
+		return FALSE;
+	if (!g_variant_lookup(record, "load-id", "t", &stored) || stored != load_id)
+		return FALSE;
+	return record_mobile_id(record) >= 0;
+}
+
+/*
+ * record_unknown_enemy:
+ * A well-formed record whose mobile id the catalog does not have.
+ * Without a catalog the shape check is the whole validation (a hermetic
+ * session that never built one), so that is not "unknown".
+ */
+static gboolean
+record_unknown_enemy(
+	LfEntityManager *self,
+	GVariant        *record
+){
+	gint id;
+
+	if (self->catalog == NULL)
+		return FALSE;
+	id = record_mobile_id(record);
+	if (id < 0)
+		return FALSE;
+	return lf_enemy_catalog_lookup(self->catalog, id) == NULL;
+}
+
 /* the gender stored in a record (humanoid sprites) */
 static LfMobileGender
 record_gender(GVariant *record)
@@ -1430,6 +1469,7 @@ lf_entity_manager_restore_state(
 	g_variant_iter_init(&iter, spaces);
 	while (g_variant_iter_next(&iter, "{&sv}", &space, &records)) {
 		g_autoptr(GVariant) owned = records;
+		GVariantBuilder kept;
 		GVariantIter inner;
 		const gchar *key;
 		GVariant *record;
@@ -1439,14 +1479,37 @@ lf_entity_manager_restore_state(
 			            "entity manager state: space \"%s\" is not a dictionary", space);
 			return FALSE;
 		}
+		/*
+		 * An unknown mobile id is omitted and logged. The rest of the
+		 * space still loads. A malformed record still fails the restore.
+		 * The stored variant is rebuilt so a later populate does not
+		 * meet the skipped record again.
+		 */
+		g_variant_builder_init(&kept, G_VARIANT_TYPE_VARDICT);
 		g_variant_iter_init(&inner, owned);
 		while (g_variant_iter_next(&inner, "{&sv}", &key, &record)) {
 			g_autoptr(GVariant) owned_record = record;
 
-			if (!validate_record(self, space, key, owned_record, templates, error))
+			if (!record_shape_ok(key, owned_record)) {
+				g_variant_builder_clear(&kept);
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "entity manager state: space \"%s\": record \"%s\" is malformed",
+				            space, key);
 				return FALSE;
+			}
+			if (record_unknown_enemy(self, owned_record)) {
+				g_warning("entity manager: space \"%s\": record \"%s\": unknown enemy id %d skipped",
+				          space, key, record_mobile_id(owned_record));
+				continue;
+			}
+			if (!validate_record(self, space, key, owned_record, templates, error)) {
+				g_variant_builder_clear(&kept);
+				return FALSE;
+			}
+			g_variant_builder_add(&kept, "{sv}", key, owned_record);
 		}
-		g_hash_table_replace(table, g_strdup(space), g_variant_ref(owned));
+		g_hash_table_replace(table, g_strdup(space),
+		                     g_variant_ref_sink(g_variant_builder_end(&kept)));
 	}
 
 	/* --- apply --- */

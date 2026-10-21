@@ -1,0 +1,25 @@
+#+title: Animal frames
+#+description: A player-supplied overlay for the passive animals, and the tree-climate audit
+#+authors: Zach Podbielniak
+#+categories: librefall look m23
+#+created: 2026-10-21T12:00:00-04:00
+#+updated: 2026-10-21T12:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =look.animal-frames= is empty in a plain run, and an empty path keeps the game's sprites.
+
+* The overlay
+
+A set path must be a readable directory. It is pushed onto the virtual file system as an overlay owned by =animal-frames=, the same layer a mounted bundle uses. A missing path, or a path that is not a directory, fails session start and names the path. The files are not read here and none are committed. The player installs their own pack.
+
+A frame file is the animal's name, or that name, a dot and any suffix, in any case. The animals are horse, dog, pig, cow, cat, camel and seagull. Camel and seagull are the ones whose classic records do not animate; a pack may still carry frames for them. =cathode= is not a cat, and =camelopard= is not a camel.
+
+* Trees
+
+=lf_world_look_tree_shape()= was audited against every climate =LfClimate= registers (ocean, desert, the hot desert, mountain, rainforest, swamp, subtropical, mountain woods, woodlands, haunted woodlands), in winter and out. Each one already returns a real mesh: conifer, broadleaf, palm, dead or shrub. There is no steppe id, and no climate falls through to a billboard-only tree, so no mesh was added. Low-poly trees stay =video.trees= ([[file:world-look.org][world-look.org]]).
+
+* API
+
+- =src/look/lf-animal-frames.h=: =lf_animal_frames_install()=, =lf_animal_frames_names_animal()=.
+
+The behaviour is re-derived. No pack is shipped ([[file:../licenses.org][licenses.org]]).

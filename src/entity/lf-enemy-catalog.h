@@ -302,6 +302,52 @@ lf_enemy_catalog_lookup(
 );
 
 /**
+ * lf_enemy_catalog_adjust:
+ * @self: an #LfEnemyCatalog
+ * @mobile_id: an id already in the catalog
+ * @min_health_delta: added to the minimum health, then clamped to 1..100000
+ * @max_health_delta: added to the maximum health, then clamped the same way
+ * @armor_delta: added to the armor, then clamped to 0..100000
+ *
+ * Mutates the owned definition. When the minimum ends above the
+ * maximum, the maximum is raised to meet it.
+ *
+ * Returns: %FALSE when @mobile_id is not in the catalog
+ */
+gboolean
+lf_enemy_catalog_adjust(
+	LfEnemyCatalog *self,
+	gint            mobile_id,
+	gint            min_health_delta,
+	gint            max_health_delta,
+	gint            armor_delta
+);
+
+/**
+ * lf_enemy_catalog_add_copy:
+ * @self: an #LfEnemyCatalog
+ * @new_id: an id the catalog does not have yet
+ * @copy_of: an id to copy
+ * @min_health_delta: added to the copy's minimum health
+ * @max_health_delta: added to the copy's maximum health
+ * @armor_delta: added to the copy's armor
+ *
+ * Inserts a deep copy under @new_id and applies the same clamps as
+ * lf_enemy_catalog_adjust(). The copy keeps the original's textures.
+ *
+ * Returns: %FALSE when @new_id is already present or @copy_of is missing
+ */
+gboolean
+lf_enemy_catalog_add_copy(
+	LfEnemyCatalog *self,
+	gint            new_id,
+	gint            copy_of,
+	gint            min_health_delta,
+	gint            max_health_delta,
+	gint            armor_delta
+);
+
+/**
  * lf_enemy_catalog_get_career:
  * @self: an #LfEnemyCatalog
  * @mobile_id: a mobile id

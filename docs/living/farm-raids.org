@@ -1,0 +1,31 @@
+#+title: Farm raids
+#+description: A recruiting visit or a raid on entering a farm, and a lost raid that shuts that farm
+#+authors: Zach Podbielniak
+#+categories: librefall living m23
+#+created: 2026-10-21T12:00:00-04:00
+#+updated: 2026-10-21T12:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =living.farm-raids= is off in a plain run, and town raids (=living.raids=, [[file:roads.org][roads.org]]) are not this system.
+
+* The visit
+
+On, entering a location whose type is =home-farms= rolls one visit. A criminal in that region (legal reputation below 0) is met by three bandits who are not hostile, and leaving them does not shut the farm. Anyone else defends a roll of three hostile bandits, two hostile orcs, or one hostile giant. The mobile ids are the classic ones (138, 7 and 16). The party stands at the player's feet.
+
+When =foes.expansion= is also on and the expansion table's new id is in the catalog, one roll in four of a hostile visit replaces the last member with that id. The new id is added only when the player has its sprite ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]). Without it the party stays classic.
+
+A farm already shut is not rolled again. Its doors stay shut while the player is inside and the option is on: =building-locked= votes deny. Another farm, or the option turned off, does not.
+
+* Losing
+
+Leaving the farm, or dying while still inside, with any hostile member alive shuts that farm. Killing the party first, or leaving a recruiting visit, does not. Dying on the overworld does not. The shut farms are the =farms= save section, version 1 ([[file:../save/conversion.org][save/conversion.org]]). A save that has no =farms= section loads with none shut. =living='s own section is not bumped, and a shut farm does not plunder a town.
+
+A new game clears the shut farms in memory. The section is written with the rest of the save.
+
+* API
+
+- =src/living/lf-farm-raids.h=: =LfFarmRaids=, =LfFarmVisitKind=, =LF_FARM_RAIDS_SAVE_SECTION=, =LF_FARM_RAID_THIEF=, =LF_FARM_RAID_ORC=, =LF_FARM_RAID_GIANT=; =lf_farm_raids_attach()=, =_get_for_session()=, =_ensure_catalog()=, =_begin()=, =_is_destroyed()=, =_get_last_kind()=, =_get_member_count()=, =_get_member()=, =_save_state()=, =_restore_state()=.
+- Script: =lf.living.farm_destroyed(region, x, y)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+- Hooks already emitted: =location-enter= and =location-exit= carry =location-type= and =region-index= ([[file:../hooks/reference.org][hooks/reference.org]]). No new hook point.
+
+The behaviour is re-derived. No mod number, text or art is used ([[file:../licenses.org][licenses.org]]).

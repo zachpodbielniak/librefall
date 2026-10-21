@@ -103,6 +103,7 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_SPIRIT         (1)   /* spirit/lf-spirit.c (U21.6) */
 #define LF_SAVE_VERSION_BANK_VAULT     (1)   /* economy/lf-bank-vault.c (the gaps unit, G4) */
 #define LF_SAVE_VERSION_WORLD_VARIANTS (1)   /* session/lf-session.c (G7): the world-data variants chosen */
+#define LF_SAVE_VERSION_FARMS          (1)   /* living/lf-farm-raids.c (M23 U23.3): farms a raid destroyed */
 
 /*
  * lf_save_migrations_builtin_version:

@@ -420,13 +420,14 @@ door_placement(
 
 /* --- hooks --- */
 
-/* location-name, region-name, map-x, map-y of a location */
+/* location-name, region-name, map-x, map-y, location-type, region-index */
 static void
 set_location_fields(
 	LfHookEvent *event,
 	LfLocation  *location
 ){
 	const LfLocationSummary *summary;
+	const gchar *type_nick;
 
 	if (location == NULL)
 		return;
@@ -435,6 +436,10 @@ set_location_fields(
 	lf_hook_event_set_string(event, "region-name", lf_location_get_region_name(location));
 	lf_hook_event_set_int(event, "map-x", summary->map_pixel_x);
 	lf_hook_event_set_int(event, "map-y", summary->map_pixel_y);
+	type_nick = lf_enum_to_nick(LF_TYPE_LOCATION_TYPE, (gint)summary->location_type);
+	if (type_nick != NULL)
+		lf_hook_event_set_string(event, "location-type", type_nick);
+	lf_hook_event_set_int(event, "region-index", (gint64)lf_location_get_region_index(location));
 }
 
 /*

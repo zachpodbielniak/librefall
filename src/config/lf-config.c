@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "world-pack", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", NULL
+	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", "look", NULL
 };
 
 enum {
@@ -777,6 +777,11 @@ enum {
 	/* M23 (U23.2): a death that waits, and the blood M14 does not draw */
 	PROP_COMBAT_DRAMATIC_DEATHS,
 	PROP_VIDEO_BLOOD_FALL,
+	/* M23 (U23.3): farm raids, enemy expansion, animal frames */
+	PROP_LIVING_FARM_RAIDS,
+	PROP_FOES_EXPANSION,
+	PROP_FOES_EXPANSION_PATH,
+	PROP_LOOK_ANIMAL_FRAMES,
 
 	N_PROPS
 };
@@ -7480,6 +7485,55 @@ lf_config_class_init(LfConfigClass *klass)
 		"blow, a drip from the ceiling, and extra pools when the blow was more than the health "
 		"left. Generated splats, no texture (M23)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:living-farm-raids:
+	 *
+	 * Entering a farm rolls a recruiting visit or a raid (M23).
+	 */
+	properties[PROP_LIVING_FARM_RAIDS] = g_param_spec_boolean(
+		"living-farm-raids", NULL,
+		"On, entering a farm rolls a bandit party that recruits a criminal, or a raid a "
+		"non-criminal defends (bandits, orcs or a giant). Losing shuts that farm's doors and "
+		"is remembered in the farms save section. Off, farms are unchanged and town raids are "
+		"untouched (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-expansion:
+	 *
+	 * Apply the expansion table to classic monsters (M23).
+	 */
+	properties[PROP_FOES_EXPANSION] = g_param_spec_boolean(
+		"foes-expansion", NULL,
+		"On, the enemy-expansion table changes the health and armor of original monsters, and "
+		"new enemy ids are added when their sprite file is present. Off, the classic table is "
+		"unchanged (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:foes-expansion-path:
+	 *
+	 * Directory of sprite files that allow new enemy ids (M23).
+	 */
+	properties[PROP_FOES_EXPANSION_PATH] = g_param_spec_string(
+		"foes-expansion-path", NULL,
+		"Directory of sprite files for new enemy ids. Empty, with foes.expansion on, uses a "
+		"mounted bundle and otherwise skips the new ids after one warning. A path that is set "
+		"and missing or not a directory is an error at session start when the option is on (M23)",
+		"", RW_FLAGS);
+
+	/**
+	 * LfConfig:look-animal-frames:
+	 *
+	 * Directory of frames that overlay the passive animals (M23).
+	 */
+	properties[PROP_LOOK_ANIMAL_FRAMES] = g_param_spec_string(
+		"look-animal-frames", NULL,
+		"Directory of frames for horse, dog, pig, cow, cat, camel and seagull, overlaid on the "
+		"game's sprites. Empty uses the game's sprites. A path that is set and missing or not a "
+		"directory is an error at session start (M23)",
+		"", RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

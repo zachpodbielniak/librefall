@@ -98,7 +98,7 @@ The option is read when an overworld is made (a new game or a load).
 
 =video.trees= low-poly.  When a pixel's nature is laid out (=add_nature()= in the overworld) =lf_world_look_take_trees()= takes every billboard shaped like a tree (=lf_world_look_is_tree()=: at least 2.5 m high and at least 0.75 times as high as wide, from its billboard size) and leaves the rest (bushes, rocks, plants) as billboards.  Each taken flat becomes a tree of =lf_world_look_tree_shape()= for the pixel's climate (palms, dead trees and shrubs in deserts; palms and broadleaf trees in the subtropics and rainforest; dead and broadleaf trees in swamps; conifers in the mountains; conifers and broadleaf trees in the woods; dead trees and conifers in the haunted woodlands; bare in winter, conifers snowy), in the climate's colours, one of eight seeded variants, turned by the flat's seed and as tall as the billboard.  The trees of a pixel are one =LrgStaticBatch= in pixel space, drawn lit under the pixel's translation.  Billboard trees have no collision and neither have these.
 
-These are librefall's own meshes (libregnum's =LrgTreeMesh=): no part of Daggerfall Online's low-poly-trees mod, whose only licence is a permission (see [[file:../licenses.org][licenses.org]]), is used.
+These are librefall's own meshes (libregnum's =LrgTreeMesh=): no part of Daggerfall Online's low-poly-trees mod, whose only licence is a permission (see [[file:../licenses.org][licenses.org]]), is used. M23 audited every climate =LfClimate= registers, in winter and out: each already returns a mesh, there is no steppe id, and no climate falls through to a billboard, so no mesh was added ([[file:animal-frames.org][animal-frames.org]]).
 
 * Cost
 

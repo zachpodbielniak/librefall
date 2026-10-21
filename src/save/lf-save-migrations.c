@@ -98,6 +98,7 @@ static const BuiltinVersion builtin_versions[] = {
 	{ LF_SPIRIT_SAVE_SECTION, LF_SAVE_VERSION_SPIRIT },
 	{ LF_BANK_VAULT_SAVE_SECTION, LF_SAVE_VERSION_BANK_VAULT },
 	{ "world-variants", LF_SAVE_VERSION_WORLD_VARIANTS },
+	{ "farms", LF_SAVE_VERSION_FARMS },
 };
 
 guint

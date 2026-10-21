@@ -1205,7 +1205,7 @@ emit_map_pixel_changed(
 	lf_hook_bus_emit(self->hooks, event);
 }
 
-/* location-enter / location-exit: location-name, region-name, map-x, map-y */
+/* location-enter / location-exit: name, region, pixel, type, region index */
 static void
 emit_location(
 	LfOverworld *self,
@@ -1214,6 +1214,7 @@ emit_location(
 ){
 	g_autoptr(LfHookEvent) event = NULL;
 	const LfLocationSummary *summary;
+	const gchar *type_nick;
 
 	summary = lf_location_get_summary(location);
 	event = lf_hook_event_new(point);
@@ -1221,6 +1222,10 @@ emit_location(
 	lf_hook_event_set_string(event, "region-name", lf_location_get_region_name(location));
 	lf_hook_event_set_int(event, "map-x", summary->map_pixel_x);
 	lf_hook_event_set_int(event, "map-y", summary->map_pixel_y);
+	type_nick = lf_enum_to_nick(LF_TYPE_LOCATION_TYPE, (gint)summary->location_type);
+	if (type_nick != NULL)
+		lf_hook_event_set_string(event, "location-type", type_nick);
+	lf_hook_event_set_int(event, "region-index", (gint64)lf_location_get_region_index(location));
 	lf_hook_bus_emit(self->hooks, event);
 }
 
