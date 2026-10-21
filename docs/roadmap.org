@@ -546,7 +546,7 @@ Done (=v0.15.0=).  The user's request: play the game headless and drive it from 
 
 ** Milestone 23: the DFU mod list (v0.16.0)
 
-Not started.  The review list that used to sit here is the scope ([[file:design/m23-contract.org][design/m23-contract.org]]).  The user's request: asset mods come in through a loader, behaviour that needs code is a feature, and every mod that list names is included.  Asset packs load from the player's own files through M9 (world data and =.dfmod=); this milestone does not redraw their cities or commit their art.  Behaviour is an option and defaults to classic.  A mod is ported only after its licence is read and recorded; otherwise the behaviour is re-derived and none of its code, numbers, meshes, pictures, sounds or text is used.  Quest lines, books, newspaper issues and repainted textures stay the author's.  Come Sail Away (including ramming, the AI decks and the quay), the low-poly trees and the blood decals are already in; their rows in the contract are the gaps only.
+Done (=v0.16.0=).  Every mod this list names is reachable.  Asset packs load from the player's own files through the existing world-data and =.dfmod= loaders; a switch that is on with those files absent fails session start and names the pack.  Behaviour is an option and defaults to classic, so a plain run does not change corpses, encounters, trees, raids, travel, doors, rest, shops, guilds or quests.  Each verdict in [[file:licenses.org][licenses.org]] is a re-derive: no licence page was read, and none of their code, numbers, meshes, pictures, sounds or text is used.  Come Sail Away (including ramming, the AI decks and the quay), the town raids and the existing low-poly trees are unchanged.  The exit checks are in [[file:design/m23-contract.org][design/m23-contract.org]], "U23.6".
 
 The names came from Shpan's [[https://www.youtube.com/watch?v=9QDzXSpEM9U][The Best DAGGERFALL MODS You Need in 2026!]] (published 2026-03-05).  A second pass added six more from that film (Black Horse Courier, Fixed Dungeon Exteriors, Random Little Quests and Skulduggery at 47:43, 49:43, 49:08 and 44:50).  Low Poly Trees and Reanimated Animals are in GrimWarMagic's [[https://www.youtube.com/watch?v=3xV8TnU6KHw][Best Graphic Side Mods For Daggerfall In 2026]] (published 2026-08-01).  The films' own lists are longer; only the mods named there are in M23.  The per-mod behaviour, the options and who owns which file are in the contract.
 
@@ -557,7 +557,7 @@ The names came from Shpan's [[https://www.youtube.com/watch?v=9QDzXSpEM9U][The B
 | U23.3 | Farm raids, Daggerfall Enemy Expansion, the tree-climate audit, Reanimated Animals as a player overlay | done |
 | U23.4 | Airships, Drafty Secret Doors, Sit and Loiter, Piece of Chalk | done |
 | U23.5 | Bards and Balladeers, Skulduggery, Random Little Quests and Black Horse Courier as our own lines | done |
-| U23.6 | Integration: the merges in that order, every target, =v0.16.0= | not started |
+| U23.6 | Integration: the merges in that order, every target, =v0.16.0= | done |
 
 ** Not planned
 

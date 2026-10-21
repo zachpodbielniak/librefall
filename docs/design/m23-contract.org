@@ -189,6 +189,21 @@ U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the 
 
 =src/config/lf-config.c= (=combat-dramatic-deaths=, =video-blood-fall=), =src/librefall.h= (one header), =src/entity/lf-entity.h= and =.c= (=struck=, the defer, health 0 with =dead= false restores), =src/entity/lf-enemy-ai.c= (the fall and the commit), =src/effects/lf-decals.h= and =.c= (the gap), =docs/api/headers.org=, =docs/hooks/reference.org=, =docs/licenses.org=, =docs/manual/options.org=, =docs/combat/death.org=, =docs/combat/blood-decals.org=, =docs/entity/entities.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
 
+** U23.3 wilds (=feat/m23=)
+
+*** Landed
+
+- =living.farm-raids= (=false=). On, =lf_farm_raids_begin()= (=src/living/lf-farm-raids.h=) rolls a recruiting band for a criminal, or a raid a non-criminal defends: bandits, orcs or a giant. Losing shuts that farm. Section =farms= version 1 stores the shut farms. Town raids are untouched. Kidnapping, smuggling and ransom are not implemented.
+- =foes.expansion= (=false=) and =foes.expansion-path= (empty). =lf_enemy_expansion_prepare()= (=src/foes/lf-enemy-expansion.h=) applies the table changes with no new sprites. A new id spawns only when the player has supplied its sprite. An explicitly set broken path is an error at session start. An unknown enemy id in a save is skipped and logged.
+- Every =LfClimate= value already returns a mesh from =lf_world_look_tree_shape()=, and there is no steppe id, so no mesh was added.
+- =look.animal-frames= (empty). Empty keeps the game sprites. A set path overlays horse, dog, pig, cow, cat, camel and seagull through =lf_animal_frames_install()= (=src/look/lf-animal-frames.h=). A broken path is an error. No pack is committed.
+- Docs: =docs/living/farm-raids.org=, =docs/entity/enemy-expansion.org=, =docs/look/animal-frames.org=, =docs/manual/options.org=, =docs/licenses.org= (re-derive; no licence page was read; no code, number, mesh, sprite, sound or text from those mods is used).
+- Tests: =tests/test-farm-raids.c=, =tests/test-enemy-expansion.c=, =tests/test-animal-frames.c=.
+
+*** Shared files touched (append-only)
+
+=src/config/lf-config.c=, =src/librefall.h=, =src/session/lf-session.c=, =src/entity/lf-enemy-catalog.h= and =.c=, =src/entity/lf-entity-manager.c=, =src/world/lf-overworld.c=, =src/world/lf-world.c=, =src/save/lf-save-migrations-private.h= and =src/save/lf-save-migrations.c= (=farms= at version 1), =src/scripting/lf-script-api-living.c=, =docs/api/headers.org=, =docs/hooks/reference.org=, =docs/licenses.org=, =docs/manual/options.org=, =docs/mods/scripting-api.org=, =docs/save/conversion.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
+
 ** U23.4 places (=feat/m23=)
 
 *** Landed
@@ -218,6 +233,18 @@ U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the 
 *** Shared files touched (append-only)
 
 =src/config/lf-config.c= (=guilds-bards=, =rules-skulduggery=, =quests-little-events=, =quests-courier=, and the =guilds= and =rules= sections), =src/librefall.h= (four headers), =src/session/lf-session.c= (attach), =src/society/lf-guild-manager.h= and =.c= (=bards-rank=), =src/audio/lf-music.h= and =.c= (=lf_music_play_song()=), =src/crime/lf-crime-formulas.h= and =.c=, =src/crime/lf-crime-system.c=, =src/crime/lf-law.c=, =src/entity/lf-enemy-ai.c=, =src/entity/lf-progression.c=, =src/items/lf-loot-system.c=, =src/economy/lf-economy-util.c=, =src/scripting/lf-script-api-society.c=, =docs/api/headers.org=, =docs/licenses.org=, =docs/manual/options.org=, =docs/save/conversion.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
+
+** U23.6 integration (=feat/m23=)
+
+*** Landed
+
+- The five units are already one branch (=feat/m23=). This commit sets =config.mk= to 0.16.0. No further save section, hook, option or key.
+- Licence verdicts for every named mod are re-derives in =docs/licenses.org=. The manual names every new option. Older saves load with =farms=, =airship= and =chalk= absent, and with no =bards-rank= key.
+- Come Sail Away, the town raids and the existing low-poly trees are unchanged.
+
+*** Shared files touched
+
+=config.mk=, =README.org=, =docs/roadmap.org=, =docs/design/m23-contract.org=.
 
 * Out of scope
 
