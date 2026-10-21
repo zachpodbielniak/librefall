@@ -54,6 +54,9 @@ lf_build_options_init(LfBuildOptions *options)
 	options->location_name = NULL;
 	options->building_tint = NULL;
 	options->building_tint_data = NULL;
+	options->exterior_mode = LF_DUNGEON_EXTERIOR_MODE_CLASSIC;
+	options->from_ship = FALSE;
+	options->replace_foreign_ground = FALSE;
 }
 
 void
@@ -536,6 +539,10 @@ add_ground(
 			tile = &tiles[(LF_RMB_TILES_PER_BLOCK - 1 - y) * LF_RMB_TILES_PER_BLOCK + x];
 			record = (tile->texture_record >= 0 && tile->texture_record < GROUND_MAX_RECORD) ?
 			         (guint)tile->texture_record : GROUND_GRASS_RECORD;
+			/* a matched block from another climate keeps its shape and
+			 * takes this climate's grass record */
+			if (options->replace_foreign_ground)
+				record = GROUND_GRASS_RECORD;
 			if (!lf_assets_get_texture_size(lf_scene_get_assets(scene), archive, record,
 			                                &w, &h, error))
 				return FALSE;
@@ -687,43 +694,44 @@ lf_location_builder_build(
 
 	for (y = 0; y < height; y++) {
 		for (x = 0; x < width; x++) {
-			const gchar *raw;
-			const gchar *name;
-			guint index;
 			g_autoptr(LfRmbBlock) block = NULL;
 			g_autofree gchar *scope = NULL;
+			const gchar *block_name;
+			LfBuildOptions block_options;
+			const LfBuildOptions *use;
+			LfDungeonExteriorMode mode;
+			LfClimateBase climate;
+			gboolean from_ship;
+			gboolean replace_ground;
 
-			raw = lf_location_get_block_name(location, x, y);
-			name = raw != NULL ? lf_blocks_file_check_name(blocks, raw) : NULL;
-			if (name == NULL || !lf_blocks_file_find_block(blocks, name, &index)) {
-				g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
-				            "%s: block %s at (%u, %u) not found in BLOCKS.BSA",
-				            lf_location_get_name(location), raw != NULL ? raw : "?", x, y);
+			/* M23: classic keeps the map's block; matched may swap or hide it */
+			mode = options != NULL ? options->exterior_mode : LF_DUNGEON_EXTERIOR_MODE_CLASSIC;
+			climate = options != NULL ? options->climate : LF_CLIMATE_BASE_TEMPERATE;
+			from_ship = options != NULL && options->from_ship;
+			replace_ground = FALSE;
+			if (!lf_dungeon_exteriors_take_block(blocks, location, x, y, mode, climate, from_ship,
+			                                     &block, &replace_ground, error))
 				return FALSE;
-			}
-
-			block = lf_blocks_file_get_rmb(blocks, index, error);
 			if (block == NULL)
-				return FALSE;
-			/* G7: a quest's world update may have chosen a variant of this
-			 * block (or of its buildings) for this location alone */
-			if (lf_blocks_file_get_world_data(blocks) != NULL) {
-				LfRmbBlock *local;
+				continue;
 
-				local = lf_world_data_resolve_rmb_at(lf_blocks_file_get_world_data(blocks), name,
-				                                     block, lf_location_get_region_index(location),
-				                                     lf_location_get_location_index(location));
-				if (local != NULL) {
-					lf_rmb_block_unref(block);
-					block = local;
-				}
+			use = options;
+			if (replace_ground) {
+				if (options != NULL)
+					block_options = *options;
+				else
+					lf_build_options_init(&block_options);
+				block_options.replace_foreign_ground = TRUE;
+				use = &block_options;
 			}
 
+			block_name = lf_rmb_block_get_name(block);
 			/* the same block appears in many locations: the location
 			 * scopes the load ids so streamed neighbours never share one */
 			scope = g_strdup_printf("%u:%u:%s", lf_location_get_region_index(location),
-			                        lf_location_get_location_index(location), name);
-			if (!add_rmb(scene, block, (gint)x, (gint)y, options, scope, error))
+			                        lf_location_get_location_index(location),
+			                        block_name != NULL ? block_name : "RMB");
+			if (!add_rmb(scene, block, (gint)x, (gint)y, use, scope, error))
 				return FALSE;
 		}
 	}

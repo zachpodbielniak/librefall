@@ -112,6 +112,8 @@ Mods that re-lay out towns, add forts or harbours, or change a building ship /wo
 
 Between mods, the one loaded later wins.  A broken file is skipped with a message and the classic data stays; =lf-dump worlddata --stats DIR= checks a directory.  =lf-dump worlddata ARENA2 --location NAME --out DIR= writes a classic town or block in this form, the starting point for an edit.  Everything (the town, the travel map, the automap, the building names, quests) sees the overridden world.  =mods.world-data= =false= ignores all of it.  Details: [[file:../mods/world-data.org][mods/world-data.org]]; the file format: [[file:../formats/world-data.org][formats/world-data.org]].
 
+The world packs of M23 are not shipped.  =world-pack.world-of-daggerfall=, =world-pack.beautiful-cities=, =world-pack.beautiful-villages=, =world-pack.windmills= and =world-pack.fishguard= (all off) require the files you already have; the loaders above are what apply them.  Beautiful Cities also requires the packs it is built on and refuses Visitable Crypts and Town Graveyard Dungeons.  =world.dungeon-exteriors= =matched= picks a dungeon exterior from the game's own blocks ([[file:../world/packs.org][world/packs.org]], [[file:../world/dungeon-exteriors.org][world/dungeon-exteriors.org]]).
+
 * Mod settings
 
 A mod can offer settings (declared in its =mod.yaml=); the Mods page opens a window with them: click a yes/no or a choice to change it, use "-" and "+" for numbers.  Your values are kept in =~/.config/librefall/mod-settings.yaml= and survive reinstalling the mod.  Scripts read them with =lf.mod.setting("name")= ([[file:../mods/settings.org][mods/settings.org]]).

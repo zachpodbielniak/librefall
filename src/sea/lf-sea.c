@@ -82,6 +82,7 @@ enum {
 static guint signals[N_SIGNALS];
 
 static void drop_quays(LfSea *self);
+static void sync_from_ship(LfSea *self);
 
 static void
 lf_sea_dispose(GObject *object)
@@ -1062,6 +1063,7 @@ lf_sea_board(
 	self->aground = FALSE;
 	self->jump_held = TRUE;   /* the press that boarded drops no anchor */
 	stand_at_helm(self, ship, TRUE);
+	sync_from_ship(self);
 	line = g_strdup_printf("You take the helm of the %s.", ship->name);
 	say(self, line);
 	emit_changed(self);
@@ -1152,6 +1154,7 @@ lf_sea_leave_helm(
 	}
 	type = lf_ship_table_get_ship_type(self->table, ship->klass);
 	self->helm = 0;
+	sync_from_ship(self);
 
 	/* --- a free berth near: she docks, the player steps ashore --- */
 	harbour = NULL;
@@ -1218,6 +1221,7 @@ lf_sea_release_helm(LfSea *self)
 		return;
 	self->helm = 0;
 	self->aground = FALSE;
+	sync_from_ship(self);
 	emit_changed(self);
 }
 
@@ -1718,6 +1722,18 @@ coastal_pixel(
 	return lf_seabed_classify_pixel(LF_SEABED(user_data), map_x, map_y) != LF_COAST_INLAND;
 }
 
+/* the overworld hides the Crux entrance while the player is at a helm */
+static void
+sync_from_ship(LfSea *self)
+{
+	LfWorld *world;
+
+	world = world_of(self);
+	if (world == NULL || lf_world_get_overworld(world) == NULL)
+		return;
+	lf_overworld_set_from_ship(lf_world_get_overworld(world), lf_sea_get_helm_ship(self) != 0);
+}
+
 /* the seabed on the terrain sampler while sea.deep-water is on */
 static void
 apply_seabed(LfSea *self)
@@ -1732,6 +1748,7 @@ apply_seabed(LfSea *self)
 	world = world_of(self);
 	if (world == NULL || lf_world_get_overworld(world) == NULL)
 		return;
+	sync_from_ship(self);
 	sampler = lf_overworld_get_sampler(lf_world_get_overworld(world));
 	want = deep_water(self) && lf_sea_get_seabed(self) != NULL;
 	current = lf_terrain_sampler_get_seabed(sampler);

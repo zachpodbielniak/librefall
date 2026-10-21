@@ -460,19 +460,20 @@ seed_random(
  * loose files first makes a second session on the same VFS see the
  * directory as it is now.  mods.world-data off keeps the classic data.
  */
-static void
-attach_world_data(LfSession *self)
-{
+static gboolean
+attach_world_data(
+	LfSession  *self,
+	GError    **error
+){
 	g_autofree gchar *path = NULL;
-	g_autoptr(GError) error = NULL;
+	g_autoptr(GError) load_error = NULL;
 	LfWorldData *world_data;
 	gboolean enabled;
 	gint loaded;
 
 	g_object_get(self->config, "mods-world-data", &enabled, "mods-world-data-path", &path, NULL);
-	if (!enabled)
-		return;
-	if (path == NULL) {
+	if (path == NULL || path[0] == '\0') {
+		g_free(path);
 		path = g_build_filename(g_get_user_data_dir(), "librefall", LF_WORLD_DATA_DIRECTORY, NULL);
 	} else {
 		gchar *expanded;
@@ -483,16 +484,25 @@ attach_world_data(LfSession *self)
 		path = expanded;
 	}
 
+	/*
+	 * mods.world-data off still resolves the directory, so a pack switch
+	 * can name it.  It does not load the loose files: that switch stays
+	 * the one that mounts them.
+	 */
 	world_data = lf_world_data_get_for_vfs(self->vfs);
-	lf_world_data_remove_owner(world_data, "loose");
-	loaded = lf_world_data_load_directory(world_data, path, "loose", LF_WORLD_DATA_PRIORITY_LOOSE, &error);
-	if (loaded < 0)
-		g_message("session: world data %s: %s", path, error->message);
-	else if (loaded > 0)
-		g_message("session: %d world-data override(s) from %s", loaded, path);
+	if (enabled) {
+		lf_world_data_remove_owner(world_data, "loose");
+		loaded = lf_world_data_load_directory(world_data, path, "loose",
+		                                     LF_WORLD_DATA_PRIORITY_LOOSE, &load_error);
+		if (loaded < 0)
+			g_message("session: world data %s: %s", path, load_error->message);
+		else if (loaded > 0)
+			g_message("session: %d world-data override(s) from %s", loaded, path);
 
-	lf_maps_file_set_world_data(self->maps, world_data);
-	lf_blocks_file_set_world_data(self->blocks, world_data);
+		lf_maps_file_set_world_data(self->maps, world_data);
+		lf_blocks_file_set_world_data(self->blocks, world_data);
+	}
+	return lf_world_packs_check(self->config, path, world_data, error);
 }
 
 /*
@@ -527,7 +537,8 @@ open_archives(
 	self->blocks = lf_blocks_file_new_from_file(blocks_path, error);
 	if (self->blocks == NULL)
 		return FALSE;
-	attach_world_data(self);
+	if (!attach_world_data(self, error))
+		return FALSE;
 
 	woods_path = lf_vfs_find_arena2(self->vfs, "WOODS.WLD");
 	if (woods_path == NULL) {

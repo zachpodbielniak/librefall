@@ -179,6 +179,19 @@ The streamed world.  =view-distance= is the radius of world map pixels kept arou
 | =world.time-scale= | =12= | 0 .. 1000 | Game seconds that pass per real second |
 | =world.random-encounters= | =true= | boolean | Wandering monsters appear outside at night and in dungeons over time (Daggerfall's intermittent spawns; LfEncounters) |
 | =world.weather= | =true= | boolean | The regional weather changes with the climate and the day (false keeps it sunny, for reproducible screenshots) |
+| =world.dungeon-exteriors= | =classic= | classic, matched | How a dungeon's exterior block is chosen. classic keeps the block the map stored. matched picks a block from the game's own set that agrees with the dungeon's type and name, leaves Privateer's Hold alone, and does not draw the Mantellan Crux entrance from a ship. Applied as the location is built, not saved (M23, [[file:../world/dungeon-exteriors.org][world/dungeon-exteriors.org]]) |
+
+** =world-pack=
+
+The player's location packs (M23, [[file:../world/packs.org][world/packs.org]]). All off: nothing is required and a plain run is unchanged. On, session start fails when that pack's files are not in the loose world-data directory or a mounted .dfmod, and the error names the pack and the directories that were searched. =beautiful-cities= also requires the RMB Resource Pack, Fixed Desert Architecture, Daggerfall Expanded Textures, DET Harvestable Crops, Rosy's Resources and New Paintings, turns =windmills= on, and refuses Visitable Crypts and Town Graveyard Dungeons.
+
+| Key | Default | Values | Meaning |
+|-----+---------+--------+---------|
+| =world-pack.world-of-daggerfall= | =false= | boolean | Require the player's World of Daggerfall files (wilderness rocks, mountains, docks, camps, forts, towers, ruins, shrines) |
+| =world-pack.beautiful-cities= | =false= | boolean | Require the player's Beautiful Cities files and the packs that layout needs; turns =world-pack.windmills= on |
+| =world-pack.beautiful-villages= | =false= | boolean | Require the player's Beautiful Villages files |
+| =world-pack.windmills= | =false= | boolean | Require the player's Windmills files; Beautiful Cities turns this on itself |
+| =world-pack.fishguard= | =false= | boolean | Require the player's Fishguard files (the Betony settlement) |
 
 ** =start=
 

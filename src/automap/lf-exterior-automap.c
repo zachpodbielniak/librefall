@@ -359,10 +359,13 @@ lf_exterior_automap_set_block(
 }
 
 LfExteriorAutomap *
-lf_exterior_automap_new_for_location(
-	LfBlocksFile  *blocks,
-	LfLocation    *location,
-	GError       **error
+lf_exterior_automap_new_matched(
+	LfBlocksFile           *blocks,
+	LfLocation             *location,
+	LfDungeonExteriorMode   mode,
+	LfClimateBase           climate,
+	gboolean                from_ship,
+	GError                **error
 ){
 	g_autoptr(LfExteriorAutomap) self = NULL;
 	guint width;
@@ -386,27 +389,30 @@ lf_exterior_automap_new_for_location(
 	for (y = 0; y < height; y++) {
 		for (x = 0; x < width; x++) {
 			g_autoptr(LfRmbBlock) block = NULL;
-			const gchar *raw;
-			const gchar *name;
-			guint index;
+			gboolean replace_ground;
 
-			/* resolved as lf_location_builder_build() does */
-			raw = lf_location_get_block_name(location, x, y);
-			name = raw != NULL ? lf_blocks_file_check_name(blocks, raw) : NULL;
-			if (name == NULL || !lf_blocks_file_find_block(blocks, name, &index)) {
-				g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
-				            "%s: block %s at (%u, %u) not found in BLOCKS.BSA",
-				            lf_location_get_name(location), raw != NULL ? raw : "?", x, y);
+			/* the same block the location builder draws, including a hide */
+			replace_ground = FALSE;
+			if (!lf_dungeon_exteriors_take_block(blocks, location, x, y, mode, climate,
+			                                     from_ship, &block, &replace_ground, error))
 				return NULL;
-			}
-			block = lf_blocks_file_get_rmb(blocks, index, error);
 			if (block == NULL)
-				return NULL;
-			self->blocks[y * width + x] = lf_rmb_block_ref(block);
+				continue;
+			self->blocks[y * width + x] = (LfRmbBlock *)g_steal_pointer(&block);
 		}
 	}
 	rebuild_buildings(self);
-	return g_steal_pointer(&self);
+	return (LfExteriorAutomap *)g_steal_pointer(&self);
+}
+
+LfExteriorAutomap *
+lf_exterior_automap_new_for_location(
+	LfBlocksFile  *blocks,
+	LfLocation    *location,
+	GError       **error
+){
+	return lf_exterior_automap_new_matched(blocks, location, LF_DUNGEON_EXTERIOR_MODE_CLASSIC,
+	                                      LF_CLIMATE_BASE_TEMPERATE, FALSE, error);
 }
 
 const gchar *

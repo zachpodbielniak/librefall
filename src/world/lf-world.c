@@ -1775,10 +1775,12 @@ load_rmb(
 	gchar      **out_name,
 	GError     **error
 ){
-	const gchar *raw;
 	const gchar *name;
-	guint index;
 	LfRmbBlock *block;
+	LfClimateSettings settings;
+	LfBuildOptions options;
+	gboolean replace_ground;
+	gboolean from_ship;
 
 	if (block_x >= lf_location_get_width(location) ||
 	    block_y >= lf_location_get_height(location)) {
@@ -1789,18 +1791,25 @@ load_rmb(
 		return NULL;
 	}
 
-	raw = lf_location_get_block_name(location, block_x, block_y);
-	name = raw != NULL ? lf_blocks_file_check_name(self->blocks, raw) : NULL;
-	if (name == NULL || !lf_blocks_file_find_block(self->blocks, name, &index)) {
+	/* the interior is entered from the block the exterior actually drew */
+	lf_location_get_climate_settings(location, &settings);
+	lf_build_options_from_climate(&options, &settings, LF_CLIMATE_SEASON_SUMMER);
+	from_ship = self->overworld != NULL && lf_overworld_get_from_ship(self->overworld);
+	lf_build_options_apply_exteriors(&options, self->config, from_ship);
+	replace_ground = FALSE;
+	block = NULL;
+	if (!lf_dungeon_exteriors_take_block(self->blocks, location, block_x, block_y,
+	                                     options.exterior_mode, options.climate, from_ship,
+	                                     &block, &replace_ground, error))
+		return NULL;
+	if (block == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
-		            "%s: block %s at (%u, %u) not found in BLOCKS.BSA",
-		            lf_location_get_name(location), raw != NULL ? raw : "?", block_x, block_y);
+		            "%s has no exterior block at (%u, %u)",
+		            lf_location_get_name(location), block_x, block_y);
 		return NULL;
 	}
-
-	block = lf_blocks_file_get_rmb(self->blocks, index, error);
-	if (block != NULL)
-		*out_name = g_strdup(name);
+	name = lf_rmb_block_get_name(block);
+	*out_name = g_strdup(name != NULL ? name : "RMB");
 	return block;
 }
 

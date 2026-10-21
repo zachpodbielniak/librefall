@@ -1,0 +1,48 @@
+#+title: World packs
+#+description: Switches that require the player's own World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills and Fishguard files
+#+authors: Zach Podbielniak
+#+categories: librefall world packs
+#+created: 2026-10-21T00:00:00-04:00
+#+updated: 2026-10-21T00:00:00-04:00
+#+version: 0.15.17
+
+* Overview
+
+=src/world/lf-world-packs.h= is the check =lf_session_new()= runs after the loose world-data directory has been loaded (M23, U23.1).  The packs themselves are not read here.  A =.dfmod= and a loose =WorldData= directory already apply through the M9 loaders ([[file:../mods/world-data.org][mods/world-data.org]], [[file:../mods/dfmod.org][mods/dfmod.org]]).  A switch that is off does not look for its pack, and files already mounted still apply.  A switch that is on requires the pack's published name to be present, or the session does not start.
+
+The names are matched with spaces, punctuation and case dropped, one file or directory at a time.  =World of Daggerfall.dfmod= and =WorldOfDaggerfall= are the same pack.  =windmills= does not match a block named =WINDMILL=.  The places looked in are the loose world-data directory (and one directory under it), =dfmod.mods-dir=, =dfmod.dfu-path= and that tree's =DaggerfallUnity_Data/StreamingAssets/Mods=, plus any world-data key or owner already registered.  A missing directory is named in the error.  A path that exists and is not a directory, or a directory that cannot be listed, is an error and is not a silent fallback.
+
+| Option | Default | Requires |
+|--------+---------+----------|
+| =world-pack.world-of-daggerfall= | =false= | the player's World of Daggerfall files |
+| =world-pack.beautiful-cities= | =false= | Beautiful Cities, and the packs it is built on |
+| =world-pack.beautiful-villages= | =false= | Beautiful Villages |
+| =world-pack.windmills= | =false= | Windmills; turned on by Beautiful Cities |
+| =world-pack.fishguard= | =false= | Fishguard |
+
+The section is =world-pack=, one word with a dash.  The configuration schema cannot emit a key with two dots, so these are not =world.pack.*=.
+
+* Beautiful Cities
+
+Turning =world-pack.beautiful-cities= on also turns =world-pack.windmills= on, because the city layouts place those windmills.  The session then requires every one of these, by the same folded name:
+
+- RMB Resource Pack
+- Fixed Desert Architecture
+- Daggerfall Expanded Textures (a file named only =DET= does not count)
+- DET Harvestable Crops
+- Rosy's Resources (either spelling of the apostrophe)
+- New Paintings
+- Windmills
+- Beautiful Cities itself
+
+Taverns Redone, Soldier's Luxury, the Interior Enrichment Project, Detailed City Walls and the Bards compatibility patch are not required.  Crop density stays the RMB pack's own slider; there is no second density option.
+
+Visitable Crypts and Town Graveyard Dungeons are refused when Beautiful Cities is on.  The session fails with a message naming the pack.  They are not mounted over the cities.
+
+* Daggerfall Expanded Textures
+
+There is no option of its own.  The texture archive already overlays through a mounted =.dfmod=.  Meshes inside a bundle stay unread; a loose glTF is the model path (M9).  The check only asks for the texture pack when Beautiful Cities is on.
+
+* What is not done
+
+No pack is shipped.  The Iliac Bay is not redrawn, World of Daggerfall's location list is not generated, and Fishguard is not rebuilt.  A =.dfmod='s C# never runs.

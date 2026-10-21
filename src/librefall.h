@@ -71,6 +71,8 @@
 #include "world/lf-scene-object.h"
 #include "world/lf-scene.h"
 #include "world/lf-location-builder.h"
+#include "world/lf-dungeon-exteriors.h"
+#include "world/lf-world-packs.h"
 #include "world/lf-dungeon-builder.h"
 #include "world/lf-dungeon-variants.h"
 #include "world/lf-interior-builder.h"

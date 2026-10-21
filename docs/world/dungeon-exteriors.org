@@ -1,0 +1,37 @@
+#+title: Matched dungeon exteriors
+#+description: A dungeon exterior taken from the game's own RMB blocks, by the dungeon's name and type
+#+authors: Zach Podbielniak
+#+categories: librefall world dungeons
+#+created: 2026-10-21T00:00:00-04:00
+#+updated: 2026-10-21T00:00:00-04:00
+#+version: 0.15.17
+
+* Overview
+
+=src/world/lf-dungeon-exteriors.h= chooses the exterior block of a dungeon location when =world.dungeon-exteriors= is =matched= (M23, U23.1).  The default is =classic=: the block the map stored is drawn, including from a ship.  The choice is not saved.  It is applied when the location is built, when its exterior automap is read, and when the player enters a building of that block.
+
+The rule is ours.  No Fixed Dungeon Exteriors file is read.  A mounted override of the location, or of the block the map already names, wins and the rule leaves that block alone.  A name =BLOCKS.BSA= does not hold falls back to the map's block.
+
+* The block name
+
+The preferred name is a vanilla RMB name: a four-letter prefix, the dungeon letter =D=, the climate letter, and =00=.  A temperate castle is =CASTDL00.RMB=.  The climate letters are the ones an RMB name already uses: =A= desert, =L= temperate, =M= mountain, =S= swamp.
+
+The name of the place is checked first, case folded.  Castle, fort, keep, palace, stronghold and tower are =CAST=, and they win over the word ruin, so a ruined castle is still a castle.  Crypt, grave, cemetery and tomb are =GRVE=.  Cave, cavern, mine, den and nest are =DUNG=.  Temple and shrine are =SHRI=.  Ruin is =RUIN=.  Coven and witch are =WITC=.  Manor, hall, laboratory and lab are =MANR=.
+
+When the name has none of those words, the dungeon type supplies the prefix: a crypt or cemetery is =GRVE=; an orc, human, giant or barbarian stronghold, a prison or a ruined castle is =CAST=; a desecrated temple is =SHRI=; a mine, cave, nest or den is =DUNG=; a coven is =WITC=; a vampire haunt is =RUIN=; a laboratory is =MANR=.  Anything else with a dungeon is =DUNG=.
+
+=BLOCKS.BSA= is then searched, and only with =lf_blocks_file_find_block()= so an alternate-name substitution cannot skip the order.  The location's climate letter comes first, then the other three.  For each letter the dungeon letter =D= is tried before the town letter =A=, and the numbers =00= through =09=.  The first name the archive holds is the one drawn.
+
+* Ground
+
+A block the rule actually swapped may carry another climate's ground letter.  Its ground tiles are then drawn as that location's own grass (ground record 8).  The block the map stored is left as it was, even when its letter is not this climate's.
+
+* Left alone
+
+Privateer's Hold is never replaced.  The name =Privateer's Hold= or =Privateers Hold=, map id 187853213, or map pixel (109, 158) all count.
+
+A location with no dungeon keeps the block it has, except the Mantellan Crux seen from a ship's helm.  In =matched= mode that entrance is not drawn, even when a pack has replaced the location and even when the record has no dungeon.  =classic= still draws it.  The Crux is the name containing "mantellan crux", map id 1001, or the main-quest site id.
+
+* From a ship
+
+The sea sets a flag on the overworld when the player is at a helm and clears it when they leave.  A location built after that sees the flag.  A location already built is not rebuilt.  The location viewer passes "not from a ship".

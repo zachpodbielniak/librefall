@@ -1368,6 +1368,7 @@ run_world(
 	/* climate and season of the location drive texture swaps */
 	lf_location_get_climate_settings(location, &climate);
 	lf_build_options_from_climate(&options, &climate, LF_CLIMATE_SEASON_SUMMER);
+	lf_build_options_apply_exteriors(&options, config, FALSE);
 
 	scene = lf_scene_new(assets, hooks);
 	if (interior) {

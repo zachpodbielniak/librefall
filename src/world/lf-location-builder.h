@@ -14,6 +14,7 @@
 
 #include <glib-object.h>
 #include "lf-types.h"
+#include "lf-enums.h"
 #include "world/lf-scene.h"
 #include "world/lf-climate.h"
 #include "formats/lf-block.h"
@@ -71,6 +72,13 @@ typedef gboolean (*LfBuildingTintFunc) (const gchar *location,
  * @building_tint: (nullable) (scope notified): a building's tint (burnt
  *   buildings), %NULL for none
  * @building_tint_data: the data for @building_tint
+ * @exterior_mode: how a dungeon exterior block is chosen (M23);
+ *   =classic= keeps the block the location names
+ * @from_ship: %TRUE when the player is at a ship's helm, so the
+ *   Mantellan Crux entrance is not drawn in =matched= mode
+ * @replace_foreign_ground: %TRUE to draw every ground tile as the
+ *   location climate's grass; the location builder sets this for one
+ *   block whose climate letter is not @climate's
  *
  * Choices shared by the location, dungeon and interior builders.
  * Initialize with lf_build_options_init() or
@@ -85,6 +93,9 @@ typedef struct {
 	const gchar     *location_name;
 	LfBuildingTintFunc building_tint;
 	gpointer         building_tint_data;
+	LfDungeonExteriorMode exterior_mode;
+	gboolean         from_ship;
+	gboolean         replace_foreign_ground;
 } LfBuildOptions;
 
 /**

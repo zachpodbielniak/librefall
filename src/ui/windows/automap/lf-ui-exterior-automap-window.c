@@ -412,10 +412,11 @@ lf_ui_exterior_automap_window_create(
  */
 static gboolean
 current_town(
-	ExteriorState  *state,
-	LfLocation    **out_location,
-	gfloat         *origin,
-	LfBlocksFile  **out_blocks
+	ExteriorState   *state,
+	LfLocation     **out_location,
+	gfloat          *origin,
+	LfBlocksFile   **out_blocks,
+	LfBuildOptions  *out_options
 ){
 	g_autoptr(LfSession) session = NULL;
 	LfOverworld *overworld;
@@ -440,6 +441,14 @@ current_town(
 		return FALSE;
 	*out_location = location;
 	*out_blocks = lf_world_get_blocks(world);
+	if (out_options != NULL) {
+		LfClimateSettings settings;
+
+		lf_location_get_climate_settings(location, &settings);
+		lf_build_options_from_climate(out_options, &settings, LF_CLIMATE_SEASON_SUMMER);
+		lf_build_options_apply_exteriors(out_options, lf_world_get_config(world),
+		                                 lf_overworld_get_from_ship(overworld));
+	}
 	return TRUE;
 }
 
@@ -451,6 +460,7 @@ lf_ui_exterior_automap_window_open(LfUiManager *ui)
 	LfUiFrame *root;
 	LfLocation *location;
 	LfBlocksFile *blocks;
+	LfBuildOptions options;
 	gfloat origin[3];
 	gint region;
 	gint index;
@@ -459,7 +469,7 @@ lf_ui_exterior_automap_window_open(LfUiManager *ui)
 
 	state = get_state(ui);
 	root = lf_ui_manager_get_frame(ui, LF_UI_EXTERIOR_AUTOMAP_WINDOW_NAME);
-	if (state == NULL || root == NULL || !current_town(state, &location, origin, &blocks))
+	if (state == NULL || root == NULL || !current_town(state, &location, origin, &blocks, &options))
 		return FALSE;
 
 	/* one read per location */
@@ -468,7 +478,8 @@ lf_ui_exterior_automap_window_open(LfUiManager *ui)
 	if (state->automap == NULL || state->region != region || state->location != index) {
 		LfExteriorAutomap *automap;
 
-		automap = lf_exterior_automap_new_for_location(blocks, location, &error);
+		automap = lf_exterior_automap_new_matched(blocks, location, options.exterior_mode,
+		                                        options.climate, options.from_ship, &error);
 		if (automap == NULL) {
 			g_warning("exterior automap: %s", error->message);
 			return FALSE;

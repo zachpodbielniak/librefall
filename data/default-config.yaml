@@ -184,6 +184,20 @@ world:
   random-encounters: true
   # The regional weather changes with the climate and the day (false keeps it sunny, for reproducible screenshots)
   weather: true
+  # How a dungeon's exterior is chosen: classic (the block the map stored) or matched (a block of the game's own set that agrees with the dungeon's type and name; Privateer's Hold is unchanged, and a ship does not draw the Mantellan Crux entrance). Applied as the location is built, not saved (M23) [classic, matched]
+  dungeon-exteriors: classic
+
+world-pack:
+  # Require the player's World of Daggerfall files (wilderness rocks, mountains, docks, camps, forts, towers, ruins, shrines) in the loose world-data directory or a mounted .dfmod; session start fails when the switch is on and those files are absent (M23)
+  world-of-daggerfall: false
+  # Require the player's Beautiful Cities files and the packs that layout needs (the RMB Resource Pack, Fixed Desert Architecture, Daggerfall Expanded Textures, DET Harvestable Crops, Rosy's Resources, New Paintings and Windmills, which this turns on); Visitable Crypts and Town Graveyard Dungeons are refused (M23)
+  beautiful-cities: false
+  # Require the player's Beautiful Villages files in the loose world-data directory or a mounted .dfmod (M23)
+  beautiful-villages: false
+  # Require the player's Windmills files; Beautiful Cities turns this on itself (M23)
+  windmills: false
+  # Require the player's Fishguard files (the Betony settlement) in the loose world-data directory or a mounted .dfmod (M23)
+  fishguard: false
 
 start:
   # New game start world map pixel X (109,158 is Privateer's Hold) [0 .. 999]

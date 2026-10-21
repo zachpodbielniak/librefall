@@ -1906,6 +1906,24 @@ GType lf_dungeon_texture_mode_get_type(void) G_GNUC_CONST;
 #define LF_TYPE_DUNGEON_TEXTURE_MODE (lf_dungeon_texture_mode_get_type())
 
 /**
+ * LfDungeonExteriorMode:
+ * @LF_DUNGEON_EXTERIOR_MODE_CLASSIC: the exterior block the map stored
+ * @LF_DUNGEON_EXTERIOR_MODE_MATCHED: an exterior block of the game's own
+ *   set that agrees with the dungeon's type and name
+ *
+ * How a dungeon's exterior block is chosen (`world.dungeon-exteriors`,
+ * M23).  Nicks: "classic", "matched".  =matched= is applied as the
+ * location is built; it is not saved.
+ */
+typedef enum {
+	LF_DUNGEON_EXTERIOR_MODE_CLASSIC,
+	LF_DUNGEON_EXTERIOR_MODE_MATCHED
+} LfDungeonExteriorMode;
+
+GType lf_dungeon_exterior_mode_get_type(void) G_GNUC_CONST;
+#define LF_TYPE_DUNGEON_EXTERIOR_MODE (lf_dungeon_exterior_mode_get_type())
+
+/**
  * LfHudAlignment:
  * @LF_HUD_ALIGNMENT_CENTER: centred
  * @LF_HUD_ALIGNMENT_LEFT: at the left edge

@@ -129,6 +129,9 @@ struct _LfOverworld {
 
 	/* M14 (U14.3): water shader, windows, horizon, grass, trees */
 	LfWorldLook       *look;
+
+	/* M23: the player is at a ship's helm, so a built Crux hides its entrance */
+	gboolean           from_ship;
 };
 
 enum {
@@ -568,6 +571,7 @@ build_location(
 	options.ground = FALSE;
 	options.building_tint = self->building_tint;
 	options.building_tint_data = self->building_tint_data;
+	lf_build_options_apply_exteriors(&options, self->config, self->from_ship);
 
 	scene = lf_scene_new(self->assets, self->hooks);
 	if (!lf_location_builder_build(scene, self->blocks, rec->location, &options, &error)) {
@@ -1674,6 +1678,24 @@ lf_overworld_ground_func(
 ){
 	g_return_val_if_fail(LF_IS_OVERWORLD(user_data), FALSE);
 	return lf_overworld_get_ground_height(LF_OVERWORLD(user_data), x, z, height);
+}
+
+void
+lf_overworld_set_from_ship(
+	LfOverworld *self,
+	gboolean     from_ship
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+
+	self->from_ship = from_ship;
+}
+
+gboolean
+lf_overworld_get_from_ship(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), FALSE);
+
+	return self->from_ship;
 }
 
 gfloat

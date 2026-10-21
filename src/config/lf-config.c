@@ -19,7 +19,7 @@
 
 /* sections whose keys are GObject properties, in output order */
 static const gchar * const property_sections[] = {
-	"arena2", "video", "camera", "controls", "world", "start", "travel", "map", "audio", "ui",
+	"arena2", "video", "camera", "controls", "world", "world-pack", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
 	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", NULL
 };
@@ -767,6 +767,13 @@ enum {
 	PROP_MULTIBOX_RESTORE_SLOTS,
 	PROP_MULTIBOX_COMPOSITOR_SPAWN,
 	PROP_MULTIBOX_CONTROL,
+	/* M23 (U23.1): world packs and matched dungeon exteriors */
+	PROP_WORLD_PACK_WORLD_OF_DAGGERFALL,
+	PROP_WORLD_PACK_BEAUTIFUL_CITIES,
+	PROP_WORLD_PACK_BEAUTIFUL_VILLAGES,
+	PROP_WORLD_PACK_WINDMILLS,
+	PROP_WORLD_PACK_FISHGUARD,
+	PROP_WORLD_DUNGEON_EXTERIORS,
 
 	N_PROPS
 };
@@ -7375,6 +7382,77 @@ lf_config_class_init(LfConfigClass *klass)
 		"A --multibox launch opens each box's control socket (control.enabled, control.instance = its "
 		"profile), so librefallctl -i box-3 reaches box 3",
 		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-pack-world-of-daggerfall:
+	 *
+	 * Require the player's World of Daggerfall files (M23).
+	 */
+	properties[PROP_WORLD_PACK_WORLD_OF_DAGGERFALL] = g_param_spec_boolean(
+		"world-pack-world-of-daggerfall", NULL,
+		"Require the player's World of Daggerfall files (wilderness rocks, mountains, docks, camps, "
+		"forts, towers, ruins, shrines) in the loose world-data directory or a mounted .dfmod; "
+		"session start fails when the switch is on and those files are absent (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-pack-beautiful-cities:
+	 *
+	 * Require the player's Beautiful Cities files, and the packs that
+	 * layout is built on (M23).
+	 */
+	properties[PROP_WORLD_PACK_BEAUTIFUL_CITIES] = g_param_spec_boolean(
+		"world-pack-beautiful-cities", NULL,
+		"Require the player's Beautiful Cities files and the packs that layout needs (the RMB "
+		"Resource Pack, Fixed Desert Architecture, Daggerfall Expanded Textures, DET Harvestable "
+		"Crops, Rosy's Resources, New Paintings and Windmills, which this turns on); Visitable "
+		"Crypts and Town Graveyard Dungeons are refused (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-pack-beautiful-villages:
+	 *
+	 * Require the player's Beautiful Villages files (M23).
+	 */
+	properties[PROP_WORLD_PACK_BEAUTIFUL_VILLAGES] = g_param_spec_boolean(
+		"world-pack-beautiful-villages", NULL,
+		"Require the player's Beautiful Villages files in the loose world-data directory or a "
+		"mounted .dfmod (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-pack-windmills:
+	 *
+	 * Require the player's Windmills files (M23).
+	 */
+	properties[PROP_WORLD_PACK_WINDMILLS] = g_param_spec_boolean(
+		"world-pack-windmills", NULL,
+		"Require the player's Windmills files; Beautiful Cities turns this on itself (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-pack-fishguard:
+	 *
+	 * Require the player's Fishguard files (M23).
+	 */
+	properties[PROP_WORLD_PACK_FISHGUARD] = g_param_spec_boolean(
+		"world-pack-fishguard", NULL,
+		"Require the player's Fishguard files (the Betony settlement) in the loose world-data "
+		"directory or a mounted .dfmod (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-dungeon-exteriors:
+	 *
+	 * How a dungeon's exterior block is chosen (M23).
+	 */
+	properties[PROP_WORLD_DUNGEON_EXTERIORS] = g_param_spec_enum(
+		"world-dungeon-exteriors", NULL,
+		"How a dungeon's exterior is chosen: classic (the block the map stored) or matched (a block "
+		"of the game's own set that agrees with the dungeon's type and name; Privateer's Hold is "
+		"unchanged, and a ship does not draw the Mantellan Crux entrance). Applied as the location "
+		"is built, not saved (M23)",
+		LF_TYPE_DUNGEON_EXTERIOR_MODE, LF_DUNGEON_EXTERIOR_MODE_CLASSIC, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);
 

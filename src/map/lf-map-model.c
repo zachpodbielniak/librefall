@@ -2092,7 +2092,19 @@ refresh_town(
 		g_autoptr(GError) error = NULL;
 		g_autoptr(LfExteriorAutomap) town = NULL;
 
-		town = lf_exterior_automap_new_for_location(lf_world_get_blocks(world), location, &error);
+		{
+			LfClimateSettings settings;
+			LfBuildOptions options;
+			gboolean from_ship;
+
+			lf_location_get_climate_settings(location, &settings);
+			lf_build_options_from_climate(&options, &settings, LF_CLIMATE_SEASON_SUMMER);
+			from_ship = lf_overworld_get_from_ship(overworld);
+			lf_build_options_apply_exteriors(&options, lf_world_get_config(world), from_ship);
+			town = lf_exterior_automap_new_matched(lf_world_get_blocks(world), location,
+			                                      options.exterior_mode, options.climate,
+			                                      from_ship, &error);
+		}
 		if (town == NULL) {
 			g_debug("map: no town layout: %s", error != NULL ? error->message : "?");
 			lf_map_model_set_town(self, NULL, NULL, -1, -1);

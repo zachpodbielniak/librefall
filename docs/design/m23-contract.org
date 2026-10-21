@@ -157,6 +157,23 @@ No other unit bumps a section version unless its Landed section shows a round-tr
 
 U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the ASAN build, =make test-arena2= (a synthetic pack and a synthetic expansion sprite, never a downloaded mod), =make test-play=, =make test-window= for every unit that draws, and =make test-certify= once with every new option still at its default (a plain run) and once with the behaviour options on and no pack switch set (the packs need files the certification does not carry).  =config.mk= becomes 0.16.0 in that merge and nowhere earlier.
 
+* Landed
+
+** U23.1 world packs (=feat/m23=)
+
+*** Landed
+
+- The schema matches a dashed section name whole, so the five pack switches are =world-pack.world-of-daggerfall=, =world-pack.beautiful-cities=, =world-pack.beautiful-villages=, =world-pack.windmills= and =world-pack.fishguard= (all =false=). The names =world.pack.*= in the table above cannot be emitted: a property cannot carry two dots. =world.dungeon-exteriors= is =classic= or =matched= (default =classic=).
+- =lf_world_packs_check()= (=src/world/lf-world-packs.h=) runs from session start after the loose world-data directory is resolved. Switches off: it returns without scanning. A switch on with the pack's files present leaves loading to the existing world-data and =.dfmod= readers. Absent: =LF_ERROR_NOT_FOUND= names the pack and the directories looked in. A path that exists and is not a readable directory is =LF_ERROR_FAILED=. =beautiful-cities= sets =world-pack.windmills= before the scan, requires the six sibling packs, and refuses Visitable Crypts and Town Graveyard Dungeons. Daggerfall Expanded Textures has no option of its own; a file named only =DET= does not satisfy the expanded-textures sibling.
+- =lf_dungeon_exteriors_take_block()= (=src/world/lf-dungeon-exteriors.h=) chooses among the game's own RMB prefixes CAST, DUNG, GRVE, SHRI, RUIN, MANR and WITC plus the climate letter, and only when BLOCKS.BSA holds that block. The name is tested before the dungeon type. Privateer's Hold (name, map id 187853213, or pixel 109,158) stays on the map's block. A mounted block override wins. =matched= hides the Mantellan Crux exterior when the player is at a ship's helm; =classic= does not. A replaced block whose climate letter disagrees has its ground record forced to the game's grass record. Already-built map pixels are not rebuilt when the helm flag changes.
+- No hook, input action, save section, script function or CLI flag.
+- Docs: =docs/world/packs.org=, =docs/world/dungeon-exteriors.org=, =docs/manual/mods.org=, =docs/manual/options.org=, =docs/licenses.org= (re-derive; no licence page was read; no code, number, mesh, texture or text from those packs is used).
+- Tests: =tests/test-world-packs.c= (9: defaults, present files, absent files, cities turning windmills on, a missing sibling, DET not standing in for expanded textures, crypt refusal, graveyard refusal, a broken directory) and =tests/test-dungeon-exteriors.c= (11: castle matched and classic, a cave, foreign ground, Privateer's Hold by name and by id, the Crux from a ship, select cases, a block override winning, the automap, a ruined-castle name). Both passed.
+
+*** Shared files touched (append-only)
+
+=src/config/lf-config.c= (section =world-pack= after =world=, six properties at the end of the property list), =src/lf-enums.h= and =src/lf-enums.c= (=LfDungeonExteriorMode=), =src/librefall.h= (two headers), =src/session/lf-session.c= (the pack check fails session start), =src/world/lf-location-builder.h= and =.c=, =src/world/lf-overworld.h= and =.c=, =src/world/lf-world.c=, =src/main.c= (the location viewer's exterior path), =src/automap/lf-exterior-automap.h= and =.c=, =src/map/lf-map-model.c=, =src/ui/windows/automap/lf-ui-exterior-automap-window.c=, =src/sea/lf-sea.c= (the helm sets the overworld's from-ship flag), =docs/world/00_index.org=, =docs/api/headers.org=, =docs/licenses.org=, =docs/manual/mods.org=, =docs/manual/options.org=, =docs/design/m23-contract.org=, =docs/roadmap.org=.
+
 * Out of scope
 
 - Mods the two films name that this list does not.

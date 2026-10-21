@@ -24,6 +24,8 @@
 #include <glib-object.h>
 
 #include "lf-types.h"
+#include "lf-enums.h"
+#include "world/lf-climate.h"
 #include "formats/lf-block.h"
 #include "formats/lf-blocks-file.h"
 #include "formats/lf-maps-file.h"
@@ -216,6 +218,32 @@ lf_exterior_automap_new_for_location(
 	LfBlocksFile  *blocks,
 	LfLocation    *location,
 	GError       **error
+);
+
+/**
+ * lf_exterior_automap_new_matched:
+ * @blocks: BLOCKS.BSA
+ * @location: a location with an exterior
+ * @mode: =classic= or =matched= (the same rule the location builder uses)
+ * @climate: the climate the exterior is built in
+ * @from_ship: %TRUE when the player is at a ship's helm
+ * @error: return location for a #GError
+ *
+ * As lf_exterior_automap_new_for_location(), and a hidden block (the
+ * Mantellan Crux seen from a ship) is left empty instead of failing.
+ * lf_exterior_automap_new_for_location() is the classic, temperate,
+ * not-from-a-ship call.
+ *
+ * Returns: (transfer full) (nullable): the layout
+ */
+LfExteriorAutomap *
+lf_exterior_automap_new_matched(
+	LfBlocksFile           *blocks,
+	LfLocation             *location,
+	LfDungeonExteriorMode   mode,
+	LfClimateBase           climate,
+	gboolean                from_ship,
+	GError                **error
 );
 
 /**

@@ -739,6 +739,30 @@ gfloat
 lf_overworld_get_draw_distance(LfOverworld *self);
 
 /**
+ * lf_overworld_set_from_ship:
+ * @self: an #LfOverworld
+ * @from_ship: %TRUE while the player is at a ship's helm
+ *
+ * Locations built afterwards hide the Mantellan Crux entrance when
+ * =world.dungeon-exteriors= is =matched=.  A pixel already built keeps
+ * the exterior it has until it is loaded again.
+ */
+void
+lf_overworld_set_from_ship(
+	LfOverworld *self,
+	gboolean     from_ship
+);
+
+/**
+ * lf_overworld_get_from_ship:
+ * @self: an #LfOverworld
+ *
+ * Returns: the flag set by lf_overworld_set_from_ship()
+ */
+gboolean
+lf_overworld_get_from_ship(LfOverworld *self);
+
+/**
  * lf_overworld_upload:
  * @self: an #LfOverworld
  * @error: return location for a #GError
