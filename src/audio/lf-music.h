@@ -171,6 +171,20 @@ const gchar *
 lf_music_get_song(LfMusic *self);
 
 /**
+ * lf_music_play_song:
+ * @self: an #LfMusic
+ * @name: (nullable): a MIDI.BSA file name, or %NULL to stop
+ *
+ * Plays @name now, whatever the playlist would have drawn. The
+ * music-changed hook and the song-changed signal both fire.
+ */
+void
+lf_music_play_song(
+	LfMusic     *self,
+	const gchar *name
+);
+
+/**
  * lf_music_get_current_environment:
  * @self: an #LfMusic
  *

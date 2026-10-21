@@ -21,7 +21,8 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "world-pack", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
-	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", "look", NULL
+	"replacements", "dfmod", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", "look",
+	"guilds", "rules", NULL
 };
 
 enum {
@@ -794,6 +795,11 @@ enum {
 	PROP_REST_SIT_MENU,
 	PROP_REST_SIT_FATIGUE,
 	PROP_ITEMS_CHALK,
+	/* M23 (U23.5): bards, thief rules, little events, the city sheet */
+	PROP_GUILDS_BARDS,
+	PROP_RULES_SKULDUGGERY,
+	PROP_QUESTS_LITTLE_EVENTS,
+	PROP_QUESTS_COURIER,
 
 	N_PROPS
 };
@@ -7665,6 +7671,55 @@ lf_config_class_init(LfConfigClass *klass)
 		"On, general stores stock a piece of chalk, and the unbound chalk-place and chalk-remove "
 		"actions mark or clear the dungeon floor. Marks are saved per interior and drawn on the "
 		"3D automap. Off, no chalk is stocked and a mark is refused (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:guilds-bards:
+	 *
+	 * Perform for pay, and take a singer's jobs (M23).
+	 */
+	properties[PROP_GUILDS_BARDS] = g_param_spec_boolean(
+		"guilds-bards", NULL,
+		"On, a performance in a tavern or the street pays from Personality and plays an unused "
+		"song, and a joined singer is offered jobs on the journal. Off, a performance pays nothing "
+		"and joining is refused (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:rules-skulduggery:
+	 *
+	 * Lockpicking, pickpocket and stealth use skill and attributes (M23).
+	 */
+	properties[PROP_RULES_SKULDUGGERY] = g_param_spec_boolean(
+		"rules-skulduggery", NULL,
+		"On, lockpicking, pickpocket and stealth ignore level and use the skill plus attributes, "
+		"stealth trains while sneaking, a locked shop at night is a stealth roll, a container take "
+		"is a pickpocket roll, house loot follows building quality and Luck, and a fence sells five "
+		"tools. Off, the classic formulas stand and the fence sells only stolen goods (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-little-events:
+	 *
+	 * Small outdoor events, and one week in a city (M23).
+	 */
+	properties[PROP_QUESTS_LITTLE_EVENTS] = g_param_spec_boolean(
+		"quests-little-events", NULL,
+		"On, a city, hamlet or village can start a short outdoor event from the weather every "
+		"9 to 14 hours, and from level 5 one city in the region can shut its lanes for a week. "
+		"Off, neither starts (M23)",
+		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:quests-courier:
+	 *
+	 * A printer in one city, and a sheet written from the living world (M23).
+	 */
+	properties[PROP_QUESTS_COURIER] = g_param_spec_boolean(
+		"quests-courier", NULL,
+		"On, the printer in Daggerfall sells a press pass, four jobs run in order, seven side jobs "
+		"do not, and an issue is written from a raid, a guild rank and a voyage. Off, the printer "
+		"sells nothing and no issue is written (M23)",
 		FALSE, RW_FLAGS);
 
 	g_object_class_install_properties(object_class, N_PROPS, properties);

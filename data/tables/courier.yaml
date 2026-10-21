@@ -1,0 +1,38 @@
+# courier.yaml - our paper, its pass and its jobs (M23, U23.5)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Our lines. Four main jobs, seven side jobs, and issue sentences built
+# from the living world. No imported issue is shipped.
+provenance:
+  source: "written for librefall"
+  license: "AGPL-3.0-or-later"
+  notes: "a printer in Daggerfall, our sheet, our jobs"
+data:
+  paper: "The City Sheet"
+  pass: "Press Pass"
+  mains:
+    - {id: firstsheet, title: "A First Sheet", line: "Print the first sheet and leave it at the stall."}
+    - {id: secondrun, title: "A Second Run", line: "Carry the second sheet across the city."}
+    - {id: thirdnotice, title: "A Third Notice", line: "Post the third notice where the crowd can read it."}
+    - {id: lastedition, title: "A Last Edition", line: "Close the week with the last edition."}
+  sides:
+    - {id: docknote, title: "A Dock Note", line: "Write down what the dock saw this morning."}
+    - {id: guildwhisper, title: "A Guild Whisper", line: "Ask one hall what it will admit in print."}
+    - {id: stormreport, title: "A Storm Report", line: "Note the weather the city actually had."}
+    - {id: marketcount, title: "A Market Count", line: "Count the stalls that opened today."}
+    - {id: nightwatch, title: "A Night Watch", line: "Record who walked the square after dark."}
+    - {id: lostletter, title: "A Lost Letter", line: "Find a letter the stall dropped and file it."}
+    - {id: quietrumour, title: "A Quiet Rumour", line: "Print one rumour only if two people tell it."}
+  issue:
+    bandits: "The sheet says bandits were on the farm road."
+    orcs: "The sheet says orcs were on the farm road."
+    giant: "The sheet says a giant was on the farm road."
+    recruit: "The sheet says a quiet meeting was on the farm road."
+    none: "The sheet says no raid was seen."
+    singer: "The sheet names a singer of rank "
+    guild: "The sheet names a guild rank of "
+    norank: "The sheet names no guild rank."
+    voyage: "The sheet notes a voyage toward "
+    novoyage: "The sheet notes no voyage."

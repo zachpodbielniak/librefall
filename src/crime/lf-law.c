@@ -99,6 +99,8 @@ struct _LfLaw {
 	GHashTable  *stolen;      /* guint64 * uid -> region */
 	GPtrArray   *stock;       /* gaps (G10): LfItem the fences bought, oldest first, at most LF_LAW_FENCE_STOCK */
 	GArray      *stock_paid;  /* gint: what the fence paid for each */
+	/* M23: five tools, not stolen goods. Cached so the stock list is stable. */
+	LfItem      *gear[LF_THIEF_GEAR_COUNT];
 
 	/* the community service (at most one) */
 	gboolean     serving;
@@ -288,12 +290,33 @@ disconnect_hooks(LfLaw *self)
 	}
 }
 
+/* the cached tool for a gear slot, built once */
+static LfItem *
+gear_item(
+	LfLaw *self,
+	guint  slot
+){
+	g_autoptr(GError) error = NULL;
+
+	if (slot >= LF_THIEF_GEAR_COUNT)
+		return NULL;
+	if (self->gear[slot] == NULL)
+		self->gear[slot] = lf_thief_gear_make((LfThiefGearKind)slot, &error);
+	if (self->gear[slot] == NULL)
+		g_debug("law: thief tool %u was not made: %s", slot,
+		        error != NULL ? error->message : "?");
+	return self->gear[slot];
+}
+
 static void
 lf_law_dispose(GObject *object)
 {
 	LfLaw *self;
+	guint i;
 
 	self = LF_LAW(object);
+	for (i = 0; i < LF_THIEF_GEAR_COUNT; i++)
+		g_clear_object(&self->gear[i]);
 	disconnect_hooks(self);
 	if (self->session != NULL) {
 		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
@@ -1646,8 +1669,13 @@ lf_law_fence(
 guint
 lf_law_get_fence_stock_count(LfLaw *self)
 {
+	guint n;
+
 	g_return_val_if_fail(LF_IS_LAW(self), 0);
-	return self->stock->len;
+	n = self->stock->len;
+	if (lf_thief_gear_option_on(self->session))
+		n += LF_THIEF_GEAR_COUNT;
+	return n;
 }
 
 LfItem *
@@ -1656,7 +1684,12 @@ lf_law_get_fence_stock_item(
 	guint  index
 ){
 	g_return_val_if_fail(LF_IS_LAW(self), NULL);
-	return index < self->stock->len ? LF_ITEM(g_ptr_array_index(self->stock, index)) : NULL;
+	if (index < self->stock->len)
+		return LF_ITEM(g_ptr_array_index(self->stock, index));
+	if (lf_thief_gear_option_on(self->session) &&
+	    index < self->stock->len + LF_THIEF_GEAR_COUNT)
+		return gear_item(self, index - self->stock->len);
+	return NULL;
 }
 
 gint
@@ -1668,6 +1701,10 @@ lf_law_get_fence_stock_price(
 	gint paid;
 
 	g_return_val_if_fail(LF_IS_LAW(self), -1);
+	if (lf_thief_gear_option_on(self->session) &&
+	    index >= self->stock->len &&
+	    index < self->stock->len + LF_THIEF_GEAR_COUNT)
+		return lf_thief_gear_price((LfThiefGearKind)(index - self->stock->len));
 	if (index >= self->stock->len)
 		return -1;
 	markup = 200;
@@ -1693,6 +1730,41 @@ lf_law_buy_fenced(
 	g_return_val_if_fail(LF_IS_LAW(self), FALSE);
 	g_return_val_if_fail(LF_IS_SESSION(session), FALSE);
 	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	/* tools are not stolen goods, so they sell with stolen-goods off */
+	if (lf_thief_gear_option_on(self->session) &&
+	    index >= self->stock->len &&
+	    index < self->stock->len + LF_THIEF_GEAR_COUNT) {
+		LfThiefGearKind kind;
+		g_autoptr(LfItem) fresh = NULL;
+		g_autoptr(GError) made = NULL;
+
+		kind = (LfThiefGearKind)(index - self->stock->len);
+		if (lf_law_get_venue(self, session) != LF_LAW_VENUE_FENCE &&
+		    !config_bool(self, "law-services-anywhere"))
+			return refuse(error, "There is no fence here.");
+		price = lf_thief_gear_price(kind);
+		player = player_of(session);
+		if (player == NULL || lf_entity_get_gold(player) < price)
+			return refuse(error, "You do not have the gold for that.");
+		if (lf_entity_get_items(player) == NULL)
+			return refuse(error, "You cannot carry that.");
+		fresh = lf_thief_gear_make(kind, &made);
+		if (fresh == NULL)
+			return refuse(error, "The fence has nothing like that.");
+		lf_entity_set_gold(player, lf_entity_get_gold(player) - price);
+		lf_item_collection_add(lf_entity_get_items(player), fresh);
+		{
+			g_autofree gchar *name = NULL;
+			g_autofree gchar *text = NULL;
+
+			name = lf_item_get_name(fresh);
+			text = g_strdup_printf("You buy %s from the fence for %d gold.", name, price);
+			post(session, text);
+		}
+		emit_changed(self);
+		return TRUE;
+	}
 
 	if (!law_on(self, "law-stolen-goods"))
 		return refuse(error, "law: fences need law.enabled and law.stolen-goods");

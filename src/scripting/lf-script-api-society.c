@@ -583,6 +583,90 @@ host_society_discovered(
 	return TRUE;
 }
 
+static gboolean
+host_society_perform(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfBards *bards;
+	gint roll;
+	gint place;
+	gint pay;
+
+	(void)scripting;
+	session = lf_script_m6_session(user_data, "lf.society.perform", n_args, 2, 2, error);
+	if (session == NULL)
+		return FALSE;
+	if (!lf_script_m6_require_int("lf.society.perform", args, 0, &roll, error) ||
+	    !lf_script_m6_require_int("lf.society.perform", args, 1, &place, error))
+		return FALSE;
+	bards = lf_bards_get_for_session(session);
+	if (bards == NULL) {
+		lf_script_return_int(return_value, 0);
+		return TRUE;
+	}
+	pay = lf_bards_perform(bards, place != 0, roll, error);
+	if (error != NULL && *error != NULL)
+		return FALSE;
+	lf_script_return_int(return_value, pay);
+	return TRUE;
+}
+
+static gboolean
+host_society_bards_join(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfBards *bards;
+
+	(void)scripting;
+	(void)args;
+	session = lf_script_m6_session(user_data, "lf.society.bards_join", n_args, 0, 0, error);
+	if (session == NULL)
+		return FALSE;
+	bards = lf_bards_get_for_session(session);
+	if (bards == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "bards: there is no guild");
+		return FALSE;
+	}
+	if (!lf_bards_join(bards, error))
+		return FALSE;
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
+static gboolean
+host_society_bards_member(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfSession *session;
+	LfBards *bards;
+
+	(void)scripting;
+	(void)args;
+	session = lf_script_m6_session(user_data, "lf.society.bards_member", n_args, 0, 0, error);
+	if (session == NULL)
+		return FALSE;
+	bards = lf_bards_get_for_session(session);
+	lf_script_return_boolean(return_value, bards != NULL && lf_bards_is_member(bards));
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_society_functions[] = {
 	{ "lf_society_faction", host_society_faction },
 	{ "lf_society_faction_name", host_society_faction_name },
@@ -606,5 +690,8 @@ const LfHostFunction lf_script_api_society_functions[] = {
 	{ "lf_society_discover", host_society_discover },
 	{ "lf_society_discovered", host_society_discovered },
 	{ "lf_society_crime_tally", host_society_crime_tally },
+	{ "lf_society_perform", host_society_perform },
+	{ "lf_society_bards_join", host_society_bards_join },
+	{ "lf_society_bards_member", host_society_bards_member },
 	{ NULL, NULL }
 };

@@ -21,5 +21,7 @@
 - [[file:guidance.org][guidance.org]]: =LfQuestGuidance=: objectives from the IR, the quest log's model, tracking, abandon and reclaim, the tiers, the waypoint through doors and levels, the herald, repair (M8, U8.2)
 - [[file:world-quests.org][world-quests.org]]: =LfWorldQuests=: the regions' boards of timed world quests, the native objective engine (kill, gather, rescue, escort, deliver, clear a camp, defend), rewards, the emissary, the board window (M13, U13.2)
 - [[file:quest-log.org][quest-log.org]]: the quest log window, the HUD tracker, the herald, the 3D beacon, the compass and map marks, journal entries that open the map, questions asked again (M8, U8.2)
+- [[file:little-events.org][little-events.org]]: =quests.little-events=, a weather roll in a city, hamlet or village, and one week in a single city (=lf-little-events.h=, M23, U23.5)
+- [[file:courier.org][courier.org]]: =quests.courier=, a press pass in Daggerfall, four jobs, seven side jobs, and an issue written from a raid, a rank and a voyage (=lf-courier.h=, M23, U23.5)
 
 Related: [[file:../formats/qbn.org][formats/qbn.org]] and [[file:../formats/qrc.org][formats/qrc.org]] (the classic readers), [[file:../design/lane-requests/quest.org][design/lane-requests/quest.org]] (the lane's wiring, applied by the M6 contract: [[file:../design/m6-contract.org][design/m6-contract.org]]).

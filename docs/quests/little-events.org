@@ -1,0 +1,34 @@
+#+title: Little events
+#+description: Short outdoor events from the weather, and one week in a single city
+#+authors: Zach Podbielniak
+#+categories: librefall quests m23
+#+created: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.5 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =quests.little-events= is off in a plain run. Off, a tick does not arm the clock, does not draw, and does not start a quest. The events are ours, on the quest machine. No save section is added.
+
+* The weather roll
+
+=lf_little_events_decide()= draws no random number. It returns a quest id only when all of these hold. The place is a city, a hamlet or a village. The gap in hours has reached 9 + the interval draw, and that draw is clamped to 0 .. 5, so the gap is 9 .. 14 hours. The die is 1 or 2. A 3 is the miss, which is the remaining third.
+
+| Weather | Quest id | Title |
+|---------+----------+-------|
+| fog | lostlane | Lost in the Lane |
+| snow | quietdrift | The Quiet Drift |
+| rain or thunder | undereaves | Under the Eaves |
+| cloudy or overcast | greymarket | A Grey Market |
+| sun | opensquare | The Open Square |
+
+=lf_little_events_poll()= is what the pre-update hook calls. The first call only records the clock. A gap under 9 hours returns without drawing. Once the gap has reached 9 and no interval is stored, one draw of 0 .. 5 is kept until the gap reaches 9 plus that draw. The die is then 1 .. 3, the stored interval is cleared, and the clock starts again. =lf_little_events_apply()= is the same decision with the quest started when the option is on. A 0.25 second tick cannot reach a 9 hour gap.
+
+* One city for a week
+
+=lf_little_events_begin_plague()= needs the option, level at least =LF_LITTLE_EVENTS_PLAGUE_LEVEL= (5), a settlement, and a city name. It starts "A Week in the City" and lasts =LF_LITTLE_EVENTS_PLAGUE_DAYS= (7) days. Days left is the remaining seconds rounded up, so the moment it starts the count is 7. A second city is refused while days remain. The poll considers this only after a weather window has resolved, and then only when a second die of 1 .. 4 lands on 1. The lines are in =data/tables/little-events.yaml=.
+
+* API
+
+- =src/quest/lf-little-events.h=: =LfLittleEvents=, =LF_LITTLE_EVENTS_GAP_MIN=, =LF_LITTLE_EVENTS_GAP_SPAN=, =LF_LITTLE_EVENTS_PLAGUE_DAYS=, =LF_LITTLE_EVENTS_PLAGUE_LEVEL=; =lf_little_events_attach()=, =_get_for_session()=, =_decide()=, =_apply()=, =_poll()=, =_begin_plague()=, =_plague_city()=, =_plague_days()=.
+- No new hook point. No script function. No new key.
+
+The behaviour is re-derived. No mod quest line is used ([[file:../licenses.org][licenses.org]]).

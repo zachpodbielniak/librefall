@@ -1,0 +1,28 @@
+#+title: The city sheet
+#+description: A press pass in one city, four jobs, seven side jobs, and an issue from the living world
+#+authors: Zach Podbielniak
+#+categories: librefall quests m23
+#+created: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.5 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =quests.courier= is off in a plain run. Off, the printer sells nothing, no job starts, and =lf_courier_compose_issue()= returns nothing. The paper is "The City Sheet". No issue of anyone else's paper is shipped. No save section is added.
+
+* The pass
+
+The printer is in =LF_COURIER_CITY= ("Daggerfall") only. =lf_courier_buy()= reads the player's current city and refuses any other name, including one that merely starts the same way. The purse does not change. =lf_courier_sell_pass()= is the sale itself: the city argument must be Daggerfall, the price is =LF_COURIER_PASS_PRICE= (40), and the inventory gains one item named "Press Pass" from the courier's own item table.
+
+* The jobs
+
+Four main jobs, in order, and only the next one: "A First Sheet", "A Second Run", "A Third Notice", "A Last Edition". A beat out of order is refused, and a fifth is refused. Seven side jobs do not depend on that line: "A Dock Note", "A Guild Whisper", "A Storm Report", "A Market Count", "A Night Watch", "A Lost Letter", "A Quiet Rumour". =lf_courier_side_count()= is 7. The lines are in =data/tables/courier.yaml=, with the same words as a fallback in =src/quest/lf-courier.c=. They land on the quest machine.
+
+* The issue
+
+One issue is three sentences plus a rank and a voyage, appended, not printed as a format string. The raid sentence follows =lf_farm_raids_get_last_kind()=: bandits, orcs, a giant, a quiet meeting, or no raid. A singer (the bards rank at least 0) is named with that rank. Otherwise the first guild membership from the fighters through the witches coven is named with its rank, or the sheet says there is no guild rank. A voyage names =lf_airship_get_city()= while =lf_airship_get_in_transit()= is set, or the sheet says there is no voyage.
+
+* API
+
+- =src/quest/lf-courier.h=: =LfCourier=, =LF_COURIER_CITY=, =LF_COURIER_PASS_PRICE=, =LF_COURIER_MAIN_COUNT=, =LF_COURIER_SIDE_COUNT=; =lf_courier_attach()=, =_get_for_session()=, =_buy()=, =_sell_pass()=, =_start_main()=, =_start_side()=, =_side_count()=, =_compose_issue()=.
+- No new hook point. No script function. No new key.
+
+The behaviour is re-derived. No mod issue, article or text is used ([[file:../licenses.org][licenses.org]]).

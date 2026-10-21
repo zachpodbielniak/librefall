@@ -826,6 +826,12 @@
 #include "game/lf-seat.h"
 #include "items/lf-chalk.h"
 
+/* M23 (U23.5): bards, thief tools, little events, the city sheet */
+#include "society/lf-bards.h"
+#include "items/lf-thief-gear.h"
+#include "quest/lf-little-events.h"
+#include "quest/lf-courier.h"
+
 #undef LIBREFALL_INSIDE
 
 #endif /* LIBREFALL_H */

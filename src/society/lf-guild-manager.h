@@ -729,6 +729,31 @@ lf_guild_manager_get_rank_title(
 	gint            faction_id
 );
 
+/**
+ * lf_guild_manager_get_bards_rank:
+ * @self: an #LfGuildManager
+ *
+ * The optional singers' rank on this same guild save. -1 is not a
+ * member. This is not a guild kind.
+ *
+ * Returns: the rank, or -1
+ */
+gint
+lf_guild_manager_get_bards_rank(LfGuildManager *self);
+
+/**
+ * lf_guild_manager_set_bards_rank:
+ * @self: an #LfGuildManager
+ * @rank: the rank; anything below 0 is stored as -1
+ *
+ * Written only when it is at least 0, so a save with no key stays classic.
+ */
+void
+lf_guild_manager_set_bards_rank(
+	LfGuildManager *self,
+	gint            rank
+);
+
 G_END_DECLS
 
 #endif /* LF_GUILD_MANAGER_H */

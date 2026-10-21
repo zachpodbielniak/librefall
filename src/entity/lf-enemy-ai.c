@@ -1323,7 +1323,9 @@ stealth_check(
 	self->stealth_minute = minute;
 	self->stealth_checked = TRUE;
 	stealth = lf_entity_get_skill(self->target, LF_SKILL_STEALTH);
-	chance = 2 * (((gint)(self->distance / GLOBAL_SCALE) * stealth) >> 10);
+	/* no session on the entity, or the option off: the classic expression */
+	chance = lf_thief_gear_stealth_chance(self->target,
+	                                      (gint)(self->distance / GLOBAL_SCALE), stealth);
 	return lf_random_range(lf_entity_manager_get_random(manager), 1, 101) > chance;
 }
 

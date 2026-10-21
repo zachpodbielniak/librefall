@@ -556,7 +556,7 @@ The names came from Shpan's [[https://www.youtube.com/watch?v=9QDzXSpEM9U][The B
 | U23.2 | Dramatic Deaths, and the Bloodfall gap over M14's decals | done |
 | U23.3 | Farm raids, Daggerfall Enemy Expansion, the tree-climate audit, Reanimated Animals as a player overlay | done |
 | U23.4 | Airships, Drafty Secret Doors, Sit and Loiter, Piece of Chalk | done |
-| U23.5 | Bards and Balladeers, Skulduggery, Random Little Quests and Black Horse Courier as our own lines | not started |
+| U23.5 | Bards and Balladeers, Skulduggery, Random Little Quests and Black Horse Courier as our own lines | done |
 | U23.6 | Integration: the merges in that order, every target, =v0.16.0= | not started |
 
 ** Not planned

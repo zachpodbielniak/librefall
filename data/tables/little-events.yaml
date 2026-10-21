@@ -1,0 +1,29 @@
+# little-events.yaml - our small outdoor events (M23, U23.5)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Our lines. The events are unrelated. Nothing here is copied from a mod.
+provenance:
+  source: "written for librefall"
+  license: "AGPL-3.0-or-later"
+  notes: "weather events and one week-long city event"
+data:
+  lostlane:
+    title: "Lost in the Lane"
+    line: "Fog has shut the lane. Walk someone back to their door."
+  quietdrift:
+    title: "The Quiet Drift"
+    line: "Snow has stilled the square. Clear a path to the well."
+  undereaves:
+    title: "Under the Eaves"
+    line: "Rain has driven the street under the eaves. Share a dry corner."
+  greymarket:
+    title: "A Grey Market"
+    line: "Cloud has emptied the market. Help a stall pack up."
+  opensquare:
+    title: "The Open Square"
+    line: "Sun has filled the square. Keep the crowd from a fight."
+  weekinthecity:
+    title: "A Week in the City"
+    line: "One city shuts its lanes for a week."

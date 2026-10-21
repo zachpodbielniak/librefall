@@ -1,0 +1,28 @@
+#+title: Thief tools
+#+description: Five miscellaneous tools a fence sells when the thief rules are on
+#+authors: Zach Podbielniak
+#+categories: librefall items m23
+#+created: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.5 ([[file:../design/m23-contract.org][design/m23-contract.org]]). The tools are ordinary items from their own template table, not a row of FALL.EXE and not the fence's stolen-goods list. =rules.skulduggery= off stocks none of them. The formulas, the night shop, the container roll and the house trim are in [[file:../crime/skulduggery.org][crime/skulduggery.org]].
+
+* The five
+
+| Kind | Name | Price | Bonus |
+|------+------+-------+-------|
+| lockpicks | Lockpicks | 25 | Lockpicking 15 |
+| guild mark | Guild Mark | 80 | Pickpocket 10 |
+| bracelet | Bracelet | 40 | Pickpocket 8 |
+| hook and rope | Hook and Rope | 60 | Stealth 12 |
+| pebbles | Pebbles | 5 | Stealth 6 |
+
+Weight is 0.2. The equip table has no slot for them. =lf_thief_gear_wear()= records the kind on the player, and =lf_thief_gear_fill_context()= adds the bonus. The record lasts until the player is freed. Nothing is saved beyond the item the player already carries.
+
+* API
+
+- =src/items/lf-thief-gear.h=: =lf_thief_gear_make()=, =_name()=, =_price()=, =_wear()=, and the checks named in [[file:../crime/skulduggery.org][crime/skulduggery.org]].
+- No new hook point. No script function of its own. No new key.
+
+The behaviour is re-derived. No mod mesh, icon or text is used ([[file:../licenses.org][licenses.org]]).

@@ -510,6 +510,10 @@ quests:
   max-tracked: 5
   # A quest's yes or no question closed without an answer (Escape) is asked again a few seconds later, so the quest never waits for an answer it cannot get (M8)
   prompts-ask-again: false
+  # On, a city, hamlet or village can start a short outdoor event from the weather every 9 to 14 hours, and from level 5 one city in the region can shut its lanes for a week. Off, neither starts (M23)
+  little-events: false
+  # On, the printer in Daggerfall sells a press pass, four jobs run in order, seven side jobs do not, and an issue is written from a raid, a guild rank and a voyage. Off, the printer sells nothing and no issue is written (M23)
+  courier: false
 
 macros:
   # Milliseconds of every frame that macros and script tasks (lf.spawn) may use; a loop that needs more continues on the next frame (M8) [0.1 .. 50]
@@ -1398,6 +1402,14 @@ autoplay:
 look:
   # Directory of frames for horse, dog, pig, cow, cat, camel and seagull, overlaid on the game's sprites. Empty uses the game's sprites. A path that is set and missing or not a directory is an error at session start (M23)
   animal-frames: ""
+
+guilds:
+  # On, a performance in a tavern or the street pays from Personality and plays an unused song, and a joined singer is offered jobs on the journal. Off, a performance pays nothing and joining is refused (M23)
+  bards: false
+
+rules:
+  # On, lockpicking, pickpocket and stealth ignore level and use the skill plus attributes, stealth trains while sneaking, a locked shop at night is a stealth roll, a container take is a pickpocket roll, house loot follows building quality and Luck, and a fence sells five tools. Off, the classic formulas stand and the fence sells only stolen goods (M23)
+  skulduggery: false
 
 # Input bindings: action: key or [keys]
 input:

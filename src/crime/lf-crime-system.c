@@ -1152,6 +1152,7 @@ lf_crime_system_pickpocket(
 	LfRandom *random;
 	gfloat feet[3];
 	gfloat at[3];
+	LfCrimeSkillContext ctx;
 	gint64 *id;
 	gint64 load_id;
 	gint chance;
@@ -1193,7 +1194,8 @@ lf_crime_system_pickpocket(
 
 	/* --- the attempt --- */
 	tally(session, LF_SKILL_PICKPOCKET);
-	chance = lf_crime_pickpocket_chance(lf_entity_get_skill(player, LF_SKILL_PICKPOCKET));
+	lf_thief_gear_fill_context(session, player, &ctx);
+	chance = lf_crime_pickpocket_resolved(lf_entity_get_skill(player, LF_SKILL_PICKPOCKET), &ctx);
 	/* G9: the Pickpocket master's Light Fingers */
 	if (lf_mastery_get_for_session(session) != NULL)
 		chance = CLAMP(chance + lf_mastery_get_perk_bonus(lf_mastery_get_for_session(session),
@@ -1648,20 +1650,43 @@ lockpick_key(
 	return g_strdup_printf("%d:%d", map_id, key);
 }
 
+/* a shop whose night door is a stealth roll when the thief rules are on */
+static gboolean
+building_is_shop(gint building_type)
+{
+	switch (building_type) {
+	case LF_BUILDING_TYPE_ALCHEMIST:
+	case LF_BUILDING_TYPE_ARMORER:
+	case LF_BUILDING_TYPE_BOOKSELLER:
+	case LF_BUILDING_TYPE_CLOTHING_STORE:
+	case LF_BUILDING_TYPE_FURNITURE_STORE:
+	case LF_BUILDING_TYPE_GEM_STORE:
+	case LF_BUILDING_TYPE_GENERAL_STORE:
+	case LF_BUILDING_TYPE_PAWN_SHOP:
+	case LF_BUILDING_TYPE_WEAPON_SMITH:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 /* the lock's description (LookAtInteriorLock: the interior formula) */
 static void
 describe_lock(
 	LfSession *session,
 	gint       lock_value
 ){
+	LfCrimeSkillContext ctx;
 	LfEntity *player;
 	gint chance;
 
 	player = session_player(session);
 	if (player == NULL)
 		return;
-	chance = lf_crime_interior_lockpick_chance(lf_entity_get_level(player), lock_value,
-	                                           lf_entity_get_skill(player, LF_SKILL_LOCKPICKING));
+	lf_thief_gear_fill_context(session, player, &ctx);
+	chance = lf_crime_interior_lockpick_resolved(lf_entity_get_level(player), lock_value,
+	                                             lf_entity_get_skill(player, LF_SKILL_LOCKPICKING),
+	                                             &ctx);
 	post(session, lf_crime_lock_description(lf_crime_lock_tier(chance, lock_value)));
 }
 
@@ -1680,6 +1705,7 @@ lf_crime_building_door(
 	LfWorldTime *clock;
 	LfEntity *player;
 	LfRandom *random;
+	LfCrimeSkillContext ctx;
 	gpointer stored;
 	gint packed;
 	gint lock_value;
@@ -1690,7 +1716,6 @@ lf_crime_building_door(
 	g_return_val_if_fail(LF_IS_CRIME_SYSTEM(self), LF_CRIME_DOOR_ENTER);
 	g_return_val_if_fail(key != NULL && out_name != NULL, LF_CRIME_DOOR_ENTER);
 
-	(void)building_type;
 	*out_name = NULL;
 	session = self->session;
 	if (session == NULL) {
@@ -1734,7 +1759,13 @@ lf_crime_building_door(
 		return LF_CRIME_DOOR_LOCKED;
 	}
 	tally(session, LF_SKILL_LOCKPICKING);
-	chance = lf_crime_exterior_lockpick_chance(lock_value, skill);
+	lf_thief_gear_fill_context(session, player, &ctx);
+	/* a locked shop at night uses the stealth chance as this percent */
+	if (ctx.on && lf_world_time_is_night(clock) && building_is_shop(building_type))
+		chance = lf_crime_stealth_resolved(lf_crime_night_shop_distance(),
+		                                   lf_entity_get_skill(player, LF_SKILL_STEALTH), &ctx);
+	else
+		chance = lf_crime_exterior_lockpick_resolved(lock_value, skill, &ctx);
 	if (chance > lf_random_dice100(random)) {
 		post(session, TEXT_PICK_SUCCESS);
 		tally_crime_guild(session, TRUE, 1);
@@ -1765,6 +1796,7 @@ lf_crime_pick_action_door(
 	LfSession *session;
 	LfEntity *player;
 	LfRandom *random;
+	LfCrimeSkillContext ctx;
 	LfWorld *world;
 	gpointer stored;
 	gint lock_value;
@@ -1793,7 +1825,8 @@ lf_crime_pick_action_door(
 		return FALSE;
 	}
 	tally(session, LF_SKILL_LOCKPICKING);
-	chance = lf_crime_interior_lockpick_chance(lf_entity_get_level(player), lock_value, skill);
+	lf_thief_gear_fill_context(session, player, &ctx);
+	chance = lf_crime_interior_lockpick_resolved(lf_entity_get_level(player), lock_value, skill, &ctx);
 	if (!lf_random_success_roll(random, chance)) {
 		post(session, TEXT_PICK_FAILURE);
 		g_hash_table_replace(self->door_failures, g_steal_pointer(&door_key), GINT_TO_POINTER(skill));

@@ -1,0 +1,37 @@
+#+title: Thief rules
+#+description: Optional lockpicking, pickpocket and stealth that use skill and attributes
+#+authors: Zach Podbielniak
+#+categories: librefall crime m23
+#+created: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.5 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =rules.skulduggery= is off in a plain run. Off, every check calls the classic function. No save section is added. The option is read when the check runs.
+
+* What classic already did
+
+Only interior lockpicking uses the player's level: =5 * (level - lock) + skill=, clamped to 5 .. 95, then the lockpick hook. Exterior lockpicking is =skill - 5 * lock=, clamped the same way, then the hook. Pickpocket is the skill, clamped. Stealth is =2 * ((distance in DF units * skill) >> 10)=, not clamped, and it does not use level. The option off keeps those four expressions, including the hook, so a mod on =formula-lockpick= is not bypassed.
+
+* When the option is on
+
+Level is not added. The weights live in =data/tables/skulduggery.yaml= (the file stem is the table name). A missing entry uses the fallback in parentheses. Each attribute term is the weighted sum divided by 100, once, in integer arithmetic. A divisor of 0 uses the fallback.
+
+- Lockpicking, interior and exterior: skill + (Agility * 40 + Intelligence * 30 + Luck * 30) / 100 + the lockpick bonus - 5 * lock value, then the same clamp and the same hook. Interior passes =interior= true.
+- Pickpocket: skill + (Agility * 50 + Luck * 20 + Personality * 10) / 100 - item weight / 10 + the pickpocket bonus, then the clamp. A person has weight 0. The Pickpocket master's Light Fingers is still added afterwards by the crime system.
+- Stealth: penalty is armour pieces * 4. Mastery (Stealth at least 100) halves that penalty. The adjusted skill is skill + (Agility * 40 + Speed * 30 + Luck * 20) / 100 + the stealth bonus + 10 when crouched - the penalty, and not below 0. That adjusted skill is then the classic distance expression. Enemy AI calls =lf_thief_gear_stealth_chance()=. With no session on the entity it stays classic.
+- A locked shop at night uses the stealth chance, at distance =lf_crime_night_shop_distance()= (512), as the percent the door already compares to a d100. The shops are alchemist, armorer, bookseller, clothing, furniture, gems, general store, pawn shop and weapon smith. Any other locked door keeps the exterior lockpick roll. The option off does not draw an extra number.
+- Taking from a container is a pickpocket roll by the item's weight, inside =lf_loot_system_take()=, before the item moves. The option off returns success and draws nothing.
+- House loot, after the classic stock loop has drawn its own rolls: quality is 1 .. 6 for house 1 .. house 6, and 1 for any other building. The count kept is 0 + quality / 4 + Luck / 25, clamped to 0 .. 8. So quality 4 and Luck 50 keep 3, and quality 20 and Luck 100 keep 8.
+- Stealth trains on a sneaking minute even when no enemy is near. The option off still trains only when an enemy is near. The enemy AI's own once-a-minute tally is unchanged. The two do not both run for the same decision: progression asks =lf_thief_gear_should_train_stealth()= once.
+
+* The five tools
+
+A fence's stolen-goods list is unchanged. When the option is on, the stock count is that list plus five tools, built lazily and not marked stolen. They sell with =law.stolen-goods= off. The sale still needs a fence or =law.services-anywhere=. Each purchase adds a fresh item. The prices are 25, 80, 40, 60 and 5. The names are "Lockpicks", "Guild Mark", "Bracelet", "Hook and Rope" and "Pebbles". They are miscellaneous, so the equip table refuses them. =lf_thief_gear_wear()= is what the formulas count. The bonuses are 15 Lockpicking, 10 and 8 Pickpocket, 12 and 6 Stealth.
+
+* API
+
+- =src/items/lf-thief-gear.h=: =LfThiefGear=, =LfThiefGearKind=, =LF_THIEF_GEAR_COUNT=; =lf_thief_gear_attach()=, =_get_for_session()=, =_option_on()=, =_trains_while_sneaking()=, =_should_train_stealth()=, =_fill_context()=, =_stealth_chance()=, =_container_allowed()=, =_make()=, =_name()=, =_price()=, =_wear()=.
+- =src/crime/lf-crime-formulas.h=: =LfCrimeSkillContext=; =lf_crime_stealth_chance()=, =lf_crime_interior_lockpick_resolved()=, =lf_crime_exterior_lockpick_resolved()=, =lf_crime_pickpocket_resolved()=, =lf_crime_stealth_resolved()=, =lf_crime_house_loot_count()=, =lf_crime_night_shop_distance()=. A null context, or =on= false, calls the classic function.
+- No new hook point. No new key. No save bump.
+
+The behaviour is re-derived. No mod number or text is used ([[file:../licenses.org][licenses.org]]).

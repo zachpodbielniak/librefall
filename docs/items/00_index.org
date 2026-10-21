@@ -22,6 +22,7 @@ Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw(
 - [[file:custom-items.org][custom-items.org]] (M11, U11.3): librefall's own item templates past FALL.EXE's (=data/tables/custom-items.yaml=, =lf_item_template_table_add_custom_items()=)
 - [[file:magic.org][magic.org]] (M5, U5.5): enchantments in play (=lf-enchant.h=: payloads, held effects, strikes, magic rounds, rerolls, wear, the item maker), MAGIC.DEF magic items and artifacts (=lf-magic-items.h=), potions (=lf-potion.h=: recipes, drinking, brewing), magic loot, the inventory's use mode
 - [[file:chalk.org][chalk.org]] (M23, U23.4): =items.chalk=, a piece of chalk from a general store, dungeon-floor marks that follow a slope, and those marks on the 3D automap (=lf-chalk.h=)
+- [[file:thief-gear.org][thief-gear.org]] (M23, U23.5): five tools a fence sells when =rules.skulduggery= is on (=lf-thief-gear.h=; the rolls are in [[file:../crime/skulduggery.org][crime/skulduggery.org]])
 
 Hooks: =item-picked-up= and =inventory-changed= ([[file:../hooks/reference.org][hooks/reference.org]]).  Script API: =lf.items.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Ported code: [[file:../licenses.org][licenses.org]].
 

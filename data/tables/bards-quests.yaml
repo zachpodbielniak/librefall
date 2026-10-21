@@ -1,0 +1,20 @@
+# bards-quests.yaml - our performance jobs (M23, U23.5)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Our lines. Nothing here is copied from a mod.
+provenance:
+  source: "written for librefall"
+  license: "AGPL-3.0-or-later"
+  notes: "performance jobs offered on the quest machine"
+data:
+  laneballad:
+    title: "A Lane Ballad"
+    line: "Sing in the lane until the crowd thins."
+  hallrequest:
+    title: "A Hall Request"
+    line: "Carry a tune to the hall and bring back their answer."
+  streetverse:
+    title: "A Street Verse"
+    line: "Speak a verse on the corner and note who stays."

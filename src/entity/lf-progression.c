@@ -535,9 +535,13 @@ lf_progression_step(
 			self->last_minute = minute;
 			drain_fatigue(self, state == LF_MOTOR_STATE_RUN ? LF_FORMULAS_FATIGUE_LOSS_RUNNING
 			                                                : LF_FORMULAS_FATIGUE_LOSS_DEFAULT);
-			/* EnemySenses: one stealth use per minute an enemy looks for a sneaking player */
-			if (state == LF_MOTOR_STATE_SNEAK && minute != self->last_stealth &&
-			    lf_progression_enemy_near(session, LF_REST_ENEMY_RANGE)) {
+			/* EnemySenses: one stealth use per minute an enemy looks for a sneaking player.
+			 * The option on tallies while sneaking even with no enemy near. */
+			if (minute != self->last_stealth &&
+			    state == LF_MOTOR_STATE_SNEAK &&
+			    lf_thief_gear_should_train_stealth(session, TRUE,
+			                                       lf_progression_enemy_near(session,
+			                                                                 LF_REST_ENEMY_RANGE))) {
 				self->last_stealth = minute;
 				tally(self, LF_SKILL_STEALTH);
 			}

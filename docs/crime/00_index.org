@@ -12,3 +12,4 @@ The M6 contract created this index; the interfaces are in [[file:../design/m6-co
 - [[file:court.org][court.org]]: =LfSentence=, the court window, prison and banishment (U6.6)
 - [[file:town-watch.org][town-watch.org]]: =LfTownWatch=, the town watch fighting monsters in town, =ai.town-watch= (M12, U12.4)
 - [[file:law.org][law.org]]: =LfLaw=: bounties, guards who challenge on sight, sentences that pay the debt, community service, timed banishment and pardons, temple penance, the law page, guild probation, stolen goods and fences (M13, U13.8)
+- [[file:skulduggery.org][skulduggery.org]]: =rules.skulduggery=, lockpicking, pickpocket and stealth from skill and attributes, the night shop, house loot, and five fence tools (M23, U23.5)

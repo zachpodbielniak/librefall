@@ -845,6 +845,19 @@ lf_music_get_song(LfMusic *self)
 	return self->song;
 }
 
+void
+lf_music_play_song(
+	LfMusic     *self,
+	const gchar *name
+){
+	g_return_if_fail(LF_IS_MUSIC(self));
+
+	/* a performance names a record the playlists do not draw */
+	g_free(self->song);
+	self->song = g_strdup(name);
+	emit_song(self);
+}
+
 LfMusicEnvironment
 lf_music_get_current_environment(LfMusic *self)
 {

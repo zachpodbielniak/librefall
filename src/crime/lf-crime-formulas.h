@@ -228,6 +228,162 @@ lf_crime_get_penalty(
 	gint    legal_reputation
 );
 
+/**
+ * LfCrimeSkillContext:
+ * @on: %TRUE when rules.skulduggery is on; %NULL or off calls the classic formula
+ * @agility: live Agility
+ * @intelligence: live Intelligence
+ * @luck: live Luck
+ * @speed: live Speed
+ * @personality: live Personality
+ * @armor_pieces: body parts that have an armour piece
+ * @crouched: the motor is crouched
+ * @mastered: mastery of the skill (Stealth at 100 or more)
+ * @item_weight: the taken item's weight in kilograms, rounded
+ * @lockpick_bonus: bonus from a worn tool
+ * @pickpocket_bonus: bonus from a worn tool
+ * @stealth_bonus: bonus from a worn tool
+ * @night_shop: the door is a shop locked at night
+ *
+ * Inputs for the optional formulas. Classic call sites pass this only
+ * so the option can be read; the off path does not use the numbers.
+ */
+typedef struct {
+	gboolean on;
+	gint     agility;
+	gint     intelligence;
+	gint     luck;
+	gint     speed;
+	gint     personality;
+	gint     armor_pieces;
+	gboolean crouched;
+	gboolean mastered;
+	gint     item_weight;
+	gint     lockpick_bonus;
+	gint     pickpocket_bonus;
+	gint     stealth_bonus;
+	gboolean night_shop;
+} LfCrimeSkillContext;
+
+/**
+ * lf_crime_stealth_chance:
+ * @distance_df: distance in classic DF units
+ * @skill: live Stealth
+ *
+ * EnemySenses.StealthCheck's chance, extracted so the AI and the
+ * optional formula share one expression: 2 * ((@distance_df * @skill) >> 10).
+ *
+ * Returns: the chance (not clamped)
+ */
+gint
+lf_crime_stealth_chance(
+	gint distance_df,
+	gint skill
+);
+
+/**
+ * lf_crime_interior_lockpick_resolved:
+ * @level: the player's level (used only when @ctx is off)
+ * @lock_value: the door's lock level
+ * @skill: live Lockpicking
+ * @ctx: (nullable): the optional inputs
+ *
+ * Off, or with @ctx %NULL: lf_crime_interior_lockpick_chance(). On:
+ * the skill, the attribute weights and the tool bonus, minus 5 times
+ * the lock. Level is ignored. The lockpick hook still runs.
+ *
+ * Returns: the chance in percent
+ */
+gint
+lf_crime_interior_lockpick_resolved(
+	gint                       level,
+	gint                       lock_value,
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+);
+
+/**
+ * lf_crime_exterior_lockpick_resolved:
+ * @lock_value: the building's lock value
+ * @skill: live Lockpicking
+ * @ctx: (nullable): the optional inputs
+ *
+ * Off, or with @ctx %NULL: lf_crime_exterior_lockpick_chance(). On:
+ * the same attribute weights as the interior pick. The classic
+ * exterior formula has no level term either way.
+ *
+ * Returns: the chance in percent
+ */
+gint
+lf_crime_exterior_lockpick_resolved(
+	gint                       lock_value,
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+);
+
+/**
+ * lf_crime_pickpocket_resolved:
+ * @skill: live Pickpocket
+ * @ctx: (nullable): the optional inputs
+ *
+ * Off, or with @ctx %NULL: lf_crime_pickpocket_chance(). The classic
+ * formula has no level term. On: the skill, Agility, Luck, Personality,
+ * minus the item weight, plus the tool bonus.
+ *
+ * Returns: the chance in percent
+ */
+gint
+lf_crime_pickpocket_resolved(
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+);
+
+/**
+ * lf_crime_stealth_resolved:
+ * @distance_df: distance in classic DF units
+ * @skill: live Stealth
+ * @ctx: (nullable): the optional inputs
+ *
+ * Off, or with @ctx %NULL: lf_crime_stealth_chance(). The classic
+ * formula has no level term. On: the skill plus attributes, a crouch
+ * bonus, and an armour penalty that mastery halves.
+ *
+ * Returns: the chance (not clamped)
+ */
+gint
+lf_crime_stealth_resolved(
+	gint                       distance_df,
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+);
+
+/**
+ * lf_crime_house_loot_count:
+ * @quality: the building's quality (houses 1 .. 6 use 1 .. 6)
+ * @luck: the player's Luck
+ *
+ * How many items a house container keeps when the option is on:
+ * base + quality / quality-divisor + luck / luck-divisor, clamped to
+ * 0 .. maximum (data/tables/skulduggery.yaml).
+ *
+ * Returns: the count
+ */
+gint
+lf_crime_house_loot_count(
+	gint quality,
+	gint luck
+);
+
+/**
+ * lf_crime_night_shop_distance:
+ *
+ * The DF-unit distance a locked shop at night uses for the stealth roll.
+ *
+ * Returns: the distance
+ */
+gint
+lf_crime_night_shop_distance(void);
+
 G_END_DECLS
 
 #endif /* LF_CRIME_FORMULAS_H */

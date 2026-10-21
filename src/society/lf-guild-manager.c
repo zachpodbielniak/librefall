@@ -64,6 +64,10 @@ struct _LfGuildManager {
 	guint32         letter_time[2];  /* classic minute of the letter, 0 none */
 	gint            summon_index;
 	gint            summon_day;
+
+	/* M23 (U23.5): optional singers' rank. -1 is not a member. Not a
+	 * guild kind: an unknown faction id still does not round-trip. */
+	gint            bards_rank;
 };
 
 G_DEFINE_FINAL_TYPE(LfGuildManager, lf_guild_manager, G_TYPE_OBJECT)
@@ -116,6 +120,8 @@ lf_guild_manager_init(LfGuildManager *self)
 {
 	self->guilds = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_object_unref);
 	self->pending = g_ptr_array_new_with_free_func(g_free);
+	/* zero-init would look like rank 0, which is a member */
+	self->bards_rank = -1;
 }
 
 /*
@@ -2011,6 +2017,7 @@ lf_guild_manager_reset(LfGuildManager *self)
 	self->summon_day = 0;
 	memset(self->crime_tally, 0, sizeof(self->crime_tally));
 	memset(self->letter_time, 0, sizeof(self->letter_time));
+	self->bards_rank = -1;
 	g_clear_object(&self->politics);
 }
 
@@ -2061,6 +2068,10 @@ lf_guild_manager_save_state(LfGuildManager *self)
 		state = lf_random_get_state(self->politics);
 		g_variant_builder_add(&builder, "{sv}", "politics-random", state);
 	}
+	/* absent when not a member, so an older save stays classic */
+	if (self->bards_rank >= 0)
+		g_variant_builder_add(&builder, "{sv}", "bards-rank",
+		                      g_variant_new_int32(self->bards_rank));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
@@ -2157,10 +2168,35 @@ lf_guild_manager_restore_state(
 		self->crime_tally[0] = CLAMP(self->crime_tally[0], 0, LF_GUILD_MANAGER_INVITE_SENT);
 		self->crime_tally[1] = CLAMP(self->crime_tally[1], 0, LF_GUILD_MANAGER_INVITE_SENT);
 	}
+	/* reset already set -1; a save with no key stays not a member */
+	{
+		gint rank;
+
+		if (g_variant_lookup(state, "bards-rank", "i", &rank))
+			self->bards_rank = rank < 0 ? -1 : rank;
+	}
 	if (random_state != NULL) {
 		self->politics = lf_random_new(0);
 		if (!lf_random_set_state(self->politics, random_state, NULL))
 			g_clear_object(&self->politics);
 	}
 	return TRUE;
+}
+
+gint
+lf_guild_manager_get_bards_rank(LfGuildManager *self)
+{
+	g_return_val_if_fail(LF_IS_GUILD_MANAGER(self), -1);
+
+	return self->bards_rank;
+}
+
+void
+lf_guild_manager_set_bards_rank(
+	LfGuildManager *self,
+	gint            rank
+){
+	g_return_if_fail(LF_IS_GUILD_MANAGER(self));
+
+	self->bards_rank = rank < 0 ? -1 : rank;
 }

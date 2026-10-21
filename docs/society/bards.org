@@ -1,0 +1,33 @@
+#+title: Bards
+#+description: Performing for pay, an unused song, and singer jobs on the journal
+#+authors: Zach Podbielniak
+#+categories: librefall society m23
+#+created: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T18:00:00-04:00
+#+version: 0.15.17
+
+M23, unit U23.5 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =guilds.bards= is off in a plain run. Off, a performance pays nothing, the song does not change, and joining is refused. There is no new guild kind and no new guild window. Jobs are quests on the machine the journal already shows.
+
+* Pay
+
+=lf_bards_pay()= is max(0, (Personality + clamp(roll, 1, 100)) / 5). A tavern pays that. The street pays three quarters, rounded down. =lf_bards_perform()= reads the live Personality. A roll of 0 draws 1 .. 100 from the session. Membership is not required to perform.
+
+* The song
+
+A performance plays =D1.HMI= through =lf_music_play_song()=. That record is a real MIDI.BSA song and it is not listed in =data/tables/music.yaml=, so the playlists never draw it. The next music update may pick a playlist song again. Read the name immediately after the performance.
+
+* Membership and jobs
+
+Joining stores rank 0 on the guild manager's optional =bards-rank= key. -1 is not a member, and that is how a new game and a save with no key restore. The key is written only when the rank is at least 0. The guild section version is not bumped and there is no conversion step ([[file:../save/conversion.org][save/conversion.org]]). An unknown faction id still does not round-trip.
+
+=lf_bards_offer_job()= starts the first of three jobs that is not already running: "A Lane Ballad", "A Hall Request", "A Street Verse". The lines are in =data/tables/bards-quests.yaml=, with the same words as a fallback in =src/society/lf-bards.c=. Get Quest on the other guilds is unchanged.
+
+* API
+
+- =src/society/lf-bards.h=: =LfBards=, =LF_BARDS_SONG=; =lf_bards_attach()=, =_get_for_session()=, =_pay()=, =_perform()=, =_join()=, =_is_member()=, =_offer_job()=.
+- =lf_guild_manager_get_bards_rank()= and =lf_guild_manager_set_bards_rank()= on the existing guild manager.
+- =lf_music_play_song()= on the song manager.
+- Script: =lf.society.perform(roll, place)=, =lf.society.bards_join()=, =lf.society.bards_member()= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]). =place= nonzero is a tavern.
+- No new hook point. No new key.
+
+The behaviour is re-derived. No mod number, quest line or text is used ([[file:../licenses.org][licenses.org]]).

@@ -877,6 +877,9 @@ lf_loot_system_take(
 	}
 
 	player = LF_ENTITY(self->player);
+	/* the option off returns TRUE and draws no roll */
+	if (!lf_thief_gear_container_allowed(player, item, 0))
+		return FALSE;
 	held = (LfItem *)g_object_ref(item);
 	count = lf_item_get_stack_count(item);
 	name = lf_item_get_name(item);

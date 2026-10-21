@@ -1,0 +1,39 @@
+# skulduggery.yaml - weights for the optional thief rules (M23, U23.5)
+#
+# Copyright (C) 2026 Zach Podbielniak
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Our weights. Classic formulas stay when rules.skulduggery is off.
+# No number here is taken from a mod. See docs/crime/skulduggery.org.
+provenance:
+  source: "written for librefall"
+  license: "AGPL-3.0-or-later"
+  notes: "re-derived weights; the option off does not read this table"
+data:
+  lockpick:
+    agility: 40
+    intelligence: 30
+    luck: 30
+  pickpocket:
+    agility: 50
+    luck: 20
+    personality: 10
+    weight-divisor: 10
+  stealth:
+    agility: 40
+    speed: 30
+    luck: 20
+    crouch: 10
+    armor: 4
+  house:
+    base: 0
+    quality-divisor: 4
+    luck-divisor: 25
+    maximum: 8
+  night-shop-distance: 512
+  gear:
+    lockpicks: 15
+    guild-mark: 10
+    bracelet: 8
+    hook-and-rope: 12
+    pebbles: 6

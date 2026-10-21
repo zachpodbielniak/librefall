@@ -2010,6 +2010,12 @@ create_m7(LfSession *self)
 	lf_drafty_doors_attach(self);
 	lf_seat_attach(self);
 	lf_chalk_attach(self);
+	/* M23 (U23.5): singers, outdoor events, the city sheet, thief tools.
+	 * None of these adds a save section. */
+	lf_bards_attach(self);
+	lf_little_events_attach(self);
+	lf_courier_attach(self);
+	lf_thief_gear_attach(self);
 	/* U13.7: survival (survival.*, save section "survival") */
 	lf_survival_attach(self);
 	/* U13.8: law and standing (save section "law"; off by default) */

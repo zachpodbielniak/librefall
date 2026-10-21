@@ -1114,6 +1114,28 @@ lf_economy_stock_house_container(
 		if (lf_random_range(random, 0, 100) > keep_chance)
 			break;
 	}
+	/* the classic loop has already drawn its rolls; trim only when the option is on */
+	if (lf_thief_gear_option_on(session)) {
+		LfEntity *player;
+		gint quality;
+		gint luck;
+		gint keep;
+
+		quality = 1;
+		if (building_type >= LF_BUILDING_TYPE_HOUSE1 &&
+		    building_type <= LF_BUILDING_TYPE_HOUSE6)
+			quality = building_type - LF_BUILDING_TYPE_HOUSE1 + 1;
+		player = session != NULL ? LF_ENTITY(lf_session_get_player(session)) : NULL;
+		luck = player != NULL ? lf_entity_get_attribute(player, LF_ATTRIBUTE_LUCK) : 0;
+		keep = lf_crime_house_loot_count(quality, luck);
+		while ((gint)lf_item_collection_get_count(items) > keep) {
+			LfItem *last;
+
+			last = lf_item_collection_get_item(items, lf_item_collection_get_count(items) - 1);
+			if (last == NULL || !lf_item_collection_remove(items, last))
+				break;
+		}
+	}
 }
 
 /* the builder keeps its own reference; ours goes */

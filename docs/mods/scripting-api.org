@@ -1581,6 +1581,9 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 | =building_open(key)=, =building_locked(key)= | opening hours now; the door rule with =building-locked= |
 | =discover(key)=, =discovered(key)= | marks a building discovered; boolean |
 | =crime_tally(thieving)= | M7: ="tally,letter"=, the Thieves Guild's (=true=) or the Dark Brotherhood's (=false=) crime tally (100 once the invitation came) and the classic minute its letter is due (0 none); =lf_guild_manager_get_crime_tally()= |
+| =perform(roll, place)= | M23: gold paid for a performance. =roll= is 1 .. 100 (0 draws one). =place= nonzero is a tavern, zero is the street. 0 when =guilds.bards= is off |
+| =bards_join()= | M23: =true= when the singer's rank is stored. Refused when =guilds.bards= is off |
+| =bards_member()= | M23: =true= when the singer's rank is at least 0 |
 
 *** lf.economy (U6.5)
 

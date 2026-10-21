@@ -248,6 +248,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =items/lf-chalk.h= | [[file:../items/chalk.org][items/chalk.org]] |
+| =items/lf-thief-gear.h= | [[file:../items/thief-gear.org][items/thief-gear.org]] |
 | =items/lf-container.h= | [[file:../items/containers.org][items/containers.org]] |
 | =items/lf-enchant.h= | [[file:../items/magic.org][items/magic.org]] |
 | =items/lf-equip-table.h= | [[file:../items/equipment.org][items/equipment.org]] |
@@ -384,6 +385,8 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =quest/lf-quest-world.h= | [[file:../quests/vm.org][quests/vm.org]] |
 | =quest/lf-escort-faces.h= | [[file:../quests/escort-faces.org][quests/escort-faces.org]] |
 | =quest/lf-quest-guidance.h= | [[file:../quests/guidance.org][quests/guidance.org]] |
+| =quest/lf-courier.h= | [[file:../quests/courier.org][quests/courier.org]] |
+| =quest/lf-little-events.h= | [[file:../quests/little-events.org][quests/little-events.org]] |
 
 * =src/quest/special/=
 
@@ -436,6 +439,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 
 | Header | Documented in |
 |--------+---------------|
+| =society/lf-bards.h= | [[file:../society/bards.org][society/bards.org]] |
 | =society/lf-faction-table.h= | [[file:../society/factions.org][society/factions.org]] |
 | =society/lf-guild.h= | [[file:../society/guilds.org][society/guilds.org]] |
 | =society/lf-guild-manager.h= | [[file:../society/guilds.org][society/guilds.org]] |

@@ -304,3 +304,151 @@ lf_crime_get_penalty(
 		amount = minimum;
 	return amount / 40;
 }
+
+/* an integer of skulduggery.yaml, or @fallback when the table is missing */
+static gint
+sk_int(
+	const gchar *path,
+	gint         fallback
+){
+	gint64 value;
+
+	if (!lf_tables_lookup_int(lf_tables_get_default(), "skulduggery", path, &value))
+		return fallback;
+	return (gint)value;
+}
+
+/* a divisor; 0 in the table would divide by zero, so the fallback stands */
+static gint
+sk_div(
+	const gchar *path,
+	gint         fallback
+){
+	gint value;
+
+	value = sk_int(path, fallback);
+	return value == 0 ? fallback : value;
+}
+
+static gint
+lock_attr(const LfCrimeSkillContext *ctx)
+{
+	return (ctx->agility * sk_int("lockpick/agility", 40) +
+	        ctx->intelligence * sk_int("lockpick/intelligence", 30) +
+	        ctx->luck * sk_int("lockpick/luck", 30)) / 100;
+}
+
+static gint
+pocket_attr(const LfCrimeSkillContext *ctx)
+{
+	return (ctx->agility * sk_int("pickpocket/agility", 50) +
+	        ctx->luck * sk_int("pickpocket/luck", 20) +
+	        ctx->personality * sk_int("pickpocket/personality", 10)) / 100;
+}
+
+static gint
+stealth_attr(const LfCrimeSkillContext *ctx)
+{
+	return (ctx->agility * sk_int("stealth/agility", 40) +
+	        ctx->speed * sk_int("stealth/speed", 30) +
+	        ctx->luck * sk_int("stealth/luck", 20)) / 100;
+}
+
+gint
+lf_crime_stealth_chance(
+	gint distance_df,
+	gint skill
+){
+	if (distance_df < 0)
+		distance_df = 0;
+	return 2 * ((distance_df * skill) >> 10);
+}
+
+gint
+lf_crime_interior_lockpick_resolved(
+	gint                       level,
+	gint                       lock_value,
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+){
+	gint chance;
+
+	if (ctx == NULL || !ctx->on)
+		return lf_crime_interior_lockpick_chance(level, lock_value, skill);
+	(void)level;
+	chance = skill + lock_attr(ctx) + ctx->lockpick_bonus - 5 * lock_value;
+	return lockpick_hook(clamp_chance(chance), TRUE, lock_value, skill);
+}
+
+gint
+lf_crime_exterior_lockpick_resolved(
+	gint                       lock_value,
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+){
+	gint chance;
+
+	if (ctx == NULL || !ctx->on)
+		return lf_crime_exterior_lockpick_chance(lock_value, skill);
+	chance = skill + lock_attr(ctx) + ctx->lockpick_bonus - 5 * lock_value;
+	return lockpick_hook(clamp_chance(chance), FALSE, lock_value, skill);
+}
+
+gint
+lf_crime_pickpocket_resolved(
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+){
+	gint chance;
+	gint weight;
+
+	if (ctx == NULL || !ctx->on)
+		return lf_crime_pickpocket_chance(skill);
+	weight = ctx->item_weight / sk_div("pickpocket/weight-divisor", 10);
+	chance = skill + pocket_attr(ctx) - weight + ctx->pickpocket_bonus;
+	return clamp_chance(chance);
+}
+
+gint
+lf_crime_stealth_resolved(
+	gint                       distance_df,
+	gint                       skill,
+	const LfCrimeSkillContext *ctx
+){
+	gint penalty;
+	gint adjusted;
+
+	if (ctx == NULL || !ctx->on)
+		return lf_crime_stealth_chance(distance_df, skill);
+	penalty = ctx->armor_pieces * sk_int("stealth/armor", 4);
+	if (ctx->mastered)
+		penalty /= 2;
+	adjusted = skill + stealth_attr(ctx) + ctx->stealth_bonus - penalty;
+	if (ctx->crouched)
+		adjusted += sk_int("stealth/crouch", 10);
+	if (adjusted < 0)
+		adjusted = 0;
+	return lf_crime_stealth_chance(distance_df, adjusted);
+}
+
+gint
+lf_crime_house_loot_count(
+	gint quality,
+	gint luck
+){
+	gint count;
+
+	if (quality < 0)
+		quality = 0;
+	if (luck < 0)
+		luck = 0;
+	count = sk_int("house/base", 0) + quality / sk_div("house/quality-divisor", 4) +
+	        luck / sk_div("house/luck-divisor", 25);
+	return CLAMP(count, 0, sk_int("house/maximum", 8));
+}
+
+gint
+lf_crime_night_shop_distance(void)
+{
+	return sk_int("night-shop-distance", 512);
+}
