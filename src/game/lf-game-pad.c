@@ -6,8 +6,10 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * M21 unit U21.1 (docs/game/controller.org).  lf_game_pad_frame() polls the
- * controller once per frame (a pad connecting makes the one-time offer of
- * the "Use controller" setup) and tells the input map whether the pad is
+ * controller once per frame (a connected pad with no profile makes the
+ * one-time offer of the "Use controller" setup, including when
+ * controller.offer is turned on later; the question is queued once)
+ * and tells the input map whether the pad is
  * navigating a window; lf_game_pad_nav_input() and lf_game_pad_nav_pointer()
  * are the two halves of the window routing in lf_game_route_ui_input()
  * (the d-pad moves the focus ring, the bumpers cycle the tabs, ui-back
@@ -96,12 +98,29 @@ lf_game_pad_frame(LfGame *game)
 	/* chunk 2: with a window up the pad's buttons are the window's */
 	lf_input_set_pad_ui_mode(game->input, pad_navigates(game));
 
-	/* chunk 3: the offer, as soon as the UI can show a message box */
+	/*
+	 * One question, when a connected pad still needs it and the UI can
+	 * show a box. The pending flag is that edge: the connect signal
+	 * sets it, and so does the option coming on after the pad was
+	 * already connected (resetting controller.offered asks again too).
+	 * The latch is what keeps a later frame from queuing another copy
+	 * while the first box is still up. A box that cannot be shown yet
+	 * stays pending and is tried again.
+	 */
+	if (lf_controller_should_offer(game->controller)) {
+		if (!game->pad_offer_latched)
+			game->pad_offer_pending = TRUE;
+	} else {
+		game->pad_offer_pending = FALSE;
+		game->pad_offer_latched = FALSE;
+	}
+	if (game->pad_offer_latched)
+		game->pad_offer_pending = FALSE;
 	if (game->pad_offer_pending && game->ui != NULL) {
-		if (!lf_controller_should_offer(game->controller))
+		if (lf_controller_offer(game->controller, game->ui)) {
 			game->pad_offer_pending = FALSE;
-		else if (lf_controller_offer(game->controller, game->ui))
-			game->pad_offer_pending = FALSE;
+			game->pad_offer_latched = TRUE;
+		}
 	}
 }
 

@@ -34,6 +34,10 @@ end
 
 local steps = {
 	{ name = "01-offer", wait = 8, act = function()
+		-- the runner starts with the offer off, so a host gamepad's
+		-- question is not dismissed during settle() and spent
+		lf.config_set("controller.offer", true)
+		lf.config_set("controller.offered", false)
 		lf.test.assert_eq(lf.test.controller("dualsense"), "dualsense", "a DualSense stood in")
 	end, ready = function()
 		return lf.ui.is_open("message-box")

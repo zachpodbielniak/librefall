@@ -106,7 +106,13 @@ end
 local function leader_frame()
 	if phase == "log-in" then
 		dismiss_messages()
-		lf.test.assert(lf.multibox.role() == "leader", "box-1 leads the broadcast group")
+		-- the opening letter holds the session, so the link opens on a
+		-- later frame, once that box is gone
+		if lf.multibox.role() ~= "leader" then
+			lf.test.assert(frames < READY_LIMIT,
+				"box-1 leads the broadcast group (role '" .. lf.multibox.role() .. "')")
+			return
+		end
 		lf.test.assert(lf.online.log_in("login", me), "the leader's log-in starts")
 		next_phase("wait-members")
 	elseif phase == "wait-members" then
@@ -169,9 +175,11 @@ end
 local function member_frame()
 	if phase == "log-in" then
 		dismiss_messages()
-		lf.test.assert(lf.multibox.role() == "member", me .. " is a member of the broadcast group")
-		lf.test.assert(lf.online.log_in("login", me), me .. "'s log-in starts")
-		next_phase("wait-online")
+		-- same as the leader: the link is not up while the letter holds the session
+		if lf.multibox.role() == "member" then
+			lf.test.assert(lf.online.log_in("login", me), me .. "'s log-in starts")
+			next_phase("wait-online")
+		end
 	elseif phase == "wait-online" then
 		if online() and lf.multibox.connected() then
 			next_phase("wait-invite")

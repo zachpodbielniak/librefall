@@ -5,11 +5,17 @@
 -- Copyright (C) 2026 Zach Podbielniak
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
+-- window-start: --new-game --quick-start -s start.tutorial=false
+--
 -- Run by `make test-window` (see tests/window/README.org) from inside the
 -- screenshot directory as
 --   librefall --no-yaml-config --no-c-config --no-mods --seed 1 \
---             --new-game --quick-start \
+--             --new-game --quick-start -s start.tutorial=false \
 --             --saves-dir DIR --script tests/window/m3-windows.lua
+--
+-- The tutorial quest's Yes/No opens over the dungeon exit and holds the
+-- simulation, so the latched walk never covers a metre. This run does
+-- not start that quest.
 --
 -- Unlike tests/play this needs a display: it opens the game window and
 -- writes one PNG per step (lf.test.screenshot) into the working
@@ -160,6 +166,8 @@ local steps = {
 	  end },
 	{ name = "11-exterior-entrance", wait = 150,
 	  act = function()
+		-- a letter opened on the way out would hold the simulation
+		dismiss_messages()
 		-- face the entrance the player came out of and back away from it
 		lf.player.look(lf.player.yaw() + 180, 5)
 		backed_from = { lf.player.x(), lf.player.z() }

@@ -34,21 +34,6 @@ local atan2 = math.atan2 or math.atan
 local elite = nil
 local champion = nil
 
--- stands @distance from (@x, @y, @z) on the player's side, looking at
--- its point @lift above the floor
-local function stand_before(x, y, z, distance, lift)
-	local dx, dz = lf.player.x() - x, lf.player.z() - z
-	local length = math.sqrt(dx * dx + dz * dz)
-	if length < 1e-3 then
-		dx, dz, length = 0, 1, 1
-	end
-	lf.player.stop()
-	lf.player.teleport(x + dx / length * distance, y, z + dz / length * distance)
-	local eye = 1.6
-	local pitch = math.deg(atan2(lift - eye, distance))
-	lf.player.look(math.deg(atan2(x - lf.player.x(), z - lf.player.z())), pitch)
-end
-
 -- a living enemy of the space other than @other, the nearest first
 local function living_foe(other)
 	local near = lf.entity.nearest(true)
@@ -64,16 +49,75 @@ local function living_foe(other)
 	return nil
 end
 
--- in front of @id, looking at it, the frame told.  The point looked at
--- steps through a few heights, one a call, so a foe of any size is hit
--- (the nearest foe depends on the seed's spawns: a rat stands lower than
--- the 0.35 m an orc's middle is looked at)
-local LIFTS = { 0.35, 0.15, 0.6, 1.0 }
-local lift_index = 0
-local function face(id)
-	lift_index = lift_index % #LIFTS + 1
-	stand_before(lf.entity.x(id), lf.entity.y(id), lf.entity.z(id), 2.0, LIFTS[lift_index])
+-- stands @distance from the foe on the horizontal bearing @angle (degrees,
+-- atan2(dx, dz)), looking at a point @lift above its feet.  The eye matches
+-- the standing motor (1.8 - 0.09), so the ray crosses the foe at @lift.
+local EYE = 1.71
+local function stand_at(id, distance, angle, lift)
+	local x = lf.entity.x(id)
+	local y = lf.entity.y(id)
+	local z = lf.entity.z(id)
+	local rad = math.rad(angle)
+	local ox = math.sin(rad) * distance
+	local oz = math.cos(rad) * distance
+	lf.player.stop()
+	lf.player.teleport(x + ox, y, z + oz)
+	lf.player.look(math.deg(atan2(-ox, -oz)), math.deg(atan2(lift - EYE, distance)))
 	lf.hud.look()
+end
+
+-- One line back toward the player can run through a Hold wall, and then
+-- every height misses.  Sweep the open neighbours (the way the player
+-- approached, then the compass) and several heights until the target
+-- frame names this foe, then stay there for the shot.
+local LIFTS = { 0.35, 0.15, 0.6, 1.0 }
+local RANGES = { 1.2, 1.8, 2.6, 3.5 }
+local TURNS = { 0, 45, 90, 135, 180, 225, 270, 315 }
+local face_for = nil
+local face_locked = false
+local face_base = 0
+local sweep = 0
+local function face(id)
+	local tip
+	local range
+	local angle
+	local lift
+	local dx
+	local dz
+	if face_for ~= id then
+		dx = lf.player.x() - lf.entity.x(id)
+		dz = lf.player.z() - lf.entity.z(id)
+		face_for = id
+		face_locked = false
+		sweep = 0
+		if dx * dx + dz * dz < 1e-4 then
+			face_base = 0
+		else
+			face_base = math.deg(atan2(dx, dz))
+		end
+	end
+	if face_locked then
+		lf.hud.look()
+		return
+	end
+	range = RANGES[(sweep % #RANGES) + 1]
+	angle = face_base + TURNS[(math.floor(sweep / #RANGES) % #TURNS) + 1]
+	lift = LIFTS[(math.floor(sweep / (#RANGES * #TURNS)) % #LIFTS) + 1]
+	sweep = sweep + 1
+	stand_at(id, range, angle, lift)
+	tip = lf.hud.tooltip_kind()
+	-- the frame keeps a foe it has already seen; only a look that hits
+	-- this one, right now, is a place to stand
+	if tip == "enemy" and lf.hud.target() == lf.entity.name(id) then
+		face_locked = true
+		lf.log("faced", lf.entity.name(id), "range", range, "turn", angle - face_base,
+			"lift", lift, "tip", tip or "-")
+	elseif sweep == 1 or sweep == 32 or sweep == 128 or sweep == 256 then
+		lf.log("face miss", sweep, lf.entity.name(id), "tip", tip or "-",
+			string.format("yaw %.1f d %.2f", lf.player.yaw(),
+				math.sqrt((lf.player.x() - lf.entity.x(id)) ^ 2 +
+					(lf.player.z() - lf.entity.z(id)) ^ 2)))
+	end
 end
 
 local steps = {
@@ -85,7 +129,7 @@ local steps = {
 		face(elite)
 	end, ready = function()
 		face(elite)
-		return lf.hud.target() ~= nil
+		return face_locked and lf.hud.target() == lf.entity.name(elite)
 	end, check = function()
 		lf.log("elite", lf.entity.name(elite), lf.foes.badge(elite), "target", tostring((lf.hud.target())))
 		lf.test.assert(string.find(lf.entity.name(elite), " the ", 1, true), "the elite's name")
@@ -100,7 +144,7 @@ local steps = {
 		face(champion)
 	end, ready = function()
 		face(champion)
-		return lf.hud.target() ~= nil and lf.hud.target() == lf.entity.name(champion)
+		return face_locked and lf.hud.target() == lf.entity.name(champion)
 	end, check = function()
 		lf.log("champion", lf.entity.name(champion), lf.foes.badge(champion))
 		lf.test.assert_eq(lf.foes.rank(champion), "champion", "the champion's rank")

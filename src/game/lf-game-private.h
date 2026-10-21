@@ -112,6 +112,7 @@ struct _LfGame {
 	LfController    *controller;
 	guint            pad_damage_hook;
 	gboolean         pad_offer_pending;
+	gboolean         pad_offer_latched; /* the question is already queued */
 	gfloat           frame_delta;      /* this presented frame's seconds */
 
 	/* M7 acceptance: video.retro-mode's low-resolution 3D target */

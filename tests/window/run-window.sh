@@ -270,6 +270,14 @@ main () {
 		start="$(sed -n 's/^-- window-start:[[:space:]]*//p' "${script}" | head -n 1)"
 	fi
 	read -r -a start_flags <<< "${start}"
+	# Headless mutter exposes a generic gamepad. Its one-time setup box
+	# covers the clicks these scripts make and, while it is open, the
+	# session does not tick. A script that photographs the question
+	# (m21-controller.lua) turns controller.offer back on itself.
+	if [[ "${start_flags[*]}" != *controller.offer=* ]]
+	then
+		start_flags+=(-s controller.offer=false)
+	fi
 	# the private display's size, when the header names one ("-- window-size:
 	# WxH", a little taller than the window for its title bar)
 	if grep -q '^-- window-size:' "${script}"

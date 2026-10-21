@@ -25,6 +25,13 @@ local SHOT_LIMIT = 600
 local LOAD_LIMIT = 1500
 local SKIN = tostring(lf.config_get("ui.skin"))
 
+-- A press is an edge. The poll that sees it leaves the action down until
+-- a later poll sees it up, and draw-hud runs before that poll. Pressing
+-- again on the same frame the previous press was consumed never makes a
+-- new edge, so the second M (town map -> travel map) has to wait one
+-- released frame.
+local map_key_quiet = false
+
 lf.config_set("world.time-scale", 0)
 lf.log("skin", SKIN)
 
@@ -248,14 +255,29 @@ local steps = {
 	  end,
 	  aim = frame_subject },
 	{ name = "14-travel-map", wait = 40,
-	  act = function() lf.test.press_key("M") end,
+	  act = function()
+		map_key_quiet = false
+		lf.test.press_key("M")
+	  end,
 	  ready = function()
 		if lf.ui.is_open("travel-map") then
 			return true
 		end
-		if lf.ui.is_open("exterior-automap") and lf.test.keys_held() == 0 then
-			lf.test.press_key("M")
+		-- the dungeon map counts as the local map too: M steps from it
+		-- to the travel map, the same as from the town map
+		if not (lf.ui.is_open("exterior-automap") or lf.ui.is_open("automap")) then
+			return false
 		end
+		if lf.test.keys_held() ~= 0 then
+			map_key_quiet = false
+			return false
+		end
+		if not map_key_quiet then
+			map_key_quiet = true
+			return false
+		end
+		lf.test.press_key("M")
+		map_key_quiet = false
 		return false
 	  end,
 	  check = function()
@@ -265,7 +287,23 @@ local steps = {
 	{ name = "15-town-map", wait = 30,
 	  act = function()
 		lf.test.assert(not lf.ui.is_open("travel-map"), "M closes the travel map")
+		map_key_quiet = false
+	  end,
+	  ready = function()
+		if lf.ui.is_open("exterior-automap") then
+			return true
+		end
+		if lf.test.keys_held() ~= 0 then
+			map_key_quiet = false
+			return false
+		end
+		if not map_key_quiet then
+			map_key_quiet = true
+			return false
+		end
 		lf.test.press_key("M")
+		map_key_quiet = false
+		return false
 	  end,
 	  check = function()
 		expect_open("exterior-automap", "M")()

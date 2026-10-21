@@ -37,7 +37,7 @@ The six new actions =ui-nav-up=, =ui-nav-down=, =ui-nav-left=, =ui-nav-right=, =
 
 =src/game/lf-game-pad.c=:
 
-- =lf_game_pad_frame()=: polls the watch, sets the window mode, and makes the offer (=lf_controller_offer()=: a message box, Yes / No; either answer sets =controller.offered= and saves it, Yes applies the preset) as soon as the UI can show a message box;
+- =lf_game_pad_frame()=: polls the watch, sets the window mode, and makes the offer (=lf_controller_offer()=: a message box, Yes / No; either answer sets =controller.offered= and saves it, Yes applies the preset) once, as soon as the UI can show a message box, including when =controller.offer= is turned on after the pad connected;
 - =lf_game_pad_nav_input()= and =lf_game_pad_nav_pointer()=: the two halves of the pad's part of =lf_game_route_ui_input()=: the mouse moving or the stick's pointer clears the ring, the d-pad moves it, the bumpers cycle the tabs (or send PageUp / PageDown to a window without tabs), =ui-back= closes the top window, and a ring on a frame hands the UI the frame's centre as the pointer so the existing =ui-click=, =ui-right-click= and =ui-middle-click= press and release there;
 - =lf_game_draw_ui_pad()=: the focus ring, the bottom line of prompts (=lf_controller_get_prompt_line()=, =controller.prompts=) and the top line pointing at Steam's on-screen keyboard while a text field of a window has the focus and the pad was used last on a Steam family (=lf_controller_get_keyboard_hint()=, =controller.keyboard-hint=).
 
