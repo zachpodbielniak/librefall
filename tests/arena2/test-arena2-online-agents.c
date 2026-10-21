@@ -172,6 +172,12 @@ test_party_fight_loot(void)
 	cert = g_build_filename(root, "cert.pem", NULL);
 	key = g_build_filename(root, "key.pem", NULL);
 	store = g_build_filename(root, "realm.db", NULL);
+	/*
+	 * The port probe connects in this process. The gnome proxy resolver
+	 * reads GSettings, and an isolated test directory has no schemas.
+	 * The dummy resolver is what the other realm tests set.
+	 */
+	g_setenv("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	envp = g_get_environ();
 	envp = g_environ_setenv(envp, "GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	envp = g_environ_setenv(envp, "XDG_RUNTIME_DIR", runtime, TRUE);
