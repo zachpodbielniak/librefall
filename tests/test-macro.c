@@ -775,6 +775,16 @@ test_runner_runtimes(
 		g_test_skip("this build has no Python backend");
 		return;
 	}
+	/* a step that cannot be cut short is failed past the frame budget
+	 * plus macros.watchdog-ms of wall time; the first Python step starts
+	 * the worker thread and compiles, which a machine running many tests
+	 * at once can stretch past the 250 ms default.  This test is about
+	 * what Python does, not the watchdog (test_runner_budget and
+	 * lrg-script-task's own tests cover that), so the watchdog is lifted
+	 * to its maximum here */
+	g_object_set(f->world.config, "macros-watchdog-ms", 10000.0, NULL);
+	g_assert_cmpint(lrg_script_scheduler_get_watchdog_us(
+		LRG_SCRIPT_SCHEDULER(lf_macro_runner_get_scheduler(f->runner))), ==, 10000000);
 	/* a Python /run line runs to its end at once; its lf.spawn steps */
 	make_macro(f, "Py", "#runtime python\n/run lf.config_set('ui.quest-herald', True)\n");
 	g_assert_cmpuint(lf_macro_runner_run(f->runner, "Py", &error), >, 0);
