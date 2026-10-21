@@ -29,6 +29,10 @@
 #define AIRSHIP_OWNER    "airship"
 #define AIRSHIP_HOLD_ID  (0xA1954101ULL)
 
+/* Exterior deck placement: probed from this height, this far above the ground. */
+#define DECK_PROBE_TOP   (4096.0f)
+#define DECK_CLEARANCE   (0.05f)
+
 enum {
 	TRADE_BUY = 0,
 	TRADE_CHARTER,
@@ -60,6 +64,7 @@ struct _LfAirship {
 	gdouble      traveled;
 
 	guint        deck_chunk;  /* 0 when the slab is not in the world */
+	gfloat       deck_base;   /* engine Y of the slab, 0 off the exterior */
 	gdouble      traffic_phase;
 	gint         traffic_drawn_x[LF_AIRSHIP_TRAFFIC_COUNT];
 	gint         traffic_drawn_y[LF_AIRSHIP_TRAFFIC_COUNT];
@@ -282,6 +287,47 @@ unmount_deck(LfAirship *self)
 	if (collision != NULL)
 		lf_collision_world_remove_static(collision, self->deck_chunk);
 	self->deck_chunk = 0;
+	self->deck_base = 0.0f;
+}
+
+/*
+ * The exterior's terrain is a height field: everything below it is
+ * solid, so a slab at y = 0 under a hill would push the player back up
+ * onto the ground and the leg would be a timer again. Outside, the slab
+ * floats just above the highest ground (terrain or a roof) under its
+ * centre and corners. Dungeons and interiors keep it at y = 0: probing
+ * from above there would find a ceiling.
+ */
+static gfloat
+deck_base_over_ground(
+	LfWorld          *world,
+	LfCollisionWorld *collision
+){
+	static const gfloat corners[5][2] = {
+		{ 0.0f, 0.0f }, { -1.0f, -1.0f }, { 1.0f, -1.0f }, { 1.0f, 1.0f }, { -1.0f, 1.0f }
+	};
+	gfloat base;
+	gboolean found;
+	guint i;
+
+	if (lf_world_get_space(world) != LF_SPACE_EXTERIOR)
+		return 0.0f;
+	base = 0.0f;
+	found = FALSE;
+	for (i = 0; i < G_N_ELEMENTS(corners); i++) {
+		gfloat from[3];
+		gfloat ground;
+
+		from[0] = corners[i][0] * (gfloat)LF_AIRSHIP_DECK_HALF_X;
+		from[1] = DECK_PROBE_TOP;
+		from[2] = corners[i][1] * (gfloat)LF_AIRSHIP_DECK_HALF_Z;
+		if (!lf_collision_world_probe_ground(collision, from, DECK_PROBE_TOP * 2.0f, &ground))
+			continue;
+		if (!found || ground > base)
+			base = ground;
+		found = TRUE;
+	}
+	return found ? base + DECK_CLEARANCE : 0.0f;
 }
 
 static void
@@ -304,18 +350,19 @@ mount_deck(LfAirship *self)
 	collision = world != NULL ? lf_world_get_collision(world) : NULL;
 	if (collision == NULL)
 		return;
-	/* two triangles, y = 0, covering the deck rectangle */
+	self->deck_base = deck_base_over_ground(world, collision);
+	/* two triangles at the base, covering the deck rectangle */
 	a[0] = (gfloat)-LF_AIRSHIP_DECK_HALF_X;
-	a[1] = 0.0f;
+	a[1] = self->deck_base;
 	a[2] = (gfloat)-LF_AIRSHIP_DECK_HALF_Z;
 	b[0] = (gfloat)LF_AIRSHIP_DECK_HALF_X;
-	b[1] = 0.0f;
+	b[1] = self->deck_base;
 	b[2] = (gfloat)-LF_AIRSHIP_DECK_HALF_Z;
 	c[0] = (gfloat)LF_AIRSHIP_DECK_HALF_X;
-	c[1] = 0.0f;
+	c[1] = self->deck_base;
 	c[2] = (gfloat)LF_AIRSHIP_DECK_HALF_Z;
 	d[0] = (gfloat)-LF_AIRSHIP_DECK_HALF_X;
-	d[1] = 0.0f;
+	d[1] = self->deck_base;
 	d[2] = (gfloat)LF_AIRSHIP_DECK_HALF_Z;
 	geometry = lf_collision_geometry_new();
 	lf_collision_geometry_append_triangle(geometry, a, b, c, LF_COLLISION_TAG_STATIC);
@@ -325,6 +372,29 @@ mount_deck(LfAirship *self)
 		g_debug("airship: deck slab was not added (%s)",
 		        error != NULL ? error->message : "no chunk");
 	self->deck_chunk = chunk;
+}
+
+/*
+ * The slab is at the collision origin. A play position out in a city is
+ * outside that box, so the leg would be a timer unless the player is
+ * moved onto it. Feet sit inside the volume, just above the triangles,
+ * and the motor stands on the mesh. A failed mount leaves them where
+ * they were: there is no deck to stand on. Arrival's map teleport, not
+ * this, is what puts them down at the destination.
+ */
+static void
+stand_on_deck(LfAirship *self)
+{
+	gfloat feet[3];
+
+	if (self->session == NULL || self->deck_chunk == 0)
+		return;
+	if (lf_session_get_player_motor(self->session) == NULL)
+		return;
+	feet[0] = 0.0f;
+	feet[1] = self->deck_base + (gfloat)LF_AIRSHIP_DECK_HEIGHT * 0.5f;
+	feet[2] = 0.0f;
+	lf_session_teleport_player(self->session, feet);
 }
 
 static void
@@ -437,6 +507,7 @@ on_travel(
 	self->traveled = 0.0;
 	self->in_transit = TRUE;
 	mount_deck(self);
+	stand_on_deck(self);
 	if (self->distance <= 0.0)
 		arrive(self);
 	return FALSE;
@@ -892,7 +963,7 @@ lf_airship_deck_contains(
 		return FALSE;
 	if (z < (gfloat)-LF_AIRSHIP_DECK_HALF_Z || z > (gfloat)LF_AIRSHIP_DECK_HALF_Z)
 		return FALSE;
-	if (y < 0.0f || y > (gfloat)LF_AIRSHIP_DECK_HEIGHT)
+	if (y < self->deck_base || y > self->deck_base + (gfloat)LF_AIRSHIP_DECK_HEIGHT)
 		return FALSE;
 	return TRUE;
 }

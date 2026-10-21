@@ -199,11 +199,23 @@ test_sale_and_flight(void)
 	g_assert_true(lf_airship_get_in_transit(airship));
 	g_assert_true(lf_airship_deck_contains(airship, 0.0f, 0.2f, 0.0f));
 	g_assert_false(lf_airship_deck_contains(airship, 20.0f, 0.2f, 0.0f));
+	{
+		gfloat feet[3];
+
+		lf_session_get_player_position(session, feet);
+		g_assert_true(lf_airship_deck_contains(airship, feet[0], feet[1], feet[2]));
+	}
 
 	g_assert_cmpuint(lf_session_step(session, 0.25), ==, 1);
 	progress = lf_airship_get_progress(airship);
 	g_assert_cmpfloat_with_epsilon(progress, LF_AIRSHIP_SPEED * 0.25 / 8.0, 0.02);
 	g_assert_true(lf_airship_deck_contains(airship, 0.0f, 0.2f, 0.0f));
+	{
+		gfloat feet[3];
+
+		lf_session_get_player_position(session, feet);
+		g_assert_true(lf_airship_deck_contains(airship, feet[0], feet[1], feet[2]));
+	}
 
 	g_assert_cmpuint(lf_session_step(session, 0.25), ==, 1);
 	g_assert_false(lf_airship_get_in_transit(airship));

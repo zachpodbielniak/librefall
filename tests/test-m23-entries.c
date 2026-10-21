@@ -97,6 +97,25 @@ click_named_remote(
 	return FALSE;
 }
 
+/* the shipped flight stands on the slab above the ground, not a timer beside it */
+static void
+assert_on_deck(
+	LfSession *session,
+	LfAirship *airship
+){
+	gfloat feet[3];
+	gfloat ground;
+	LfCollisionWorld *collision;
+
+	lf_session_get_player_position(session, feet);
+	g_assert_true(lf_airship_deck_contains(airship, feet[0], feet[1], feet[2]));
+	collision = lf_world_get_collision(lf_session_get_world(session));
+	g_assert_nonnull(collision);
+	g_assert_true(lf_collision_world_probe_ground(collision, feet, 1.0f, &ground));
+	/* the ground under the feet is the slab itself, inside the deck volume */
+	g_assert_true(lf_airship_deck_contains(airship, 0.0f, ground, 0.0f));
+}
+
 static void
 confirm_named(
 	LfUiManager *ui,
@@ -326,10 +345,12 @@ test_airship_sale_and_flight(void)
 	g_assert_nonnull(error);
 	g_assert_nonnull(strstr(error->message, "handler refused"));
 	g_assert_true(lf_airship_get_in_transit(airship));
+	assert_on_deck(session, airship);
 	g_clear_error(&error);
 	lf_session_step(session, 0.25);
 	g_assert_true(lf_airship_get_in_transit(airship));
 	g_assert_cmpfloat(lf_airship_get_progress(airship), >, 0.0);
+	assert_on_deck(session, airship);
 	g_clear_object(&session);
 	lf_ts_world_teardown(&world);
 }

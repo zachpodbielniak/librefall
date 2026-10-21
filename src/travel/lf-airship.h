@@ -255,9 +255,12 @@ lf_airship_get_map(
  * @z: engine Z
  *
  * The deck volume is walkable only while a flight is underway:
- * |x| <= %LF_AIRSHIP_DECK_HALF_X, y in [0, %LF_AIRSHIP_DECK_HEIGHT],
- * |z| <= %LF_AIRSHIP_DECK_HALF_Z. The same slab is added to the collision
- * world for that transit and removed on arrival.
+ * |x| <= %LF_AIRSHIP_DECK_HALF_X, |z| <= %LF_AIRSHIP_DECK_HALF_Z, and y
+ * from the deck's base up to %LF_AIRSHIP_DECK_HEIGHT above it. The base
+ * is 0 in dungeons and interiors; outside it sits just above the highest
+ * ground under the deck. The same slab is added to the collision world
+ * for that transit, the player is placed on it, and it is removed on
+ * arrival.
  *
  * Returns: %TRUE when that point is on the deck during a flight
  */
