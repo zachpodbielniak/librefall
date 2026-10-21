@@ -1114,7 +1114,7 @@ Optional gameplay features, by id: =true= / =false=, or a mapping with =enabled:
 
 | Feature | Default | What |
 |---------+---------+------|
-| =third-person-body= | on | draws the player as a billboard in third person (=archive=, =record=: the TEXTURE archive and record of the body) |
+| =third-person-body= | on | draws the player's sprite in third person: eight directions, walking, a swing and a cast (=archive= forces another TEXTURE archive) |
 | =hud= | on | the development overlay: location, camera mode, flat count and FPS |
 | =online= | off | online play: the online window, the HUD indicator, the room and position sent to the realm (M16; [[file:online.org][online.org]]) |
 
@@ -1123,8 +1123,7 @@ features:
   hud: false
   third-person-body:
     enabled: true
-    archive: 182
-    record: 0
+    archive: 385
 #+end_src
 
 Mods can register more features; see [[file:../features/00_index.org][features/]].

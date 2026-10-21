@@ -161,6 +161,106 @@ test_body_walk(void)
 	}
 }
 
+/* a swing and a cast move the sheet; a combat archive changes record */
+static void
+test_body_actions(void)
+{
+	g_autoptr(LfPlayerBody) body = lf_player_body_new();
+	const gfloat behind[3] = { 0.0f, 1.6f, -40.0f };
+	const gfloat feet[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat lunge;
+	gfloat lift;
+	gfloat lean;
+	gint record;
+	gint frame;
+
+	lf_player_body_update(body, feet, 0.0f, 0.0);
+	g_assert_cmpfloat(lf_player_body_get_strike(body), <, 0.0f);
+	g_assert_cmpfloat(lf_player_body_get_cast(body), <, 0.0f);
+	lf_player_body_get_frame(body, behind, &record, &frame, NULL);
+	g_assert_cmpint(record, ==, 4);
+	g_assert_cmpint(frame, ==, 0);
+	lf_player_body_get_action_shape(body, &lunge, &lift, &lean);
+	g_assert_cmpfloat(lunge, ==, 0.0f);
+
+	/* townsfolk: the back stays the walking record, mid-swing is frame
+	 * 2 of 4 and the full step */
+	lf_player_body_set_strike(body, 0.5f);
+	g_assert_cmpfloat(lf_player_body_get_strike(body), ==, 0.5f);
+	lf_player_body_get_frame(body, behind, &record, &frame, NULL);
+	g_assert_cmpint(record, ==, 4);
+	g_assert_cmpint(frame, ==, 2);
+	lf_player_body_get_action_shape(body, &lunge, &lift, &lean);
+	g_assert_cmpfloat_with_epsilon(lunge, LF_PLAYER_BODY_LUNGE, 0.001f);
+	g_assert_cmpfloat(lift, ==, 0.0f);
+	g_assert_cmpfloat_with_epsilon(lean, LF_PLAYER_BODY_STRIKE_LEAN, 0.001f);
+
+	/* the ends of the swing are the stand, still on the swing clock */
+	lf_player_body_set_strike(body, 0.0f);
+	lf_player_body_get_frame(body, behind, NULL, &frame, NULL);
+	g_assert_cmpint(frame, ==, 0);
+	lf_player_body_get_action_shape(body, &lunge, NULL, NULL);
+	g_assert_cmpfloat(lunge, ==, 0.0f);
+	lf_player_body_set_strike(body, 1.0f);
+	lf_player_body_get_frame(body, behind, NULL, &frame, NULL);
+	g_assert_cmpint(frame, ==, 3);
+
+	/* a cast lifts, and a swing wins while both are set */
+	lf_player_body_set_strike(body, -1.0f);
+	lf_player_body_set_cast(body, 0.5f);
+	lf_player_body_get_frame(body, behind, &record, &frame, NULL);
+	g_assert_cmpint(record, ==, 4);
+	g_assert_cmpint(frame, ==, 2);
+	lf_player_body_get_action_shape(body, &lunge, &lift, &lean);
+	g_assert_cmpfloat(lunge, ==, 0.0f);
+	g_assert_cmpfloat_with_epsilon(lift, LF_PLAYER_BODY_CAST_LIFT, 0.001f);
+	g_assert_cmpfloat_with_epsilon(lean, LF_PLAYER_BODY_CAST_LEAN, 0.001f);
+	lf_player_body_set_strike(body, 0.5f);
+	lf_player_body_get_action_shape(body, &lunge, &lift, NULL);
+	g_assert_cmpfloat_with_epsilon(lunge, LF_PLAYER_BODY_LUNGE, 0.001f);
+	g_assert_cmpfloat(lift, ==, 0.0f);
+
+	/* the beast is a combat sheet: the back's attack record, no lunge */
+	lf_player_body_set_beast_archive(body, 264);
+	lf_player_body_set_strike(body, 0.5f);
+	lf_player_body_set_cast(body, -1.0f);
+	lf_player_body_get_frame(body, behind, &record, &frame, NULL);
+	g_assert_cmpint(record, ==, 9);
+	g_assert_cmpint(frame, ==, 2);
+	lf_player_body_get_action_shape(body, &lunge, &lift, &lean);
+	g_assert_cmpfloat(lunge, ==, 0.0f);
+	g_assert_cmpfloat(lift, ==, 0.0f);
+	g_assert_cmpfloat(lean, ==, 0.0f);
+
+	/* spell records once the file is long enough; attack records before */
+	lf_player_body_set_strike(body, -1.0f);
+	lf_player_body_set_cast(body, 0.5f);
+	lf_player_body_get_frame(body, behind, &record, NULL, NULL);
+	g_assert_cmpint(record, ==, 9);
+	lf_player_body_set_record_count(body, 30);
+	lf_player_body_get_frame(body, behind, &record, &frame, NULL);
+	g_assert_cmpint(record, ==, 24);
+	g_assert_cmpint(frame, ==, 2);
+
+	/* back to the person: a short archive is the townsfolk sheet again */
+	lf_player_body_set_beast_archive(body, -1);
+	lf_player_body_set_record_count(body, 6);
+	lf_player_body_set_cast(body, -1.0f);
+	lf_player_body_get_frame(body, behind, &record, &frame, NULL);
+	g_assert_cmpint(record, ==, 4);
+	g_assert_cmpint(frame, ==, 0);
+
+	/* a guard's archive, forced, plays attacks once its length is known */
+	lf_player_body_set_archive(body, 399);
+	lf_player_body_set_record_count(body, 16);
+	lf_player_body_set_strike(body, 0.0f);
+	lf_player_body_get_frame(body, behind, &record, &frame, NULL);
+	g_assert_cmpint(record, ==, 9);
+	g_assert_cmpint(frame, ==, 0);
+	lf_player_body_get_action_shape(body, &lunge, NULL, NULL);
+	g_assert_cmpfloat(lunge, ==, 0.0f);
+}
+
 /* ------------------------------------------------------------------ */
 /* gamepad keys                                                        */
 /* ------------------------------------------------------------------ */
@@ -316,6 +416,7 @@ main(
 	g_test_add_func("/parity-core/body/archives", test_body_archives);
 	g_test_add_func("/parity-core/body/views", test_body_views);
 	g_test_add_func("/parity-core/body/walk", test_body_walk);
+	g_test_add_func("/parity-core/body/actions", test_body_actions);
 	g_test_add_func("/parity-core/input/gamepad", test_gamepad);
 	g_test_add_func("/parity-core/config", test_config_keys);
 	g_test_add_func("/parity-core/backstory", test_backstory_new_game);

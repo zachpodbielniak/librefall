@@ -2129,6 +2129,63 @@ lf_melee_get_frame(LfMelee *self)
 	return self->frame;
 }
 
+/* 0 at the start, 1 at @last, 0.5 at @hit */
+static gfloat
+action_progress(
+	gint frame,
+	gint hit,
+	gint last
+){
+	if (frame < 0)
+		frame = 0;
+	if (last < 1)
+		return frame > 0 ? 1.0f : 0.0f;
+	if (hit < 1)
+		hit = 1;
+	if (hit > last)
+		hit = last;
+	if (frame >= last)
+		return 1.0f;
+	if (frame <= hit)
+		return 0.5f * (gfloat)frame / (gfloat)hit;
+	return 0.5f + 0.5f * ((gfloat)(frame - hit) / (gfloat)(last - hit));
+}
+
+/*
+ * lf_melee_get_action_progress:
+ * The frame is the CIF pose. The hand-to-hand left swing reuses poses
+ * on the way back, so its clock is the step, not the frame.
+ */
+gfloat
+lf_melee_get_action_progress(LfMelee *self)
+{
+	gint index;
+	gint last;
+	gint hit;
+	gboolean left_unarmed;
+
+	g_return_val_if_fail(LF_IS_MELEE(self), -1.0f);
+
+	if (self->state == LF_WEAPON_STATE_IDLE)
+		return -1.0f;
+	left_unarmed = (self->swing_type == LF_WEAPON_TYPE_MELEE ||
+	                self->swing_type == LF_WEAPON_TYPE_WERECREATURE) &&
+	               self->state == LF_WEAPON_STATE_STRIKE_LEFT;
+	if (left_unarmed) {
+		/* step counts advances of 0 1 2 3 4 2 1 0; the pose on screen
+		 * is the previous one, and the eighth advance ends the swing.
+		 * The hit is the first time that pose is frame 2. */
+		index = self->step > 0 ? self->step - 1 : 0;
+		last = LEFT_UNARMED_STEPS - 1;
+		hit = 2;
+	} else {
+		index = self->frame;
+		last = strike_frames(self) - 1;
+		hit = hit_frame(self);
+	}
+	return action_progress(index, hit, last);
+}
+
 /* during a swing the swinging hand's weapon, else the next swing's */
 LfWeaponType
 lf_melee_get_weapon_type(LfMelee *self)

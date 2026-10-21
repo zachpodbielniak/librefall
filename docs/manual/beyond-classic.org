@@ -16,10 +16,10 @@ librefall plays the classic rules by default.  On top of them it adds what Dagge
 | start in third person | =camera.mode: third-person=, or =--camera third= |
 | distance behind the player | =camera.distance= (4 m; 1 .. 30) |
 | over which shoulder | =camera.shoulder-offset= (0.6 m to the right; negative: the left shoulder) |
-| the player's body | the =third-person-body= feature: a billboard of the player, from =archive= / =record= of the game's textures |
+| the player's body | the =third-person-body= feature: the race's sprite, walking, lunging and casting (=archive= forces another) |
 | a free camera | F6 (=toggle-free-camera=): fly away from the body and come back to it |
 
-The camera sits on a spring arm: when a wall or a ceiling comes between the camera and the player it moves in front of it at once, and eases back out when the view clears, so the player stays in view in narrow dungeon corridors.  The body is a single flat for now; an animated, eight-direction body is on the roadmap.  Every switch emits the =camera-mode-changed= hook for mods.
+The camera sits on a spring arm: when a wall or a ceiling comes between the camera and the player it moves in front of it at once, and eases back out when the view clears, so the player stays in view in narrow dungeon corridors.  The body is the player's own sprite from eight directions: it walks while you move, lunges through a swing and rises through a cast, and a beast form plays that creature's attack.  The first-person weapon is not drawn in this view.  Every switch emits the =camera-mode-changed= hook for mods.
 
 * An open, scriptable game
 

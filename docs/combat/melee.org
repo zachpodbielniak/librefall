@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall combat m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T23:00:00-04:00
+#+updated: 2026-10-20T12:30:00-04:00
 #+version: 0.2.0
 
 =LfMelee= (=src/combat/lf-melee.{h,c}=) is the simulation half of the player's weapon.  It is GPU- and audio-free: sounds are requests through =lf_session_play_sound()=, the weapon is drawn by =LfWeaponView= ([[file:weapon-view.org][weapon-view.org]]).  The session owns one (=lf_session_get_melee()=) and calls =lf_melee_update()= every tick after the action system, except while the player is dead.
@@ -51,6 +51,7 @@ The drawn state lives on the player (=lf_player_is_weapon_ready()=); =lf_melee_i
 - A swing (=lf_melee_attack()=, or input) starts only when idle, drawn and alive.  It fixes the hand, the weapon and the frame time for its whole length and emits =swing= (direction).
 - Frame time: =lf_formulas_melee_weapon_anim_time(Speed, type, two-handed)= seconds per frame; when the rules give no usable number (non-finite, 0, 10 s or more) DFU's formula =3 * (115 - Speed) / 980= is used, so a swing always ends.
 - Each elapsed frame time advances one frame; strikes have 5 frames (0..4) and return to idle after the last.  The hand-to-hand (and werecreature) =strike-left= plays DFU's sequence 0 1 2 3 4 2 1 0 and ends after its eighth step.
+- =lf_melee_get_action_progress()= is that swing as 0..1 for the third-person body: 0.5 on the hit frame, and for the folded left-hand sequence on the first frame 2, then on toward 1 as the poses return.  Idle is -1.
 - The hit is resolved once per swing, when the frame becomes =LF_MELEE_HIT_FRAME= (2; the bow's 5).  A long update steps several frames at once (at most 64), hit included.
 - A bow always plays its release (=strike-down=, 7 frames); arrows (missiles) arrive with ranged combat, so the bow's hit frame only plays the shot and emits =miss= (NULL).
 

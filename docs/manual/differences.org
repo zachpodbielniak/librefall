@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-16T18:00:00-04:00
+#+updated: 2026-10-20T12:30:00-04:00
 #+version: 1.0.0
 
 librefall's rules are ported from Daggerfall Unity, which itself restores and fixes classic Daggerfall.  "Classic" below means the 1996 DOS game, "DFU" Daggerfall Unity.  The window-by-window and feature-by-feature audit with its verdicts is [[file:../design/dfu-parity.org][design/dfu-parity.org]] (the M7 parity deliverable); this page is the player's summary of what you will notice.
@@ -30,7 +30,7 @@ librefall's rules are ported from Daggerfall Unity, which itself restores and fi
 
 - *Activation mode*: the current mode (steal, grab, info, talk) is not shown on screen.
 - *Classic save import*: running quests, the main quest's progress, the wagon and curses are not carried over; a save made inside a building starts outside it.
-- *Third-person body*: one billboard, not an animated eight-direction figure.
+- *Third-person attacks*: the people sprites have no attack sheet, so a swing lunges and a cast rises on the walking frames; a beast form plays that creature's attack records.  A skinned body is the opt-in Morrowind layer.
 - *Advanced climbing*: no wrapping around corners while moving along a wall, only rappelling backwards off a ledge, no air control while rappelling.
 - *Sound*: footsteps, rain and thunder are not positional (DFU's are effectively flat too); the vampire's "death" cinematic plays after the curse rather than before it (the effect has already moved the clock).
 - *Travel map*: the player's region is named rather than flashed; the search and the location list are librefall panels instead of DFU's message boxes.

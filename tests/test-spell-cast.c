@@ -410,6 +410,7 @@ test_player_cast_animation(void)
 	/* --- the animation plays; nothing leaves before the release frame --- */
 	g_assert_true(lf_spell_cast_is_casting(cast));
 	g_assert_cmpint(lf_spell_cast_get_frame(cast), ==, 0);
+	g_assert_cmpfloat_with_epsilon(lf_spell_cast_get_action_progress(cast), 0.0f, 0.001f);
 	g_assert_cmpint(lf_spell_cast_get_element_private(cast), ==, LF_EFFECT_ELEMENT_SHOCK);
 	g_assert_true(lf_effect_manager_is_cast_in_progress(manager));
 	/* a second spell cannot be readied or cast meanwhile */
@@ -425,6 +426,7 @@ test_player_cast_animation(void)
 	/* --- the release frame: the cast sound, a missile, the manager free --- */
 	lf_spell_cast_update(cast, LF_SPELL_CAST_FRAME_SECONDS + 1e-6);
 	g_assert_cmpint(lf_spell_cast_get_frame(cast), ==, LF_SPELL_CAST_RELEASE_FRAME);
+	g_assert_cmpfloat_with_epsilon(lf_spell_cast_get_action_progress(cast), 0.5f, 0.001f);
 	g_assert_cmpuint(lf_spell_cast_get_missile_count(cast), ==, 1);
 	g_assert_true(heard(&sounds, lf_magic_cast_sound(LF_EFFECT_ELEMENT_SHOCK)));
 	g_assert_false(lf_effect_manager_is_cast_in_progress(manager));
@@ -437,6 +439,7 @@ test_player_cast_animation(void)
 	lf_spell_cast_update(cast, 2.0 * LF_SPELL_CAST_FRAME_SECONDS + 1e-5);
 	g_assert_false(lf_spell_cast_is_casting(cast));
 	g_assert_cmpint(lf_spell_cast_get_frame(cast), ==, -1);
+	g_assert_cmpfloat(lf_spell_cast_get_action_progress(cast), <, 0.0f);
 	g_assert_cmpint(lf_spell_cast_get_element_private(cast), ==, LF_EFFECT_ELEMENT_NONE);
 	(void)released;
 
