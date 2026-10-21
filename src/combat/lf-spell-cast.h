@@ -205,6 +205,19 @@ gint
 lf_spell_cast_get_frame(LfSpellCast *self);
 
 /**
+ * lf_spell_cast_get_action_progress:
+ * @self: an #LfSpellCast
+ *
+ * Where the cast animation is, for a body that moves with it. 0 at the
+ * start, 1 on the last step, 0.5 on %LF_SPELL_CAST_RELEASE_FRAME. Idle
+ * is -1.
+ *
+ * Returns: the cast's progress, or -1 when no cast is playing
+ */
+gfloat
+lf_spell_cast_get_action_progress(LfSpellCast *self);
+
+/**
  * lf_spell_cast_get_missile_count:
  * @self: an #LfSpellCast
  *

@@ -624,6 +624,38 @@ lf_spell_cast_get_frame(LfSpellCast *self)
 	return self->step;
 }
 
+/* 0 at the start, 1 at @last, 0.5 at @hit */
+static gfloat
+action_progress(
+	gint frame,
+	gint hit,
+	gint last
+){
+	if (frame < 0)
+		frame = 0;
+	if (last < 1)
+		return frame > 0 ? 1.0f : 0.0f;
+	if (hit < 1)
+		hit = 1;
+	if (hit > last)
+		hit = last;
+	if (frame >= last)
+		return 1.0f;
+	if (frame <= hit)
+		return 0.5f * (gfloat)frame / (gfloat)hit;
+	return 0.5f + 0.5f * ((gfloat)(frame - hit) / (gfloat)(last - hit));
+}
+
+gfloat
+lf_spell_cast_get_action_progress(LfSpellCast *self)
+{
+	g_return_val_if_fail(LF_IS_SPELL_CAST(self), -1.0f);
+
+	if (self->step < 0)
+		return -1.0f;
+	return action_progress(self->step, LF_SPELL_CAST_RELEASE_FRAME, LF_CASTING_ANIM_STEPS - 1);
+}
+
 guint
 lf_spell_cast_get_missile_count(LfSpellCast *self)
 {

@@ -201,6 +201,21 @@ gint
 lf_melee_get_frame(LfMelee *self);
 
 /**
+ * lf_melee_get_action_progress:
+ * @self: an #LfMelee
+ *
+ * Where the current swing is, for a body that moves with it. 0 at the
+ * start, 1 on the last frame, 0.5 on the hit frame. A hand-to-hand (or
+ * werecreature) left swing plays 0 1 2 3 4 2 1, so the frame number
+ * repeats and is not this clock: 0.5 is the first frame 2, and the
+ * return keeps going toward 1. Idle is -1.
+ *
+ * Returns: the swing's progress, or -1 when no swing is playing
+ */
+gfloat
+lf_melee_get_action_progress(LfMelee *self);
+
+/**
  * lf_melee_get_weapon_type:
  * @self: an #LfMelee
  *

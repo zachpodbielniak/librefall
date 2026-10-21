@@ -492,6 +492,7 @@ test_swing_state_machine(void)
 	g_assert_true(lf_melee_is_swinging(melee));
 	g_assert_cmpint(lf_melee_get_weapon_state(melee), ==, LF_WEAPON_STATE_STRIKE_DOWN);
 	g_assert_cmpint(lf_melee_get_frame(melee), ==, 0);
+	g_assert_cmpfloat_with_epsilon(lf_melee_get_action_progress(melee), 0.0f, 0.001f);
 
 	/* no second swing and no sheathing while one plays */
 	g_assert_false(lf_melee_attack(melee, LF_SWING_DIRECTION_LEFT));
@@ -503,12 +504,17 @@ test_swing_state_machine(void)
 	lf_melee_update(melee, tick * 0.5f);
 	g_assert_cmpint(lf_melee_get_frame(melee), ==, 0);
 	for (frame = 1; frame < LF_MELEE_STRIKE_FRAMES; frame++) {
+		/* 0, 0.25, 0.5 at the hit, 0.75, 1 on the last frame */
+		static const gfloat progress[5] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
+
 		run_frames(melee, tick, 1);
 		g_assert_cmpint(lf_melee_get_frame(melee), ==, frame);
 		g_assert_cmpuint(log.hits + log.misses, ==, frame >= LF_MELEE_HIT_FRAME ? 1u : 0u);
+		g_assert_cmpfloat_with_epsilon(lf_melee_get_action_progress(melee), progress[frame], 0.001f);
 	}
 	run_frames(melee, tick, 1);
 	g_assert_false(lf_melee_is_swinging(melee));
+	g_assert_cmpfloat(lf_melee_get_action_progress(melee), <, 0.0f);
 	g_assert_cmpint(lf_melee_get_weapon_state(melee), ==, LF_WEAPON_STATE_IDLE);
 	g_assert_cmpint(lf_melee_get_frame(melee), ==, 0);
 
@@ -558,16 +564,23 @@ test_swing_left_unarmed(void)
 	watch_melee(melee, &log);
 	lf_melee_toggle_ready(melee);
 
-	/* DFU's hand-to-hand left swing: 0 1 2 3 4 2 1 0, one hit */
+	/* DFU's hand-to-hand left swing: 0 1 2 3 4 2 1 0, one hit.
+	 * The progress keeps climbing through the repeated frames, so a
+	 * body lunges once: 0.5 is the first frame 2. */
 	tick = lf_melee_get_anim_time(50, LF_WEAPON_TYPE_MELEE, FALSE);
+	g_assert_cmpfloat(lf_melee_get_action_progress(melee), <, 0.0f);
 	g_assert_true(lf_melee_attack(melee, LF_SWING_DIRECTION_LEFT));
 	for (i = 0; i < G_N_ELEMENTS(expected); i++) {
+		static const gfloat progress[] = { 0.0f, 0.25f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f };
+
 		run_frames(melee, tick, 1);
 		g_assert_true(lf_melee_is_swinging(melee));
 		g_assert_cmpint(lf_melee_get_frame(melee), ==, expected[i]);
+		g_assert_cmpfloat_with_epsilon(lf_melee_get_action_progress(melee), progress[i], 0.001f);
 	}
 	run_frames(melee, tick, 1);
 	g_assert_false(lf_melee_is_swinging(melee));
+	g_assert_cmpfloat(lf_melee_get_action_progress(melee), <, 0.0f);
 	g_assert_cmpuint(log.hits + log.misses, ==, 1);
 
 	g_clear_object(&session);

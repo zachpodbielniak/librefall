@@ -6,8 +6,9 @@
  *
  * third-person-body: in third person the player is an LfPlayerBody, the
  *   race's and gender's townsfolk sprite seen from eight directions,
- *   walking or standing (M7 parity, U7.3).  Option: archive (a people
- *   archive to use instead of the race's).
+ *   walking or standing (M7 parity, U7.3), and lunging through a swing
+ *   or rising through a cast.  A beast plays its attack records.  Option:
+ *   archive (a people archive to use instead of the race's).
  * hud: the viewer overlay (title, flat count, camera mode, FPS), drawn
  *   from the draw-hud hook.
  */
@@ -77,6 +78,8 @@ beast_archive(
 	return beast != NULL ? beast->male_texture : -1;
 }
 
+static void body_follow_action(LfFeatureThirdPersonBody *self);
+
 /* the session's player picks the archive (race, gender, face as outfit) */
 static void
 body_follow_character(LfFeatureThirdPersonBody *self)
@@ -112,7 +115,26 @@ body_follow_player(
 	lf_camera_rig_get_look(rig, &yaw, NULL);
 	body_follow_character(self);
 	lf_player_body_update(self->body, position, yaw, lf_hook_event_get_double(event, "delta", 0.0));
+	body_follow_action(self);
 	return FALSE;
+}
+
+/* the melee's swing and the spell cast, cleared when neither is playing */
+static void
+body_follow_action(LfFeatureThirdPersonBody *self)
+{
+	LfSession *session;
+	LfMelee *melee;
+	LfSpellCast *cast;
+
+	session = lf_game_get_session(self->game);
+	/* a game shell has no session: the body still follows the rig */
+	melee = session != NULL ? lf_session_get_melee(session) : NULL;
+	cast = session != NULL ? lf_session_get_spell_cast(session) : NULL;
+	lf_player_body_set_strike(self->body,
+	                          melee != NULL ? lf_melee_get_action_progress(melee) : -1.0f);
+	lf_player_body_set_cast(self->body,
+	                        cast != NULL ? lf_spell_cast_get_action_progress(cast) : -1.0f);
 }
 
 /* the 3D pass: only in third person */
@@ -235,7 +257,7 @@ lf_feature_third_person_body_class_init(LfFeatureThirdPersonBodyClass *klass)
 	G_OBJECT_CLASS(klass)->finalize = lf_feature_third_person_body_finalize;
 	fc = LF_FEATURE_CLASS(klass);
 	fc->id = "third-person-body";
-	fc->description = "Draw the player as an eight-direction walking sprite in third person";
+	fc->description = "Draw the player in third person, walking, swinging and casting";
 	fc->default_enabled = TRUE;
 	fc->activate = body_activate;
 	fc->deactivate = body_deactivate;

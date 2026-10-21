@@ -9,7 +9,10 @@
  * License, Copyright (C) 2009-2023 Daggerfall Workshop): the race's and
  * gender's people archive, eight viewing directions from five records
  * (three mirrored), four walking frames per second, the first frame of
- * the walk while standing.  See docs/entity/player-body.org.
+ * the walk while standing.  A swing or a cast plays on that sheet: a
+ * combat archive (a beast, a guard) uses its attack and spell records,
+ * and a townsfolk archive, which has none, lunges and lifts.  See
+ * docs/entity/player-body.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -40,6 +43,37 @@ G_BEGIN_DECLS
  * Horizontal speed (units per second) above which the body walks.
  */
 #define LF_PLAYER_BODY_MOVE_THRESHOLD (0.2f)
+
+/**
+ * LF_PLAYER_BODY_LUNGE:
+ *
+ * Metres a townsfolk sheet steps along its heading at mid-swing.
+ * A combat sheet plays attack records and does not lunge.
+ */
+#define LF_PLAYER_BODY_LUNGE (0.34f)
+
+/**
+ * LF_PLAYER_BODY_STRIKE_LEAN:
+ *
+ * How far the top of a townsfolk sheet bends along its heading at
+ * mid-swing, per metre of height (the billboard wind lean).
+ */
+#define LF_PLAYER_BODY_STRIKE_LEAN (0.28f)
+
+/**
+ * LF_PLAYER_BODY_CAST_LIFT:
+ *
+ * Metres a townsfolk sheet rises at the middle of a cast.
+ */
+#define LF_PLAYER_BODY_CAST_LIFT (0.12f)
+
+/**
+ * LF_PLAYER_BODY_CAST_LEAN:
+ *
+ * How far the top of a townsfolk sheet bends along its heading at the
+ * middle of a cast, per metre of height.
+ */
+#define LF_PLAYER_BODY_CAST_LEAN (0.14f)
 
 /**
  * LfBodyPose:
@@ -89,10 +123,15 @@ G_DECLARE_FINAL_TYPE(LfPlayerBody, lf_player_body, LF, PLAYER_BODY, GObject)
  * simulation part is GPU-free and deterministic: lf_player_body_update()
  * follows the feet and the heading (the camera rig's yaw), walks while
  * the feet move faster than %LF_PLAYER_BODY_MOVE_THRESHOLD and stands
- * otherwise; lf_player_body_get_frame() picks the TEXTURE record, frame
- * and mirroring for a viewer (from behind: the back view).
- * Presentation: lf_player_body_draw() draws the frame as an upright
- * camera-facing quad; lf_player_body_release_gpu() drops GPU data.
+ * otherwise.  lf_player_body_set_strike() and lf_player_body_set_cast()
+ * play a swing or a cast over that: a combat sheet (the beast, or an
+ * archive lf_player_body_set_record_count() says has the enemy layout)
+ * selects the attack or spell records, and a townsfolk sheet keeps the
+ * walking record and lunges or lifts.  lf_player_body_get_frame() picks
+ * the TEXTURE record, frame and mirroring for a viewer (from behind:
+ * the back view).  Presentation: lf_player_body_draw() draws the frame
+ * as an upright camera-facing quad; lf_player_body_release_gpu() drops
+ * GPU data.
  */
 
 /**
@@ -223,9 +262,12 @@ lf_player_body_get_position(
  * @out_frame: (out): frame of the record
  * @out_flip: (out): mirror horizontally
  *
- * MobilePersonBillboard.UpdateOrientation for the body: the record of
- * the viewing direction (0 the front, 4 the back), the walk frame, or
- * frame 0 of that record while standing.
+ * The record of the viewing direction (0 the front, 4 the back), then
+ * the frame: a strike or cast spread across the record, the walk frame
+ * while the feet move, or frame 0 while standing.  A combat sheet shifts
+ * the record by 5 for a strike and by 20 for a cast once the archive has
+ * 25 records (the enemy spell block); otherwise the cast uses the attack
+ * block.  A townsfolk sheet stays on the walking record.
  */
 void
 lf_player_body_get_frame(
@@ -234,6 +276,87 @@ lf_player_body_get_frame(
 	gint         *out_record,
 	gint         *out_frame,
 	gboolean     *out_flip
+);
+
+/**
+ * lf_player_body_set_strike:
+ * @self: an #LfPlayerBody
+ * @progress: 0 at the start of a swing through 1 at its end; negative
+ *   clears it. The middle (0.5, the melee hit) is the full lunge.
+ *
+ * The third-person feature sets this from #LfMelee every update. A
+ * swing wins over a cast.
+ */
+void
+lf_player_body_set_strike(
+	LfPlayerBody *self,
+	gfloat        progress
+);
+
+/**
+ * lf_player_body_get_strike:
+ * @self: an #LfPlayerBody
+ *
+ * Returns: the swing progress, or -1 when the body is not swinging
+ */
+gfloat
+lf_player_body_get_strike(LfPlayerBody *self);
+
+/**
+ * lf_player_body_set_cast:
+ * @self: an #LfPlayerBody
+ * @progress: 0 at the start of a cast through 1 at its end; negative
+ *   clears it. The middle (0.5, the release) is the full lift.
+ */
+void
+lf_player_body_set_cast(
+	LfPlayerBody *self,
+	gfloat        progress
+);
+
+/**
+ * lf_player_body_get_cast:
+ * @self: an #LfPlayerBody
+ *
+ * Returns: the cast progress, or -1 when the body is not casting
+ */
+gfloat
+lf_player_body_get_cast(LfPlayerBody *self);
+
+/**
+ * lf_player_body_set_record_count:
+ * @self: an #LfPlayerBody
+ * @records: TEXTURE records in the archive drawn
+ *
+ * What the archive can play. Ten or more is a combat sheet (attack
+ * records follow the five walking ones, as an enemy's); 25 or more also
+ * has the spell block. Fewer is a townsfolk sheet. The beast archive is
+ * a combat sheet whatever the count. lf_player_body_draw() sets this
+ * from the texture file.
+ */
+void
+lf_player_body_set_record_count(
+	LfPlayerBody *self,
+	guint         records
+);
+
+/**
+ * lf_player_body_get_action_shape:
+ * @self: an #LfPlayerBody
+ * @lunge: (out) (optional): metres along the heading (a townsfolk swing)
+ * @lift: (out) (optional): metres off the ground (a townsfolk cast)
+ * @lean: (out) (optional): bend of the top along the heading, per metre
+ *
+ * The procedural motion of a townsfolk sheet. A combat sheet returns
+ * zeros: its records carry the swing and the cast. A swing wins over a
+ * cast. Each peaks at progress 0.5 (sine).
+ */
+void
+lf_player_body_get_action_shape(
+	LfPlayerBody *self,
+	gfloat       *lunge,
+	gfloat       *lift,
+	gfloat       *lean
 );
 
 /**
