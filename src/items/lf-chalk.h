@@ -183,7 +183,7 @@ lf_chalk_get_mark(
 /**
  * lf_chalk_append_automap_marks:
  * @self: an #LfChalk
- * @marks: a growing array of engine positions, three floats each
+ * @marks: (element-type gfloat): a growing array of engine positions, three floats each
  *
  * Appends the current space's marks. Quest marks already in @marks stay.
  */
