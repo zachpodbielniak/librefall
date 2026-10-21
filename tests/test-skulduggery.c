@@ -190,6 +190,16 @@ test_session_paths(void)
 	g_assert_no_error(error);
 	g_assert_false(lf_thief_gear_container_allowed(player, kept, 100));
 	g_assert_true(lf_thief_gear_container_allowed(player, kept, 1));
+	{
+		LfContainer *drop;
+
+		drop = lf_container_new(LF_CONTAINER_KIND_DROPPED_LOOT, 9102, feet);
+		lf_item_collection_add(lf_container_get_items(drop), kept);
+		lf_loot_system_add(loot, drop);
+		/* a quest drop is not a house container: the option must not roll it away */
+		g_assert_true(lf_loot_system_take(loot, drop, kept));
+		g_assert_true(inventory_has(player, lf_thief_gear_name(LF_THIEF_GEAR_PEBBLES)));
+	}
 
 	g_assert_cmpuint(lf_law_get_fence_stock_count(law), ==, LF_THIEF_GEAR_COUNT);
 	gold = lf_entity_get_gold(player);

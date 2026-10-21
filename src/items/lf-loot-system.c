@@ -877,8 +877,15 @@ lf_loot_system_take(
 	}
 
 	player = LF_ENTITY(self->player);
-	/* the option off returns TRUE and draws no roll */
-	if (!lf_thief_gear_container_allowed(player, item, 0))
+	/*
+	 * M23: a house container is a pickpocket roll by weight when
+	 * rules.skulduggery is on. The option off returns TRUE and draws
+	 * nothing. A quest drop, a corpse, a dungeon pile and a shop
+	 * shelf are not that roll: the main quest's parchment is a drop,
+	 * and a shelf is the shop's own sale.
+	 */
+	if (lf_container_get_kind(container) == LF_CONTAINER_KIND_HOUSE_CONTAINER &&
+	    !lf_thief_gear_container_allowed(player, item, 0))
 		return FALSE;
 	held = (LfItem *)g_object_ref(item);
 	count = lf_item_get_stack_count(item);

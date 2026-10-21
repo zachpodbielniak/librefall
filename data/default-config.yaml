@@ -1408,7 +1408,7 @@ guilds:
   bards: false
 
 rules:
-  # On, lockpicking, pickpocket and stealth ignore level and use the skill plus attributes, stealth trains while sneaking, a locked shop at night is a stealth roll, a container take is a pickpocket roll, house loot follows building quality and Luck, and a fence sells five tools. Off, the classic formulas stand and the fence sells only stolen goods (M23)
+  # On, lockpicking, pickpocket and stealth ignore level and use the skill plus attributes, stealth trains while sneaking, a locked shop at night is a stealth roll, a house container take is a pickpocket roll, house loot follows building quality and Luck, and a fence sells five tools. Off, the classic formulas stand and the fence sells only stolen goods (M23)
   skulduggery: false
 
 # Input bindings: action: key or [keys]

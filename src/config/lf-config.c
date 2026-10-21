@@ -7693,8 +7693,8 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_RULES_SKULDUGGERY] = g_param_spec_boolean(
 		"rules-skulduggery", NULL,
 		"On, lockpicking, pickpocket and stealth ignore level and use the skill plus attributes, "
-		"stealth trains while sneaking, a locked shop at night is a stealth roll, a container take "
-		"is a pickpocket roll, house loot follows building quality and Luck, and a fence sells five "
+		"stealth trains while sneaking, a locked shop at night is a stealth roll, a house container "
+		"take is a pickpocket roll, house loot follows building quality and Luck, and a fence sells five "
 		"tools. Off, the classic formulas stand and the fence sells only stolen goods (M23)",
 		FALSE, RW_FLAGS);
 
