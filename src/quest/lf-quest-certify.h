@@ -211,7 +211,10 @@ lf_quest_certify_meet(
  * through the damage path: the player walks up to each and strikes it
  * (lf_entity_damage() from the player, %LF_DAMAGE_SOURCE_MELEE, as many
  * blows as it takes: %LF_HOOK_DAMAGE, %LF_HOOK_ENTITY_DIED, the quest's
- * "killed foe" and "injured foe" conditions).
+ * "killed foe" and "injured foe" conditions). When
+ * combat.dramatic-deaths holds the body, that enemy's own update runs
+ * until the corpse is made, the same update a frame would run. A body
+ * whose knockback is spent but which never grounds is then committed.
  *
  * Returns: %TRUE when the foe is dead (also when its enemies all died
  *   already); %FALSE with %LF_ERROR_NOT_FOUND for an unknown run or

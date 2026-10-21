@@ -314,6 +314,8 @@ test_play_through(
 	g_assert_true(task(f, uid, "there"));
 
 	/* --- kill the rat through the damage path --- */
+	/* M23: the corpse waits for the enemy update; the kill still counts */
+	g_object_set(lf_session_get_config(f->session), "combat-dramatic-deaths", TRUE, NULL);
 	g_assert_cmpint(lf_quest_machine_get_foe_kills(f->machine, uid, "ghoul"), ==, 0);
 	g_assert_true(lf_quest_certify_defeat(f->session, uid, "ghoul", &error));
 	g_assert_no_error(error);

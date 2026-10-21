@@ -46,7 +46,7 @@ A full play-through by walking is out of reach for a script.  The harness does w
 |---------+---+----------------------|
 | =quest_goto(uid, place)= | =lf_quest_certify_goto()= | out of the current building or dungeon by its door, fast travel to the place's town, in through the door of its building or dungeon, stands at what the quest put there |
 | =quest_meet(uid, person)= | =lf_quest_certify_meet()= | goes where the person is, walks up to them and clicks them in talk mode |
-| =quest_defeat(uid, foe)= | =lf_quest_certify_defeat()= | goes to the foe and strikes every enemy spawned for it until it dies |
+| =quest_defeat(uid, foe)= | =lf_quest_certify_defeat()= | goes to the foe and strikes every enemy spawned for it until it dies; a deferred corpse is finished by that enemy's own update |
 | =quest_take(uid, item)= | =lf_quest_certify_take()= | goes to where the item lies and takes it as the loot window does |
 | =quest_describe(uid)= | =lf_quest_certify_describe()= | (the run's state: tasks, resources, where they are, clocks) |
 
@@ -68,7 +68,7 @@ A full play-through by walking is out of reach for a script.  The harness does w
 
 ** Defeating a foe
 
-=lf_quest_certify_defeat()= goes to the place the quest put the foe (=place foe=) when the player is not there, collects the living enemies the quest world spawned for it (=lf_quest_session_world_find_foe()=), and for each walks up and strikes it through =lf_entity_damage()= from the player (=LF_DAMAGE_SOURCE_MELEE=, its remaining health a blow, at most 64 blows): =damage= and =entity-died= reach the quest's "killed" and "injured" conditions as in a fight.  A foe whose enemies all died succeeds at once; a foe with no enemy spawned (placed nowhere, or a "create foe" still waiting) is =LF_ERROR_NOT_FOUND=.
+=lf_quest_certify_defeat()= goes to the place the quest put the foe (=place foe=) when the player is not there, collects the living enemies the quest world spawned for it (=lf_quest_session_world_find_foe()=), and for each walks up and strikes it through =lf_entity_damage()= from the player (=LF_DAMAGE_SOURCE_MELEE=, its remaining health a blow, at most 64 blows): =damage= and =entity-died= reach the quest's "killed" and "injured" conditions as in a fight.  When =combat.dramatic-deaths= holds the body at 0 health, the enemy's own update (=lf_enemy_ai_update()=) then runs until the corpse is made, the same update a frame would run, and that is what fires =entity-died=.  A body whose knockback is already spent but which never reports as grounded (a marker in empty space) is finished by =lf_dramatic_death_commit()= after that wait.  A foe whose enemies all died succeeds at once; a foe with no enemy spawned (placed nowhere, or a "create foe" still waiting) is =LF_ERROR_NOT_FOUND=.
 
 ** Taking an item
 

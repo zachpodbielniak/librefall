@@ -12,7 +12,8 @@
  * world's placement of persons, items and foes
  * (lf_quest_session_world_update()), a click on a person through the
  * NPC manager (%LF_HOOK_NPC_CLICKED), the damage path
- * (lf_entity_damage(): %LF_HOOK_DAMAGE, %LF_HOOK_ENTITY_DIED) and the
+ * (lf_entity_damage(): %LF_HOOK_DAMAGE, %LF_HOOK_ENTITY_DIED; a deferred
+ * corpse is finished by the enemy's own update) and the
  * loot window's take (lf_loot_system_take()).  They read the quest
  * world's records (placements, persons, remembered items) through
  * quest/lf-quest-session-world-private.h and never set a quest task.
@@ -928,8 +929,9 @@ lf_quest_certify_meet(
  * The foe's site (where the quest placed it) when the player is not
  * there; every living enemy the quest world spawned for the foe is
  * walked up to and struck through lf_entity_damage() by the player
- * until it dies (entity-died reaches the quest).  A foe whose enemies
- * all died already succeeds.
+ * until it dies (entity-died reaches the quest).  A body held by
+ * combat.dramatic-deaths is finished by that enemy's own update.  A
+ * foe whose enemies all died already succeeds.
  */
 gboolean
 lf_quest_certify_defeat(
@@ -1006,6 +1008,30 @@ lf_quest_certify_defeat(
 		for (hits = 0; hits < DEFEAT_MAX_HITS && !lf_entity_is_dead(enemy); hits++)
 			lf_entity_damage(enemy, MAX(lf_entity_get_health(enemy), 1), LF_DAMAGE_SOURCE_MELEE,
 			                 player);
+		/*
+		 * combat.dramatic-deaths holds an enemy at 0 health until its
+		 * own update spends the knockback and grounds the body. The
+		 * blows are already in. That update is the one a frame runs,
+		 * and it is what fires entity-died for the quest.
+		 */
+		if (!lf_entity_is_dead(enemy) && LF_IS_ENEMY(enemy)) {
+			LfEnemyAi *ai;
+			gint steps;
+
+			ai = lf_enemy_get_ai(LF_ENEMY(enemy));
+			for (steps = 0; ai != NULL && steps < 600 && !lf_entity_is_dead(enemy); steps++)
+				lf_enemy_ai_update(ai, entities, 1.0f / 60.0f);
+			/*
+			 * A marker in empty space never reports the body grounded,
+			 * so the fall would not end. The knockback is already
+			 * spent. Finish through the same commit a stopped body
+			 * uses, which is what fires entity-died.
+			 */
+			if (!lf_entity_is_dead(enemy) && ai != NULL &&
+			    lf_entity_get_health(enemy) <= 0 &&
+			    lf_enemy_ai_get_knockback(ai) <= 0.0f)
+				lf_dramatic_death_commit(enemy);
+		}
 		if (!lf_entity_is_dead(enemy)) {
 			g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
 			            "certify: an enemy of foe %s of %s survived %d hits (a damage hook?)",
