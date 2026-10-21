@@ -13,7 +13,7 @@
 -- default: m8-front-end.lua photographs that one.)  Run
 -- by `make test-window` (see tests/window/README.org) from inside the
 -- screenshot directory as
---   librefall --no-yaml-config --no-c-config --no-mods --seed 1 \
+--   librefall --no-sound --no-yaml-config --no-c-config --no-mods --seed 1 \
 --             --saves-dir DIR --script tests/window/m4-front-end.lua
 --
 -- A windowed run that opens on the front end loads its --script with

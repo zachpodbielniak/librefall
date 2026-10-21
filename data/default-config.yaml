@@ -266,6 +266,8 @@ map:
   show-all-buildings: false
 
 audio:
+  # Open the sound device (off: no sound effects, music, ambience or cinematic sound, the device is never opened; --no-sound)
+  enabled: true
   # Master volume [0 .. 1]
   master-volume: 1
   # Music volume [0 .. 1]

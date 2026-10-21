@@ -58,6 +58,17 @@ cinematic_volume(LfGame *game)
 	return (gfloat)(master * sfx);
 }
 
+/* audio.enabled off (--no-sound): the stream is never opened */
+static gboolean
+cinematic_sound(LfGame *game)
+{
+	gboolean enabled;
+
+	enabled = TRUE;
+	g_object_get(game->config, "audio-enabled", &enabled, NULL);
+	return enabled;
+}
+
 /* any key or mouse button pressed this frame (every queued key counts) */
 static gboolean
 any_key_pressed(void)
@@ -146,7 +157,7 @@ lf_game_present_m7(
 		lf_video_sequence_skip(game->cinematic);
 	lf_video_sequence_advance(game->cinematic, CLAMP(delta, 0.0, CINEMATIC_MAX_STEP));
 	player = lf_video_sequence_get_current(game->cinematic);
-	if (player != NULL)
+	if (player != NULL && cinematic_sound(game))
 		lf_video_player_update_audio(player, cinematic_volume(game));
 	if (lf_video_sequence_is_finished(game->cinematic))
 		end_cinematic(game, lf_video_sequence_was_skipped(game->cinematic));

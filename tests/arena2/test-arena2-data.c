@@ -1326,6 +1326,7 @@ test_binary_views(void)
 		g_ptr_array_add(argv, binary);
 		g_ptr_array_add(argv, (gpointer)"--no-c-config");
 		g_ptr_array_add(argv, (gpointer)"--no-yaml-config");
+		g_ptr_array_add(argv, (gpointer)"--no-sound");
 		g_ptr_array_add(argv, (gpointer)"--no-mods");
 		g_ptr_array_add(argv, (gpointer)"--no-window");
 		for (a = 0; a < 4 && views[v][a] != NULL; a++)

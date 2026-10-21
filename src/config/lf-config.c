@@ -125,6 +125,7 @@ enum {
 	PROP_MAP_SHOW_ALL_BUILDINGS,
 
 	/* audio: */
+	PROP_AUDIO_ENABLED,
 	PROP_AUDIO_MASTER_VOLUME,
 	PROP_AUDIO_MUSIC_VOLUME,
 	PROP_AUDIO_SFX_VOLUME,
@@ -2204,6 +2205,17 @@ lf_config_class_init(LfConfigClass *klass)
 	properties[PROP_MAP_SHOW_ALL_BUILDINGS] = g_param_spec_boolean("map-show-all-buildings", NULL,
 		"The town map colours ships and special buildings before they are discovered",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:audio-enabled:
+	 *
+	 * Open the sound device.  Off, the game never opens it: no sound
+	 * effects, music, ambience or cinematic sound (`--no-sound`).
+	 */
+	properties[PROP_AUDIO_ENABLED] = g_param_spec_boolean("audio-enabled", NULL,
+		"Open the sound device (off: no sound effects, music, ambience or cinematic sound, "
+		"the device is never opened; --no-sound)",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:audio-master-volume:

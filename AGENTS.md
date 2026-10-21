@@ -274,6 +274,10 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
   runs (headless, `librefallctl`, MCP, agents' demos) use `--saves-dir` and scratch XDG
   directories too, or an agent's own `--profile`, never the user's files
   (`docs/manual/headless.org`, "Your own files").
+- Every test runner and every manual or agent run of the game passes `--no-sound` (`audio.enabled`
+  false): the sound device is never opened, so parallel windows do not play into the user's ears.
+  `PLAY_FLAGS`, `WINDOW_FLAGS`, `CERTIFY_FLAGS`, `tests/perf/run-perf.sh` and the real-data spawners
+  already do.
 - What is drawn is checked with `make test-window`: review its PNGs (build/<type>/screenshots)
   after rendering, UI or camera changes; never commit them (they show the user's game art).
 - Performance: `--perf-log FILE` (or `LIBREFALL_PERF_LOG`) logs the frame stages; the targets

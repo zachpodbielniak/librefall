@@ -57,6 +57,7 @@
 | =--list-classic-saves= | list the classic saves beside ARENA2 and exit |
 | =--unlimited-magicka= | the player's spells cost nothing (=debug.unlimited-magicka=) |
 | =--god-mode= | the player takes no damage (=debug.god-mode=) |
+| =--no-sound= | never open the sound device: no sound effects, music, ambience or cinematic sound (=audio.enabled= =false=); every test runner passes it |
 
 * VR
 

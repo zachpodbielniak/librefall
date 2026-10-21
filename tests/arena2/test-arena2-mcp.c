@@ -160,7 +160,7 @@ test_play_over_mcp(void)
 	launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE);
 	g_subprocess_launcher_setenv(launcher, LF_INSTALL_ENV, arena2, TRUE);
 	g_subprocess_launcher_setenv(launcher, "GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
-	game = g_subprocess_launcher_spawn(launcher, &error, binary, "--no-c-config", "--no-yaml-config", "--no-mods",
+	game = g_subprocess_launcher_spawn(launcher, &error, binary, "--no-c-config", "--no-yaml-config", "--no-mods", "--no-sound",
 	                                   "--headless", "--no-control", "--mcp-stdio", "--new-game", "--seed", "1",
 	                                   "--saves-dir", saves, "-s", "debug.god-mode=true", NULL);
 	g_assert_no_error(error);

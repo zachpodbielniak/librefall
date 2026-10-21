@@ -712,6 +712,7 @@ run_librefall(
 	g_ptr_array_add(argv, binary);
 	g_ptr_array_add(argv, (gpointer)"--no-c-config");
 	g_ptr_array_add(argv, (gpointer)"--no-yaml-config");
+	g_ptr_array_add(argv, (gpointer)"--no-sound");
 	g_ptr_array_add(argv, (gpointer)"--no-mods");
 	for (i = 0; args[i] != NULL; i++)
 		g_ptr_array_add(argv, (gpointer)args[i]);

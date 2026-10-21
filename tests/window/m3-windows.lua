@@ -9,7 +9,7 @@
 --
 -- Run by `make test-window` (see tests/window/README.org) from inside the
 -- screenshot directory as
---   librefall --no-yaml-config --no-c-config --no-mods --seed 1 \
+--   librefall --no-sound --no-yaml-config --no-c-config --no-mods --seed 1 \
 --             --new-game --quick-start -s start.tutorial=false \
 --             --saves-dir DIR --script tests/window/m3-windows.lua
 --

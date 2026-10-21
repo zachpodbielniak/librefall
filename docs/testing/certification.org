@@ -27,7 +27,7 @@ The scripts run side by side through =tests/run-parallel.sh= (=TEST_JOBS= at onc
 Each script runs as
 
 #+begin_example
-librefall --no-window --no-yaml-config --no-c-config --no-mods \
+librefall --no-window --no-sound --no-yaml-config --no-c-config --no-mods \
           --new-game --seed 1 --fixed-dt 0.0166 --frames $(CERTIFY_FRAMES) \
           --saves-dir DIR --script tests/certify/<script>.lua
 #+end_example

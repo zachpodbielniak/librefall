@@ -250,6 +250,7 @@ Volumes are fractions from 0 to 1.  The music needs a General MIDI SoundFont ([[
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
+| =audio.enabled= | =true= | bool | Open the sound device.  Off (=--no-sound=), the game never opens it: no sound effects, music, ambience or cinematic sound; the songs still keep time |
 | =audio.master-volume= | =1= | 0 .. 1 | Master volume |
 | =audio.music-volume= | =0.7= | 0 .. 1 | Music volume |
 | =audio.sfx-volume= | =1= | 0 .. 1 | Sound effect volume |

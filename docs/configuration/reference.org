@@ -89,6 +89,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =travel.carriages= | boolean | =false= |  | A carriage and its driver stand at the gates of walled cities and sell fares to other cities (Immersive Travel, re-derived; M10) |
 | =map.dungeon-memory= | integer | =50= | 1 .. 1000 | Dungeons and interiors whose automap discovery is remembered (Daggerfall Unity AutomapNumberOfDungeons) |
 | =map.show-all-buildings= | boolean | =false= |  | The town map colours ships and special buildings before they are discovered |
+| =audio.enabled= | boolean | =true= |  | Open the sound device (off: no sound effects, music, ambience or cinematic sound, the device is never opened; --no-sound) |
 | =audio.master-volume= | number | =1= | 0 .. 1 | Master volume |
 | =audio.music-volume= | number | =0.69999999999999996= | 0 .. 1 | Music volume |
 | =audio.sfx-volume= | number | =1= | 0 .. 1 | Sound effect volume |

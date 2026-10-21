@@ -119,7 +119,7 @@ main () {
 		LIBREFALL_PERF_LOG="${out}/${scene}.perf" \
 		LIBREFALL_PERF_INTERVAL="${LIBREFALL_PERF_INTERVAL:-200}" \
 		"${ROOT}/tests/window/run-display.sh" "${display}" timeout "${timeout_s}" \
-			"${ROOT}/build/release/librefall" --no-yaml-config --no-c-config --no-mods \
+			"${ROOT}/build/release/librefall" --no-sound --no-yaml-config --no-c-config --no-mods \
 			--seed 1 --new-game --quick-start --saves-dir "${saves}" "$@" \
 			--script "${script}"
 	) > "${out}/${scene}.log" 2>&1

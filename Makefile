@@ -190,7 +190,7 @@ test-arena2: lib $(BIN) $(OUTDIR)/librefall-server $(OUTDIR)/lf-dump $(ARENA2_TE
 PLAY_LONG := tests/play/g7-crux-levers.lua
 PLAY_SCRIPTS := $(filter-out $(PLAY_LONG),$(sort $(wildcard tests/play/*.lua)))
 PLAY_FRAMES ?= 216000
-PLAY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
+PLAY_FLAGS ?= --no-window --no-sound --no-yaml-config --no-c-config --no-mods \
 	--new-game --seed 1 --fixed-dt 0.0166 --frames $(PLAY_FRAMES)
 
 # test-play runs the play scripts, then the certification scripts
@@ -239,7 +239,7 @@ WINDOW_SCRIPTS := $(sort $(wildcard tests/window/*.lua))
 WINDOW_SHOTS ?= $(OUTDIR)/screenshots
 WINDOW_TIMEOUT ?= 180
 WINDOW_DISPLAY ?= auto
-WINDOW_FLAGS ?= --no-yaml-config --no-c-config --no-mods --seed 1
+WINDOW_FLAGS ?= --no-sound --no-yaml-config --no-c-config --no-mods --seed 1
 WINDOW_START ?= --new-game --quick-start
 WINDOW_JOBS ?= $(shell j=$$(( $(TEST_JOBS) / 2 )); [ $$j -lt 1 ] && j=1; [ $$j -gt 4 ] && j=4; echo $$j)
 
@@ -269,7 +269,7 @@ CERTIFY_SCRIPTS ?= $(CERTIFY_LONG) $(filter-out $(CERTIFY_LONG),$(CERTIFY_ALL))
 # new options (-s ai.navigation=navmesh -s combat.poise=true).
 CERTIFY_FRAMES ?= 2000000
 CERTIFY_OPTIONS ?=
-CERTIFY_FLAGS ?= --no-window --no-yaml-config --no-c-config --no-mods \
+CERTIFY_FLAGS ?= --no-window --no-sound --no-yaml-config --no-c-config --no-mods \
 	--new-game --seed 1 --fixed-dt 0.0166 --frames $(CERTIFY_FRAMES) $(CERTIFY_OPTIONS)
 
 test-certify: bin

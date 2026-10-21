@@ -97,7 +97,7 @@ test_play_over_socket(void)
 	envp = g_environ_setenv(envp, LF_INSTALL_ENV, arena2, TRUE);
 	envp = g_environ_setenv(envp, "GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
 	{
-		const gchar *argv[] = { binary, "--no-c-config", "--no-yaml-config", "--no-mods", "--headless",
+		const gchar *argv[] = { binary, "--no-c-config", "--no-yaml-config", "--no-mods", "--no-sound", "--headless",
 		                        "--new-game", "--seed", "1", "--saves-dir", saves,
 		                        "-s", "control.instance=arena2", "-s", "debug.god-mode=true", NULL };
 

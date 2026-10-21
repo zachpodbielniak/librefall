@@ -13,7 +13,7 @@
 -- this script without --new-game, so the run opens on the front end.)
 -- Run by `make test-window` (see tests/window/README.org) from inside
 -- the screenshot directory as
---   librefall --no-yaml-config --no-c-config --no-mods --seed 1 \
+--   librefall --no-sound --no-yaml-config --no-c-config --no-mods --seed 1 \
 --             --saves-dir DIR --script tests/window/m9-l10n.lua
 --
 -- The pack is installed where librefall looks for one

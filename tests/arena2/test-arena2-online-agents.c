@@ -252,7 +252,7 @@ test_party_fight_loot(void)
 		g_autofree gchar *instance = g_strdup_printf("control.instance=%s", names[i]);
 		g_autofree gchar *account = g_strdup_printf("online.account=%s", names[i]);
 		g_auto(GStrv) own = g_strdupv(envp);
-		const gchar *argv[] = { game, "--no-c-config", "--no-yaml-config", "--no-mods", "--headless", "--new-game",
+		const gchar *argv[] = { game, "--no-c-config", "--no-yaml-config", "--no-mods", "--no-sound", "--headless", "--new-game",
 		                        "--seed", "1", "--saves-dir", saves, "-s", instance, "-s", "features.online=true",
 		                        "-s", address, "-s", ca, "-s", account, "-s", "debug.god-mode=true", NULL };
 

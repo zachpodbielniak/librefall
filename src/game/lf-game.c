@@ -388,7 +388,12 @@ setup_m3(LfGame *game)
 		} else if (game->sounds == NULL) {
 			report_optional("sound effects", error);
 		} else {
-			game->sfx = lf_sfx_new(game->config, game->sounds);
+			gboolean sound;
+
+			/* audio.enabled off (--no-sound): a silent LfSfx, no device */
+			sound = TRUE;
+			g_object_get(game->config, "audio-enabled", &sound, NULL);
+			game->sfx = lf_sfx_new_full(game->config, game->sounds, sound);
 			lf_sfx_attach_session(game->sfx, game->session);
 		}
 	}
@@ -430,9 +435,13 @@ static void
 setup_m4(LfGame *game)
 {
 	g_autoptr(GError) error = NULL;
+	gboolean sound;
 
-	game->music_player = lf_music_player_new(game->config, lf_session_get_vfs(game->session),
-	                                         &error);
+	/* audio.enabled off (--no-sound): the songs keep time, nothing is heard */
+	sound = TRUE;
+	g_object_get(game->config, "audio-enabled", &sound, NULL);
+	game->music_player = lf_music_player_new_full(game->config, lf_session_get_vfs(game->session),
+	                                              sound, &error);
 	if (game->music_player != NULL) {
 		lf_music_player_attach(game->music_player, lf_session_get_music(game->session),
 		                       game->session);

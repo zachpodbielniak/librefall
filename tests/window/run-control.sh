@@ -34,7 +34,7 @@ usage () {
 	echo ''
 	echo 'Examples:'
 	echo "  tests/window/run-control.sh build/release/screenshots headless -- \\"
-	echo '      build/release/librefall --no-yaml-config --no-c-config --no-mods --seed 1'
+	echo '      build/release/librefall --no-sound --no-yaml-config --no-c-config --no-mods --seed 1'
 	echo ''
 	echo 'Options: -h/--help this text, --license the license'
 }

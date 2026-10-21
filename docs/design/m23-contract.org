@@ -246,6 +246,13 @@ U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the 
 
 =config.mk=, =README.org=, =docs/roadmap.org=, =docs/design/m23-contract.org=.
 
+** After v0.16.0
+
+- =v0.16.1=: the shipwright's buy, charter and board, the drawn air traffic, the Daggerfall printer, and the tavern's Perform, Join and Request reached from play.
+- =v0.16.2=: the airship's deck slab sits 5 cm above the highest ground under it outside (y = 0 in dungeons and interiors) and the player stands on it for the leg; =lf_airship_deck_contains()= measures from that base.
+- =v0.16.3=: =world.dungeon-exteriors= =matched= only swaps the blocks of a labyrinth, keep, ruin, graveyard or coven; a town with a dungeon under it (Daggerfall) keeps its streets, so the guild certifications enter their halls with the behaviour options on.  The agent's climb guard (from =v0.15.x=, =6cec554f=) gives a climb up only once the feet are 1 m above the corner or after 3 s, so a step onto a ledge on the route is walked; =m12-delves= and =test-arena2-headless-control= pass again.  =--no-sound= (=audio.enabled= =false=) never opens the sound device, and every test runner passes it.
+- Exit checks on the =v0.16.3= fixes before =--no-sound= was added: =make clean all=, =make tests= (245 / 0), =make gir=, the ASAN build (245 / 0), =make test-arena2= (29 / 0), =make test-play= (36 / 0, then the plain certification 17 / 0), =make test-window= (91 / 0), =make test-certify= with every behaviour option on and no pack switch (17 / 0), all with zero warnings.  With =--no-sound= added: =make all=, =make tests= (245 / 0), =make gir= and =make test-window= (91 / 0) again, zero warnings, and a windowed run with the flag logs no audio device.
+
 * Out of scope
 
 - Mods the two films name that this list does not.

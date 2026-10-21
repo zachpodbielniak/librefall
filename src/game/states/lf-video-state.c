@@ -79,6 +79,19 @@ video_volume(LfVideoState *self)
 	return (gfloat)(master * sfx);
 }
 
+/* audio.enabled off (--no-sound): the stream is never opened */
+static gboolean
+video_sound(LfVideoState *self)
+{
+	gboolean enabled;
+
+	if (self->game == NULL || self->game->config == NULL)
+		return TRUE;
+	enabled = TRUE;
+	g_object_get(self->game->config, "audio-enabled", &enabled, NULL);
+	return enabled;
+}
+
 static void
 lf_video_state_enter(LrgGameState *state)
 {
@@ -121,7 +134,7 @@ lf_video_state_update(
 
 	/* 3. the sound follows the picture */
 	player = lf_video_sequence_get_current(self->sequence);
-	if (player != NULL)
+	if (player != NULL && video_sound(self))
 		lf_video_player_update_audio(player, video_volume(self));
 
 	/* 4. the end: tell the owner once; it may replace this state, so
