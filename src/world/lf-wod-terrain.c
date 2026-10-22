@@ -44,10 +44,17 @@
 #define COARSE_STEP   (4)
 #define COARSE_DIM    ((HDIM - 1) / COARSE_STEP + 1)
 
-/* octaves above these frequencies (cycles per sample) alias on their
- * grid and are dropped: the coarse grid's and the full grid's Nyquist */
-#define COARSE_NYQUIST (0.125)
-#define FULL_NYQUIST   (0.5)
+/* metres between two heightmap samples (6.4): the generators' unit is the
+ * metre, Daggerfall Unity's world unit */
+#define SAMPLE_METRES  ((gdouble)LF_TERRAIN_SIZE / (gdouble)(HDIM - 1))
+
+/* octaves above these frequencies (cycles per metre) are dropped: the
+ * large generators keep features of 100 m and more (each octave of a
+ * fractal sum adds as much slope as the one before, so the ini's 12 to 16
+ * octaves would make every slope a cliff; the bumps give the small
+ * detail), the bumps stop at the full grid's Nyquist */
+#define COARSE_NYQUIST (0.01)
+#define FULL_NYQUIST   (0.5 / SAMPLE_METRES)
 
 /* relief fades in above the beach line over this many height units, so
  * water, beaches and the coastline stay classic */
@@ -74,7 +81,7 @@
 /* metres of relief per metre of an ini section's maxHeight at full
  * weight; the ini's heights (3131 m mountains, 5000 m faults) are
  * scaled into Daggerfall's 1924 m terrain (1539 units x scale 1.25) */
-#define RELIEF_SCALE  (0.4f)
+#define RELIEF_SCALE  (0.15f)
 
 /* the normalized height above which peaks are compressed instead of
  * clipped flat */
@@ -1127,16 +1134,19 @@ lf_wod_terrain_get_for_vfs(LfVfs *vfs)
 		          "generators and the slope map it needs; the classic terrain stays", read);
 		g_clear_object(&terrain);
 	}
-	if (terrain != NULL && read > 0)
-		g_message("wod-terrain: %u generator(s), %s%s%s%s maps%s; %.2f s",
-		          lf_wod_terrain_get_generator_count(terrain),
-		          terrain->maps[LF_WOD_TERRAIN_MAP_DERIV] != NULL ? "slope " : "",
-		          terrain->maps[LF_WOD_TERRAIN_MAP_ROAD] != NULL ? "road " : "",
-		          terrain->maps[LF_WOD_TERRAIN_MAP_PORT] != NULL ? "port " : "",
-		          terrain->maps[LF_WOD_TERRAIN_MAP_NOISE] != NULL ? "noise " : "",
+	if (terrain != NULL && read > 0) {
+		g_autoptr(GString) names = g_string_new(NULL);
+		guint m;
+
+		for (m = 0; m < LF_WOD_TERRAIN_MAP_COUNT; m++)
+			if (terrain->maps[m] != NULL)
+				g_string_append_printf(names, "%s%s", names->len > 0 ? ", " : "", MAP_NAMES[m]);
+		g_message("wod-terrain: %u generator(s); maps %s%s; %.2f s",
+		          lf_wod_terrain_get_generator_count(terrain), names->str,
 		          terrain->maps[LF_WOD_TERRAIN_MAP_HEIGHT] != NULL && terrain->height_blank ?
 		          " (the base heightmap is blank: the classic heights are the base)" : "",
 		          (gdouble)(g_get_monotonic_time() - start) / 1e6);
+	}
 
 	g_object_set_data_full(G_OBJECT(vfs), VFS_KEY,
 	                       terrain != NULL && read > 0 ? g_object_ref(terrain) : NULL,
@@ -1376,19 +1386,26 @@ large_relief(
 		gdouble mnt;
 		gdouble weight;
 
-		mnt = smoothstep_d(0.2, 0.95, swiss(self->g_mountain, octaves[0], wx, wy, 11u));
+		/* squared: narrow crests over wide valleys, not a maze of ridges */
+		mnt = swiss(self->g_mountain, octaves[0], wx, wy, 11u);
+		mnt = mnt * mnt * mnt;
 		if (self->g_faults != NULL && self->g_mnt_var != NULL) {
 			gdouble sel;
 
-			sel = smoothstep_d(0.45, 0.65, fbm(self->g_mnt_var, octaves[1], wx, wy, 23u));
+			sel = smoothstep_d(0.5, 0.7, fbm(self->g_mnt_var, octaves[1], wx, wy, 23u));
 			if (sel > 0.0) {
 				gdouble faults;
 
 				faults = swiss(self->g_faults, octaves[2], wx, wy, 31u);
-				mnt = mnt * (1.0 - sel) + (mnt * 0.5 + faults * faults * faults * 0.5) * sel;
+				mnt = mnt * (1.0 - sel) + (mnt * 0.7 + faults * faults * faults * 0.3) * sel;
 			}
 		}
 		weight = (gdouble)w->mountain * (0.3 + 0.7 * steep);
+		/* massifs and passes: the broad mountainBase noise (10 km) lifts
+		 * some stretches of a range and lowers others, so the crests do
+		 * not run at one height everywhere */
+		if (self->g_mnt_base != NULL)
+			weight *= 0.3 + 0.7 * smoothstep_d(0.3, 0.7, fbm(self->g_mnt_base, octaves[5], wx, wy, 13u));
 		relief += mnt * self->g_mountain->max_height * weight;
 	}
 
@@ -1461,6 +1478,7 @@ lf_wod_terrain_shape(
 	Masks masks;
 	gint octaves[8];
 	gint bump_octaves;
+	gdouble bump_metres;
 	gdouble units;
 	gint cx;
 	gint cy;
@@ -1485,6 +1503,12 @@ lf_wod_terrain_shape(
 	octaves[6] = self->g_sharp != NULL ? usable_octaves(self->g_sharp, COARSE_NYQUIST) : 1;
 	octaves[7] = self->g_dunes != NULL ? usable_octaves(self->g_dunes, COARSE_NYQUIST) : 1;
 	bump_octaves = usable_octaves(self->g_bump, FULL_NYQUIST);
+	/* bumps finer than the grid alias into a moire: their first octave
+	 * is slowed to 80 % of the grid's Nyquist (the ini's 12.5 m bumps
+	 * become 16 m ones) */
+	bump_metres = SAMPLE_METRES;
+	if (self->g_bump->frequency > FULL_NYQUIST * 0.8)
+		bump_metres *= FULL_NYQUIST * 0.8 / self->g_bump->frequency;
 
 	/* --- the large generators on the coarse grid, gated --- */
 	coarse = g_new0(gfloat, (gsize)COARSE_DIM * COARSE_DIM);
@@ -1511,6 +1535,7 @@ lf_wod_terrain_shape(
 				if (gate <= 0.0)
 					continue;
 
+				/* world samples (the road and river lines) and metres (the noise) */
 				wx = (gdouble)map_x * 128.0 + (gdouble)sx;
 				wy = (gdouble)(MAP_H - map_y) * 128.0 + (gdouble)sy;
 				mx = (gdouble)map_x + (gdouble)sx / 128.0;
@@ -1558,8 +1583,8 @@ lf_wod_terrain_shape(
 				/* the road map's dark spots and areas raise features */
 				feature = 1.0f - lf_wod_terrain_sample_map(self, LF_WOD_TERRAIN_MAP_ROAD, mx, my);
 				coarse[(gsize)cy * COARSE_DIM + cx] =
-					(gfloat)(large_relief(self, &masks, &w, slope, feature, wx, wy, octaves) * gate *
-					         units);
+					(gfloat)(large_relief(self, &masks, &w, slope, feature, wx * SAMPLE_METRES,
+					                      wy * SAMPLE_METRES, octaves) * gate * units);
 			}
 		}
 	}
@@ -1591,8 +1616,8 @@ lf_wod_terrain_shape(
 			land = smooth01(((gdouble)r - (gdouble)LF_TERRAIN_BEACH_ELEVATION) / COAST_FADE);
 			if (land > 0.0 && masks.any_land)
 				relief += (fbm(self->g_bump, bump_octaves,
-				               (gdouble)map_x * 128.0 + (gdouble)x,
-				               (gdouble)(MAP_H - map_y) * 128.0 + (gdouble)y, 97u) - 0.5) *
+				               ((gdouble)map_x * 128.0 + (gdouble)x) * bump_metres,
+				               ((gdouble)(MAP_H - map_y) * 128.0 + (gdouble)y) * bump_metres, 97u) - 0.5) *
 				          2.0 * self->g_bump->max_height * land / (gdouble)MAX(terrain_scale, 0.01f);
 
 			h = (gdouble)r + relief;

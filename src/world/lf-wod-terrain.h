@@ -83,16 +83,17 @@ GType lf_wod_terrain_map_get_type(void) G_GNUC_CONST;
 /**
  * LfWodGenerator:
  * @octaves: octaves of noise summed
- * @frequency: frequency of the first octave, cycles per heightmap
- *   sample (6.4 m)
+ * @frequency: frequency of the first octave, cycles per metre (a
+ *   heightmap sample is 6.4 m)
  * @amplitude: amplitude of the first octave
  * @lacunarity: frequency factor from one octave to the next
  * @persistence: amplitude factor from one octave to the next
  * @persistence1: Jordan turbulence's second-octave gain (the ini's
  *   "persistence1"; 0 when absent, then @persistence is used)
- * @offset: added to the sample position before scaling (x east, y north)
+ * @offset: added to the noise position (the world position in metres
+ *   times @frequency; x east, y north)
  * @ridge_offset: Swiss turbulence's ridge offset ("ridgeOffset")
- * @warp: domain warp by the summed derivatives
+ * @warp: domain warp by the summed derivatives, metres
  * @warp0: Jordan turbulence's first-octave warp ("warp0")
  * @damp0: Jordan turbulence's first-octave damping ("damp0")
  * @damp: Jordan turbulence's damping ("damp")
