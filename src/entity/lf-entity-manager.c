@@ -1616,6 +1616,15 @@ lf_entity_manager_clear(LfEntityManager *self)
 	self->next_dynamic_id = LF_ENTITY_DYNAMIC_LOAD_ID_BASE + 1;
 }
 
+/* g_ptr_array_sort() order of string keys */
+static gint
+compare_key_strings(
+	gconstpointer a,
+	gconstpointer b
+){
+	return g_strcmp0(*(const gchar *const *)a, *(const gchar *const *)b);
+}
+
 GVariant *
 lf_entity_manager_save_state(LfEntityManager *self)
 {
@@ -1633,7 +1642,24 @@ lf_entity_manager_save_state(LfEntityManager *self)
 	while (g_hash_table_iter_next(&iter, &key, &value))
 		g_variant_builder_add(&spaces, "{sv}", (const gchar *)key, (GVariant *)value);
 
-	g_variant_dict_init(&dict, NULL);
+	/* pack gaps: the streamed pixels' enemies (World of Daggerfall's
+	 * camps), active and remembered, by load id; store_active() put the
+	 * active ones among the remembered */
+	{
+		g_autoptr(GPtrArray) keys = NULL;
+		GVariantBuilder wild;
+		guint i;
+
+		keys = g_hash_table_get_keys_as_ptr_array(self->wild_records);
+		g_ptr_array_sort(keys, compare_key_strings);
+		g_variant_builder_init(&wild, G_VARIANT_TYPE_VARDICT);
+		for (i = 0; i < keys->len; i++)
+			g_variant_builder_add(&wild, "{sv}", (const gchar *)g_ptr_array_index(keys, i),
+			                      (GVariant *)g_hash_table_lookup(self->wild_records,
+			                                                      g_ptr_array_index(keys, i)));
+		g_variant_dict_init(&dict, NULL);
+		g_variant_dict_insert_value(&dict, "wild", g_variant_builder_end(&wild));
+	}
 	g_variant_dict_insert_value(&dict, "spaces", g_variant_builder_end(&spaces));
 	g_variant_dict_insert(&dict, "next-dynamic-id", "t", self->next_dynamic_id);
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
@@ -1696,7 +1722,9 @@ lf_entity_manager_restore_state(
 	GError              **error
 ){
 	g_autoptr(GVariant) spaces = NULL;
+	g_autoptr(GVariant) wild = NULL;
 	g_autoptr(GHashTable) table = NULL;
+	g_autoptr(GHashTable) wild_table = NULL;
 	GVariantIter iter;
 	const gchar *space;
 	GVariant *records;
@@ -1769,6 +1797,39 @@ lf_entity_manager_restore_state(
 		                     g_variant_ref_sink(g_variant_builder_end(&kept)));
 	}
 
+	/* --- pack gaps: the streamed pixels' enemies (optional: a state
+	 * written by hand or before the section's version 6 has none) --- */
+	wild_table = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_variant_unref);
+	wild = g_variant_lookup_value(state, "wild", NULL);
+	if (wild != NULL && !g_variant_is_of_type(wild, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "entity manager state: \"wild\" is not a dictionary");
+		return FALSE;
+	}
+	if (wild != NULL) {
+		const gchar *key;
+		GVariant *record;
+
+		g_variant_iter_init(&iter, wild);
+		while (g_variant_iter_next(&iter, "{&sv}", &key, &record)) {
+			g_autoptr(GVariant) owned_record = record;
+
+			if (!record_shape_ok(key, owned_record)) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "entity manager state: wild record \"%s\" is malformed", key);
+				return FALSE;
+			}
+			if (record_unknown_enemy(self, owned_record)) {
+				g_warning("entity manager: wild record \"%s\": unknown enemy id %d skipped", key,
+				          record_mobile_id(owned_record));
+				continue;
+			}
+			if (!validate_record(self, "wild", key, owned_record, templates, error))
+				return FALSE;
+			g_hash_table_replace(wild_table, g_strdup(key), g_variant_ref(owned_record));
+		}
+	}
+
 	/* --- apply --- */
 	drop_active(self);
 	g_hash_table_unref(self->spaces);
@@ -1777,9 +1838,10 @@ lf_entity_manager_restore_state(
 	g_hash_table_remove_all(self->hurt21);
 	g_free(self->space_key);
 	self->space_key = self->world != NULL ? lf_world_get_space_key(self->world) : NULL;
-	/* a loaded game's streamed pixels start afresh (their records are
-	 * not part of the save) */
-	g_hash_table_remove_all(self->wild_records);
+	/* the streamed pixels' enemies come back as saved when their pixels
+	 * load: the dead stay dead (pack gaps) */
+	g_hash_table_unref(self->wild_records);
+	self->wild_records = (GHashTable *)g_steal_pointer(&wild_table);
 	populate(self);
 	populate_pixels(self);
 	return TRUE;

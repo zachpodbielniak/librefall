@@ -1422,6 +1422,44 @@ compare_keys(
 	return g_strcmp0(*(const gchar * const *)a, *(const gchar * const *)b);
 }
 
+/* load id order of the streamed piles, so equal records give equal states */
+static gint
+compare_load_ids(
+	gconstpointer a,
+	gconstpointer b
+){
+	guint64 x;
+	guint64 y;
+
+	x = lf_container_get_load_id(*(LfContainer *const *)a);
+	y = lf_container_get_load_id(*(LfContainer *const *)b);
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/*
+ * wild_state:
+ * Pack gaps: the streamed pixels' piles (World of Daggerfall's camps),
+ * those in the loaded pixels and those kept aside, as "wild" (av).
+ */
+static GVariant *
+wild_state(LfLootSystem *self)
+{
+	g_autoptr(GPtrArray) piles = NULL;
+	GHashTableIter iter;
+	gpointer value;
+	guint i;
+
+	piles = g_ptr_array_new();
+	for (i = 0; i < self->containers->len; i++)
+		if (g_hash_table_contains(self->wild, g_ptr_array_index(self->containers, i)))
+			g_ptr_array_add(piles, g_ptr_array_index(self->containers, i));
+	g_hash_table_iter_init(&iter, self->wild_kept);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		g_ptr_array_add(piles, value);
+	g_ptr_array_sort(piles, compare_load_ids);
+	return containers_state(piles);
+}
+
 /*
  * lf_loot_system_save_state:
  * Keys are written sorted so equal records give equal states (saves
@@ -1489,6 +1527,7 @@ lf_loot_system_save_state(LfLootSystem *self)
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "spaces", g_variant_builder_end(&spaces));
 	g_variant_builder_add(&builder, "{sv}", "removed", g_variant_builder_end(&removed));
+	g_variant_builder_add(&builder, "{sv}", "wild", wild_state(self));
 	g_variant_builder_add(&builder, "{sv}", "next-drop-id", g_variant_new_uint64(self->next_drop));
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
@@ -1508,8 +1547,10 @@ lf_loot_system_restore_state(
 ){
 	g_autoptr(GVariant) spaces = NULL;
 	g_autoptr(GVariant) removed = NULL;
+	g_autoptr(GVariant) wild = NULL;
 	g_autoptr(GHashTable) new_spaces = NULL;
 	g_autoptr(GHashTable) new_removed = NULL;
+	g_autoptr(GHashTable) new_wild = NULL;
 	g_autofree gchar *active = NULL;
 	GPtrArray *stored;
 	GVariantIter iter;
@@ -1592,6 +1633,32 @@ lf_loot_system_restore_state(
 		g_hash_table_insert(new_removed, g_strdup(key), array);
 	}
 
+	/* --- pack gaps: the streamed pixels' piles, waiting for their pixels
+	 * (optional: a state before the section's version 4 has none) --- */
+	new_wild = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
+	wild = g_variant_lookup_value(state, "wild", NULL);
+	if (wild != NULL && !g_variant_is_of_type(wild, G_VARIANT_TYPE("av"))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "loot state: wild is not av");
+		return FALSE;
+	}
+	for (i = 0; wild != NULL && i < g_variant_n_children(wild); i++) {
+		g_autoptr(GVariant) boxed = NULL;
+		g_autoptr(GVariant) record = NULL;
+		LfContainer *container;
+		guint64 *id;
+
+		boxed = g_variant_get_child_value(wild, i);
+		record = g_variant_get_variant(boxed);
+		container = lf_container_new_from_state(self->templates, record, error);
+		if (container == NULL) {
+			g_prefix_error(error, "loot state: wild pile %u: ", i);
+			return FALSE;
+		}
+		id = g_new(guint64, 1);
+		*id = lf_container_get_load_id(container);
+		g_hash_table_replace(new_wild, id, container);
+	}
+
 	/* --- apply --- */
 	drop_active(self);
 	g_hash_table_unref(self->spaces);
@@ -1599,6 +1666,10 @@ lf_loot_system_restore_state(
 	g_hash_table_unref(self->removed);
 	self->removed = (GHashTable *)g_steal_pointer(&new_removed);
 	self->next_drop = next_drop;
+	/* the streamed pixels' piles come back as saved when their pixels
+	 * load (pack gaps); emptied ones stay gone ("removed") */
+	g_hash_table_unref(self->wild_kept);
+	self->wild_kept = (GHashTable *)g_steal_pointer(&new_wild);
 
 	if (self->world != NULL)
 		active = lf_world_get_space_key(self->world);
@@ -1615,8 +1686,6 @@ lf_loot_system_restore_state(
 			lf_loot_system_add(self, (LfContainer *)g_ptr_array_index(stored, i));
 		g_ptr_array_unref(stored);
 	}
-	/* the streamed pixels' piles start afresh */
-	g_hash_table_remove_all(self->wild_kept);
 	place_pixels(self);
 	return TRUE;
 }

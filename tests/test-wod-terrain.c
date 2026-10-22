@@ -1386,17 +1386,110 @@ test_spawns(
 		g_assert_cmpuint(dead, ==, 1);
 	}
 
-	/* the save keeps none of the streamed enemies or piles */
+	/* the pack-gaps unit: the save keeps the streamed enemies and piles
+	 * apart ("wild"), not in the exterior's space */
 	{
 		g_autoptr(GVariant) state = lf_entity_manager_save_state(manager);
 		g_autoptr(GVariant) spaces = g_variant_lookup_value(state, "spaces", G_VARIANT_TYPE_VARDICT);
 		g_autoptr(GVariant) exterior = NULL;
+		g_autoptr(GVariant) wild = g_variant_lookup_value(state, "wild", G_VARIANT_TYPE_VARDICT);
+		g_autoptr(GVariant) piles = NULL;
+		g_autoptr(GVariant) loot_state = lf_loot_system_save_state(loot);
 
 		g_assert_nonnull(spaces);
 		exterior = g_variant_lookup_value(spaces, "exterior", G_VARIANT_TYPE_VARDICT);
 		g_assert_true(exterior == NULL || g_variant_n_children(exterior) == 0);
+		g_assert_nonnull(wild);
+		g_assert_cmpuint(g_variant_n_children(wild), ==, 3);
+		piles = g_variant_lookup_value(loot_state, "wild", G_VARIANT_TYPE("av"));
+		g_assert_nonnull(piles);
+		g_assert_cmpuint(g_variant_n_children(piles), ==, 1);
 		/* nothing was dropped from the active space by saving */
 		g_assert_cmpuint(count_enemies(manager, -1), ==, 3);
+	}
+
+	/* saved, the pile emptied first; a new game elsewhere; loaded: the
+	 * camp comes back as it was saved: the rat dead, the pile gone */
+	{
+		g_autoptr(GVariant) entity_state = NULL;
+		g_autoptr(GVariant) loot_state = NULL;
+		LfContainer *pile;
+		guint dead;
+
+		g_assert_cmpuint(lf_loot_system_get_count(loot), ==, 1);
+		pile = lf_loot_system_get_container(loot, 0);
+		lf_item_collection_clear(lf_container_get_items(pile));
+		entity_state = lf_entity_manager_save_state(manager);
+		loot_state = lf_loot_system_save_state(loot);
+
+		g_assert_true(lf_world_teleport_map_pixel(world, 80, 50, LF_ARRIVAL_ORIGIN, &error));
+		g_assert_no_error(error);
+		lf_entity_manager_clear(manager);
+		lf_loot_system_clear(loot);
+		g_assert_true(lf_loot_system_restore_state(loot, loot_state, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_entity_manager_restore_state(manager, entity_state, NULL, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(count_enemies(manager, -1), ==, 0);
+
+		g_assert_true(lf_world_teleport_map_pixel(world, 50, 50, LF_ARRIVAL_ORIGIN, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(count_enemies(manager, -1), ==, 3);
+		dead = 0;
+		for (i = 0; i < lf_entity_manager_get_count(manager); i++) {
+			LfEntity *entity;
+
+			entity = lf_entity_manager_get_entity(manager, i);
+			if (LF_IS_ENEMY(entity) && lf_entity_get_health(entity) <= 0)
+				dead++;
+		}
+		g_assert_cmpuint(dead, ==, 1);
+		/* the emptied pile came back empty (a looted pile stays as left) */
+		g_assert_cmpuint(lf_loot_system_get_count(loot), ==, 1);
+		pile = lf_loot_system_get_container(loot, 0);
+		g_assert_cmpuint(lf_item_collection_get_count(lf_container_get_items(pile)), ==, 0);
+	}
+
+	/* a malformed "wild" refuses the whole state, nothing changed */
+	{
+		g_autoptr(GVariant) good = lf_entity_manager_save_state(manager);
+		g_autoptr(GVariant) bad_loot = NULL;
+		GVariantDict dict;
+
+		g_variant_dict_init(&dict, good);
+		g_variant_dict_insert(&dict, "wild", "s", "not a dictionary");
+		{
+			g_autoptr(GVariant) bad = g_variant_ref_sink(g_variant_dict_end(&dict));
+
+			g_assert_false(lf_entity_manager_restore_state(manager, bad, NULL, &error));
+			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+			g_clear_error(&error);
+		}
+		g_variant_dict_init(&dict, good);
+		{
+			GVariantBuilder records;
+			g_autoptr(GVariant) bad = NULL;
+
+			g_variant_builder_init(&records, G_VARIANT_TYPE_VARDICT);
+			g_variant_builder_add(&records, "{sv}", "12", g_variant_new_string("no record"));
+			g_variant_dict_insert_value(&dict, "wild", g_variant_builder_end(&records));
+			bad = g_variant_ref_sink(g_variant_dict_end(&dict));
+			g_assert_false(lf_entity_manager_restore_state(manager, bad, NULL, &error));
+			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+			g_clear_error(&error);
+		}
+		g_assert_cmpuint(count_enemies(manager, -1), ==, 3);
+		{
+			g_autoptr(GVariant) loot_good = lf_loot_system_save_state(loot);
+
+			g_variant_dict_init(&dict, loot_good);
+			g_variant_dict_insert(&dict, "wild", "i", 3);
+			bad_loot = g_variant_ref_sink(g_variant_dict_end(&dict));
+			g_assert_false(lf_loot_system_restore_state(loot, bad_loot, &error));
+			g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+			g_clear_error(&error);
+			g_assert_cmpuint(lf_loot_system_get_count(loot), ==, 1);
+		}
 	}
 }
 

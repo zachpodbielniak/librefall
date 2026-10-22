@@ -52,7 +52,7 @@ The loot system connects to =LfWorld::space-changed= itself.  On a transition it
 
 =lf_loot_system_enter_space()= (private) is the same entry point without a world, used by the tests.
 
-Outside, the treasure markers of the loaded map pixels' scenes (World of Daggerfall's camps, [[file:../world/wod-terrain.org][world/wod-terrain.org]]) become piles as their pixel loads while the exterior is active (dungeon type -1, the spawn's position plus the scene's origin); a pixel unloading keeps its piles aside by load id, and they come back as left (where the pixel is now) when it loads again.  Emptied piles join the exterior's emptied list and never come back.  The streamed piles are not stored with the exterior's containers nor saved.
+Outside, the treasure markers of the loaded map pixels' scenes (World of Daggerfall's camps, [[file:../world/wod-terrain.org][world/wod-terrain.org]]) become piles as their pixel loads while the exterior is active (dungeon type -1, the spawn's position plus the scene's origin); a pixel unloading keeps its piles aside by load id, and they come back as left (where the pixel is now) when it loads again.  Emptied piles join the exterior's emptied list and never come back.  The streamed piles are not stored with the exterior's containers; the save keeps them apart as ="wild"= (the pack-gaps unit: =av= of the piles' states, loaded and kept aside), and a loaded game brings each back as saved when its pixel loads.
 
 ** Corpses
 
