@@ -93,6 +93,8 @@ GType lf_scene_marker_get_type(void) G_GNUC_CONST;
  * @block_x: the RDB block's X in the dungeon layout grid
  * @block_z: the RDB block's Z in the dungeon layout grid
  * @starting_block: the marker lies in the dungeon's starting block
+ * @team_override: the team the enemy fights for, #LfMobileTeam + 1 (World
+ *   of Daggerfall's "TeamOverride"); 0 keeps the enemy's own team
  *
  * One place where entering a space spawns something: RDB editor flats
  * 199.15 (random enemy), 199.16 (fixed enemy), 199.19 (random treasure)
@@ -111,6 +113,7 @@ typedef struct {
 	gint        block_x;
 	gint        block_z;
 	gboolean    starting_block;
+	guint8      team_override;
 } LfSceneSpawn;
 
 GType lf_scene_spawn_get_type(void) G_GNUC_CONST;

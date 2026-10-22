@@ -40,6 +40,9 @@
 /* how far below a marker walkers look for the floor */
 #define GROUND_PROBE_DROP (8.0f)
 
+/* LfEntityManager.wild_table outside the spawning of a streamed pixel */
+#define NOT_WILD (-2)
+
 /* the owner tag of the manager's hook handlers */
 #define HOOK_OWNER "entity-manager"
 
@@ -77,6 +80,17 @@ struct _LfEntityManager {
 	gint              slots_level;
 	gint              slots_dry[LF_ENEMY_CATALOG_CLASSIC_SLOTS];
 	gint              slots_water[LF_ENEMY_CATALOG_CLASSIC_SLOTS];
+
+	/* the streamed overworld's markers (World of Daggerfall's camps):
+	 * spawned as their map pixel loads, despawned as it unloads */
+	LfOverworld      *overworld;      /* weak: whose pixel signals are connected */
+	gulong            pixel_loaded_handler;
+	gulong            pixel_unloaded_handler;
+	GHashTable       *wild;           /* LfEntity -> pixel key + 1 */
+	GHashTable       *wild_pixels;    /* pixel key + 1 of the pixels spawned */
+	GHashTable       *wild_records;   /* load id string -> GVariant a{sv} of a pixel left */
+	gint              wild_table;     /* the encounter table of the pixel being spawned:
+	                                   * -1 none there, NOT_WILD outside spawn_pixel() */
 };
 
 G_DEFINE_FINAL_TYPE(LfEntityManager, lf_entity_manager, G_TYPE_OBJECT)
@@ -98,9 +112,15 @@ lf_entity_manager_dispose(GObject *object)
 	self = LF_ENTITY_MANAGER(object);
 	if (self->entities != NULL)
 		g_ptr_array_set_size(self->entities, 0);
+	g_hash_table_remove_all(self->wild);
 	if (self->world != NULL && self->space_handler != 0)
 		g_signal_handler_disconnect(self->world, self->space_handler);
 	self->space_handler = 0;
+	if (self->overworld != NULL) {
+		g_signal_handler_disconnect(self->overworld, self->pixel_loaded_handler);
+		g_signal_handler_disconnect(self->overworld, self->pixel_unloaded_handler);
+	}
+	g_clear_weak_pointer(&self->overworld);
 	if (self->hooks != NULL) {
 		if (self->landed_hook != 0)
 			lf_hook_bus_disconnect(self->hooks, self->landed_hook);
@@ -128,6 +148,9 @@ lf_entity_manager_finalize(GObject *object)
 	g_ptr_array_unref(self->entities);
 	g_hash_table_unref(self->spaces);
 	g_hash_table_unref(self->hurt21);
+	g_hash_table_unref(self->wild);
+	g_hash_table_unref(self->wild_pixels);
+	g_hash_table_unref(self->wild_records);
 	g_free(self->space_key);
 	g_clear_object(&self->templates);
 	G_OBJECT_CLASS(lf_entity_manager_parent_class)->finalize(object);
@@ -177,6 +200,11 @@ lf_entity_manager_init(LfEntityManager *self)
 	self->spaces = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                     (GDestroyNotify)g_variant_unref);
 	self->hurt21 = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->wild = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->wild_table = NOT_WILD;
+	self->wild_pixels = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->wild_records = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                           (GDestroyNotify)g_variant_unref);
 	self->next_dynamic_id = LF_ENTITY_DYNAMIC_LOAD_ID_BASE + 1;
 }
 
@@ -386,6 +414,7 @@ lf_entity_manager_remove(
 		return FALSE;
 	held = (LfEntity *)g_object_ref(entity);
 	g_ptr_array_remove_index(self->entities, index);
+	g_hash_table_remove(self->wild, held);
 	g_signal_emit(self, signals[SIGNAL_ENTITY_REMOVED], 0, held);
 	return TRUE;
 }
@@ -694,6 +723,13 @@ random_marker_enemy(
 	if (alternate)
 		return lf_enemy_catalog_pick_alternate(self->catalog, type, level, water, random);
 
+	/* a streamed pixel's marker: the wilderness encounter table of its
+	 * climate and the hour (lf_encounters_choose_table()) */
+	if (self->wild_table != NOT_WILD)
+		return self->wild_table < 0 ? -1 :
+		       lf_enemy_catalog_pick_random_encounter(self->catalog, self->wild_table, level, water,
+		                                              random);
+
 	location = self->world != NULL ? lf_world_get_location(self->world) : NULL;
 	header = location != NULL && lf_location_has_dungeon(location)
 	         ? lf_location_get_dungeon_header(location) : NULL;
@@ -947,6 +983,9 @@ snapshot_active(LfEntityManager *self)
 		/* M17: bot companions are saved by their own section */
 		if (!LF_IS_ENEMY(entity) || !lf_entity_get_saved(entity))
 			continue;
+		/* a streamed pixel's enemies are remembered by their pixel */
+		if (g_hash_table_contains(self->wild, entity))
+			continue;
 		key = load_id_key(lf_entity_get_load_id(entity));
 		record = lf_entity_save_state(entity);
 		g_variant_builder_add(&builder, "{sv}", key, record);
@@ -954,10 +993,28 @@ snapshot_active(LfEntityManager *self)
 	return g_variant_ref_sink(g_variant_builder_end(&builder));
 }
 
+/* remembers a streamed pixel's enemy by its load id */
+static void
+store_wild(
+	LfEntityManager *self,
+	LfEntity        *entity
+){
+	if (!LF_IS_ENEMY(entity) || !lf_entity_get_saved(entity))
+		return;
+	g_hash_table_replace(self->wild_records, load_id_key(lf_entity_get_load_id(entity)),
+	                     lf_entity_save_state(entity));
+}
+
 /* keeps the active space's records under its key */
 static void
 store_active(LfEntityManager *self)
 {
+	GHashTableIter iter;
+	gpointer entity;
+
+	g_hash_table_iter_init(&iter, self->wild);
+	while (g_hash_table_iter_next(&iter, &entity, NULL))
+		store_wild(self, LF_ENTITY(entity));
 	if (self->space_key == NULL)
 		return;
 	g_hash_table_replace(self->spaces, g_strdup(self->space_key), snapshot_active(self));
@@ -973,8 +1030,11 @@ drop_active(LfEntityManager *self)
 		entity = (LfEntity *)g_object_ref(g_ptr_array_index(self->entities,
 		                                                     self->entities->len - 1));
 		g_ptr_array_remove_index(self->entities, self->entities->len - 1);
+		g_hash_table_remove(self->wild, entity);
 		g_signal_emit(self, signals[SIGNAL_ENTITY_REMOVED], 0, entity);
 	}
+	g_hash_table_remove_all(self->wild);
+	g_hash_table_remove_all(self->wild_pixels);
 }
 
 /*
@@ -1047,6 +1107,201 @@ populate(LfEntityManager *self)
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* The streamed overworld's markers                                     */
+
+#define EXTERIOR_KEY "exterior"
+
+/* a map pixel's key in the wild tables (never 0: + 1) */
+static gpointer
+pixel_key(
+	gint x,
+	gint y
+){
+	return GINT_TO_POINTER(y * LF_MAP_PIXEL_WIDTH + x + 1);
+}
+
+/*
+ * spawn_pixel:
+ * The enemy markers of a loaded map pixel's scene (World of Daggerfall's
+ * camps, forts and towers: lf_wod_locations_instantiate()) become
+ * enemies, as a dungeon's markers do when it is entered: the same
+ * choice of enemy (fixed, random by the travel encounters' tables,
+ * aquatic only in water, the spawn filter), placed on the ground at the
+ * marker, the marker's team when it names one.  An enemy met before (its
+ * pixel left and come back) keeps its record: the dead stay dead, the
+ * hurt stay hurt, all back at their marker.
+ */
+static void
+spawn_pixel(
+	LfEntityManager *self,
+	LfOverworld     *overworld,
+	gint             x,
+	gint             y
+){
+	LfScene *scene;
+	gfloat origin[3];
+	guint count;
+	guint i;
+
+	if (self->catalog == NULL || g_hash_table_contains(self->wild_pixels, pixel_key(x, y)))
+		return;
+	scene = lf_overworld_get_pixel_scene(overworld, x, y);
+	if (scene == NULL || !lf_overworld_get_pixel_scene_origin(overworld, x, y, origin))
+		return;
+	g_hash_table_add(self->wild_pixels, pixel_key(x, y));
+
+	/* random markers draw from the wilderness table of the pixel */
+	{
+		LfEncounterContext context;
+		LfWorldTime *clock;
+
+		memset(&context, 0, sizeof(context));
+		context.space = LF_SPACE_EXTERIOR;
+		context.dungeon_type = -1;
+		context.building_type = -1;
+		context.world_climate = lf_maps_file_get_climate_index(lf_overworld_get_maps(overworld), x, y);
+		if (context.world_climate < 0)
+			context.world_climate = LF_CLIMATE_DEFAULT;
+		clock = lf_world_get_clock(self->world);
+		context.is_day = clock != NULL ? lf_world_time_is_day(clock) : TRUE;
+		self->wild_table = lf_encounters_choose_table(&context);
+	}
+
+	count = lf_scene_get_spawn_count(scene);
+	for (i = 0; i < count; i++) {
+		g_autoptr(LfEnemy) enemy = NULL;
+		g_autofree gchar *key = NULL;
+		const LfSceneSpawn *marker;
+		LfSceneSpawn spawn;
+		GVariant *record;
+		gboolean restored;
+
+		marker = lf_scene_get_spawn(scene, i);
+		if (marker->kind != LF_SPAWN_KIND_FIXED_ENEMY && marker->kind != LF_SPAWN_KIND_RANDOM_ENEMY)
+			continue;
+		/* scene positions are relative to the pixel's anchor */
+		spawn = *marker;
+		spawn.position[0] += origin[0];
+		spawn.position[1] += origin[1];
+		spawn.position[2] += origin[2];
+		enemy = enemy_from_spawn(self, &spawn);
+		if (enemy == NULL)
+			continue;
+		if (spawn.team_override > 0)
+			lf_entity_set_team(LF_ENTITY(enemy), (LfMobileTeam)(spawn.team_override - 1));
+
+		key = load_id_key(spawn.load_id);
+		restored = FALSE;
+		record = (GVariant *)g_hash_table_lookup(self->wild_records, key);
+		if (record != NULL) {
+			gfloat feet[3];
+
+			/* the record's position is in an older frame: back to the marker */
+			lf_entity_get_position(LF_ENTITY(enemy), feet);
+			restored = apply_record(self, enemy, record);
+			lf_entity_set_position(LF_ENTITY(enemy), feet);
+		}
+		g_hash_table_insert(self->wild, enemy, pixel_key(x, y));
+		add_full(self, LF_ENTITY(enemy), restored);
+	}
+	self->wild_table = NOT_WILD;
+}
+
+/* a map pixel unloaded: its enemies are remembered and removed */
+static void
+despawn_pixel(
+	LfEntityManager *self,
+	gint             x,
+	gint             y
+){
+	gpointer key;
+	guint i;
+
+	key = pixel_key(x, y);
+	if (!g_hash_table_remove(self->wild_pixels, key))
+		return;
+	for (i = self->entities->len; i > 0; i--) {
+		g_autoptr(LfEntity) entity = NULL;
+
+		entity = (LfEntity *)g_object_ref(g_ptr_array_index(self->entities, i - 1));
+		if (g_hash_table_lookup(self->wild, entity) != key)
+			continue;
+		store_wild(self, entity);
+		g_hash_table_remove(self->wild, entity);
+		g_ptr_array_remove_index(self->entities, i - 1);
+		g_signal_emit(self, signals[SIGNAL_ENTITY_REMOVED], 0, entity);
+	}
+}
+
+static gboolean
+in_exterior(LfEntityManager *self)
+{
+	return g_strcmp0(self->space_key, EXTERIOR_KEY) == 0;
+}
+
+/* LfOverworld::pixel-loaded while the exterior is the active space */
+static void
+on_pixel_loaded(
+	LfOverworld *overworld,
+	gint         x,
+	gint         y,
+	gpointer     user_data
+){
+	LfEntityManager *self;
+
+	self = LF_ENTITY_MANAGER(user_data);
+	if (in_exterior(self))
+		spawn_pixel(self, overworld, x, y);
+}
+
+/* LfOverworld::pixel-unloaded */
+static void
+on_pixel_unloaded(
+	LfOverworld *overworld,
+	gint         x,
+	gint         y,
+	gpointer     user_data
+){
+	(void)overworld;
+	despawn_pixel(LF_ENTITY_MANAGER(user_data), x, y);
+}
+
+/*
+ * populate_pixels:
+ * Entering the exterior: follows the world's overworld (connected once)
+ * and spawns the markers of every pixel already loaded; later pixels
+ * spawn as they load.
+ */
+static void
+populate_pixels(LfEntityManager *self)
+{
+	g_autoptr(GArray) pixels = NULL;
+	LfOverworld *overworld;
+	guint i;
+
+	if (self->world == NULL || !in_exterior(self))
+		return;
+	overworld = lf_world_get_overworld(self->world);
+	if (overworld == NULL)
+		return;
+	if (overworld != self->overworld) {
+		if (self->overworld != NULL) {
+			g_signal_handler_disconnect(self->overworld, self->pixel_loaded_handler);
+			g_signal_handler_disconnect(self->overworld, self->pixel_unloaded_handler);
+		}
+		g_set_weak_pointer(&self->overworld, overworld);
+		self->pixel_loaded_handler = g_signal_connect(overworld, "pixel-loaded",
+		                                              G_CALLBACK(on_pixel_loaded), self);
+		self->pixel_unloaded_handler = g_signal_connect(overworld, "pixel-unloaded",
+		                                                G_CALLBACK(on_pixel_unloaded), self);
+	}
+	pixels = lf_overworld_list_pixels(overworld);
+	for (i = 0; i < pixels->len; i++)
+		spawn_pixel(self, overworld, g_array_index(pixels, LfMapPixel, i).x,
+		            g_array_index(pixels, LfMapPixel, i).y);
+}
+
 /*
  * on_space_changed:
  * The old space's records are kept and its entities dropped; the new
@@ -1069,6 +1324,7 @@ on_space_changed(
 	self->space_key = lf_world_get_space_key(world);
 	g_hash_table_remove_all(self->hurt21);
 	populate(self);
+	populate_pixels(self);
 	/* M7 (enemy AI lane request 4): the navigator of a dungeon or an
 	 * interior (the walk grid or, M12, the navigation mesh, as
 	 * ai.navigation says) is baked during the transition, not at the
@@ -1355,6 +1611,7 @@ lf_entity_manager_clear(LfEntityManager *self)
 	drop_active(self);
 	g_hash_table_remove_all(self->spaces);
 	g_hash_table_remove_all(self->hurt21);
+	g_hash_table_remove_all(self->wild_records);
 	g_clear_pointer(&self->space_key, g_free);
 	self->next_dynamic_id = LF_ENTITY_DYNAMIC_LOAD_ID_BASE + 1;
 }
@@ -1520,7 +1777,11 @@ lf_entity_manager_restore_state(
 	g_hash_table_remove_all(self->hurt21);
 	g_free(self->space_key);
 	self->space_key = self->world != NULL ? lf_world_get_space_key(self->world) : NULL;
+	/* a loaded game's streamed pixels start afresh (their records are
+	 * not part of the save) */
+	g_hash_table_remove_all(self->wild_records);
 	populate(self);
+	populate_pixels(self);
 	return TRUE;
 }
 
