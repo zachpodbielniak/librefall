@@ -127,6 +127,8 @@ Consequences:
 
 Everything is unlit (no =LrgLightSet=); night only darkens the sky.  =lf_overworld_get_draw_distance()= is =(view distance + 0.5) x 819.2=; =LfGame= raises the camera's far plane to it (at least 2000) when the window is configured.
 
+=lf_overworld_draw_particles(eye)= (the pack-gaps unit) is a later pass: the particle systems of mod prefabs in the loaded pixel scenes (chimney and camp smoke) step by the time since the last draw and draw, each pixel's translated to its origin, after the opaque world and before the water and the weather ([[file:../mods/models.org][mods/models.org]], "Particle systems"); =LfGame= calls it outside, =lf_scene_draw_particles()= inside.
+
 =lf_overworld_release_gpu()= runs in =LfGame='s shutdown, before the window closes: terrain meshes are unloaded (CPU data stays) and pixel scenes are dropped, so no GL object outlives the context.  Afterwards the pixel records remain (terrain heights still answer ground queries) but have no scenes; restart with =lf_overworld_start_at_map_pixel()=.
 
 * In the game

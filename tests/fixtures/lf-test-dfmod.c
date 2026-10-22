@@ -200,8 +200,95 @@ tree_blob(Tree *t, GByteArray *out)
 	g_byte_array_unref(t->strings);
 }
 
+/* the CustomDoor MonoBehaviour's own type (a second class 114 type with
+ * another script's fields; written as 114) */
+#define CUSTOM_DOOR_TYPE (1114)
+
 /* the type trees, one per class, in the order of class_ids below */
-static const gint32 class_ids[] = { 142, 28, 49, 83, 115, 187, 43, 1, 4, 33, 23, 21, 64, 65, 114 };
+static const gint32 class_ids[] = { 142, 28, 49, 83, 115, 187, 43, 1, 4, 33, 23, 21, 64, 65, 114,
+                                    135, 136, 198, 199, CUSTOM_DOOR_TYPE };
+
+/* --- the pack-gaps unit: the particle system's fields --- */
+
+/* AnimationCurve: Keyframes (time, value, inSlope, outSlope) */
+static void
+n_curve(Tree *t, guint level, const gchar *name)
+{
+	node(t, level, "AnimationCurve", name, -1, 0, 0);
+	node(t, level + 1, "vector", "m_Curve", -1, 0, 0x8000);
+	node(t, level + 2, "Array", "Array", -1, 1, 0x4000);
+	n_int(t, level + 3, "size");
+	node(t, level + 3, "Keyframe", "data", 16, 0, 0);
+	n_float(t, level + 4, "time");
+	n_float(t, level + 4, "value");
+	n_float(t, level + 4, "inSlope");
+	n_float(t, level + 4, "outSlope");
+	n_int(t, level + 1, "m_PreInfinity");
+	n_int(t, level + 1, "m_PostInfinity");
+	n_int(t, level + 1, "m_RotationOrder");
+}
+
+/* MinMaxCurve: minMaxState (aligned), scalar, minScalar, the two curves */
+static void
+n_mmc(Tree *t, guint level, const gchar *name)
+{
+	node(t, level, "MinMaxCurve", name, -1, 0, 0);
+	node(t, level + 1, "UInt16", "minMaxState", 2, 0, 0x4000);
+	n_float(t, level + 1, "scalar");
+	n_float(t, level + 1, "minScalar");
+	n_curve(t, level + 1, "maxCurve");
+	n_curve(t, level + 1, "minCurve");
+}
+
+/* Gradient: eight keys, their colour and alpha times, the mode and counts */
+static void
+n_gradient(Tree *t, guint level, const gchar *name)
+{
+	guint i;
+
+	node(t, level, "Gradient", name, -1, 0, 0);
+	for (i = 0; i < 8; i++) {
+		gchar key[8];
+
+		g_snprintf(key, sizeof(key), "key%u", i);
+		n_floats(t, level + 1, "ColorRGBA", g_intern_string(key), "rgba");
+	}
+	for (i = 0; i < 8; i++) {
+		gchar key[8];
+
+		g_snprintf(key, sizeof(key), "ctime%u", i);
+		node(t, level + 1, "UInt16", g_intern_string(key), 2, 0, 0);
+	}
+	for (i = 0; i < 8; i++) {
+		gchar key[8];
+
+		g_snprintf(key, sizeof(key), "atime%u", i);
+		node(t, level + 1, "UInt16", g_intern_string(key), 2, 0, 0);
+	}
+	n_int(t, level + 1, "m_Mode");
+	n_byte(t, level + 1, "UInt8", "m_NumColorKeys", FALSE);
+	n_byte(t, level + 1, "UInt8", "m_NumAlphaKeys", TRUE);
+}
+
+/* MinMaxGradient: minMaxState (aligned), two colours, two gradients */
+static void
+n_mmg(Tree *t, guint level, const gchar *name)
+{
+	node(t, level, "MinMaxGradient", name, -1, 0, 0);
+	node(t, level + 1, "UInt16", "minMaxState", 2, 0, 0x4000);
+	n_floats(t, level + 1, "ColorRGBA", "minColor", "rgba");
+	n_floats(t, level + 1, "ColorRGBA", "maxColor", "rgba");
+	n_gradient(t, level + 1, "maxGradient");
+	n_gradient(t, level + 1, "minGradient");
+}
+
+/* a module: its enabled flag (aligned) first */
+static void
+n_module(Tree *t, guint level, const gchar *type)
+{
+	node(t, level, type, type, -1, 0, 0);
+	n_byte(t, level + 1, "bool", "enabled", TRUE);
+}
 
 static void
 write_tree(gint32 class_id, guint32 version, GByteArray *out)
@@ -395,6 +482,94 @@ write_tree(gint32 class_id, guint32 version, GByteArray *out)
 		n_floats(&t, 1, "Vector3f", "m_Size", "xyz");
 		n_floats(&t, 1, "Vector3f", "m_Center", "xyz");
 		break;
+	case 135:
+		node(&t, 0, "SphereCollider", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_pptr(&t, 1, "m_Material");
+		n_byte(&t, 1, "bool", "m_IsTrigger", FALSE);
+		n_byte(&t, 1, "bool", "m_Enabled", TRUE);
+		n_float(&t, 1, "m_Radius");
+		n_floats(&t, 1, "Vector3f", "m_Center", "xyz");
+		break;
+	case 136:
+		node(&t, 0, "CapsuleCollider", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_pptr(&t, 1, "m_Material");
+		n_byte(&t, 1, "bool", "m_IsTrigger", FALSE);
+		n_byte(&t, 1, "bool", "m_Enabled", TRUE);
+		n_float(&t, 1, "m_Radius");
+		n_float(&t, 1, "m_Height");
+		n_int(&t, 1, "m_Direction");
+		n_floats(&t, 1, "Vector3f", "m_Center", "xyz");
+		break;
+	case 198:
+		node(&t, 0, "ParticleSystem", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_float(&t, 1, "lengthInSec");
+		n_float(&t, 1, "simulationSpeed");
+		n_byte(&t, 1, "bool", "looping", FALSE);
+		n_byte(&t, 1, "bool", "prewarm", TRUE);
+		n_mmc(&t, 1, "startDelay");
+		n_int(&t, 1, "moveWithTransform");
+		n_module(&t, 1, "InitialModule");
+		n_mmc(&t, 2, "startLifetime");
+		n_mmc(&t, 2, "startSpeed");
+		n_mmg(&t, 2, "startColor");
+		n_mmc(&t, 2, "startSize");
+		n_mmc(&t, 2, "startRotation");
+		n_float(&t, 2, "randomizeRotationDirection");
+		n_int(&t, 2, "maxNumParticles");
+		n_mmc(&t, 2, "gravityModifier");
+		n_module(&t, 1, "ShapeModule");
+		n_int(&t, 2, "type");
+		n_float(&t, 2, "angle");
+		n_float(&t, 2, "length");
+		n_float(&t, 2, "radiusThickness");
+		n_floats(&t, 2, "Vector3f", "m_Position", "xyz");
+		n_floats(&t, 2, "Vector3f", "m_Rotation", "xyz");
+		n_floats(&t, 2, "Vector3f", "m_Scale", "xyz");
+		n_float(&t, 2, "randomDirectionAmount");
+		n_float(&t, 2, "sphericalDirectionAmount");
+		node(&t, 2, "MultiModeParameter", "radius", 8, 0, 0);
+		n_float(&t, 3, "value");
+		n_int(&t, 3, "mode");
+		node(&t, 2, "MultiModeParameter", "arc", 8, 0, 0);
+		n_float(&t, 3, "value");
+		n_int(&t, 3, "mode");
+		n_module(&t, 1, "EmissionModule");
+		n_mmc(&t, 2, "rateOverTime");
+		n_int(&t, 2, "m_BurstCount");
+		n_module(&t, 1, "SizeModule");
+		n_mmc(&t, 2, "curve");
+		n_module(&t, 1, "ColorModule");
+		n_mmg(&t, 2, "gradient");
+		n_module(&t, 1, "VelocityModule");
+		n_mmc(&t, 2, "x");
+		n_mmc(&t, 2, "y");
+		n_mmc(&t, 2, "z");
+		n_mmc(&t, 2, "speedModifier");
+		n_byte(&t, 2, "bool", "inWorldSpace", TRUE);
+		n_module(&t, 1, "NoiseModule");
+		break;
+	case 199:
+		node(&t, 0, "ParticleSystemRenderer", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_byte(&t, 1, "bool", "m_Enabled", TRUE);
+		n_pptr_vector(&t, 1, "m_Materials");
+		node(&t, 1, "UInt16", "m_RenderMode", 2, 0, 0x4000);
+		break;
+	case CUSTOM_DOOR_TYPE:
+		/* CustomDoor's serialized fields after the MonoBehaviour's own */
+		node(&t, 0, "MonoBehaviour", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_byte(&t, 1, "UInt8", "m_Enabled", TRUE);
+		n_pptr(&t, 1, "m_Script");
+		n_string(&t, 1, "m_Name");
+		n_int(&t, 1, "DoorType");
+		n_int(&t, 1, "StaticDoorCopied");
+		n_byte(&t, 1, "UInt8", "DisableClassicDoors", TRUE);
+		n_pptr(&t, 1, "DoorTrigger");
+		break;
 	case 114:
 		/* a RuntimeMaterials behaviour: Unity writes the script's fields
 		 * into the type tree after the MonoBehaviour's own */
@@ -491,6 +666,11 @@ class_of(LfTestDfmodKind kind)
 	case LF_TEST_DFMOD_MESH_COLLIDER: return 64;
 	case LF_TEST_DFMOD_BOX_COLLIDER:  return 65;
 	case LF_TEST_DFMOD_BEHAVIOUR:     return 114;
+	case LF_TEST_DFMOD_SPHERE_COLLIDER:   return 135;
+	case LF_TEST_DFMOD_CAPSULE_COLLIDER:  return 136;
+	case LF_TEST_DFMOD_PARTICLE_SYSTEM:   return 198;
+	case LF_TEST_DFMOD_PARTICLE_RENDERER: return 199;
+	case LF_TEST_DFMOD_CUSTOM_DOOR:       return CUSTOM_DOOR_TYPE;
 	default:                    return 43;
 	}
 }
@@ -515,6 +695,155 @@ put_float(GByteArray *b, gfloat f)
 
 	memcpy(&bits, &f, sizeof(bits));
 	put(b, bits, 4, FALSE);
+}
+
+/* --- the pack-gaps unit: the particle system's values --- */
+
+/* AnimationCurve of @n keys (time, value, in, out) */
+static void
+put_curve(GByteArray *b, const gfloat (*keys)[4], guint n)
+{
+	guint i;
+	guint k;
+
+	put(b, n, 4, FALSE);
+	for (i = 0; i < n; i++)
+		for (k = 0; k < 4; k++)
+			put_float(b, keys[i][k]);
+	put(b, 2, 4, FALSE);                      /* m_PreInfinity */
+	put(b, 2, 4, FALSE);                      /* m_PostInfinity */
+	put(b, 4, 4, FALSE);                      /* m_RotationOrder */
+}
+
+/* MinMaxCurve: @mode, the scalars, @keys as its max curve */
+static void
+put_mmc(GByteArray *b, guint mode, gfloat scalar, gfloat min, const gfloat (*keys)[4], guint n)
+{
+	put(b, mode, 2, FALSE);
+	align(b, 4);
+	put_float(b, scalar);
+	put_float(b, min);
+	put_curve(b, keys, n);
+	put_curve(b, NULL, 0);
+}
+
+/* a constant MinMaxCurve */
+static void
+put_constant(GByteArray *b, gfloat value)
+{
+	put_mmc(b, 0, value, value, NULL, 0);
+}
+
+/* Gradient: two white colour keys at 0 and 1, @n alpha keys */
+static void
+put_gradient(GByteArray *b, const gfloat *alpha, const gfloat *atime, guint n)
+{
+	guint i;
+
+	for (i = 0; i < 8; i++) {
+		put_float(b, 1.0f);
+		put_float(b, 1.0f);
+		put_float(b, 1.0f);
+		put_float(b, i < n ? alpha[i] : 1.0f);
+	}
+	for (i = 0; i < 8; i++)
+		put(b, i == 1 ? 65535 : 0, 2, FALSE);    /* ctime */
+	for (i = 0; i < 8; i++)
+		put(b, i < n ? (guint64)(atime[i] * 65535.0f + 0.5f) : 0, 2, FALSE);
+	put(b, 0, 4, FALSE);                      /* m_Mode: blend */
+	put(b, 2, 1, FALSE);
+	put(b, n > 0 ? n : 2, 1, FALSE);
+	align(b, 4);
+}
+
+/* MinMaxGradient: a colour (mode 0) or the alpha gradient (mode 1) */
+static void
+put_mmg(GByteArray *b, guint mode, const gfloat *color, const gfloat *alpha, const gfloat *atime, guint n)
+{
+	static const gfloat white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	guint i;
+
+	put(b, mode, 2, FALSE);
+	align(b, 4);
+	for (i = 0; i < 4; i++)
+		put_float(b, white[i]);
+	for (i = 0; i < 4; i++)
+		put_float(b, color != NULL ? color[i] : white[i]);
+	put_gradient(b, alpha, atime, n);
+	put_gradient(b, NULL, NULL, 0);
+}
+
+static void
+particle_object(const LfTestDfmodParticles *p, GByteArray *b)
+{
+	static const gfloat zero[3] = { 0.0f, 0.0f, 0.0f };
+	static const gfloat one[3] = { 1.0f, 1.0f, 1.0f };
+	guint i;
+
+	put_float(b, p->duration);
+	put_float(b, p->simulation_speed);
+	put(b, p->looping ? 1 : 0, 1, FALSE);
+	put(b, p->prewarm ? 1 : 0, 1, FALSE);
+	align(b, 4);
+	put_constant(b, 0.0f);                    /* startDelay */
+	put(b, p->world ? 1 : 0, 4, FALSE);
+	/* InitialModule */
+	put(b, 1, 1, FALSE);
+	align(b, 4);
+	put_constant(b, p->lifetime);
+	put_constant(b, p->speed);
+	put_mmg(b, 0, p->start_color, NULL, NULL, 0);
+	if (p->size_min > 0.0f)
+		put_mmc(b, 3, p->size, p->size_min, NULL, 0);
+	else
+		put_constant(b, p->size);
+	put_constant(b, 0.0f);                    /* startRotation */
+	put_float(b, 0.0f);
+	put(b, (guint64)(guint32)(p->max_particles > 0 ? p->max_particles : 1000), 4, FALSE);
+	put_constant(b, p->gravity);
+	/* ShapeModule */
+	put(b, p->shape >= 0 ? 1 : 0, 1, FALSE);
+	align(b, 4);
+	put(b, (guint64)(guint32)MAX(p->shape, 0), 4, FALSE);
+	put_float(b, p->angle);
+	put_float(b, 5.0f);
+	put_float(b, p->radius_thickness);
+	for (i = 0; i < 3; i++)
+		put_float(b, zero[i]);
+	for (i = 0; i < 3; i++)
+		put_float(b, p->shape_rotation[i]);
+	for (i = 0; i < 3; i++)
+		put_float(b, one[i]);
+	put_float(b, 0.0f);
+	put_float(b, 0.0f);
+	put_float(b, p->radius);
+	put(b, 0, 4, FALSE);
+	put_float(b, p->arc > 0.0f ? p->arc : 360.0f);
+	put(b, 0, 4, FALSE);
+	/* EmissionModule */
+	put(b, 1, 1, FALSE);
+	align(b, 4);
+	put_constant(b, p->rate);
+	put(b, 0, 4, FALSE);
+	/* SizeModule */
+	put(b, p->size_enabled ? 1 : 0, 1, FALSE);
+	align(b, 4);
+	put_mmc(b, p->n_size_keys > 0 ? 1 : 0, 1.0f, 1.0f, (const gfloat (*)[4])p->size_keys, p->n_size_keys);
+	/* ColorModule */
+	put(b, p->color_enabled ? 1 : 0, 1, FALSE);
+	align(b, 4);
+	put_mmg(b, 1, NULL, p->alpha, p->atime, p->n_alpha);
+	/* VelocityModule */
+	put(b, p->velocity_enabled ? 1 : 0, 1, FALSE);
+	align(b, 4);
+	for (i = 0; i < 3; i++)
+		put_constant(b, p->velocity[i]);
+	put_constant(b, 1.0f);
+	put(b, p->velocity_world ? 1 : 0, 1, FALSE);
+	align(b, 4);
+	/* NoiseModule */
+	put(b, p->noise_enabled ? 1 : 0, 1, FALSE);
+	align(b, 4);
 }
 
 /* the prefab classes' fields */
@@ -588,9 +917,18 @@ prefab_object(const LfTestDfmodAsset *a, GByteArray *b)
 		put_float(b, st ? a->v[5] : 1.0f);
 		put_float(b, st ? a->v[6] : 0.0f);
 		put_float(b, st ? a->v[7] : 0.0f);
-		put(b, 1, 4, FALSE);                  /* m_Floats: _Mode */
+		/* m_Floats: _Mode, and (pack gaps) _DstBlend, _ColorMode */
+		put(b, 1u + (a->dst_blend != 0 ? 1u : 0u) + (a->color_mode != 0 ? 1u : 0u), 4, FALSE);
 		put_ustr(b, "_Mode", 5);
 		put_float(b, (gfloat)a->format);
+		if (a->dst_blend != 0) {
+			put_ustr(b, "_DstBlend", 9);
+			put_float(b, (gfloat)a->dst_blend);
+		}
+		if (a->color_mode != 0) {
+			put_ustr(b, "_ColorMode", 10);
+			put_float(b, (gfloat)a->color_mode);
+		}
 		put(b, 1, 4, FALSE);                  /* m_Colors: _Color */
 		put_ustr(b, "_Color", 6);
 		for (i = 0; i < 4; i++)
@@ -612,13 +950,58 @@ prefab_object(const LfTestDfmodAsset *a, GByteArray *b)
 		g_byte_array_set_size(b, 0);
 		put_pptr(b, a->owner);
 		put_pptr(b, 0);
-		put(b, 0, 1, FALSE);
+		put(b, a->trigger ? 1 : 0, 1, FALSE);
 		put(b, a->inactive ? 0 : 1, 1, FALSE);
 		align(b, 4);
 		for (i = 0; i < 3; i++)
 			put_float(b, a->v[3 + i]);        /* m_Size */
 		for (i = 0; i < 3; i++)
 			put_float(b, a->v[i]);            /* m_Center */
+		break;
+	case LF_TEST_DFMOD_SPHERE_COLLIDER:
+	case LF_TEST_DFMOD_CAPSULE_COLLIDER:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put_pptr(b, 0);
+		put(b, 0, 1, FALSE);
+		put(b, a->inactive ? 0 : 1, 1, FALSE);
+		align(b, 4);
+		put_float(b, a->v[3]);                /* m_Radius */
+		if (a->kind == LF_TEST_DFMOD_CAPSULE_COLLIDER) {
+			put_float(b, a->v[4]);            /* m_Height */
+			put(b, (guint64)(guint32)a->format, 4, FALSE);
+		}
+		for (i = 0; i < 3; i++)
+			put_float(b, a->v[i]);            /* m_Center */
+		break;
+	case LF_TEST_DFMOD_PARTICLE_SYSTEM:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		particle_object(a->particles, b);
+		break;
+	case LF_TEST_DFMOD_PARTICLE_RENDERER:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put(b, a->inactive ? 0 : 1, 1, FALSE);
+		align(b, 4);
+		put(b, a->n_refs, 4, FALSE);
+		for (i = 0; i < a->n_refs; i++)
+			put_pptr(b, a->refs[i]);
+		put(b, (guint64)(guint32)a->format, 2, FALSE);
+		align(b, 4);
+		break;
+	case LF_TEST_DFMOD_CUSTOM_DOOR:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put(b, 1, 1, FALSE);
+		align(b, 4);
+		put_pptr(b, a->refs[0]);
+		put_ustr(b, "", 0);
+		put(b, (guint64)(guint32)(gint)a->v[0], 4, FALSE);
+		put(b, (guint64)(guint32)(gint)a->v[1], 4, FALSE);
+		put(b, a->v[2] != 0.0f ? 1 : 0, 1, FALSE);
+		align(b, 4);
+		put_pptr(b, a->refs[1]);
 		break;
 	case LF_TEST_DFMOD_BEHAVIOUR:
 		g_byte_array_set_size(b, 0);
@@ -913,13 +1296,16 @@ serialized_file(const LfTestDfmodOptions *o, const LfTestDfmodAsset *assets, gui
 	for (i = 0; i < G_N_ELEMENTS(class_ids); i++) {
 		static const guint8 hash[16] = { 0 };
 
-		put(meta, (guint32)class_ids[i], 4, FALSE);
+		gboolean behaviour;
+
+		behaviour = class_ids[i] == 114 || class_ids[i] == CUSTOM_DOOR_TYPE;
+		put(meta, behaviour ? 114u : (guint32)class_ids[i], 4, FALSE);
 		if (version >= 16)
 			put(meta, 0, 1, FALSE);
 		if (version >= 17)
-			put(meta, class_ids[i] == 114 ? 0 : 0xffff, 2, FALSE);
+			put(meta, behaviour ? 0 : 0xffff, 2, FALSE);
 		/* a MonoBehaviour carries its script's hash first */
-		if (class_ids[i] == 114)
+		if (behaviour)
 			g_byte_array_append(meta, hash, 16);
 		g_byte_array_append(meta, hash, 16);
 		if (!o->no_type_trees) {

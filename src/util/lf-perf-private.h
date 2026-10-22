@@ -47,6 +47,7 @@ typedef enum {
 	LF_PERF_SHADOWS,     /* M14: the shadow passes (their draws count here too) */
 	LF_PERF_WORLD_LOOK,  /* M14 (U14.3): horizon ring, trees, grass, shaded water */
 	LF_PERF_MW,          /* M14 (U14.4): the Morrowind bodies, arms and their poses */
+	LF_PERF_PARTICLES,   /* pack gaps: mod prefabs' particle systems (step and draw) */
 	LF_PERF_N_STAGES
 } LfPerfStage;
 
@@ -60,6 +61,7 @@ typedef enum {
 	LF_PERF_COUNT_SCENES,        /* pixel scenes drawn */
 	LF_PERF_COUNT_SCENES_CULLED, /* pixel scenes skipped by culling */
 	LF_PERF_COUNT_CHUNKS,        /* terrain chunks drawn */
+	LF_PERF_COUNT_PARTICLES,     /* pack gaps: prefab particles alive in the drawn scenes */
 	LF_PERF_N_COUNTERS
 } LfPerfCounter;
 

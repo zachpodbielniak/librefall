@@ -30,6 +30,8 @@
 #include "mod/lf-dfmod-private.h"
 #include "assets/lf-prefab-models-private.h"
 #include "formats/lf-mesh-private.h"
+#include "world/lf-scene-private.h"
+#include "world/lf-particle-fx-private.h"
 
 #define EPS (1e-3f)
 
@@ -992,6 +994,438 @@ test_name_rules(void)
 	g_assert_null(lf_dfmod_find_prefab(mod, "1001"));
 }
 
+/* ------------------------------------------------------------------ */
+/* the pack-gaps unit: particle systems, round colliders, CustomDoor   */
+/* ------------------------------------------------------------------ */
+
+/* chimney smoke, as the packs' (our own numbers): 4 a second, 2 s, a
+ * sphere of 0.1 m, rising at 1 m/s (velocity module, world), shrinking,
+ * fading out; a NoiseModule librefall does not simulate */
+static const LfTestDfmodParticles SMOKE = {
+	2.0f, 1.0f, TRUE, FALSE, TRUE,
+	2.0f, 0.1f, 1.0f, 0.0f, 4.0f, 0.0f, { 1.0f, 1.0f, 1.0f, 1.0f }, 100,
+	0, 25.0f, 0.1f, 0.0f, 360.0f, { 0.0f, 0.0f, 0.0f },
+	TRUE, 2, { { 0.0f, 1.0f, -1.0f, -1.0f }, { 1.0f, 0.0f, -1.0f, -1.0f } },
+	TRUE, 2, { 1.0f, 0.0f }, { 0.0f, 1.0f },
+	TRUE, { 0.0f, 1.0f, 0.0f }, TRUE,
+	TRUE
+};
+
+/* a particle-only prefab @name: a ParticleSystem with @p and a renderer
+ * drawing an additive, Color-mode material with a 2 x 2 texture; the
+ * renderer's index in *@out_renderer */
+static guint
+smoke_prefab(
+	Bundle                     *b,
+	const gchar                *name,
+	const LfTestDfmodParticles *p,
+	GBytes                     *pixels,
+	guint                      *out_renderer
+){
+	guint go;
+	guint ps;
+	guint r;
+	guint tex;
+	guint m;
+
+	go = node_new(b, name, -1, NULL, NULL, NULL, NULL);
+	ps = component(b, go, LF_TEST_DFMOD_PARTICLE_SYSTEM);
+	b->a[ps].particles = p;
+	tex = add(b, LF_TEST_DFMOD_TEXTURE, "Smoke");
+	b->a[tex].format = 4;
+	b->a[tex].width = 2;
+	b->a[tex].height = 2;
+	b->a[tex].data = pixels;
+	m = material(b, "Smoke", LF_TEST_DFMOD_REF(tex), 1.0f, 1.0f, 1.0f);
+	b->a[m].dst_blend = 1;
+	b->a[m].color_mode = 4;
+	r = component(b, go, LF_TEST_DFMOD_PARTICLE_RENDERER);
+	b->a[r].refs[0] = LF_TEST_DFMOD_REF(m);
+	b->a[r].n_refs = 1;
+	if (out_renderer != NULL)
+		*out_renderer = r;
+	return go;
+}
+
+typedef struct {
+	guint  n;
+	gfloat min[3];
+	gfloat max[3];
+	gfloat smallest;
+	gfloat largest;
+} Spread;
+
+static void
+spread_particle(
+	const LrgParticle *p,
+	gpointer           user_data
+){
+	Spread *s;
+	gfloat at[3];
+	guint k;
+
+	s = (Spread *)user_data;
+	at[0] = p->position_x;
+	at[1] = p->position_y;
+	at[2] = p->position_z;
+	for (k = 0; k < 3; k++) {
+		s->min[k] = s->n == 0 ? at[k] : MIN(s->min[k], at[k]);
+		s->max[k] = s->n == 0 ? at[k] : MAX(s->max[k], at[k]);
+	}
+	s->smallest = s->n == 0 ? p->size : MIN(s->smallest, p->size);
+	s->largest = s->n == 0 ? p->size : MAX(s->largest, p->size);
+	s->n++;
+}
+
+/* a prefab of only a ParticleSystem reads its modules (the one it does
+ * not simulate named), is a model of its id (an id ARCH3D lacks), and a
+ * town block placing it gets an emitter whose smoke rises from it */
+static void
+test_particles(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const guint8 px[16] = { 255, 255, 255, 255,  255, 255, 255, 128,
+	                               255, 255, 255, 128,  255, 255, 255, 0 };
+	g_autoptr(GBytes) pixels = g_bytes_new_static(px, sizeof(px));
+	g_autoptr(GBytes) rmb = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	const LfDfmodPrefabParticles *rec;
+	const LfParticleFxDef *def;
+	LfParticleFxSet *fx;
+	LfBuildOptions options;
+	Spread spread;
+	gfloat at[3];
+	gfloat eye[3];
+	LfMesh *m;
+	guint n;
+	Bundle b;
+
+	(void)data;
+	memset(&b, 0, sizeof(b));
+	(void)smoke_prefab(&b, "52991", &SMOKE, pixels, NULL);
+
+	/* --- the reader --- */
+	mod = open_bundle(&b, "smokemod");
+	prefab = load(mod, "52991", &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(prefab->parts->len, ==, 0);
+	g_assert_cmpuint(prefab->n_triangles, ==, 0);
+	g_assert_cmpuint(prefab->particles->len, ==, 1);
+	g_assert_cmpuint(prefab->skipped->len, ==, 0);
+	g_assert_true(lf_prefab_models_draws(prefab));
+	rec = (const LfDfmodPrefabParticles *)g_ptr_array_index(prefab->particles, 0);
+	g_assert_cmpfloat_with_epsilon(lf_fx_min_max_evaluate(&rec->params.rate, 0.0f, 0.5f), 4.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(lf_fx_min_max_evaluate(&rec->params.start_lifetime, 0.0f, 0.5f), 2.0f,
+	                               EPS);
+	g_assert_cmpint(rec->params.shape, ==, LF_FX_SHAPE_SPHERE);
+	g_assert_cmpfloat_with_epsilon(rec->params.radius, 0.1f, EPS);
+	g_assert_true(rec->params.looping);
+	g_assert_true(rec->params.world_space);
+	g_assert_true(rec->params.size_enabled);
+	g_assert_cmpuint(rec->params.size.max_curve.n_keys, ==, 2);
+	g_assert_cmpfloat_with_epsilon(lf_fx_min_max_evaluate(&rec->params.size, 0.5f, 0.5f), 0.5f, EPS);
+	g_assert_true(rec->params.color_enabled);
+	g_assert_cmpfloat_with_epsilon(rec->params.color.max_gradient.alpha[1], 0.0f, EPS);
+	g_assert_true(rec->params.velocity_enabled);
+	g_assert_true(rec->params.velocity_world);
+	g_assert_nonnull(rec->params.skipped);
+	g_assert_nonnull(strstr(rec->params.skipped, "NoiseModule"));
+	g_assert_nonnull(rec->material);
+	g_assert_true(rec->material->additive);
+	g_assert_true(rec->material->color_mode_color);
+	g_assert_nonnull(rec->material->texture);
+
+	/* --- a model of its own id: no triangles, one particle system --- */
+	mount(f, &b, "smokemod");
+	m = lf_assets_get_mesh(f->assets, 52991, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(m);
+	g_assert_cmpuint(lf_mesh_get_triangle_count(m), ==, 0);
+	g_assert_nonnull(lf_mesh_get_particles(m));
+	g_assert_cmpuint(lf_mesh_get_particles(m)->len, ==, 1);
+	def = (const LfParticleFxDef *)g_ptr_array_index(lf_mesh_get_particles(m), 0);
+	g_assert_true(def->params.additive);
+	g_assert_true(def->params.color_hue);
+	g_assert_nonnull(def->image);
+	g_assert_nonnull(def->texture_key);
+
+	/* --- a town block places it: an emitter at the model --- */
+	rmb = lf_tb_rmb(52991, 1024, 2048, 0);
+	block = lf_rmb_block_new_from_bytes(rmb, "TESTSMOK.RMB", &error);
+	g_assert_no_error(error);
+	lf_build_options_init(&options);
+	g_assert_true(lf_location_builder_add_rmb(f->scene, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+	fx = lf_scene_get_particles(f->scene);
+	g_assert_nonnull(fx);
+	g_assert_cmpuint(lf_particle_fx_set_get_emitter_count(fx), ==, 1);
+	g_assert_true(lf_particle_fx_set_get_emitter(fx, 0, at, &n));
+	g_assert_cmpuint(n, ==, 0);
+	/* where the builder placed the model (its origin: the mesh has no
+	 * bounds), the building at (1024, 2048) Daggerfall units */
+	{
+		gboolean found;
+		guint i;
+
+		found = FALSE;
+		for (i = 0; i < lf_scene_get_placement_count(f->scene); i++) {
+			guint32 id;
+			gfloat centre[3];
+
+			g_assert_true(lf_scene_get_placement(f->scene, i, &id, centre, NULL));
+			if (id != 52991)
+				continue;
+			found = TRUE;
+			g_assert_cmpfloat_with_epsilon(at[0], centre[0], 0.05f);
+			g_assert_cmpfloat_with_epsilon(at[1], centre[1], 0.05f);
+			g_assert_cmpfloat_with_epsilon(at[2], centre[2], 0.05f);
+		}
+		g_assert_true(found);
+		g_assert_cmpfloat_with_epsilon(at[0], 1024.0f / 40.0f, 0.05f);
+	}
+	g_assert_false(lf_particle_fx_set_get_emitter(fx, 1, NULL, NULL));
+
+	/* a second at 4 a second: about eight alive, rising above it */
+	eye[0] = at[0] + 5.0f;
+	eye[1] = at[1];
+	eye[2] = at[2];
+	lf_scene_step_particles(f->scene, 2.0f, eye);
+	g_assert_cmpuint(lf_particle_fx_set_get_active_emitter_count(fx), ==, 1);
+	g_assert_true(lf_particle_fx_set_get_emitter(fx, 0, NULL, &n));
+	g_assert_cmpuint(n, >=, 6);
+	g_assert_cmpuint(n, <=, 9);
+	memset(&spread, 0, sizeof(spread));
+	lf_particle_fx_set_foreach(fx, spread_particle, &spread);
+	g_assert_cmpuint(spread.n, ==, n);
+	g_assert_cmpfloat(spread.min[1], >=, at[1] - 0.15f);
+	g_assert_cmpfloat(spread.max[1], >, at[1] + 0.8f);
+	g_assert_cmpfloat(spread.max[1], <, at[1] + 2.5f);
+	g_assert_cmpfloat(fabsf(spread.max[0] - at[0]), <, 0.5f);
+	/* the size over lifetime shrinks the old ones */
+	g_assert_cmpfloat(spread.smallest, <, spread.largest);
+	g_assert_cmpfloat(spread.largest, <=, 1.0f + EPS);
+}
+
+/* what is not drawn: a ParticleSystem without a renderer, with a disabled
+ * one, with render mode None; such a prefab draws nothing and is passed
+ * over for an id ARCH3D has (the classic model stays) */
+static void
+test_particles_not_drawn(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const guint8 px[4] = { 255, 255, 255, 255 };
+	g_autoptr(GBytes) pixels = g_bytes_new_static(px, sizeof(px));
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(GError) error = NULL;
+	LfMesh *m;
+	Bundle b;
+	guint go;
+	guint ps;
+	guint r;
+
+	(void)data;
+	memset(&b, 0, sizeof(b));
+	go = node_new(&b, "lonely", -1, NULL, NULL, NULL, NULL);
+	ps = component(&b, go, LF_TEST_DFMOD_PARTICLE_SYSTEM);
+	b.a[ps].particles = &SMOKE;
+	(void)smoke_prefab(&b, "disabled", &SMOKE, pixels, &r);
+	b.a[r].inactive = TRUE;
+	(void)smoke_prefab(&b, "1000", &SMOKE, pixels, &r);
+	b.a[r].format = 5;   /* ParticleSystemRenderMode.None */
+	mod = open_bundle(&b, "quietmod");
+	{
+		g_autoptr(LfDfmodPrefab) p = load(mod, "lonely", &error);
+
+		g_assert_no_error(error);
+		g_assert_cmpuint(p->particles->len, ==, 0);
+		g_assert_false(lf_prefab_models_draws(p));
+	}
+	{
+		g_autoptr(LfDfmodPrefab) p = load(mod, "disabled", &error);
+
+		g_assert_no_error(error);
+		g_assert_cmpuint(p->particles->len, ==, 0);
+	}
+	mount(f, &b, "quietmod");
+	m = lf_assets_get_mesh(f->assets, 1000, &error);
+	g_assert_no_error(error);
+	g_assert_false(lf_mesh_is_replacement(m));
+	g_assert_null(lf_mesh_get_particles(m));
+}
+
+/* a SphereCollider and a CapsuleCollider collide (their triangles span
+ * the shapes); a disabled sphere is left out */
+static void
+test_round_colliders(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	LfMesh *m;
+	LfMesh *collider;
+	gfloat lo[3];
+	gfloat hi[3];
+	Bundle b;
+	guint go;
+	guint r;
+	guint c;
+
+	(void)data;
+	memset(&b, 0, sizeof(b));
+	go = node_new(&b, "888888", -1, NULL, NULL, NULL, NULL);
+	r = draw(&b, go, mesh(&b, "tri", TRI_POS, NULL, NULL, 3, TRI_IDX, TRI_ONE, 1, FALSE));
+	renderer_material(&b, r, LF_TEST_DFMOD_REF(material(&b, "grey", 0, 0.5f, 0.5f, 0.5f)));
+	/* a sphere of radius 1 one metre up */
+	c = component(&b, go, LF_TEST_DFMOD_SPHERE_COLLIDER);
+	b.a[c].v[1] = 1.0f;
+	b.a[c].v[3] = 1.0f;
+	/* a capsule along X: radius 0.5, 4 m long, centred 3 m east */
+	c = component(&b, go, LF_TEST_DFMOD_CAPSULE_COLLIDER);
+	b.a[c].v[0] = 3.0f;
+	b.a[c].v[3] = 0.5f;
+	b.a[c].v[4] = 4.0f;
+	b.a[c].format = 0;
+	/* a disabled sphere far away */
+	c = component(&b, go, LF_TEST_DFMOD_SPHERE_COLLIDER);
+	b.a[c].v[0] = 100.0f;
+	b.a[c].v[3] = 1.0f;
+	b.a[c].inactive = TRUE;
+	mount(f, &b, "roundmod");
+
+	m = lf_assets_get_mesh(f->assets, 888888, &error);
+	g_assert_no_error(error);
+	collider = lf_mesh_get_collision_mesh(m);
+	g_assert_nonnull(collider);
+	g_assert_true(collider != m);
+	g_assert_cmpuint(lf_mesh_get_triangle_count(collider), >, 80);
+	/* Daggerfall units (40 a metre, Y down): the sphere spans x -1 .. 1,
+	 * y 0 .. 2 m; the capsule x 1 .. 5 m (the tessellation is inscribed:
+	 * a side may fall short by 5%) */
+	lf_mesh_get_bounds(collider, lo, hi);
+	g_assert_cmpfloat(lo[0], <=, -38.0f);
+	g_assert_cmpfloat(lo[0], >=, -40.0f - EPS);
+	g_assert_cmpfloat_with_epsilon(hi[0], 200.0f, 0.5f);
+	g_assert_cmpfloat_with_epsilon(lo[1], -80.0f, 0.5f);
+	g_assert_cmpfloat(hi[1], >=, 18.0f);
+	g_assert_cmpfloat(hi[1], <=, 20.0f + EPS);
+}
+
+/* CustomDoor: a building door of the prefab's own trigger box (its
+ * thinnest side the normal) beside the classic doors, keyed to the
+ * building; a door without a trigger box is listed skipped */
+static void
+test_custom_door(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GBytes) rmb = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	const LfMeshCustomDoor *door;
+	LfBuildOptions options;
+	const LfSceneObjectStaticDoor *sd;
+	LfBuildingKey wanted;
+	LfMesh *m;
+	Bundle b;
+	guint go;
+	guint root;
+	guint child;
+	guint r;
+	guint box;
+	guint script;
+	guint cd;
+	guint i;
+	guint doors;
+	guint keyed;
+
+	(void)data;
+	memset(&b, 0, sizeof(b));
+	go = node_new(&b, "999999", -1, NULL, NULL, NULL, &root);
+	r = draw(&b, go, mesh(&b, "cross", CROSS_POS, CROSS_NRM, CROSS_UV, 8, CROSS_IDX, CROSS_ONE, 1,
+	                      FALSE));
+	renderer_material(&b, r, LF_TEST_DFMOD_REF(material(&b, "grey", 0, 0.5f, 0.5f, 0.5f)));
+	/* the trigger: 0.2 x 2 x 1 m, 2 m east, 1 m up */
+	box = component(&b, go, LF_TEST_DFMOD_BOX_COLLIDER);
+	b.a[box].v[0] = 2.0f;
+	b.a[box].v[1] = 1.0f;
+	b.a[box].v[3] = 0.2f;
+	b.a[box].v[4] = 2.0f;
+	b.a[box].v[5] = 1.0f;
+	b.a[box].trigger = TRUE;
+	script = add(&b, LF_TEST_DFMOD_SCRIPT, "CustomDoor");
+	cd = component(&b, go, LF_TEST_DFMOD_CUSTOM_DOOR);
+	b.a[cd].refs[0] = LF_TEST_DFMOD_REF(script);
+	b.a[cd].refs[1] = LF_TEST_DFMOD_REF(box);
+	b.a[cd].v[0] = 1.0f;    /* DoorTypes.Building */
+	b.a[cd].v[1] = -1.0f;   /* its own door */
+	/* a child with a CustomDoor and no box: skipped */
+	child = node_new(&b, "nobox", (gint)root, NULL, NULL, NULL, NULL);
+	cd = component(&b, child, LF_TEST_DFMOD_CUSTOM_DOOR);
+	b.a[cd].refs[0] = LF_TEST_DFMOD_REF(script);
+	b.a[cd].v[0] = 1.0f;
+	b.a[cd].v[1] = -1.0f;
+	mod = open_bundle(&b, "doormod");
+	prefab = load(mod, "999999", &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(prefab->doors->len, ==, 1);
+	g_assert_cmpuint(prefab->colliders->len, ==, 0);   /* the trigger does not collide */
+	g_assert_cmpuint(prefab->skipped->len, ==, 1);
+	g_assert_nonnull(strstr((const gchar *)g_ptr_array_index(prefab->skipped, 0), "CustomDoor"));
+
+	mount(f, &b, "doormod");
+	m = lf_assets_get_mesh(f->assets, 999999, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(lf_mesh_get_custom_doors(m));
+	g_assert_cmpuint(lf_mesh_get_custom_doors(m)->len, ==, 1);
+	door = &g_array_index(lf_mesh_get_custom_doors(m), LfMeshCustomDoor, 0);
+	g_assert_cmpint(door->type, ==, LF_STATIC_DOOR_TYPE_BUILDING);
+	g_assert_cmpfloat_with_epsilon(door->centre[0], 2.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(door->centre[1], 1.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(door->normal[0], 1.0f, EPS);
+	/* the hit box is as deep as it is wide on its normal's axis */
+	g_assert_cmpfloat_with_epsilon(door->size[0], 1.0f, EPS);
+
+	rmb = lf_tb_rmb(999999, 1024, 2048, 0);
+	block = lf_rmb_block_new_from_bytes(rmb, "TESTCDOR.RMB", &error);
+	g_assert_no_error(error);
+	lf_build_options_init(&options);
+	g_assert_true(lf_location_builder_add_rmb(f->scene, block, 2, 3, &options, &error));
+	g_assert_no_error(error);
+	doors = 0;
+	keyed = 0;
+	for (i = 0; i < lf_scene_get_object_count(f->scene); i++) {
+		LfSceneObject *o;
+		const LfBuildingKey *key;
+
+		o = lf_scene_get_object(f->scene, i);
+		if (lf_scene_object_get_kind(o) != LF_SCENE_OBJECT_KIND_STATIC_DOOR)
+			continue;
+		sd = lf_scene_object_get_static_door(o);
+		/* the custom door: its box in model space, its normal +X */
+		if (sd == NULL || fabsf(sd->centre[0] - 2.0f) > EPS || fabsf(sd->centre[1] - 1.0f) > EPS)
+			continue;
+		doors++;
+		g_assert_cmpfloat_with_epsilon(sd->normal[0], 1.0f, EPS);
+		key = lf_scene_object_get_building(o);
+		if (key != NULL && key->block_x == 2 && key->block_y == 3 && key->record == 0)
+			keyed++;
+	}
+	g_assert_cmpuint(doors, ==, 1);
+	g_assert_cmpuint(keyed, ==, 1);
+	wanted.block_x = 2;
+	wanted.block_y = 3;
+	wanted.record = 0;
+	wanted.door_index = 0;
+	g_assert_nonnull(lf_scene_find_building_door(f->scene, &wanted, FALSE));
+}
+
 gint
 main(
 	gint    argc,
@@ -1015,5 +1449,13 @@ main(
 	g_test_add("/dfmod-prefab/names-and-precedence", Fixture, NULL, fixture_setup,
 	           test_names_and_precedence, fixture_teardown);
 	g_test_add_func("/dfmod-prefab/name-rules", test_name_rules);
+	g_test_add("/dfmod-prefab/particles", Fixture, NULL, fixture_setup, test_particles,
+	           fixture_teardown);
+	g_test_add("/dfmod-prefab/particles-not-drawn", Fixture, NULL, fixture_setup,
+	           test_particles_not_drawn, fixture_teardown);
+	g_test_add("/dfmod-prefab/round-colliders", Fixture, NULL, fixture_setup, test_round_colliders,
+	           fixture_teardown);
+	g_test_add("/dfmod-prefab/custom-door", Fixture, NULL, fixture_setup, test_custom_door,
+	           fixture_teardown);
 	return g_test_run();
 }

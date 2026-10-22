@@ -99,11 +99,11 @@ static gchar *configured_log;
 
 static const gchar *const stage_names[LF_PERF_N_STAGES] = {
 	"update", "stream", "light", "sky", "terrain", "models", "flats", "actors", "ui", "upload",
-	"shadows", "look", "mw"
+	"shadows", "look", "mw", "fx"
 };
 
 static const gchar *const counter_names[LF_PERF_N_COUNTERS] = {
-	"flats", "flat-batches", "scenes", "scenes-culled", "chunks"
+	"flats", "flat-batches", "scenes", "scenes-culled", "chunks", "particles"
 };
 
 /* the monotonic clock in nanoseconds */

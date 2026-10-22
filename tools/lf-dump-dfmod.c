@@ -152,8 +152,41 @@ print_prefab(
 		c = (LfDfmodPrefabCollider *)g_ptr_array_index(prefab->colliders, i);
 		if (c->kind == LF_DFMOD_COLLIDER_BOX)
 			g_print("      collider box %.3g x %.3g x %.3g\n", c->size[0], c->size[1], c->size[2]);
+		else if (c->kind == LF_DFMOD_COLLIDER_SPHERE)
+			g_print("      collider sphere radius %.3g\n", c->radius);
+		else if (c->kind == LF_DFMOD_COLLIDER_CAPSULE)
+			g_print("      collider capsule radius %.3g height %.3g axis %c\n", c->radius, c->height,
+			        "XYZ"[CLAMP(c->direction, 0, 2)]);
 		else
 			g_print("      collider mesh %s (%u triangles)\n", c->mesh->name, c->mesh->n_triangles);
+	}
+	/* pack gaps: the particle systems and CustomDoors */
+	for (i = 0; i < prefab->particles->len; i++) {
+		LfDfmodPrefabParticles *p;
+
+		p = (LfDfmodPrefabParticles *)g_ptr_array_index(prefab->particles, i);
+		g_print("      particles on %s: %g/s, life %g s, size %g, speed %g, gravity %g, shape %d, "
+		        "simulation x%g%s%s, material %s%s\n", p->node,
+		        lf_fx_min_max_evaluate(&p->params.rate, 0.0f, 1.0f),
+		        lf_fx_min_max_evaluate(&p->params.start_lifetime, 0.0f, 1.0f),
+		        lf_fx_min_max_evaluate(&p->params.start_size, 0.0f, 1.0f),
+		        lf_fx_min_max_evaluate(&p->params.start_speed, 0.0f, 1.0f),
+		        lf_fx_min_max_evaluate(&p->params.gravity, 0.0f, 1.0f), p->params.unity_shape,
+		        p->params.simulation_speed, p->params.prewarm ? ", prewarm" : "",
+		        p->params.looping ? ", loops" : "",
+		        p->material != NULL ? p->material->name : "none",
+		        p->material != NULL && p->material->additive ? " (additive)" : "");
+		if (p->params.skipped != NULL)
+			g_print("        not simulated: %s\n", p->params.skipped);
+	}
+	for (i = 0; i < prefab->doors->len; i++) {
+		LfDfmodCustomDoor *d;
+
+		d = &g_array_index(prefab->doors, LfDfmodCustomDoor, i);
+		g_print("      custom door type %d%s%s, trigger %.3g x %.3g x %.3g at (%.3g, %.3g, %.3g)\n",
+		        d->door_type, d->copied >= 0 ? ", linked" : "",
+		        d->disable_classic ? ", classic doors off" : "", d->size[0], d->size[1], d->size[2],
+		        d->center[0], d->center[1], d->center[2]);
 	}
 	for (i = 0; i < prefab->skipped->len; i++)
 		g_print("      skipped %s\n", (const gchar *)g_ptr_array_index(prefab->skipped, i));

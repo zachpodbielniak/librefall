@@ -39,6 +39,8 @@ struct _LfMesh {
 	LfMeshCollision  collision;
 	LfMeshRig       *rig;        /* the moving glTF behind a rest-pose mesh, nullable (G8) */
 	LfMesh          *collider;   /* a prefab's collider shapes, nullable */
+	GPtrArray       *particles;  /* LfParticleFxDef*, a prefab's particle systems, nullable */
+	GArray          *doors;      /* LfMeshCustomDoor, a prefab's CustomDoors, nullable */
 };
 
 G_DEFINE_BOXED_TYPE(LfMesh, lf_mesh, lf_mesh_ref, lf_mesh_unref)
@@ -99,6 +101,8 @@ lf_mesh_unref(LfMesh *self)
 	g_clear_pointer(&self->original, lf_mesh_unref);
 	g_clear_pointer(&self->rig, lf_mesh_rig_unref);
 	g_clear_pointer(&self->collider, lf_mesh_unref);
+	g_clear_pointer(&self->particles, g_ptr_array_unref);
+	g_clear_pointer(&self->doors, g_array_unref);
 	g_free(self->source);
 	g_free(self);
 }
@@ -641,4 +645,46 @@ lf_mesh_get_rig(LfMesh *self)
 	g_return_val_if_fail(self != NULL, NULL);
 
 	return self->rig;
+}
+
+void
+lf_mesh_set_particles(
+	LfMesh    *self,
+	GPtrArray *defs
+){
+	g_return_if_fail(self != NULL);
+
+	if (defs != NULL)
+		g_ptr_array_ref(defs);
+	g_clear_pointer(&self->particles, g_ptr_array_unref);
+	self->particles = defs;
+}
+
+GPtrArray *
+lf_mesh_get_particles(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	return self->particles;
+}
+
+void
+lf_mesh_set_custom_doors(
+	LfMesh *self,
+	GArray *doors
+){
+	g_return_if_fail(self != NULL);
+
+	if (doors != NULL)
+		g_array_ref(doors);
+	g_clear_pointer(&self->doors, g_array_unref);
+	self->doors = doors;
+}
+
+GArray *
+lf_mesh_get_custom_doors(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	return self->doors;
 }

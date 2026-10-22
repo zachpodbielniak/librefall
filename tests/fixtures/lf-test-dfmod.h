@@ -10,8 +10,11 @@
  * trees (an AssetBundle with its m_Container, Texture2D, TextAsset,
  * AudioClip, MonoScript and Mesh objects, and the prefab classes:
  * GameObject, Transform, MeshFilter, MeshRenderer, Material,
- * MeshCollider, BoxCollider and a RuntimeMaterials MonoBehaviour, with
- * Unity 2019's field layout), the .resS node for streamed texture pixels
+ * MeshCollider, BoxCollider, SphereCollider, CapsuleCollider,
+ * ParticleSystem (the modules librefall reads, plus a NoiseModule),
+ * ParticleSystemRenderer, a RuntimeMaterials MonoBehaviour and a
+ * CustomDoor MonoBehaviour, with Unity 2019's field layout and names),
+ * the .resS node for streamed texture pixels
  * and the .resource node for FSB5 sound banks.  Only our own synthetic
  * content; no Unity or Daggerfall data.
  */
@@ -40,10 +43,59 @@ typedef enum {
 	                              * scale xy and offset xy at v[4 .. 7] (0 0 0 0: 1 1 0 0);
 	                              * format: _Mode */
 	LF_TEST_DFMOD_MESH_COLLIDER, /* owner, refs[0]: the mesh; inactive: disabled */
-	LF_TEST_DFMOD_BOX_COLLIDER,  /* owner, v: centre xyz, size xyz */
-	LF_TEST_DFMOD_BEHAVIOUR      /* RuntimeMaterials: owner, refs[0]: its MonoScript,
+	LF_TEST_DFMOD_BOX_COLLIDER,  /* owner, v: centre xyz, size xyz; trigger: m_IsTrigger */
+	LF_TEST_DFMOD_BEHAVIOUR,     /* RuntimeMaterials: owner, refs[0]: its MonoScript,
 	                              * runtime: (slot, archive, record, climate) x n_runtime */
+	/* the pack-gaps unit */
+	LF_TEST_DFMOD_SPHERE_COLLIDER,   /* owner, v: centre xyz, radius; inactive: disabled */
+	LF_TEST_DFMOD_CAPSULE_COLLIDER,  /* owner, v: centre xyz, radius, height; format: direction */
+	LF_TEST_DFMOD_PARTICLE_SYSTEM,   /* owner, particles: the modules */
+	LF_TEST_DFMOD_PARTICLE_RENDERER, /* owner, refs[0]: its material; format: render mode;
+	                                  * inactive: disabled */
+	LF_TEST_DFMOD_CUSTOM_DOOR        /* CustomDoor: owner, refs[0]: its MonoScript, refs[1]: the
+	                                  * trigger BoxCollider (0: none); v: DoorType,
+	                                  * StaticDoorCopied, DisableClassicDoors */
 } LfTestDfmodKind;
+
+/*
+ * LfTestDfmodParticles:
+ * A ParticleSystem's values (Unity units: metres, seconds, radians for
+ * the start rotation, degrees for angles).  Curves are Hermite keys
+ * (time, value, in slope, out slope); a zero key count writes a
+ * constant.
+ */
+typedef struct {
+	gfloat   duration;
+	gfloat   simulation_speed;
+	gboolean looping;
+	gboolean prewarm;
+	gboolean world;          /* moveWithTransform 1 */
+	gfloat   lifetime;
+	gfloat   speed;
+	gfloat   size;
+	gfloat   size_min;       /* > 0: start size random between size_min and size */
+	gfloat   rate;
+	gfloat   gravity;
+	gfloat   start_color[4];
+	gint     max_particles;
+	gint     shape;          /* ParticleSystemShapeType; -1: the shape module off */
+	gfloat   angle;
+	gfloat   radius;
+	gfloat   radius_thickness;
+	gfloat   arc;
+	gfloat   shape_rotation[3];
+	gboolean size_enabled;
+	guint    n_size_keys;
+	gfloat   size_keys[4][4];
+	gboolean color_enabled;
+	guint    n_alpha;
+	gfloat   alpha[4];
+	gfloat   atime[4];       /* 0 .. 1 */
+	gboolean velocity_enabled;
+	gfloat   velocity[3];
+	gboolean velocity_world;
+	gboolean noise_enabled;  /* a module librefall does not simulate */
+} LfTestDfmodParticles;
 
 /* a reference to asset @i of the array (0 is a null reference) */
 #define LF_TEST_DFMOD_REF(i) ((gint)(i) + 1)
@@ -83,6 +135,12 @@ typedef struct {
 	gboolean         wide;
 	const gint      *runtime;
 	guint            n_runtime;
+
+	/* the pack-gaps unit */
+	gboolean         trigger;      /* box colliders: m_IsTrigger */
+	gint             dst_blend;    /* materials: _DstBlend written when not 0 */
+	gint             color_mode;   /* materials: _ColorMode written when not 0 */
+	const LfTestDfmodParticles *particles;
 } LfTestDfmodAsset;
 
 typedef struct {

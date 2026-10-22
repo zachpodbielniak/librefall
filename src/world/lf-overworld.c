@@ -2188,6 +2188,42 @@ lf_overworld_draw(
 	lf_world_look_draw(self->look, self, camera_position);
 }
 
+void
+lf_overworld_draw_particles(
+	LfOverworld  *self,
+	const gfloat *camera_position
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(camera_position != NULL);
+
+	if (lf_lighting_is_shadow_pass())
+		return;
+	/* every loaded pixel scene with emitters, in its own frame: the
+	 * emitters cull by distance (a scene behind the eye still steps, so
+	 * its smoke is there when the eye turns) */
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+		gfloat origin[3];
+		gfloat local_eye[3];
+
+		rec = (PixelRecord *)value;
+		if (rec->scene == NULL || !rec->uploaded || lf_scene_get_particles(rec->scene) == NULL)
+			continue;
+		lf_overworld_get_pixel_scene_origin(self, rec->x, rec->y, origin);
+		local_eye[0] = camera_position[0] - origin[0];
+		local_eye[1] = camera_position[1] - origin[1];
+		local_eye[2] = camera_position[2] - origin[2];
+		grl_rlgl_push_matrix();
+		grl_rlgl_translatef(origin[0], origin[1], origin[2]);
+		lf_scene_draw_particles(rec->scene, local_eye);
+		grl_rlgl_pop_matrix();
+	}
+}
+
 LfWorldLook *
 lf_overworld_get_world_look(LfOverworld *self)
 {

@@ -16,6 +16,7 @@
 
 #include "librefall.h"
 #include "formats/lf-unity-private.h"
+#include "world/lf-particle-fx-private.h"
 
 G_BEGIN_DECLS
 
@@ -76,6 +77,11 @@ typedef struct {
 	gint          named_archive; /* -1 unless named like a Daggerfall texture */
 	gint          named_record;
 	gchar        *missing;       /* why the texture reference did not resolve, nullable */
+	gboolean      additive;      /* blends by adding (a particle shader's _Mode 4, _DstBlend One) */
+	gboolean      has_tint;      /* @tint holds _TintColor (legacy particle shaders) */
+	gboolean      color_mode_color; /* the Standard Particles shader's _ColorMode 4 (Color):
+	                                 * the particle colour gives hue, not brightness */
+	gfloat        tint[4];
 } LfDfmodMaterial;
 
 LfDfmodMaterial *lf_dfmod_material_ref(LfDfmodMaterial *material);
@@ -100,25 +106,65 @@ typedef struct {
 
 typedef enum {
 	LF_DFMOD_COLLIDER_MESH,
-	LF_DFMOD_COLLIDER_BOX
+	LF_DFMOD_COLLIDER_BOX,
+	LF_DFMOD_COLLIDER_SPHERE,
+	LF_DFMOD_COLLIDER_CAPSULE
 } LfDfmodColliderKind;
 
-/* a MeshCollider (its mesh) or a BoxCollider (centre and size), in its
- * GameObject's space, @matrix to the prefab root as for parts */
+/* a MeshCollider (its mesh), a BoxCollider (centre and size), a
+ * SphereCollider (centre, radius) or a CapsuleCollider (centre, radius,
+ * height, direction 0 X, 1 Y, 2 Z), in its GameObject's space, @matrix to
+ * the prefab root as for parts */
 typedef struct {
 	LfDfmodColliderKind  kind;
 	gfloat               matrix[16];
 	LfUnityMesh         *mesh;
 	gfloat               center[3];
 	gfloat               size[3];
+	gfloat               radius;
+	gfloat               height;
+	gint                 direction;
 } LfDfmodPrefabCollider;
+
+/*
+ * LfDfmodPrefabParticles:
+ * A ParticleSystem with its ParticleSystemRenderer: what librefall
+ * simulates of it (@params, lf-particle-fx-private.h), its GameObject's
+ * @matrix to the prefab root as for parts, and the renderer's material
+ * (referenced, nullable: no renderer or no material draws soft dots).
+ */
+typedef struct {
+	gfloat              matrix[16];
+	gchar              *node;
+	LfParticleFxParams  params;
+	LfDfmodMaterial    *material;
+} LfDfmodPrefabParticles;
+
+/*
+ * LfDfmodCustomDoor:
+ * Daggerfall Unity's CustomDoor component (Asset-Injection): a door
+ * trigger box of the prefab.  @door_type is DFU's DoorTypes (0 none,
+ * 1 building, 2 dungeon entrance, 3 dungeon exit), @copied
+ * StaticDoorCopied (-1: a door of its own, else the classic door it
+ * links), @disable_classic DisableClassicDoors.  @center and @size are
+ * the trigger BoxCollider's, in the prefab root's Unity space as DFU
+ * takes them (CustomDoor.InitDoors() reads them without the collider's
+ * transform).
+ */
+typedef struct {
+	gint     door_type;
+	gint     copied;
+	gboolean disable_classic;
+	gfloat   center[3];
+	gfloat   size[3];
+} LfDfmodCustomDoor;
 
 /*
  * LfDfmodPrefab:
  * A prefab read from its bundle: the drawn parts, the colliders, and
- * the components that were skipped (DFU scripts such as CustomDoor,
- * lights, particle systems, colliders librefall has no shape for) with
- * the references that did not resolve, for the logs.
+ * the particle systems, Daggerfall Unity's CustomDoor components, and the
+ * components that were skipped (lights, other scripts, editor-only parts)
+ * with the references that did not resolve, for the logs.
  */
 typedef struct {
 	gint       ref_count;
@@ -126,7 +172,9 @@ typedef struct {
 	gchar     *source;      /* "dfmod:<bundle>/<container or name>" */
 	GPtrArray *parts;       /* LfDfmodPrefabPart* */
 	GPtrArray *colliders;   /* LfDfmodPrefabCollider* */
-	GPtrArray *skipped;     /* gchar*: "CustomDoor on 45000/door" ... */
+	GPtrArray *particles;   /* LfDfmodPrefabParticles* */
+	GArray    *doors;       /* LfDfmodCustomDoor */
+	GPtrArray *skipped;     /* gchar*: "Light on 45000/lamp" ... */
 	guint      n_nodes;     /* active GameObjects walked */
 	guint      unresolved;  /* references that named nothing loadable */
 	guint      n_triangles; /* drawn (submeshes with a material), over every part */
@@ -141,8 +189,10 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfDfmodPrefab, lf_dfmod_prefab_unref)
  * Reads the prefab @asset of @self: the Transform hierarchy from its
  * GameObject down (inactive GameObjects and disabled renderers and
  * colliders are left out, as Unity does), each MeshFilter's mesh with
- * its MeshRenderer's materials, the MeshCollider and BoxCollider
- * components, and the RuntimeMaterials component's Daggerfall textures.
+ * its MeshRenderer's materials, the MeshCollider, BoxCollider,
+ * SphereCollider and CapsuleCollider components, the RuntimeMaterials
+ * component's Daggerfall textures, every ParticleSystem with its
+ * renderer's material, and the CustomDoor components.
  * References into another bundle (a serialized file listed among the
  * externals) are looked up in @mods (#LfDfmod, nullable); what still
  * does not resolve is logged and counted.  Meshes are decoded once per
@@ -158,6 +208,26 @@ lf_dfmod_load_prefab(
 	LfDfmodAsset  *asset,
 	GPtrArray     *mods,
 	GError       **error
+);
+
+/*
+ * lf_dfmod_read_particle_system:
+ * The ParticleSystem value @ps into @params (initialised here with
+ * Unity's defaults; the caller clears it): the modules librefall
+ * simulates, every other enabled module named in @params' skipped list
+ * (lf-dfmod-particles.c).
+ */
+void
+lf_dfmod_read_particle_system(
+	LfUnityValue       *ps,
+	LfParticleFxParams *params
+);
+
+/* the ParticleSystemRenderer value @renderer's render mode into @params */
+void
+lf_dfmod_read_particle_renderer(
+	LfUnityValue       *renderer,
+	LfParticleFxParams *params
 );
 
 /* whether @self has a climate or season prefab ("<id>_Desert" ...) for @model_id */

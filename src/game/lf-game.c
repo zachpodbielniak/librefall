@@ -33,6 +33,7 @@
 #include "steeds/lf-steeds-private.h"
 #include "game/states/lf-states-private.h"
 #include "util/lf-perf-private.h"
+#include "world/lf-scene-private.h"
 #include "look/lf-world-look-private.h"
 
 #include <errno.h>
@@ -1144,6 +1145,12 @@ lf_game_draw_world_scene(
 		/* tab targeting: the rings under the target and the focus */
 		if (!lf_game_photo_hud_hidden(game))
 			lf_game_draw_world_targeting(game, eye);
+		/* pack gaps: mod prefabs' smoke, after the opaque world and the
+		 * sea, before the water surfaces, rain and snow */
+		if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && lf_world_get_overworld(world) != NULL)
+			lf_overworld_draw_particles(lf_world_get_overworld(world), eye);
+		else if (game->shown != NULL)
+			lf_scene_draw_particles(game->shown, eye);
 		/* M7 contract: water surfaces, rain and snow (translucent, last) */
 		lf_game_draw_world_m7(game, eye);
 		/* M8 (U8.2): the quest waypoint's beacon of light; (U8.8) the

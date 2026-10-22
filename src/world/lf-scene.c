@@ -31,6 +31,7 @@
 #include "util/lf-perf-private.h"
 
 #include <libregnum.h>
+#include <math.h>
 #include <string.h>
 
 G_DEFINE_ENUM_TYPE(LfSceneMarker, lf_scene_marker,
@@ -113,6 +114,8 @@ struct _LfScene {
 	GArray            *props;             /* ModelProp (U9.3) */
 	GHashTable        *prop_batches;      /* LfMesh* -> LfModelBatch (owned) */
 	GArray            *placements;        /* Placement (U13.9) */
+	LfParticleFxSet   *fx;                /* particle systems of mod prefabs, nullable */
+	gfloat             fx_pending;        /* seconds the particles have not stepped yet */
 };
 
 /* one static model as a builder placed it (M13, U13.9) */
@@ -215,6 +218,7 @@ lf_scene_finalize(GObject *object)
 	g_array_unref(self->props);
 	g_hash_table_unref(self->prop_batches);
 	g_array_unref(self->placements);
+	lf_particle_fx_set_free(self->fx);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
 }
@@ -1012,6 +1016,11 @@ lf_scene_update(
 
 	g_return_if_fail(LF_IS_SCENE(self));
 
+	/* pack gaps: the particles step when the scene is drawn (they need
+	 * the eye to cull); the time gathers until then, a second at most */
+	if (self->fx != NULL && isfinite(delta) && delta > 0.0f)
+		self->fx_pending = MIN(self->fx_pending + delta, 1.0f);
+
 	/* gaps G8: the moving glTF props keep their own clocks */
 	for (i = 0; i < self->props->len; i++) {
 		ModelProp *prop;
@@ -1774,4 +1783,82 @@ lf_scene_get_placement(
 	if (radius != NULL)
 		*radius = p->radius;
 	return TRUE;
+}
+
+/* --- the pack-gaps unit: particle systems of mod prefabs --- */
+
+guint
+lf_scene_add_particles(
+	LfScene           *self,
+	LfParticleFxDef   *def,
+	const LfTransform *engine
+){
+	guint64 seed;
+	guint k;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+	g_return_val_if_fail(def != NULL, 0);
+	g_return_val_if_fail(engine != NULL, 0);
+
+	if (self->fx == NULL)
+		self->fx = lf_particle_fx_set_new();
+	/* the seed: the definition's name and where it stands in the scene,
+	 * so a placement draws the same smoke whichever order it is built in */
+	seed = g_str_hash(def->name);
+	for (k = 0; k < 3; k++) {
+		gint32 cm;
+
+		cm = (gint32)lrintf(engine->m[12 + k] * 100.0f);
+		seed = seed * 1000003u ^ (guint32)cm;
+	}
+	return lf_particle_fx_set_add(self->fx, def, engine, seed);
+}
+
+LfParticleFxSet *
+lf_scene_get_particles(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+	return self->fx;
+}
+
+void
+lf_scene_step_particles(
+	LfScene      *self,
+	gfloat        delta,
+	const gfloat *eye
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+
+	if (self->fx == NULL)
+		return;
+	lf_particle_fx_set_step(self->fx, delta, eye, LF_PARTICLE_FX_CULL_DISTANCE);
+}
+
+void
+lf_scene_draw_particles(
+	LfScene      *self,
+	const gfloat *eye
+){
+	gfloat pending;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(eye != NULL);
+
+	if (self->fx == NULL || lf_lighting_is_shadow_pass())
+		return;
+	/* the time gathered since the last draw, then the quads */
+	lf_perf_begin(LF_PERF_PARTICLES);
+	pending = self->fx_pending;
+	self->fx_pending = 0.0f;
+	lf_particle_fx_set_step(self->fx, pending, eye, LF_PARTICLE_FX_CULL_DISTANCE);
+	lf_particle_fx_set_draw(self->fx, self->assets, eye);
+	lf_perf_count(LF_PERF_COUNT_PARTICLES, lf_particle_fx_set_get_particle_count(self->fx));
+	lf_perf_end(LF_PERF_PARTICLES);
+}
+
+void
+lf_scene_release_particles_gpu(LfScene *self)
+{
+	g_return_if_fail(LF_IS_SCENE(self));
+	lf_particle_fx_set_release_gpu(self->fx);
 }
