@@ -1324,9 +1324,9 @@ sample_unref_null(gpointer data)
 		lf_terrain_sample_unref((LfTerrainSample *)data);
 }
 
-/* map pixel (@x, @y) of @sampler sampled once into @cache, or NULL when
- * the pixel does not sample (the world data's town record at (120, 260)
- * reads truncated) */
+/* map pixel (@x, @y) of @sampler sampled once into @cache; every pixel
+ * samples (a region grown by world data once read MAPS.BSA's own
+ * records at wrong offsets, and three pixels near (120, 260) failed) */
 static LfTerrainSample *
 cached_try(
 	GHashTable       *cache,
@@ -1340,9 +1340,13 @@ cached_try(
 	key = GINT_TO_POINTER(y * LF_MAP_PIXEL_WIDTH + x + 1);
 	if (g_hash_table_lookup_extended(cache, key, NULL, (gpointer *)&sample))
 		return sample;
-	sample = lf_terrain_sampler_sample(sampler, x, y, NULL);
-	if (sample == NULL)
-		g_test_message("pixel (%d, %d) does not sample; its edges are not compared", x, y);
+	{
+		g_autoptr(GError) error = NULL;
+
+		sample = lf_terrain_sampler_sample(sampler, x, y, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(sample);
+	}
 	g_hash_table_insert(cache, key, sample);
 	return sample;
 }

@@ -847,6 +847,33 @@ test_new_block_and_location(
 	/* climate as the file carries it, not the PAK's */
 	g_assert_cmpint(lf_location_get_climate_index(added), ==, lf_location_get_climate_index(sentinel));
 
+	/* the region grew, but MAPS.BSA's own records still read: their
+	 * offset table is the classic count long, not the region's */
+	{
+		guint k;
+
+		for (k = 0; k < classic_count; k++) {
+			g_autoptr(LfLocation) own = lf_maps_file_get_location(f->maps, 0, k, &error);
+
+			g_assert_no_error(error);
+			g_assert_nonnull(own);
+			g_assert_cmpuint(lf_location_get_location_index(own), ==, k);
+		}
+	}
+	{
+		g_autoptr(LfLocation) again = lf_maps_file_get_location(f->maps, 0, lf_location_get_location_index(sentinel),
+		                                                       &error);
+		guint doors_again = 0;
+		guint doors_first = 0;
+
+		g_assert_no_error(error);
+		g_assert_cmpstr(lf_location_get_name(again), ==, lf_location_get_name(sentinel));
+		(void)lf_location_get_exterior_doors(again, &doors_again);
+		(void)lf_location_get_exterior_doors(sentinel, &doors_first);
+		g_assert_cmpuint(doors_again, ==, doors_first);
+		g_assert_cmpint(lf_location_get_exterior_map_id(again), ==, lf_location_get_exterior_map_id(sentinel));
+	}
+
 	/* DFU GetNewDFBlockIndex: past the archive, stable */
 	g_assert_true(lf_blocks_file_find_block(f->blocks, MISSING_RMB, &index));
 	g_assert_cmpuint(index, ==, lf_blocks_file_get_count(f->blocks));

@@ -1498,7 +1498,7 @@ lf_maps_file_get_location(
 
 	pitem = region_record(self, region, RECORD_PITEM);
 	ditem = region_record(self, region, RECORD_DITEM);
-	if (!read_exterior(loc, pitem, reg->n_locations, error))
+	if (!read_exterior(loc, pitem, self->classic_counts[region], error))
 		return NULL;
 	if (!read_dungeon(loc, ditem, error))
 		return NULL;

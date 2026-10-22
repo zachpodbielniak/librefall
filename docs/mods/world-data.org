@@ -59,7 +59,7 @@ Shared blocks are never changed in place: the reader serves a private copy with 
 
 ** New locations (=locationnew-TAG-R.json=)
 
-=lf_maps_file_get_region()= lists every new location of the region after MAPS.BSA's own (=GetDFRegionAdditionalLocationData=), in name order, so the same set of mods always numbers them the same way; =lf_maps_file_get_classic_location_count()= says where MAPS.BSA's end.  Name, map id and map pixel lookups find them, the overworld places and flattens them like any location, and their block grids may name new blocks.  Daggerfall Unity throws when a new location's map id or name is already in the region; librefall skips that one location with a warning and the region still loads.
+=lf_maps_file_get_region()= lists every new location of the region after MAPS.BSA's own (=GetDFRegionAdditionalLocationData=), in name order, so the same set of mods always numbers them the same way; =lf_maps_file_get_classic_location_count()= says where MAPS.BSA's end, and MAPS.BSA's own records are read with that count (their offset table is that long; reading them with the grown count put every classic location of such a region at a wrong offset before =v0.23.3=).  Name, map id and map pixel lookups find them, the overworld places and flattens them like any location, and their block grids may name new blocks.  Daggerfall Unity throws when a new location's map id or name is already in the region; librefall skips that one location with a warning and the region still loads.
 
 ** Crafting stations (=stations-NAME.json=, librefall's own; gaps G10)
 

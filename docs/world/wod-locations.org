@@ -256,7 +256,7 @@ A rigid 1.2 km deck cannot follow the ground; World of Daggerfall - Terrain's gr
 | pixel edges the corridors cross | | 1 196 compared, largest step 0.0000 m |
 | docks | 382, all over water | the same (the wod-docks checks unchanged) |
 
-Three map pixels near (119, 264) ((120, 260), (117, 265), (111, 267)) do not sample at all with the world data's towns (="location record with 536870912 doors is truncated"=, before and after this unit); their edges are not compared.
+Every map pixel samples with the world data's towns: three near (119, 264) ((120, 260), (117, 265), (111, 267)) once failed (="location record with 536870912 doors is truncated"=) because a region grown by world data read MAPS.BSA's own records with the grown count; fixed in =v0.23.3= ([[file:../mods/world-data.org][mods/world-data.org]]), and the real-data test now compares every edge.
 
 In the window (a private headless display, isolated XDG directories, =--no-sound=, seed 1, the installed packs): (104, 69) from the south along its river, the trestle stands on level ground with the river passing under its middle; (192, 129) the same from the west; (130, 96) from above, the river of the pixel north bent south under the span; (218, 84) from above, the river under the deck along its length; a staircase of white pixels at (526, 85) from 700 m, a curve.
 
