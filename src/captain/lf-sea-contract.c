@@ -254,7 +254,12 @@ set_destination(
 	quay_head(destination, &contract->destination_x, &contract->destination_z);
 }
 
-/* a survey's points: off the origin, in 3 m of water or more */
+/* survey points lie at least this far apart (metres): three times the
+ * captain's sounding reach (LF_CAPTAIN_SURVEY_REACH, 80 m), so standing at
+ * one point never sounds another as well */
+#define SURVEY_SPACING (240.0)
+
+/* a survey's points: off the origin, in 3 m of water or more, apart */
 static guint
 survey_points(
 	LfSeaContract   *contract,
@@ -279,6 +284,17 @@ survey_points(
 		z = contract->origin_z + cos(bearing) * metres * UNITS;
 		if (depth_func(x, z, user_data) < 3.0)
 			continue;
+		{
+			gboolean near;
+			guint k;
+
+			near = FALSE;
+			for (k = 0; k < n && !near; k++)
+				near = hypot(x - contract->points[k * 2], z - contract->points[k * 2 + 1]) / UNITS <
+				       SURVEY_SPACING;
+			if (near)
+				continue;
+		}
 		contract->points[n * 2] = x;
 		contract->points[n * 2 + 1] = z;
 		n++;

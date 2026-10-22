@@ -594,8 +594,17 @@ test_contract_board(void)
 
 				g_assert_cmpuint(c->n_points, >=, 2);
 				g_assert_cmpuint(c->n_points, <=, 3);
-				for (p = 0; p < c->n_points; p++)
+				for (p = 0; p < c->n_points; p++) {
+					guint k;
+
 					g_assert_cmpfloat(water_south(c->points[p * 2], c->points[p * 2 + 1], NULL), >=, 3.0);
+					/* no point is within sounding reach of another, so each is
+					 * sounded on its own (three reaches apart) */
+					for (k = 0; k < p; k++)
+						g_assert_cmpfloat(hypot(c->points[p * 2] - c->points[k * 2],
+						                        c->points[p * 2 + 1] - c->points[k * 2 + 1]) /
+						                  LF_SHIP_DF_UNITS_PER_METRE, >=, 3.0 * LF_CAPTAIN_SURVEY_REACH);
+				}
 				g_assert_cmpfloat(z, ==, c->origin_z);
 				break;
 			}
