@@ -247,6 +247,18 @@ test_snow(void)
 	lrg_snow_cover_set_level(snow, 0.8);
 	lf_atmosphere_update_snow(a, 3600.0, TRUE, LF_WORLD_SEASON_WINTER, LF_CLIMATE_DESERT, TRUE);
 	g_assert_cmpfloat(lrg_snow_cover_get_level(snow), ==, 0.0);
+	/* ... but only while the player is there: leaving it brings the
+	 * world's snow back, and a save taken there keeps it */
+	{
+		g_autoptr(GVariant) state = lf_atmosphere_save_state(a);
+		gdouble saved = 0.0;
+
+		g_assert_true(g_variant_lookup(state, "snow", "d", &saved));
+		g_assert_cmpfloat_with_epsilon(saved, 0.8, 1e-9);
+	}
+	lf_atmosphere_update_snow(a, 60.0, FALSE, LF_WORLD_SEASON_WINTER, LF_CLIMATE_WOODLANDS, TRUE);
+	g_assert_cmpfloat_with_epsilon(lrg_snow_cover_get_level(snow), 0.8, 1e-9);
+	lrg_snow_cover_set_level(snow, 0.0);
 }
 
 static void

@@ -61,6 +61,8 @@ struct _LfAtmosphere {
 	gdouble          map_x;         /* the player's pixel at the last update */
 	gdouble          map_y;
 	gint             climate;
+	gdouble          held_snow;     /* the lying snow set aside in a snow-free
+	                                 * climate, < 0 when none is held */
 };
 
 G_DEFINE_FINAL_TYPE(LfAtmosphere, lf_atmosphere, G_TYPE_OBJECT)
@@ -108,6 +110,7 @@ lf_atmosphere_init(LfAtmosphere *self)
 	self->climate = LF_CLIMATE_DEFAULT;
 	self->map_x = 500.0;
 	self->map_y = 250.0;
+	self->held_snow = -1.0;
 }
 
 LfAtmosphere *
@@ -544,10 +547,19 @@ lf_atmosphere_update_snow(
 
 	g_return_if_fail(LF_IS_ATMOSPHERE(self));
 
-	/* deserts, rainforest and the subtropics never keep snow */
+	/* deserts, rainforest and the subtropics never keep snow.  The lying
+	 * snow is one level for the whole world, so it is set aside while the
+	 * player is there and comes back when they leave: walking through a
+	 * desert (or a World of Daggerfall savanna) does not melt the north */
 	if (lf_weather_is_snow_free_climate(world_climate)) {
+		if (self->held_snow < 0.0)
+			self->held_snow = lrg_snow_cover_get_level(self->snow);
 		lrg_snow_cover_set_level(self->snow, 0.0);
 		return;
+	}
+	if (self->held_snow >= 0.0) {
+		lrg_snow_cover_set_level(self->snow, self->held_snow);
+		self->held_snow = -1.0;
 	}
 	switch (season) {
 	case LF_WORLD_SEASON_WINTER:
@@ -644,7 +656,10 @@ lf_atmosphere_save_state(LfAtmosphere *self)
 	field = lrg_weather_field_save_state(self->field);
 	g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&b, "{sv}", "field", field);
-	g_variant_builder_add(&b, "{sv}", "snow", g_variant_new_double(lrg_snow_cover_get_level(self->snow)));
+	/* the snow held aside in a snow-free climate is the world's level */
+	g_variant_builder_add(&b, "{sv}", "snow",
+	                      g_variant_new_double(self->held_snow >= 0.0 ? self->held_snow
+	                                                                  : lrg_snow_cover_get_level(self->snow)));
 	g_variant_builder_add(&b, "{sv}", "spun-up", g_variant_new_boolean(self->spun_up));
 	return g_variant_ref_sink(g_variant_builder_end(&b));
 }
@@ -690,6 +705,7 @@ lf_atmosphere_restore_state(
 	lrg_weather_field_restore_state(self->field, field_state, NULL);
 	lrg_snow_cover_set_level(self->snow, snow);
 	lrg_snow_cover_clear_tracks(self->snow);
+	self->held_snow = -1.0;
 	self->spun_up = spun_up;
 	self->clock_known = FALSE;
 	return TRUE;
@@ -870,6 +886,12 @@ on_new_game(
 	lf_atmosphere_spin_up(self, clock_day(clock));
 	player_place(self, session);
 	lrg_snow_cover_clear_tracks(self->snow);
+	/* a winter start lays 0.6 over the world; in a snow-free climate it
+	 * is held aside until the player leaves */
+	self->held_snow = -1.0;
+	if (lf_world_time_get_season(clock) == LF_WORLD_SEASON_WINTER &&
+	    lf_weather_is_snow_free_climate(self->climate))
+		self->held_snow = 0.6;
 	lrg_snow_cover_set_level(self->snow,
 	                         lf_world_time_get_season(clock) == LF_WORLD_SEASON_WINTER &&
 	                         !lf_weather_is_snow_free_climate(self->climate) ? 0.6 : 0.0);
