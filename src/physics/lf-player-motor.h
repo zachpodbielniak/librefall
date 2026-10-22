@@ -367,7 +367,10 @@ lf_player_motor_get_ride_base(LfPlayerMotor *self);
 /**
  * lf_player_motor_set_noclip:
  * @self: an #LfPlayerMotor
- * @noclip: fly through geometry (initially `debug.noclip`)
+ * @noclip: fly through geometry
+ *
+ * The motor starts with `debug.noclip` and follows the option whenever
+ * it changes; this sets the flag directly.
  */
 void
 lf_player_motor_set_noclip(

@@ -228,6 +228,23 @@ lf_player_motor_init(LfPlayerMotor *self)
 	self->max_fatigue = 0;
 }
 
+/* debug.noclip changed: the motor follows it (lf_player_motor_set_noclip()) */
+static void
+on_noclip_changed(
+	GObject    *config,
+	GParamSpec *pspec,
+	gpointer    user_data
+){
+	LfPlayerMotor *self;
+	gboolean noclip;
+
+	(void)pspec;
+	self = LF_PLAYER_MOTOR(user_data);
+	noclip = FALSE;
+	g_object_get(config, "debug-noclip", &noclip, NULL);
+	lf_player_motor_set_noclip(self, noclip);
+}
+
 LfPlayerMotor *
 lf_player_motor_new(
 	LfConfig  *config,
@@ -246,6 +263,13 @@ lf_player_motor_new(
 		self->state = LF_MOTOR_STATE_NOCLIP;
 		self->mode = LF_MOTOR_MODE_NOCLIP;
 	}
+	/*
+	 * debug.noclip seeds the motor and keeps driving it: an option set
+	 * while playing (a script's lf.config_set, the console, the options
+	 * window) turns noclip on or off at once.  Connected to the motor, so
+	 * the handler goes when the motor does.
+	 */
+	g_signal_connect_object(config, "notify::debug-noclip", G_CALLBACK(on_noclip_changed), self, 0);
 	self->speed = lf_motor_walk_speed(self);
 	return self;
 }
