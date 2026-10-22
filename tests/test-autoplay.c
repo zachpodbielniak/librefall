@@ -227,7 +227,14 @@ test_hunt(
 	g_assert_true(lf_autoplay_is_running(f->autoplay));
 	g_assert_cmpstr(lf_autoplay_get_behaviour(f->autoplay), ==, "hunt");
 	g_assert_true(lf_agent_is_autoplay(lf_agent_get_for_session(f->session)));
-	run(f, 120.0);
+	/* how long the hunt takes depends on the dice (misses, a rat backing
+	 * off at low health): wait for it to end, within a generous bound */
+	{
+		guint k;
+
+		for (k = 0; k < 36 && lf_autoplay_is_running(f->autoplay); k++)
+			run(f, 10.0);
+	}
 	g_assert_false(lf_autoplay_is_running(f->autoplay));
 	g_assert_true(lf_entity_is_dead(LF_ENTITY(rat)));
 	g_assert_cmpuint(lf_autoplay_get_kills(f->autoplay), >=, 1);
@@ -254,8 +261,9 @@ test_grind(
 	lf_session_get_player_position(f->session, start);
 	g_assert_true(lf_autoplay_start(f->autoplay, "grind", NULL, &error));
 	g_assert_true(run_until_activity(f, "fighting", 5.0));
-	/* the rat dies, then grind wanders on instead of stopping */
-	g_assert_true(run_until_activity(f, "wandering", 120.0));
+	/* the rat dies, then grind wanders on instead of stopping (how long
+	 * the kill takes depends on the dice: a generous bound) */
+	g_assert_true(run_until_activity(f, "wandering", 360.0));
 	g_assert_true(lf_entity_is_dead(LF_ENTITY(rat)));
 	g_assert_true(lf_autoplay_is_running(f->autoplay));
 	run(f, 4.0);

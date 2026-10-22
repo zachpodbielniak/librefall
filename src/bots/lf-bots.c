@@ -1047,9 +1047,12 @@ on_friendly_fire(
 
 	self = LF_BOTS(user_data);
 	subject = lf_hook_event_get_subject(event);
-	attacker = lf_hook_event_get_int(event, "attacker-load-id", -1);
+	/* absent when nobody struck; the id's sign means nothing (run-time
+	 * ids are negative as a gint64) */
+	attacker = lf_hook_event_get_int(event, "attacker-load-id", 0);
 	party = LF_BOT_PARTY(self->party);
-	if (self->companions->len == 0 || subject == NULL || !LF_IS_ENTITY(subject) || attacker < 0 ||
+	if (self->companions->len == 0 || subject == NULL || !LF_IS_ENTITY(subject) ||
+	    !lf_hook_event_has_field(event, "attacker-load-id") ||
 	    !lf_bot_party_has_entity(party, LF_ENTITY(subject)))
 		return FALSE;
 	for (i = 0; i < lf_bot_party_get_size(party); i++) {

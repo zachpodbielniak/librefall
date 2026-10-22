@@ -633,9 +633,11 @@ on_damage_applied(
 	direction[0] = 0.0f;
 	direction[1] = 0.0f;
 	direction[2] = 0.0f;
-	attacker = lf_hook_event_get_int(event, "attacker-load-id", -1);
+	/* absent when nobody struck; the id's sign means nothing (run-time
+	 * ids are negative as a gint64) */
+	attacker = lf_hook_event_get_int(event, "attacker-load-id", 0);
 	entities = lf_session_get_entities(session);
-	if (attacker >= 0 && entities != NULL) {
+	if (lf_hook_event_has_field(event, "attacker-load-id") && entities != NULL) {
 		LfEntity *from;
 
 		from = lf_entity_manager_find(entities, (guint64)attacker);
