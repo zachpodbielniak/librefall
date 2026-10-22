@@ -7,7 +7,9 @@
  * Texture2D: Unity stores the top mip first and rows bottom-up (its
  * texture origin is the bottom-left corner), for block-compressed
  * formats too, so every format decodes as stored and the result is
- * flipped once.  DXT1 / DXT5 are the S3TC block formats (BC1 / BC3).
+ * flipped once.  DXT1 / DXT5 are the S3TC block formats (BC1 / BC3);
+ * BC7 (BPTC, 16 bytes per 4x4 block) is decoded by libregnum's
+ * lrg_dds_decode_bc7(), which takes the bare blocks.
  *
  * FSB5: FMOD's sound bank, which Unity uses for AudioClip resources.
  * Header (little endian): "FSB5", version, sample count, sample header
@@ -42,6 +44,7 @@ lf_unity_texture_format_name(gint format)
 	case LF_UNITY_TEX_DXT5:           return "DXT5";
 	case LF_UNITY_TEX_RGBA4444:       return "RGBA4444";
 	case LF_UNITY_TEX_BGRA32:         return "BGRA32";
+	case LF_UNITY_TEX_BC7:            return "BC7";
 	case LF_UNITY_TEX_DXT1_CRUNCHED:  return "DXT1Crunched";
 	case LF_UNITY_TEX_DXT5_CRUNCHED:  return "DXT5Crunched";
 	default:                          return NULL;
@@ -75,6 +78,7 @@ lf_unity_texture_level_size(
 	case LF_UNITY_TEX_DXT1:
 		return (gsize)((width + 3) / 4) * ((height + 3) / 4) * 8;
 	case LF_UNITY_TEX_DXT5:
+	case LF_UNITY_TEX_BC7:
 		return (gsize)((width + 3) / 4) * ((height + 3) / 4) * 16;
 	default:
 		return 0;
@@ -276,6 +280,22 @@ lf_unity_texture_decode(
 		if (!lf_dxt_decode(format == LF_UNITY_TEX_DXT5, data, length, width, height, rgba)) {
 			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "DXT blocks truncated");
 			return NULL;
+		}
+		break;
+	case LF_UNITY_TEX_BC7:
+		{
+			g_autoptr(GBytes) decoded = NULL;
+			g_autoptr(GError) bc7_error = NULL;
+
+			/* the level size was checked above; libregnum checks it again
+			 * and reports a short buffer as LRG_DDS_ERROR_TRUNCATED */
+			decoded = lrg_dds_decode_bc7(data, length, width, height, &bc7_error);
+			if (decoded == NULL) {
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "BC7 blocks: %s",
+				            bc7_error->message);
+				return NULL;
+			}
+			memcpy(rgba, g_bytes_get_data(decoded, NULL), pixels * 4);
 		}
 		break;
 	default:

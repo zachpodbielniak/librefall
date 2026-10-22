@@ -284,6 +284,7 @@ lf_unity_class_name(gint32 class_id);
 #define LF_UNITY_TEX_DXT5     (12)
 #define LF_UNITY_TEX_RGBA4444 (13)
 #define LF_UNITY_TEX_BGRA32   (14)
+#define LF_UNITY_TEX_BC7      (25)
 #define LF_UNITY_TEX_DXT1_CRUNCHED (28)
 #define LF_UNITY_TEX_DXT5_CRUNCHED (29)
 
