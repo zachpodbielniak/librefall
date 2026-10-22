@@ -674,12 +674,22 @@ lf_fsb5_vorbis_setup_path(
 	const guint8 *data,
 	gsize         length
 ){
+	/* the sample header's rate index and channel code, as lf_fsb5_extract() reads them */
+	static const guint rates[] = {
+		4000, 8000, 11000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000
+	};
+	static const guint channel_codes[] = { 1, 2, 6, 8 };
 	LfUnityReader r;
 	guint32 version;
 	guint32 header_size;
 	guint32 codec;
 	guint64 field;
 	gboolean more;
+	guint channels;
+	guint rate;
+	guint rate_index;
+	guint32 crc;
+	gboolean have_crc;
 
 	g_return_val_if_fail(data != NULL || length == 0, NULL);
 
@@ -698,28 +708,45 @@ lf_fsb5_vorbis_setup_path(
 	(void)lf_unity_reader_seek(&r, version == 1 ? 0x3c : 0x40);
 	field = lf_unity_reader_u64(&r);
 	more = (field & 1) != 0;
+	rate_index = (guint)((field >> 1) & 0xf);
+	rate = rate_index < G_N_ELEMENTS(rates) ? rates[rate_index] : 44100;
+	channels = channel_codes[(field >> 5) & 3];
+	crc = 0;
+	have_crc = FALSE;
 	while (more && !r.failed) {
 		guint32 chunk;
 		guint32 size;
+		guint type;
 		gsize at;
 
 		chunk = lf_unity_reader_u32(&r);
 		more = (chunk & 1) != 0;
 		size = (chunk >> 1) & 0xffffff;
+		type = (chunk >> 25) & 0x7f;
 		at = r.pos;
-		if (((chunk >> 25) & 0x7f) == 11 && size >= 4) {
-			guint32 crc = lf_unity_reader_u32(&r);
-			g_autofree gchar *name = NULL;
-
-			if (r.failed)
-				return NULL;
-			name = g_strdup_printf("setup_%08x.bin", crc);
-			return g_build_filename(lf_fsb5_get_vorbis_setup_dir(), name, NULL);
+		if (type == 1 && size >= 1)
+			channels = lf_unity_reader_u8(&r);
+		else if (type == 2 && size >= 4)
+			rate = lf_unity_reader_u32(&r);
+		else if (type == 11 && size >= 4) {
+			crc = lf_unity_reader_u32(&r);
+			have_crc = !r.failed;
 		}
 		(void)lf_unity_reader_seek(&r, at);
 		(void)lf_unity_reader_skip(&r, size);
 	}
-	return NULL;
+	if (!have_crc)
+		return NULL;
+	{
+		g_autofree gchar *name = g_strdup_printf("setup_%08x.bin", crc);
+		gchar *path = g_build_filename(lf_fsb5_get_vorbis_setup_dir(), name, NULL);
+		g_autoptr(GError) local = NULL;
+
+		/* a header not there yet is rebuilt with libvorbis when it can be */
+		if (lf_vorbis_setup_can_regenerate() && !lf_vorbis_setup_ensure(path, crc, channels, rate, &local))
+			g_debug("Vorbis setup %08x: %s", crc, local->message);
+		return path;
+	}
 }
 
 /* the Ogg page checksum: CRC-32 polynomial 0x04c11db7, unreflected, 0 in */
@@ -1073,6 +1100,13 @@ lf_fsb5_extract(
 		/* the setup header FMOD named by its CRC-32 */
 		name = g_strdup_printf("setup_%08x.bin", vorbis_crc);
 		path = g_build_filename(lf_fsb5_get_vorbis_setup_dir(), name, NULL);
+		/* not there yet: rebuilt with libvorbis when this build can */
+		if (lf_vorbis_setup_can_regenerate()) {
+			g_autoptr(GError) local = NULL;
+
+			if (!lf_vorbis_setup_ensure(path, vorbis_crc, channels, rate, &local))
+				g_debug("Vorbis setup %08x: %s", vorbis_crc, local->message);
+		}
 		if (!g_file_get_contents(path, &contents, &size, NULL)) {
 			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
 			            "Vorbis AudioClip: FMOD strips the Vorbis setup header and keeps its "

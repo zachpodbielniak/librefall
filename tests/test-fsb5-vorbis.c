@@ -12,7 +12,9 @@
  * its CRC-32; with the header in the setup directory the clip becomes a
  * WAV of the bank's 11 025 frames whose tone is 440 Hz; without it, the
  * error names the file; a header with another CRC, a bank without its
- * VORBISDATA chunk and a cut packet are refused.
+ * VORBISDATA chunk and a cut packet are refused.  With libvorbis
+ * (libvorbis-devel) the stripped header is rebuilt by searching the
+ * encoder's qualities for its CRC, so an empty directory is enough.
  */
 
 #include <librefall.h>
@@ -193,7 +195,9 @@ test_missing_and_wrong(void)
 	guint32 crc;
 	gchar *dir;
 
-	crc = lf_crc32(g_bytes_get_data(setup, NULL), g_bytes_get_size(setup));
+	/* a CRC no libvorbis quality gives (the fixture's, one bit off), so
+	 * a build with libvorbis cannot rebuild it either */
+	crc = lf_crc32(g_bytes_get_data(setup, NULL), g_bytes_get_size(setup)) ^ 1u;
 	bank = make_bank(crc, TRUE, g_bytes_get_data(packets, NULL), g_bytes_get_size(packets));
 
 	/* no header in the directory: the error names the file */
@@ -221,6 +225,52 @@ test_missing_and_wrong(void)
 	bare = make_bank(0, FALSE, g_bytes_get_data(packets, NULL), g_bytes_get_size(packets));
 	g_assert_null(lf_fsb5_extract(g_bytes_get_data(bare, NULL), g_bytes_get_size(bare), NULL, NULL,
 	                              &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+}
+
+/* the header FMOD stripped is rebuilt with libvorbis: the fixture was
+ * encoded at quality 0, mono, 44.1 kHz, so an empty setup directory is
+ * enough; the rebuilt header is kept there for the next start */
+static void
+test_regenerated(void)
+{
+	g_autoptr(GBytes) setup = fixture("fsb5-vorbis-setup.bin");
+	g_autoptr(GBytes) packets = fixture("fsb5-vorbis-packets.bin");
+	g_autoptr(GBytes) bank = NULL;
+	g_autoptr(GBytes) wav = NULL;
+	g_autoptr(GBytes) again = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *listed = NULL;
+	guint32 crc;
+	gchar *dir;
+
+	if (!lf_vorbis_setup_can_regenerate()) {
+		g_assert_null(lf_vorbis_setup_regenerate(1u, 1, 44100, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED);
+		g_test_skip("this build has no libvorbis (libvorbis-devel)");
+		return;
+	}
+	crc = lf_crc32(g_bytes_get_data(setup, NULL), g_bytes_get_size(setup));
+	again = lf_vorbis_setup_regenerate(crc, 1, 44100, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(again);
+	g_assert_true(g_bytes_equal(again, setup));
+
+	/* the bank's sample lookup rebuilds it into the directory ... */
+	bank = make_bank(crc, TRUE, g_bytes_get_data(packets, NULL), g_bytes_get_size(packets));
+	dir = setup_dir(NULL);
+	listed = lf_fsb5_vorbis_setup_path(g_bytes_get_data(bank, NULL), g_bytes_get_size(bank));
+	g_assert_nonnull(listed);
+	g_assert_true(g_str_has_prefix(listed, dir));
+	g_assert_true(g_file_test(listed, G_FILE_TEST_IS_REGULAR));
+	/* ... and the clip is rebuilt as a WAV of all its frames */
+	wav = lf_fsb5_extract(g_bytes_get_data(bank, NULL), g_bytes_get_size(bank), NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(wav);
+	remove_dir(dir);
+
+	/* bad arguments are refused, not searched */
+	g_assert_null(lf_vorbis_setup_regenerate(crc, 0, 44100, &error));
 	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
 }
 
@@ -272,5 +322,6 @@ main(
 	g_test_add_func("/fsb5-vorbis/rebuilt", test_rebuilt);
 	g_test_add_func("/fsb5-vorbis/missing-and-wrong", test_missing_and_wrong);
 	g_test_add_func("/fsb5-vorbis/rebuild-errors", test_rebuild_errors);
+	g_test_add_func("/fsb5-vorbis/regenerated", test_regenerated);
 	return g_test_run();
 }
