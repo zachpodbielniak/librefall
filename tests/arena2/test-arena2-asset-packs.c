@@ -48,7 +48,16 @@
  *     rewrite the climate, their ground sets resolve all 224 tiles from
  *     the bundle (none missing), and a camp's enemies and treasure spawn
  *     when its pixel streams in and leave when it streams out
- *     (docs/world/wod-terrain.org).
+ *     (docs/world/wod-terrain.org);
+ *   - the pack-gaps unit: every component of every prefab is counted,
+ *     handled or left out with its reason, and nothing that is seen or
+ *     touched is left out (particle systems, CustomDoors, sphere and
+ *     capsule colliders handled; the corpse prefab's runtime scripts
+ *     left); Daggerfall's chimneys smoke; every building of World of
+ *     Daggerfall's farms and docks builds its interior and one is entered
+ *     from its door; the streamed enemies survive a save and a load (the
+ *     killed one stays dead); no ground or rock placement stays on
+ *     librefall's roads (moved off or left out, counted).
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -57,6 +66,13 @@
 #include <librefall.h>
 #include <libregnum.h>
 #include "mod/lf-dfmod-private.h"
+#include "assets/lf-prefab-models-private.h"
+#include "formats/lf-mesh-private.h"
+#include "world/lf-scene-private.h"
+#include "world/lf-particle-fx-private.h"
+#include "world/lf-wod-locations-private.h"
+#include "world/lf-location-builder-private.h"
+#include "world/lf-terrain-rivers-private.h"
 
 #include <glib/gstdio.h>
 #include <math.h>
@@ -83,6 +99,16 @@ has_dfmod(const gchar *dir)
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/* whether pack @id is installed (no skip either way) */
+static gboolean
+pack_present(const gchar *id)
+{
+	g_autofree gchar *dir = NULL;
+
+	dir = assets_dir != NULL ? g_build_filename(assets_dir, id, NULL) : NULL;
+	return dir != NULL && has_dfmod(dir);
 }
 
 /* the installed packs that carry bundles; NULL (skipped) when none */
@@ -398,6 +424,29 @@ test_packs_daggerfall_city(void)
 	               skipped_models);
 	g_assert_cmpuint(skipped_models, ==, 0);
 	g_assert_cmpuint(lf_model_registry_get_prefab_count(lf_assets_get_model_registry(assets)), >, 0);
+
+	/* pack gaps: the RMB Resource Pack's chimney smoke over the roofs */
+	if (pack_present("rmb-resource-pack")) {
+		LfParticleFxSet *fx;
+		gfloat eye[3];
+		gint64 start;
+		guint s;
+
+		fx = lf_scene_get_particles(scene);
+		g_assert_nonnull(fx);
+		g_assert_true(lf_particle_fx_set_get_emitter(fx, 0, eye, NULL));
+		eye[1] += 2.0f;
+		start = g_get_monotonic_time();
+		for (s = 0; s < 180; s++)
+			lf_scene_step_particles(scene, 1.0f / 60.0f, eye);
+		g_test_message("Daggerfall: %u smoke emitter(s) in %u system(s); %u near the first one emit, "
+		               "%u particles after 3 s (%.3f ms a step)", lf_particle_fx_set_get_emitter_count(fx),
+		               lf_particle_fx_set_get_system_count(fx), lf_particle_fx_set_get_active_emitter_count(fx),
+		               lf_particle_fx_set_get_particle_count(fx),
+		               (gdouble)(g_get_monotonic_time() - start) / 1000.0 / 180.0);
+		g_assert_cmpuint(lf_particle_fx_set_get_emitter_count(fx), >, 0);
+		g_assert_cmpuint(lf_particle_fx_set_get_particle_count(fx), >, 0);
+	}
 	drawn = 0;
 	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
 		guint archive;
@@ -1141,6 +1190,7 @@ test_packs_wod_locations(void)
 	g_assert_cmpuint(stats.locations, >, 0);
 	g_assert_cmpuint(stats.missing, ==, 0);
 	g_assert_cmpuint(stats.unresolved, ==, 0);
+	g_test_message("World of Daggerfall streamed: %u building doors lead into interiors", stats.doors);
 
 	g_clear_object(&overworld);
 	lf_blocks_file_set_world_data(blocks, NULL);
@@ -1438,6 +1488,127 @@ test_packs_wod_terrain(void)
 		g_assert_cmpfloat(high - low, >, high_c - low_c);
 	}
 
+	/* --- pack gaps: every dock of the port lists on the coast (the deck
+	 * stands at sea level: water under its footprint, no ground over it) --- */
+	if (lf_wod_locations_get_for_vfs(vfs) != NULL) {
+		g_autoptr(LfTerrainSample) sample = NULL;
+		LfWodLocations *index;
+		const LfWodPlacement *all;
+		gfloat ocean;
+		gfloat scale;
+		guint n_all;
+		guint docks;
+		guint wet;
+		guint buried;
+		guint dry;
+		guint inland;
+		guint coastal;
+		guint moved;
+		guint first;
+		gboolean has_sea;
+		gfloat worst;
+		gint px;
+		gint py;
+		guint i;
+
+		index = lf_wod_locations_get_for_vfs(vfs);
+		/* the locations shape the terrain as they do in a game */
+		lf_terrain_sampler_set_wod_locations(sampler, index);
+		ocean = LF_TERRAIN_OCEAN_ELEVATION * LF_TERRAIN_DEFAULT_SCALE;
+		all = lf_wod_locations_get_all_placements(index, &n_all);
+		docks = wet = buried = dry = inland = coastal = moved = 0;
+		first = 0;
+		has_sea = FALSE;
+		worst = -G_MAXFLOAT;
+		px = py = -1;
+		for (i = 0; i < n_all; i++) {
+			const LfWodPlacement *p;
+			LfWodPlacement at;
+			gfloat low;
+			gfloat centre;
+			gfloat deck;
+			gint w;
+			gint h;
+			gint x;
+			gint y;
+			guint n;
+
+			p = &all[i];
+			if (p->map_x != px || p->map_y != py) {
+				/* the first row of a pixel: the index the samples count from */
+				if (i == 0 || all[i - 1].map_x != p->map_x || all[i - 1].map_y != p->map_y)
+					first = i;
+			}
+			if (p->kind != LF_WOD_PLACEMENT_PORT)
+				continue;
+			if (p->map_x != px || p->map_y != py) {
+				g_clear_pointer(&sample, lf_terrain_sample_unref);
+				sample = take_sample(sampler, p->map_x, p->map_y);
+				px = p->map_x;
+				py = p->map_y;
+				{
+					g_autoptr(LfTerrainSample) cs = take_sample(classic, p->map_x, p->map_y);
+					gfloat clow;
+					gfloat chigh;
+
+					sample_range(cs, &clow, &chigh);
+					has_sea = clow <= ocean + 0.01f;
+				}
+			}
+			if (has_sea)
+				coastal++;
+			/* where the terrain put the dock (moved to the coast or not) */
+			at = *p;
+			if (lf_terrain_sample_get_dock_move(sample, i - first, &at.terrain_x, &at.terrain_y))
+				moved++;
+			p = &at;
+			scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+			(void)lf_wod_locations_get_prefab(index, p->prefab, &w, &h, &n);
+			docks++;
+			/* the lowest ground under the footprint, and at its centre */
+			low = G_MAXFLOAT;
+			for (y = MAX(p->terrain_y - h / 2, 0); y <= MIN(p->terrain_y + h / 2, LF_TERRAIN_HEIGHTMAP_DIM - 1); y++)
+				for (x = MAX(p->terrain_x - w / 2, 0); x <= MIN(p->terrain_x + w / 2, LF_TERRAIN_HEIGHTMAP_DIM - 1); x++)
+					low = MIN(low, lf_terrain_sample_get_height(sample, x, y) * scale);
+			centre = lf_terrain_sample_get_height(sample, CLAMP(p->terrain_x, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1),
+			                                      CLAMP(p->terrain_y, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1)) * scale;
+			deck = lf_wod_locations_get_ground(index, p, sample);
+			if (low <= ocean + 0.5f) {
+				wet++;
+				if (wet <= 12)
+					g_test_message("harbour: %s (%s) at (%d, %d) tile (%d, %d)", p->name, p->prefab, p->map_x,
+					               p->map_y, p->terrain_x, p->terrain_y);
+			} else {
+				dry++;
+			}
+			if (deck > ocean + 0.5f)
+				inland++;
+			/* buried: ground over the deck where it stands */
+			if (centre > deck + 0.5f) {
+				g_autoptr(LfTerrainSample) cs = take_sample(classic, p->map_x, p->map_y);
+				gfloat cc;
+				gfloat clow;
+				gfloat chigh;
+
+				buried++;
+				cc = lf_terrain_sample_get_height(cs, CLAMP(p->terrain_x, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1),
+				                                  CLAMP(p->terrain_y, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1)) * scale;
+				sample_range(cs, &clow, &chigh);
+				g_test_message("dock %s at (%d, %d) tile (%d, %d): ground %.1f m over its deck (%.1f m over "
+				               "the sea; classic %.1f m, the classic pixel %.1f .. %.1f)", p->name, p->map_x,
+				               p->map_y, p->terrain_x, p->terrain_y, centre - deck, centre - ocean, cc - ocean,
+				               clow - ocean, chigh - ocean);
+			}
+			worst = MAX(worst, centre - ocean);
+		}
+		g_test_message("docks: %u (%u in a pixel that holds sea, %u of them moved to the coast); %u with the "
+		               "sea under their footprint, %u without (%u landings on their ground); %u with ground "
+		               "over the deck (the highest centre %.1f m over the sea)", docks, coastal, moved, wet,
+		               dry, inland, buried, worst);
+		g_assert_cmpuint(docks, >, 0);
+		g_assert_cmpuint(buried, ==, 0);
+	}
+
 	/* --- our roads run flatter than the ground beside them --- */
 	roads = lf_road_network_new_from_data(maps, woods, &error);
 	g_assert_no_error(error);
@@ -1589,9 +1760,550 @@ test_packs_wod_spawns(void)
 	g_assert_cmpuint(here, >=, 2);
 	g_assert_cmpuint(back, ==, here);
 
+	/* pack gaps: one killed, the game saved; away, loaded: the camp comes
+	 * back with the killed one still dead */
+	{
+		LfEntityManager *manager;
+		LfSaveGame *save;
+		guint dead;
+		guint i;
+
+		manager = lf_session_get_entities(session);
+		for (i = 0; i < lf_entity_manager_get_count(manager); i++) {
+			LfEntity *entity = lf_entity_manager_get_entity(manager, i);
+
+			if (LF_IS_ENEMY(entity) && lf_entity_get_health(entity) > 0) {
+				lf_entity_damage(entity, 100000, LF_DAMAGE_SOURCE_FALL, NULL);
+				break;
+			}
+		}
+		save = lf_session_get_save_game(session);
+		g_assert_true(lf_save_game_save(save, "wod-camp", LF_SAVE_KIND_MANUAL, "Camp", &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_world_teleport_map_pixel(world, x + 20, y, LF_ARRIVAL_ORIGIN, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_save_game_load(save, "wod-camp", &error));
+		g_assert_no_error(error);
+		manager = lf_session_get_entities(session);
+		dead = 0;
+		for (i = 0; i < lf_entity_manager_get_count(manager); i++) {
+			LfEntity *entity = lf_entity_manager_get_entity(manager, i);
+
+			if (LF_IS_ENEMY(entity) && lf_entity_get_health(entity) <= 0)
+				dead++;
+		}
+		g_test_message("World of Daggerfall camp saved and loaded: %u enemies, %u of them dead",
+		               count_enemies(manager), dead);
+		g_assert_cmpuint(count_enemies(manager), ==, here);
+		g_assert_cmpuint(dead, ==, 1);
+	}
+
+	/* pack gaps: a farm's building entered from its door, and left */
+	{
+		const LfWodPlacement *all;
+		guint n_all;
+		guint i;
+		gboolean entered;
+
+		entered = FALSE;
+		all = lf_wod_locations_get_all_placements(index, &n_all);
+		for (i = 0; i < n_all && !entered; i++) {
+			LfScene *scene;
+			guint k;
+
+			if (!g_str_has_prefix(all[i].prefab, "WOD_Farm") || all[i].map_x < 150 || all[i].map_y < 150 ||
+			    lf_maps_file_find_location_at_map_pixel(lf_world_get_maps(world), all[i].map_x,
+			                                           all[i].map_y, NULL, NULL, NULL))
+				continue;
+			g_assert_true(lf_world_teleport_map_pixel(world, all[i].map_x, all[i].map_y, LF_ARRIVAL_ORIGIN,
+			                                          &error));
+			g_assert_no_error(error);
+			scene = lf_overworld_get_pixel_scene(lf_world_get_overworld(world), all[i].map_x, all[i].map_y);
+			for (k = 0; scene != NULL && k < lf_scene_get_object_count(scene) && !entered; k++) {
+				LfSceneObject *door = lf_scene_get_object(scene, k);
+				LfActivationResult result;
+
+				if (lf_scene_object_get_interior(door) == NULL)
+					continue;
+				g_assert_true(lf_activation_activate_object(lf_session_get_activation(session), door,
+				                                            &result, &error));
+				g_assert_no_error(error);
+				g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_ENTERED_BUILDING);
+				g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_INTERIOR);
+				g_test_message("World of Daggerfall farm at (%d, %d): entered %s (%s)", all[i].map_x,
+				               all[i].map_y, lf_world_get_custom_interior(world),
+				               lf_location_get_name(lf_world_get_location(world)));
+				g_assert_true(lf_world_exit_interior(world, &error));
+				g_assert_no_error(error);
+				g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
+				entered = TRUE;
+			}
+		}
+		g_assert_true(entered);
+	}
+
 	g_clear_object(&session);
 	lf_dfmod_library_unmount(library, vfs);
 	remove_tree(saves);
+}
+
+/* ------------------------------------------------------------------ */
+/* the pack-gaps unit                                                 */
+/* ------------------------------------------------------------------ */
+
+/* the components no prefab of the installed packs may leave out unless
+ * they change nothing seen or touched: Daggerfall Unity's runtime
+ * scripts on the enemy expansion's corpse prefab (librefall's own
+ * corpses carry the entity and its effects) */
+static const gchar *const LEFT_OUT_OK[] = { "DaggerfallEntityBehaviour", "EntityEffectManager", NULL };
+
+static gboolean
+left_out_ok(const gchar *type)
+{
+	guint i;
+
+	for (i = 0; LEFT_OUT_OK[i] != NULL; i++)
+		if (g_strcmp0(type, LEFT_OUT_OK[i]) == 0)
+			return TRUE;
+	return FALSE;
+}
+
+/* adds @n to @table's count of @key */
+static void
+tally(
+	GHashTable  *table,
+	const gchar *key,
+	guint        n
+){
+	gpointer old;
+
+	old = g_hash_table_lookup(table, key);
+	g_hash_table_replace(table, g_strdup(key), GUINT_TO_POINTER(GPOINTER_TO_UINT(old) + n));
+}
+
+static void
+test_packs_prefab_components(void)
+{
+	g_autoptr(GPtrArray) packs = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(GHashTable) handled = NULL;
+	g_autoptr(GHashTable) left = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	GPtrArray *mods;
+	guint bad;
+	guint billboards;
+	guint i;
+
+	packs = installed_packs();
+	if (packs == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	mods = lf_dfmod_library_get_mods(library);
+	handled = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	left = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	billboards = 0;
+
+	for (i = 0; i < mods->len; i++) {
+		LfDfmod *mod;
+		GPtrArray *assets_list;
+		guint k;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		assets_list = lf_dfmod_get_assets(mod);
+		for (k = 0; k < assets_list->len; k++) {
+			g_autoptr(LfDfmodPrefab) prefab = NULL;
+			g_autoptr(GError) error = NULL;
+			LfDfmodAsset *a;
+			gboolean billboard;
+			guint c;
+
+			a = (LfDfmodAsset *)g_ptr_array_index(assets_list, k);
+			if (lf_dfmod_asset_get_kind(a) != LF_DFMOD_ASSET_PREFAB)
+				continue;
+			billboard = FALSE;
+			(void)lf_dfmod_prefab_name_model(lf_dfmod_asset_get_name(a), NULL, &billboard);
+			if (billboard)
+				billboards++;
+			prefab = lf_dfmod_load_prefab(mod, a, mods, &error);
+			g_assert_no_error(error);
+			tally(handled, "MeshRenderer", prefab->parts->len);
+			tally(handled, "ParticleSystem", prefab->particles->len);
+			tally(handled, "CustomDoor", prefab->doors->len);
+			for (c = 0; c < prefab->colliders->len; c++) {
+				static const gchar *const kinds[] = { "MeshCollider", "BoxCollider", "SphereCollider",
+				                                      "CapsuleCollider" };
+				const LfDfmodPrefabCollider *collider;
+
+				collider = (const LfDfmodPrefabCollider *)g_ptr_array_index(prefab->colliders, c);
+				tally(handled, kinds[collider->kind], 1);
+			}
+			for (c = 0; c < prefab->skipped->len; c++) {
+				g_auto(GStrv) words = NULL;
+				const gchar *what;
+
+				what = (const gchar *)g_ptr_array_index(prefab->skipped, c);
+				words = g_strsplit(what, " on ", 2);
+				tally(left, words[0], 1);
+				if (!left_out_ok(words[0]))
+					g_test_message("left out: %s in %s (%s)", what, lf_dfmod_asset_get_name(a),
+					               lf_dfmod_get_name(mod));
+			}
+		}
+	}
+
+	g_hash_table_iter_init(&iter, handled);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_test_message("components handled: %s %u", (const gchar *)key, GPOINTER_TO_UINT(value));
+	bad = 0;
+	g_hash_table_iter_init(&iter, left);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		g_test_message("components left out: %s %u%s", (const gchar *)key, GPOINTER_TO_UINT(value),
+		               left_out_ok((const gchar *)key) ? " (runtime script, nothing seen or touched)" : "");
+		if (!left_out_ok((const gchar *)key))
+			bad += GPOINTER_TO_UINT(value);
+	}
+	g_test_message("billboard prefabs (not drawn; no installed one has a mesh): %u", billboards);
+	g_assert_cmpuint(bad, ==, 0);
+
+	/* the smoke prefabs as models: the RMB Resource Pack's chimney smoke
+	 * by its id, World of Daggerfall's by its name */
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	if (pack_present("rmb-resource-pack")) {
+		g_autoptr(GError) error = NULL;
+		LfMesh *m;
+
+		m = lf_assets_get_mesh(assets, 52991, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(m);
+		g_assert_nonnull(lf_mesh_get_particles(m));
+		g_assert_cmpuint(lf_mesh_get_particles(m)->len, ==, 1);
+		g_assert_nonnull(((LfParticleFxDef *)g_ptr_array_index(lf_mesh_get_particles(m), 0))->image);
+	}
+	if (pack_present("world-of-daggerfall")) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(LfMesh) m = NULL;
+
+		m = lf_model_registry_get_named_prefab(lf_assets_get_model_registry(assets), "FX_Smoke", &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(m);
+		g_assert_nonnull(lf_mesh_get_particles(m));
+	}
+	lf_dfmod_library_unmount(library, vfs);
+}
+
+/* World of Daggerfall's farms and docks: every building record of every
+ * block the placed prefabs name builds its interior; per placement, how
+ * many buildings can be entered; one entered from its door in a game */
+static void
+count_blocks(
+	LfWodLocations *index,
+	const gchar    *prefab,
+	GHashTable     *out,
+	guint           depth
+){
+	const LfWodObject *o;
+	guint n;
+	guint k;
+
+	o = lf_wod_locations_get_prefab(index, prefab, NULL, NULL, &n);
+	for (k = 0; o != NULL && k < n && depth < 8; k++) {
+		if (o[k].kind == LF_WOD_OBJECT_BLOCK)
+			g_hash_table_add(out, g_strdup(o[k].name));
+		else if (o[k].kind == LF_WOD_OBJECT_LOCATION)
+			count_blocks(index, o[k].name, out, depth + 1);
+	}
+}
+
+static void
+test_packs_wod_buildings(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(GHashTable) enterable = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	LfWodLocations *index;
+	LfWorldData *registry;
+	const LfWodPlacement *all;
+	GHashTableIter iter;
+	gpointer key;
+	guint n_all;
+	guint placements;
+	guint buildings;
+	guint records;
+	guint failed;
+	guint i;
+
+	if (!pack_installed("world-of-daggerfall"))
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	registry = lf_world_data_get_for_vfs(vfs);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	blocks_path = lf_fs_find_child_ci(arena2, "BLOCKS.BSA");
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	g_assert_no_error(error);
+	lf_blocks_file_set_world_data(blocks, registry);
+	index = lf_wod_locations_get_for_vfs(vfs);
+	g_assert_nonnull(index);
+
+	/* every block the placed prefabs name, its enterable records */
+	enterable = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	all = lf_wod_locations_get_all_placements(index, &n_all);
+	{
+		g_autoptr(GHashTable) names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+
+		for (i = 0; i < n_all; i++)
+			count_blocks(index, all[i].prefab, names, 0);
+		records = 0;
+		failed = 0;
+		g_hash_table_iter_init(&iter, names);
+		while (g_hash_table_iter_next(&iter, &key, NULL)) {
+			g_autoptr(LfRmbBlock) block = NULL;
+			const gchar *name;
+			gboolean door_records[64];
+			guint b;
+			guint n_subs;
+			guint r;
+			guint ok;
+
+			name = (const gchar *)key;
+			if (!lf_blocks_file_find_block(blocks, name, &b)) {
+				name = lf_blocks_file_check_name(blocks, (const gchar *)key);
+				g_assert_true(name != NULL && lf_blocks_file_find_block(blocks, name, &b));
+			}
+			block = lf_blocks_file_get_rmb(blocks, b, &error);
+			g_assert_no_error(error);
+			lf_rmb_block_get_subrecords(block, &n_subs);
+
+			/* the records with a building door outside (a shed or a
+			 * fence without one is no building to enter) */
+			{
+				g_autoptr(LfScene) outside = NULL;
+				LfTransform origin;
+				guint o;
+
+				outside = lf_scene_new(assets, hooks);
+				lf_transform_identity(&origin);
+				g_assert_true(lf_location_builder_add_rmb_placed(outside, block, &origin, "WOD",
+				                                                 LF_RMB_PLACE_DOORS, NULL, &error));
+				g_assert_no_error(error);
+				memset(door_records, 0, sizeof(door_records));
+				for (o = 0; o < lf_scene_get_object_count(outside); o++) {
+					const LfBuildingKey *bk;
+
+					bk = lf_scene_object_get_building(lf_scene_get_object(outside, o));
+					if (bk != NULL && bk->record < G_N_ELEMENTS(door_records))
+						door_records[bk->record] = TRUE;
+				}
+			}
+			ok = 0;
+			for (r = 0; r < n_subs; r++) {
+				g_autoptr(LfScene) scene = NULL;
+				g_autoptr(GError) build_error = NULL;
+				gfloat at[3];
+
+				if (lf_interior_builder_get_building_type(block, r) < 0 ||
+				    r >= G_N_ELEMENTS(door_records) || !door_records[r])
+					continue;
+				records++;
+				scene = lf_scene_new(assets, hooks);
+				if (!lf_interior_builder_build(scene, block, r, NULL, &build_error) ||
+				    (!lf_scene_get_start(scene, at) && !lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, at))) {
+					failed++;
+					g_test_message("%s building %u: no interior to enter: %s", (const gchar *)key, r,
+					               build_error != NULL ? build_error->message : "no enter marker");
+					continue;
+				}
+				ok++;
+			}
+			g_test_message("block %s: %u building record(s) enterable", (const gchar *)key, ok);
+			g_hash_table_replace(enterable, g_strdup((const gchar *)key), GUINT_TO_POINTER(ok));
+		}
+	}
+
+	/* the placements of those prefabs: their buildings over the map */
+	placements = 0;
+	buildings = 0;
+	for (i = 0; i < n_all; i++) {
+		g_autoptr(GHashTable) names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		guint here;
+
+		count_blocks(index, all[i].prefab, names, 0);
+		here = 0;
+		g_hash_table_iter_init(&iter, names);
+		while (g_hash_table_iter_next(&iter, &key, NULL))
+			here += GPOINTER_TO_UINT(g_hash_table_lookup(enterable, key));
+		if (g_hash_table_size(names) == 0)
+			continue;
+		placements++;
+		buildings += here;
+	}
+	g_test_message("World of Daggerfall farms and docks: %u block(s), %u building record(s) with a "
+	               "door (%u without an interior); %u placements with blocks hold %u enterable buildings",
+	               g_hash_table_size(enterable), records, failed, placements, buildings);
+	g_assert_cmpuint(failed, ==, 0);
+	g_assert_cmpuint(buildings, >, 0);
+
+	lf_blocks_file_set_world_data(blocks, NULL);
+	lf_dfmod_library_unmount(library, vfs);
+}
+
+/* a prefab's footprint (as lf-wod-locations.c's) */
+static void
+wod_footprint(
+	LfWodLocations       *index,
+	const LfWodPlacement *p,
+	gfloat               *x0,
+	gfloat               *x1,
+	gfloat               *y0,
+	gfloat               *y1
+){
+	gint w;
+	gint h;
+	guint n;
+	gfloat hw;
+	gfloat hh;
+	gfloat c;
+	gfloat s;
+
+	(void)lf_wod_locations_get_prefab(index, p->prefab, &w, &h, &n);
+	hw = (gfloat)w * 0.5f * p->scale;
+	hh = (gfloat)h * 0.5f * p->scale;
+	c = fabsf(cosf(p->rotation * (gfloat)G_PI / 180.0f));
+	s = fabsf(sinf(p->rotation * (gfloat)G_PI / 180.0f));
+	*x0 = (gfloat)p->terrain_x - (c * hw + s * hh);
+	*x1 = (gfloat)p->terrain_x + (c * hw + s * hh);
+	*y0 = (gfloat)p->terrain_y - (s * hw + c * hh);
+	*y1 = (gfloat)p->terrain_y + (s * hw + c * hh);
+}
+
+/* whether the box covers a ribbon tile */
+static gboolean
+covers_ribbon(
+	const guint8 *ribbon,
+	gfloat        x0,
+	gfloat        x1,
+	gfloat        y0,
+	gfloat        y1
+){
+	gint x;
+	gint y;
+
+	for (y = MAX((gint)floorf(y0), 0); y <= MIN((gint)ceilf(y1), LF_TERRAIN_TILEMAP_DIM - 1); y++)
+		for (x = MAX((gint)floorf(x0), 0); x <= MIN((gint)ceilf(x1), LF_TERRAIN_TILEMAP_DIM - 1); x++)
+			if (ribbon[y * LF_TERRAIN_TILEMAP_DIM + x] != 0)
+				return TRUE;
+	return FALSE;
+}
+
+/* librefall's roads against World of Daggerfall's placements over the
+ * whole map: how many covered a road, how many were moved or left out,
+ * none covering one afterwards; and a streamed stretch with the roads */
+static void
+test_packs_wod_roads(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfRoadNetwork) roads = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *maps_path = NULL;
+	g_autofree gchar *woods_path = NULL;
+	g_autofree guint8 *ribbon = NULL;
+	LfWodLocations *index;
+	LfWorldData *registry;
+	const LfWodPlacement *all;
+	guint n_all;
+	guint covering[2];
+	guint moved[2];
+	guint dropped[2];
+	guint after;
+	gint px;
+	gint py;
+	guint i;
+
+	if (!pack_installed("world-of-daggerfall"))
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	registry = lf_world_data_get_for_vfs(vfs);
+	maps_path = lf_fs_find_child_ci(arena2, "MAPS.BSA");
+	woods_path = lf_fs_find_child_ci(arena2, "WOODS.WLD");
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	g_assert_no_error(error);
+	woods = lf_woods_file_new_from_file(woods_path, &error);
+	g_assert_no_error(error);
+	lf_maps_file_set_world_data(maps, registry);
+	roads = lf_road_network_new_from_data(maps, woods, &error);
+	g_assert_no_error(error);
+	index = lf_wod_locations_get_for_vfs(vfs);
+	g_assert_nonnull(index);
+
+	memset(covering, 0, sizeof(covering));
+	memset(moved, 0, sizeof(moved));
+	memset(dropped, 0, sizeof(dropped));
+	after = 0;
+	px = -1;
+	py = -1;
+	all = lf_wod_locations_get_all_placements(index, &n_all);
+	for (i = 0; i < n_all; i++) {
+		const LfWodPlacement *p;
+		LfWodPlacement fitted;
+		LfWodRoadFit fit;
+		gfloat x0;
+		gfloat x1;
+		gfloat y0;
+		gfloat y1;
+		guint k;
+
+		p = &all[i];
+		if (p->kind != LF_WOD_PLACEMENT_GROUND && p->kind != LF_WOD_PLACEMENT_OVERLAPPING)
+			continue;
+		/* the list is sorted by pixel: one ribbon per pixel */
+		if (p->map_x != px || p->map_y != py) {
+			g_clear_pointer(&ribbon, g_free);
+			ribbon = lf_wod_locations_road_ribbon(roads, p->map_x, p->map_y);
+			px = p->map_x;
+			py = p->map_y;
+		}
+		if (ribbon == NULL)
+			continue;
+		k = p->kind == LF_WOD_PLACEMENT_GROUND ? 0 : 1;
+		wod_footprint(index, p, &x0, &x1, &y0, &y1);
+		if (covers_ribbon(ribbon, x0, x1, y0, y1))
+			covering[k]++;
+		fit = lf_wod_locations_fit_roads(index, p, ribbon, NULL, &fitted);
+		if (fit == LF_WOD_ROAD_MOVED)
+			moved[k]++;
+		else if (fit == LF_WOD_ROAD_DROPPED)
+			dropped[k]++;
+		if (fit == LF_WOD_ROAD_DROPPED)
+			continue;
+		wod_footprint(index, &fitted, &x0, &x1, &y0, &y1);
+		if (covers_ribbon(ribbon, x0, x1, y0, y1))
+			after++;
+	}
+	g_test_message("librefall's roads: ground placements covering a road %u (moved %u, left out %u); "
+	               "rocks covering a road %u (moved %u, left out %u); covering one afterwards: %u",
+	               covering[0], moved[0], dropped[0], covering[1], moved[1], dropped[1], after);
+	g_assert_cmpuint(after, ==, 0);
+	g_assert_cmpuint(moved[0] + dropped[0], >=, covering[0]);
+
+	lf_maps_file_set_world_data(maps, NULL);
+	lf_dfmod_library_unmount(library, vfs);
 }
 
 gint
@@ -1629,5 +2341,8 @@ main(
 	g_test_add_func("/arena2/asset-packs/wod-locations", test_packs_wod_locations);
 	g_test_add_func("/arena2/asset-packs/wod-terrain", test_packs_wod_terrain);
 	g_test_add_func("/arena2/asset-packs/wod-spawns", test_packs_wod_spawns);
+	g_test_add_func("/arena2/asset-packs/prefab-components", test_packs_prefab_components);
+	g_test_add_func("/arena2/asset-packs/wod-buildings", test_packs_wod_buildings);
+	g_test_add_func("/arena2/asset-packs/wod-roads", test_packs_wod_roads);
 	return g_test_run();
 }
