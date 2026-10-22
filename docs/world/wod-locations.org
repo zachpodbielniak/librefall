@@ -104,7 +104,7 @@ A row whose required fields do not read or are out of range is skipped with a de
 | 0 (and any other) | =ground= | the terrain at the centre | flattened under the footprint | cleared from the footprint | left out when its footprint touches the location's rectangle |
 | 1 | =overlapping= | the terrain at the centre, less =sink= | untouched (rocks and mountains sink into it) | untouched | left out only when its centre is inside the rectangle |
 | 2 | =port= | the water's surface: the sea's (TerrainHelper's ocean elevation, where the water is drawn) in a harbour, its own pond's elsewhere; less =sink= | a harbour or a pond under everything the dock covers ("Docks", below) | cleared under everything it covers | kept: the docks are laid out at towns (one inside its town moves out to the town's edge) |
-| 3 | =bridge= | the terrain at the centre | untouched | cleared | kept |
+| 3 | =bridge= | the level its corridor was levelled to (the wod-bridges unit, "Bridges over the rivers" below) | its corridor levelled, a river routed under it | cleared from the cells its span covers | kept; a part of its span that would run into a town is left out |
 
 Our choices where the data does not decide: the clearance (the =Docks_Clearance= lists place empty 128 x 128 footprints beside harbour towns, which can only mean "keep this ground clear"), the overlap rules (the GIS export avoided the towns: no ground location of the installed pack touches one in the streamed test area), the port's height, and the flattening (next).
 
@@ -129,7 +129,7 @@ T(terrainX * 6.4, ground - sink, terrainY * 6.4) * Ry(rotYaxis) * S(scale)
 - *Index* (=lf_wod_locations_get_for_vfs()=): the first overworld of a session reads every mounted bundle's prefab documents and lists (the bundle that wins last, so its prefabs replace the others') and sorts the rows by map pixel; it is cached on the VFS until a bundle is mounted or unmounted.  0.46 .. 0.56 s for the installed pack (314 prefabs, 329 040 rows, 152 396 pixels, about 24 MB); one log line gives the counts.  After the sort the index is read-only, so the terrain workers read it without a lock.
 - *Build* (=lf_wod_locations_instantiate()=, from =LfOverworld='s pixel load, after the classic location and before the nature): the pixel's rows are a binary search away; each standing placement's objects go into the pixel's =LfScene= (static batch and collision sink, flats, lights, markers, spawns).  =LfWorld= adds the pixel's collision chunk on =pixel-loaded=, so the locations collide from the frame they appear.  A model, prefab or block that is missing or does not read is logged once per name and counted; the pixel is never lost over it.
 - *Release*: the scene, and everything in it, goes with the pixel (=pixel-unloaded=); nothing else holds a location.
-- *Nature*: the pixel's nature flats (laid out by a worker) skip the tiles the standing ground, port and bridge placements cover (=lf_wod_locations_clearance()=), as they skip a town's.
+- *Nature*: the pixel's nature flats (laid out by a worker) skip the tiles the standing ground, port and bridge placements cover (=lf_wod_locations_clearance()=; a dock's and a bridge's measured extent, a bridge's parts left out excepted), as they skip a town's.
 - *Prefab meshes* are read from their bundles the first time a pixel needs them and cached (=lf_model_registry_get_named_prefab()=, [[file:../mods/models.org][mods/models.org]]).
 
 =lf_overworld_get_wod_location_count()= counts the locations in the loaded pixels, =lf_overworld_get_wod_stats()= what every build did (=LfWodStats=).
@@ -137,7 +137,7 @@ T(terrainX * 6.4, ground - sink, terrainY * 6.4) * Ry(rotYaxis) * S(scale)
 * Closed by the World of Daggerfall terrain unit
 
 - *Enemies and treasure* spawn: the editor markers of a streamed pixel's scene become enemies and treasure piles while the exterior is active, and leave with the pixel (the entity manager and the loot system follow the overworld's pixel signals; [[file:wod-terrain.org][wod-terrain.org]], "The markers in the streamed overworld").  =TeamOverride= is the enemy's team (=LfSceneSpawn.team_override=; the pack uses 0, 1 and 13: the player's foes, allies and the undead).
-- *The terrain they were placed on*: World of Daggerfall - Terrain's relief and - Biomes' climate map, ground sets and rivers apply ([[file:wod-terrain.org][wod-terrain.org]]).  The docks stand in the water (below: "Docks"), the bridges stand on the climate map's rivers (46 of 67 on a river pixel; the rivers keep valleys), the overlapping rocks and mountains sink into the new relief at their centre's height, and the ground locations flatten the new heights as they flattened the old.
+- *The terrain they were placed on*: World of Daggerfall - Terrain's relief and - Biomes' climate map, ground sets and rivers apply ([[file:wod-terrain.org][wod-terrain.org]]).  The docks stand in the water (below: "Docks"), the bridges over the climate map's rivers (46 of 67 on a river pixel; the wod-bridges unit routes every river under its bridge, "Bridges over the rivers" below), the overlapping rocks and mountains sink into the new relief at their centre's height, and the ground locations flatten the new heights as they flattened the old.
 
 * Buildings (the pack-gaps unit)
 
@@ -176,7 +176,7 @@ The docks' =rotYaxis= is the convention every other placement uses (=Ry(rotYaxis
 | =Ry(rotYaxis + 180)= | 23 | 19 |
 | =Ry(-rotYaxis + 180)= | 66 | 64 |
 
-The current convention is right for nearly all docks (the rest face no sea: their towns' water is a pond's, below), so there was no placement-wide bug to fix.  The bridges agree: =WOD_WoodenBridge_04= (66 of the 68) is a chain of =WOD_WoodenBridge_01= spans 204.6 m apart along its local Z, 1.2 km long, laid along a course; the climate map's rivers and librefall's roads run from a pixel's middle to its edges and corners, and with =Ry(rotYaxis)= the long axis of 67 of the 68 bridges runs through their pixel's middle, against 42 with =Ry(-rotYaxis)= and none with a quarter turn either way; the 25 bridges turned 45 or 315 degrees all lie on a diagonal through the middle with it and none with its mirror.  On the 46 bridges on a river pixel the chain runs along the river's course.  Which way a dock faces is in the data as well: every dock is 9 or 10 tiles from its pixel's middle, turned 0 on the north side, 180 on the south, 90 on the east and -90 on the west: facing away from the town.
+The current convention is right for nearly all docks (the rest face no sea: their towns' water is a pond's, below), so there was no placement-wide bug to fix.  The bridges agree: =WOD_WoodenBridge_04= (66 of the 68) is a chain of =WOD_WoodenBridge_01= spans 204.6 m apart along its local Z, 1.2 km long, laid along a course; the climate map's rivers and librefall's roads run from a pixel's middle to its edges and corners, and with =Ry(rotYaxis)= the long axis of 67 of the 68 bridges runs through their pixel's middle, against 42 with =Ry(-rotYaxis)= and none with a quarter turn either way; the 25 bridges turned 45 or 315 degrees all lie on a diagonal through the middle with it and none with its mirror.  (The wod-bridges unit measured the chains against the rivers: 40 cross a river line, 9 run along one; "Bridges over the rivers" below.)  Which way a dock faces is in the data as well: every dock is 9 or 10 tiles from its pixel's middle, turned 0 on the north side, 180 on the south, 90 on the east and -90 on the west: facing away from the town.
 
 ** The extent
 
@@ -197,7 +197,70 @@ Each dock gets a plan (=LfWodDockPlan=, =lf_wod_locations_plan_docks()=) decided
 
 With the installed packs (=/arena2/asset-packs/wod-terrain=, a sampler with the blocks and the world data's towns as in a game): 382 docks, 16 harbours and 366 ponds, 173 moved out of their town (or to the coast); 42 742 samples under docks; every dock has every sample it covers off its town under water and none of its pier or boats on a town's ground, 343 with their landing on their town's ground, 20 crossing a pixel's edge with every shared edge the same on both sides (heights and water), none with ground over its deck.  Measured the same way on v0.23.0 (the extents of this unit laid over that terrain): no dock had all of its pier and boats over water; 224 had some of them over dry ground and 173 had 8 613 samples of them on a town's ground.
 
-In the window (a private headless display, isolated XDG directories, =--no-sound=, seed 1, the installed packs, the third-person camera): at Vanpath Docks (162, 34), from the view of the pack-gaps unit's =wod-dock-5.png=, the pier runs north from the stone landing at the town's edge over open water, the rowboat moored on the water at its tip, snow banks around the pond; from above, the whole pier and the boat stand on the water.  Wrothgaria Docks (763, 22), which the lists put among the houses of the town (995 m up), stand at its north edge with the pier and the boat over a pond of their own.  Millitor Docks (518, 312), a town at the sea's level, stand on the sea's water tiles dug in to the landing.  The bridge chain of pixel (218, 84) runs north and south beside the river it follows.
+In the window (a private headless display, isolated XDG directories, =--no-sound=, seed 1, the installed packs, the third-person camera): at Vanpath Docks (162, 34), from the view of the pack-gaps unit's =wod-dock-5.png=, the pier runs north from the stone landing at the town's edge over open water, the rowboat moored on the water at its tip, snow banks around the pond; from above, the whole pier and the boat stand on the water.  Wrothgaria Docks (763, 22), which the lists put among the houses of the town (995 m up), stand at its north edge with the pier and the boat over a pond of their own.  Millitor Docks (518, 312), a town at the sea's level, stand on the sea's water tiles dug in to the landing.  The bridge chain of pixel (218, 84) runs north and south beside the river it follows (the wod-bridges unit, next but one).
+
+* Bridges over the rivers (the wod-bridges unit)
+
+World of Daggerfall's 67 bridges (=WOD_Bridges.csv=, =Betony_Bridges.csv=; a 68th row of type 3 places a Kairou border tower, no bridge) now stand over water with no ground over their deck, and the climate map's rivers run as curves under them.  What the data showed, and what librefall does with it:
+
+** What the bridges are
+
+Every bridge prefab is one long wooden trestle.  =WOD_WoodenBridge_01= is 37 =WoodenBridge_Section= Unity prefabs 5.53 m apart along its local Z: a straight trestle 205 m long, its deck 16.4 m wide (local X -8.1 .. 8.3 m) and 6.9 m over its foot (the piles reach 0.8 m under the placement's origin).  =WOD_WoodenBridge_02=, =_03= and =_04= are two, three and six of them end to end (204.6 m apart): =_04= (66 of the 67 bridges) is a 1.23 km trestle, measured from its built geometry: local Z -607.9 .. 619.7 m, 193 cells long and 4 wide.  =_02= (one bridge, (119, 264)) is 410 m; =_03= is placed nowhere.  None is a short crossing span: every one is the same causeway, a deck on piles carried straight across a river valley.
+
+** What their placements say
+
+Every bridge stands on a line through its pixel's middle in one of the eight compass directions (=rotYaxis= 0, 90, 45 or 315 with =terrainX=, =terrainY= on that line), at a step of 1/20 of a pixel (6.4 samples) from the middle, and runs 96 samples (614 m) either way from it.  Those are the lines the climate map's rivers are drawn on.  Measured against the white pixels' lines (=lf_wod_rivers_new()=, below):
+
+| What runs under the 1.2 km span | Bridges | Example |
+|---------------------------------+---------+---------|
+| a river line crosses it (25 spans turned 0 or 90 degrees, 15 turned 45 or 315) | 40 | (104, 69): the span east-west, the river north-south 13 samples east of its middle |
+| a river runs along it, within 12 samples of its axis for 48 samples or more | 9 | (218, 84): north-south over the river's north-south column (the screenshot's "beside": the river ran a tile off the deck's middle and showed past its east edge) |
+| no river crosses it; one crosses its axis past its end (17), or a river ends heading for it with another ending on its far side (1) | 18 | (130, 96): the span north-south, its north end 13 samples short of the east-west river of the pixel north; (121, 60): the river from the south ends a pixel short of it, the next one starts beyond |
+| nothing within reach | 0 | |
+
+So the bridges mark where the pack's rivers cross: the middle of the span is where the river runs, crossing square to it.  In 17 of the 18 "past the end" cases the river is exactly one pixel north of the bridge's pixel, and the middles of the crossing spans lie 13, 26, 38 or 51 samples (a 1/10 pixel step) off the white line: the pack's own rivers run within the white pixels, not on their middle lines, and the climate map, one pixel per map pixel, can only approximate them.  Our choice: the river is moved under the middle of every bridge; where it already crosses there square, it is left.
+
+** The river network
+
+=src/world/lf-wod-rivers.c= (=LfWodRivers=, private header =world/lf-wod-rivers-private.h=) builds one network for the whole map from the climate map's compass bits and the bridges, once, on the first terrain sample that needs it (after the bridges were measured):
+
+1. *Lines*: the white pixels' links walked into polylines through the pixels' middles, from every source, mouth and confluence (and round every loop); a link to the sea ends at the shared edge, as the painter's line always did.
+2. *Smoothing*: three rounds of corner cutting (Chaikin's quarter points), the lines' ends (sources, mouths, confluences) kept: a right angle between two pixels becomes a curve inside them, a staircase of corners a diagonal.  [[file:wod-terrain.org][wod-terrain.org]] ("Rivers").
+3. *Routing*, in the placements' order:
+   - /along/: a river within 12 samples of the span's axis for 48 samples or more is laid under it (its points moved onto the axis over the span, easing back to its course over 48 samples past either end);
+   - /crossing/: the crossing nearest the middle is moved under the middle, square to the span: the river leaves its course a window before the crossing (48 samples, or twice the distance moved and 32 more), curves (cubic Hermite, tangent to the course) into a straight run under the deck (its width and 3 samples more either side) and curves back on;
+   - /implied/: no crossing on the span, but one on its axis within 192 samples past an end: that river is routed the same way; else a river ending (a source) within 192 samples heading for the bridge is carried on under the middle, to another dead end waiting on the far side (the gap closed) or 32 samples past the deck;
+   - /dry/: none.
+4. *Bins*: every segment and every bridge corridor kept for each map pixel it comes within 40 samples of.
+
+With the installed packs: 1 327 lines, 23 546 segments, built in 12 ms; 40 crossing, 9 along, 18 implied, 0 dry; 67 rivers routed (the crossing moved 13 .. 95 samples, the implied ones 106 .. 190).
+
+** The corridors
+
+A rigid 1.2 km deck cannot follow the ground; World of Daggerfall - Terrain's ground under it is flat, ours rose and fell around it by up to 140 m (the relief) and 20 m (the classic heights alone): before this unit 57 of the 67 bridges had ground over their deck somewhere along it, 39 by more than 20 m.  So the ground under each bridge is levelled to its deck's foot (=lf_wod_rivers_shape_bridges()=, on the sampler's workers after World of Daggerfall's ground locations are flattened):
+
+- *The plan* (=LfWodBridgePlan=), decided once per bridge, the same in every pixel it reaches: the parts kept (=lf_wod_rivers_bridge_kept()=: each of =_04='s six spans, =lf_wod_locations_get_span_parts()=, whose corridor touches a town's rectangle in whichever pixel is left out: the town's ground is never shaped, and towns stood up to 116 m over a bridge's level; 15 bridges lose one to three spans) and the level (=lf_wod_rivers_bridge_level()=: the median of the bridge's own pixel's heights along its kept span, before any bridge is levelled: as much cut as filled on an even slope).  The sampler caches the plans and samples a bridge's own pixel for them when a neighbour asks first (as for the docks).
+- *The corridor*: the kept spans and the deck (4 samples across) take the level; 16 samples around blend back with a smoothstep; a river line within 3.2 samples keeps its bed where it is lower, 3 m under the level at most (a river valley under a long span is filled to there, the piles being 7 m); where two corridors meet (the bridges at (218, 83) and (218, 84) cross each other) the lower level wins.  The heights and the classic copy (the tiles' classification) get the same target; a town's rectangle is left alone.
+- *The relief* (World of Daggerfall - Terrain) keeps a valley floor along every bridge as along a river: none within 4 samples of a corridor, full 32 samples out (=lf_wod_terrain_shape()=).
+- *The deck*: =lf_wod_locations_get_ground()= stands a bridge on its level (=lf_terrain_sample_add_bridge()=, read with =lf_terrain_sample_get_bridge()=, with the objects left out), and the scene build leaves those parts out.
+- *Seams*: everything is a function of world samples and the per-bridge plan, so the samples two pixels share are levelled alike.
+
+** Measured (=/arena2/asset-packs/wod-terrain=, the installed packs)
+
+| | Before (v0.23.1) | After |
+|-+-----------------+-------|
+| bridges with water under the deck | 47 (a crossing of two samples off the middle, or an along river a tile off) | 67, the river under the middle of each span (crossing, implied) or along under it |
+| bridges with no water under the deck | 20 (16 of the 18 implied ones, 4 crossings) | 0 |
+| bridges with ground over the deck | 57 (39 by more than 20 m, the worst 141 m) | 0 over the deck's foot; the foot stands 0 .. 9.9 m over the ground (the river's bed under it) |
+| parts left out before a town | | 15 bridges |
+| pixel edges the corridors cross | | 1 196 compared, largest step 0.0000 m |
+| docks | 382, all over water | the same (the wod-docks checks unchanged) |
+
+Three map pixels near (119, 264) ((120, 260), (117, 265), (111, 267)) do not sample at all with the world data's towns (="location record with 536870912 doors is truncated"=, before and after this unit); their edges are not compared.
+
+In the window (a private headless display, isolated XDG directories, =--no-sound=, seed 1, the installed packs): (104, 69) from the south along its river, the trestle stands on level ground with the river passing under its middle; (192, 129) the same from the west; (130, 96) from above, the river of the pixel north bent south under the span; (218, 84) from above, the river under the deck along its length; a staircase of white pixels at (526, 85) from 700 m, a curve.
+
+Cost (measured on 2026-10-22 on the shared 20-core host under load): the network is built once in 12 .. 18 ms; the bridge and dock prefabs are measured in 61 .. 135 ms (16 prefabs, 12 before); a map pixel's terrain, 10 x 10 pixels single thread with all three packs, 4.0 .. 4.6 ms around Daggerfall and 4.1 .. 4.8 ms in the bridge country (160 .. 169, 120 .. 129) before and after alike (a bridge's plan samples its own pixel once more, the first time a neighbour asks).  The ground-level walks (=run-perf.sh=, vsync off, 3600 frames east from (198, 210) and from (162, 127)) ran at 153 .. 182 FPS (interval means) before and 140 .. 166 after around Daggerfall, 189 .. 215 and 146 .. 188 in the bridge country, the spike counts following the host's load (one run of each had 1 and 54 spikes the other way round); nothing of this unit runs on the main thread but the scene's left-out parts.
 
 * Roads (the pack-gaps unit)
 
@@ -211,6 +274,7 @@ Over the whole map with the installed packs (=/arena2/asset-packs/wod-roads=, th
 - *Iceberg rocks.*  =extraData='s ="meta": {"type": "iceberg", "target": N}= on 83 rock pieces is not understood from the data alone; those pieces are placed like any other.
 - *=climate= and =altitude= columns* are recorded and not used (above).
 - *The pack's own harbours.*  World of Daggerfall - Terrain digs its harbours and lakes in ways the data does not say (the port map's red spots); librefall's docks stand on water of their own making ("Docks on the water", above): most docks at a town above the sea stand on a pond beside it, not on the sea, and a town at the coast is not lowered to meet its dock.  How Location Loader fits a dock to a town of any size is not in the data either; librefall moves a dock out of its town the way it faces.
+- *The pack's rivers.*  World of Daggerfall - Terrain carves its rivers in ways the data does not say; librefall's are the climate map's lines, smoothed and routed under the bridges (above), 1.2 tiles wide, with no valley of their own beyond the relief held back; a long span's corridor is a level strip, cut into or raised over the ground around.  How Location Loader fits a bridge to the ground is not in the data either.
 - *Swimming in a pond.*  A pond's samples are water tiles and the player wades and swims there as on any water tile outside; the pond is no =LfWater= region (outside there is none but the sea's with =sea.deep-water=), so diving under it does not work.
 - *The buildings' society.*  The farms' and docks' buildings can be entered (above) but belong to no building directory: no owners, no quest places, no locks or opening hours.
 

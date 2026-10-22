@@ -184,9 +184,12 @@ lf_wod_locations_shape_terrain(
  * scratch scene (@assets, @blocks nullable) and keeps the cells its
  * collision geometry covers from above as the prefab's extent
  * (lf_wod_locations_set_extent()): the landing, the pier and the boats,
- * which the footprint the lists give does not cover.  Once per index,
- * before any terrain worker shapes with it; later calls do nothing.
- * Returns the prefabs measured.
+ * which the footprint the lists give does not cover.  The wod-bridges
+ * unit measures the bridge prefabs the Bridges lists place the same way,
+ * and their parts (the location prefabs they nest), whose 1.2 km spans
+ * run far past their footprint.  Once per index, before any terrain
+ * worker shapes with it; later calls do nothing.  Returns the prefabs
+ * measured.
  */
 guint
 lf_wod_locations_measure_docks(
@@ -225,6 +228,26 @@ lf_wod_locations_dock_covers(
 	const LfWodPlacement *placement,
 	gint                  x,
 	gint                  y
+);
+
+/*
+ * lf_wod_locations_get_span_parts:
+ * The wod-bridges unit: the parts of bridge prefab @prefab along its span
+ * (its top-level location objects, WOD_WoodenBridge_04's six
+ * WOD_WoodenBridge_01 spans), each from @a0 to @a1 local tiles along the
+ * prefab's local Z (unscaled), @index its object's index in the prefab;
+ * at most @max.  0 when the prefab has none, when one is unmeasured,
+ * turned or stretched along the span (it is then one part), or when
+ * there are more than @max or the parts start past the 32nd object.
+ */
+guint
+lf_wod_locations_get_span_parts(
+	LfWodLocations *self,
+	const gchar    *prefab,
+	gdouble        *a0,
+	gdouble        *a1,
+	guint          *index,
+	guint           max
 );
 
 /* the extent's cells (any out argument nullable); FALSE when unmeasured */

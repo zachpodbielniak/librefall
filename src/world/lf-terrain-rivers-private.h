@@ -156,6 +156,35 @@ lf_terrain_sample_get_dock_move(
 	gint            *y
 );
 
+/*
+ * lf_terrain_sample_add_bridge:
+ * The wod-bridges unit: the World of Daggerfall bridge standing at tile
+ * (@x, @y) of the sample's pixel stands on @level (normalised), the level
+ * its corridor was levelled to, with the parts of its prefab in @skip
+ * (bit k: the prefab's object k) left out (they would run into a town);
+ * lf_wod_locations_get_ground() and the scene build read it back.
+ */
+void
+lf_terrain_sample_add_bridge(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y,
+	gfloat           level,
+	guint32          skip
+);
+
+/* the level and the parts left out of the bridge standing at tile (@x,
+ * @y) (either out argument nullable); FALSE when the terrain levelled no
+ * bridge there */
+gboolean
+lf_terrain_sample_get_bridge(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y,
+	gfloat          *level,
+	guint32         *skip
+);
+
 /* the water level (normalised) of the dock standing at tile (@x, @y);
  * FALSE when the terrain shaped none there */
 gboolean

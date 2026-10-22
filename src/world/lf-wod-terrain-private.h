@@ -13,6 +13,7 @@
 #define LF_WOD_TERRAIN_PRIVATE_H
 
 #include "librefall.h"
+#include "world/lf-wod-rivers-private.h"
 
 G_BEGIN_DECLS
 
@@ -25,8 +26,9 @@ G_BEGIN_DECLS
  * @maps: MAPS.BSA with CLIMATE.PAK (the climate picks the generators)
  * @roads: (nullable): the road network, whose roads and tracks the relief
  *   is held back from
- * @rivers: (nullable): river compass bits per map pixel
- *   (lf_wod_biomes_get_river_masks()), whose courses keep a valley
+ * @rivers: (nullable): World of Daggerfall's river network
+ *   (lf_wod_rivers_new(): the climate map's rivers, smoothed and routed
+ *   under the bridges), whose courses and bridges keep a valley
  * @map_x, @map_y: the map pixel
  * @terrain_scale: the sampler's height scale (metres to height units)
  * @raw: LF_TERRAIN_HEIGHTMAP_DIM squared classic heights before the ocean
@@ -44,7 +46,7 @@ lf_wod_terrain_shape(
 	LfWodTerrain  *self,
 	LfMapsFile    *maps,
 	LfRoadNetwork *roads,
-	const guint8  *rivers,
+	LfWodRivers   *rivers,
 	gint           map_x,
 	gint           map_y,
 	gfloat         terrain_scale,

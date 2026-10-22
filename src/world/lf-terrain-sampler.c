@@ -20,6 +20,7 @@
 #include "librefall.h"
 #include "world/lf-wod-locations-private.h"
 #include "world/lf-terrain-rivers-private.h"
+#include "world/lf-wod-rivers-private.h"
 #include "world/lf-wod-terrain-private.h"
 #include "world/lf-wod-biomes-private.h"
 
@@ -99,6 +100,10 @@ struct _LfTerrainSampler {
 	 * (under roads_lock; both read-only once set) */
 	LfWodTerrain   *wod_terrain;
 	LfWodBiomes    *wod_biomes;
+	/* the wod-bridges unit: the river network of the climate map and the
+	 * bridges (under roads_lock; built on the first sample that needs it,
+	 * after the bridges were measured, dropped when either input changes) */
+	LfWodRivers    *wod_rivers;
 	/* the wod-docks unit: the plans of docks whose basins cross into a
 	 * neighbouring pixel (placement index -> LfWodDockPlan) and the
 	 * classic location rectangles asked for at the edges (pixel key ->
@@ -106,6 +111,10 @@ struct _LfTerrainSampler {
 	GMutex          docks_lock;
 	GHashTable     *dock_plans;
 	GHashTable     *dock_rects;
+	/* the wod-bridges unit: each bridge's plan (placement index ->
+	 * LfWodBridgePlan: the parts kept clear of the towns and the level,
+	 * decided on its own pixel's heights before bridges are levelled) */
+	GHashTable     *bridge_levels;
 };
 
 G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
@@ -630,6 +639,8 @@ typedef struct {
 	gint     y;
 	gboolean moved;
 	gfloat   level;
+	gboolean bridge;   /* the wod-bridges unit: a bridge's level, not a dock */
+	guint32  skip;     /* a bridge's parts left out (bits of object indices) */
 } DockRecord;
 
 void
@@ -652,7 +663,59 @@ lf_terrain_sample_add_dock(
 	rec.y = y;
 	rec.moved = moved;
 	rec.level = level;
+	rec.bridge = FALSE;
+	rec.skip = 0;
 	g_array_append_val(self->dock_moves, rec);
+}
+
+void
+lf_terrain_sample_add_bridge(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y,
+	gfloat           level,
+	guint32          skip
+){
+	DockRecord rec;
+
+	g_return_if_fail(self != NULL);
+
+	if (self->dock_moves == NULL)
+		self->dock_moves = g_array_new(FALSE, FALSE, sizeof(DockRecord));
+	memset(&rec, 0, sizeof(rec));
+	rec.x = x;
+	rec.y = y;
+	rec.level = level;
+	rec.bridge = TRUE;
+	rec.skip = skip;
+	g_array_append_val(self->dock_moves, rec);
+}
+
+gboolean
+lf_terrain_sample_get_bridge(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y,
+	gfloat          *level,
+	guint32         *skip
+){
+	guint i;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+
+	for (i = 0; self->dock_moves != NULL && i < self->dock_moves->len; i++) {
+		const DockRecord *rec;
+
+		rec = &g_array_index(self->dock_moves, DockRecord, i);
+		if (!rec->bridge || rec->x != x || rec->y != y)
+			continue;
+		if (level != NULL)
+			*level = rec->level;
+		if (skip != NULL)
+			*skip = rec->skip;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 gboolean
@@ -670,7 +733,7 @@ lf_terrain_sample_get_dock_move(
 		const DockRecord *rec;
 
 		rec = &g_array_index(self->dock_moves, DockRecord, i);
-		if (rec->index != index || !rec->moved)
+		if (rec->bridge || rec->index != index || !rec->moved)
 			continue;
 		if (x != NULL)
 			*x = rec->x;
@@ -696,7 +759,7 @@ lf_terrain_sample_get_dock_level(
 		const DockRecord *rec;
 
 		rec = &g_array_index(self->dock_moves, DockRecord, i);
-		if (rec->x != x || rec->y != y)
+		if (rec->bridge || rec->x != x || rec->y != y)
 			continue;
 		if (level != NULL)
 			*level = rec->level;
@@ -1065,6 +1128,8 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_object(&self->wod_biomes);
 	g_clear_pointer(&self->dock_plans, g_hash_table_unref);
 	g_clear_pointer(&self->dock_rects, g_hash_table_unref);
+	g_clear_pointer(&self->bridge_levels, g_hash_table_unref);
+	g_clear_pointer(&self->wod_rivers, lf_wod_rivers_unref);
 	g_mutex_clear(&self->docks_lock);
 	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
@@ -1084,6 +1149,7 @@ lf_terrain_sampler_init(LfTerrainSampler *self)
 	g_mutex_init(&self->docks_lock);
 	self->dock_plans = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 	self->dock_rects = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	self->bridge_levels = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 }
 
 /* the docks' plans and rectangles are of the heights as they were */
@@ -1093,7 +1159,16 @@ docks_forget(LfTerrainSampler *self)
 	g_mutex_lock(&self->docks_lock);
 	g_hash_table_remove_all(self->dock_plans);
 	g_hash_table_remove_all(self->dock_rects);
+	g_hash_table_remove_all(self->bridge_levels);
 	g_mutex_unlock(&self->docks_lock);
+}
+
+/* the river network is of the climate map and the bridges as they were
+ * (called under roads_lock) */
+static void
+rivers_forget_locked(LfTerrainSampler *self)
+{
+	g_clear_pointer(&self->wod_rivers, lf_wod_rivers_unref);
 }
 
 void
@@ -1149,6 +1224,7 @@ lf_terrain_sampler_set_wod_locations(
 	g_mutex_lock(&self->roads_lock);
 	old = self->wod;
 	self->wod = locations != NULL ? (LfWodLocations *)g_object_ref(locations) : NULL;
+	rivers_forget_locked(self);
 	g_mutex_unlock(&self->roads_lock);
 	docks_forget(self);
 	if (old != NULL)
@@ -1203,6 +1279,7 @@ lf_terrain_sampler_set_wod_biomes(
 	g_mutex_lock(&self->roads_lock);
 	old = self->wod_biomes;
 	self->wod_biomes = biomes != NULL ? (LfWodBiomes *)g_object_ref(biomes) : NULL;
+	rivers_forget_locked(self);
 	g_mutex_unlock(&self->roads_lock);
 	docks_forget(self);
 	if (old != NULL)
@@ -1658,6 +1735,35 @@ calc_average_max(LfTerrainSample *sample)
 }
 
 static LfWodDockNeighbours dock_neighbours_of(LfTerrainSampler *self);
+static gboolean bridge_plan(gpointer user_data, const LfWodBridge *bridge, LfWodBridgePlan *plan);
+static gboolean dock_rect(gpointer user_data, gint map_x, gint map_y, LfTerrainRect *out);
+
+/*
+ * rivers_of:
+ * The wod-bridges unit: World of Daggerfall's river network (the climate
+ * map's rivers, smoothed and routed under the bridges), built on the
+ * first call that has the climate map or the bridges, then kept until
+ * either changes; NULL with neither.  The bridges were measured before
+ * the first pixel was sampled (lf_wod_locations_measure_docks(), by the
+ * overworld), so the network routes them by their measured spans.
+ */
+static LfWodRivers *
+rivers_of(LfTerrainSampler *self)
+{
+	LfWodRivers *rivers;
+
+	g_mutex_lock(&self->roads_lock);
+	if (self->wod_rivers == NULL && (self->wod_biomes != NULL || self->wod != NULL)) {
+		const guint8 *masks;
+
+		masks = self->wod_biomes != NULL ? lf_wod_biomes_get_river_masks(self->wod_biomes) : NULL;
+		if (masks != NULL || self->wod != NULL)
+			self->wod_rivers = lf_wod_rivers_new(masks, self->wod);
+	}
+	rivers = self->wod_rivers != NULL ? lf_wod_rivers_ref(self->wod_rivers) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	return rivers;
+}
 
 /*
  * sample_pixel:
@@ -1689,6 +1795,7 @@ sample_pixel(
 	g_autoptr(LfWodLocations) wod = NULL;
 	g_autoptr(LfWodTerrain) wod_terrain = NULL;
 	g_autoptr(LfWodBiomes) wod_biomes = NULL;
+	g_autoptr(LfWodRivers) wod_rivers = NULL;
 	g_autofree gfloat *raw = NULL;
 	gsize n_tile_data;
 	guint region;
@@ -1755,11 +1862,13 @@ sample_pixel(
 	/* pack gaps: the sample remembers its roads, so World of Daggerfall's
 	 * placements keep off the same ribbon when the scene is built */
 	sample->roads = roads != NULL ? (LfRoadNetwork *)g_object_ref(roads) : NULL;
+	/* the wod-bridges unit: the climate map's rivers and the bridges over
+	 * them, one network for the whole map */
+	wod_rivers = rivers_of(self);
 	if (wod_terrain != NULL) {
 		raw = lf_terrain_generate_raw_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
 		sample->heights = g_new(gfloat, N_HEIGHTS);
-		lf_wod_terrain_shape(wod_terrain, self->maps, roads,
-		                     wod_biomes != NULL ? lf_wod_biomes_get_river_masks(wod_biomes) : NULL,
+		lf_wod_terrain_shape(wod_terrain, self->maps, roads, wod_rivers,
 		                     map_pixel_x, map_pixel_y,
 		                     sample->terrain_scale, raw, sample->heights);
 	} else {
@@ -1821,6 +1930,33 @@ sample_pixel(
 			*out_classic = (gfloat *)g_steal_pointer(&classic);
 		return (LfTerrainSample *)g_steal_pointer(&sample);
 	}
+	/* the wod-bridges unit: the ground under every bridge reaching this
+	 * pixel levelled to its deck's foot (each bridge's level decided on
+	 * its own pixel's heights as they are here, so this pixel's own are
+	 * decided first, before any is levelled) */
+	if (wod_rivers != NULL && lf_wod_rivers_get_bridge_count(wod_rivers) > 0) {
+		const LfWodBridge *near[64];
+		guint n_near;
+		guint k;
+
+		n_near = lf_wod_rivers_collect_bridges(wod_rivers, map_pixel_x, map_pixel_y, near, G_N_ELEMENTS(near));
+		for (k = 0; k < n_near; k++) {
+			LfWodBridgePlan *plan;
+
+			if (near[k]->map_x != map_pixel_x || near[k]->map_y != map_pixel_y)
+				continue;
+			plan = g_new(LfWodBridgePlan, 1);
+			plan->kept = lf_wod_rivers_bridge_kept(near[k], dock_rect, self);
+			plan->level = lf_wod_rivers_bridge_level(near[k], plan->kept, sample->heights);
+			g_mutex_lock(&self->docks_lock);
+			g_hash_table_replace(self->bridge_levels, GUINT_TO_POINTER(near[k]->placement + 1), plan);
+			g_mutex_unlock(&self->docks_lock);
+		}
+		if (n_near > 0)
+			(void)lf_wod_rivers_shape_bridges(wod_rivers, map_pixel_x, map_pixel_y, sample->heights, classic,
+			                                  sample->has_rect ? &sample->rect : NULL, bridge_plan, self,
+			                                  sample, wod);
+	}
 	/* the wod-docks unit: the docks' basins, this pixel's and those of
 	 * the docks around whose basins cross its edges; a pond's water
 	 * lies in the river water (made here when the pixel has none) */
@@ -1875,14 +2011,14 @@ sample_pixel(
 		                               sample->location != NULL && sample->has_rect,
 		                               sample->rect.x_min, sample->rect.x_max,
 		                               sample->rect.y_min, sample->rect.y_max);
-	/* World of Daggerfall - Biomes' rivers, painted as the streams are */
-	if (wod_biomes != NULL && tile_data != NULL && lf_wod_biomes_get_river_masks(wod_biomes) != NULL)
-		(void)lf_terrain_streams_paint(lf_wod_biomes_get_river_masks(wod_biomes), map_pixel_x,
-		                               map_pixel_y, tile_data, sample->heights,
-		                               LF_WOD_RIVER_DIP / (LF_TERRAIN_MAX_HEIGHT * sample->terrain_scale),
-		                               sample->location != NULL && sample->has_rect,
-		                               sample->rect.x_min, sample->rect.x_max,
-		                               sample->rect.y_min, sample->rect.y_max);
+	/* World of Daggerfall - Biomes' rivers, painted as the streams are
+	 * along the network's smoothed courses (the wod-bridges unit) */
+	if (wod_rivers != NULL && tile_data != NULL)
+		(void)lf_wod_rivers_paint(wod_rivers, map_pixel_x, map_pixel_y, tile_data, sample->heights,
+		                          LF_WOD_RIVER_DIP / (LF_TERRAIN_MAX_HEIGHT * sample->terrain_scale),
+		                          sample->location != NULL && sample->has_rect,
+		                          sample->rect.x_min, sample->rect.x_max,
+		                          sample->rect.y_min, sample->rect.y_max);
 	/* the wod-docks unit: a dock's pond is water tiles (what the player
 	 * swims in outside, lf_player_motor_set_on_water_tile()) */
 	if (pond != NULL && tile_data != NULL) {
@@ -2027,6 +2163,42 @@ dock_plan(
 	}
 	g_mutex_unlock(&self->docks_lock);
 	return found;
+}
+
+/* the plan of @bridge: the parts kept clear of the towns, the level
+ * decided on its own pixel's heights before any bridge is levelled
+ * (sampled for it once, then cached) */
+static gboolean
+bridge_plan(
+	gpointer           user_data,
+	const LfWodBridge *bridge,
+	LfWodBridgePlan   *plan
+){
+	LfTerrainSampler *self;
+	g_autoptr(LfTerrainSample) base = NULL;
+	const LfWodBridgePlan *cached;
+	LfWodBridgePlan *stored;
+
+	self = LF_TERRAIN_SAMPLER(user_data);
+	g_mutex_lock(&self->docks_lock);
+	cached = (const LfWodBridgePlan *)g_hash_table_lookup(self->bridge_levels,
+	                                                      GUINT_TO_POINTER(bridge->placement + 1));
+	if (cached != NULL)
+		*plan = *cached;
+	g_mutex_unlock(&self->docks_lock);
+	if (cached != NULL)
+		return TRUE;
+
+	base = sample_pixel(self, bridge->map_x, bridge->map_y, TRUE, NULL, NULL);
+	if (base == NULL)
+		return FALSE;
+	plan->kept = lf_wod_rivers_bridge_kept(bridge, dock_rect, self);
+	plan->level = lf_wod_rivers_bridge_level(bridge, plan->kept, base->heights);
+	stored = (LfWodBridgePlan *)g_memdup2(plan, sizeof(*plan));
+	g_mutex_lock(&self->docks_lock);
+	g_hash_table_replace(self->bridge_levels, GUINT_TO_POINTER(bridge->placement + 1), stored);
+	g_mutex_unlock(&self->docks_lock);
+	return TRUE;
 }
 
 static LfWodDockNeighbours
