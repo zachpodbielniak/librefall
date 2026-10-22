@@ -52,6 +52,8 @@ The loot system connects to =LfWorld::space-changed= itself.  On a transition it
 
 =lf_loot_system_enter_space()= (private) is the same entry point without a world, used by the tests.
 
+Outside, the treasure markers of the loaded map pixels' scenes (World of Daggerfall's camps, [[file:../world/wod-terrain.org][world/wod-terrain.org]]) become piles as their pixel loads while the exterior is active (dungeon type -1, the spawn's position plus the scene's origin); a pixel unloading keeps its piles aside by load id, and they come back as left (where the pixel is now) when it loads again.  Emptied piles join the exterior's emptied list and never come back.  The streamed piles are not stored with the exterior's containers nor saved.
+
 ** Corpses
 
 =lf_loot_system_add_corpse(enemy)= (from =lf_death_handle()=, U3.5) creates the corpse container: kind =corpse=, the enemy's load id, position and name, no texture of its own (the enemy's billboard draws the corpse), a weak link to the enemy; then rolls =generate_for_enemy()=, takes the enemy's equipment off and moves its inventory in, and turns its gold into a gold stack.  It sets =lf_enemy_set_corpse()= and returns the existing corpse on a second call.  A corpse restored from a previous visit or a save does not store its enemy link; when that enemy is handled again (=lf_death_handle()=) the corpse with its load id is found, linked and returned instead of a second container.

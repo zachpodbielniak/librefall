@@ -60,6 +60,15 @@ struct _LfLootSystem {
 	LfLootFilter        *filter;      /* M21 (U21.4): owned, never NULL after new */
 	gboolean             auto_take;   /* M21 (U21.4): take on opening */
 
+	/* the streamed overworld's treasure markers (World of Daggerfall's
+	 * camps): placed as their map pixel loads, kept aside as it unloads */
+	LfOverworld         *overworld;   /* weak: whose pixel signals are connected */
+	gulong               pixel_loaded_handler;
+	gulong               pixel_unloaded_handler;
+	GHashTable          *wild;        /* LfContainer -> pixel key + 1 (active) */
+	GHashTable          *wild_pixels; /* pixel key + 1 of the pixels placed */
+	GHashTable          *wild_kept;   /* guint64 load id -> LfContainer of a pixel left */
+
 	/* presentation */
 	LrgBillboardBatch   *batch;       /* owned, nullable */
 	GHashTable          *materials;   /* (archive << 8 | record) -> material + 1 */
@@ -86,8 +95,15 @@ lf_loot_system_dispose(GObject *object)
 	if (self->world != NULL && self->space_handler != 0)
 		g_signal_handler_disconnect(self->world, self->space_handler);
 	self->space_handler = 0;
+	if (self->overworld != NULL) {
+		g_signal_handler_disconnect(self->overworld, self->pixel_loaded_handler);
+		g_signal_handler_disconnect(self->overworld, self->pixel_unloaded_handler);
+	}
+	g_clear_weak_pointer(&self->overworld);
 	if (self->containers != NULL)
 		g_ptr_array_set_size(self->containers, 0);
+	g_hash_table_remove_all(self->wild);
+	g_hash_table_remove_all(self->wild_kept);
 	if (self->spaces != NULL)
 		g_hash_table_remove_all(self->spaces);
 	g_clear_weak_pointer(&self->world);
@@ -111,6 +127,9 @@ lf_loot_system_finalize(GObject *object)
 	g_hash_table_unref(self->spaces);
 	g_hash_table_unref(self->removed);
 	g_hash_table_unref(self->materials);
+	g_hash_table_unref(self->wild);
+	g_hash_table_unref(self->wild_pixels);
+	g_hash_table_unref(self->wild_kept);
 	g_free(self->active_key);
 	G_OBJECT_CLASS(lf_loot_system_parent_class)->finalize(object);
 }
@@ -165,12 +184,18 @@ lf_loot_system_init(LfLootSystem *self)
 	self->removed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                      (GDestroyNotify)g_array_unref);
 	self->materials = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->wild = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->wild_pixels = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->wild_kept = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_object_unref);
 	self->dirty = TRUE;
 }
 
 /* =========================================================================
  * Following the world
  * ========================================================================= */
+
+static void
+place_pixels(LfLootSystem *self);
 
 /*
  * on_space_changed:
@@ -213,6 +238,7 @@ on_space_changed(
 
 	lf_loot_system_enter_space(LF_LOOT_SYSTEM(user_data), key,
 	                           (const LfSceneSpawn *)(gpointer)spawns->data, spawns->len, dungeon_type);
+	place_pixels(LF_LOOT_SYSTEM(user_data));
 }
 
 LfLootSystem *
@@ -403,6 +429,8 @@ drop_active(LfLootSystem *self)
 
 	old = self->containers;
 	self->containers = g_ptr_array_new_with_free_func(g_object_unref);
+	g_hash_table_remove_all(self->wild);
+	g_hash_table_remove_all(self->wild_pixels);
 	for (i = 0; i < old->len; i++)
 		g_signal_emit(self, signals[SIGNAL_CONTAINER_REMOVED], 0, g_ptr_array_index(old, i));
 	self->dirty = TRUE;
@@ -447,7 +475,7 @@ was_removed(
  * draw an icon from the treasure icons, fixed piles keep their own
  * TEXTURE.216 record; both roll the dungeon's treasure.
  */
-static void
+static LfContainer *
 place_treasure(
 	LfLootSystem       *self,
 	const LfSceneSpawn *spawn,
@@ -476,6 +504,7 @@ place_treasure(
 	}
 	lf_container_set_generated(pile, TRUE);
 	lf_loot_system_add(self, pile);
+	return pile;
 }
 
 /* takes @key's remembered containers out of the records (transfer full), or NULL */
@@ -518,9 +547,22 @@ lf_loot_system_enter_space(
 		GPtrArray *keep;
 
 		keep = g_ptr_array_new_with_free_func(g_object_unref);
-		for (i = 0; i < self->containers->len; i++)
-			if (!lf_container_get_remote((LfContainer *)g_ptr_array_index(self->containers, i)))
-				g_ptr_array_add(keep, g_object_ref(g_ptr_array_index(self->containers, i)));
+		for (i = 0; i < self->containers->len; i++) {
+			LfContainer *container;
+
+			container = (LfContainer *)g_ptr_array_index(self->containers, i);
+			/* a streamed pixel's pile waits for its pixel */
+			if (g_hash_table_contains(self->wild, container)) {
+				guint64 *id;
+
+				id = g_new(guint64, 1);
+				*id = lf_container_get_load_id(container);
+				g_hash_table_replace(self->wild_kept, id, g_object_ref(container));
+				continue;
+			}
+			if (!lf_container_get_remote(container))
+				g_ptr_array_add(keep, g_object_ref(container));
+		}
 		g_hash_table_replace(self->spaces, g_strdup(self->active_key), keep);
 	}
 	drop_active(self);
@@ -543,8 +585,166 @@ lf_loot_system_enter_space(
 			continue;
 		if (was_removed(self, key, spawns[i].load_id))
 			continue;
-		place_treasure(self, &spawns[i], dungeon_type);
+		(void)place_treasure(self, &spawns[i], dungeon_type);
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* The streamed overworld's treasure                                    */
+
+#define EXTERIOR_KEY "exterior"
+#define LOCAL_KEY    "lf-loot-wild-local"
+
+static gpointer
+pixel_key(
+	gint x,
+	gint y
+){
+	return GINT_TO_POINTER(y * LF_MAP_PIXEL_WIDTH + x + 1);
+}
+
+/*
+ * place_pixel:
+ * The treasure markers of a loaded map pixel's scene (World of
+ * Daggerfall's camps: lf_wod_locations_instantiate()) become piles, as a
+ * dungeon's do on a first visit; a pile met before comes back as it was
+ * left (where its pixel is now), an emptied one stays gone.
+ */
+static void
+place_pixel(
+	LfLootSystem *self,
+	LfOverworld  *overworld,
+	gint          x,
+	gint          y
+){
+	LfScene *scene;
+	gfloat origin[3];
+	guint count;
+	guint i;
+
+	if (g_hash_table_contains(self->wild_pixels, pixel_key(x, y)))
+		return;
+	scene = lf_overworld_get_pixel_scene(overworld, x, y);
+	if (scene == NULL || !lf_overworld_get_pixel_scene_origin(overworld, x, y, origin))
+		return;
+	g_hash_table_add(self->wild_pixels, pixel_key(x, y));
+
+	count = lf_scene_get_spawn_count(scene);
+	for (i = 0; i < count; i++) {
+		const LfSceneSpawn *marker;
+		LfSceneSpawn spawn;
+		LfContainer *pile;
+		gpointer kept;
+		gpointer stolen;
+		guint64 load_id;
+
+		marker = lf_scene_get_spawn(scene, i);
+		if (marker->kind != LF_SPAWN_KIND_RANDOM_TREASURE && marker->kind != LF_SPAWN_KIND_FIXED_TREASURE)
+			continue;
+		spawn = *marker;
+		spawn.position[0] += origin[0];
+		spawn.position[1] += origin[1];
+		spawn.position[2] += origin[2];
+		load_id = spawn.load_id;
+		if (g_hash_table_steal_extended(self->wild_kept, &load_id, &stolen, &kept)) {
+			g_autoptr(LfContainer) back = (LfContainer *)kept;
+
+			g_free(stolen);
+			lf_container_set_position(back, spawn.position);
+			lf_loot_system_add(self, back);
+			g_hash_table_insert(self->wild, back, pixel_key(x, y));
+			continue;
+		}
+		if (was_removed(self, EXTERIOR_KEY, load_id))
+			continue;
+		pile = place_treasure(self, &spawn, -1);
+		g_hash_table_insert(self->wild, pile, pixel_key(x, y));
+	}
+}
+
+/* a map pixel unloaded: its piles wait for it */
+static void
+keep_pixel(
+	LfLootSystem *self,
+	gint          x,
+	gint          y
+){
+	gpointer key;
+	guint i;
+
+	key = pixel_key(x, y);
+	if (!g_hash_table_remove(self->wild_pixels, key))
+		return;
+	for (i = self->containers->len; i > 0; i--) {
+		g_autoptr(LfContainer) container = NULL;
+		guint64 *id;
+
+		container = (LfContainer *)g_object_ref(g_ptr_array_index(self->containers, i - 1));
+		if (g_hash_table_lookup(self->wild, container) != key)
+			continue;
+		id = g_new(guint64, 1);
+		*id = lf_container_get_load_id(container);
+		g_hash_table_replace(self->wild_kept, id, g_object_ref(container));
+		g_hash_table_remove(self->wild, container);
+		g_ptr_array_remove_index(self->containers, i - 1);
+		self->dirty = TRUE;
+		g_signal_emit(self, signals[SIGNAL_CONTAINER_REMOVED], 0, container);
+	}
+}
+
+static void
+on_pixel_loaded(
+	LfOverworld *overworld,
+	gint         x,
+	gint         y,
+	gpointer     user_data
+){
+	LfLootSystem *self;
+
+	self = LF_LOOT_SYSTEM(user_data);
+	if (g_strcmp0(self->active_key, EXTERIOR_KEY) == 0)
+		place_pixel(self, overworld, x, y);
+}
+
+static void
+on_pixel_unloaded(
+	LfOverworld *overworld,
+	gint         x,
+	gint         y,
+	gpointer     user_data
+){
+	(void)overworld;
+	keep_pixel(LF_LOOT_SYSTEM(user_data), x, y);
+}
+
+/* entering the exterior: follow the overworld, place the loaded pixels' piles */
+static void
+place_pixels(LfLootSystem *self)
+{
+	g_autoptr(GArray) pixels = NULL;
+	LfOverworld *overworld;
+	guint i;
+
+	if (self->world == NULL || g_strcmp0(self->active_key, EXTERIOR_KEY) != 0)
+		return;
+	overworld = lf_world_get_overworld(self->world);
+	if (overworld == NULL)
+		return;
+	if (overworld != self->overworld) {
+		if (self->overworld != NULL) {
+			g_signal_handler_disconnect(self->overworld, self->pixel_loaded_handler);
+			g_signal_handler_disconnect(self->overworld, self->pixel_unloaded_handler);
+		}
+		g_set_weak_pointer(&self->overworld, overworld);
+		self->pixel_loaded_handler = g_signal_connect(overworld, "pixel-loaded",
+		                                              G_CALLBACK(on_pixel_loaded), self);
+		self->pixel_unloaded_handler = g_signal_connect(overworld, "pixel-unloaded",
+		                                                G_CALLBACK(on_pixel_unloaded), self);
+	}
+	pixels = lf_overworld_list_pixels(overworld);
+	for (i = 0; i < pixels->len; i++)
+		place_pixel(self, overworld, g_array_index(pixels, LfMapPixel, i).x,
+		            g_array_index(pixels, LfMapPixel, i).y);
 }
 
 const gchar *
@@ -817,6 +1017,7 @@ remove_container(
 	held = (LfContainer *)g_object_ref(container);
 	if (!g_ptr_array_remove(self->containers, container))
 		return;
+	g_hash_table_remove(self->wild, container);
 	if (lf_container_get_kind(container) == LF_CONTAINER_KIND_RANDOM_TREASURE &&
 	    !lf_container_get_remote(container) && self->active_key != NULL) {
 		list = removed_for(self, self->active_key);
@@ -1183,6 +1384,7 @@ lf_loot_system_clear(LfLootSystem *self)
 	drop_active(self);
 	g_hash_table_remove_all(self->spaces);
 	g_hash_table_remove_all(self->removed);
+	g_hash_table_remove_all(self->wild_kept);
 	g_clear_pointer(&self->active_key, g_free);
 	self->next_drop = 0;
 }
@@ -1248,14 +1450,23 @@ lf_loot_system_save_state(LfLootSystem *self)
 	g_ptr_array_sort(keys, compare_keys);
 	g_variant_builder_init(&spaces, G_VARIANT_TYPE_VARDICT);
 	for (i = 0; i < keys->len; i++) {
+		g_autoptr(GPtrArray) active = NULL;
 		const gchar *name;
 		GPtrArray *containers;
 
 		name = (const gchar *)g_ptr_array_index(keys, i);
-		if (self->active_key != NULL && g_strcmp0(name, self->active_key) == 0)
-			containers = self->containers;
-		else
+		if (self->active_key != NULL && g_strcmp0(name, self->active_key) == 0) {
+			guint j;
+
+			/* a streamed pixel's piles are not part of the save */
+			active = g_ptr_array_new();
+			for (j = 0; j < self->containers->len; j++)
+				if (!g_hash_table_contains(self->wild, g_ptr_array_index(self->containers, j)))
+					g_ptr_array_add(active, g_ptr_array_index(self->containers, j));
+			containers = active;
+		} else {
 			containers = (GPtrArray *)g_hash_table_lookup(self->spaces, name);
+		}
 		g_variant_builder_add(&spaces, "{sv}", name, containers_state(containers));
 	}
 
@@ -1404,6 +1615,9 @@ lf_loot_system_restore_state(
 			lf_loot_system_add(self, (LfContainer *)g_ptr_array_index(stored, i));
 		g_ptr_array_unref(stored);
 	}
+	/* the streamed pixels' piles start afresh */
+	g_hash_table_remove_all(self->wild_kept);
+	place_pixels(self);
 	return TRUE;
 }
 

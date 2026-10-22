@@ -390,6 +390,19 @@ overworld_new(
 		g_object_ref(self->wod);
 		lf_terrain_sampler_set_wod_locations(self->sampler, self->wod);
 	}
+	/* World of Daggerfall - Terrain's relief and - Biomes' ground sets
+	 * and rivers, when their bundles are mounted (docs/world/wod-terrain.org) */
+	{
+		LfWodTerrain *wod_terrain;
+		LfWodBiomes *wod_biomes;
+
+		wod_terrain = lf_wod_terrain_get_for_vfs(lf_assets_get_vfs(assets));
+		if (wod_terrain != NULL)
+			lf_terrain_sampler_set_wod_terrain(self->sampler, wod_terrain);
+		wod_biomes = lf_wod_biomes_get_for_vfs(lf_assets_get_vfs(assets));
+		if (wod_biomes != NULL)
+			lf_terrain_sampler_set_wod_biomes(self->sampler, wod_biomes);
+	}
 	self->look = lf_world_look_new(config);
 	self->plan = lf_streaming_plan_new_from_config(config);
 	self->terrain = lrg_terrain_new(LF_TERRAIN_TILEMAP_DIM, LF_TERRAIN_SIZE);

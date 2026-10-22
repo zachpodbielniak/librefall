@@ -1315,6 +1315,8 @@ run_overworld(
 
 	/* StreamingWorld start-up: soften coasts and location surroundings */
 	lf_terrain_dilate_coastal_climate(maps, 2);
+	/* World of Daggerfall - Biomes: its climate map over the dilated coast */
+	(void)lf_wod_biomes_apply_for_vfs(vfs, maps);
 	if (!lf_terrain_smooth_location_neighbourhood(woods, maps, 20, &error))
 		goto failed;
 

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world packs
 #+created: 2026-10-22T03:00:00-04:00
-#+updated: 2026-10-22T03:00:00-04:00
-#+version: 0.19.1
+#+updated: 2026-10-22T06:00:00-04:00
+#+version: 0.20.0
 
 * Overview
 
@@ -134,13 +134,17 @@ T(terrainX * 6.4, ground - sink, terrainY * 6.4) * Ry(rotYaxis) * S(scale)
 
 =lf_overworld_get_wod_location_count()= counts the locations in the loaded pixels, =lf_overworld_get_wod_stats()= what every build did (=LfWodStats=).
 
+* Closed by the World of Daggerfall terrain unit
+
+- *Enemies and treasure* spawn: the editor markers of a streamed pixel's scene become enemies and treasure piles while the exterior is active, and leave with the pixel (the entity manager and the loot system follow the overworld's pixel signals; [[file:wod-terrain.org][wod-terrain.org]], "The markers in the streamed overworld").  =TeamOverride= is the enemy's team (=LfSceneSpawn.team_override=; the pack uses 0, 1 and 13: the player's foes, allies and the undead).
+- *The terrain they were placed on*: World of Daggerfall - Terrain's relief and - Biomes' climate map, ground sets and rivers apply ([[file:wod-terrain.org][wod-terrain.org]]).  The docks stand at the sea's level on a coast the port map keeps classic, the bridges stand on the climate map's rivers (46 of 67 on a river pixel; the rivers keep valleys), the overlapping rocks and mountains sink into the new relief at their centre's height, and the ground locations flatten the new heights as they flattened the old.
+
 * What is not done
 
-- *Enemies and treasure.*  The editor markers become the pixel scene's spawns (=LfSceneSpawn=, the mobile id of =EnemyId=), but the entity manager populates the active space's scene only, not the streamed pixels, so World of Daggerfall's bandits, guards, tigers and liches and its treasure piles are recorded, not spawned.  =TeamOverride= (a team or faction for the enemy) is read and not used.  Streaming wilderness enemies with their pixels is a unit of its own.
 - *Climate materials.*  113 of the pack's Unity prefabs have a JSON list of Daggerfall textures per climate and season, applied by World of Daggerfall's own script; most entries name archives 2000 .. 2005 that only the Wilderness Overhaul pack (not installed, not fetched) provides.  The prefabs draw with the materials they were built with (the pack's own rock and mountain atlases).
 - *Iceberg rocks.*  =extraData='s ="meta": {"type": "iceberg", "target": N}= on 83 rock pieces is not understood from the data alone; those pieces are placed like any other.
 - *=climate= and =altitude= columns* are recorded and not used (above).
-- *Roads.*  Placements are not moved off librefall's roads (Basic Roads' network, [[file:../travel/roads.org][travel/roads.org]]); World of Daggerfall's GIS placed them against the roads World of Daggerfall - Terrain draws.  Locations that only make sense with that terrain (the docks and lighthouses on its reshaped coast, the bridges over its rivers, mountains sunk into its relief) stand on today's terrain: the next unit brings World of Daggerfall - Terrain and - Biomes.
+- *Roads.*  Placements are not moved off librefall's roads (Basic Roads' network, [[file:../travel/roads.org][travel/roads.org]]); World of Daggerfall's GIS placed them against the roads World of Daggerfall - Terrain draws.
 - *Doors.*  The farms' and docks' RMB blocks are decorative: their buildings cannot be entered (the blocks belong to no location, so no interior or building directory stands behind their doors).
 
 * API

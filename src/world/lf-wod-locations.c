@@ -1742,6 +1742,10 @@ add_editor(
 	spawn.texture_archive = o->record_a;
 	spawn.texture_record = o->record_b;
 	spawn.faction_or_mobile_id = (guint16)(o->enemy_id >= 0 ? o->enemy_id : 0);
+	/* TeamOverride: a team of LfMobileTeam (0 hostile, 1 the player's
+	 * allies, 13 the undead ...), kept when it names one */
+	if (o->team >= 0 && o->team <= (gint)LF_MOBILE_TEAM_CITY_WATCH)
+		spawn.team_override = (guint8)(o->team + 1);
 	lf_scene_add_spawn(b->scene, &spawn);
 	b->stats->spawns++;
 	return TRUE;

@@ -39,7 +39,16 @@
  *     object of every placed prefab resolves (models, the packs' prefabs,
  *     flats, RMB blocks, nested prefabs), and streaming the 5 x 5 around
  *     Daggerfall and twelve pixels east builds its locations with none
- *     missing (docs/world/wod-locations.org).
+ *     missing (docs/world/wod-locations.org);
+ *   - with World of Daggerfall - Terrain and - Biomes, the relief
+ *     applies: the open sea stays at sea level, a dock's coast reaches
+ *     the water, the Wrothgarian Mountains rise above their classic
+ *     heights, Dak'fron gets its dunes, our roads run flatter than the
+ *     ground beside them; the climate map's biomes are counted and
+ *     rewrite the climate, their ground sets resolve all 224 tiles from
+ *     the bundle (none missing), and a camp's enemies and treasure spawn
+ *     when its pixel streams in and leave when it streams out
+ *     (docs/world/wod-terrain.org).
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -49,6 +58,8 @@
 #include <libregnum.h>
 #include "mod/lf-dfmod-private.h"
 
+#include <glib/gstdio.h>
+#include <math.h>
 #include <string.h>
 
 static gchar *arena2 = NULL;
@@ -1054,6 +1065,452 @@ test_packs_wod_locations(void)
 	lf_dfmod_library_unmount(library, vfs);
 }
 
+
+/* removes @path and everything below it */
+static void
+remove_tree(const gchar *path)
+{
+	g_autoptr(GDir) dir = NULL;
+	const gchar *name;
+
+	dir = g_dir_open(path, 0, NULL);
+	while (dir != NULL && (name = g_dir_read_name(dir)) != NULL) {
+		g_autofree gchar *child = g_build_filename(path, name, NULL);
+
+		if (g_file_test(child, G_FILE_TEST_IS_DIR) && !g_file_test(child, G_FILE_TEST_IS_SYMLINK))
+			remove_tree(child);
+		else
+			(void)g_remove(child);
+	}
+	(void)g_rmdir(path);
+}
+
+/* the steepest rise of a sample between its four neighbours, metres per metre */
+static gfloat
+sample_slope(
+	LfTerrainSample *sample,
+	gint             x,
+	gint             y
+){
+	gfloat scale;
+	gfloat dx;
+	gfloat dy;
+
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample) /
+	        (2.0f * LF_TERRAIN_SIZE / (gfloat)(LF_TERRAIN_HEIGHTMAP_DIM - 1));
+	dx = (lf_terrain_sample_get_height(sample, x + 1, y) - lf_terrain_sample_get_height(sample, x - 1, y)) *
+	     scale;
+	dy = (lf_terrain_sample_get_height(sample, x, y + 1) - lf_terrain_sample_get_height(sample, x, y - 1)) *
+	     scale;
+	return sqrtf(dx * dx + dy * dy);
+}
+
+/* the lowest and highest height of a sample, metres */
+static void
+sample_range(
+	LfTerrainSample *sample,
+	gfloat          *low,
+	gfloat          *high
+){
+	gfloat scale;
+	gint x;
+	gint y;
+
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	*low = G_MAXFLOAT;
+	*high = -G_MAXFLOAT;
+	for (y = 0; y < LF_TERRAIN_HEIGHTMAP_DIM; y++) {
+		for (x = 0; x < LF_TERRAIN_HEIGHTMAP_DIM; x++) {
+			gfloat h;
+
+			h = lf_terrain_sample_get_height(sample, x, y) * scale;
+			*low = MIN(*low, h);
+			*high = MAX(*high, h);
+		}
+	}
+}
+
+static LfTerrainSample *
+take_sample(
+	LfTerrainSampler *sampler,
+	gint              x,
+	gint              y
+){
+	g_autoptr(GError) error = NULL;
+	LfTerrainSample *sample;
+
+	sample = lf_terrain_sampler_sample(sampler, x, y, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(sample);
+	return sample;
+}
+
+static guint
+count_enemies(LfEntityManager *manager)
+{
+	guint n;
+	guint i;
+
+	n = 0;
+	for (i = 0; i < lf_entity_manager_get_count(manager); i++)
+		if (LF_IS_ENEMY(lf_entity_manager_get_entity(manager, i)))
+			n++;
+	return n;
+}
+
+static void
+test_packs_wod_terrain(void)
+{
+	static const gint ARCHIVES[4] = { 3, 4, 104, 304 };
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfTerrainSampler) classic = NULL;
+	g_autoptr(LfTerrainSampler) sampler = NULL;
+	g_autoptr(LfRoadNetwork) roads = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *maps_path = NULL;
+	g_autofree gchar *woods_path = NULL;
+	LfWodTerrain *terrain;
+	LfWodBiomes *biomes;
+	guint changed;
+	guint missing;
+	guint from_pack;
+	guint a;
+	gint64 start;
+	gdouble classic_ms;
+	gdouble wod_ms;
+	gint x;
+	gint y;
+
+	if (!pack_installed("world-of-daggerfall"))
+		return;
+
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	maps_path = lf_fs_find_child_ci(arena2, "MAPS.BSA");
+	woods_path = lf_fs_find_child_ci(arena2, "WOODS.WLD");
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	g_assert_no_error(error);
+	woods = lf_woods_file_new_from_file(woods_path, &error);
+	g_assert_no_error(error);
+	if (lf_maps_file_get_climate_pak(maps) == NULL) {
+		g_autofree gchar *pak_path = lf_fs_find_child_ci(arena2, "CLIMATE.PAK");
+		g_autoptr(LfPakFile) pak = lf_pak_file_new_from_file(pak_path, &error);
+
+		g_assert_no_error(error);
+		lf_maps_file_set_climate_pak(maps, pak);
+	}
+
+	/* --- the packs read --- */
+	start = g_get_monotonic_time();
+	terrain = lf_wod_terrain_get_for_vfs(vfs);
+	biomes = lf_wod_biomes_get_for_vfs(vfs);
+	g_test_message("World of Daggerfall - Terrain and - Biomes read in %.2f s",
+	               (gdouble)(g_get_monotonic_time() - start) / 1e6);
+	g_assert_nonnull(terrain);
+	g_assert_true(lf_wod_terrain_is_complete(terrain));
+	g_assert_cmpuint(lf_wod_terrain_get_generator_count(terrain), >=, 10);
+	g_assert_true(lf_wod_terrain_has_map(terrain, LF_WOD_TERRAIN_MAP_ROAD));
+	g_assert_true(lf_wod_terrain_has_map(terrain, LF_WOD_TERRAIN_MAP_PORT));
+	g_assert_nonnull(biomes);
+	g_test_message("climate map: %u savanna, %u heath, %u river pixels",
+	               lf_wod_biomes_get_biome_count(biomes, LF_WOD_BIOME_SAVANNA),
+	               lf_wod_biomes_get_biome_count(biomes, LF_WOD_BIOME_HEATH),
+	               lf_wod_biomes_get_biome_count(biomes, LF_WOD_BIOME_RIVER));
+	g_assert_cmpuint(lf_wod_biomes_get_biome_count(biomes, LF_WOD_BIOME_SAVANNA), >, 10000);
+	g_assert_cmpuint(lf_wod_biomes_get_biome_count(biomes, LF_WOD_BIOME_HEATH), >, 5000);
+	g_assert_cmpuint(lf_wod_biomes_get_biome_count(biomes, LF_WOD_BIOME_RIVER), >, 3000);
+
+	/* --- the 224 tiles: every record of the four sets from the bundle --- */
+	missing = 0;
+	from_pack = 0;
+	for (a = 0; a < G_N_ELEMENTS(ARCHIVES); a++) {
+		gint r;
+
+		g_assert_cmpuint(lf_wod_biomes_get_tile_count(biomes, ARCHIVES[a]), ==,
+		                 LF_WOD_BIOMES_TILE_RECORDS);
+		for (r = 0; r < LF_WOD_BIOMES_TILE_RECORDS; r++) {
+			g_autoptr(GrlImage) image = NULL;
+			g_autoptr(GError) failure = NULL;
+			g_autofree gchar *rel = NULL;
+			g_autofree gchar *path = NULL;
+			const gchar *owner;
+
+			rel = g_strdup_printf("Textures/%03d_%d-0.png", ARCHIVES[a], r);
+			owner = NULL;
+			path = lf_vfs_find_override(vfs, rel, &owner);
+			if (path != NULL && owner != NULL && strstr(owner, "biomes") != NULL)
+				from_pack++;
+			image = lf_assets_load_texture_image(assets, (guint)ARCHIVES[a], (guint)r, 0, FALSE, &failure);
+			if (image == NULL) {
+				g_test_message("  tile %03d_%d: %s", ARCHIVES[a], r, failure->message);
+				missing++;
+			}
+		}
+	}
+	g_test_message("ground tiles: %u of 224 from World of Daggerfall - Biomes, %u missing", from_pack,
+	               missing);
+	g_assert_cmpuint(missing, ==, 0);
+	g_assert_cmpuint(from_pack, ==, 224);
+
+	/* --- the climate: dilated, then the map --- */
+	lf_terrain_dilate_coastal_climate(maps, 2);
+	changed = lf_wod_biomes_apply_climate(biomes, maps);
+	g_test_message("climate map: %u map pixels change climate", changed);
+	g_assert_cmpuint(changed, >, 0);
+
+	classic = lf_terrain_sampler_new(woods, maps, NULL);
+	sampler = lf_terrain_sampler_new(woods, maps, NULL);
+	lf_terrain_sampler_set_wod_terrain(sampler, terrain);
+	lf_terrain_sampler_set_wod_biomes(sampler, biomes);
+
+	/* --- the cost of a pixel, the 10 x 10 around Daggerfall --- */
+	start = g_get_monotonic_time();
+	for (y = 205; y < 215; y++)
+		for (x = 200; x < 210; x++)
+			lf_terrain_sample_unref(take_sample(classic, x, y));
+	classic_ms = (gdouble)(g_get_monotonic_time() - start) / 1000.0 / 100.0;
+	start = g_get_monotonic_time();
+	for (y = 205; y < 215; y++)
+		for (x = 200; x < 210; x++)
+			lf_terrain_sample_unref(take_sample(sampler, x, y));
+	wod_ms = (gdouble)(g_get_monotonic_time() - start) / 1000.0 / 100.0;
+	g_test_message("sampling a map pixel: %.2f ms classic, %.2f ms with the relief", classic_ms, wod_ms);
+
+	/* --- the ground sets and climates of the biomes --- */
+	{
+		gint found[4];
+		guint k;
+
+		for (k = 0; k < 4; k++)
+			found[k] = 0;
+		for (y = 0; y < LF_MAP_PIXEL_HEIGHT; y++) {
+			for (x = 0; x < LF_MAP_PIXEL_WIDTH; x++) {
+				gint climate;
+				gint archive;
+
+				climate = lf_maps_file_get_climate_index(maps, x, y);
+				archive = lf_wod_biomes_get_ground_archive(biomes, x, y, climate, FALSE);
+				for (k = 0; k < 4; k++)
+					if (archive == ARCHIVES[k])
+						found[k]++;
+				if (lf_wod_biomes_get_biome(biomes, x, y) == LF_WOD_BIOME_SAVANNA && climate != LF_CLIMATE_OCEAN)
+					g_assert_cmpint(climate, ==, LF_CLIMATE_SUBTROPICAL);
+			}
+		}
+		g_test_message("ground sets: %d pixels on 003, %d on 004, %d on 104, %d on 304", found[0],
+		               found[1], found[2], found[3]);
+		for (k = 0; k < 4; k++)
+			g_assert_cmpint(found[k], >, 0);
+	}
+
+	/* --- heights at known places --- */
+	{
+		g_autoptr(LfTerrainSample) sea = NULL;
+		g_autoptr(LfTerrainSample) dock = NULL;
+		g_autoptr(LfTerrainSample) wroth = NULL;
+		g_autoptr(LfTerrainSample) wroth_c = NULL;
+		g_autoptr(LfTerrainSample) dak = NULL;
+		g_autoptr(LfTerrainSample) dak_c = NULL;
+		gfloat low;
+		gfloat high;
+		gfloat low_c;
+		gfloat high_c;
+		gfloat ocean;
+
+		ocean = LF_TERRAIN_OCEAN_ELEVATION * LF_TERRAIN_DEFAULT_SCALE;
+		/* the open Iliac Bay */
+		sea = take_sample(sampler, 500, 260);
+		sample_range(sea, &low, &high);
+		g_test_message("the Iliac Bay (500, 260): %.1f .. %.1f m (sea level %.1f m)", low, high, ocean);
+		g_assert_cmpfloat(high, <, ocean + 0.5f);
+		/* Westhead Moor Docks' coast: water and land */
+		dock = take_sample(sampler, 207, 223);
+		sample_range(dock, &low, &high);
+		g_test_message("Westhead Moor Docks (207, 223): %.1f .. %.1f m", low, high);
+		g_assert_cmpfloat(low, <, ocean + 0.5f);
+		g_assert_cmpfloat(high, >, ocean + 2.0f);
+		/* the Wrothgarian Mountains */
+		wroth = take_sample(sampler, 853, 71);
+		wroth_c = take_sample(classic, 853, 71);
+		sample_range(wroth, &low, &high);
+		sample_range(wroth_c, &low_c, &high_c);
+		g_test_message("Wrothgarian Mountains (853, 71): %.1f .. %.1f m, classic %.1f .. %.1f m", low, high,
+		               low_c, high_c);
+		g_assert_cmpfloat(high, >, 1000.0f);
+		g_assert_cmpfloat(high, >, high_c + 50.0f);
+		/* Dak'fron's dunes */
+		dak = take_sample(sampler, 604, 475);
+		dak_c = take_sample(classic, 604, 475);
+		sample_range(dak, &low, &high);
+		sample_range(dak_c, &low_c, &high_c);
+		g_test_message("Dak'fron (604, 475): %.1f .. %.1f m, classic %.1f .. %.1f m; ground %d", low, high,
+		               low_c, high_c, lf_terrain_sample_get_ground_archive(dak, FALSE));
+		g_assert_cmpfloat(high - low, >, high_c - low_c);
+	}
+
+	/* --- our roads run flatter than the ground beside them --- */
+	roads = lf_road_network_new_from_data(maps, woods, &error);
+	g_assert_no_error(error);
+	lf_terrain_sampler_set_roads(sampler, roads);
+	{
+		gdouble on_road;
+		gdouble beside;
+		guint n_on;
+		guint n_beside;
+		guint pixels;
+
+		on_road = 0.0;
+		beside = 0.0;
+		n_on = 0;
+		n_beside = 0;
+		pixels = 0;
+		for (y = 40; y < 200 && pixels < 40; y += 3) {
+			for (x = 600; x < 950 && pixels < 40; x += 7) {
+				g_autoptr(LfTerrainSample) s = NULL;
+				gint tx;
+				gint ty;
+
+				if (lf_road_network_get_kind(roads, x, y) != LF_ROAD_KIND_ROAD)
+					continue;
+				s = take_sample(sampler, x, y);
+				pixels++;
+				for (ty = 2; ty < LF_TERRAIN_TILEMAP_DIM - 2; ty++) {
+					for (tx = 2; tx < LF_TERRAIN_TILEMAP_DIM - 2; tx++) {
+						gfloat slope;
+
+						slope = sample_slope(s, tx, ty);
+						if ((lf_terrain_sample_get_tile(s, tx, ty) & LF_TERRAIN_TILE_RECORD_MASK) == 46) {
+							on_road += slope;
+							n_on++;
+						} else {
+							beside += slope;
+							n_beside++;
+						}
+					}
+				}
+			}
+		}
+		g_test_message("roads: %u road pixels in the north-east highlands; mean slope %.3f on the road, "
+		               "%.3f beside it", pixels, on_road / MAX(n_on, 1u), beside / MAX(n_beside, 1u));
+		g_assert_cmpuint(pixels, >, 0);
+		g_assert_cmpfloat(on_road / MAX(n_on, 1u), <, 0.7 * beside / MAX(n_beside, 1u));
+	}
+
+	g_clear_object(&sampler);
+	g_clear_object(&classic);
+	lf_dfmod_library_unmount(library, vfs);
+}
+
+/* the first World of Daggerfall ground placement with a fixed enemy marker,
+ * in a pixel without a classic location */
+static gboolean
+find_camp(
+	LfWodLocations *index,
+	LfMapsFile     *maps,
+	gint           *out_x,
+	gint           *out_y
+){
+	const LfWodPlacement *all;
+	guint n;
+	guint i;
+
+	all = lf_wod_locations_get_all_placements(index, &n);
+	for (i = 0; i < n; i++) {
+		const LfWodObject *o;
+		guint n_objects;
+		guint k;
+		guint enemies;
+
+		if (all[i].kind != LF_WOD_PLACEMENT_GROUND || all[i].map_x < 150 || all[i].map_y < 150)
+			continue;
+		o = lf_wod_locations_get_prefab(index, all[i].prefab, NULL, NULL, &n_objects);
+		enemies = 0;
+		for (k = 0; o != NULL && k < n_objects; k++)
+			if (o[k].kind == LF_WOD_OBJECT_EDITOR && o[k].record_a == 199 && o[k].record_b == 16)
+				enemies++;
+		if (enemies < 2)
+			continue;
+		if (lf_maps_file_find_location_at_map_pixel(maps, all[i].map_x, all[i].map_y, NULL, NULL, NULL))
+			continue;
+		*out_x = all[i].map_x;
+		*out_y = all[i].map_y;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+test_packs_wod_spawns(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saves = NULL;
+	LfWorld *world;
+	LfWodLocations *index;
+	guint here;
+	guint away;
+	guint back;
+	guint piles;
+	gint x;
+	gint y;
+
+	if (!pack_installed("world-of-daggerfall"))
+		return;
+
+	saves = g_dir_make_tmp("lf-arena2-wod-spawns-XXXXXX", &error);
+	g_assert_no_error(error);
+	config = lf_config_new();
+	g_object_set(config, "debug-seed", 1, "debug-fixed-dt", 0.0166, "saves-dir", saves,
+	             "saves-autosave", FALSE, "saves-autosave-on-transition", FALSE,
+	             "assets-dir", assets_dir, "world-view-distance", 1, NULL);
+	hooks = lf_hook_bus_new();
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	session = lf_session_new(config, hooks, vfs, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	world = lf_session_get_world(session);
+
+	index = lf_wod_locations_get_for_vfs(vfs);
+	g_assert_nonnull(index);
+	x = -1;
+	y = -1;
+	g_assert_true(find_camp(index, lf_world_get_maps(world), &x, &y));
+
+	g_assert_true(lf_world_teleport_map_pixel(world, x, y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	here = count_enemies(lf_session_get_entities(session));
+	piles = lf_loot_system_get_count(lf_session_get_loot(session));
+	g_assert_true(lf_world_teleport_map_pixel(world, x + 20, y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	away = count_enemies(lf_session_get_entities(session));
+	g_assert_true(lf_world_teleport_map_pixel(world, x, y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	back = count_enemies(lf_session_get_entities(session));
+	g_test_message("World of Daggerfall camp at (%d, %d): %u enemies and %u containers around it; "
+	               "%u enemies twenty pixels east; %u again on return", x, y, here, piles, away, back);
+	g_assert_cmpuint(here, >=, 2);
+	g_assert_cmpuint(back, ==, here);
+
+	g_clear_object(&session);
+	lf_dfmod_library_unmount(library, vfs);
+	remove_tree(saves);
+}
+
 gint
 main(
 	gint    argc,
@@ -1087,5 +1544,7 @@ main(
 	g_test_add_func("/arena2/asset-packs/animals", test_packs_animals);
 	g_test_add_func("/arena2/asset-packs/enemy-expansion", test_packs_enemy_expansion);
 	g_test_add_func("/arena2/asset-packs/wod-locations", test_packs_wod_locations);
+	g_test_add_func("/arena2/asset-packs/wod-terrain", test_packs_wod_terrain);
+	g_test_add_func("/arena2/asset-packs/wod-spawns", test_packs_wod_spawns);
 	return g_test_run();
 }
