@@ -21,7 +21,14 @@
  *     Villages when they are installed;
  *   - the city of Daggerfall builds with them, and every custom flat its
  *     blocks name finds its image in the mounted packs, decoded (BC7
- *     included; none left in a format not decoded).
+ *     included; none left in a format not decoded);
+ *   - with Reanimated Animals, every animal record of TEXTURE.201 takes
+ *     its frames from the pack (more than the classic record for some),
+ *     each frame decoding;
+ *   - with Daggerfall Enemy Expansion and foes.expansion on, every new
+ *     enemy id of the pack joins the catalog and resolves its sprites for
+ *     every animation state it has (move, attack, hurt, idle, the ranged
+ *     and spell records, the corpse), none left out or missing.
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -355,6 +362,194 @@ test_packs_daggerfall_city(void)
 	lf_dfmod_library_unmount(library, vfs);
 }
 
+/* whether the asset pack @id is installed (with a .dfmod); skips when not */
+static gboolean
+pack_installed(const gchar *id)
+{
+	g_autofree gchar *dir = NULL;
+
+	if (arena2 == NULL) {
+		g_test_skip("no Daggerfall data (set LIBREFALL_ARENA2 or install it)");
+		return FALSE;
+	}
+	dir = assets_dir != NULL ? g_build_filename(assets_dir, id, NULL) : NULL;
+	if (dir == NULL || !has_dfmod(dir)) {
+		g_test_skip("the asset pack is not installed (librefall --fetch-assets)");
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* Reanimated Animals: every TEXTURE.201 record animates from the pack */
+static void
+test_packs_animals(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	LfTextureFile *file;
+	guint records;
+	guint more;
+	guint frames_total;
+	guint r;
+
+	if (!pack_installed("reanimated-animals"))
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	assets = lf_assets_new(vfs, NULL);
+	file = lf_assets_get_texture_file(assets, 201, NULL);
+	g_assert_nonnull(file);
+	records = lf_texture_file_get_record_count(file);
+	more = 0;
+	frames_total = 0;
+	for (r = 0; r < records; r++) {
+		guint classic;
+		guint replaced;
+		guint f;
+
+		classic = lf_texture_file_get_frame_count(file, r);
+		replaced = lf_assets_get_replacement_frame_count(assets, 201, r);
+		g_test_message("TEXTURE.201 record %u: %u classic frame(s), %u from the pack", r, classic,
+		               replaced);
+		g_assert_cmpuint(replaced, >, 0);
+		g_assert_cmpuint(lf_assets_get_flat_frame_count(assets, 201, r), ==, replaced);
+		if (replaced > classic)
+			more++;
+		for (f = 0; f < replaced; f++) {
+			g_autoptr(GrlImage) image = NULL;
+			g_autoptr(GError) error = NULL;
+
+			image = lf_assets_load_texture_image(assets, 201, r, f, TRUE, &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(image);
+		}
+		frames_total += replaced;
+	}
+	g_test_message("Reanimated Animals: %u record(s), %u frame(s), %u with more frames than the "
+	               "classic record", records, frames_total, more);
+	g_assert_cmpuint(more, >, 0);
+	lf_dfmod_library_unmount(library, vfs);
+}
+
+/* the five records of a state starting at @base, each with frames */
+static guint
+check_state(
+	LfAssets            *assets,
+	const LfMobileEnemy *def,
+	guint                archive,
+	guint                records,
+	guint                base,
+	const gchar         *state
+){
+	guint missing;
+	guint r;
+
+	missing = 0;
+	for (r = base; r < base + 5; r++) {
+		if (r >= records || lf_assets_get_flat_frame_count(assets, archive, r) == 0) {
+			g_test_message("id %d archive %u: %s record %u missing", def->id, archive, state, r);
+			missing++;
+		}
+	}
+	return missing;
+}
+
+/* Daggerfall Enemy Expansion: every new id resolves every state */
+static void
+test_packs_enemy_expansion(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(LfEnemyCatalog) classic = NULL;
+	g_autoptr(GError) error = NULL;
+	const gint *ids;
+	guint n_ids;
+	guint added;
+	guint missing;
+	guint i;
+
+	if (!pack_installed("enemy-expansion"))
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	assets = lf_assets_new(vfs, NULL);
+	config = lf_config_new();
+	g_object_set(config, "assets-dir", assets_dir, "foes-expansion", TRUE, "foes-expansion-path", "",
+	             NULL);
+	classic = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
+	g_assert_no_error(error);
+	catalog = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_enemy_expansion_prepare(config, vfs, lf_tables_get_default(), &catalog, &error));
+	g_assert_no_error(error);
+
+	ids = lf_enemy_catalog_get_ids(catalog, &n_ids);
+	added = 0;
+	missing = 0;
+	for (i = 0; i < n_ids; i++) {
+		const LfMobileEnemy *def;
+		guint g;
+
+		if (lf_enemy_catalog_lookup(classic, ids[i]) != NULL)
+			continue;
+		def = lf_enemy_catalog_lookup(catalog, ids[i]);
+		added++;
+		/* both sprite sets, each with its own records */
+		for (g = 0; g < 2; g++) {
+			g_autoptr(LfMobileBillboard) billboard = NULL;
+			g_autoptr(GrlImage) image = NULL;
+			guint archive;
+			guint records;
+			gint corpse_archive;
+			gint corpse_record;
+
+			billboard = lf_mobile_billboard_new(def, g == 0 ? LF_MOBILE_GENDER_MALE
+			                                                 : LF_MOBILE_GENDER_FEMALE);
+			if (!lf_mobile_billboard_load_records(billboard, assets, &error)) {
+				g_test_message("id %d: %s", def->id, error->message);
+				g_clear_error(&error);
+				missing++;
+				continue;
+			}
+			archive = (guint)lf_mobile_billboard_get_archive(billboard);
+			records = lf_mobile_billboard_get_record_count(billboard);
+			missing += check_state(assets, def, archive, records, 0, "move");
+			missing += check_state(assets, def, archive, records, 5, "attack");
+			missing += check_state(assets, def, archive, records, 10, "hurt");
+			if (def->has_idle)
+				missing += check_state(assets, def, archive, records, 15, "idle");
+			if (def->has_ranged_attack1 || def->has_spell_animation)
+				missing += check_state(assets, def, archive, records, 20, "ranged/spell");
+			if (def->has_ranged_attack2)
+				missing += check_state(assets, def, archive, records, 25, "ranged 2");
+			image = lf_assets_load_texture_image(assets, archive, 0, 0, TRUE, &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(image);
+
+			/* death: the corpse record */
+			corpse_archive = def->corpse_texture_archive;
+			corpse_record = def->corpse_texture_record;
+			if (g == 1 && def->female_corpse_texture_archive > 0) {
+				corpse_archive = def->female_corpse_texture_archive;
+				corpse_record = def->female_corpse_texture_record;
+			}
+			if (lf_assets_get_flat_frame_count(assets, (guint)corpse_archive, (guint)corpse_record) == 0) {
+				g_test_message("id %d: corpse %d-%d missing", def->id, corpse_archive, corpse_record);
+				missing++;
+			}
+		}
+	}
+	g_test_message("Daggerfall Enemy Expansion: %u new enemies, %u missing sprite record(s)", added,
+	               missing);
+	g_assert_cmpuint(added, >, 0);
+	g_assert_cmpuint(missing, ==, 0);
+	lf_dfmod_library_unmount(library, vfs);
+}
+
 gint
 main(
 	gint    argc,
@@ -383,5 +578,7 @@ main(
 
 	g_test_add_func("/arena2/asset-packs/world-data", test_packs_world_data);
 	g_test_add_func("/arena2/asset-packs/daggerfall-city", test_packs_daggerfall_city);
+	g_test_add_func("/arena2/asset-packs/animals", test_packs_animals);
+	g_test_add_func("/arena2/asset-packs/enemy-expansion", test_packs_enemy_expansion);
 	return g_test_run();
 }

@@ -19,6 +19,8 @@
  *   kill(id)                            lf_entity_die()
  *   spawn(mobile_id, x, y, z)           lf_entity_manager_spawn_enemy()
  *   ai_state(id)                        LfEnemyAiState nick (nil for the player)
+ *   sprite(id)                          "state,archive,frame,records" of an
+ *                                       enemy's sprite (nil for the player)
  *   ai_target(id)                       the enemy's target id, or nil (M7
  *                                       contract, enemy AI lane)
  *   ai_set_target(id, target)           forces a target (nil: none)
@@ -532,6 +534,44 @@ host_entity_ai_state(
 	return TRUE;
 }
 
+/*
+ * lf.entity.sprite(id) -> "state,archive,frame,records" or nil
+ * An enemy's sprite: the LfMobileState nick playing (corpse: "corpse"),
+ * the archive drawn (a pack's custom archive for a new enemy), the
+ * animation frame and the archive's record count (0 before the records
+ * are loaded); nil for the player.
+ */
+static gboolean
+host_entity_sprite(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *text = NULL;
+	LfMobileBillboard *billboard;
+	LfEntity *entity;
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.entity.sprite", n_args, 1, 1, error))
+		return FALSE;
+	entity = require_entity(user_data, "lf.entity.sprite", args, 0, error);
+	if (entity == NULL)
+		return FALSE;
+	if (!LF_IS_ENEMY(entity) || (billboard = lf_enemy_get_billboard(LF_ENEMY(entity))) == NULL)
+		return TRUE;
+	text = g_strdup_printf("%s,%d,%d,%u",
+	                       lf_mobile_billboard_is_corpse(billboard) ? "corpse" :
+	                       lf_enum_to_nick(LF_TYPE_MOBILE_STATE, (gint)lf_mobile_billboard_get_state(billboard)),
+	                       lf_mobile_billboard_get_archive(billboard),
+	                       lf_mobile_billboard_get_current_frame(billboard),
+	                       lf_mobile_billboard_get_record_count(billboard));
+	lf_script_return_string(return_value, text);
+	return TRUE;
+}
+
 /* =========================================================================
  * Enemy AI (M7 contract, enemy AI lane request 8)
  * ========================================================================= */
@@ -813,6 +853,7 @@ const LfHostFunction lf_script_api_entity_functions[] = {
 	{ "lf_entity_kill", host_entity_kill },
 	{ "lf_entity_spawn", host_entity_spawn },
 	{ "lf_entity_ai_state", host_entity_ai_state },
+	{ "lf_entity_sprite", host_entity_sprite },
 	/* M7 contract: enemy AI lane */
 	{ "lf_entity_ai_target", host_entity_ai_target },
 	{ "lf_entity_ai_set_target", host_entity_ai_set_target },

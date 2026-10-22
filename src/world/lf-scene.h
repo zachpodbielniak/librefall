@@ -314,6 +314,26 @@ lf_scene_get_flat(
 );
 
 /**
+ * lf_scene_get_flat_frame:
+ * @self: an #LfScene
+ * @index: a flat index
+ * @frame: (out) (optional): the frame it shows now
+ * @frames: (out) (optional): its frame count
+ *   (lf_assets_get_flat_frame_count(), at least 1)
+ *
+ * The animation state lf_scene_update() steps at %LF_SCENE_FLAT_FPS.
+ *
+ * Returns: %TRUE when @index exists
+ */
+gboolean
+lf_scene_get_flat_frame(
+	LfScene *self,
+	guint    index,
+	guint   *frame,
+	guint   *frames
+);
+
+/**
  * lf_scene_set_flat_position:
  * @self: an #LfScene
  * @index: a flat index

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets packs nexus
 #+created: 2026-10-21T18:00:00-04:00
-#+updated: 2026-10-21T20:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.16.3
 
 * Overview
@@ -156,15 +156,15 @@ libarchive is optional at build time (=LF_HAS_LIBARCHIVE=, pkg-config =libarchiv
 
 * What loads from where
 
-Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4) directory levels, in name order, never through a symbolic link, and always after the player's explicit settings, so an explicit path still wins.  The archives' layouts were not inspected for this change (nothing was downloaded); the loaders assume the Daggerfall Unity layouts these packs are published in and look for them anywhere in the pack.
+Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4) directory levels, in name order, never through a symbolic link, and always after the player's explicit settings, so an explicit path still wins.  The loaders assume the Daggerfall Unity layouts these packs are published in and look for them anywhere in the pack.  The two sprite packs were inspected with the installed copies (pack sprites unit): Reanimated Animals 1.0 is one =.dfmod= of 82 animal frames for all twelve =TEXTURE.201= records, more frames each than the game has, and every one animates; Daggerfall Enemy Expansion 1.3.4 is one =.dfmod= of 6917 sprite frames in 50 custom archives and six CSV definition files, and all 50 new enemies load and draw, none left out ([[file:../look/animal-frames.org][look/animal-frames.org]], [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]).
 
 | What | Where in a pack | Loaded by | Order |
 |------+-----------------+-----------+-------|
 | =.dfmod= bundles | every directory holding a =.dfmod= | =lf_dfmod_library_configure()= ([[file:../mods/dfmod.org][mods/dfmod.org]]) | after =dfmod.mods-dir= and =dfmod.dfu-path=, the packs in catalogue order: a bundle name already found in a configured directory is that copy (the first found is used), and among different bundles a later one wins, so a pack wins over the packs it is built on; =dfmod.disabled= still applies |
 | world data | every =WorldData= directory (any case) | the session's world-data step ([[file:../mods/world-data.org][mods/world-data.org]]) | owner =asset:ID=, priority =LF_WORLD_DATA_PRIORITY_ASSETS= (500000) plus the pack's place: below the loose =mods.world-data-path= directory, above the mods and bundles; only with =mods.world-data= on |
 | the world-pack check | the installed pack itself | =lf_world_packs_check()= ([[file:../world/packs.org][world/packs.org]]) | an installed pack counts as present by its id and its published name; the error for a missing pack adds "run librefall --fetch-assets ID" and names the assets directory |
-| enemy sprites | a file of the sprite's name anywhere | =lf_enemy_expansion_prepare()= ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) | with =foes.expansion-path= empty: the =enemy-expansion= pack, then a mounted bundle; a set path is used alone |
-| animal frames | the parent of the first =Textures= directory, else the first directory holding a frame named for an animal (=horse.png=, =cat.0.png=) | =lf_animal_frames_install()= ([[file:../look/animal-frames.org][look/animal-frames.org]]) | with =look.animal-frames= empty: the =reanimated-animals= pack overlaid as =animal-frames=; neither found: a message and the game's sprites; a set path is used alone |
+| enemy definitions and sprites | the pack's =.dfmod= (its =Text/*.csv= and =Textures/= assets), else a loose copy by the parent of its =Text= directory | =lf_enemy_expansion_prepare()= ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) | with =foes.expansion= on and =foes.expansion-path= empty: the bundle as the first row mounted it (mounted here when it is not yet); a set path is used instead |
+| animal frames | the pack's =.dfmod= (=Textures/201_<record>-<frame>=), else the parent of the first =Textures= directory, else the first directory holding a frame named for an animal (=horse.png=, =cat.0.png=) | the first row; =lf_animal_frames_install()= for a loose pack ([[file:../look/animal-frames.org][look/animal-frames.org]]) | with =look.animal-frames= empty: the bundle applies when installed; a loose pack is overlaid as =animal-frames=; neither found: a message and the game's sprites; a set path wins over both |
 
 A pack published as a =.dfmod= (the usual case) applies through the first row whatever else it holds.
 

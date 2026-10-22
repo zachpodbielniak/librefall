@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-20T16:45:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.3.5
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
@@ -161,6 +161,7 @@ Daggerfall has no blocking, so there is no =block()=; levitating is the spell's 
 | =exit()= | none | =true= | =lf_world_exit_interior()=: interior or dungeon to the exterior |
 | =teleport(map_x, map_y [, arrival])= | pixel 0..999, 0..499, =LfArrival= nick (default =origin=) | =true= | =lf_world_teleport_map_pixel()= |
 | =teleport_to(name [, region [, arrival]])= | location name | =true= | the location's map pixel |
+| =nearest_flat(archive)= | a TEXTURE archive (201: the animals) | ="x,y,z,record,frame,frames"=: the nearest visible billboard of the archive (horizontally), its base in engine space, its record, the frame it shows now and its frame count (=lf_scene_get_flat_frame()=); =nil= when none is loaded | searched as the objects below; the pack-sprites check of animated animals |
 
 The active space's objects are, inside, the objects of the dungeon or interior scene; outside, those of the loaded pixel scenes of the 3x3 map pixels around the player, row by row from the north-west, each offset by its scene origin (=lf_overworld_get_pixel_scene_origin()=).  Outside, a teleport streams blocks in over the following ticks, so a script polls (=building_door()= returning =nil=) instead of expecting objects at once.  Activating a door of a neighbouring location enters that location.  A building the owner's block does not have does nothing (no error).  Transitions started from a script also put the player at the world's arrival point and heading (=lf_world_get_arrival()=), which is idempotent when the session already did.
 
@@ -240,6 +241,7 @@ Entities are named by their load id as a decimal string (64-bit ids do not fit s
 | =kill(id)= | load id | =true= | =lf_entity_die()= without a killer |
 | =spawn(mobile_id, x, y, z)= | mobile id, engine position | the new enemy's load id | =lf_entity_manager_spawn_enemy()=; walkers drop to the floor; raises without an enemy catalog |
 | =ai_state(id)= | load id | =LfEnemyAiState= nick, =nil= for the player | |
+| =sprite(id)= | load id | ="state,archive,frame,records"=: the =LfMobileState= nick its sprite plays (=corpse= once dead), the archive it draws (a pack's custom archive for a new enemy, [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]), the animation frame and the archive's record count; =nil= for the player | pack sprites |
 | =ai_target(id)= (M7 contract, enemy AI lane) | load id | the target's load id or =nil= | |
 | =ai_set_target(id [, target])= (M7 contract) | load ids; none or =nil= clears | =true= | |
 | =ai_path_length(id)= (M7 contract) | load id | walk-grid waypoints left | |

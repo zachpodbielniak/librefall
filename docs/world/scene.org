@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T12:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.2.0
 
 * LfScene
@@ -12,7 +12,7 @@ One built area: an =LfModelBatch= (static models and ground), a libregnum =LrgBi
 
 Since M2 (unit U2.2) a scene also holds its collision triangles and its scene objects; see [[*Scene geometry][Scene geometry]] below.
 
-Flats get one billboard material per (archive, record, frame).  =lf_scene_update()= steps every animated flat at 5 frames per second (DFU's billboard rate).  Sizes follow DFU's =GetScaledBillboardSize=.
+Flats get one billboard material per (archive, record, frame), as many frames as =lf_assets_get_flat_frame_count()= gives (a pack's replacement set can have more than the game's record, [[file:../look/animal-frames.org][look/animal-frames.org]]).  =lf_scene_update()= steps every animated flat at 5 frames per second (DFU's billboard rate, its =animalFps= too); =lf_scene_get_flat_frame()= reports a flat's frame and frame count.  Sizes follow DFU's =GetScaledBillboardSize=.
 
 * Scene geometry
 

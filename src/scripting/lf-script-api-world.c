@@ -22,6 +22,9 @@
  *   water_surface(x, z)                                 engine Y of the water
  *                                                       over x, z, or nil (M7
  *                                                       contract, movement lane)
+ *   nearest_flat(archive)                               "x,y,z,record,frame,frames"
+ *                                                       of the nearest billboard of
+ *                                                       a TEXTURE archive, or nil
  *
  * Load ids cross the bridge as decimal strings.  Object indices are
  * zero-based in every language.  A transition a script starts also puts
@@ -1186,6 +1189,109 @@ host_world_water_surface(
 	return TRUE;
 }
 
+/* the nearest flat of @archive in @scene (positions relative to @origin) */
+static void
+nearest_flat_in(
+	LfScene      *scene,
+	const gfloat *origin,
+	guint         archive,
+	const gfloat *feet,
+	gfloat       *best_distance,
+	gchar       **best
+){
+	guint i;
+
+	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
+		gfloat position[3];
+		gfloat distance;
+		guint a;
+		guint record;
+		guint frame;
+		guint frames;
+		guint k;
+
+		if (!lf_scene_get_flat(scene, i, &a, &record, position) || a != archive ||
+		    !lf_scene_get_flat_visible(scene, i))
+			continue;
+		for (k = 0; k < 3; k++)
+			position[k] += origin[k];
+		distance = (position[0] - feet[0]) * (position[0] - feet[0]) +
+		           (position[2] - feet[2]) * (position[2] - feet[2]);
+		if (distance >= *best_distance)
+			continue;
+		*best_distance = distance;
+		lf_scene_get_flat_frame(scene, i, &frame, &frames);
+		g_free(*best);
+		*best = g_strdup_printf("%.3f,%.3f,%.3f,%u,%u,%u", (gdouble)position[0],
+		                        (gdouble)position[1], (gdouble)position[2], record, frame, frames);
+	}
+}
+
+/*
+ * lf.world.nearest_flat(archive) -> "x,y,z,record,frame,frames" or nil
+ * The nearest visible billboard of a TEXTURE archive (201: the animals)
+ * to the player, horizontally: its base in engine space, its record,
+ * the frame it shows now and its frame count (lf_scene_get_flat_frame()).
+ * Searched as lf.world.nearest: the dungeon or interior scene, or the
+ * 3x3 loaded pixels around the player outside.
+ */
+static gboolean
+host_world_nearest_flat(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	g_autofree gchar *best = NULL;
+	LfScriptApi *self;
+	LfWorld *world;
+	LfScene *scene;
+	LfOverworld *overworld;
+	gfloat feet[3];
+	gfloat origin[3];
+	gfloat best_distance;
+	gdouble archive;
+	gint map_x;
+	gint map_y;
+	gint dx;
+	gint dy;
+
+	(void)scripting;
+	self = LF_SCRIPT_API(user_data);
+	if (!lf_script_check_arity("lf.world.nearest_flat", n_args, 1, 1, error) ||
+	    !lf_script_require_number("lf.world.nearest_flat", args, 0, &archive, error))
+		return FALSE;
+	world = require_world(user_data, "lf.world.nearest_flat", error);
+	if (world == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	best_distance = G_MAXFLOAT;
+	memset(origin, 0, sizeof(origin));
+
+	scene = lf_world_get_scene(world);
+	if (scene != NULL) {
+		nearest_flat_in(scene, origin, (guint)archive, feet, &best_distance, &best);
+	} else {
+		overworld = lf_world_get_overworld(world);
+		if (overworld != NULL && lf_world_get_map_pixel(world, &map_x, &map_y)) {
+			for (dy = -1; dy <= 1; dy++) {
+				for (dx = -1; dx <= 1; dx++) {
+					scene = lf_overworld_get_pixel_scene(overworld, map_x + dx, map_y + dy);
+					if (scene == NULL ||
+					    !lf_overworld_get_pixel_scene_origin(overworld, map_x + dx, map_y + dy, origin))
+						continue;
+					nearest_flat_in(scene, origin, (guint)archive, feet, &best_distance, &best);
+				}
+			}
+		}
+	}
+	if (best != NULL)
+		lf_script_return_string(return_value, best);
+	return TRUE;
+}
+
 const LfHostFunction lf_script_api_world_functions[] = {
 	{ "lf_world_space", host_world_space },
 	{ "lf_world_water_surface", host_world_water_surface },
@@ -1213,5 +1319,6 @@ const LfHostFunction lf_script_api_world_functions[] = {
 	{ "lf_world_exit", host_world_exit },
 	{ "lf_world_teleport", host_world_teleport },
 	{ "lf_world_teleport_to", host_world_teleport_to },
+	{ "lf_world_nearest_flat", host_world_nearest_flat },
 	{ NULL, NULL }
 };

@@ -48,6 +48,9 @@ struct _LfAssets {
 	GHashTable   *billboard_scales; /* archive << 16 | record -> gfloat[2] */
 	GHashTable   *archive_kinds;  /* archive -> ARCHIVE_CLASSIC / ARCHIVE_CUSTOM */
 	GHashTable   *custom_records; /* guint64* archive << 32 | record -> CustomRecord* */
+	GHashTable   *replaced_frames; /* guint64* archive << 32 | record -> frames + 1 of a
+	                                * classic record's replacement set (1: none) */
+	GHashTable   *custom_counts;  /* archive -> records + 1 of a custom archive */
 	GHashTable   *missing_models; /* model ids reported missing (skipped) */
 	GHashTable   *broken;         /* replacement paths reported unreadable */
 	gint          sampling;       /* LrgTextureSampling of opaque textures */
@@ -64,6 +67,9 @@ struct _LfAssets {
 
 /* frames probed for a custom record (DFU imports until one is missing) */
 #define CUSTOM_MAX_FRAMES (64)
+
+/* records probed for a custom mobile archive (a bound, not a DFU limit) */
+#define CUSTOM_MAX_RECORDS (1024)
 
 /*
  * CustomRecord:
@@ -132,6 +138,8 @@ lf_assets_finalize(GObject *object)
 	g_hash_table_unref(self->billboard_scales);
 	g_hash_table_unref(self->archive_kinds);
 	g_hash_table_unref(self->custom_records);
+	g_hash_table_unref(self->replaced_frames);
+	g_hash_table_unref(self->custom_counts);
 	g_hash_table_unref(self->missing_models);
 	g_hash_table_unref(self->broken);
 	g_hash_table_unref(self->image_textures);
@@ -162,6 +170,8 @@ lf_assets_init(LfAssets *self)
 	self->billboard_scales = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
 	self->archive_kinds = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->custom_records = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->replaced_frames = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->custom_counts = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->missing_models = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->broken = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	/* DFU MaterialReader: MainFilterMode Point, MipMaps true */
@@ -590,6 +600,7 @@ lf_assets_get_flat_frame_count(
 	guint     record
 ){
 	LfTextureFile *file;
+	guint replaced;
 
 	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
 
@@ -598,7 +609,92 @@ lf_assets_get_flat_frame_count(
 	file = lf_assets_get_texture_file(self, archive, NULL);
 	if (file == NULL || record >= lf_texture_file_get_record_count(file))
 		return 0;
+	/* a pack's set replaces the record's frames, however many it has */
+	replaced = lf_assets_get_replacement_frame_count(self, archive, record);
+	if (replaced > 0)
+		return replaced;
 	return lf_texture_file_get_frame_count(file, record);
+}
+
+/*
+ * lf_assets_get_replacement_frame_count:
+ * TextureReplacement.GetStaticBillboardMaterial (Daggerfall Unity, MIT,
+ * Copyright (C) 2009-2023 Daggerfall Workshop): when frame 0 of a
+ * record has a replacement image, the frames are imported while the
+ * next one exists, "even if they are less or more than vanilla frames"
+ * (DaggerfallBillboard.AnimateBillboard).  Probed once per record.
+ */
+guint
+lf_assets_get_replacement_frame_count(
+	LfAssets *self,
+	guint     archive,
+	guint     record
+){
+	guint64 k;
+	guint64 *key;
+	gpointer stored;
+	guint frames;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
+
+	k = (guint64)archive << 32 | (guint64)record;
+	stored = g_hash_table_lookup(self->replaced_frames, &k);
+	if (stored != NULL)
+		return GPOINTER_TO_UINT(stored) - 1;
+
+	frames = 0;
+	while (frames < CUSTOM_MAX_FRAMES) {
+		g_autofree gchar *path = NULL;
+		const gchar *owner;
+
+		owner = NULL;
+		path = lf_dfu_find_texture(self->vfs, archive, record, frames, LF_DFU_TEXTURE_MAP_ALBEDO,
+		                           &owner);
+		if (path == NULL)
+			break;
+		if (frames == 0)
+			g_debug("assets: TEXTURE.%03u record %u frames come from %s", archive, record,
+			        owner != NULL ? owner : path);
+		frames++;
+	}
+	key = g_new(guint64, 1);
+	*key = k;
+	g_hash_table_insert(self->replaced_frames, key, GUINT_TO_POINTER(frames + 1));
+	return frames;
+}
+
+/*
+ * lf_assets_get_custom_record_count:
+ * TextureReplacement.GetMobileBillboardMaterial for an archive without a
+ * TEXTURE file (Daggerfall Unity, MIT): the records are imported while
+ * `<archive>_<record>-0.png` exists.  Probed once per archive.
+ */
+guint
+lf_assets_get_custom_record_count(
+	LfAssets *self,
+	guint     archive
+){
+	gpointer stored;
+	guint records;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
+
+	if (!lf_assets_is_custom_archive(self, archive))
+		return 0;
+	stored = g_hash_table_lookup(self->custom_counts, GUINT_TO_POINTER(archive));
+	if (stored != NULL)
+		return GPOINTER_TO_UINT(stored) - 1;
+	records = 0;
+	while (records < CUSTOM_MAX_RECORDS) {
+		g_autofree gchar *path = NULL;
+
+		path = lf_dfu_find_texture(self->vfs, archive, records, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL);
+		if (path == NULL)
+			break;
+		records++;
+	}
+	g_hash_table_insert(self->custom_counts, GUINT_TO_POINTER(archive), GUINT_TO_POINTER(records + 1));
+	return records;
 }
 
 GrlImage *
@@ -1079,6 +1175,8 @@ lf_assets_reload_textures(LfAssets *self)
 	 * and custom flats may have gained or lost their images */
 	g_hash_table_remove_all(self->broken);
 	g_hash_table_remove_all(self->custom_records);
+	g_hash_table_remove_all(self->replaced_frames);
+	g_hash_table_remove_all(self->custom_counts);
 	self->generation++;
 
 	/* the keys first: a resized texture is put back under its key */

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall entity
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T00:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.1.0
 
 - [[file:entities.org][entities.org]]: =LfEntity=, the statistics, vitals, damage, death and save state every combatant shares
@@ -19,7 +19,7 @@
 - [[file:player-body.org][player-body.org]]: =LfPlayerBody=, the third-person body as an eight-direction walking townsperson (M7 parity)
 - [[file:mastery.org][mastery.org]]: =LfMastery=, =LfLevelingMode=, =LfSpecialisation=, =LfArcanePerk=, =LfMasterPerkKind=: skills past 100 (the softcap), master perks, the classic or remastered leveling, arcane specialisations, signature spells (M11 U11.4)
 - [[file:foes.org][foes.org]]: =LfFoes=, =LfFoeRank=, =LfFoeAffix=: elite and champion foes, the naming rule, the champions' powers, the plain-foe loot cap, Meaner Monsters (M11 U11.2)
-- [[file:enemy-expansion.org][enemy-expansion.org]]: =foes.expansion= (M23, U23.3): table changes to classic monsters, and a new enemy id only when the player has supplied its sprite; an unknown id in a save is skipped
+- [[file:enemy-expansion.org][enemy-expansion.org]]: =foes.expansion= (M23, U23.3, pack sprites): the installed enemy pack's new monsters and classes with their sprite archives, careers, classic changes and encounter tables; Daggerfall Unity's class id rule; an enemy without sprites is left out; an unknown id in a save is skipped
 - [[file:revenants.org][revenants.org]]: =LfRevenants=, =LfRevenant=: revenants and feuds: foes that kill the player or escape return stronger, renamed and taunting; the spawn injection rules, kill or spare, trophies, lairs, bands, the feud ledger and its file (M12 U12.3)
 - [[file:hunts.org][hunts.org]]: =LfHunts=, =LfPrey=: hunts in the style of World of Warcraft's prey: a named prey from a hunt board at normal, hard or nightmare difficulty, signs that narrow its lair on the map, torment, ambushes, tiered rewards, hunt marks and the vendor, revenants as prey (M13 U13.3)
 

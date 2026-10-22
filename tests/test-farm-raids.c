@@ -18,6 +18,8 @@
 #include <string.h>
 
 #include "fixtures/lf-test-session.h"
+#include "fixtures/lf-test-packs.h"
+#include "fixtures/lf-test-data.h"
 #include "save/lf-save-migrations-private.h"
 
 #define FARM_REGION "Daggerfall"
@@ -332,7 +334,7 @@ test_expansion_flag_without_sprite(void)
 	lf_ts_world_teardown(&world);
 }
 
-/* both options on and the sprite present: the last raider is the new id */
+/* both options on and the enemy pack present: the last raider is the new id */
 static void
 test_expansion_member(void)
 {
@@ -340,25 +342,21 @@ test_expansion_member(void)
 	g_autoptr(LfSession) session = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *dir = NULL;
-	g_autofree gchar *sprite = NULL;
-	g_autofree gchar *file = NULL;
 	LfFarmRaids *raids;
 	LfEntity *last;
 	gint nid;
 	guint count;
 
 	lf_ts_world_setup(&world);
-	dir = g_dir_make_tmp("lf-farm-sprite-XXXXXX", &error);
+	dir = g_dir_make_tmp("lf-farm-pack-XXXXXX", &error);
 	g_assert_no_error(error);
-	sprite = lf_enemy_expansion_newcomer_sprite(lf_tables_get_default());
-	g_assert_nonnull(sprite);
-	file = g_build_filename(dir, sprite, NULL);
-	g_assert_true(g_file_set_contents(file, "sprite", 6, &error));
+	lf_test_packs_enemy_write_loose(dir);
 	g_object_set(world.config, "living-farm-raids", TRUE, "foes-expansion", TRUE,
 	             "foes-expansion-path", dir, NULL);
 	session = lf_session_new(world.config, world.hooks, world.vfs, &error);
 	g_assert_no_error(error);
 	nid = lf_enemy_expansion_newcomer_id(lf_session_get_tables(session));
+	g_assert_cmpint(nid, ==, LF_TEST_PACKS_RIDER);
 	g_assert_nonnull(lf_enemy_catalog_lookup(lf_session_get_enemies(session), nid));
 	raids = lf_farm_raids_get_for_session(session);
 	g_assert_true(lf_farm_raids_begin(raids, FARM_REGION, 0, 7, 7, FALSE, 0, TRUE));
@@ -369,8 +367,7 @@ test_expansion_member(void)
 	g_assert_cmpint(lf_enemy_get_mobile_id(LF_ENEMY(last)), ==, nid);
 	g_assert_true(lf_enemy_is_hostile(LF_ENEMY(last)));
 	g_clear_object(&session);
-	g_unlink(file);
-	g_rmdir(dir);
+	lf_td_rm_rf(dir);
 	lf_ts_world_teardown(&world);
 }
 

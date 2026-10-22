@@ -38,13 +38,18 @@ G_BEGIN_DECLS
  * @error: return location for a #GError
  *
  * An empty path keeps the game's sprites, unless the
- * %LF_ANIMAL_FRAMES_ASSET_PACK asset pack is installed: then the
- * directory lf_animal_frames_find_in_pack() names is overlaid instead
- * (none found: a message, and the game's sprites). A set path must be a
- * readable directory;
- * it is pushed as an overlay owned by "animal-frames", the same layer a
- * mounted bundle uses. A missing path, or a path that is not a
- * directory, is an error and names the path.
+ * %LF_ANIMAL_FRAMES_ASSET_PACK asset pack is installed.  A pack holding
+ * a .dfmod bundle needs nothing here: the bundle loader mounts it with
+ * every installed pack (lf_dfmod_library_configure()) and its
+ * `Textures/201_<record>-<frame>` frames replace the animals'.  A loose
+ * pack has the directory lf_animal_frames_find_in_pack() names overlaid
+ * (neither found: a message, and the game's sprites).  A set path must
+ * be a readable directory; it is pushed as an overlay owned by
+ * "animal-frames" on top of the mounted bundles, so its frames win
+ * (a path naming a `Textures` directory itself pushes its parent).  A
+ * missing path, or a path that is not a directory, is an error and
+ * names the path.  How many frames an animal runs through is
+ * lf_assets_get_flat_frame_count()'s: the replacement set's count.
  *
  * Returns: %TRUE, or %FALSE with @error
  */

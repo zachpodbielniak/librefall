@@ -54,7 +54,8 @@ G_BEGIN_DECLS
 /**
  * LfMobileEnemy:
  * @id: mobile id (DFU `MobileTypes`: 0 rat .. 42 lamia, 128 mage .. 146
- *   city watch)
+ *   city watch; mods add more, lf_mobile_enemy_id_is_class() tells
+ *   their kind)
  * @behaviour: movement class
  * @affinity: grouping for resistances and attack modifiers
  * @gender: fixed gender, or unspecified (pick at random for humanoids)
@@ -346,6 +347,87 @@ lf_enemy_catalog_add_copy(
 	gint            max_health_delta,
 	gint            armor_delta
 );
+
+/**
+ * lf_mobile_enemy_id_is_class:
+ * @mobile_id: a mobile id
+ *
+ * Daggerfall Unity's DaggerfallEntity.IsClassEnemyId: bit 7 of the id
+ * tells a class (humanoid, levelled to the player) from a monster, so
+ * 0 .. 127 are monsters, 128 .. 255 classes, 256 .. 383 monsters
+ * again, 384 .. 511 classes and so on.  Mods number new enemies by it.
+ *
+ * Returns: %TRUE for a class enemy id
+ */
+gboolean
+lf_mobile_enemy_id_is_class(gint mobile_id);
+
+/**
+ * lf_enemy_catalog_insert:
+ * @self: an #LfEnemyCatalog
+ * @definition: the definition to add, or to replace the one of its id
+ * @career: (nullable): the career to register for that id (Daggerfall
+ *   Unity's RegisterCustomCareerTemplate), used in place of MONSTER.BSA
+ *   or the class files; %NULL keeps what the id had
+ *
+ * How a mod extends the catalog (Daggerfall Unity mods append to
+ * EnemyBasics.Enemies): the definition is copied, a new id joins the
+ * id list.  The encounter lists are not changed
+ * (lf_enemy_catalog_set_encounters()).
+ */
+void
+lf_enemy_catalog_insert(
+	LfEnemyCatalog      *self,
+	const LfMobileEnemy *definition,
+	LfCareer            *career
+);
+
+/**
+ * lf_enemy_catalog_set_encounters:
+ * @self: an #LfEnemyCatalog
+ * @table: an existing random encounter list (0 .. 18 the dungeon
+ *   types, 19 under water, 20 .. 37 the exterior tables, ...)
+ * @ids: (array length=n_ids): mobile ids, weak to strong
+ * @n_ids: their number, 1 .. 64
+ *
+ * Replaces one random encounter list (a mod's replacement of Daggerfall
+ * Unity's RandomEncounters.EncounterTables entry).
+ *
+ * Returns: %FALSE (nothing changed) when @table does not exist, the
+ *   list is empty or too long, or an id is not in the catalog
+ */
+gboolean
+lf_enemy_catalog_set_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	const gint     *ids,
+	guint           n_ids
+);
+
+/**
+ * lf_enemy_catalog_get_encounters:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index
+ * @out_count: (out) (optional): its length
+ *
+ * Returns: (transfer none) (array length=out_count) (nullable): the
+ *   list's mobile ids, or %NULL when @table does not exist
+ */
+const gint *
+lf_enemy_catalog_get_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint          *out_count
+);
+
+/**
+ * lf_enemy_catalog_get_encounter_table_count:
+ * @self: an #LfEnemyCatalog
+ *
+ * Returns: the number of random encounter lists
+ */
+guint
+lf_enemy_catalog_get_encounter_table_count(LfEnemyCatalog *self);
 
 /**
  * lf_enemy_catalog_get_career:

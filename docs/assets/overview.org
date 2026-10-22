@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-21T20:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.1.0
 
 * Pieces
@@ -48,7 +48,7 @@ Window emission: =lf_assets_is_exterior_window()= ports DFU's =ClimateSwaps.IsEx
 
 =lf_assets_get_texture_size()= always returns the *original* record size.  Model UVs are normalized with it, so an override at 4x resolution maps exactly like the original.
 
-Custom archives have no original: an archive past =LF_ASSETS_MAX_CLASSIC_ARCHIVE= (511) without a TEXTURE.nnn file (=lf_assets_is_custom_archive()=) is one whose images only packs and mods provide as =Textures/<archive>_<record>-<frame>.png=, so its record size is its frame 0 image's, its frames are the consecutive images (=lf_assets_get_flat_frame_count()=), and =lf_assets_get_billboard_size()= sizes it as Daggerfall Unity sizes a texture without a =TextureFile=.  A custom record without an image is reported once and =LfScene= skips its flats ([[file:../mods/world-data.org][mods/world-data.org]], "Custom flat archives").
+Custom archives have no original: an archive past =LF_ASSETS_MAX_CLASSIC_ARCHIVE= (511) without a TEXTURE.nnn file (=lf_assets_is_custom_archive()=) is one whose images only packs and mods provide as =Textures/<archive>_<record>-<frame>.png=, so its record size is its frame 0 image's, its frames are the consecutive images (=lf_assets_get_flat_frame_count()=), and =lf_assets_get_billboard_size()= sizes it as Daggerfall Unity sizes a texture without a =TextureFile=.  A custom record without an image is reported once and =LfScene= skips its flats ([[file:../mods/world-data.org][mods/world-data.org]], "Custom flat archives").  A custom archive drawn by an enemy has as many records as its packs provide (=lf_assets_get_custom_record_count()=: records while =<archive>_<record>-0.png= exists, [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]).  A classic record whose frame 0 a pack replaces runs through the replacement set's frames, more or fewer than the =TEXTURE= record has (=lf_assets_get_replacement_frame_count()=, [[file:../look/animal-frames.org][look/animal-frames.org]]).
 
 ** Models
 
