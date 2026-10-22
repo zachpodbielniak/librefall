@@ -44,7 +44,10 @@
  *     applies: the open sea stays at sea level, a dock's coast reaches
  *     the water, the Wrothgarian Mountains rise above their classic
  *     heights, Dak'fron gets its dunes, our roads run flatter than the
- *     ground beside them; the climate map's biomes are counted and
+ *     ground beside them; (the wod-bridges unit) every bridge of the
+ *     Bridges lists has water under its deck where the data implies a
+ *     river, no ground over its deck's foot, the parts running into a
+ *     town left out, the pixel edges its corridor crosses seamless; the climate map's biomes are counted and
  *     rewrite the climate, their ground sets resolve all 224 tiles from
  *     the bundle (none missing), and a camp's enemies and treasure spawn
  *     when its pixel streams in and leave when it streams out
@@ -73,6 +76,8 @@
 #include "world/lf-wod-locations-private.h"
 #include "world/lf-location-builder-private.h"
 #include "world/lf-terrain-rivers-private.h"
+#include "world/lf-wod-rivers-private.h"
+#include "world/lf-wod-biomes-private.h"
 
 #include <glib/gstdio.h>
 #include <math.h>
@@ -1311,6 +1316,37 @@ cached_sample(
 	return sample;
 }
 
+/* the cache's values: a sample, or NULL for a pixel that did not sample */
+static void
+sample_unref_null(gpointer data)
+{
+	if (data != NULL)
+		lf_terrain_sample_unref((LfTerrainSample *)data);
+}
+
+/* map pixel (@x, @y) of @sampler sampled once into @cache, or NULL when
+ * the pixel does not sample (the world data's town record at (120, 260)
+ * reads truncated) */
+static LfTerrainSample *
+cached_try(
+	GHashTable       *cache,
+	LfTerrainSampler *sampler,
+	gint              x,
+	gint              y
+){
+	LfTerrainSample *sample;
+	gpointer key;
+
+	key = GINT_TO_POINTER(y * LF_MAP_PIXEL_WIDTH + x + 1);
+	if (g_hash_table_lookup_extended(cache, key, NULL, (gpointer *)&sample))
+		return sample;
+	sample = lf_terrain_sampler_sample(sampler, x, y, NULL);
+	if (sample == NULL)
+		g_test_message("pixel (%d, %d) does not sample; its edges are not compared", x, y);
+	g_hash_table_insert(cache, key, sample);
+	return sample;
+}
+
 static void
 test_packs_wod_terrain(void)
 {
@@ -1572,8 +1608,7 @@ test_packs_wod_terrain(void)
 		ocean = LF_TERRAIN_OCEAN_ELEVATION * LF_TERRAIN_DEFAULT_SCALE;
 		scale = LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE;
 		all = lf_wod_locations_get_all_placements(index, &n_all);
-		cache = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
-		                              (GDestroyNotify)lf_terrain_sample_unref);
+		cache = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, sample_unref_null);
 		docks = harbours = ponds = moved = dry_docks = town_docks = buried = crossing = edges = 0;
 		covered_total = 0;
 		pier_in_town = 0;
@@ -1729,6 +1764,175 @@ test_packs_wod_terrain(void)
 		g_assert_cmpuint(dry_docks, ==, 0);
 		g_assert_cmpuint(pier_in_town, ==, 0);
 		g_assert_cmpfloat(seam, <, 0.01f);
+
+		/* --- the wod-bridges unit: the same network the sampler routes
+		 * (a pure function of the river masks and the measured bridges),
+		 * every bridge's kept span over levelled ground with water under
+		 * it where a river was found or implied --- */
+		{
+			static const gchar *const KINDS[] = { "crossing", "along", "implied", "dry" };
+			g_autoptr(LfWodRivers) rivers = NULL;
+			guint kinds[LF_WOD_BRIDGE_KIND_COUNT];
+			guint watered;
+			guint dry_bridges;
+			guint buried_bridges;
+			guint trimmed;
+			guint bridge_edges;
+			gfloat bridge_seam;
+			gfloat foot_min;
+			gfloat foot_max;
+			guint k;
+
+			start = g_get_monotonic_time();
+			rivers = lf_wod_rivers_new(lf_wod_biomes_get_river_masks(biomes), index);
+			g_test_message("river network: %u line(s), %u segment(s), %u bridge(s) in %.1f ms",
+			               lf_wod_rivers_get_line_count(rivers), lf_wod_rivers_get_segment_count(rivers),
+			               lf_wod_rivers_get_bridge_count(rivers),
+			               (gdouble)(g_get_monotonic_time() - start) / 1000.0);
+			g_assert_cmpuint(lf_wod_rivers_get_bridge_count(rivers), >=, 60);
+			memset(kinds, 0, sizeof(kinds));
+			watered = dry_bridges = buried_bridges = trimmed = bridge_edges = 0;
+			bridge_seam = 0.0f;
+			foot_min = G_MAXFLOAT;
+			foot_max = -G_MAXFLOAT;
+			start = g_get_monotonic_time();
+			for (k = 0; k < lf_wod_rivers_get_bridge_count(rivers); k++) {
+				const LfWodBridge *b;
+				const LfWodPlacement *p;
+				LfTerrainSample *own;
+				guint32 skip;
+				guint32 kept;
+				gfloat level;
+				gfloat foot;
+				gdouble a;
+				guint wet;
+				guint buried;
+				guint q;
+				gint dx;
+				gint dy;
+
+				b = lf_wod_rivers_get_bridge(rivers, k);
+				p = &all[b->placement];
+				kinds[b->kind]++;
+				if (g_hash_table_size(cache) > 48)
+					g_hash_table_remove_all(cache);
+				own = cached_sample(cache, docks_sampler, b->map_x, b->map_y);
+				g_assert_true(lf_terrain_sample_get_bridge(own, p->terrain_x, p->terrain_y, &level, &skip));
+				foot = lf_wod_locations_get_ground(index, p, own);
+				g_assert_cmpfloat_with_epsilon(foot, level * scale, 1e-3f);
+				kept = 0;
+				for (q = 0; q < b->n_parts; q++)
+					if (b->part_index[q] >= 32 || (skip & (1u << b->part_index[q])) == 0)
+						kept |= 1u << q;
+				if (kept != lf_wod_rivers_all_parts(b))
+					trimmed++;
+
+				/* every sample under the kept span and its deck */
+				wet = buried = 0;
+				for (a = ceil(b->a0); a <= b->a1; a += 1.0) {
+					gdouble c;
+
+					for (c = b->c0; c <= b->c1; c += 1.0) {
+						LfTerrainSample *s;
+						gdouble x;
+						gdouble y;
+						gint px;
+						gint py;
+						gint lx;
+						gint ly;
+						gint tx;
+						gint ty;
+						guint rec;
+						gfloat h;
+
+						x = b->cx + a * b->ux + c * b->uy;
+						y = b->cy + a * b->uy - c * b->ux;
+						if (lf_wod_rivers_corridor_distance(b, kept, x, y) > 0.0)
+							continue;
+						px = (gint)floor(x / 128.0);
+						py = LF_MAP_PIXEL_HEIGHT - (gint)floor(y / 128.0);
+						lx = (gint)lround(x - (gdouble)px * 128.0);
+						ly = (gint)lround(y - (gdouble)(LF_MAP_PIXEL_HEIGHT - py) * 128.0);
+						/* the sample nearest, when it is under the span itself */
+						if (lf_wod_rivers_corridor_distance(b, kept, (gdouble)px * 128.0 + (gdouble)lx,
+						                                    (gdouble)(LF_MAP_PIXEL_HEIGHT - py) * 128.0 +
+						                                    (gdouble)ly) > 0.0)
+							continue;
+						s = cached_try(cache, docks_sampler, px, py);
+						if (s == NULL)
+							continue;
+						h = lf_terrain_sample_get_height(s, CLAMP(lx, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1),
+						                                 CLAMP(ly, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1)) * scale;
+						foot_min = MIN(foot_min, foot - h);
+						if (h > foot + 0.5f)
+							buried++;
+						else
+							foot_max = MAX(foot_max, foot - h);
+						/* the water the terrain draws: a tile with a water corner */
+						tx = CLAMP((gint)floor(x - (gdouble)px * 128.0), 0, LF_TERRAIN_TILEMAP_DIM - 1);
+						ty = CLAMP((gint)floor(y - (gdouble)(LF_MAP_PIXEL_HEIGHT - py) * 128.0), 0,
+						           LF_TERRAIN_TILEMAP_DIM - 1);
+						rec = lf_terrain_sample_get_tile(s, tx, ty) & LF_TERRAIN_TILE_RECORD_MASK;
+						if (rec == 0 || rec == 5 || rec == 6 || rec == 7 || rec == 48)
+							wet++;
+					}
+				}
+				if (buried > 0) {
+					buried_bridges++;
+					g_test_message("buried: bridge at (%d, %d) tile (%d, %d): %u sample(s) over its foot",
+					               b->map_x, b->map_y, p->terrain_x, p->terrain_y, buried);
+				}
+				if (wet > 0)
+					watered++;
+				if (b->kind != LF_WOD_BRIDGE_DRY && wet == 0) {
+					dry_bridges++;
+					g_test_message("dry: %s bridge at (%d, %d) tile (%d, %d)", KINDS[b->kind], b->map_x, b->map_y,
+					               p->terrain_x, p->terrain_y);
+				}
+				g_test_message("bridge (%d, %d) tile (%d, %d) turned %.0f: %s%s, river moved %.0f samples, "
+				               "%u wet sample(s) under the deck, foot %.1f m, parts kept %x of %x", b->map_x,
+				               b->map_y, p->terrain_x, p->terrain_y, p->rotation, KINDS[b->kind],
+				               b->rerouted ? " (routed)" : "", b->moved, wet, foot, kept,
+				               lf_wod_rivers_all_parts(b));
+
+				/* the edges between the pixel and those around: the same */
+				for (dy = -1; dy <= 1; dy++) {
+					for (dx = -1; dx <= 1; dx++) {
+						LfTerrainSample *s;
+						LfTerrainSample *e;
+						LfTerrainSample *n;
+						gint i2;
+
+						s = cached_try(cache, docks_sampler, b->map_x + dx, b->map_y + dy);
+						e = cached_try(cache, docks_sampler, b->map_x + dx + 1, b->map_y + dy);
+						n = cached_try(cache, docks_sampler, b->map_x + dx, b->map_y + dy - 1);
+						if (s == NULL || e == NULL || n == NULL)
+							continue;
+						for (i2 = 0; i2 < LF_TERRAIN_HEIGHTMAP_DIM; i2++) {
+							bridge_seam = MAX(bridge_seam,
+							                  fabsf(lf_terrain_sample_get_height(s, LF_TERRAIN_HEIGHTMAP_DIM - 1, i2) -
+							                        lf_terrain_sample_get_height(e, 0, i2)) * scale);
+							bridge_seam = MAX(bridge_seam,
+							                  fabsf(lf_terrain_sample_get_height(s, i2, LF_TERRAIN_HEIGHTMAP_DIM - 1) -
+							                        lf_terrain_sample_get_height(n, i2, 0)) * scale);
+						}
+						bridge_edges += 2;
+					}
+				}
+			}
+			g_test_message("bridges: %u (%u crossing, %u along, %u implied, %u dry) in %.1f s; %u with water "
+			               "under the deck, %u expected wet without; %u with ground over the foot; %u with parts "
+			               "left out before a town; the deck's foot %.1f .. %.1f m over the ground under it; "
+			               "%u pixel edges compared, largest step %.4f m",
+			               lf_wod_rivers_get_bridge_count(rivers), kinds[LF_WOD_BRIDGE_CROSSING],
+			               kinds[LF_WOD_BRIDGE_ALONG], kinds[LF_WOD_BRIDGE_IMPLIED], kinds[LF_WOD_BRIDGE_DRY],
+			               (gdouble)(g_get_monotonic_time() - start) / 1e6, watered, dry_bridges,
+			               buried_bridges, trimmed, foot_min, foot_max, bridge_edges, bridge_seam);
+			g_assert_cmpuint(dry_bridges, ==, 0);
+			g_assert_cmpuint(buried_bridges, ==, 0);
+			g_assert_cmpuint(watered, ==, lf_wod_rivers_get_bridge_count(rivers) - kinds[LF_WOD_BRIDGE_DRY]);
+			g_assert_cmpfloat(bridge_seam, <, 0.01f);
+		}
 	}
 
 	/* --- our roads run flatter than the ground beside them --- */
