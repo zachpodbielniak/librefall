@@ -13,6 +13,7 @@
 - [[file:dungeon-variants.org][dungeon-variants.org]]: classic per-dungeon texture tables and Daggerfall Unity's climate and random ones, smaller dungeons (the maps file's layout decision, quest pins, saves), classic and alternate random enemies, the main story dungeons (post-M7)
 - [[file:dungeon-exteriors.org][dungeon-exteriors.org]]: matched dungeon exteriors from the game's own RMB blocks (M23, U23.1)
 - [[file:packs.org][packs.org]]: switches for the player's world packs (M23, U23.1)
+- [[file:wod-locations.org][wod-locations.org]]: World of Daggerfall's 330 000 locations (Location Loader's prefabs and placement lists, re-derived): the index, object types, placement, flattening, nature clearance, streaming
 - [[file:interiors.org][interiors.org]]: building interiors, interior markers, --building
 - [[file:scene.org][scene.org]]: LfScene, scene geometry (collision, scene objects, static doors, load ids), the viewer window, --location/--dungeon/--building
 - [[file:terrain.org][terrain.org]]: terrain sampling, ground tiles, nature, streaming plan, floating origin, world time

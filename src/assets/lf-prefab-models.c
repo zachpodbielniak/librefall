@@ -322,6 +322,66 @@ lf_prefab_models_get(
 	return NULL;
 }
 
+/*
+ * lf_prefab_models_get_named:
+ * ModManager.TryGetAsset<GameObject>(@name) over the mounted bundles,
+ * the one that wins first: the first prefab of that name that draws
+ * something, converted once and cached with the model-id prefabs.  A
+ * prefab that draws nothing is passed over (logged once); NULL without
+ * @error when no bundle has a drawable prefab of that name.
+ */
+LfMesh *
+lf_prefab_models_get_named(
+	LfPrefabModels  *self,
+	const gchar     *name,
+	GError         **error
+){
+	g_autoptr(GPtrArray) mods = NULL;
+	guint i;
+	guint j;
+
+	mods = mounted_mods(self);
+	for (i = 0; i < mods->len; i++) {
+		g_autoptr(LfDfmodPrefab) prefab = NULL;
+		LfDfmodAsset *asset;
+		gpointer cached;
+		LfDfmod *mod;
+		LfMesh *mesh;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		asset = lf_dfmod_find_prefab(mod, name);
+		if (asset == NULL)
+			continue;
+		if (g_hash_table_lookup_extended(self->meshes, asset, NULL, &cached)) {
+			if (cached != NULL)
+				return lf_mesh_ref((LfMesh *)cached);
+			continue;
+		}
+		prefab = lf_dfmod_load_prefab(mod, asset, mods, error);
+		if (prefab == NULL) {
+			g_prefix_error(error, "%s: ", lf_dfmod_get_name(mod));
+			return NULL;
+		}
+		if (prefab->n_triangles == 0) {
+			g_debug("models: prefab %s of %s draws nothing (%u node(s), %u unresolved "
+			        "reference(s)); passed over", name, lf_dfmod_get_name(mod),
+			        prefab->n_nodes, prefab->unresolved);
+			g_hash_table_insert(self->meshes, lf_dfmod_asset_ref(asset), NULL);
+			continue;
+		}
+		mesh = lf_prefab_models_build(self->assets, prefab, 0, NULL, self->images, error);
+		if (mesh == NULL)
+			return NULL;
+		for (j = 0; j < prefab->skipped->len; j++)
+			g_debug("models: prefab %s of %s: %s skipped", name, lf_dfmod_get_name(mod),
+			        (const gchar *)g_ptr_array_index(prefab->skipped, j));
+		g_hash_table_insert(self->meshes, lf_dfmod_asset_ref(asset), lf_mesh_ref(mesh));
+		self->converted++;
+		return mesh;
+	}
+	return NULL;
+}
+
 /* ------------------------------------------------------------------ */
 /* conversion                                                         */
 /* ------------------------------------------------------------------ */

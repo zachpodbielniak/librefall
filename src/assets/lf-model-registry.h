@@ -298,6 +298,31 @@ lf_model_registry_get_prefab(
 );
 
 /**
+ * lf_model_registry_get_named_prefab:
+ * @self: an #LfModelRegistry
+ * @name: a prefab name, any case ("WOD_Rock_Flat_l_2C_05")
+ * @error: return location for a #GError
+ *
+ * A prefab of a mounted .dfmod bundle by its own name, as Daggerfall
+ * Unity's ModManager.TryGetAsset() finds a GameObject (the bundle that
+ * wins first; a prefab with nothing to draw is passed over), converted
+ * like lf_model_registry_get_prefab() does for a model id and cached.
+ * World of Daggerfall's location prefabs place these
+ * (docs/world/wod-locations.org).
+ *
+ * Errors: as lf_model_registry_get_prefab().
+ *
+ * Returns: (transfer full) (nullable): the mesh; %NULL without @error
+ *   when no bundle has a prefab of that name that draws something
+ */
+LfMesh *
+lf_model_registry_get_named_prefab(
+	LfModelRegistry  *self,
+	const gchar      *name,
+	GError          **error
+);
+
+/**
  * lf_model_registry_set_climate:
  * @self: an #LfModelRegistry
  * @known: whether @base and @season apply; %FALSE looks up "<id>" only

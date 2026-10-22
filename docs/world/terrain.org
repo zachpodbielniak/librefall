@@ -94,6 +94,8 @@ Before flattening, the mean and maximum of all 129 x 129 heights are taken (summ
 - in the corner regions: =s = xs * ys= (=BilinearInterpolator(0, 0, 0, 1, xs, ys)=).
 So the terrain falls back to its own height exactly at the pixel edges and neighbours stay seamless.
 
+World of Daggerfall's ground locations are flattened after that, each over its own footprint with a short band (=lf_terrain_sampler_set_wod_locations()=; [[file:wod-locations.org][wod-locations.org]], "Flattening").
+
 ** Placement
 
 =lf_terrain_sample_get_location_origin()= gives block (0, 0)'s origin relative to the map pixel origin: =(origin.x * 6.4, h + 0.05, -origin.y * 6.4)= where =h= is the terrain height at =LF_TERRAIN_LOCATION_SAMPLE_POS= (=129 * 0.55 / 128=) on both axes, as =StreamingWorld.CreateLocationGameObject= samples it, and 0.05 is DFU's =2 * GlobalScale= lift.  A scene from =lf_location_builder_build()= (which lays block =(x, y)= at engine =(102.4 x, 0, -102.4 y)=) is placed by translating it by map pixel origin + this offset.

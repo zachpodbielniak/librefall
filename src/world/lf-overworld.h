@@ -25,6 +25,7 @@
 #include "world/lf-terrain-sampler.h"
 #include "world/lf-world-time.h"
 #include "world/lf-streaming-plan.h"
+#include "world/lf-wod-locations.h"
 
 G_BEGIN_DECLS
 
@@ -514,6 +515,40 @@ lf_overworld_get_flat_count(LfOverworld *self);
  */
 guint
 lf_overworld_get_location_count(LfOverworld *self);
+
+/**
+ * lf_overworld_get_wod_locations:
+ * @self: an #LfOverworld
+ *
+ * Returns: (transfer none) (nullable): the index of World of
+ *   Daggerfall's locations the pixels are built with
+ *   (lf_wod_locations_get_for_vfs()), or %NULL when no mounted bundle
+ *   has any
+ */
+LfWodLocations *
+lf_overworld_get_wod_locations(LfOverworld *self);
+
+/**
+ * lf_overworld_get_wod_location_count:
+ * @self: an #LfOverworld
+ *
+ * Returns: World of Daggerfall locations built in the loaded pixels
+ */
+guint
+lf_overworld_get_wod_location_count(LfOverworld *self);
+
+/**
+ * lf_overworld_get_wod_stats:
+ * @self: an #LfOverworld
+ * @out_stats: (out caller-allocates): what building World of
+ *   Daggerfall's locations did, summed over every pixel built so far
+ *   (unloads do not subtract)
+ */
+void
+lf_overworld_get_wod_stats(
+	LfOverworld *self,
+	LfWodStats  *out_stats
+);
 
 /**
  * lf_overworld_get_current_map_pixel:

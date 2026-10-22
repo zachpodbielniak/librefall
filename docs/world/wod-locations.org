@@ -1,0 +1,173 @@
+#+title: World of Daggerfall's locations
+#+description: The camps, forts, towers, ruins, shrines, farms, docks, bridges, rocks and mountains World of Daggerfall places through Location Loader, indexed by map pixel and streamed with the overworld
+#+authors: Zach Podbielniak
+#+categories: librefall world packs
+#+created: 2026-10-22T03:00:00-04:00
+#+updated: 2026-10-22T03:00:00-04:00
+#+version: 0.19.1
+
+* Overview
+
+World of Daggerfall (Kamer, carademono, KABoissonneault and others) fills the wilderness with about 330 000 new locations: rocks and mountains, bandit camps and forts, orc camps, ruins, shrines, scout and border towers, banner posts, farms, docks, lighthouses and bridges.  In Daggerfall Unity it needs a second mod, Location Loader, which reads the pack's location data and places it as the terrain streams in.  librefall does that job itself: =src/world/lf-wod-locations.c= (=LfWodLocations=, public header =world/lf-wod-locations.h=, terrain hooks in =world/lf-wod-locations-private.h=) indexes the data of every mounted =.dfmod= bundle, the terrain sampler flattens the ground under the locations that need it, and =LfOverworld= builds each map pixel's locations into that pixel's scene when the pixel loads, so they draw, collide and leave with it.
+
+The pack applies as soon as it is installed (=librefall --fetch-assets world-of-daggerfall=, [[file:../assets/fetching.org][assets/fetching.org]]), like every pack: there is no option of its own.  Disabling the bundle (=dfmod.disabled=, [[file:../mods/dfmod.org][mods/dfmod.org]]) turns it off.  =world-pack.world-of-daggerfall= stays what it was: a switch that /requires/ the pack's files ([[file:packs.org][packs.org]]).
+
+* Provenance (re-derived)
+
+Location Loader (KABoissonneault's fork of Uncanny_Valley's mod) carries no licence, and World of Daggerfall's own C# (=world of daggerfall.dll=, a material helper) is part of a pack librefall does not ship.  Neither was read.  Everything below is re-derived from:
+
+- the data in the player's installed bundles: the 314 prefab documents, the 185 placement lists, which of their names resolve to an ARCH3D model, a flat, a block or a prefab of which bundle, and how the numbers are distributed;
+- World of Daggerfall's README in the bundle (what the pack adds, that Location Loader loads "locations" and prefabs);
+- the mods' public descriptions;
+- Daggerfall Unity's own conventions (MIT): 128 terrain tiles of 256 Daggerfall units per map pixel, Unity's left-handed space and quaternions, the RMB block layout, the TEXTURE.199 editor markers and the TEXTURE.210 lights.
+
+[[file:../licenses.org][licenses.org]] records it.  Each inference names its evidence below; where the data does not decide, the choice is marked as ours.
+
+* The data
+
+The =World of Daggerfall= bundle exposes (=lf-dump dfmod --out DIR FILE=):
+
+| What | Where | Count |
+|------+-------+-------|
+| location prefabs | text assets at the root, =<name>.txt=, an XML document =<locationPrefab>= | 314 |
+| placement lists | text assets =Text/<Region>_<Kind>.csv= (=Locations=, =Rocks=, =Mountains=, =Mountains_Foothills=, =Mountains_Small=, =BannerPosts=, =BorderTowers=, =Docks=, =Docks_Clearance=, =Bridges=) | 185 lists, 329 040 rows |
+| Unity prefabs | rocks, mountains, the wooden bridge's pieces, a volcano, smoke | 121 |
+| per-prefab material lists | =<prefab>.json= keyed by climate (=desert=, =mountain=, =mountainHammerfell=, ...) | 113 (not used, below) |
+| world data | =WorldData/*.RMB.json= (the farms' and docks' blocks) | 22 |
+
+Location Loader's own bundle holds only a 1000 x 500 climate map texture and its DLL.
+
+** Location prefabs
+
+#+begin_example
+<locationPrefab>
+	<height>2</height>   footprint in terrain tiles (north-south)
+	<width>2</width>     footprint in terrain tiles (east-west)
+	<object>
+		<type>0</type>
+		<objectID>0</objectID>
+		<name>41606</name>
+		<posX>2.576</posX> <posY>0.008</posY> <posZ>4.148</posZ>       Unity metres
+		<scaleX>1</scaleX> <scaleY>1</scaleY> <scaleZ>1</scaleZ>
+		<rotW>0.991</rotW> <rotX>0</rotX> <rotY>0.132</rotY> <rotZ>0</rotZ>   quaternion
+		<extraData>{"EnemyId":5,"TeamOverride":0}</extraData>        optional
+		<groundPlane>true</groundPlane>                              type 5 only
+	</object>
+	...
+</locationPrefab>
+#+end_example
+
+Objects are placed relative to the location's centre (the footprints are symmetric around it: a 2 x 2 camp's objects lie within a few metres of the origin, the farms' single block sits at =(-51.2, 0.1, -51.2)=, half an RMB block).  Rotation is missing on 2609 objects (the identity), the quaternion is normalised.
+
+| Type | What the data shows | Count | librefall |
+|------+---------------------+-------+-----------|
+| 0 | =<name>= is an ARCH3D model id (41606, 60711 ...) | 6496 | =LF_WOD_OBJECT_MODEL=: the static batch and collision, as a block's model (replacement models and prefabs named after the id apply, climate texture swaps of the pixel) |
+| 1 | ="archive.record"= of a flat (210.20, 205.0, nature 504.13 ...); =posY= 0 on the ground | 2286 | =LF_WOD_OBJECT_BILLBOARD=: a flat standing on its base, sized by the object's scale; TEXTURE.210 records give their light, as =RMBLayout.AddLight= |
+| 2 | ="199.record"=: the editor markers (152 x 199.16 with =EnemyId= and often =TeamOverride=, 109 x 199.19, 61 + 61 x 199.21 / 199.22, 199.11, 199.18) | 388 | =LF_WOD_OBJECT_EDITOR=: 199.16 a fixed-enemy spawn (the mobile id), 199.15 a random enemy, 199.19 random treasure (=LfSceneSpawn=); 199.21 / 199.22 ladder markers; others are not drawn |
+| 3 | the name of another location prefab (=WOD_WoodenBridge_01=, =WOD_Dock_Small_02=, =WOD_Prop_ScoutTower=) | 25 | =LF_WOD_OBJECT_LOCATION=: that prefab's objects under this object's transform, at most =LF_WOD_LOCATIONS_MAX_DEPTH= deep, a prefab never inside itself |
+| 4 | a Unity prefab: World of Daggerfall's own (=WOD_Rock_Flat_l_2C_05=, =Mountain_05=, =WoodenBridge_Section=), or a number: Daggerfall Expanded Textures' 45000 .. 45072 and the RMB Resource Pack's 52990, which ARCH3D lacks; =extraData= carries ={"meta": {"type": "iceberg", "target": N}}= on some rocks | 617 | =LF_WOD_OBJECT_PREFAB=: a number goes through the model registry like a model id (its prefab in whichever pack has it); a name through =lf_model_registry_get_named_prefab()= (=ModManager.TryGetAsset()='s search over every mounted bundle, the one that wins first) |
+| 5 | an RMB block name (=FARMAA00.RMB=, =ALCHBS00.RMB=; the bundle's =WorldData/= overrides those blocks) and =<groundPlane>= | 24 | =LF_WOD_OBJECT_BLOCK=: =lf_location_builder_add_rmb_at()= at the object's transform, decorative (no doors, no editor markers), its ground tiles drawn when =groundPlane= is true |
+
+One =<object>= in =WOD_Dock_Clearance_01= is empty and three of the prefabs no list places name prefabs no bundle has; those are left out with a debug line (=lf_wod_locations_get_skipped_object_count()=).  =WOD_Dock_Clearance_01= itself is an empty 128 x 128 footprint: its only effect is the clearance below.
+
+** Placement lists
+
+Five header layouts occur; columns are found by name:
+
+#+begin_example
+name,type,prefab,worldX,worldY,terrainX,terrainY,locationID,gisX,gisY                         (44 Locations lists)
+name,type,prefab,rotYaxis,worldX,worldY,terrainX,terrainY,region,gisX,gisY                    (52)
+name,type,prefab,rotYaxis,worldX,worldY,terrainX,terrainY,region,gisX,gisY,climate            (4)
+name,type,prefab,rotYaxis,worldX,worldY,terrainX,terrainY,region,gisX,gisY,climate,sink,scale (26)
+name,type,prefab,rotYaxis,worldX,worldY,terrainX,terrainY,region,gisX,gisY,climate,altitude,sink,scale (59)
+#+end_example
+
+| Column | Read as | Evidence |
+|--------+---------+----------|
+| =worldX=, =worldY= | the world map pixel | the GIS columns: =gisX = worldX + terrainX / 128= |
+| =terrainX=, =terrainY= | the location's centre on the pixel's heightmap, 0 .. 128, =terrainY= from the south edge | =gisY = -(worldY + (128 - terrainY) / 128)=; 1638 rows hold 128, the east or north edge, so the range is the 129 heightmap samples, not the 128 tiles; the Locations lists use the slots 21, 64 and 107 with small offsets (their =locationID= keeps the slot) |
+| =rotYaxis= | degrees about Unity's Y axis, =Quaternion.Euler(0, rotYaxis, 0)=; empty is 0 | |
+| =scale= | uniform scale of the whole location | rocks 0.3 .. 0.9, mountains 0.6 .. 1 |
+| =sink= | metres the location is lowered | rocks 0.5, mountains 1 |
+| =type= | how the location sits on the terrain (below) | 0 in Locations, BannerPosts, BorderTowers, Docks_Clearance; 1 in Rocks and Mountains; 2 in Docks; 3 in Bridges; one Kairou border tower says 7 |
+| =climate=, =altitude= | recorded, not used | small classes (climate 0 .. 9, altitude 4 .. 9 or the reverse in the Mountains lists) that cannot be heights in metres; they read like the GIS kit's own filters; the prefabs take the terrain's climate |
+| =name=, =region=, =locationID=, =gisX=, =gisY= | names and GIS bookkeeping; =name= is kept for the logs | |
+
+A row whose required fields do not read or are out of range is skipped with a debug line and counted; the installed pack has none.
+
+** Placement kinds
+
+=LfWodPlacementKind= from the =type= column:
+
+| Type | Kind | Ground | Terrain | Nature | Beside a classic location |
+|------+------+--------+---------+--------+---------------------------|
+| 0 (and any other) | =ground= | the terrain at the centre | flattened under the footprint | cleared from the footprint | left out when its footprint touches the location's rectangle |
+| 1 | =overlapping= | the terrain at the centre, less =sink= | untouched (rocks and mountains sink into it) | untouched | left out only when its centre is inside the rectangle |
+| 2 | =port= | the sea's surface (TerrainHelper's ocean elevation, where the water is drawn), less =sink= | untouched | cleared | kept: the docks are laid out at towns |
+| 3 | =bridge= | the terrain at the centre | untouched | cleared | kept |
+
+Our choices where the data does not decide: the clearance (the =Docks_Clearance= lists place empty 128 x 128 footprints beside harbour towns, which can only mean "keep this ground clear"), the overlap rules (the GIS export avoided the towns: no ground location of the installed pack touches one in the streamed test area), the port's height, and the flattening (next).
+
+** Flattening
+
+The ground under a standing ground location is flattened in the terrain sampler, on its worker threads, after the classic location's own blend (=lf_wod_locations_shape_terrain()=): the footprint (width x height tiles, turned by =rotYaxis= and scaled, as the box around it) takes the average height of the samples inside it, and =LF_WOD_LOCATIONS_FLATTEN_BAND= (4) samples around it blend back with a smoothstep.  Daggerfall Unity flattens a classic location the same way with the whole rest of the pixel as its band (=TerrainHelper.BlendLocationTerrain=); a band that wide would level a pixel holding two camps and a farm, so this one is short.  A footprint whose band would reach the pixel's edge samples is left as it is: the neighbouring pixel's chunk shares those samples and could not follow.  River water (=video.river-beds=) does not stand on the flattened ground, as it does not in a town.
+
+The landform detail (=video.landforms=) and the classic heights get the same target, so the ground tiles stay classified as before.
+
+** Placement transform
+
+A location's matrix in the map pixel's frame (Unity space, origin at the pixel's south-west corner, Z north) is
+
+#+begin_example
+T(terrainX * 6.4, ground - sink, terrainY * 6.4) * Ry(rotYaxis) * S(scale)
+#+end_example
+
+(=lf_wod_locations_placement_matrix()=); each object's own =T * R(quaternion) * S= goes on the right, a nested prefab's objects further right still.  The product is moved to the pixel scene's anchor (=lf_overworld_get_pixel_scene_origin()=) and turned into engine space with =lf_transform_from_unity()= (=(x, y, -z)=, [[file:coordinates.org][coordinates.org]]), as the RMB builder does for a block's models.  A flat's position is the matrix's origin, its size the length of the matrix's Y axis times the record's own.
+
+* Streaming
+
+- *Index* (=lf_wod_locations_get_for_vfs()=): the first overworld of a session reads every mounted bundle's prefab documents and lists (the bundle that wins last, so its prefabs replace the others') and sorts the rows by map pixel; it is cached on the VFS until a bundle is mounted or unmounted.  0.46 .. 0.56 s for the installed pack (314 prefabs, 329 040 rows, 152 396 pixels, about 24 MB); one log line gives the counts.  After the sort the index is read-only, so the terrain workers read it without a lock.
+- *Build* (=lf_wod_locations_instantiate()=, from =LfOverworld='s pixel load, after the classic location and before the nature): the pixel's rows are a binary search away; each standing placement's objects go into the pixel's =LfScene= (static batch and collision sink, flats, lights, markers, spawns).  =LfWorld= adds the pixel's collision chunk on =pixel-loaded=, so the locations collide from the frame they appear.  A model, prefab or block that is missing or does not read is logged once per name and counted; the pixel is never lost over it.
+- *Release*: the scene, and everything in it, goes with the pixel (=pixel-unloaded=); nothing else holds a location.
+- *Nature*: the pixel's nature flats (laid out by a worker) skip the tiles the standing ground, port and bridge placements cover (=lf_wod_locations_clearance()=), as they skip a town's.
+- *Prefab meshes* are read from their bundles the first time a pixel needs them and cached (=lf_model_registry_get_named_prefab()=, [[file:../mods/models.org][mods/models.org]]).
+
+=lf_overworld_get_wod_location_count()= counts the locations in the loaded pixels, =lf_overworld_get_wod_stats()= what every build did (=LfWodStats=).
+
+* What is not done
+
+- *Enemies and treasure.*  The editor markers become the pixel scene's spawns (=LfSceneSpawn=, the mobile id of =EnemyId=), but the entity manager populates the active space's scene only, not the streamed pixels, so World of Daggerfall's bandits, guards, tigers and liches and its treasure piles are recorded, not spawned.  =TeamOverride= (a team or faction for the enemy) is read and not used.  Streaming wilderness enemies with their pixels is a unit of its own.
+- *Climate materials.*  113 of the pack's Unity prefabs have a JSON list of Daggerfall textures per climate and season, applied by World of Daggerfall's own script; most entries name archives 2000 .. 2005 that only the Wilderness Overhaul pack (not installed, not fetched) provides.  The prefabs draw with the materials they were built with (the pack's own rock and mountain atlases).
+- *Iceberg rocks.*  =extraData='s ="meta": {"type": "iceberg", "target": N}= on 83 rock pieces is not understood from the data alone; those pieces are placed like any other.
+- *=climate= and =altitude= columns* are recorded and not used (above).
+- *Roads.*  Placements are not moved off librefall's roads (Basic Roads' network, [[file:../travel/roads.org][travel/roads.org]]); World of Daggerfall's GIS placed them against the roads World of Daggerfall - Terrain draws.  Locations that only make sense with that terrain (the docks and lighthouses on its reshaped coast, the bridges over its rivers, mountains sunk into its relief) stand on today's terrain: the next unit brings World of Daggerfall - Terrain and - Biomes.
+- *Doors.*  The farms' and docks' RMB blocks are decorative: their buildings cannot be entered (the blocks belong to no location, so no interior or building directory stands behind their doors).
+
+* API
+
+| Function | Purpose |
+|----------+---------|
+| =lf_wod_locations_get_for_vfs()= | the index of the mounted bundles, cached |
+| =lf_wod_locations_new()=, =lf_wod_locations_add_prefab()=, =lf_wod_locations_add_placements()=, =lf_wod_locations_load_dfmod()= | build an index by hand (tests, tools) |
+| =lf_wod_locations_get_prefab()=, =lf_wod_locations_list_prefabs()= | a prefab's footprint and objects (=LfWodObject=) |
+| =lf_wod_locations_get_placements()=, =lf_wod_locations_get_all_placements()= | a pixel's rows, every row (=LfWodPlacement=) |
+| =lf_wod_locations_get_prefab_count()=, =..._get_placement_count()=, =..._get_list_count()=, =..._get_pixel_count()=, =..._get_skipped_count()=, =..._get_unresolved_count()=, =..._get_object_count()=, =..._get_skipped_object_count()= | the counts |
+| =lf_wod_locations_placement_matrix()=, =lf_wod_locations_get_ground()= | the placement transform |
+| =lf_wod_locations_instantiate()= | a pixel's locations into its scene |
+| =lf_terrain_sampler_set_wod_locations()= | the sampler flattens with the index |
+| =lf_overworld_get_wod_locations()=, =lf_overworld_get_wod_location_count()=, =lf_overworld_get_wod_stats()= | the overworld's index and counts |
+| =lf_location_builder_add_rmb_at()= | an RMB block at any Unity-space transform ([[file:locations.org][locations.org]]) |
+| =lf_model_registry_get_named_prefab()= | a bundle prefab by its own name ([[file:../mods/models.org][mods/models.org]]) |
+
+* Tests
+
+- =tests/test-wod-locations.c= (hermetic; synthetic documents, lists and a =fixtures/lf-test-dfmod= bundle carrying them and one Unity prefab, on the synthetic overworld of =fixtures/lf-test-world=): every object type read (a BOM, a quaternion normalised, =extraData=, =groundPlane=, objects left out for a missing type, a bad flat name or a bad number); malformed documents (empty, not XML, truncated, another root, no or a negative width) fail with =LF_ERROR_INVALID_DATA= and keep nothing; both list layouts, empty optional columns, the edge position 128, rows skipped for a map pixel, terrain position, scale, type or prefab that does not read, quoted fields, an unknown type as ground, a header without a required column; the placement matrix (tile corner, ground less sink, =Ry(90)= turning +X to -Z, the scale, engine Z); the flattening (the average inside, the band, untouched past it and at the edge, rocks and a location by the edge not flattened, nothing over a town, the classic heights and river water); the bundle's index (prefabs and lists found among other text assets, a broken prefab and an unrelated CSV skipped, cached on the VFS); a pixel streamed in with every object type built (models, the flat with its light, the enemy and treasure spawns at the right place on the ground, the nested prefab, the Unity prefab, the decorative block without doors, collision), no nature in the footprint, the neighbouring pixel's rocks, streamed out (counts back to 0) and in again; a camp over a town left out beside a kept dock; a prefab nesting itself and naming a missing prefab and model: counted, the pixel still loads; a row without a prefab counted.  Run under ASAN as well.
+- =tests/arena2/test-arena2-asset-packs.c= (=make test-arena2=, =/arena2/asset-packs/wod-locations=): with the installed pack, the counts (314 prefabs, 185 lists, 329 040 rows in 152 396 pixels: 124 397 ground, 204 193 overlapping, 382 port, 68 bridge; 0 rows skipped, 0 placements without a prefab), every distinct object of the 202 placed prefabs resolves (451: models, both packs' prefabs, flats, blocks, nested prefabs; 0 missing), and streaming the 5 x 5 around Daggerfall then twelve pixels east builds 90 locations with 0 missing.
+
+* Measurements
+
+See [[file:performance.org][performance.org]] for the method.  Measured on 2026-10-22, v0.19.0 (before) against this unit (after), the same installed packs (=--assets-dir=), on the shared 20-core host with other agents' builds running (load not idle), the private headless mutter on the Radeon 890M, vsync off and uncapped, =LIBREFALL_PERF_SPIKE_MS=25=.
+
+- *Index*: 0.46 .. 0.56 s, once, when the first overworld is made (=lf_wod_locations_get_for_vfs()='s log line).  A headless =--overworld --location Daggerfall --no-window= start: 8.6 s before, 9.3 s after; peak memory 920 MB before, 977 MB after.  The first frame of a windowed new game (behind the loading of the first exterior) grows from 0.4 s to 1.1 s: the index and the first pixels' prefabs read from their bundle.
+- *Building a pixel* (=LfWodStats=, =make test-arena2=, headless, the 5 x 5 around Daggerfall then twelve pixels east): 44 pixels with locations built in 0.60 ms on average, the worst 5.9 ms (a pixel reading a rock prefab from its bundle for the first time).
+- *Streaming in the window*: =run-perf.sh= with a ground-level walk east from map pixel 198,210 to 205,210 at 1.5 units a frame (a scratch scene like =walk= without its climb, whose eye leaves the ground), 3600 frames.  Interval averages 133 .. 216 FPS before and 133 .. 197 FPS after (frame time 4.6 .. 8.2 ms before, 5.1 .. 7.5 ms after).  The pixel crossings hitch in both: eight frames of 46 .. 82 ms before and of 46 .. 102 ms after, nearly all of it =update= (sampling and building the new row of pixels, 38 .. 71 ms before); the crossing at frame 2227 was the worst both times (81.6 ms before, 101.8 ms after, its =stream= stage 69.7 / 88.3 ms).  The locations add their per-pixel build (above) to a crossing; they bring no hitch of their own.  The last spike of each run (81 / 110 ms) is the screenshot.

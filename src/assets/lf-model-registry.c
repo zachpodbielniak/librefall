@@ -1166,6 +1166,19 @@ lf_model_registry_dup_climate_key(
 	return lf_prefab_models_dup_climate_key(self->prefabs, model_id);
 }
 
+LfMesh *
+lf_model_registry_get_named_prefab(
+	LfModelRegistry  *self,
+	const gchar      *name,
+	GError          **error
+){
+	g_return_val_if_fail(LF_IS_MODEL_REGISTRY(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	return lf_prefab_models_get_named(self->prefabs, name, error);
+}
+
 guint
 lf_model_registry_get_prefab_count(LfModelRegistry *self)
 {

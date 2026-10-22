@@ -23,6 +23,8 @@ A location is =width x height= RMB blocks.  Block =(x, y)= sits at Unity =(x, 0,
 | Nature flats      | ground scenery =[x, 15 - y]=, record > 0 | =(x * 256, -2, y * 256 + 256)= with the location's nature archive               |
 | Ground            | ground tiles =[x, 15 - y]=            | 16 x 16 quads of 256 units at height 1 below zero                                 |
 
+=lf_location_builder_add_rmb_at()= places one block at any Unity-space matrix instead of a grid position: models, props, flats, nature and the ground plane all go through that matrix (a turned block's flats stand turned with it; billboards themselves do not turn).  Called /decorative/, it adds no static doors and no editor markers: World of Daggerfall's farms and docks are such blocks ([[file:wod-locations.org][wod-locations.org]]).
+
 Rotation angles are raw values divided by =LF_BLOCKS_ROTATION_DIVISOR= (2048 / 360).  Matrices are composed in Unity space exactly as DFU writes them, then converted to engine space with =lf_transform_from_unity()= (see [[file:coordinates.org][coordinates.org]]).
 
 ** Ground tiles

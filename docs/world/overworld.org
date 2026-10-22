@@ -72,7 +72,8 @@ Two GObject signals report the loaded set, so =LfWorld= keeps one collision chun
 1. =lf_terrain_sampler_sample()=.  A failure is logged (=g_warning=) and the pixel gets an empty record so it is not retried every frame.
 2. Terrain chunk =(map x, map y)= from =lf_terrain_sample_get_chunk_data()=: 129 x 129 heights, 128 x 128 materials and UV variant bits.  Each material becomes =ground archive * 64 + record= so pixels of different climates (and seasons) share one =LrgTerrain=; first-seen materials are queued for texturing.
 3. Location: when the pixel has one and BLOCKS.BSA is present, =lf_location_builder_build()= into a fresh scene with options from the pixel's climate and the current season and =ground = FALSE= (the terrain carries the location's ground tiles).  A failure is logged and the pixel keeps only its nature.
-4. Nature: =lf_world_nature_layout()= (winter set in winter), each flat added on its own so a missing texture record skips that flat (logged at debug level) instead of the pixel.
+4. World of Daggerfall's locations, when a mounted bundle has them: =lf_wod_locations_instantiate()= adds the pixel's placements to the same scene, before the =pixel-loaded= signal, so they collide with the pixel ([[file:wod-locations.org][wod-locations.org]]).
+5. Nature: =lf_world_nature_layout()= (winter set in winter), each flat added on its own so a missing texture record skips that flat (logged at debug level) instead of the pixel; tiles under World of Daggerfall's locations grow none.
 
 The season is read when the pixel loads; already loaded pixels keep theirs until they reload.
 

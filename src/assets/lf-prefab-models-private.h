@@ -29,6 +29,7 @@ void     lf_prefab_models_set_climate(LfPrefabModels *self, gboolean known, LfCl
 gchar   *lf_prefab_models_dup_climate_key(LfPrefabModels *self, guint32 model_id);
 LfMesh  *lf_prefab_models_get(LfPrefabModels *self, guint32 model_id, LfMesh *original,
                               GError **error);
+LfMesh  *lf_prefab_models_get_named(LfPrefabModels *self, const gchar *name, GError **error);
 guint    lf_prefab_models_get_count(LfPrefabModels *self);
 guint    lf_prefab_models_get_empty_count(LfPrefabModels *self);
 void     lf_prefab_models_clear(LfPrefabModels *self);
