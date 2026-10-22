@@ -120,25 +120,31 @@ lf_terrain_sampler_set_streams(
  * (LF_TERRAIN_HEIGHTMAP_DIM squared, laid out like the heights and
  * normalized like them), NaN where no channel runs or inside a location's
  * flattened rectangle; NULL when video.river-beds is 0 or no channel
- * crosses the pixel.  Where the level is above the sample's height the
- * bed holds water.
+ * crosses the pixel and no World of Daggerfall dock's pond lies in it
+ * (lf_wod_locations_shape_docks() lays a pond's water here, making the
+ * array when the pixel has none).  Where the level is above the sample's
+ * height the bed holds water.
  */
 const gfloat *
 lf_terrain_sample_get_river_water(LfTerrainSample *self);
 
 /*
- * lf_terrain_sample_add_dock_move:
- * The pack-gaps unit: World of Daggerfall's dock @index (its place in the
- * pixel's placement list) was moved to tile (@x, @y) when the terrain
- * was shaped (lf_wod_locations_shape_terrain()); the scene build and the
- * nature read it back, so they put the dock where its harbour was dug.
+ * lf_terrain_sample_add_dock:
+ * The pack-gaps and wod-docks units: World of Daggerfall's dock @index
+ * (its place in the pixel's placement list) stands at tile (@x, @y)
+ * (moved there to the coast when @moved), its deck on water at @level
+ * (normalised), as the terrain was shaped (lf_wod_locations_shape_docks());
+ * the scene build and the nature read it back, so they put the dock where
+ * its basin was dug.
  */
 void
-lf_terrain_sample_add_dock_move(
+lf_terrain_sample_add_dock(
 	LfTerrainSample *self,
 	guint            index,
 	gint             x,
-	gint             y
+	gint             y,
+	gboolean         moved,
+	gfloat           level
 );
 
 /* where dock @index was moved to; FALSE when it was not */
@@ -148,6 +154,16 @@ lf_terrain_sample_get_dock_move(
 	guint            index,
 	gint            *x,
 	gint            *y
+);
+
+/* the water level (normalised) of the dock standing at tile (@x, @y);
+ * FALSE when the terrain shaped none there */
+gboolean
+lf_terrain_sample_get_dock_level(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y,
+	gfloat          *level
 );
 
 G_END_DECLS

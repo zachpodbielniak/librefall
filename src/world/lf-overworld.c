@@ -388,6 +388,9 @@ overworld_new(
 	self->wod = lf_wod_locations_get_for_vfs(lf_assets_get_vfs(assets));
 	if (self->wod != NULL) {
 		g_object_ref(self->wod);
+		/* the wod-docks unit: each dock's whole extent (its landing, pier
+		 * and boats) measured once, before any worker digs its basin */
+		(void)lf_wod_locations_measure_docks(self->wod, assets, blocks);
 		lf_terrain_sampler_set_wod_locations(self->sampler, self->wod);
 	}
 	/* World of Daggerfall - Terrain's relief and - Biomes' ground sets
