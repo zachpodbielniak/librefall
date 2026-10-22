@@ -471,6 +471,9 @@ array_format(gint64 graphics)
 	case 100: /* RGBA_DXT5_SRGB */
 	case 101: /* RGBA_DXT5_UNorm */
 		return LF_UNITY_TEX_DXT5;
+	case 108: /* RGBA_BC7_SRGB */
+	case 109: /* RGBA_BC7_UNorm */
+		return LF_UNITY_TEX_BC7;
 	default:
 		return -1;
 	}

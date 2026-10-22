@@ -392,6 +392,54 @@ test_extract(void)
 }
 
 /* every pixel format the reader decodes */
+/*
+ * bc7_solid:
+ * A BC7 mode 6 block (one subset, 7-bit colour and alpha, one p-bit per
+ * endpoint, 4-bit indices) whose two endpoints are both (r, g, b, a)
+ * with p-bit 0, so every pixel decodes to (2r, 2g, 2b, 2a).  Bits are
+ * written least significant first: the mode (six 0 bits then a 1), the
+ * endpoint fields R0 R1 G0 G1 B0 B1 A0 A1 (7 bits each), the two p-bits
+ * and 63 index bits, all 0.
+ */
+static void
+bc7_put(
+	guint8 *block,
+	guint  *pos,
+	guint   value,
+	guint   count
+){
+	guint i;
+
+	for (i = 0; i < count; i++) {
+		if ((value >> i) & 1)
+			block[(*pos + i) / 8] |= (guint8)(1u << ((*pos + i) % 8));
+	}
+	*pos += count;
+}
+
+static void
+bc7_solid(
+	guint8 *block,
+	guint   r,
+	guint   g,
+	guint   b,
+	guint   a
+){
+	guint pos;
+
+	memset(block, 0, 16);
+	pos = 0;
+	bc7_put(block, &pos, 1u << 6, 7);
+	bc7_put(block, &pos, r, 7);
+	bc7_put(block, &pos, r, 7);
+	bc7_put(block, &pos, g, 7);
+	bc7_put(block, &pos, g, 7);
+	bc7_put(block, &pos, b, 7);
+	bc7_put(block, &pos, b, 7);
+	bc7_put(block, &pos, a, 7);
+	bc7_put(block, &pos, a, 7);
+}
+
 static void
 test_texture_formats(void)
 {
@@ -447,6 +495,30 @@ test_texture_formats(void)
 	p = (const guint8 *)g_bytes_get_data(out, NULL);
 	g_assert_true(p[0] == 255 && p[3] == 0 && p[15 * 4 + 3] == 0);
 	g_bytes_unref(out);
+
+	/* BC7 (format 25) at 5x3: two solid blocks side by side, red then
+	 * blue, decoded by libregnum; the overhang is clipped to one column
+	 * and three rows, and a level one byte short is refused */
+	{
+		guint8 bc7[32];
+
+		bc7_solid(bc7, 127, 0, 0, 127);
+		bc7_solid(bc7 + 16, 0, 0, 64, 32);
+		g_assert_cmpuint(lf_unity_texture_level_size(LF_UNITY_TEX_BC7, 5, 3), ==, 32);
+		g_assert_cmpuint(lf_unity_texture_level_size(LF_UNITY_TEX_BC7, 8, 8), ==, 64);
+		g_assert_cmpstr(lf_unity_texture_format_name(LF_UNITY_TEX_BC7), ==, "BC7");
+		out = lf_unity_texture_decode(LF_UNITY_TEX_BC7, 5, 3, bc7, sizeof(bc7), &error);
+		g_assert_no_error(error);
+		g_assert_cmpuint(g_bytes_get_size(out), ==, 5 * 3 * 4);
+		p = (const guint8 *)g_bytes_get_data(out, NULL);
+		g_assert_true(p[0] == 254 && p[1] == 0 && p[2] == 0 && p[3] == 254);
+		g_assert_true(p[4 * 4 + 0] == 0 && p[4 * 4 + 2] == 128 && p[4 * 4 + 3] == 64);
+		g_assert_true(p[(2 * 5 + 4) * 4 + 2] == 128);
+		g_bytes_unref(out);
+		g_assert_null(lf_unity_texture_decode(LF_UNITY_TEX_BC7, 5, 3, bc7, 31, &error));
+		g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+		g_clear_error(&error);
+	}
 
 	/* crunched and unknown formats; truncated pixels; silly sizes */
 	g_assert_null(lf_unity_texture_decode(LF_UNITY_TEX_DXT5_CRUNCHED, 4, 4, dxt5, 16, &error));
@@ -788,6 +860,76 @@ test_texture_array(void)
 	g_bytes_unref(a[0].data);
 }
 
+/* format 25: a streamed BC7 Texture2D (a city flat's record) and a
+ * BC7 texture array (GraphicsFormat RGBA_BC7_UNorm) decode through
+ * libregnum's BC7 decoder */
+static void
+test_texture_bc7(void)
+{
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GBytes) flat = NULL;
+	g_autoptr(GBytes) layer = NULL;
+	g_autoptr(GError) error = NULL;
+	LfTestDfmodAsset a[2];
+	LfDfmodAsset *t;
+	guint8 blocks[2 * 16];
+	const guint8 *p;
+	guint w;
+	guint h;
+
+	/* 4x8: the first stored block holds Unity's bottom rows (green), the
+	 * second the top rows (half-transparent red) */
+	bc7_solid(blocks, 0, 100, 0, 127);
+	bc7_solid(blocks + 16, 127, 0, 0, 64);
+	memset(a, 0, sizeof(a));
+	a[0].kind = LF_TEST_DFMOD_TEXTURE;
+	a[0].name = "1210_13-0";
+	a[0].container = "assets/game/mods/testmod/flats/1210_13-0.png";
+	a[0].format = 25;
+	a[0].width = 4;
+	a[0].height = 8;
+	a[0].streamed = TRUE;
+	a[0].data = g_bytes_new_static(blocks, sizeof(blocks));
+	a[1].kind = LF_TEST_DFMOD_TEXTURE_ARRAY;
+	a[1].name = "305-TexArray";
+	a[1].container = "assets/game/mods/testmod/textures/305-texarray.asset";
+	a[1].format = 109;                      /* GraphicsFormat RGBA_BC7_UNorm */
+	a[1].width = 4;
+	a[1].height = 4;
+	a[1].depth = 2;
+	a[1].data = g_bytes_new_static(blocks, sizeof(blocks));
+	bytes = lf_test_dfmod_build(NULL, a, 2);
+	mod = lf_dfmod_new_from_bytes(bytes, "bc7", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(mod);
+
+	t = asset(mod, "1210_13-0");
+	g_assert_cmpint(lf_dfmod_asset_get_kind(t), ==, LF_DFMOD_ASSET_TEXTURE);
+	g_assert_cmpstr(lf_dfmod_asset_get_detail(t), ==, "BC7 4x8");
+	g_assert_null(lf_dfmod_asset_get_reason(t));
+	g_assert_cmpstr(lf_dfmod_asset_get_vfs_path(t), ==, "Textures/1210_13-0.png");
+	flat = lf_dfmod_decode_texture(mod, t, &w, &h, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(w, ==, 4);
+	g_assert_cmpuint(h, ==, 8);
+	p = (const guint8 *)g_bytes_get_data(flat, NULL);
+	g_assert_true(p[0] == 254 && p[1] == 0 && p[2] == 0 && p[3] == 128);
+	p += 7 * 4 * 4;                         /* the last row */
+	g_assert_true(p[0] == 0 && p[1] == 200 && p[2] == 0 && p[3] == 254);
+
+	/* layer 1 of the array is the second block */
+	t = asset(mod, "305_1-0");
+	g_assert_cmpint(lf_dfmod_asset_get_kind(t), ==, LF_DFMOD_ASSET_TEXTURE);
+	layer = lf_dfmod_decode_texture(mod, t, &w, &h, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(w, ==, 4);
+	p = (const guint8 *)g_bytes_get_data(layer, NULL);
+	g_assert_true(p[0] == 254 && p[3] == 128);
+	g_bytes_unref(a[0].data);
+	g_bytes_unref(a[1].data);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -805,6 +947,7 @@ main(int argc, char **argv)
 	g_test_add_func("/dfmod/malformed", test_malformed);
 	g_test_add_func("/dfmod/library", test_library);
 	g_test_add_func("/dfmod/texture-array", test_texture_array);
+	g_test_add_func("/dfmod/texture-bc7", test_texture_bc7);
 
 	return g_test_run();
 }

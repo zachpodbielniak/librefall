@@ -20,7 +20,8 @@
  *     JSON), with overrides from Beautiful Cities and Beautiful
  *     Villages when they are installed;
  *   - the city of Daggerfall builds with them, and every custom flat its
- *     blocks name finds its image in the mounted packs.
+ *     blocks name finds its image in the mounted packs, decoded (BC7
+ *     included; none left in a format not decoded).
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -345,6 +346,9 @@ test_packs_daggerfall_city(void)
 	               count.missing);
 	g_assert_cmpuint(drawn, >, 0);
 	g_assert_cmpuint(count.missing, ==, 0);
+	/* the packs' BC7 flats (1210-13 ...) decode since libregnum's BC7
+	 * decoder; crunched images would still be listed here */
+	g_assert_cmpuint(count.undecoded, ==, 0);
 
 	lf_blocks_file_set_world_data(blocks, NULL);
 	lf_maps_file_set_world_data(maps, NULL);
