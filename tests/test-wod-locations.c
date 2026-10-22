@@ -21,6 +21,7 @@
 #include "fixtures/lf-test-world.h"
 #include "fixtures/lf-test-blocks.h"
 #include "world/lf-wod-locations-private.h"
+#include "world/lf-terrain-rivers-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -410,7 +411,7 @@ test_shape_terrain(void)
 
 	/* queried once (sorted) before the workers flatten */
 	(void)lf_wod_locations_get_placement_count(index);
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 5, 5, heights, NULL, river, NULL, NULL, NULL), ==, 1);
+	g_assert_cmpuint(lf_wod_locations_flatten_ground(index, 5, 5, heights, NULL, river, NULL, NULL), ==, 1);
 
 	/* inside the footprint (62 .. 66): the average of the samples there */
 	sum = 0.0;
@@ -445,15 +446,15 @@ test_shape_terrain(void)
 	classic.x_max = 63.0f;
 	classic.y_min = 40.0f;
 	classic.y_max = 88.0f;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 6, 5, heights, NULL, NULL, &classic, NULL, NULL), ==, 0);
+	g_assert_cmpuint(lf_wod_locations_flatten_ground(index, 6, 5, heights, NULL, NULL, &classic, NULL), ==, 0);
 	g_assert_cmpmem(heights, sizeof(gfloat) * HD * HD, before, sizeof(gfloat) * HD * HD);
 	/* nowhere near: built */
 	classic.x_max = 50.0f;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 6, 5, heights, before, NULL, &classic, NULL, NULL), ==, 1);
+	g_assert_cmpuint(lf_wod_locations_flatten_ground(index, 6, 5, heights, before, NULL, &classic, NULL), ==, 1);
 	/* the classic heights get the same target */
 	g_assert_cmpfloat_with_epsilon(before[64 * HD + 64], heights[64 * HD + 64], 1e-6f);
 	/* out of the map: nothing */
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, -1, 5, heights, NULL, NULL, NULL, NULL, NULL), ==, 0);
+	g_assert_cmpuint(lf_wod_locations_flatten_ground(index, -1, 5, heights, NULL, NULL, NULL, NULL), ==, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -967,62 +968,239 @@ test_roads(void)
 	g_assert_null(lf_wod_locations_road_ribbon(NULL, 5, 5));
 }
 
-/* the pack-gaps unit: docks dug into a harbour where the sea is near, a
- * landing (with its pond when the pixel has river water) inland */
+/* the wod-docks unit: a pier 2 tiles wide running 10 tiles out of the
+ * landing (local north), a boat beside its tip: the extent measured from a
+ * real prefab would give cells like these */
+static void
+pier_extent(
+	LfWodLocations *index,
+	const gchar    *prefab
+){
+	guint8 mask[4 * 13];
+	gint x;
+	gint y;
+
+	/* cells x -1 .. 2, y -2 .. 10: the pier x 0 .. 1, the boat x 2 at
+	 * y 7 .. 9, the landing x -1 .. 1 at y -2 .. 0 */
+	memset(mask, 0, sizeof(mask));
+	for (y = 0; y < 13; y++) {
+		for (x = 0; x < 4; x++) {
+			gint lx = x - 1;
+			gint ly = y - 2;
+
+			if ((lx >= 0 && lx <= 1) || (ly <= 0 && lx >= -1 && lx <= 1) || (lx == 2 && ly >= 7 && ly <= 9))
+				mask[y * 4 + x] = 1;
+		}
+	}
+	lf_wod_locations_set_extent(index, prefab, -1, -2, 4, 13, mask);
+}
+
+/* the sample (x, y) a local point of a dock at (@px, @py) turned @yaw
+ * lands on (Unity's Y turn: (x, y) to (x cos + y sin, -x sin + y cos)) */
+static void
+turned(
+	gint    px,
+	gint    py,
+	gfloat  yaw,
+	gfloat  lx,
+	gfloat  ly,
+	gint   *x,
+	gint   *y
+){
+	gfloat c;
+	gfloat s;
+
+	c = cosf(yaw * (gfloat)G_PI / 180.0f);
+	s = sinf(yaw * (gfloat)G_PI / 180.0f);
+	*x = px + (gint)lroundf(lx * c + ly * s);
+	*y = py + (gint)lroundf(-lx * s + ly * c);
+}
+
+/* the sea south of row 30, the land rising to @top metres over it at row 64 */
+static void
+coast(
+	gfloat *heights,
+	gfloat  top
+){
+	const gfloat ocean = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
+	const gfloat metre = 1.0f / (LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE);
+	gint x;
+	gint y;
+
+	for (y = 0; y < HD; y++)
+		for (x = 0; x < HD; x++)
+			heights[y * HD + x] = y < 30 ? ocean : ocean + (gfloat)(y - 30) / 34.0f * top * metre;
+}
+
+/* the pack-gaps and wod-docks units: docks dug into a harbour where the
+ * sea is near, a pond of their own inland, either one under everything
+ * the dock covers (its extent: landing, pier, boat), turned as placed */
 static void
 test_shape_docks(void)
 {
+	static const gfloat YAWS[3] = { 0.0f, 180.0f, 90.0f };
 	g_autoptr(LfWodLocations) index = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gfloat *heights = NULL;
 	g_autofree gfloat *inland = NULL;
-	g_autofree gfloat *river = NULL;
 	const gfloat ocean = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
 	const gfloat metre = 1.0f / (LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE);
+	gfloat *river;
+	guint8 *pond;
+	guint k;
 	gint x;
 	gint y;
 
 	index = lf_wod_locations_new();
 	g_assert_true(lf_wod_locations_add_prefab(index, "Dock",
 		"<locationPrefab><height>4</height><width>4</width></locationPrefab>", -1, &error));
+	g_assert_true(lf_wod_locations_add_prefab(index, "Pier",
+		"<locationPrefab><height>1</height><width>1</width></locationPrefab>", -1, &error));
 	g_assert_true(lf_wod_locations_add_placements(index, "Docks.csv",
-		"name,type,prefab,worldX,worldY,terrainX,terrainY\n"
-		"a,2,Dock,7,5,64,64\n"
-		"b,2,Dock,8,5,64,64\n", -1, NULL, &error));
+		"name,type,prefab,rotYaxis,worldX,worldY,terrainX,terrainY\n"
+		"a,2,Dock,0,7,5,64,64\n"
+		"b,2,Dock,0,8,5,64,64\n"
+		"p0,2,Pier,0,20,5,64,64\n"
+		"p180,2,Pier,180,21,5,64,64\n"
+		"p90,2,Pier,90,22,5,64,64\n"
+		"inland,2,Pier,0,23,5,64,64\n"
+		"town,2,Pier,0,24,5,64,64\n", -1, NULL, &error));
 	g_assert_no_error(error);
 	(void)lf_wod_locations_get_placement_count(index);
-
-	/* the sea south of row 30, land rising to 10 m over it at the dock */
 	heights = g_new(gfloat, HD * HD);
-	for (y = 0; y < HD; y++)
-		for (x = 0; x < HD; x++)
-			heights[y * HD + x] = y < 30 ? ocean : ocean + (gfloat)(y - 30) / 34.0f * 10.0f * metre;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 7, 5, heights, NULL, NULL, NULL, NULL, NULL), ==, 1);
+	inland = g_new(gfloat, HD * HD);
+
+	/* --- the footprint alone (no extent measured): as before --- */
+	coast(heights, 10.0f);
+	river = NULL;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 7, 5, heights, NULL, &river, NULL, NULL, NULL, NULL,
+	                                                NULL), ==, 1);
 	/* dug just under the sea's level, the band sloping up, the sea kept */
 	g_assert_cmpfloat(heights[64 * HD + 64], <, ocean);
 	g_assert_cmpfloat(heights[62 * HD + 62], <, ocean);
 	g_assert_cmpfloat(heights[64 * HD + 70], >, heights[64 * HD + 66]);
 	g_assert_cmpfloat_with_epsilon(heights[10 * HD + 10], ocean, 1e-7f);
+	g_assert_null(river);
 
-	/* inland at 500 m, a dip in the footprint: flat at the dip, dry */
-	inland = g_new(gfloat, HD * HD);
+	/* --- the extent: the whole pier and its boat dug, turned as the
+	 * placement says (0: the pier runs north; 180: south; 90: east) --- */
+	pier_extent(index, "Pier");
+	for (k = 0; k < G_N_ELEMENTS(YAWS); k++) {
+		gint tx;
+		gint ty;
+		gint bx;
+		gint by;
+		gint ax;
+		gint ay;
+
+		coast(heights, 10.0f);
+		river = NULL;
+		g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 20 + (gint)k, 5, heights, NULL, &river, NULL, NULL,
+		                                                NULL, NULL, NULL), ==, 1);
+		/* the pier's tip, the boat, and the far side of the landing */
+		turned(64, 64, YAWS[k], 0.5f, 10.0f, &tx, &ty);
+		turned(64, 64, YAWS[k], 2.5f, 8.0f, &bx, &by);
+		turned(64, 64, YAWS[k], 0.5f, -12.0f, &ax, &ay);
+		g_test_message("yaw %.0f: tip (%d, %d) %.2f m, boat (%d, %d) %.2f m, behind (%d, %d) %.2f m", YAWS[k],
+		               tx, ty, (heights[ty * HD + tx] - ocean) / metre, bx, by,
+		               (heights[by * HD + bx] - ocean) / metre, ax, ay, (heights[ay * HD + ax] - ocean) / metre);
+		g_assert_cmpfloat(heights[ty * HD + tx], <, ocean);
+		g_assert_cmpfloat(heights[by * HD + bx], <, ocean);
+		/* 12 tiles behind the landing is past the band: untouched */
+		g_assert_cmpfloat(heights[ay * HD + ax], >, ocean);
+		g_assert_null(river);
+	}
+	/* north at 0: the tip at (64, 74); south at 180: at (64, 54) */
+	coast(heights, 10.0f);
+	river = NULL;
+	(void)lf_wod_locations_shape_terrain(index, 20, 5, heights, NULL, &river, NULL, NULL, NULL, NULL, NULL);
+	g_assert_cmpfloat(heights[74 * HD + 64], <, ocean);
+	g_assert_cmpfloat(heights[51 * HD + 64], >, ocean);
+
+	/* --- inland at 500 m, a dip under the landing: a pond of its own,
+	 * its water over everything the dock covers, the river water and the
+	 * water tiles made for it (no river beds needed) --- */
 	for (x = 0; x < HD * HD; x++)
 		inland[x] = ocean + 500.0f * metre;
-	inland[63 * HD + 63] = ocean + 495.0f * metre;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 8, 5, inland, NULL, NULL, NULL, NULL, NULL), ==, 1);
-	g_assert_cmpfloat_with_epsilon(inland[64 * HD + 64], ocean + 495.0f * metre, 1e-6f);
-	g_assert_cmpfloat_with_epsilon(inland[65 * HD + 65], ocean + 495.0f * metre, 1e-6f);
-	/* with river water: a pond at the dip's level over the dug footprint */
+	inland[63 * HD + 64] = ocean + 495.0f * metre;
+	river = NULL;
+	pond = NULL;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 23, 5, inland, NULL, &river, &pond, NULL, NULL, NULL,
+	                                                NULL), ==, 1);
+	g_assert_nonnull(river);
+	g_assert_nonnull(pond);
+	for (y = 62; y <= 74; y++) {
+		/* the pier and the landing: water at the dip's level over dug ground */
+		g_assert_cmpfloat_with_epsilon(river[y * HD + 64], ocean + 495.0f * metre, 1e-6f);
+		g_assert_cmpfloat(inland[y * HD + 64], <, river[y * HD + 64]);
+		g_assert_cmpuint(pond[y * HD + 64], ==, 1);
+	}
+	/* the boat */
+	g_assert_cmpfloat(inland[72 * HD + 66], <, river[72 * HD + 66]);
+	/* far away: dry and untouched */
+	g_assert_true(isnan(river[10 * HD + 10]));
+	g_assert_cmpuint(pond[10 * HD + 10], ==, 0);
+	g_assert_cmpfloat(inland[10 * HD + 10], ==, ocean + 500.0f * metre);
+	g_free(river);
+	g_free(pond);
+
+	/* with river water already there (the river beds): its level kept
+	 * where it is lower than the ground the dock covers */
 	for (x = 0; x < HD * HD; x++)
 		inland[x] = ocean + 500.0f * metre;
-	inland[63 * HD + 63] = ocean + 495.0f * metre;
 	river = g_new(gfloat, HD * HD);
 	for (x = 0; x < HD * HD; x++)
 		river[x] = NAN;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 8, 5, inland, NULL, river, NULL, NULL, NULL), ==, 1);
-	g_assert_cmpfloat_with_epsilon(river[64 * HD + 64], ocean + 495.0f * metre, 1e-6f);
+	river[70 * HD + 64] = ocean + 498.0f * metre;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 23, 5, inland, NULL, &river, NULL, NULL, NULL, NULL,
+	                                                NULL), ==, 1);
+	g_assert_cmpfloat_with_epsilon(river[64 * HD + 64], ocean + 498.0f * metre, 1e-6f);
 	g_assert_cmpfloat(inland[64 * HD + 64], <, river[64 * HD + 64]);
-	g_assert_true(isnan(river[10 * HD + 10]));
+	g_free(river);
+
+	/* --- at a town's edge (the landing on the town's ground, the pier
+	 * out over ground falling away north): the water at the town's
+	 * ground, the town left alone, a bank raised where the ground beside
+	 * the basin is lower than the water, nothing beyond it --- */
+	{
+		LfTerrainRect town;
+		const gfloat top = ocean + 300.0f * metre;
+
+		town.x_min = 50.0f;
+		town.x_max = 78.0f;
+		town.y_min = 40.0f;
+		town.y_max = 64.0f;
+		for (y = 0; y < HD; y++)
+			for (x = 0; x < HD; x++)
+				inland[y * HD + x] = y <= 64 ? top : top - (gfloat)(y - 64) * 0.5f * metre;
+		river = NULL;
+		pond = NULL;
+		g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 24, 5, inland, NULL, &river, &pond, &town, NULL,
+		                                                NULL, NULL), ==, 1);
+		/* the town's samples as they were */
+		for (y = 40; y <= 64; y++)
+			for (x = 50; x <= 78; x++)
+				g_assert_cmpfloat(inland[y * HD + x], ==, top);
+		/* the pier and its boat over water at the town's ground */
+		for (y = 65; y <= 74; y++) {
+			g_assert_cmpfloat_with_epsilon(river[y * HD + 64], top, 1e-6f);
+			g_assert_cmpfloat(inland[y * HD + 64], <, top);
+			g_assert_cmpuint(pond[y * HD + 64], ==, 1);
+		}
+		g_assert_cmpfloat(inland[72 * HD + 66], <, river[72 * HD + 66]);
+		/* the bank north of the tip: raised just over the water, its outer
+		 * side sloping back down to the ground, dry */
+		g_assert_cmpfloat(inland[76 * HD + 64], >, top);
+		g_assert_cmpfloat(inland[76 * HD + 64], <, top + metre);
+		g_assert_cmpfloat(inland[80 * HD + 64], <, inland[76 * HD + 64]);
+		g_assert_cmpfloat(inland[80 * HD + 64], >=, top - 16.0f * 0.5f * metre);
+		g_assert_true(isnan(river[80 * HD + 64]));
+		/* far away: the ground as it was */
+		g_assert_cmpfloat(inland[120 * HD + 64], ==, top - 56.0f * 0.5f * metre);
+		g_assert_true(isnan(river[120 * HD + 64]));
+		g_free(river);
+		g_free(pond);
+	}
 
 	/* the sea south of row 30 again, the land rising steeply to 200 m at
 	 * the dock: too high for a harbour, so it moves to the coast (the
@@ -1030,10 +1208,200 @@ test_shape_docks(void)
 	for (y = 0; y < HD; y++)
 		for (x = 0; x < HD; x++)
 			heights[y * HD + x] = y < 30 ? ocean : ocean + (gfloat)(y - 30) * 6.0f * metre;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 7, 5, heights, NULL, NULL, NULL, NULL, NULL), ==, 1);
+	river = NULL;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 7, 5, heights, NULL, &river, NULL, NULL, NULL, NULL,
+	                                                NULL), ==, 1);
 	g_assert_cmpfloat_with_epsilon(heights[64 * HD + 64], ocean + 34.0f * 6.0f * metre, 1e-6f);
 	g_assert_cmpfloat(heights[30 * HD + 64], <, ocean);
 	g_assert_cmpfloat(heights[31 * HD + 64], <, ocean);
+}
+
+/* --- a basin across a pixel's edge: the plans as the sampler gives them --- */
+
+typedef struct {
+	LfWodLocations *index;
+	gfloat         *south;   /* the dock's pixel (30, 6), before any dock */
+	gint            asked;
+} EdgeWorld;
+
+/* inland ground at 300 m, a gentle slope east, the same in both pixels
+ * (global sample row: the south pixel's rows 0 .. 128, then 128 ..) */
+static void
+edge_ground(
+	gfloat *heights,
+	gint    row0
+){
+	const gfloat ocean = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
+	const gfloat metre = 1.0f / (LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE);
+	gint x;
+	gint y;
+
+	for (y = 0; y < HD; y++)
+		for (x = 0; x < HD; x++)
+			heights[y * HD + x] = ocean + (300.0f + (gfloat)x * 0.05f + (gfloat)(y + row0) * 0.02f) * metre;
+}
+
+static gboolean
+edge_plan(
+	gpointer       user_data,
+	guint          placement,
+	LfWodDockPlan *out
+){
+	EdgeWorld *w;
+	g_autoptr(GArray) plans = NULL;
+	guint i;
+
+	w = (EdgeWorld *)user_data;
+	w->asked++;
+	plans = g_array_new(FALSE, FALSE, sizeof(LfWodDockPlan));
+	(void)lf_wod_locations_plan_docks(w->index, 30, 6, w->south, NULL, NULL, NULL, plans);
+	for (i = 0; i < plans->len; i++) {
+		if (g_array_index(plans, LfWodDockPlan, i).placement != placement)
+			continue;
+		*out = g_array_index(plans, LfWodDockPlan, i);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+static void
+test_dock_edge(void)
+{
+	g_autoptr(LfWodLocations) index = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gfloat *south = NULL;
+	g_autofree gfloat *north = NULL;
+	g_autofree gfloat *base = NULL;
+	g_autofree gfloat *river_s = NULL;
+	g_autofree gfloat *river_n = NULL;
+	LfWodDockNeighbours nb;
+	EdgeWorld world;
+	gint x;
+
+	/* the dock near the north edge of pixel (30, 6), its pier running
+	 * north into pixel (30, 5) */
+	index = lf_wod_locations_new();
+	g_assert_true(lf_wod_locations_add_prefab(index, "Pier",
+		"<locationPrefab><height>1</height><width>1</width></locationPrefab>", -1, &error));
+	g_assert_true(lf_wod_locations_add_placements(index, "Docks.csv",
+		"name,type,prefab,rotYaxis,worldX,worldY,terrainX,terrainY\n"
+		"edge,2,Pier,0,30,6,64,124\n", -1, NULL, &error));
+	g_assert_no_error(error);
+	(void)lf_wod_locations_get_placement_count(index);
+	pier_extent(index, "Pier");
+
+	south = g_new(gfloat, HD * HD);
+	north = g_new(gfloat, HD * HD);
+	edge_ground(south, 0);
+	edge_ground(north, LF_TERRAIN_TILEMAP_DIM);
+	/* the two pixels share their edge row */
+	for (x = 0; x < HD; x++)
+		g_assert_cmpfloat(south[(HD - 1) * HD + x], ==, north[x]);
+	base = (gfloat *)g_memdup2(south, sizeof(gfloat) * HD * HD);
+	world.index = index;
+	world.south = base;
+	world.asked = 0;
+	nb.plan = edge_plan;
+	nb.rect = NULL;
+	nb.user_data = &world;
+
+	/* the dock's own pixel digs its part, the neighbour the rest */
+	g_assert_cmpuint(lf_wod_locations_shape_docks(index, 30, 6, south, NULL, &river_s, NULL, NULL, NULL, &nb),
+	                 ==, 1);
+	g_assert_cmpuint(lf_wod_locations_shape_docks(index, 30, 5, north, NULL, &river_n, NULL, NULL, NULL, &nb),
+	                 ==, 0);
+	g_assert_cmpint(world.asked, >=, 1);
+	g_assert_nonnull(river_s);
+	g_assert_nonnull(river_n);
+	/* the pier's tip (local y 10: row 134, the north pixel's row 6) under
+	 * water, at the same level as at the landing */
+	g_assert_true(isfinite(river_n[6 * HD + 64]));
+	g_assert_cmpfloat(north[6 * HD + 64], <, river_n[6 * HD + 64]);
+	g_assert_cmpfloat_with_epsilon(river_n[6 * HD + 64], river_s[124 * HD + 64], 1e-7f);
+	/* seamless: the shared row the same on both sides, heights and water */
+	for (x = 0; x < HD; x++) {
+		g_assert_cmpfloat(south[(HD - 1) * HD + x], ==, north[x]);
+		g_assert_cmpint(isnan(river_s[(HD - 1) * HD + x]), ==, isnan(river_n[x]));
+		if (!isnan(river_n[x]))
+			g_assert_cmpfloat(river_s[(HD - 1) * HD + x], ==, river_n[x]);
+	}
+	/* without the neighbours' plans the north pixel would stay as it was */
+	edge_ground(north, LF_TERRAIN_TILEMAP_DIM);
+	g_clear_pointer(&river_n, g_free);
+	g_assert_cmpuint(lf_wod_locations_shape_docks(index, 30, 5, north, NULL, &river_n, NULL, NULL, NULL, NULL),
+	                 ==, 0);
+	g_assert_null(river_n);
+}
+
+/* the wod-docks unit: a dock prefab measured from its built geometry,
+ * then sampled: its deck on its water, the water tiles and the river
+ * water there without river beds, the scene's dock at that level */
+static void
+test_dock_measured(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfTerrainSampler) sampler = NULL;
+	g_autoptr(LfTerrainSample) sample = NULL;
+	g_autoptr(GError) error = NULL;
+	LfWodLocations *index;
+	const LfWodPlacement *list;
+	const gfloat *river;
+	const guint8 *tiles;
+	gfloat scale;
+	gfloat deck;
+	gfloat ground;
+	gfloat level;
+	gint x0;
+	gint y0;
+	gint w;
+	gint h;
+	guint n;
+	guint i;
+
+	(void)data;
+	mount_bundle(f);
+	index = lf_wod_locations_get_for_vfs(f->vfs);
+	g_assert_nonnull(index);
+	/* WOD_Rocks is the only prefab a port list places; measured once */
+	g_assert_false(lf_wod_locations_get_extent(index, "WOD_Rocks", NULL, NULL, NULL, NULL));
+	g_assert_cmpuint(lf_wod_locations_measure_docks(index, f->assets, f->blocks), ==, 1);
+	g_assert_cmpuint(lf_wod_locations_measure_docks(index, f->assets, f->blocks), ==, 0);
+	g_assert_true(lf_wod_locations_get_extent(index, "WOD_Rocks", &x0, &y0, &w, &h));
+	g_test_message("WOD_Rocks extent: cells %d, %d, %d x %d", x0, y0, w, h);
+	g_assert_cmpint(w, >, 0);
+	g_assert_cmpint(h, >, 0);
+	/* its model stands at the origin */
+	g_assert_cmpint(x0, <=, 0);
+	g_assert_cmpint(y0, <=, 0);
+	g_assert_false(lf_wod_locations_get_extent(index, "WOD_Every", NULL, NULL, NULL, NULL));
+
+	/* the dock of pixel (100, 200) at tile (64, 10) */
+	sampler = lf_terrain_sampler_new(f->woods, f->maps, f->blocks);
+	lf_terrain_sampler_set_wod_locations(sampler, index);
+	sample = lf_terrain_sampler_sample(sampler, 100, 200, &error);
+	g_assert_no_error(error);
+	list = lf_wod_locations_get_placements(index, 100, 200, &n);
+	for (i = 0; i < n && list[i].kind != LF_WOD_PLACEMENT_PORT; i++)
+		;
+	g_assert_cmpuint(i, <, n);
+	g_assert_true(lf_terrain_sample_get_dock_level(sample, 64, 10, &level));
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	deck = lf_wod_locations_get_ground(index, &list[i], sample);
+	g_assert_cmpfloat_with_epsilon(deck, level * scale, 1e-3f);
+	ground = lf_terrain_sample_get_height(sample, 64, 10) * scale;
+	g_test_message("dock at (100, 200): deck %.2f m, ground %.2f m, sea %.2f m", deck, ground,
+	               LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample));
+	g_assert_cmpfloat(ground, <, deck);
+	river = lf_terrain_sample_get_river_water(sample);
+	tiles = lf_terrain_sample_get_tilemap(sample, NULL);
+	if (deck > LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample) + 0.01f) {
+		/* a pond: its water in the river water, its tiles water */
+		g_assert_nonnull(river);
+		g_assert_cmpfloat_with_epsilon(river[10 * HD + 64] * scale, deck, 1e-3f);
+		g_assert_cmpuint(tiles[10 * LF_TERRAIN_TILEMAP_DIM + 64] & LF_TERRAIN_TILE_RECORD_MASK, ==,
+		                 LF_TERRAIN_TILE_WATER);
+	}
 }
 
 /* a road network of two hamlets west and east of map pixel (62, 60) */
@@ -1110,7 +1478,7 @@ test_road_ribbon(void)
 	for (y = 0; y < HD; y++)
 		for (x = 0; x < HD; x++)
 			heights[y * HD + x] = (gfloat)x / 1000.0f;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 62, 60, heights, NULL, NULL, NULL, roads, NULL), ==, 1);
+	g_assert_cmpuint(lf_wod_locations_flatten_ground(index, 62, 60, heights, NULL, NULL, NULL, roads), ==, 1);
 	/* flat across the moved footprint, the slope kept south of the road */
 	g_assert_cmpfloat_with_epsilon(heights[moved.terrain_y * HD + 62], heights[moved.terrain_y * HD + 66],
 	                               1e-6f);
@@ -1449,6 +1817,9 @@ main(
 	g_test_add("/wod-locations/overworld/streaming", Fixture, NULL, fixture_setup, test_streaming,
 	           fixture_teardown);
 	g_test_add_func("/wod-locations/terrain/docks", test_shape_docks);
+	g_test_add_func("/wod-locations/terrain/dock-edge", test_dock_edge);
+	g_test_add("/wod-locations/terrain/dock-measured", Fixture, NULL, fixture_setup, test_dock_measured,
+	           fixture_teardown);
 	g_test_add_func("/wod-locations/roads/fit", test_roads);
 	g_test_add_func("/wod-locations/roads/ribbon", test_road_ribbon);
 	g_test_add_func("/wod-locations/buildings/keys", test_keys);

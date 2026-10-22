@@ -1291,6 +1291,26 @@ count_enemies(LfEntityManager *manager)
 	return n;
 }
 
+/* map pixel (@x, @y) of @sampler, sampled once into @cache */
+static LfTerrainSample *
+cached_sample(
+	GHashTable       *cache,
+	LfTerrainSampler *sampler,
+	gint              x,
+	gint              y
+){
+	LfTerrainSample *sample;
+	gpointer key;
+
+	key = GINT_TO_POINTER(y * LF_MAP_PIXEL_WIDTH + x + 1);
+	sample = (LfTerrainSample *)g_hash_table_lookup(cache, key);
+	if (sample == NULL) {
+		sample = take_sample(sampler, x, y);
+		g_hash_table_insert(cache, key, sample);
+	}
+	return sample;
+}
+
 static void
 test_packs_wod_terrain(void)
 {
@@ -1488,125 +1508,227 @@ test_packs_wod_terrain(void)
 		g_assert_cmpfloat(high - low, >, high_c - low_c);
 	}
 
-	/* --- pack gaps: every dock of the port lists on the coast (the deck
-	 * stands at sea level: water under its footprint, no ground over it) --- */
+	/* --- pack gaps and wod-docks: every dock of the port lists stands
+	 * with everything it covers (its landing, pier and boats, the measured
+	 * extent) over water, its deck on the water and no ground over it; the
+	 * basins that cross a pixel's edge match on both sides --- */
 	if (lf_wod_locations_get_for_vfs(vfs) != NULL) {
-		g_autoptr(LfTerrainSample) sample = NULL;
+		g_autoptr(LfBlocksFile) blocks = NULL;
+		g_autoptr(LfMapsFile) docks_maps = NULL;
+		g_autoptr(LfTerrainSampler) docks_sampler = NULL;
+		g_autoptr(GHashTable) cache = NULL;
+		g_autofree gchar *blocks_path = NULL;
 		LfWodLocations *index;
 		const LfWodPlacement *all;
 		gfloat ocean;
 		gfloat scale;
 		guint n_all;
+		guint measured;
 		guint docks;
-		guint wet;
-		guint buried;
-		guint dry;
-		guint inland;
-		guint coastal;
+		guint harbours;
+		guint ponds;
 		guint moved;
+		guint dry_docks;
+		guint town_docks;
+		guint buried;
+		guint crossing;
+		guint edges;
+		guint covered_total;
+		guint pier_in_town;
+		gfloat seam;
 		guint first;
-		gboolean has_sea;
-		gfloat worst;
-		gint px;
-		gint py;
+		gint64 start;
 		guint i;
 
+		blocks_path = lf_fs_find_child_ci(arena2, "BLOCKS.BSA");
+		blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+		g_assert_no_error(error);
+		lf_blocks_file_set_world_data(blocks, lf_world_data_get_for_vfs(vfs));
 		index = lf_wod_locations_get_for_vfs(vfs);
-		/* the locations shape the terrain as they do in a game */
-		lf_terrain_sampler_set_wod_locations(sampler, index);
+		start = g_get_monotonic_time();
+		measured = lf_wod_locations_measure_docks(index, assets, blocks);
+		g_test_message("dock prefabs measured: %u in %.1f ms", measured,
+		               (gdouble)(g_get_monotonic_time() - start) / 1000.0);
+		g_assert_cmpuint(measured, >=, 10);
+		/* the locations shape the terrain as they do in a game: with the
+		 * blocks and the world data's towns (World of Daggerfall's own
+		 * among them), so the towns' rectangles are there */
+		docks_maps = lf_maps_file_new_from_file(maps_path, &error);
+		g_assert_no_error(error);
+		if (lf_maps_file_get_climate_pak(docks_maps) == NULL) {
+			g_autofree gchar *pak_path = lf_fs_find_child_ci(arena2, "CLIMATE.PAK");
+			g_autoptr(LfPakFile) pak = lf_pak_file_new_from_file(pak_path, &error);
+
+			g_assert_no_error(error);
+			lf_maps_file_set_climate_pak(docks_maps, pak);
+		}
+		lf_maps_file_set_world_data(docks_maps, lf_world_data_get_for_vfs(vfs));
+		lf_terrain_dilate_coastal_climate(docks_maps, 2);
+		(void)lf_wod_biomes_apply_climate(biomes, docks_maps);
+		docks_sampler = lf_terrain_sampler_new(woods, docks_maps, blocks);
+		lf_terrain_sampler_set_wod_terrain(docks_sampler, terrain);
+		lf_terrain_sampler_set_wod_biomes(docks_sampler, biomes);
+		lf_terrain_sampler_set_wod_locations(docks_sampler, index);
 		ocean = LF_TERRAIN_OCEAN_ELEVATION * LF_TERRAIN_DEFAULT_SCALE;
+		scale = LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE;
 		all = lf_wod_locations_get_all_placements(index, &n_all);
-		docks = wet = buried = dry = inland = coastal = moved = 0;
+		cache = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
+		                              (GDestroyNotify)lf_terrain_sample_unref);
+		docks = harbours = ponds = moved = dry_docks = town_docks = buried = crossing = edges = 0;
+		covered_total = 0;
+		pier_in_town = 0;
+		seam = 0.0f;
 		first = 0;
-		has_sea = FALSE;
-		worst = -G_MAXFLOAT;
-		px = py = -1;
+		start = g_get_monotonic_time();
 		for (i = 0; i < n_all; i++) {
 			const LfWodPlacement *p;
+			LfTerrainSample *sample;
 			LfWodPlacement at;
-			gfloat low;
+			gboolean crosses;
+			guint dry;
+			guint town;
 			gfloat centre;
 			gfloat deck;
-			gint w;
-			gint h;
 			gint x;
 			gint y;
-			guint n;
 
 			p = &all[i];
-			if (p->map_x != px || p->map_y != py) {
-				/* the first row of a pixel: the index the samples count from */
-				if (i == 0 || all[i - 1].map_x != p->map_x || all[i - 1].map_y != p->map_y)
-					first = i;
-			}
+			if (i == 0 || all[i - 1].map_x != p->map_x || all[i - 1].map_y != p->map_y)
+				first = i;
 			if (p->kind != LF_WOD_PLACEMENT_PORT)
 				continue;
-			if (p->map_x != px || p->map_y != py) {
-				g_clear_pointer(&sample, lf_terrain_sample_unref);
-				sample = take_sample(sampler, p->map_x, p->map_y);
-				px = p->map_x;
-				py = p->map_y;
-				{
-					g_autoptr(LfTerrainSample) cs = take_sample(classic, p->map_x, p->map_y);
-					gfloat clow;
-					gfloat chigh;
-
-					sample_range(cs, &clow, &chigh);
-					has_sea = clow <= ocean + 0.01f;
-				}
-			}
-			if (has_sea)
-				coastal++;
+			if (g_hash_table_size(cache) > 48)
+				g_hash_table_remove_all(cache);
+			sample = cached_sample(cache, docks_sampler, p->map_x, p->map_y);
 			/* where the terrain put the dock (moved to the coast or not) */
 			at = *p;
 			if (lf_terrain_sample_get_dock_move(sample, i - first, &at.terrain_x, &at.terrain_y))
 				moved++;
-			p = &at;
-			scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
-			(void)lf_wod_locations_get_prefab(index, p->prefab, &w, &h, &n);
+			deck = lf_wod_locations_get_ground(index, &at, sample);
+			if (deck <= ocean + 0.01f)
+				harbours++;
+			else
+				ponds++;
 			docks++;
-			/* the lowest ground under the footprint, and at its centre */
-			low = G_MAXFLOAT;
-			for (y = MAX(p->terrain_y - h / 2, 0); y <= MIN(p->terrain_y + h / 2, LF_TERRAIN_HEIGHTMAP_DIM - 1); y++)
-				for (x = MAX(p->terrain_x - w / 2, 0); x <= MIN(p->terrain_x + w / 2, LF_TERRAIN_HEIGHTMAP_DIM - 1); x++)
-					low = MIN(low, lf_terrain_sample_get_height(sample, x, y) * scale);
-			centre = lf_terrain_sample_get_height(sample, CLAMP(p->terrain_x, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1),
-			                                      CLAMP(p->terrain_y, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1)) * scale;
-			deck = lf_wod_locations_get_ground(index, p, sample);
-			if (low <= ocean + 0.5f) {
-				wet++;
-				if (wet <= 12)
-					g_test_message("harbour: %s (%s) at (%d, %d) tile (%d, %d)", p->name, p->prefab, p->map_x,
-					               p->map_y, p->terrain_x, p->terrain_y);
-			} else {
-				dry++;
-			}
-			if (deck > ocean + 0.5f)
-				inland++;
-			/* buried: ground over the deck where it stands */
+			centre = lf_terrain_sample_get_height(sample, CLAMP(at.terrain_x, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1),
+			                                      CLAMP(at.terrain_y, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1)) * scale;
 			if (centre > deck + 0.5f) {
-				g_autoptr(LfTerrainSample) cs = take_sample(classic, p->map_x, p->map_y);
-				gfloat cc;
-				gfloat clow;
-				gfloat chigh;
-
 				buried++;
-				cc = lf_terrain_sample_get_height(cs, CLAMP(p->terrain_x, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1),
-				                                  CLAMP(p->terrain_y, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1)) * scale;
-				sample_range(cs, &clow, &chigh);
-				g_test_message("dock %s at (%d, %d) tile (%d, %d): ground %.1f m over its deck (%.1f m over "
-				               "the sea; classic %.1f m, the classic pixel %.1f .. %.1f)", p->name, p->map_x,
-				               p->map_y, p->terrain_x, p->terrain_y, centre - deck, centre - ocean, cc - ocean,
-				               clow - ocean, chigh - ocean);
+				g_test_message("buried: %s at (%d, %d) tile (%d, %d): ground %.1f m over its deck", p->name,
+				               p->map_x, p->map_y, at.terrain_x, at.terrain_y, centre - deck);
 			}
-			worst = MAX(worst, centre - ocean);
+
+			/* every sample it covers, in whichever pixel holds it: water
+			 * over the ground (the sea's under its level, a pond's river
+			 * water over the ground), or the town's own ground */
+			dry = town = 0;
+			crosses = FALSE;
+			for (y = at.terrain_y - 96; y <= at.terrain_y + 96; y++) {
+				for (x = at.terrain_x - 96; x <= at.terrain_x + 96; x++) {
+					LfTerrainSample *s;
+					LfTerrainRect rect;
+					const gfloat *river;
+					gint ox;
+					gint oy;
+					gint lx;
+					gint ly;
+					gfloat h;
+					gboolean wet;
+
+					if (!lf_wod_locations_dock_covers(index, &at, x, y))
+						continue;
+					covered_total++;
+					/* the pixel holding (x, y): east +x, north -map_y */
+					ox = x < 0 ? -1 : x > LF_TERRAIN_TILEMAP_DIM ? 1 : 0;
+					oy = y < 0 ? -1 : y > LF_TERRAIN_TILEMAP_DIM ? 1 : 0;
+					if (ox != 0 || oy != 0)
+						crosses = TRUE;
+					s = (ox == 0 && oy == 0) ? sample :
+					    cached_sample(cache, docks_sampler, p->map_x + ox, p->map_y - oy);
+					lx = x - ox * LF_TERRAIN_TILEMAP_DIM;
+					ly = y - oy * LF_TERRAIN_TILEMAP_DIM;
+					if (lf_terrain_sample_get_location_rect(s, &rect) && (gfloat)lx >= rect.x_min &&
+					    (gfloat)lx <= rect.x_max && (gfloat)ly >= rect.y_min && (gfloat)ly <= rect.y_max) {
+						gfloat ahead;
+
+						/* the landing meets the town; past the dock's anchor
+						 * the way it faces (the pier, the boats) never */
+						ahead = (gfloat)(x - at.terrain_x) * sinf(at.rotation * (gfloat)G_PI / 180.0f) +
+						        (gfloat)(y - at.terrain_y) * cosf(at.rotation * (gfloat)G_PI / 180.0f);
+						if (ahead > 0.5f)
+							pier_in_town++;
+						town++;
+						continue;
+					}
+					h = lf_terrain_sample_get_height(s, lx, ly) * scale;
+					river = lf_terrain_sample_get_river_water(s);
+					wet = h < ocean - 0.01f ||
+					      (river != NULL && isfinite(river[ly * LF_TERRAIN_HEIGHTMAP_DIM + lx]) &&
+					       river[ly * LF_TERRAIN_HEIGHTMAP_DIM + lx] * scale > h + 0.01f);
+					if (!wet)
+						dry++;
+				}
+			}
+			if (crosses)
+				crossing++;
+			if (town > 0)
+				town_docks++;
+			if (dry > 0) {
+				dry_docks++;
+				g_test_message("dry: %s (%s) at (%d, %d) tile (%d, %d): %u covered sample(s) without water",
+				               p->name, p->prefab, p->map_x, p->map_y, at.terrain_x, at.terrain_y, dry);
+			}
+			/* a basin over an edge: both sides of every edge it touches agree */
+			if (crosses) {
+				gint d;
+
+				for (d = 0; d < 4; d++) {
+					static const gint DX[4] = { 1, -1, 0, 0 };
+					static const gint DY[4] = { 0, 0, 1, -1 };
+					LfTerrainSample *other;
+					const gfloat *ra;
+					const gfloat *rb;
+					gint k;
+
+					other = cached_sample(cache, docks_sampler, p->map_x + DX[d], p->map_y - DY[d]);
+					ra = lf_terrain_sample_get_river_water(sample);
+					rb = lf_terrain_sample_get_river_water(other);
+					for (k = 0; k < LF_TERRAIN_HEIGHTMAP_DIM; k++) {
+						gint ax;
+						gint ay;
+						gint bx;
+						gint by;
+						gfloat va;
+						gfloat vb;
+
+						ax = DX[d] > 0 ? LF_TERRAIN_TILEMAP_DIM : DX[d] < 0 ? 0 : k;
+						ay = DY[d] > 0 ? LF_TERRAIN_TILEMAP_DIM : DY[d] < 0 ? 0 : k;
+						bx = DX[d] > 0 ? 0 : DX[d] < 0 ? LF_TERRAIN_TILEMAP_DIM : k;
+						by = DY[d] > 0 ? 0 : DY[d] < 0 ? LF_TERRAIN_TILEMAP_DIM : k;
+						seam = MAX(seam, fabsf(lf_terrain_sample_get_height(sample, ax, ay) -
+						                       lf_terrain_sample_get_height(other, bx, by)) * scale);
+						va = ra != NULL ? ra[ay * LF_TERRAIN_HEIGHTMAP_DIM + ax] : NAN;
+						vb = rb != NULL ? rb[by * LF_TERRAIN_HEIGHTMAP_DIM + bx] : NAN;
+						if (isnan(va) != isnan(vb) || (!isnan(va) && fabsf(va - vb) * scale > 0.01f))
+							seam = MAX(seam, 1000.0f);
+					}
+					edges++;
+				}
+			}
 		}
-		g_test_message("docks: %u (%u in a pixel that holds sea, %u of them moved to the coast); %u with the "
-		               "sea under their footprint, %u without (%u landings on their ground); %u with ground "
-		               "over the deck (the highest centre %.1f m over the sea)", docks, coastal, moved, wet,
-		               dry, inland, buried, worst);
+		g_test_message("docks: %u (%u harbours, %u ponds; %u moved out of their town or to the coast) in %.1f s; "
+		               "%u covered sample(s); %u dock(s) with every covered sample off the town over water, %u "
+		               "with some dry; %u with their landing on the town's ground (%u covered town sample(s) past "
+		               "the anchor); %u crossing a pixel edge (%u edges compared, largest step %.3f m); %u with "
+		               "ground over the deck",
+		               docks, harbours, ponds, moved, (gdouble)(g_get_monotonic_time() - start) / 1e6,
+		               covered_total, docks - dry_docks, dry_docks, town_docks, pier_in_town, crossing, edges,
+		               seam, buried);
 		g_assert_cmpuint(docks, >, 0);
 		g_assert_cmpuint(buried, ==, 0);
+		g_assert_cmpuint(dry_docks, ==, 0);
+		g_assert_cmpuint(pier_in_town, ==, 0);
+		g_assert_cmpfloat(seam, <, 0.01f);
 	}
 
 	/* --- our roads run flatter than the ground beside them --- */

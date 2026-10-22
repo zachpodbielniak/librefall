@@ -243,7 +243,8 @@ lf_wod_placement_free(LfWodPlacement *self);
  * @road_moved: placements moved off librefall's roads
  * @road_dropped: placements left out because no nearby spot was off
  *   the roads
- * @docks_moved: docks moved to the nearest coast (their ground was too
+ * @docks_moved: docks standing elsewhere than the lists put them: out of
+ *   their town to its edge, or to the nearest coast (their ground was too
  *   high over the sea for a harbour)
  *
  * What lf_wod_locations_instantiate() did; the counts add up over calls.

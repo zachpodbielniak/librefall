@@ -70,7 +70,7 @@ struct _LfTerrainSample {
 	gint              biome_archive;        /* World of Daggerfall - Biomes' ground set, -1 classic */
 	gint              biome_archive_winter; /* its winter set, -1 classic */
 	LfRoadNetwork    *roads;         /* pack gaps: the network painted into it, nullable */
-	GArray           *dock_moves;    /* pack gaps: gint index, x, y of the docks moved, nullable */
+	GArray           *dock_moves;    /* pack gaps / wod-docks: DockRecord of each dock shaped, nullable */
 };
 
 struct _LfTerrainSampler {
@@ -99,6 +99,13 @@ struct _LfTerrainSampler {
 	 * (under roads_lock; both read-only once set) */
 	LfWodTerrain   *wod_terrain;
 	LfWodBiomes    *wod_biomes;
+	/* the wod-docks unit: the plans of docks whose basins cross into a
+	 * neighbouring pixel (placement index -> LfWodDockPlan) and the
+	 * classic location rectangles asked for at the edges (pixel key ->
+	 * LfTerrainRect, or none); both cleared when the heights would change */
+	GMutex          docks_lock;
+	GHashTable     *dock_plans;
+	GHashTable     *dock_rects;
 };
 
 G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
@@ -616,23 +623,36 @@ lf_terrain_sample_unref(LfTerrainSample *self)
 	g_free(self);
 }
 
+/* one dock as the terrain shaped it (the pack-gaps and wod-docks units) */
+typedef struct {
+	guint    index;
+	gint     x;
+	gint     y;
+	gboolean moved;
+	gfloat   level;
+} DockRecord;
+
 void
-lf_terrain_sample_add_dock_move(
+lf_terrain_sample_add_dock(
 	LfTerrainSample *self,
 	guint            index,
 	gint             x,
-	gint             y
+	gint             y,
+	gboolean         moved,
+	gfloat           level
 ){
-	gint move[3];
+	DockRecord rec;
 
 	g_return_if_fail(self != NULL);
 
 	if (self->dock_moves == NULL)
-		self->dock_moves = g_array_new(FALSE, FALSE, sizeof(gint));
-	move[0] = (gint)index;
-	move[1] = x;
-	move[2] = y;
-	g_array_append_vals(self->dock_moves, move, 3);
+		self->dock_moves = g_array_new(FALSE, FALSE, sizeof(DockRecord));
+	rec.index = index;
+	rec.x = x;
+	rec.y = y;
+	rec.moved = moved;
+	rec.level = level;
+	g_array_append_val(self->dock_moves, rec);
 }
 
 gboolean
@@ -646,16 +666,40 @@ lf_terrain_sample_get_dock_move(
 
 	g_return_val_if_fail(self != NULL, FALSE);
 
-	for (i = 0; self->dock_moves != NULL && (gsize)i * 3 + 2 < self->dock_moves->len; i++) {
-		const gint *move;
+	for (i = 0; self->dock_moves != NULL && i < self->dock_moves->len; i++) {
+		const DockRecord *rec;
 
-		move = &g_array_index(self->dock_moves, gint, (gsize)i * 3);
-		if (move[0] != (gint)index)
+		rec = &g_array_index(self->dock_moves, DockRecord, i);
+		if (rec->index != index || !rec->moved)
 			continue;
 		if (x != NULL)
-			*x = move[1];
+			*x = rec->x;
 		if (y != NULL)
-			*y = move[2];
+			*y = rec->y;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+gboolean
+lf_terrain_sample_get_dock_level(
+	LfTerrainSample *self,
+	gint             x,
+	gint             y,
+	gfloat          *level
+){
+	guint i;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+
+	for (i = 0; self->dock_moves != NULL && i < self->dock_moves->len; i++) {
+		const DockRecord *rec;
+
+		rec = &g_array_index(self->dock_moves, DockRecord, i);
+		if (rec->x != x || rec->y != y)
+			continue;
+		if (level != NULL)
+			*level = rec->level;
 		return TRUE;
 	}
 	return FALSE;
@@ -1019,6 +1063,9 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_object(&self->wod);
 	g_clear_object(&self->wod_terrain);
 	g_clear_object(&self->wod_biomes);
+	g_clear_pointer(&self->dock_plans, g_hash_table_unref);
+	g_clear_pointer(&self->dock_rects, g_hash_table_unref);
+	g_mutex_clear(&self->docks_lock);
 	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
 }
@@ -1034,6 +1081,19 @@ lf_terrain_sampler_init(LfTerrainSampler *self)
 {
 	self->terrain_scale = LF_TERRAIN_DEFAULT_SCALE;
 	g_mutex_init(&self->roads_lock);
+	g_mutex_init(&self->docks_lock);
+	self->dock_plans = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	self->dock_rects = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+}
+
+/* the docks' plans and rectangles are of the heights as they were */
+static void
+docks_forget(LfTerrainSampler *self)
+{
+	g_mutex_lock(&self->docks_lock);
+	g_hash_table_remove_all(self->dock_plans);
+	g_hash_table_remove_all(self->dock_rects);
+	g_mutex_unlock(&self->docks_lock);
 }
 
 void
@@ -1050,6 +1110,7 @@ lf_terrain_sampler_set_roads(
 	old = self->roads;
 	self->roads = roads != NULL ? (LfRoadNetwork *)g_object_ref(roads) : NULL;
 	g_mutex_unlock(&self->roads_lock);
+	docks_forget(self);
 	if (old != NULL)
 		g_object_unref(old);
 }
@@ -1089,6 +1150,7 @@ lf_terrain_sampler_set_wod_locations(
 	old = self->wod;
 	self->wod = locations != NULL ? (LfWodLocations *)g_object_ref(locations) : NULL;
 	g_mutex_unlock(&self->roads_lock);
+	docks_forget(self);
 	if (old != NULL)
 		g_object_unref(old);
 }
@@ -1110,6 +1172,7 @@ lf_terrain_sampler_set_wod_terrain(
 	old = self->wod_terrain;
 	self->wod_terrain = terrain != NULL ? (LfWodTerrain *)g_object_ref(terrain) : NULL;
 	g_mutex_unlock(&self->roads_lock);
+	docks_forget(self);
 	if (old != NULL)
 		g_object_unref(old);
 }
@@ -1141,6 +1204,7 @@ lf_terrain_sampler_set_wod_biomes(
 	old = self->wod_biomes;
 	self->wod_biomes = biomes != NULL ? (LfWodBiomes *)g_object_ref(biomes) : NULL;
 	g_mutex_unlock(&self->roads_lock);
+	docks_forget(self);
 	if (old != NULL)
 		g_object_unref(old);
 }
@@ -1205,6 +1269,7 @@ lf_terrain_sampler_set_landform_relief(
 	self->landforms = detail;
 	self->landform_relief = relief;
 	g_mutex_unlock(&self->roads_lock);
+	docks_forget(self);
 }
 
 void
@@ -1224,6 +1289,7 @@ lf_terrain_sampler_set_streams(
 		self->stream_masks = (guint8 *)g_steal_pointer(&built);
 	self->streams = streams;
 	g_mutex_unlock(&self->roads_lock);
+	docks_forget(self);
 }
 
 void
@@ -1462,6 +1528,7 @@ lf_terrain_sampler_set_terrain_scale(
 ){
 	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
 	self->terrain_scale = CLAMP(scale, 1.0f, 10.0f);
+	docks_forget(self);
 }
 
 /*
@@ -1590,14 +1657,27 @@ calc_average_max(LfTerrainSample *sample)
 	sample->max_height = max;
 }
 
-LfTerrainSample *
-lf_terrain_sampler_sample(
+static LfWodDockNeighbours dock_neighbours_of(LfTerrainSampler *self);
+
+/*
+ * sample_pixel:
+ * lf_terrain_sampler_sample(); with @base_only, the heights only as they
+ * are before World of Daggerfall's docks are dug (the classic heights
+ * handed back in @out_classic, NULL without landforms): what a dock's
+ * plan is decided on (the wod-docks unit), so a neighbour that a basin
+ * crosses into decides the same as the dock's own pixel.
+ */
+static LfTerrainSample *
+sample_pixel(
 	LfTerrainSampler  *self,
 	gint               map_pixel_x,
 	gint               map_pixel_y,
+	gboolean           base_only,
+	gfloat           **out_classic,
 	GError           **error
 ){
 	g_autoptr(LfTerrainSample) sample = NULL;
+	g_autofree guint8 *pond = NULL;
 	g_autoptr(GError) find_error = NULL;
 	g_autofree guint8 *tile_data = NULL;
 	g_autoptr(LfRoadNetwork) roads = NULL;
@@ -1733,9 +1813,25 @@ lf_terrain_sampler_sample(
 	/* World of Daggerfall's ground locations sit on flattened ground
 	 * beside the town's (docs/world/wod-locations.org) */
 	if (wod != NULL)
-		(void)lf_wod_locations_shape_terrain(wod, map_pixel_x, map_pixel_y, sample->heights, classic,
-		                                     sample->river_water,
-		                                     sample->has_rect ? &sample->rect : NULL, roads, sample);
+		(void)lf_wod_locations_flatten_ground(wod, map_pixel_x, map_pixel_y, sample->heights, classic,
+		                                      sample->river_water,
+		                                      sample->has_rect ? &sample->rect : NULL, roads);
+	if (base_only) {
+		if (out_classic != NULL)
+			*out_classic = (gfloat *)g_steal_pointer(&classic);
+		return (LfTerrainSample *)g_steal_pointer(&sample);
+	}
+	/* the wod-docks unit: the docks' basins, this pixel's and those of
+	 * the docks around whose basins cross its edges; a pond's water
+	 * lies in the river water (made here when the pixel has none) */
+	if (wod != NULL) {
+		LfWodDockNeighbours neighbours;
+
+		neighbours = dock_neighbours_of(self);
+		(void)lf_wod_locations_shape_docks(wod, map_pixel_x, map_pixel_y, sample->heights, classic,
+		                                   &sample->river_water, &pond,
+		                                   sample->has_rect ? &sample->rect : NULL, sample, &neighbours);
+	}
 
 	/* gaps G8: a town's flattened ground holds no river water */
 	if (sample->river_water != NULL && sample->location != NULL && sample->has_rect) {
@@ -1787,6 +1883,13 @@ lf_terrain_sampler_sample(
 		                               sample->location != NULL && sample->has_rect,
 		                               sample->rect.x_min, sample->rect.x_max,
 		                               sample->rect.y_min, sample->rect.y_max);
+	/* the wod-docks unit: a dock's pond is water tiles (what the player
+	 * swims in outside, lf_player_motor_set_on_water_tile()) */
+	if (pond != NULL && tile_data != NULL) {
+		for (i = 0; i < (gsize)N_HEIGHTS && i < n_tile_data; i++)
+			if (pond[i] != 0)
+				tile_data[i] = LF_TERRAIN_TILE_WATER;
+	}
 	lf_terrain_tiles_assign(tile_data, n_tile_data, sample->tilemap, N_TILES, TRUE);
 	for (i = 0; i < N_TILES; i++) {
 		if (sample->tilemap[i] == 0xff)
@@ -1806,4 +1909,133 @@ lf_terrain_sampler_sample(
 	}
 
 	return (LfTerrainSample *)g_steal_pointer(&sample);
+}
+
+LfTerrainSample *
+lf_terrain_sampler_sample(
+	LfTerrainSampler  *self,
+	gint               map_pixel_x,
+	gint               map_pixel_y,
+	GError           **error
+){
+	return sample_pixel(self, map_pixel_x, map_pixel_y, FALSE, NULL, error);
+}
+
+/* --- the wod-docks unit: the docks of the pixels around --- */
+
+/* the classic location rectangle of map pixel (@map_x, @map_y) (the
+ * town's tiles as set_location_tiles() finds them), cached */
+static gboolean
+dock_rect(
+	gpointer       user_data,
+	gint           map_x,
+	gint           map_y,
+	LfTerrainRect *out
+){
+	LfTerrainSampler *self;
+	g_autoptr(LfTerrainSample) probe = NULL;
+	LfTerrainRect *cached;
+	gpointer key;
+	guint region;
+	guint location;
+	gboolean found;
+
+	self = LF_TERRAIN_SAMPLER(user_data);
+	if (map_x < 0 || map_x >= LF_MAP_PIXEL_WIDTH || map_y < 0 || map_y >= LF_MAP_PIXEL_HEIGHT)
+		return FALSE;
+	key = GUINT_TO_POINTER((guint)map_y * LF_MAP_PIXEL_WIDTH + (guint)map_x + 1);
+	g_mutex_lock(&self->docks_lock);
+	found = g_hash_table_lookup_extended(self->dock_rects, key, NULL, (gpointer *)&cached);
+	if (found && cached != NULL)
+		*out = *cached;
+	g_mutex_unlock(&self->docks_lock);
+	if (found)
+		return cached != NULL;
+
+	/* the town's blocks, as the pixel's own sample finds them */
+	cached = NULL;
+	probe = sample_new();
+	probe->tilemap = g_new0(guint8, N_TILES);
+	if (lf_maps_file_find_location_at_map_pixel(self->maps, map_x, map_y, &region, &location, NULL)) {
+		probe->location = lf_maps_file_get_location(self->maps, region, location, NULL);
+		if (probe->location != NULL && set_location_tiles(self, probe))
+			cached = (LfTerrainRect *)g_memdup2(&probe->rect, sizeof(probe->rect));
+	}
+	g_mutex_lock(&self->docks_lock);
+	g_hash_table_replace(self->dock_rects, key, cached);
+	g_mutex_unlock(&self->docks_lock);
+	if (cached != NULL)
+		*out = *cached;
+	return cached != NULL;
+}
+
+/* the plan of dock @placement, decided on its own pixel's heights before
+ * its docks are dug (sampled for it once, then cached with every other
+ * dock of that pixel) */
+static gboolean
+dock_plan(
+	gpointer       user_data,
+	guint          placement,
+	LfWodDockPlan *out
+){
+	LfTerrainSampler *self;
+	g_autoptr(LfWodLocations) wod = NULL;
+	g_autoptr(LfTerrainSample) base = NULL;
+	g_autoptr(GArray) plans = NULL;
+	g_autofree gfloat *classic = NULL;
+	const LfWodPlacement *all;
+	const LfWodDockPlan *cached;
+	gboolean found;
+	guint n_all;
+	guint i;
+
+	self = LF_TERRAIN_SAMPLER(user_data);
+	g_mutex_lock(&self->docks_lock);
+	cached = (const LfWodDockPlan *)g_hash_table_lookup(self->dock_plans, GUINT_TO_POINTER(placement + 1));
+	if (cached != NULL)
+		*out = *cached;
+	g_mutex_unlock(&self->docks_lock);
+	if (cached != NULL)
+		return TRUE;
+
+	g_mutex_lock(&self->roads_lock);
+	wod = self->wod != NULL ? (LfWodLocations *)g_object_ref(self->wod) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	if (wod == NULL)
+		return FALSE;
+	all = lf_wod_locations_get_all_placements(wod, &n_all);
+	if (all == NULL || placement >= n_all)
+		return FALSE;
+	base = sample_pixel(self, all[placement].map_x, all[placement].map_y, TRUE, &classic, NULL);
+	if (base == NULL)
+		return FALSE;
+	plans = g_array_new(FALSE, FALSE, sizeof(LfWodDockPlan));
+	(void)lf_wod_locations_plan_docks(wod, all[placement].map_x, all[placement].map_y, base->heights, classic,
+	                                  base->river_water, base->has_rect ? &base->rect : NULL, plans);
+	found = FALSE;
+	g_mutex_lock(&self->docks_lock);
+	for (i = 0; i < plans->len; i++) {
+		const LfWodDockPlan *plan;
+
+		plan = &g_array_index(plans, LfWodDockPlan, i);
+		g_hash_table_replace(self->dock_plans, GUINT_TO_POINTER(plan->placement + 1),
+		                     g_memdup2(plan, sizeof(*plan)));
+		if (plan->placement == placement) {
+			*out = *plan;
+			found = TRUE;
+		}
+	}
+	g_mutex_unlock(&self->docks_lock);
+	return found;
+}
+
+static LfWodDockNeighbours
+dock_neighbours_of(LfTerrainSampler *self)
+{
+	LfWodDockNeighbours nb;
+
+	nb.plan = dock_plan;
+	nb.rect = dock_rect;
+	nb.user_data = self;
+	return nb;
 }
