@@ -96,6 +96,51 @@ load_spells(
 	lf_effect_registry_set_standard_spells(self->registry, self->spells);
 }
 
+/*
+ * load_mod_spells:
+ * Every mod's SpellRecords.json on the VFS, bottom first (Daggerfall
+ * Unity's TextAssetReader.Merge at RebuildClassicSpellsDict): an enemy
+ * pack's custom spells (ids 500 ..) and changes to standard ones.  A
+ * malformed file is logged and skipped.
+ */
+static void
+load_mod_spells(
+	LfMagic *self,
+	LfVfs   *vfs
+){
+	g_autoptr(GPtrArray) paths = NULL;
+	guint loaded;
+	guint skipped;
+	guint i;
+
+	if (vfs == NULL)
+		return;
+	paths = lf_vfs_find_override_all(vfs, LF_MAGIC_MOD_SPELLS_FILE, NULL);
+	loaded = 0;
+	skipped = 0;
+	for (i = 0; paths != NULL && i < paths->len; i++) {
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *text = NULL;
+		const gchar *path;
+		gsize length;
+		guint file_loaded;
+		guint file_skipped;
+
+		path = (const gchar *)g_ptr_array_index(paths, i);
+		if (!g_file_get_contents(path, &text, &length, &error) ||
+		    !lf_effect_registry_merge_spell_records(self->registry, text, (gssize)length, path,
+		                                            &file_loaded, &file_skipped, &error)) {
+			g_warning("magic: %s: %s; its spells are skipped", path, error->message);
+			continue;
+		}
+		loaded += file_loaded;
+		skipped += file_skipped;
+	}
+	if (loaded + skipped > 0)
+		g_message("magic: %u spell records from mods (%s), %u skipped", loaded,
+		          LF_MAGIC_MOD_SPELLS_FILE, skipped);
+}
+
 static void
 load_magic_def(
 	LfMagic *self,
@@ -133,6 +178,7 @@ lf_magic_new(
 	if (hooks != NULL)
 		self->hooks = (LfHookBus *)g_object_ref(hooks);
 	load_spells(self, vfs);
+	load_mod_spells(self, vfs);
 	load_magic_def(self, vfs);
 	lf_potion_register_recipes(self->registry, lf_tables_get_default());
 	return self;
