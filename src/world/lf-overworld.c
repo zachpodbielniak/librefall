@@ -28,6 +28,7 @@
  */
 
 #include "librefall.h"
+#include "world/lf-wod-locations-private.h"
 #include "world/lf-lighting-private.h"
 #include "util/lf-perf-private.h"
 #include "world/lf-frustum-private.h"
@@ -80,6 +81,7 @@ typedef struct {
 	guint8      *tiles;           /* M7: the ground tilemap (rows north), NULL unsampled */
 	gboolean     location_built;
 	gboolean     uploaded;
+	guint        wod;             /* World of Daggerfall locations built in the scene */
 } PixelRecord;
 
 struct _LfOverworld {
@@ -132,6 +134,11 @@ struct _LfOverworld {
 
 	/* M23: the player is at a ship's helm, so a built Crux hides its entrance */
 	gboolean           from_ship;
+
+	/* World of Daggerfall's locations (nullable; docs/world/wod-locations.org) */
+	LfWodLocations    *wod;
+	LfWodStats         wod_stats;         /* summed over every pixel built */
+	guint              n_wod;             /* placements in the loaded pixels */
 };
 
 enum {
@@ -264,6 +271,7 @@ lf_overworld_dispose(GObject *object)
 	g_clear_object(&self->clock);
 	g_clear_object(&self->plan);
 	g_clear_object(&self->sampler);
+	g_clear_object(&self->wod);
 	g_clear_object(&self->look);
 	g_clear_object(&self->blocks);
 	g_clear_object(&self->maps);
@@ -373,6 +381,14 @@ overworld_new(
 		g_object_get(config, "travel-streams", &streams, NULL);
 		if (streams)
 			lf_terrain_sampler_set_streams(self->sampler, TRUE);
+	}
+	/* World of Daggerfall's locations: the mounted bundles' index (built
+	 * once per VFS), flattened into the terrain by the sampler and built
+	 * into each pixel's scene as it loads */
+	self->wod = lf_wod_locations_get_for_vfs(lf_assets_get_vfs(assets));
+	if (self->wod != NULL) {
+		g_object_ref(self->wod);
+		lf_terrain_sampler_set_wod_locations(self->sampler, self->wod);
 	}
 	self->look = lf_world_look_new(config);
 	self->plan = lf_streaming_plan_new_from_config(config);
@@ -598,6 +614,8 @@ add_nature(
 	guint               n_ready
 ){
 	g_autofree LfNatureFlat *own = NULL;
+	g_autofree LfNatureFlat *kept = NULL;
+	g_autofree guint8 *clear = NULL;
 	g_autofree gboolean *taken = NULL;
 	const LfNatureFlat *flats;
 	gfloat origin[3];
@@ -612,6 +630,30 @@ add_nature(
 	} else {
 		own = lf_world_nature_layout(sample, is_winter(self), &n_flats);
 		flats = own;
+	}
+
+	/* nothing grows inside World of Daggerfall's locations, as nothing
+	 * grows inside a town (docs/world/wod-locations.org) */
+	if (self->wod != NULL && n_flats > 0) {
+		clear = g_new0(guint8, (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+		if (lf_wod_locations_clearance(self->wod, sample, clear)) {
+			guint n_kept;
+
+			kept = g_new(LfNatureFlat, n_flats);
+			n_kept = 0;
+			for (i = 0; i < n_flats; i++) {
+				gint tx;
+				gint ty;
+
+				tx = CLAMP(flats[i].tile_x, 0, LF_TERRAIN_TILEMAP_DIM - 1);
+				ty = CLAMP(flats[i].tile_y, 0, LF_TERRAIN_TILEMAP_DIM - 1);
+				if (clear[ty * LF_TERRAIN_TILEMAP_DIM + tx])
+					continue;
+				kept[n_kept++] = flats[i];
+			}
+			flats = kept;
+			n_flats = n_kept;
+		}
 	}
 	origin[0] = -rec->anchor[0];
 	origin[1] = -rec->anchor[1];
@@ -735,6 +777,15 @@ load_pixel_from(
 	if (rec->scene == NULL)
 		rec->scene = lf_scene_new(self->assets, self->hooks);
 
+	/* World of Daggerfall's locations go into the pixel's scene, so its
+	 * collision chunk carries them and they leave with the pixel */
+	if (self->wod != NULL) {
+		rec->wod = lf_wod_locations_instantiate(self->wod, rec->scene, sample, self->blocks,
+		                                        lf_world_time_get_climate_season(self->clock),
+		                                        rec->anchor, &self->wod_stats);
+		self->n_wod += rec->wod;
+	}
+
 	add_nature(self, rec, sample, use_flats ? ready->flats : NULL, use_flats ? ready->n_flats : 0);
 	g_signal_emit(self, signals[SIGNAL_PIXEL_LOADED], 0, x, y);
 	return rec;
@@ -850,6 +901,7 @@ clear_pixels(LfOverworld *self)
 		lf_world_look_pixel_unloaded(self->look, p->x, p->y);
 	}
 	g_hash_table_remove_all(self->pixels);
+	self->n_wod = 0;
 }
 
 static void
@@ -869,6 +921,7 @@ unload_pixel(
 		lrg_terrain_remove_chunk(self->terrain, x, y);
 	if (rec->location_built)
 		self->n_locations--;
+	self->n_wod -= MIN(self->n_wod, rec->wod);
 	g_hash_table_remove(self->pixels, pixel_key(x, y));
 }
 
@@ -1462,6 +1515,30 @@ lf_overworld_get_location_count(LfOverworld *self)
 {
 	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
 	return self->n_locations;
+}
+
+LfWodLocations *
+lf_overworld_get_wod_locations(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), NULL);
+	return self->wod;
+}
+
+guint
+lf_overworld_get_wod_location_count(LfOverworld *self)
+{
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	return self->n_wod;
+}
+
+void
+lf_overworld_get_wod_stats(
+	LfOverworld *self,
+	LfWodStats  *out_stats
+){
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(out_stats != NULL);
+	*out_stats = self->wod_stats;
 }
 
 void

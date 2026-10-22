@@ -18,6 +18,7 @@
  */
 
 #include "librefall.h"
+#include "world/lf-wod-locations-private.h"
 #include "world/lf-terrain-rivers-private.h"
 
 #include <float.h>
@@ -85,6 +86,9 @@ struct _LfTerrainSampler {
 	guint8           *stream_masks;     /* built once, never freed before the sampler */
 	/* M15 (U15.1): the seabed lowered under the sea (under roads_lock) */
 	LfSeabed     *seabed;
+	/* World of Daggerfall's locations, flattened into the ground (under
+	 * roads_lock; the index itself is read-only) */
+	LfWodLocations *wod;
 };
 
 G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
@@ -943,6 +947,7 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_object(&self->landforms);
 	g_clear_pointer(&self->stream_masks, g_free);
 	g_clear_object(&self->seabed);
+	g_clear_object(&self->wod);
 	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
 }
@@ -991,6 +996,27 @@ lf_terrain_sampler_set_seabed(
 	g_mutex_lock(&self->roads_lock);
 	old = self->seabed;
 	self->seabed = seabed != NULL ? (LfSeabed *)g_object_ref(seabed) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	if (old != NULL)
+		g_object_unref(old);
+}
+
+void
+lf_terrain_sampler_set_wod_locations(
+	LfTerrainSampler *self,
+	LfWodLocations   *locations
+){
+	LfWodLocations *old;
+
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+	g_return_if_fail(locations == NULL || LF_IS_WOD_LOCATIONS(locations));
+
+	/* sorted here, on the caller's thread, before any worker reads it */
+	if (locations != NULL)
+		(void)lf_wod_locations_get_placement_count(locations);
+	g_mutex_lock(&self->roads_lock);
+	old = self->wod;
+	self->wod = locations != NULL ? (LfWodLocations *)g_object_ref(locations) : NULL;
 	g_mutex_unlock(&self->roads_lock);
 	if (old != NULL)
 		g_object_unref(old);
@@ -1457,6 +1483,7 @@ lf_terrain_sampler_sample(
 	guint painted;
 	g_autofree gfloat *classic = NULL;
 	g_autoptr(LfSeabed) seabed = NULL;
+	g_autoptr(LfWodLocations) wod = NULL;
 	g_autofree gfloat *raw = NULL;
 	gsize n_tile_data;
 	guint region;
@@ -1513,6 +1540,7 @@ lf_terrain_sampler_sample(
 	/* gaps G8: the masks are installed once and kept, so the pointer
 	 * read under the lock stays valid */
 	stream_masks = self->streams ? self->stream_masks : NULL;
+	wod = self->wod != NULL ? (LfWodLocations *)g_object_ref(self->wod) : NULL;
 	g_mutex_unlock(&self->roads_lock);
 	if (landforms != NULL) {
 		classic = (gfloat *)g_memdup2(sample->heights, N_HEIGHTS * sizeof(gfloat));
@@ -1540,6 +1568,13 @@ lf_terrain_sampler_sample(
 				                          sample->average_height);
 		}
 	}
+
+	/* World of Daggerfall's ground locations sit on flattened ground
+	 * beside the town's (docs/world/wod-locations.org) */
+	if (wod != NULL)
+		(void)lf_wod_locations_shape_terrain(wod, map_pixel_x, map_pixel_y, sample->heights, classic,
+		                                     sample->river_water,
+		                                     sample->has_rect ? &sample->rect : NULL);
 
 	/* gaps G8: a town's flattened ground holds no river water */
 	if (sample->river_water != NULL && sample->location != NULL && sample->has_rect) {

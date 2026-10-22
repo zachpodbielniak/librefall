@@ -86,7 +86,7 @@ Doors, action records and RMB placement come from the block, as with glTF replac
 
 ** What is not read
 
-Particle systems, lights (no installed pack has one), animators and every other script are skipped and listed (=lf-dump dfmod FILE --record N=; the model registry's debug log).  Billboard prefabs (=<archive>_<record>=) and prefabs only a mod's C# places are not drawn ([[file:dfmod.org][dfmod.org]], "Limits").
+Particle systems, lights (no installed pack has one), animators and every other script are skipped and listed (=lf-dump dfmod FILE --record N=; the model registry's debug log).  Billboard prefabs (=<archive>_<record>=) are not drawn ([[file:dfmod.org][dfmod.org]], "Limits").  A prefab no model id names is found by its own name with =lf_model_registry_get_named_prefab()= (=ModManager.TryGetAsset()='s search: the bundle that wins first, a prefab that draws nothing passed over), converted the same way and cached with the others; World of Daggerfall's locations place theirs through it ([[file:../world/wod-locations.org][world/wod-locations.org]]).
 
 ** Performance
 
@@ -162,6 +162,7 @@ A replacement found by name that fails to load (a broken or truncated file, a Dr
 | =lf_model_registry_lookup()= | an added model (registered, then =models/<name>=) |
 | =lf_model_registry_get_replaced_count()=, =lf_model_registry_clear_cache()= | statistics; forgetting loaded models |
 | =lf_model_registry_get_prefab()=, =lf_model_registry_set_climate()=, =lf_model_registry_get_prefab_count()= | the bundle prefab for a model id under the current climate; how many were converted |
+| =lf_model_registry_get_named_prefab()= | a bundle prefab by its own name (World of Daggerfall's rocks and mountains) |
 | =lf_scene_add_model_mesh()=, =lf_scene_add_named_model()= | place a model on its own in a scene (with a transform, optionally colliding) |
 | =lf_scene_get_model_count()=, =lf_scene_get_model()=, =lf_scene_set_model_visible()=, =lf_scene_get_flat_model()= | the scene's own models and which flat each draws |
 | =lf_mesh_is_replacement()=, =lf_mesh_get_source()=, =lf_mesh_get_original()=, =lf_mesh_get_collision()=, =lf_mesh_get_collision_mesh()=, =lf_mesh_get_submesh_image()=, =lf_mesh_get_submesh_color()= | what a converted mesh carries |

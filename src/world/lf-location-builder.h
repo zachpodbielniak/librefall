@@ -154,6 +154,39 @@ lf_location_builder_add_rmb(
 );
 
 /**
+ * lf_location_builder_add_rmb_at:
+ * @scene: the scene to fill
+ * @block: an RMB city block
+ * @unity_origin: the block's origin (its south-west corner at ground
+ *   level) as a Unity-space matrix of the scene frame; it may turn and
+ *   scale the block
+ * @scope: (nullable): the load id scope (the block name when %NULL)
+ * @decorative: %TRUE for a block nobody enters: no static doors and no
+ *   editor markers (World of Daggerfall's farms and docks,
+ *   docs/world/wod-locations.org)
+ * @options: build options
+ * @error: return location for a #GError
+ *
+ * As lf_location_builder_add_rmb(), with the block placed by
+ * @unity_origin instead of a layout grid position: models, props,
+ * flats, nature and (with @options' ground) the ground plane all go
+ * through the same matrix.  Building doors of a placed block carry the
+ * building key of layout position (0, 0).
+ *
+ * Returns: %TRUE on success
+ */
+gboolean
+lf_location_builder_add_rmb_at(
+	LfScene               *scene,
+	LfRmbBlock            *block,
+	const LfTransform     *unity_origin,
+	const gchar           *scope,
+	gboolean               decorative,
+	const LfBuildOptions  *options,
+	GError               **error
+);
+
+/**
  * lf_location_builder_build:
  * @scene: the scene to fill
  * @blocks: BLOCKS.BSA

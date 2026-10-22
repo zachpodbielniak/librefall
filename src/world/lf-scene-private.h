@@ -68,6 +68,22 @@ lf_scene_set_spawn_enemy(
 );
 
 /*
+ * lf_scene_add_flat_scaled:
+ * lf_scene_add_flat() with the billboard @scale times its texture's
+ * size (a placement's own scale; World of Daggerfall's location
+ * prefabs, docs/world/wod-locations.org).  @scale must be positive.
+ */
+gboolean
+lf_scene_add_flat_scaled(
+	LfScene       *self,
+	guint          archive,
+	guint          record,
+	const gfloat  *position,
+	gfloat         scale,
+	GError       **error
+);
+
+/*
  * lf_scene_set_flat_sway:
  * M14 U14.2: how much flat @index bends in the scene's wind, 0 (rigid,
  * the default) .. 1 (lrg_billboard_batch_set_sway()).  Nature flats

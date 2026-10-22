@@ -33,7 +33,13 @@
  *   - with Daggerfall Enemy Expansion and foes.expansion on, every new
  *     enemy id of the pack joins the catalog and resolves its sprites for
  *     every animation state it has (move, attack, hurt, idle, the ranged
- *     and spell records, the corpse), none left out or missing.
+ *     and spell records, the corpse), none left out or missing;
+ *   - with World of Daggerfall, every location prefab and placement list
+ *     reads (no row skipped, every placement's prefab found), every
+ *     object of every placed prefab resolves (models, the packs' prefabs,
+ *     flats, RMB blocks, nested prefabs), and streaming the 5 x 5 around
+ *     Daggerfall and twelve pixels east builds its locations with none
+ *     missing (docs/world/wod-locations.org).
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -772,6 +778,282 @@ test_packs_enemy_expansion(void)
 	lf_dfmod_library_unmount(library, vfs);
 }
 
+/* ------------------------------------------------------------------ */
+/* World of Daggerfall's locations                                    */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+	LfWodLocations *index;
+	LfAssets       *assets;
+	LfBlocksFile   *blocks;
+	GHashTable     *checked;   /* "kind name" already resolved */
+	GHashTable     *missing;   /* "kind name" -> owner prefab */
+	guint           resolved;
+} WodCheck;
+
+/* whether one object of a prefab (and every object it nests) resolves */
+static void
+wod_check_prefab(
+	WodCheck    *c,
+	const gchar *name,
+	guint        depth
+){
+	const LfWodObject *o;
+	guint n;
+	guint i;
+
+	o = lf_wod_locations_get_prefab(c->index, name, NULL, NULL, &n);
+	for (i = 0; o != NULL && i < n; i++) {
+		g_autofree gchar *key = NULL;
+		g_autoptr(GError) error = NULL;
+		gboolean ok;
+		gint id;
+
+		key = g_strdup_printf("%d %s", (gint)o[i].kind, o[i].name);
+		if (g_hash_table_contains(c->checked, key))
+			continue;
+		ok = TRUE;
+		switch (o[i].kind) {
+		case LF_WOD_OBJECT_MODEL:
+			ok = lf_assets_get_mesh(c->assets, (guint32)o[i].record_a, &error) != NULL;
+			break;
+		case LF_WOD_OBJECT_PREFAB: {
+			gchar *end;
+
+			id = (gint)g_ascii_strtoll(o[i].name, &end, 10);
+			if (*end == '\0' && id > 0) {
+				ok = lf_assets_get_mesh(c->assets, (guint32)id, &error) != NULL;
+			} else {
+				g_autoptr(LfMesh) mesh = NULL;
+
+				mesh = lf_model_registry_get_named_prefab(lf_assets_get_model_registry(c->assets),
+				                                          o[i].name, &error);
+				ok = mesh != NULL;
+			}
+			break;
+		}
+		case LF_WOD_OBJECT_BILLBOARD: {
+			gfloat w;
+			gfloat h;
+
+			ok = lf_assets_get_billboard_size(c->assets, (guint)o[i].record_a, (guint)o[i].record_b,
+			                                  &w, &h, &error);
+			break;
+		}
+		case LF_WOD_OBJECT_BLOCK: {
+			guint index;
+			const gchar *block;
+
+			block = o[i].name;
+			if (!lf_blocks_file_find_block(c->blocks, block, &index)) {
+				block = lf_blocks_file_check_name(c->blocks, o[i].name);
+				ok = block != NULL && lf_blocks_file_find_block(c->blocks, block, &index);
+			}
+			if (ok) {
+				g_autoptr(LfRmbBlock) rmb = NULL;
+
+				rmb = lf_blocks_file_get_rmb(c->blocks, index, &error);
+				ok = rmb != NULL;
+			}
+			break;
+		}
+		case LF_WOD_OBJECT_LOCATION:
+			ok = lf_wod_locations_get_prefab(c->index, o[i].name, NULL, NULL, &n) != NULL;
+			if (ok && depth + 1 < LF_WOD_LOCATIONS_MAX_DEPTH)
+				wod_check_prefab(c, o[i].name, depth + 1);
+			o = lf_wod_locations_get_prefab(c->index, name, NULL, NULL, &n);
+			break;
+		default:
+			break;
+		}
+		g_hash_table_add(c->checked, g_strdup(key));
+		if (ok)
+			c->resolved++;
+		else
+			g_hash_table_insert(c->missing, g_strdup(key),
+			                    g_strdup_printf("%s%s%s", name, error != NULL ? ": " : "",
+			                                    error != NULL ? error->message : ""));
+	}
+}
+
+static void
+test_packs_wod_locations(void)
+{
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfOverworld) overworld = NULL;
+	g_autoptr(GHashTable) used = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	g_autofree gchar *maps_path = NULL;
+	g_autofree gchar *woods_path = NULL;
+	LfWodLocations *index;
+	const LfWodPlacement *all;
+	LfWorldData *registry;
+	LfWodStats stats;
+	WodCheck check;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	guint kinds[4];
+	guint n_all;
+	guint i;
+	gint64 start;
+	gdouble worst;
+	gdouble total;
+	guint steps;
+	gfloat pos[3];
+	gfloat offset[3];
+
+	if (!pack_installed("world-of-daggerfall"))
+		return;
+
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	registry = lf_world_data_get_for_vfs(vfs);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	blocks_path = lf_fs_find_child_ci(arena2, "BLOCKS.BSA");
+	maps_path = lf_fs_find_child_ci(arena2, "MAPS.BSA");
+	woods_path = lf_fs_find_child_ci(arena2, "WOODS.WLD");
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	g_assert_no_error(error);
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	g_assert_no_error(error);
+	woods = lf_woods_file_new_from_file(woods_path, &error);
+	g_assert_no_error(error);
+	lf_blocks_file_set_world_data(blocks, registry);
+	lf_maps_file_set_world_data(maps, registry);
+
+	/* --- the index: every prefab and every row read --- */
+	start = g_get_monotonic_time();
+	index = lf_wod_locations_get_for_vfs(vfs);
+	g_assert_nonnull(index);
+	g_test_message("World of Daggerfall: index built in %.2f s",
+	               (gdouble)(g_get_monotonic_time() - start) / 1e6);
+	all = lf_wod_locations_get_all_placements(index, &n_all);
+	memset(kinds, 0, sizeof(kinds));
+	used = g_hash_table_new(g_str_hash, g_str_equal);
+	for (i = 0; i < n_all; i++) {
+		kinds[all[i].kind]++;
+		g_hash_table_add(used, (gpointer)all[i].prefab);
+	}
+	g_test_message("World of Daggerfall: %u location prefabs (%u used by the lists), %u lists, "
+	               "%u placements in %u map pixels (ground %u, overlapping %u, port %u, bridge %u); "
+	               "%u rows skipped, %u placements without a prefab",
+	               lf_wod_locations_get_prefab_count(index), g_hash_table_size(used),
+	               lf_wod_locations_get_list_count(index), n_all,
+	               lf_wod_locations_get_pixel_count(index), kinds[0], kinds[1], kinds[2], kinds[3],
+	               lf_wod_locations_get_skipped_count(index),
+	               lf_wod_locations_get_unresolved_count(index));
+	g_test_message("World of Daggerfall: objects: %u models, %u billboards, %u editor markers, "
+	               "%u nested prefabs, %u Unity prefabs, %u RMB blocks; %u left out",
+	               lf_wod_locations_get_object_count(index, LF_WOD_OBJECT_MODEL),
+	               lf_wod_locations_get_object_count(index, LF_WOD_OBJECT_BILLBOARD),
+	               lf_wod_locations_get_object_count(index, LF_WOD_OBJECT_EDITOR),
+	               lf_wod_locations_get_object_count(index, LF_WOD_OBJECT_LOCATION),
+	               lf_wod_locations_get_object_count(index, LF_WOD_OBJECT_PREFAB),
+	               lf_wod_locations_get_object_count(index, LF_WOD_OBJECT_BLOCK),
+	               lf_wod_locations_get_skipped_object_count(index));
+	g_assert_cmpuint(lf_wod_locations_get_prefab_count(index), >=, 300);
+	g_assert_cmpuint(n_all, >, 300000);
+	g_assert_cmpuint(lf_wod_locations_get_skipped_count(index), ==, 0);
+	g_assert_cmpuint(lf_wod_locations_get_unresolved_count(index), ==, 0);
+
+	/* --- every object of every prefab the lists place resolves --- */
+	memset(&check, 0, sizeof(check));
+	check.index = index;
+	check.assets = assets;
+	check.blocks = blocks;
+	check.checked = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	check.missing = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	start = g_get_monotonic_time();
+	g_hash_table_iter_init(&iter, used);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		wod_check_prefab(&check, (const gchar *)key, 0);
+	g_test_message("World of Daggerfall: %u distinct objects of the placed prefabs resolve, %u do "
+	               "not (%.2f s)", check.resolved, g_hash_table_size(check.missing),
+	               (gdouble)(g_get_monotonic_time() - start) / 1e6);
+	g_hash_table_iter_init(&iter, check.missing);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_test_message("  missing %s (in %s)", (const gchar *)key, (const gchar *)value);
+	g_assert_cmpuint(g_hash_table_size(check.missing), ==, 0);
+	g_hash_table_unref(check.checked);
+	g_hash_table_unref(check.missing);
+
+	/* --- streamed: Daggerfall and twelve pixels east along the coast road --- */
+	config = lf_config_new();
+	g_object_set(config, "world-view-distance", 2, NULL);
+	overworld = lf_overworld_new(config, hooks, assets, woods, maps, blocks);
+	g_assert_true(lf_overworld_get_wod_locations(overworld) == index);
+	{
+		guint r;
+		guint l;
+		g_autoptr(LfLocation) daggerfall = NULL;
+		gfloat at[3];
+
+		g_assert_true(lf_maps_file_find_location(maps, NULL, "Daggerfall", &r, &l, &error));
+		daggerfall = lf_maps_file_get_location(maps, r, l, &error);
+		g_assert_no_error(error);
+		start = g_get_monotonic_time();
+		g_assert_true(lf_overworld_start_at_location(overworld, daggerfall, at, &error));
+		g_assert_no_error(error);
+		lf_overworld_update(overworld, at, 0.0, NULL);
+		lf_overworld_load_pending(overworld);
+		g_test_message("World of Daggerfall: the 5 x 5 around Daggerfall loaded in %.2f s with %u "
+		               "of its locations", (gdouble)(g_get_monotonic_time() - start) / 1e6,
+		               lf_overworld_get_wod_location_count(overworld));
+		memcpy(pos, at, sizeof(pos));
+	}
+	worst = 0.0;
+	total = 0.0;
+	steps = 0;
+	for (i = 0; i < 12 * 40; i++) {
+		gint64 t;
+		gdouble ms;
+
+		/* a pixel in 40 steps; one pixel built per update at most */
+		pos[0] += LF_TERRAIN_SIZE / 40.0f;
+		memset(offset, 0, sizeof(offset));
+		t = g_get_monotonic_time();
+		lf_overworld_update(overworld, pos, 1.0 / 60.0, offset);
+		ms = (gdouble)(g_get_monotonic_time() - t) / 1000.0;
+		worst = MAX(worst, ms);
+		total += ms;
+		steps++;
+		pos[0] += offset[0];
+		pos[1] += offset[1];
+		pos[2] += offset[2];
+	}
+	lf_overworld_load_pending(overworld);
+	lf_overworld_get_wod_stats(overworld, &stats);
+	g_test_message("World of Daggerfall streamed: %u locations built (%u left out over a town, %u "
+	               "without a prefab), objects: %u models, %u billboards, %u markers, %u nested, "
+	               "%u prefabs, %u blocks; %u spawns; %u missing; %u in the loaded pixels; %u pixels "
+	               "built in %.2f ms on average, worst %.2f ms; update %.2f ms on average, worst %.2f ms",
+	               stats.locations, stats.overlap, stats.unresolved,
+	               stats.objects[LF_WOD_OBJECT_MODEL], stats.objects[LF_WOD_OBJECT_BILLBOARD],
+	               stats.objects[LF_WOD_OBJECT_EDITOR], stats.objects[LF_WOD_OBJECT_LOCATION],
+	               stats.objects[LF_WOD_OBJECT_PREFAB], stats.objects[LF_WOD_OBJECT_BLOCK],
+	               stats.spawns, stats.missing, lf_overworld_get_wod_location_count(overworld),
+	               stats.pixels, stats.build_ms / (gdouble)MAX(stats.pixels, 1u), stats.worst_ms,
+	               total / (gdouble)MAX(steps, 1u), worst);
+	g_assert_cmpuint(stats.locations, >, 0);
+	g_assert_cmpuint(stats.missing, ==, 0);
+	g_assert_cmpuint(stats.unresolved, ==, 0);
+
+	g_clear_object(&overworld);
+	lf_blocks_file_set_world_data(blocks, NULL);
+	lf_maps_file_set_world_data(maps, NULL);
+	lf_dfmod_library_unmount(library, vfs);
+}
+
 gint
 main(
 	gint    argc,
@@ -804,5 +1086,6 @@ main(
 	g_test_add_func("/arena2/asset-packs/village", test_packs_village);
 	g_test_add_func("/arena2/asset-packs/animals", test_packs_animals);
 	g_test_add_func("/arena2/asset-packs/enemy-expansion", test_packs_enemy_expansion);
+	g_test_add_func("/arena2/asset-packs/wod-locations", test_packs_wod_locations);
 	return g_test_run();
 }

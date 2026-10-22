@@ -107,6 +107,8 @@ typedef struct {
 	guint        door_counters[MAX_RECORDS];
 	guint        building_count;   /* the block's building records (M7) */
 	const LfBuildOptions *options; /* gaps (G10): the building tint */
+	gboolean     decorative;       /* no static doors, no editor markers
+	                                * (lf_location_builder_add_rmb_at()) */
 } BlockContext;
 
 /* layout position and record packed into a load id record index */
@@ -189,7 +191,10 @@ add_model(
 	/* M7 (the render lane's finding): wall and gate blocks (WALLAA02)
 	 * have door faces in records past the block's building records; DFU's
 	 * PlayerActivate finds no building for them and does nothing, so
-	 * they are no building doors here */
+	 * they are no building doors here.  A decorative block (a World of
+	 * Daggerfall farm) has no interiors to enter, so no doors at all */
+	if (ctx->decorative)
+		return TRUE;
 	lf_scene_geometry_add_static_doors(scene, mesh, &engine, ctx->scope,
 	                                   load_record(ctx, load_record_index),
 	                                   (guint32)model_index << 8,
@@ -351,8 +356,9 @@ static gboolean
 add_flats(
 	LfScene               *scene,
 	LfRmbBlock            *block,
-	const gfloat          *origin,
+	const LfTransform     *origin,
 	const LfBuildOptions  *options,
+	gboolean               decorative,
 	GError               **error
 ){
 	const LfRmbFlatRecord *flats;
@@ -370,15 +376,19 @@ add_flats(
 	for (i = 0; i < n_flats; i++) {
 		gfloat pos[3];
 
-		pos[0] = origin[0] + (gfloat)flats[i].x_pos * LF_WORLD_SCALE;
-		pos[1] = origin[1] + (-(gfloat)flats[i].y_pos + BLOCK_FLATS_OFFSET_Y) * LF_WORLD_SCALE;
-		pos[2] = origin[2] + ((gfloat)flats[i].z_pos + LF_BLOCKS_RMB_DIMENSION) * LF_WORLD_SCALE;
+		pos[0] = (gfloat)flats[i].x_pos * LF_WORLD_SCALE;
+		pos[1] = (-(gfloat)flats[i].y_pos + BLOCK_FLATS_OFFSET_Y) * LF_WORLD_SCALE;
+		pos[2] = ((gfloat)flats[i].z_pos + LF_BLOCKS_RMB_DIMENSION) * LF_WORLD_SCALE;
+		lf_transform_apply(origin, pos, pos);
 
 		/* editor flats are hidden markers (DFU: EditorFlatTypes, shown
 		 * only with ShowEditorFlats); record 10 is a start marker and 8
 		 * an enter marker, the town's own spawn points */
 		if (flats[i].texture_archive == LF_CLIMATE_ARCHIVE_EDITOR_FLATS) {
 			gfloat engine[3];
+
+			if (decorative)
+				continue;
 
 			/* markers are eye-level points, like the fallback start */
 			unity_to_engine(pos, engine);
@@ -407,10 +417,10 @@ add_flats(
 			if (archive == LF_CLIMATE_ARCHIVE_EDITOR_FLATS)
 				continue;
 
-			pos[0] = origin[0] + ((gfloat)flats[i].x_pos + (gfloat)subs[s].x_pos) * LF_WORLD_SCALE;
-			pos[1] = origin[1] + (-(gfloat)flats[i].y_pos + BLOCK_FLATS_OFFSET_Y) * LF_WORLD_SCALE;
-			pos[2] = origin[2] + ((gfloat)flats[i].z_pos + LF_BLOCKS_RMB_DIMENSION -
-			                      (gfloat)subs[s].z_pos) * LF_WORLD_SCALE;
+			pos[0] = ((gfloat)flats[i].x_pos + (gfloat)subs[s].x_pos) * LF_WORLD_SCALE;
+			pos[1] = (-(gfloat)flats[i].y_pos + BLOCK_FLATS_OFFSET_Y) * LF_WORLD_SCALE;
+			pos[2] = ((gfloat)flats[i].z_pos + LF_BLOCKS_RMB_DIMENSION -
+			          (gfloat)subs[s].z_pos) * LF_WORLD_SCALE;
 
 			/* nature flats use the location's set.  DFU writes the
 			 * nature offset to Z here, a typo; librefall applies it to
@@ -418,8 +428,9 @@ add_flats(
 			if (archive >= LF_CLIMATE_ARCHIVE_NATURE_FIRST &&
 			    archive <= LF_CLIMATE_ARCHIVE_NATURE_LAST) {
 				archive = (gint)nature_archive;
-				pos[1] = origin[1] + NATURE_FLATS_OFFSET_Y * LF_WORLD_SCALE;
+				pos[1] = NATURE_FLATS_OFFSET_Y * LF_WORLD_SCALE;
 			}
+			lf_transform_apply(origin, pos, pos);
 
 			if (!place_flat(scene, (guint)archive, (guint)flats[i].texture_record, pos, error))
 				return FALSE;
@@ -432,7 +443,7 @@ static gboolean
 add_nature(
 	LfScene               *scene,
 	LfRmbBlock            *block,
-	const gfloat          *origin,
+	const LfTransform     *origin,
 	const LfBuildOptions  *options,
 	GError               **error
 ){
@@ -457,9 +468,10 @@ add_nature(
 			if (cell->texture_record < 1)
 				continue;
 
-			pos[0] = origin[0] + (gfloat)x * LF_RMB_TILE_SIDE;
-			pos[1] = origin[1] + NATURE_FLATS_OFFSET_Y * LF_WORLD_SCALE;
-			pos[2] = origin[2] + ((gfloat)y * LF_RMB_TILE_SIDE + LF_RMB_TILE_SIDE);
+			pos[0] = (gfloat)x * LF_RMB_TILE_SIDE;
+			pos[1] = NATURE_FLATS_OFFSET_Y * LF_WORLD_SCALE;
+			pos[2] = (gfloat)y * LF_RMB_TILE_SIDE + LF_RMB_TILE_SIDE;
+			lf_transform_apply(origin, pos, pos);
 			if (!place_flat(scene, nature_archive, (guint)cell->texture_record, pos, error))
 				return FALSE;
 		}
@@ -510,7 +522,7 @@ static gboolean
 add_ground(
 	LfScene               *scene,
 	LfRmbBlock            *block,
-	const gfloat          *origin,
+	const LfTransform     *origin,
 	const LfBuildOptions  *options,
 	GError               **error
 ){
@@ -576,12 +588,9 @@ add_ground(
 		}
 	}
 
-	/* the ground plane sits at the block origin, Unity Z mapped to -Z;
-	 * it is walked on, so it collides too */
-	lf_transform_identity(&engine);
-	engine.m[12] = origin[0];
-	engine.m[13] = origin[1];
-	engine.m[14] = -origin[2];
+	/* the ground plane sits at the block origin, Unity Z mapped to -Z
+	 * (turned with a rotated block); it is walked on, so it collides too */
+	lf_transform_from_unity(origin, &engine);
 	return lf_scene_geometry_add_static_mesh(scene, mesh, 0, &engine, TRUE, error);
 }
 
@@ -598,6 +607,8 @@ add_rmb(
 	LfRmbBlock            *block,
 	gint                   layout_x,
 	gint                   layout_y,
+	const LfTransform     *placed,
+	gboolean               decorative,
 	const LfBuildOptions  *options,
 	const gchar           *scope,
 	GError               **error
@@ -616,28 +627,34 @@ add_rmb(
 	lf_model_batch_set_climate(lf_scene_get_models(scene), options->apply_climate,
 	                           options->climate, options->season);
 
-	/* DaggerfallLocation.LayoutLocation: block (x, y) at (x, 0, y) * RMBSide */
-	origin_pos[0] = (gfloat)layout_x * LF_RMB_SIDE;
-	origin_pos[1] = 0.0f;
-	origin_pos[2] = (gfloat)layout_y * LF_RMB_SIDE;
-	lf_transform_unity_trs(origin_pos, no_rotation, NULL, &origin);
+	/* DaggerfallLocation.LayoutLocation: block (x, y) at (x, 0, y) * RMBSide,
+	 * unless the caller placed the block itself (Unity space) */
+	if (placed != NULL) {
+		origin = *placed;
+	} else {
+		origin_pos[0] = (gfloat)layout_x * LF_RMB_SIDE;
+		origin_pos[1] = 0.0f;
+		origin_pos[2] = (gfloat)layout_y * LF_RMB_SIDE;
+		lf_transform_unity_trs(origin_pos, no_rotation, NULL, &origin);
+	}
 
 	memset(&ctx, 0, sizeof(ctx));
 	ctx.scope = scope;
 	ctx.layout_x = layout_x;
 	ctx.layout_y = layout_y;
 	ctx.options = options;
+	ctx.decorative = decorative;
 	(void)lf_rmb_block_get_subrecords(block, &ctx.building_count);
 
 	if (!add_models(scene, block, &ctx, &origin, error))
 		return FALSE;
 	if (!add_props(scene, block, &ctx, &origin, error))
 		return FALSE;
-	if (!add_flats(scene, block, origin_pos, options, error))
+	if (!add_flats(scene, block, &origin, options, decorative, error))
 		return FALSE;
-	if (!add_nature(scene, block, origin_pos, options, error))
+	if (!add_nature(scene, block, &origin, options, error))
 		return FALSE;
-	if (options->ground && !add_ground(scene, block, origin_pos, options, error))
+	if (options->ground && !add_ground(scene, block, &origin, options, error))
 		return FALSE;
 	return TRUE;
 }
@@ -657,8 +674,30 @@ lf_location_builder_add_rmb(
 	g_return_val_if_fail(block != NULL, FALSE);
 
 	name = lf_rmb_block_get_name(block);
-	return add_rmb(scene, block, layout_x, layout_y, options, name != NULL ? name : "RMB",
-	               error);
+	return add_rmb(scene, block, layout_x, layout_y, NULL, FALSE, options,
+	               name != NULL ? name : "RMB", error);
+}
+
+gboolean
+lf_location_builder_add_rmb_at(
+	LfScene               *scene,
+	LfRmbBlock            *block,
+	const LfTransform     *unity_origin,
+	const gchar           *scope,
+	gboolean               decorative,
+	const LfBuildOptions  *options,
+	GError               **error
+){
+	const gchar *name;
+
+	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
+	g_return_val_if_fail(block != NULL, FALSE);
+	g_return_val_if_fail(unity_origin != NULL, FALSE);
+
+	name = lf_rmb_block_get_name(block);
+	if (scope == NULL)
+		scope = name != NULL ? name : "RMB";
+	return add_rmb(scene, block, 0, 0, unity_origin, decorative, options, scope, error);
 }
 
 gboolean
@@ -737,7 +776,7 @@ lf_location_builder_build(
 			scope = g_strdup_printf("%u:%u:%s", lf_location_get_region_index(location),
 			                        lf_location_get_location_index(location),
 			                        block_name != NULL ? block_name : "RMB");
-			if (!add_rmb(scene, block, (gint)x, (gint)y, use, scope, error))
+			if (!add_rmb(scene, block, (gint)x, (gint)y, NULL, FALSE, use, scope, error))
 				return FALSE;
 		}
 	}

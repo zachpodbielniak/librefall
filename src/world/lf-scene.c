@@ -333,6 +333,7 @@ add_flat(
 	guint          record,
 	const gfloat  *position,
 	gboolean       centered,
+	gfloat         scale,
 	GError       **error
 ){
 	LfMesh *replacement;
@@ -377,6 +378,9 @@ add_flat(
 		return TRUE;
 	if (!lf_assets_get_billboard_size(self->assets, archive, record, &width, &height, error))
 		return FALSE;
+	/* a placement's own scale (World of Daggerfall's prefabs) */
+	width *= scale;
+	height *= scale;
 
 	/* the batch pivots at the base; lift centred placements down */
 	if (centered)
@@ -430,7 +434,7 @@ lf_scene_add_flat(
 	const gfloat  *position,
 	GError       **error
 ){
-	return add_flat(self, archive, record, position, FALSE, error);
+	return add_flat(self, archive, record, position, FALSE, 1.0f, error);
 }
 
 gboolean
@@ -441,7 +445,20 @@ lf_scene_add_flat_centered(
 	const gfloat  *position,
 	GError       **error
 ){
-	return add_flat(self, archive, record, position, TRUE, error);
+	return add_flat(self, archive, record, position, TRUE, 1.0f, error);
+}
+
+gboolean
+lf_scene_add_flat_scaled(
+	LfScene       *self,
+	guint          archive,
+	guint          record,
+	const gfloat  *position,
+	gfloat         scale,
+	GError       **error
+){
+	g_return_val_if_fail(scale > 0.0f, FALSE);
+	return add_flat(self, archive, record, position, FALSE, scale, error);
 }
 
 guint
