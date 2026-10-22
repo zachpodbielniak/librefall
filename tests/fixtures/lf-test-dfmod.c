@@ -141,6 +141,55 @@ n_pptr(Tree *t, guint level, const gchar *name)
 }
 
 static void
+n_float(Tree *t, guint level, const gchar *name)
+{
+	node(t, level, "float", name, 4, 0, 0);
+}
+
+/* a bool / UInt8; @align: the stream aligns to 4 after it */
+static void
+n_byte(Tree *t, guint level, const gchar *type, const gchar *name, gboolean align_after)
+{
+	node(t, level, type, name, 1, 0, align_after ? 0x4000 : 0);
+}
+
+/* a struct of float fields (Vector3f x y z, ColorRGBA r g b a ...) */
+static void
+n_floats(Tree *t, guint level, const gchar *type, const gchar *name, const gchar *fields)
+{
+	guint i;
+
+	node(t, level, type, name, (gint32)(4 * strlen(fields)), 0, 0);
+	for (i = 0; fields[i] != '\0'; i++) {
+		gchar f[2];
+
+		f[0] = fields[i];
+		f[1] = '\0';
+		n_float(t, level + 1, f);
+	}
+}
+
+/* a vector of PPtrs */
+static void
+n_pptr_vector(Tree *t, guint level, const gchar *name)
+{
+	node(t, level, "vector", name, -1, 0, 0x8000);
+	node(t, level + 1, "Array", "Array", -1, 1, 0x4000);
+	n_int(t, level + 2, "size");
+	n_pptr(t, level + 2, "data");
+}
+
+/* a vector of one-byte leaves (an index buffer) */
+static void
+n_byte_vector(Tree *t, guint level, const gchar *name)
+{
+	node(t, level, "vector", name, -1, 0, 0x8000);
+	node(t, level + 1, "Array", "Array", -1, 1, 0x4000);
+	n_int(t, level + 2, "size");
+	node(t, level + 2, "UInt8", "data", 1, 0, 0);
+}
+
+static void
 tree_blob(Tree *t, GByteArray *out)
 {
 	put(out, t->count, 4, FALSE);
@@ -152,7 +201,7 @@ tree_blob(Tree *t, GByteArray *out)
 }
 
 /* the type trees, one per class, in the order of class_ids below */
-static const gint32 class_ids[] = { 142, 28, 49, 83, 115, 187, 43 };
+static const gint32 class_ids[] = { 142, 28, 49, 83, 115, 187, 43, 1, 4, 33, 23, 21, 64, 65, 114 };
 
 static void
 write_tree(gint32 class_id, guint32 version, GByteArray *out)
@@ -266,9 +315,142 @@ write_tree(gint32 class_id, guint32 version, GByteArray *out)
 		n_int(&t, 1, "m_ExecutionOrder");
 		n_string(&t, 1, "m_ClassName");
 		break;
+	case 1:
+		node(&t, 0, "GameObject", "Base", -1, 0, 0x8000);
+		node(&t, 1, "vector", "m_Component", -1, 0, 0x8000);
+		node(&t, 2, "Array", "Array", -1, 1, 0x4000);
+		n_int(&t, 3, "size");
+		node(&t, 3, "ComponentPair", "data", 12, 0, 0);
+		n_pptr(&t, 4, "component");
+		node(&t, 1, "unsigned int", "m_Layer", 4, 0, 0);
+		n_string(&t, 1, "m_Name");
+		node(&t, 1, "UInt16", "m_Tag", 2, 0, 0);
+		n_byte(&t, 1, "bool", "m_IsActive", FALSE);
+		break;
+	case 4:
+		node(&t, 0, "Transform", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_floats(&t, 1, "Quaternionf", "m_LocalRotation", "xyzw");
+		n_floats(&t, 1, "Vector3f", "m_LocalPosition", "xyz");
+		n_floats(&t, 1, "Vector3f", "m_LocalScale", "xyz");
+		n_pptr_vector(&t, 1, "m_Children");
+		n_pptr(&t, 1, "m_Father");
+		break;
+	case 33:
+		node(&t, 0, "MeshFilter", "Base", 24, 0, 0);
+		n_pptr(&t, 1, "m_GameObject");
+		n_pptr(&t, 1, "m_Mesh");
+		break;
+	case 23:
+		node(&t, 0, "MeshRenderer", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_byte(&t, 1, "bool", "m_Enabled", TRUE);
+		n_pptr_vector(&t, 1, "m_Materials");
+		break;
+	case 21:
+		node(&t, 0, "Material", "Base", -1, 0, 0x8000);
+		n_string(&t, 1, "m_Name");
+		n_pptr(&t, 1, "m_Shader");
+		n_string(&t, 1, "m_ShaderKeywords");
+		n_int(&t, 1, "m_CustomRenderQueue");
+		node(&t, 1, "UnityPropertySheet", "m_SavedProperties", -1, 0, 0x8000);
+		node(&t, 2, "map", "m_TexEnvs", -1, 0, 0x8000);
+		node(&t, 3, "Array", "Array", -1, 1, 0x4000);
+		n_int(&t, 4, "size");
+		node(&t, 4, "pair", "data", -1, 0, 0x8000);
+		n_string(&t, 5, "first");
+		node(&t, 5, "UnityTexEnv", "second", 28, 0, 0);
+		n_pptr(&t, 6, "m_Texture");
+		n_floats(&t, 6, "Vector2f", "m_Scale", "xy");
+		n_floats(&t, 6, "Vector2f", "m_Offset", "xy");
+		node(&t, 2, "map", "m_Floats", -1, 0, 0x8000);
+		node(&t, 3, "Array", "Array", -1, 1, 0x4000);
+		n_int(&t, 4, "size");
+		node(&t, 4, "pair", "data", -1, 0, 0x8000);
+		n_string(&t, 5, "first");
+		n_float(&t, 5, "second");
+		node(&t, 2, "map", "m_Colors", -1, 0, 0x8000);
+		node(&t, 3, "Array", "Array", -1, 1, 0x4000);
+		n_int(&t, 4, "size");
+		node(&t, 4, "pair", "data", -1, 0, 0x8000);
+		n_string(&t, 5, "first");
+		n_floats(&t, 5, "ColorRGBA", "second", "rgba");
+		break;
+	case 64:
+		node(&t, 0, "MeshCollider", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_pptr(&t, 1, "m_Material");
+		n_byte(&t, 1, "bool", "m_IsTrigger", FALSE);
+		n_byte(&t, 1, "bool", "m_Enabled", FALSE);
+		n_byte(&t, 1, "bool", "m_Convex", TRUE);
+		n_int(&t, 1, "m_CookingOptions");
+		n_pptr(&t, 1, "m_Mesh");
+		break;
+	case 65:
+		node(&t, 0, "BoxCollider", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_pptr(&t, 1, "m_Material");
+		n_byte(&t, 1, "bool", "m_IsTrigger", FALSE);
+		n_byte(&t, 1, "bool", "m_Enabled", TRUE);
+		n_floats(&t, 1, "Vector3f", "m_Size", "xyz");
+		n_floats(&t, 1, "Vector3f", "m_Center", "xyz");
+		break;
+	case 114:
+		/* a RuntimeMaterials behaviour: Unity writes the script's fields
+		 * into the type tree after the MonoBehaviour's own */
+		node(&t, 0, "MonoBehaviour", "Base", -1, 0, 0x8000);
+		n_pptr(&t, 1, "m_GameObject");
+		n_byte(&t, 1, "UInt8", "m_Enabled", TRUE);
+		n_pptr(&t, 1, "m_Script");
+		n_string(&t, 1, "m_Name");
+		n_byte(&t, 1, "UInt8", "hasAppliedMaterials", TRUE);
+		node(&t, 1, "RuntimeMaterial", "Materials", -1, 0, 0x8000);
+		node(&t, 2, "Array", "Array", -1, 1, 0x8000);
+		n_int(&t, 3, "size");
+		node(&t, 3, "RuntimeMaterial", "data", 13, 0, 0x8000);
+		n_int(&t, 4, "Index");
+		n_int(&t, 4, "Archive");
+		n_int(&t, 4, "Record");
+		n_byte(&t, 4, "UInt8", "ApplyClimate", TRUE);
+		n_byte(&t, 1, "UInt8", "UseDungeonTextureTable", TRUE);
+		break;
 	default:
+		/* Mesh: the fields the reader decodes, in Unity 2019's order */
 		node(&t, 0, "Mesh", "Base", -1, 0, 0x8000);
 		n_string(&t, 1, "m_Name");
+		node(&t, 1, "vector", "m_SubMeshes", -1, 0, 0x8001);
+		node(&t, 2, "Array", "Array", -1, 1, 0x4001);
+		n_int(&t, 3, "size");
+		node(&t, 3, "SubMesh", "data", 24, 0, 1);
+		node(&t, 4, "unsigned int", "firstByte", 4, 0, 1);
+		node(&t, 4, "unsigned int", "indexCount", 4, 0, 1);
+		n_int(&t, 4, "topology");
+		node(&t, 4, "unsigned int", "baseVertex", 4, 0, 1);
+		node(&t, 4, "unsigned int", "firstVertex", 4, 0, 1);
+		node(&t, 4, "unsigned int", "vertexCount", 4, 0, 1);
+		n_byte(&t, 1, "UInt8", "m_MeshCompression", FALSE);
+		n_byte(&t, 1, "bool", "m_IsReadable", FALSE);
+		n_byte(&t, 1, "bool", "m_KeepVertices", FALSE);
+		n_byte(&t, 1, "bool", "m_KeepIndices", TRUE);
+		n_int(&t, 1, "m_IndexFormat");
+		n_byte_vector(&t, 1, "m_IndexBuffer");
+		node(&t, 1, "VertexData", "m_VertexData", -1, 0, 0xc001);
+		node(&t, 2, "unsigned int", "m_VertexCount", 4, 0, 1);
+		node(&t, 2, "vector", "m_Channels", -1, 0, 0x8001);
+		node(&t, 3, "Array", "Array", -1, 1, 0x4001);
+		n_int(&t, 4, "size");
+		node(&t, 4, "ChannelInfo", "data", 4, 0, 1);
+		n_byte(&t, 5, "UInt8", "stream", FALSE);
+		n_byte(&t, 5, "UInt8", "offset", FALSE);
+		n_byte(&t, 5, "UInt8", "format", FALSE);
+		n_byte(&t, 5, "UInt8", "dimension", FALSE);
+		node(&t, 2, "TypelessData", "m_DataSize", -1, 1, 0x4001);
+		n_int(&t, 3, "size");
+		node(&t, 3, "UInt8", "data", 1, 0, 1);
+		node(&t, 1, "StreamingInfo", "m_StreamData", -1, 0, 0x8000);
+		node(&t, 2, "unsigned int", "offset", 4, 0, 0);
+		node(&t, 2, "unsigned int", "size", 4, 0, 0);
+		n_string(&t, 2, "path");
 		break;
 	}
 	tree_blob(&t, out);
@@ -283,7 +465,7 @@ type_index_of(gint32 class_id)
 		if (class_ids[i] == class_id)
 			return i;
 	}
-	return G_N_ELEMENTS(class_ids) - 1;
+	return type_index_of(43);
 }
 
 /* ------------------------------------------------------------------ */
@@ -301,8 +483,239 @@ class_of(LfTestDfmodKind kind)
 	case LF_TEST_DFMOD_AUDIO:   return 83;
 	case LF_TEST_DFMOD_SCRIPT:  return 115;
 	case LF_TEST_DFMOD_TEXTURE_ARRAY: return 187;
+	case LF_TEST_DFMOD_GAME_OBJECT:   return 1;
+	case LF_TEST_DFMOD_TRANSFORM:     return 4;
+	case LF_TEST_DFMOD_MESH_FILTER:   return 33;
+	case LF_TEST_DFMOD_MESH_RENDERER: return 23;
+	case LF_TEST_DFMOD_MATERIAL:      return 21;
+	case LF_TEST_DFMOD_MESH_COLLIDER: return 64;
+	case LF_TEST_DFMOD_BOX_COLLIDER:  return 65;
+	case LF_TEST_DFMOD_BEHAVIOUR:     return 114;
 	default:                    return 43;
 	}
+}
+
+/* a PPtr to LF_TEST_DFMOD_REF(i) (path id i + 2), null or dangling */
+static void
+put_pptr(GByteArray *b, gint ref)
+{
+	put(b, 0, 4, FALSE);
+	if (ref > 0)
+		put(b, (guint64)ref + 1, 8, FALSE);
+	else if (ref < 0)
+		put(b, 0x7fff0000u, 8, FALSE);
+	else
+		put(b, 0, 8, FALSE);
+}
+
+static void
+put_float(GByteArray *b, gfloat f)
+{
+	guint32 bits;
+
+	memcpy(&bits, &f, sizeof(bits));
+	put(b, bits, 4, FALSE);
+}
+
+/* the prefab classes' fields */
+static void
+prefab_object(const LfTestDfmodAsset *a, GByteArray *b)
+{
+	guint i;
+
+	switch (a->kind) {
+	case LF_TEST_DFMOD_GAME_OBJECT:
+		/* m_Name is not first: rewrite the buffer the caller started */
+		g_byte_array_set_size(b, 0);
+		put(b, a->n_refs, 4, FALSE);
+		for (i = 0; i < a->n_refs; i++)
+			put_pptr(b, a->refs[i]);
+		put(b, 0, 4, FALSE);                  /* m_Layer */
+		put_ustr(b, a->name, strlen(a->name));
+		put(b, 0, 2, FALSE);                  /* m_Tag */
+		put(b, a->inactive ? 0 : 1, 1, FALSE);
+		break;
+	case LF_TEST_DFMOD_TRANSFORM: {
+		gfloat rot[4];
+		gfloat scale[3];
+
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		memcpy(rot, &a->v[3], sizeof(rot));
+		memcpy(scale, &a->v[7], sizeof(scale));
+		if (rot[0] == 0.0f && rot[1] == 0.0f && rot[2] == 0.0f && rot[3] == 0.0f)
+			rot[3] = 1.0f;
+		if (scale[0] == 0.0f && scale[1] == 0.0f && scale[2] == 0.0f)
+			scale[0] = scale[1] = scale[2] = 1.0f;
+		for (i = 0; i < 4; i++)
+			put_float(b, rot[i]);
+		for (i = 0; i < 3; i++)
+			put_float(b, a->v[i]);
+		for (i = 0; i < 3; i++)
+			put_float(b, scale[i]);
+		put(b, a->n_refs, 4, FALSE);
+		for (i = 0; i < a->n_refs; i++)
+			put_pptr(b, a->refs[i]);
+		put_pptr(b, a->father);
+		break;
+	}
+	case LF_TEST_DFMOD_MESH_FILTER:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put_pptr(b, a->refs[0]);
+		break;
+	case LF_TEST_DFMOD_MESH_RENDERER:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put(b, a->inactive ? 0 : 1, 1, FALSE);
+		align(b, 4);
+		put(b, a->n_refs, 4, FALSE);
+		for (i = 0; i < a->n_refs; i++)
+			put_pptr(b, a->refs[i]);
+		break;
+	case LF_TEST_DFMOD_MATERIAL: {
+		gboolean st;
+
+		/* m_Name already written */
+		put_pptr(b, 0);                       /* m_Shader */
+		put_ustr(b, "", 0);                   /* m_ShaderKeywords */
+		put(b, (guint64)(guint32)-1, 4, FALSE);
+		put(b, 1, 4, FALSE);                  /* m_TexEnvs: _MainTex */
+		put_ustr(b, "_MainTex", 8);
+		put_pptr(b, a->refs[0]);
+		st = a->v[4] != 0.0f || a->v[5] != 0.0f || a->v[6] != 0.0f || a->v[7] != 0.0f;
+		put_float(b, st ? a->v[4] : 1.0f);
+		put_float(b, st ? a->v[5] : 1.0f);
+		put_float(b, st ? a->v[6] : 0.0f);
+		put_float(b, st ? a->v[7] : 0.0f);
+		put(b, 1, 4, FALSE);                  /* m_Floats: _Mode */
+		put_ustr(b, "_Mode", 5);
+		put_float(b, (gfloat)a->format);
+		put(b, 1, 4, FALSE);                  /* m_Colors: _Color */
+		put_ustr(b, "_Color", 6);
+		for (i = 0; i < 4; i++)
+			put_float(b, a->v[i]);
+		break;
+	}
+	case LF_TEST_DFMOD_MESH_COLLIDER:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put_pptr(b, 0);
+		put(b, 0, 1, FALSE);
+		put(b, a->inactive ? 0 : 1, 1, FALSE);
+		put(b, 0, 1, FALSE);
+		align(b, 4);
+		put(b, 30, 4, FALSE);
+		put_pptr(b, a->refs[0]);
+		break;
+	case LF_TEST_DFMOD_BOX_COLLIDER:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put_pptr(b, 0);
+		put(b, 0, 1, FALSE);
+		put(b, a->inactive ? 0 : 1, 1, FALSE);
+		align(b, 4);
+		for (i = 0; i < 3; i++)
+			put_float(b, a->v[3 + i]);        /* m_Size */
+		for (i = 0; i < 3; i++)
+			put_float(b, a->v[i]);            /* m_Center */
+		break;
+	case LF_TEST_DFMOD_BEHAVIOUR:
+		g_byte_array_set_size(b, 0);
+		put_pptr(b, a->owner);
+		put(b, 1, 1, FALSE);
+		align(b, 4);
+		put_pptr(b, a->refs[0]);
+		put_ustr(b, "", 0);
+		put(b, 0, 1, FALSE);
+		align(b, 4);
+		put(b, a->n_runtime, 4, FALSE);
+		for (i = 0; i < a->n_runtime; i++) {
+			put(b, (guint64)(guint32)a->runtime[i * 4 + 0], 4, FALSE);
+			put(b, (guint64)(guint32)a->runtime[i * 4 + 1], 4, FALSE);
+			put(b, (guint64)(guint32)a->runtime[i * 4 + 2], 4, FALSE);
+			put(b, (guint64)(a->runtime[i * 4 + 3] != 0), 1, FALSE);
+			align(b, 4);
+		}
+		put(b, 0, 1, FALSE);
+		align(b, 4);
+		break;
+	default:
+		break;
+	}
+}
+
+/* a Mesh: submeshes, the index buffer and the vertex data (position,
+ * normal and uv0 channels as floats in one stream) */
+static void
+mesh_object(const LfTestDfmodAsset *a, GByteArray *b)
+{
+	guint width;
+	guint stride;
+	guint first;
+	guint i;
+	guint k;
+
+	width = a->wide ? 4 : 2;
+	put(b, a->n_submeshes, 4, FALSE);
+	first = 0;
+	for (i = 0; i < a->n_submeshes; i++) {
+		put(b, (guint64)first * width, 4, FALSE);
+		put(b, a->submesh_counts[i], 4, FALSE);
+		put(b, 0, 4, FALSE);                  /* triangles */
+		put(b, 0, 4, FALSE);
+		put(b, 0, 4, FALSE);
+		put(b, a->n_vertices, 4, FALSE);
+		first += a->submesh_counts[i];
+	}
+	put(b, 0, 1, FALSE);                      /* m_MeshCompression ... */
+	put(b, 0, 1, FALSE);
+	put(b, 1, 1, FALSE);
+	put(b, 1, 1, FALSE);
+	align(b, 4);
+	put(b, a->wide ? 1 : 0, 4, FALSE);
+	put(b, (guint64)first * width, 4, FALSE);
+	for (i = 0; i < first; i++)
+		put(b, a->indices[i], width, FALSE);
+	align(b, 4);
+
+	/* m_VertexData: 14 channels, stream 0 */
+	put(b, a->vertex_count != 0 ? a->vertex_count : a->n_vertices, 4, FALSE);
+	put(b, 14, 4, FALSE);
+	stride = 12 + (a->normals != NULL ? 12 : 0) + (a->uvs != NULL ? 8 : 0);
+	for (k = 0; k < 14; k++) {
+		guint offset;
+		guint dim;
+
+		offset = 0;
+		dim = 0;
+		if (k == 0) {
+			dim = a->n_vertices > 0 ? 3 : 0;
+		} else if (k == 1 && a->normals != NULL) {
+			offset = 12;
+			dim = 3;
+		} else if (k == 4 && a->uvs != NULL) {
+			offset = a->normals != NULL ? 24 : 12;
+			dim = 2;
+		}
+		put(b, 0, 1, FALSE);
+		put(b, offset, 1, FALSE);
+		put(b, 0, 1, FALSE);                  /* float */
+		put(b, dim, 1, FALSE);
+	}
+	put(b, (guint64)a->n_vertices * stride, 4, FALSE);
+	for (i = 0; i < a->n_vertices; i++) {
+		for (k = 0; k < 3; k++)
+			put_float(b, a->positions[i * 3 + k]);
+		for (k = 0; a->normals != NULL && k < 3; k++)
+			put_float(b, a->normals[i * 3 + k]);
+		for (k = 0; a->uvs != NULL && k < 2; k++)
+			put_float(b, a->uvs[i * 2 + k]);
+	}
+	align(b, 4);
+	put(b, 0, 4, FALSE);                      /* m_StreamData: none */
+	put(b, 0, 4, FALSE);
+	put_ustr(b, "", 0);
 }
 
 static GByteArray *
@@ -411,7 +824,11 @@ object_bytes(const LfTestDfmodAsset *a, GByteArray *ress, GByteArray *resource)
 		put(b, 0, 4, FALSE);
 		put_ustr(b, a->name, strlen(a->name));
 		break;
+	case LF_TEST_DFMOD_MESH:
+		mesh_object(a, b);
+		break;
 	default:
+		prefab_object(a, b);
 		break;
 	}
 	return b;
@@ -500,7 +917,10 @@ serialized_file(const LfTestDfmodOptions *o, const LfTestDfmodAsset *assets, gui
 		if (version >= 16)
 			put(meta, 0, 1, FALSE);
 		if (version >= 17)
-			put(meta, 0xffff, 2, FALSE);
+			put(meta, class_ids[i] == 114 ? 0 : 0xffff, 2, FALSE);
+		/* a MonoBehaviour carries its script's hash first */
+		if (class_ids[i] == 114)
+			g_byte_array_append(meta, hash, 16);
 		g_byte_array_append(meta, hash, 16);
 		if (!o->no_type_trees) {
 			write_tree(class_ids[i], version, meta);

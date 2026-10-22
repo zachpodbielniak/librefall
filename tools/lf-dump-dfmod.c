@@ -9,10 +9,14 @@
  * exposed at (or why not); --record N details one asset; --out DIR
  * extracts the exposed assets (textures as PNG, sounds as WAV / MP3,
  * data as is) into DIR at their override paths, so DIR can be used as a
- * loose-file pack.  The usage line is in LF_DUMP_COMMANDS (lf-dump.h).
+ * loose-file pack.  --record N on a prefab also reads it and lists its
+ * mesh parts, materials, colliders and skipped components (the prefabs
+ * replace models by id, docs/mods/models.org).  The usage line is in
+ * LF_DUMP_COMMANDS (lf-dump.h).
  */
 
 #include "lf-dump.h"
+#include "mod/lf-dfmod-private.h"
 
 static void
 print_header(LfDfmod *mod)
@@ -76,6 +80,85 @@ print_asset(
 	}
 }
 
+/* --record N of a prefab: what librefall draws of it */
+static void
+print_prefab(
+	LfDfmod      *mod,
+	LfDfmodAsset *a
+){
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	g_autoptr(GError) error = NULL;
+	guint i;
+	guint k;
+
+	prefab = lf_dfmod_load_prefab(mod, a, NULL, &error);
+	if (prefab == NULL) {
+		g_print("      prefab does not read: %s\n", error->message);
+		return;
+	}
+	g_print("      prefab %s: %u node(s), %u part(s), %u triangle(s), %u collider(s), "
+	        "%u unresolved reference(s)\n", prefab->source, prefab->n_nodes, prefab->parts->len,
+	        prefab->n_triangles, prefab->colliders->len, prefab->unresolved);
+	for (i = 0; i < prefab->parts->len; i++) {
+		LfDfmodPrefabPart *part;
+
+		part = (LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, i);
+		g_print("      part %s: mesh %s, %u vertices, %u submesh(es), %u triangle(s)%s\n",
+		        part->node, part->mesh->name, part->mesh->n_vertices, part->mesh->n_submeshes,
+		        part->mesh->n_triangles, part->mesh->wide_indices ? ", 32-bit indices" : "");
+		/* the part's bounds in Daggerfall units: (x, -y, z) * 40 of the root's space */
+		if (part->mesh->n_vertices > 0) {
+			gfloat lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+			gfloat hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+			const gfloat *m;
+			guint v;
+
+			m = part->matrix;
+			for (v = 0; v < part->mesh->n_vertices; v++) {
+				const gfloat *p;
+				gfloat df[3];
+				guint a;
+
+				p = &part->mesh->positions[v * 3];
+				df[0] = (m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) * 40.0f;
+				df[1] = -(m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) * 40.0f;
+				df[2] = (m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]) * 40.0f;
+				for (a = 0; a < 3; a++) {
+					lo[a] = MIN(lo[a], df[a]);
+					hi[a] = MAX(hi[a], df[a]);
+				}
+			}
+			g_print("        bounds (%.1f %.1f %.1f)-(%.1f %.1f %.1f) Daggerfall units\n",
+			        lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+		}
+		for (k = 0; k < part->materials->len; k++) {
+			LfDfmodMaterial *m;
+
+			m = (LfDfmodMaterial *)g_ptr_array_index(part->materials, k);
+			if (m == NULL)
+				g_print("        slot %u: (none)\n", k);
+			else if (m->df_archive >= 0)
+				g_print("        slot %u: TEXTURE.%03d %d%s (RuntimeMaterials)\n", k, m->df_archive,
+				        m->df_record, m->df_climate ? ", climate" : "");
+			else
+				g_print("        slot %u: %s, %s%s%s\n", k, m->name,
+				        m->texture != NULL ? lf_dfmod_asset_get_name(m->texture) : "untextured",
+				        m->cutout ? ", cut-out" : "", m->missing != NULL ? " (unresolved texture)" : "");
+		}
+	}
+	for (i = 0; i < prefab->colliders->len; i++) {
+		LfDfmodPrefabCollider *c;
+
+		c = (LfDfmodPrefabCollider *)g_ptr_array_index(prefab->colliders, i);
+		if (c->kind == LF_DFMOD_COLLIDER_BOX)
+			g_print("      collider box %.3g x %.3g x %.3g\n", c->size[0], c->size[1], c->size[2]);
+		else
+			g_print("      collider mesh %s (%u triangles)\n", c->mesh->name, c->mesh->n_triangles);
+	}
+	for (i = 0; i < prefab->skipped->len; i++)
+		g_print("      skipped %s\n", (const gchar *)g_ptr_array_index(prefab->skipped, i));
+}
+
 /* writes one exposed asset to <out>/<override path> */
 static gboolean
 extract_one(
@@ -128,6 +211,10 @@ lf_dump_cmd_dfmod(
 		if (opts->record >= 0 && (guint)opts->record != i)
 			continue;
 		print_asset(i, (LfDfmodAsset *)g_ptr_array_index(assets, i), opts->record >= 0);
+		if (opts->record >= 0 &&
+		    lf_dfmod_asset_get_kind((LfDfmodAsset *)g_ptr_array_index(assets, i)) ==
+		    LF_DFMOD_ASSET_PREFAB)
+			print_prefab(mod, (LfDfmodAsset *)g_ptr_array_index(assets, i));
 	}
 
 	if (opts->out == NULL)

@@ -1,0 +1,1229 @@
+/*
+ * lf-dfmod-prefab.c - the prefabs of .dfmod bundles (MeshReplacement)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Parts ported from Daggerfall Unity (MIT License,
+ * Copyright (C) 2009-2023 Daggerfall Workshop, http://www.dfworkshop.net):
+ * Assets/Scripts/Utility/AssetInjection/MeshReplacement.cs (original
+ * author Uncanny_Valley, contributor TheLacus): the prefab naming of
+ * GetName() (lf_dfmod_prefab_name_model()) and the root transform rule
+ * of ImportCustomGameobject(); RuntimeMaterials.cs (TheLacus): the
+ * Daggerfall materials a prefab's renderer gets at run time;
+ * TextureReplacement.IsDaggerfallTexture(): the material names
+ * FinaliseMaterials() swaps for a replaced Daggerfall texture.  See
+ * docs/licenses.org.
+ *
+ * A prefab in a mod bundle is a GameObject with components, built by
+ * Unity's serializer: a Transform whose m_Children are more Transforms,
+ * each with its GameObject.  This file walks that hierarchy through the
+ * bundle's type trees and collects what librefall draws: each
+ * MeshFilter's Mesh with its MeshRenderer's materials, placed by the
+ * product of the Transforms down to it; the MeshCollider and BoxCollider
+ * shapes; and the RuntimeMaterials component (a Daggerfall Unity script
+ * whose serialized fields name Daggerfall textures per material slot).
+ * Other scripts (CustomDoor ...), lights and particle systems are listed
+ * as skipped.  The conversion into an LfMesh (Daggerfall units,
+ * textures, collision) is the model registry's
+ * (assets/lf-model-registry-prefab.c).
+ */
+
+#include "librefall.h"
+#include "mod/lf-dfmod-private.h"
+
+#include <math.h>
+#include <string.h>
+
+/* Transform hierarchies deeper than this are refused (real ones stay below 10) */
+#define MAX_DEPTH (64)
+
+/* the caches a bundle keeps for its prefabs (object data of the LfDfmod) */
+typedef struct {
+	GHashTable *meshes;    /* "file:path" -> LfUnityMesh* */
+	GHashTable *materials; /* "file:path" -> LfDfmodMaterial* */
+	GHashTable *prefabs;   /* LfDfmodAsset* -> LfDfmodPrefab* */
+	GHashTable *scripts;   /* "file:path" -> class name */
+} PrefabCache;
+
+static GQuark
+cache_quark(void)
+{
+	return g_quark_from_static_string("lf-dfmod-prefab-cache");
+}
+
+static void
+cache_free(gpointer data)
+{
+	PrefabCache *c;
+
+	c = (PrefabCache *)data;
+	g_hash_table_unref(c->meshes);
+	g_hash_table_unref(c->materials);
+	g_hash_table_unref(c->prefabs);
+	g_hash_table_unref(c->scripts);
+	g_free(c);
+}
+
+static PrefabCache *
+cache_of(LfDfmod *mod)
+{
+	PrefabCache *c;
+
+	c = (PrefabCache *)g_object_get_qdata(G_OBJECT(mod), cache_quark());
+	if (c != NULL)
+		return c;
+	c = g_new0(PrefabCache, 1);
+	c->meshes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                  (GDestroyNotify)lf_unity_mesh_unref);
+	c->materials = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                     (GDestroyNotify)lf_dfmod_material_unref);
+	c->prefabs = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
+	                                   (GDestroyNotify)lf_dfmod_prefab_unref);
+	c->scripts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	g_object_set_qdata_full(G_OBJECT(mod), cache_quark(), c, cache_free);
+	return c;
+}
+
+void
+lf_dfmod_clear_prefab_cache(LfDfmod *self)
+{
+	g_return_if_fail(LF_IS_DFMOD(self));
+	g_object_set_qdata(G_OBJECT(self), cache_quark(), NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/* records                                                            */
+/* ------------------------------------------------------------------ */
+
+LfDfmodMaterial *
+lf_dfmod_material_ref(LfDfmodMaterial *material)
+{
+	g_return_val_if_fail(material != NULL, NULL);
+	g_atomic_int_inc(&material->ref_count);
+	return material;
+}
+
+void
+lf_dfmod_material_unref(LfDfmodMaterial *material)
+{
+	if (material == NULL || !g_atomic_int_dec_and_test(&material->ref_count))
+		return;
+	g_free(material->name);
+	g_free(material->key);
+	g_clear_pointer(&material->texture, lf_dfmod_asset_unref);
+	g_free(material->missing);
+	g_free(material);
+}
+
+static LfDfmodMaterial *
+material_new(
+	const gchar *name,
+	const gchar *key
+){
+	LfDfmodMaterial *m;
+
+	m = g_new0(LfDfmodMaterial, 1);
+	m->ref_count = 1;
+	m->name = g_strdup(name != NULL ? name : "");
+	m->key = g_strdup(key);
+	m->color[0] = m->color[1] = m->color[2] = m->color[3] = 1.0f;
+	m->scale[0] = m->scale[1] = 1.0f;
+	m->df_archive = -1;
+	m->df_record = -1;
+	m->named_archive = -1;
+	m->named_record = -1;
+	return m;
+}
+
+static void
+part_free(gpointer data)
+{
+	LfDfmodPrefabPart *p;
+
+	p = (LfDfmodPrefabPart *)data;
+	lf_unity_mesh_unref(p->mesh);
+	g_ptr_array_unref(p->materials);
+	g_free(p->node);
+	g_free(p);
+}
+
+static void
+collider_free(gpointer data)
+{
+	LfDfmodPrefabCollider *c;
+
+	c = (LfDfmodPrefabCollider *)data;
+	if (c->mesh != NULL)
+		lf_unity_mesh_unref(c->mesh);
+	g_free(c);
+}
+
+LfDfmodPrefab *
+lf_dfmod_prefab_ref(LfDfmodPrefab *prefab)
+{
+	g_return_val_if_fail(prefab != NULL, NULL);
+	g_atomic_int_inc(&prefab->ref_count);
+	return prefab;
+}
+
+void
+lf_dfmod_prefab_unref(LfDfmodPrefab *prefab)
+{
+	if (prefab == NULL || !g_atomic_int_dec_and_test(&prefab->ref_count))
+		return;
+	g_free(prefab->name);
+	g_free(prefab->source);
+	g_ptr_array_unref(prefab->parts);
+	g_ptr_array_unref(prefab->colliders);
+	g_ptr_array_unref(prefab->skipped);
+	g_free(prefab);
+}
+
+/* ------------------------------------------------------------------ */
+/* naming (MeshReplacement.GetName)                                   */
+/* ------------------------------------------------------------------ */
+
+guint32
+lf_dfmod_prefab_name_model(
+	const gchar  *name,
+	const gchar **out_variant,
+	gboolean     *out_billboard
+){
+	static const gchar *const climates[] = { "Mountain", "Temperate", "Swamp" };
+	static const gchar *const seasons[] = { "Fall", "Spring", "Summer", "Winter" };
+	const gchar *p;
+	const gchar *rest;
+	guint64 id;
+	guint c;
+	guint k;
+
+	if (out_variant != NULL)
+		*out_variant = NULL;
+	if (out_billboard != NULL)
+		*out_billboard = FALSE;
+	if (name == NULL || !g_ascii_isdigit(name[0]))
+		return 0;
+
+	/* --- the leading number --- */
+	id = 0;
+	for (p = name; g_ascii_isdigit(*p); p++) {
+		id = id * 10 + (guint64)(*p - '0');
+		if (id > G_MAXUINT32)
+			return 0;
+	}
+	if (*p == '\0')
+		return (guint32)id;
+	if (*p != '_' || p[1] == '\0')
+		return 0;
+	rest = p + 1;
+
+	/* --- "<archive>_<record>": a billboard (GetName(archive, record)) --- */
+	for (p = rest; g_ascii_isdigit(*p); p++)
+		;
+	if (*p == '\0') {
+		if (id < 512 && out_billboard != NULL)
+			*out_billboard = TRUE;
+		return 0;
+	}
+
+	/* --- "<id>_Desert" or "<id>_<Climate><Season>" --- */
+	if (g_ascii_strcasecmp(rest, "Desert") == 0) {
+		if (out_variant != NULL)
+			*out_variant = rest;
+		return (guint32)id;
+	}
+	for (c = 0; c < G_N_ELEMENTS(climates); c++) {
+		gsize n;
+
+		n = strlen(climates[c]);
+		if (g_ascii_strncasecmp(rest, climates[c], n) != 0)
+			continue;
+		for (k = 0; k < G_N_ELEMENTS(seasons); k++) {
+			if (g_ascii_strcasecmp(rest + n, seasons[k]) == 0) {
+				if (out_variant != NULL)
+					*out_variant = rest;
+				return (guint32)id;
+			}
+		}
+	}
+	return 0;
+}
+
+/*
+ * named_texture:
+ * TextureReplacement.IsDaggerfallTexture(): "AAA_R-0" or "AAA_RR-0"
+ * (three archive digits, one or two record digits, frame 0).
+ */
+static gboolean
+named_texture(
+	const gchar *name,
+	gint        *archive,
+	gint        *record
+){
+	gsize n;
+	guint k;
+
+	n = name != NULL ? strlen(name) : 0;
+	if (n < 6 || name[3] != '_' || !g_str_has_suffix(name, "-0"))
+		return FALSE;
+	for (k = 0; k < 3; k++) {
+		if (!g_ascii_isdigit(name[k]))
+			return FALSE;
+	}
+	*archive = (name[0] - '0') * 100 + (name[1] - '0') * 10 + (name[2] - '0');
+	if (name[5] == '-' && g_ascii_isdigit(name[4]) && n == 7) {
+		*record = name[4] - '0';
+		return TRUE;
+	}
+	if (n == 8 && name[6] == '-' && g_ascii_isdigit(name[4]) && g_ascii_isdigit(name[5])) {
+		*record = (name[4] - '0') * 10 + (name[5] - '0');
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* ------------------------------------------------------------------ */
+/* matrices (column-major, Unity space)                               */
+/* ------------------------------------------------------------------ */
+
+static void
+mat_identity(gfloat *m)
+{
+	memset(m, 0, sizeof(gfloat) * 16);
+	m[0] = m[5] = m[10] = m[15] = 1.0f;
+}
+
+/* out = a * b (out may not alias) */
+static void
+mat_mul(
+	const gfloat *a,
+	const gfloat *b,
+	gfloat       *out
+){
+	guint c;
+	guint r;
+	guint k;
+
+	for (c = 0; c < 4; c++) {
+		for (r = 0; r < 4; r++) {
+			gfloat sum;
+
+			sum = 0.0f;
+			for (k = 0; k < 4; k++)
+				sum += a[k * 4 + r] * b[c * 4 + k];
+			out[c * 4 + r] = sum;
+		}
+	}
+}
+
+/* T * R * S of a Transform (the quaternion normalized first) */
+static void
+mat_trs(
+	const gfloat *t,
+	const gfloat *q_in,
+	const gfloat *s,
+	gfloat       *m
+){
+	gfloat q[4];
+	gfloat len;
+	gfloat x;
+	gfloat y;
+	gfloat z;
+	gfloat w;
+
+	len = sqrtf(q_in[0] * q_in[0] + q_in[1] * q_in[1] + q_in[2] * q_in[2] + q_in[3] * q_in[3]);
+	if (len < 1e-12f || !isfinite(len)) {
+		q[0] = q[1] = q[2] = 0.0f;
+		q[3] = 1.0f;
+	} else {
+		q[0] = q_in[0] / len;
+		q[1] = q_in[1] / len;
+		q[2] = q_in[2] / len;
+		q[3] = q_in[3] / len;
+	}
+	x = q[0];
+	y = q[1];
+	z = q[2];
+	w = q[3];
+
+	/* the rotation's columns, each scaled */
+	m[0] = (1.0f - 2.0f * (y * y + z * z)) * s[0];
+	m[1] = (2.0f * (x * y + z * w)) * s[0];
+	m[2] = (2.0f * (x * z - y * w)) * s[0];
+	m[3] = 0.0f;
+	m[4] = (2.0f * (x * y - z * w)) * s[1];
+	m[5] = (1.0f - 2.0f * (x * x + z * z)) * s[1];
+	m[6] = (2.0f * (y * z + x * w)) * s[1];
+	m[7] = 0.0f;
+	m[8] = (2.0f * (x * z + y * w)) * s[2];
+	m[9] = (2.0f * (y * z - x * w)) * s[2];
+	m[10] = (1.0f - 2.0f * (x * x + y * y)) * s[2];
+	m[11] = 0.0f;
+	m[12] = t[0];
+	m[13] = t[1];
+	m[14] = t[2];
+	m[15] = 1.0f;
+}
+
+/* a Vector3f / Quaternionf / ColorRGBA field as floats; FALSE when absent */
+static gboolean
+read_floats(
+	LfUnityValue *value,
+	const gchar  *path,
+	const gchar  *const *names,
+	guint         n,
+	gfloat       *out
+){
+	LfUnityValue *v;
+	guint i;
+
+	v = lf_unity_value_get(value, path);
+	if (v == NULL || v->kind != LF_UNITY_VALUE_STRUCT)
+		return FALSE;
+	for (i = 0; i < n; i++) {
+		LfUnityValue *c;
+
+		c = lf_unity_value_get(v, names[i]);
+		if (c == NULL || c->kind != LF_UNITY_VALUE_FLOAT || !isfinite(c->f))
+			return FALSE;
+		out[i] = (gfloat)c->f;
+	}
+	return TRUE;
+}
+
+static const gchar *const XYZ[] = { "x", "y", "z" };
+static const gchar *const XYZW[] = { "x", "y", "z", "w" };
+static const gchar *const RGBA[] = { "r", "g", "b", "a" };
+
+/* ------------------------------------------------------------------ */
+/* references                                                         */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+	LfDfmod             *mod;   /* borrowed */
+	guint                file;
+	LfUnityAssetFile    *f;
+	const LfUnityObject *o;
+} Ref;
+
+typedef struct {
+	LfDfmod       *self;
+	GPtrArray     *mods;
+	LfDfmodPrefab *prefab;
+	GHashTable    *visited;   /* "mod:file:path" of the Transforms walked */
+} Walk;
+
+static gchar *
+ref_key(const Ref *r)
+{
+	return g_strdup_printf("%u:%" G_GINT64_FORMAT, r->file, r->o->path_id);
+}
+
+/*
+ * resolve:
+ * The object a PPtr (@pptr: m_FileID, m_PathID) of an object in
+ * @from names.  A null reference (path id 0) is FALSE quietly; one that
+ * names an external file no loaded bundle has, or a missing object, is
+ * FALSE, logged and counted.  @what describes the reference for logs.
+ */
+static gboolean
+resolve(
+	Walk         *w,
+	const Ref    *from,
+	LfUnityValue *pptr,
+	Ref          *out,
+	const gchar  *what
+){
+	gint64 file_id;
+	gint64 path_id;
+	guint i;
+
+	if (pptr == NULL)
+		return FALSE;
+	file_id = lf_unity_value_get_int(pptr, "m_FileID", 0);
+	path_id = lf_unity_value_get_int(pptr, "m_PathID", 0);
+	if (path_id == 0)
+		return FALSE;
+
+	out->mod = from->mod;
+	out->file = from->file;
+	out->f = from->f;
+	if (file_id != 0) {
+		const gchar *external;
+		gboolean found;
+
+		external = file_id > 0 && (guint64)file_id <= from->f->externals->len ?
+		           (const gchar *)g_ptr_array_index(from->f->externals, file_id - 1) : NULL;
+		found = FALSE;
+		/* this bundle's other files first, then the other loaded bundles */
+		if (external != NULL) {
+			gint at;
+
+			at = lf_dfmod_find_file_by_node(from->mod, external);
+			if (at >= 0) {
+				out->file = (guint)at;
+				found = TRUE;
+			}
+			for (i = 0; !found && w->mods != NULL && i < w->mods->len; i++) {
+				LfDfmod *m;
+
+				m = (LfDfmod *)g_ptr_array_index(w->mods, i);
+				if (m == from->mod)
+					continue;
+				at = lf_dfmod_find_file_by_node(m, external);
+				if (at >= 0) {
+					out->mod = m;
+					out->file = (guint)at;
+					found = TRUE;
+				}
+			}
+		}
+		if (!found) {
+			w->prefab->unresolved++;
+			g_debug("prefab %s: %s names %s, which no loaded bundle holds", w->prefab->name,
+			        what, external != NULL ? external : "an unknown external file");
+			return FALSE;
+		}
+		out->f = lf_dfmod_get_file(out->mod, out->file);
+	}
+	out->o = out->f != NULL ? lf_unity_asset_file_find_object(out->f, path_id) : NULL;
+	if (out->o == NULL) {
+		w->prefab->unresolved++;
+		g_debug("prefab %s: %s names object %" G_GINT64_FORMAT ", which its file lacks",
+		        w->prefab->name, what, path_id);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* reads a resolved object through its type tree */
+static LfUnityValue *
+read_ref(
+	const Ref  *r,
+	GError    **error
+){
+	return lf_unity_asset_file_read_object(r->f, r->o, error);
+}
+
+/* ------------------------------------------------------------------ */
+/* meshes and materials                                               */
+/* ------------------------------------------------------------------ */
+
+/* the decoded Mesh @r (cached per bundle object); NULL with @error */
+static LfUnityMesh *
+load_mesh(
+	const Ref  *r,
+	GError    **error
+){
+	g_autoptr(LfUnityValue) v = NULL;
+	g_autoptr(GBytes) stream = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *source = NULL;
+	PrefabCache *cache;
+	LfUnityMesh *mesh;
+	GBytes *inline_data;
+
+	if (r->o->class_id != LF_UNITY_CLASS_MESH) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "object %" G_GINT64_FORMAT " is class %d, not a Mesh", r->o->path_id,
+		            r->o->class_id);
+		return NULL;
+	}
+	cache = cache_of(r->mod);
+	key = ref_key(r);
+	mesh = (LfUnityMesh *)g_hash_table_lookup(cache->meshes, key);
+	if (mesh != NULL)
+		return lf_unity_mesh_ref(mesh);
+
+	v = read_ref(r, error);
+	if (v == NULL)
+		return NULL;
+	/* vertex data streamed from the .resS node when m_DataSize is empty */
+	inline_data = lf_unity_value_get_bytes(v, "m_VertexData/m_DataSize");
+	source = lf_unity_value_dup_string(v, "m_StreamData/path");
+	if ((inline_data == NULL || g_bytes_get_size(inline_data) == 0) && source != NULL &&
+	    source[0] != '\0') {
+		stream = lf_dfmod_read_resource(r->mod, source,
+		                                lf_unity_value_get_int(v, "m_StreamData/offset", -1),
+		                                lf_unity_value_get_int(v, "m_StreamData/size", -1), error);
+		if (stream == NULL)
+			return NULL;
+	}
+	mesh = lf_unity_mesh_decode(v, r->f->unity_version, stream, error);
+	if (mesh == NULL)
+		return NULL;
+	g_hash_table_insert(cache->meshes, g_steal_pointer(&key), lf_unity_mesh_ref(mesh));
+	return mesh;
+}
+
+/* the pair named @key of a Unity map (m_TexEnvs, m_Floats, m_Colors), or NULL */
+static LfUnityValue *
+map_find(
+	LfUnityValue *material,
+	const gchar  *map,
+	const gchar  *key
+){
+	LfUnityValue *list;
+	gsize n;
+	guint i;
+
+	list = lf_unity_value_get(material, map);
+	if (list == NULL || list->kind != LF_UNITY_VALUE_ARRAY)
+		return NULL;
+	n = strlen(key);
+	for (i = 0; i < list->children->len; i++) {
+		LfUnityValue *pair;
+		GBytes *first;
+		const gchar *p;
+		gsize len;
+
+		pair = (LfUnityValue *)g_ptr_array_index(list->children, i);
+		first = lf_unity_value_get_bytes(pair, "first");
+		if (first == NULL)
+			continue;
+		p = (const gchar *)g_bytes_get_data(first, &len);
+		if (len == n && p != NULL && memcmp(p, key, n) == 0)
+			return lf_unity_value_get(pair, "second");
+	}
+	return NULL;
+}
+
+/* whether the material is alpha tested or blended: the Standard shader's
+ * _Mode, its keywords, or a render queue past the opaque ones */
+static gboolean
+material_cutout(LfUnityValue *v)
+{
+	g_autofree gchar *keywords = NULL;
+	LfUnityValue *mode;
+
+	mode = map_find(v, "m_SavedProperties/m_Floats", "_Mode");
+	if (mode != NULL && mode->kind == LF_UNITY_VALUE_FLOAT && mode->f >= 0.5)
+		return TRUE;
+	keywords = lf_unity_value_dup_string(v, "m_ShaderKeywords");
+	if (keywords != NULL && (strstr(keywords, "_ALPHATEST_ON") != NULL ||
+	                         strstr(keywords, "_ALPHABLEND_ON") != NULL ||
+	                         strstr(keywords, "_ALPHAPREMULTIPLY_ON") != NULL))
+		return TRUE;
+	return lf_unity_value_get_int(v, "m_CustomRenderQueue", -1) >= 2450;
+}
+
+/*
+ * load_material:
+ * The Material @r (cached per bundle object): its name, _MainTex (or
+ * _BaseMap) with scale and offset, _Color (or _BaseColor) and whether
+ * it cuts out.  A texture reference that does not resolve to a
+ * Texture2D asset leaves the material untextured with @missing set.
+ */
+static LfDfmodMaterial *
+load_material(
+	Walk       *w,
+	const Ref  *r
+){
+	g_autoptr(LfUnityValue) v = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *full_key = NULL;
+	LfDfmodMaterial *m;
+	LfUnityValue *tex;
+	LfUnityValue *color;
+	PrefabCache *cache;
+	Ref t;
+
+	cache = cache_of(r->mod);
+	key = ref_key(r);
+	m = (LfDfmodMaterial *)g_hash_table_lookup(cache->materials, key);
+	if (m != NULL)
+		return lf_dfmod_material_ref(m);
+
+	if (r->o->class_id != LF_UNITY_CLASS_MATERIAL) {
+		w->prefab->unresolved++;
+		g_debug("prefab %s: a material slot names class %d", w->prefab->name, r->o->class_id);
+		return NULL;
+	}
+	v = read_ref(r, &error);
+	if (v == NULL) {
+		w->prefab->unresolved++;
+		g_debug("prefab %s: material %" G_GINT64_FORMAT " unreadable: %s", w->prefab->name,
+		        r->o->path_id, error->message);
+		return NULL;
+	}
+	name = lf_unity_value_dup_string(v, "m_Name");
+	full_key = g_strdup_printf("%s#%s", lf_dfmod_get_name(r->mod), key);
+	m = material_new(name, full_key);
+	(void)named_texture(m->name, &m->named_archive, &m->named_record);
+	m->cutout = material_cutout(v);
+
+	/* --- colour --- */
+	color = map_find(v, "m_SavedProperties/m_Colors", "_Color");
+	if (color == NULL)
+		color = map_find(v, "m_SavedProperties/m_Colors", "_BaseColor");
+	if (color != NULL && !read_floats(color, "", RGBA, 4, m->color))
+		m->color[0] = m->color[1] = m->color[2] = m->color[3] = 1.0f;
+
+	/* --- the main texture, its scale and offset --- */
+	tex = map_find(v, "m_SavedProperties/m_TexEnvs", "_MainTex");
+	if (tex == NULL)
+		tex = map_find(v, "m_SavedProperties/m_TexEnvs", "_BaseMap");
+	if (tex != NULL) {
+		gfloat st[2];
+		Ref from;
+
+		if (read_floats(tex, "m_Scale", XYZ, 2, st)) {
+			m->scale[0] = st[0];
+			m->scale[1] = st[1];
+		}
+		if (read_floats(tex, "m_Offset", XYZ, 2, st)) {
+			m->offset[0] = st[0];
+			m->offset[1] = st[1];
+		}
+		from = *r;
+		if (resolve(w, &from, lf_unity_value_get(tex, "m_Texture"), &t, "a material's _MainTex")) {
+			LfDfmodAsset *asset;
+
+			asset = lf_dfmod_find_object_asset(t.mod, t.file, t.o->path_id);
+			if (asset != NULL && lf_dfmod_asset_get_kind(asset) == LF_DFMOD_ASSET_TEXTURE) {
+				m->texture = lf_dfmod_asset_ref(asset);
+				/* borrowed: a reference would make a cycle through the
+				 * bundle's own material cache */
+				m->texture_mod = t.mod;
+			} else {
+				m->missing = g_strdup_printf("its texture (object %" G_GINT64_FORMAT
+				                             ", class %d) is not a texture librefall reads",
+				                             t.o->path_id, t.o->class_id);
+			}
+		} else {
+			gint64 path_id;
+
+			path_id = lf_unity_value_get_int(tex, "m_Texture/m_PathID", 0);
+			if (path_id != 0)
+				m->missing = g_strdup_printf("its texture reference (object %" G_GINT64_FORMAT
+				                             ") does not resolve", path_id);
+		}
+	}
+	if (m->missing != NULL)
+		g_debug("prefab %s: material %s: %s; drawn untextured", w->prefab->name, m->name,
+		        m->missing);
+
+	g_hash_table_insert(cache->materials, g_steal_pointer(&key), lf_dfmod_material_ref(m));
+	return m;
+}
+
+/* a RuntimeMaterials entry as a material drawing a Daggerfall texture */
+static LfDfmodMaterial *
+runtime_material(
+	gint     archive,
+	gint     record,
+	gboolean climate
+){
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *name = NULL;
+	LfDfmodMaterial *m;
+
+	key = g_strdup_printf("df#%d_%d", archive, record);
+	name = g_strdup_printf("TEXTURE.%03d [Index=%d]", archive, record);
+	m = material_new(name, key);
+	m->df_archive = archive;
+	m->df_record = record;
+	m->df_climate = climate;
+	return m;
+}
+
+/* the class name of a MonoBehaviour's script (cached), or NULL */
+static const gchar *
+script_name(
+	Walk         *w,
+	const Ref    *component,
+	LfUnityValue *behaviour
+){
+	g_autoptr(LfUnityValue) v = NULL;
+	g_autofree gchar *key = NULL;
+	PrefabCache *cache;
+	const gchar *name;
+	Ref s;
+
+	if (!resolve(w, component, lf_unity_value_get(behaviour, "m_Script"), &s, "a script"))
+		return NULL;
+	cache = cache_of(s.mod);
+	key = ref_key(&s);
+	name = (const gchar *)g_hash_table_lookup(cache->scripts, key);
+	if (name != NULL)
+		return name;
+	v = read_ref(&s, NULL);
+	if (v == NULL)
+		return NULL;
+	g_hash_table_insert(cache->scripts, g_strdup(key), lf_unity_value_dup_string(v, "m_ClassName"));
+	return (const gchar *)g_hash_table_lookup(cache->scripts, key);
+}
+
+/* ------------------------------------------------------------------ */
+/* the hierarchy                                                      */
+/* ------------------------------------------------------------------ */
+
+/* what one GameObject carries, gathered from its components */
+typedef struct {
+	Ref           filter_mesh;
+	gboolean      has_filter;
+	LfUnityValue *renderer;     /* owned */
+	Ref           renderer_ref;
+	LfUnityValue *runtime;      /* the RuntimeMaterials component, owned */
+} Node;
+
+static void
+node_clear(Node *n)
+{
+	g_clear_pointer(&n->renderer, lf_unity_value_free);
+	g_clear_pointer(&n->runtime, lf_unity_value_free);
+}
+
+static gboolean
+component_enabled(LfUnityValue *v)
+{
+	return lf_unity_value_get_int(v, "m_Enabled", 1) != 0;
+}
+
+/* a collider of the GameObject at @path */
+static void
+add_collider(
+	Walk         *w,
+	const Ref    *component,
+	LfUnityValue *v,
+	const gfloat *matrix,
+	const gchar  *path
+){
+	LfDfmodPrefabCollider *c;
+
+	if (!component_enabled(v) || lf_unity_value_get_int(v, "m_IsTrigger", 0) != 0)
+		return;
+	c = g_new0(LfDfmodPrefabCollider, 1);
+	memcpy(c->matrix, matrix, sizeof(c->matrix));
+	if (component->o->class_id == LF_UNITY_CLASS_BOX_COLLIDER) {
+		c->kind = LF_DFMOD_COLLIDER_BOX;
+		if (!read_floats(v, "m_Size", XYZ, 3, c->size) ||
+		    !read_floats(v, "m_Center", XYZ, 3, c->center)) {
+			g_debug("prefab %s: the BoxCollider on %s has no size; skipped", w->prefab->name, path);
+			g_free(c);
+			return;
+		}
+	} else {
+		g_autoptr(GError) error = NULL;
+		Ref mesh;
+
+		c->kind = LF_DFMOD_COLLIDER_MESH;
+		if (!resolve(w, component, lf_unity_value_get(v, "m_Mesh"), &mesh, "a MeshCollider")) {
+			g_free(c);
+			return;
+		}
+		c->mesh = load_mesh(&mesh, &error);
+		if (c->mesh == NULL) {
+			w->prefab->unresolved++;
+			g_debug("prefab %s: the MeshCollider on %s: %s", w->prefab->name, path, error->message);
+			g_free(c);
+			return;
+		}
+	}
+	g_ptr_array_add(w->prefab->colliders, c);
+}
+
+/* reads the components of GameObject @go into @node */
+static gboolean
+read_components(
+	Walk          *w,
+	const Ref     *go_ref,
+	LfUnityValue  *go,
+	const gfloat  *matrix,
+	const gchar   *path,
+	Node          *node,
+	GError       **error
+){
+	LfUnityValue *list;
+	guint i;
+
+	list = lf_unity_value_get(go, "m_Component");
+	if (list == NULL || list->kind != LF_UNITY_VALUE_ARRAY) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "prefab %s: GameObject %s has no component list", w->prefab->name, path);
+		return FALSE;
+	}
+	for (i = 0; i < list->children->len; i++) {
+		g_autoptr(LfUnityValue) v = NULL;
+		g_autoptr(GError) local = NULL;
+		LfUnityValue *pair;
+		LfUnityValue *pptr;
+		const gchar *cls;
+		Ref c;
+
+		pair = (LfUnityValue *)g_ptr_array_index(list->children, i);
+		/* 2019: ComponentPair { component }; Unity 5: pair { first, second } */
+		pptr = lf_unity_value_get(pair, "component");
+		if (pptr == NULL)
+			pptr = lf_unity_value_get(pair, "second");
+		if (!resolve(w, go_ref, pptr, &c, "a component"))
+			continue;
+
+		switch (c.o->class_id) {
+		case LF_UNITY_CLASS_TRANSFORM:
+		case LF_UNITY_CLASS_RECT_TRANSFORM:
+			break;   /* the walk's own */
+		case LF_UNITY_CLASS_MESH_FILTER:
+			v = read_ref(&c, &local);
+			if (v == NULL)
+				break;
+			node->has_filter = resolve(w, &c, lf_unity_value_get(v, "m_Mesh"), &node->filter_mesh,
+			                           "a MeshFilter");
+			break;
+		case LF_UNITY_CLASS_MESH_RENDERER:
+			v = read_ref(&c, &local);
+			if (v != NULL && node->renderer == NULL) {
+				node->renderer = (LfUnityValue *)g_steal_pointer(&v);
+				node->renderer_ref = c;
+			}
+			break;
+		case LF_UNITY_CLASS_MESH_COLLIDER:
+		case LF_UNITY_CLASS_BOX_COLLIDER:
+			v = read_ref(&c, &local);
+			if (v != NULL)
+				add_collider(w, &c, v, matrix, path);
+			break;
+		case LF_UNITY_CLASS_MONO_BEHAVIOUR: {
+			const gchar *script;
+
+			v = read_ref(&c, &local);
+			if (v == NULL)
+				break;
+			script = script_name(w, &c, v);
+			if (g_strcmp0(script, "RuntimeMaterials") == 0 && component_enabled(v)) {
+				if (node->runtime == NULL)
+					node->runtime = (LfUnityValue *)g_steal_pointer(&v);
+				break;
+			}
+			g_ptr_array_add(w->prefab->skipped,
+			                g_strdup_printf("%s on %s", script != NULL ? script : "a script", path));
+			break;
+		}
+		default:
+			cls = lf_unity_class_name(c.o->class_id);
+			if (cls != NULL)
+				g_ptr_array_add(w->prefab->skipped, g_strdup_printf("%s on %s", cls, path));
+			else
+				g_ptr_array_add(w->prefab->skipped,
+				                g_strdup_printf("class %d on %s", c.o->class_id, path));
+			break;
+		}
+		if (local != NULL) {
+			w->prefab->unresolved++;
+			g_debug("prefab %s: a component of %s does not read: %s", w->prefab->name, path,
+			        local->message);
+		}
+	}
+	return TRUE;
+}
+
+/* the drawn part of @node, when it has a mesh and an enabled renderer */
+static gboolean
+add_part(
+	Walk          *w,
+	Node          *node,
+	const gfloat  *matrix,
+	const gchar   *path,
+	GError       **error
+){
+	LfDfmodPrefabPart *part;
+	LfUnityValue *slots;
+	LfUnityMesh *mesh;
+	guint i;
+
+	if (!node->has_filter || node->renderer == NULL || !component_enabled(node->renderer))
+		return TRUE;
+	mesh = load_mesh(&node->filter_mesh, error);
+	if (mesh == NULL) {
+		g_prefix_error(error, "prefab %s, %s: ", w->prefab->name, path);
+		return FALSE;
+	}
+
+	part = g_new0(LfDfmodPrefabPart, 1);
+	memcpy(part->matrix, matrix, sizeof(part->matrix));
+	part->mesh = mesh;
+	part->node = g_strdup(path);
+	part->materials = g_ptr_array_new_with_free_func((GDestroyNotify)lf_dfmod_material_unref);
+
+	/* --- the renderer's material slots --- */
+	slots = lf_unity_value_get(node->renderer, "m_Materials");
+	for (i = 0; slots != NULL && slots->kind == LF_UNITY_VALUE_ARRAY && i < slots->children->len; i++) {
+		LfDfmodMaterial *m;
+		Ref r;
+
+		m = NULL;
+		if (resolve(w, &node->renderer_ref, (LfUnityValue *)g_ptr_array_index(slots->children, i), &r,
+		            "a material slot"))
+			m = load_material(w, &r);
+		g_ptr_array_add(part->materials, m);
+	}
+
+	/* --- RuntimeMaterials: Daggerfall textures by slot (RuntimeMaterials.ApplyMaterials) --- */
+	if (node->runtime != NULL) {
+		LfUnityValue *entries;
+
+		entries = lf_unity_value_get(node->runtime, "Materials");
+		for (i = 0; entries != NULL && entries->kind == LF_UNITY_VALUE_ARRAY &&
+		            i < entries->children->len; i++) {
+			LfUnityValue *e;
+			gint64 index;
+			gint64 archive;
+			gint64 record;
+
+			e = (LfUnityValue *)g_ptr_array_index(entries->children, i);
+			index = lf_unity_value_get_int(e, "Index", -1);
+			archive = lf_unity_value_get_int(e, "Archive", -1);
+			record = lf_unity_value_get_int(e, "Record", -1);
+			if (index < 0 || index > 255 || archive < 0 || archive > 511 || record < 0 ||
+			    record > 255) {
+				g_debug("prefab %s: RuntimeMaterials on %s: entry %u (slot %" G_GINT64_FORMAT
+				        ", TEXTURE.%" G_GINT64_FORMAT " %" G_GINT64_FORMAT ") ignored",
+				        w->prefab->name, path, i, index, archive, record);
+				continue;
+			}
+			while (part->materials->len <= (guint)index)
+				g_ptr_array_add(part->materials, NULL);
+			g_clear_pointer(&g_ptr_array_index(part->materials, (guint)index),
+			                lf_dfmod_material_unref);
+			g_ptr_array_index(part->materials, (guint)index) =
+				runtime_material((gint)archive, (gint)record,
+				                 lf_unity_value_get_int(e, "ApplyClimate", 0) != 0);
+		}
+	}
+
+	/* what is drawn: submesh i with material slot i (Unity draws no
+	 * submesh without a material) */
+	for (i = 0; i < mesh->n_submeshes && i < part->materials->len; i++) {
+		if (g_ptr_array_index(part->materials, i) != NULL)
+			w->prefab->n_triangles += mesh->submeshes[i].n_indices / 3;
+	}
+	g_ptr_array_add(w->prefab->parts, part);
+	return TRUE;
+}
+
+/*
+ * walk:
+ * The GameObject of Transform @t and its subtree.  @parent is the matrix
+ * of the parent into the prefab root's space; the root (@depth 0) keeps
+ * only its scale (MeshReplacement.ImportCustomGameobject() overwrites
+ * its position and rotation with the model's, multiplies its scale).
+ */
+static gboolean
+walk(
+	Walk          *w,
+	const Ref     *t,
+	const gfloat  *parent,
+	const gchar   *parent_path,
+	guint          depth,
+	GError       **error
+){
+	g_autoptr(LfUnityValue) tv = NULL;
+	g_autoptr(LfUnityValue) gv = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *path = NULL;
+	LfUnityValue *children;
+	gfloat pos[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat rot[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+	gfloat scale[3] = { 1.0f, 1.0f, 1.0f };
+	gfloat local[16];
+	gfloat matrix[16];
+	Node node;
+	Ref go;
+	guint i;
+
+	/* --- the Transform, guarded against cycles and depth --- */
+	if (depth > MAX_DEPTH) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "prefab %s: the Transform hierarchy nests deeper than %u", w->prefab->name,
+		            MAX_DEPTH);
+		return FALSE;
+	}
+	if (t->o->class_id != LF_UNITY_CLASS_TRANSFORM && t->o->class_id != LF_UNITY_CLASS_RECT_TRANSFORM) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "prefab %s: a child of %s is class %d, not a Transform", w->prefab->name,
+		            parent_path, t->o->class_id);
+		return FALSE;
+	}
+	key = g_strdup_printf("%p:%u:%" G_GINT64_FORMAT, (gpointer)t->mod, t->file, t->o->path_id);
+	if (g_hash_table_contains(w->visited, key)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "prefab %s: the Transform hierarchy loops back to %s", w->prefab->name,
+		            parent_path);
+		return FALSE;
+	}
+	g_hash_table_add(w->visited, g_steal_pointer(&key));
+	tv = read_ref(t, error);
+	if (tv == NULL) {
+		g_prefix_error(error, "prefab %s: ", w->prefab->name);
+		return FALSE;
+	}
+
+	/* --- its GameObject: inactive ones are left out with their subtree --- */
+	if (!resolve(w, t, lf_unity_value_get(tv, "m_GameObject"), &go, "a Transform's GameObject") ||
+	    go.o->class_id != LF_UNITY_CLASS_GAME_OBJECT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "prefab %s: a Transform under %s has no GameObject", w->prefab->name,
+		            parent_path);
+		return FALSE;
+	}
+	gv = read_ref(&go, error);
+	if (gv == NULL) {
+		g_prefix_error(error, "prefab %s: ", w->prefab->name);
+		return FALSE;
+	}
+	name = lf_unity_value_dup_string(gv, "m_Name");
+	path = depth == 0 ? g_strdup(name != NULL ? name : "") :
+	       g_strdup_printf("%s/%s", parent_path, name != NULL ? name : "");
+	if (lf_unity_value_get_int(gv, "m_IsActive", 1) == 0)
+		return TRUE;
+	w->prefab->n_nodes++;
+
+	/* --- its matrix into the root's space --- */
+	if (!read_floats(tv, "m_LocalPosition", XYZ, 3, pos) ||
+	    !read_floats(tv, "m_LocalRotation", XYZW, 4, rot) ||
+	    !read_floats(tv, "m_LocalScale", XYZ, 3, scale)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "prefab %s: the Transform of %s lacks its position, rotation or scale",
+		            w->prefab->name, path);
+		return FALSE;
+	}
+	if (depth == 0) {
+		static const gfloat zero[3] = { 0.0f, 0.0f, 0.0f };
+		static const gfloat none[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+		mat_trs(zero, none, scale, local);
+	} else {
+		mat_trs(pos, rot, scale, local);
+	}
+	mat_mul(parent, local, matrix);
+
+	/* --- components: mesh, renderer, colliders, scripts --- */
+	memset(&node, 0, sizeof(node));
+	if (!read_components(w, &go, gv, matrix, path, &node, error) ||
+	    !add_part(w, &node, matrix, path, error)) {
+		node_clear(&node);
+		return FALSE;
+	}
+	node_clear(&node);
+
+	/* --- the children --- */
+	children = lf_unity_value_get(tv, "m_Children");
+	for (i = 0; children != NULL && children->kind == LF_UNITY_VALUE_ARRAY &&
+	            i < children->children->len; i++) {
+		Ref child;
+
+		if (!resolve(w, t, (LfUnityValue *)g_ptr_array_index(children->children, i), &child,
+		             "a child Transform"))
+			continue;
+		if (!walk(w, &child, matrix, path, depth + 1, error))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* the Transform among a GameObject's components */
+static gboolean
+find_transform(
+	Walk         *w,
+	const Ref    *go_ref,
+	LfUnityValue *go,
+	Ref          *out
+){
+	LfUnityValue *list;
+	guint i;
+
+	list = lf_unity_value_get(go, "m_Component");
+	for (i = 0; list != NULL && list->kind == LF_UNITY_VALUE_ARRAY && i < list->children->len; i++) {
+		LfUnityValue *pair;
+		LfUnityValue *pptr;
+
+		pair = (LfUnityValue *)g_ptr_array_index(list->children, i);
+		pptr = lf_unity_value_get(pair, "component");
+		if (pptr == NULL)
+			pptr = lf_unity_value_get(pair, "second");
+		if (resolve(w, go_ref, pptr, out, "a component") &&
+		    (out->o->class_id == LF_UNITY_CLASS_TRANSFORM ||
+		     out->o->class_id == LF_UNITY_CLASS_RECT_TRANSFORM))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+LfDfmodPrefab *
+lf_dfmod_load_prefab(
+	LfDfmod       *self,
+	LfDfmodAsset  *asset,
+	GPtrArray     *mods,
+	GError       **error
+){
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	g_autoptr(LfUnityValue) go = NULL;
+	g_autoptr(GHashTable) visited = NULL;
+	PrefabCache *cache;
+	LfDfmodPrefab *cached;
+	gfloat identity[16];
+	Walk w;
+	Ref root;
+	Ref transform;
+
+	g_return_val_if_fail(LF_IS_DFMOD(self), NULL);
+	g_return_val_if_fail(asset != NULL, NULL);
+
+	cache = cache_of(self);
+	cached = (LfDfmodPrefab *)g_hash_table_lookup(cache->prefabs, asset);
+	if (cached != NULL)
+		return lf_dfmod_prefab_ref(cached);
+
+	/* --- the prefab record --- */
+	prefab = g_new0(LfDfmodPrefab, 1);
+	prefab->ref_count = 1;
+	prefab->name = g_strdup(lf_dfmod_asset_get_name(asset));
+	prefab->source = g_strdup_printf("dfmod:%s/%s", lf_dfmod_get_name(self),
+	                                 lf_dfmod_asset_get_container(asset) != NULL ?
+	                                 lf_dfmod_asset_get_container(asset) : prefab->name);
+	prefab->parts = g_ptr_array_new_with_free_func(part_free);
+	prefab->colliders = g_ptr_array_new_with_free_func(collider_free);
+	prefab->skipped = g_ptr_array_new_with_free_func(g_free);
+
+	/* --- the root GameObject and its Transform --- */
+	root.mod = self;
+	root.file = lf_dfmod_asset_get_file_index(asset);
+	root.f = lf_dfmod_get_file(self, root.file);
+	root.o = root.f != NULL ? lf_unity_asset_file_find_object(root.f, lf_dfmod_asset_get_path_id(asset))
+	                        : NULL;
+	if (root.o == NULL || root.o->class_id != LF_UNITY_CLASS_GAME_OBJECT) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s is not a GameObject of %s",
+		            prefab->name, lf_dfmod_get_name(self));
+		return NULL;
+	}
+	go = read_ref(&root, error);
+	if (go == NULL) {
+		g_prefix_error(error, "prefab %s: ", prefab->name);
+		return NULL;
+	}
+
+	visited = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	w.self = self;
+	w.mods = mods;
+	w.prefab = prefab;
+	w.visited = visited;
+	if (!find_transform(&w, &root, go, &transform)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "prefab %s has no Transform",
+		            prefab->name);
+		return NULL;
+	}
+	mat_identity(identity);
+	if (!walk(&w, &transform, identity, "", 0, error))
+		return NULL;
+
+	g_debug("prefab %s (%s): %u node(s), %u mesh part(s), %u triangle(s), %u collider(s), "
+	        "%u component(s) skipped, %u reference(s) unresolved", prefab->name, prefab->source,
+	        prefab->n_nodes, prefab->parts->len, prefab->n_triangles, prefab->colliders->len,
+	        prefab->skipped->len, prefab->unresolved);
+	g_hash_table_insert(cache->prefabs, asset, lf_dfmod_prefab_ref(prefab));
+	return (LfDfmodPrefab *)g_steal_pointer(&prefab);
+}

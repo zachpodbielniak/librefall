@@ -15,6 +15,8 @@
  *   the object table, and a type-tree driven value reader;
  * - Texture2D pixel decoding (RGBA32, ARGB32, BGRA32, RGB24, Alpha8,
  *   RGB565, ARGB4444, RGBA4444, DXT1, DXT5);
+ * - Mesh decoding (vertex channels and streams, 16 / 32-bit index
+ *   buffers, submeshes) for the prefabs of mod bundles;
  * - FSB5 sound banks (AudioClip resources) to WAV / MP3.
  *
  * Everything here works from public format descriptions of Unity's
@@ -206,6 +208,7 @@ typedef struct {
 	GArray        *types;     /* LfUnityType */
 	GArray        *objects;   /* LfUnityObject */
 	GPtrArray     *externals; /* gchar* path names */
+	GHashTable    *by_path;   /* path id -> index + 1 into objects */
 } LfUnityAssetFile;
 
 /*
@@ -225,7 +228,7 @@ lf_unity_asset_file_new(
 void lf_unity_asset_file_free(LfUnityAssetFile *file);
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfUnityAssetFile, lf_unity_asset_file_free)
 
-/* the object with @path_id, or NULL */
+/* the object with @path_id, or NULL (a hash lookup) */
 const LfUnityObject *
 lf_unity_asset_file_find_object(
 	const LfUnityAssetFile *file,
@@ -258,7 +261,18 @@ lf_unity_asset_file_peek_name(
 );
 
 /* the Unity class ids this reader decodes */
+#define LF_UNITY_CLASS_GAME_OBJECT (1)
+#define LF_UNITY_CLASS_TRANSFORM   (4)
+#define LF_UNITY_CLASS_MATERIAL    (21)
+#define LF_UNITY_CLASS_MESH_RENDERER (23)
 #define LF_UNITY_CLASS_TEXTURE2D   (28)
+#define LF_UNITY_CLASS_MESH_FILTER (33)
+#define LF_UNITY_CLASS_MESH        (43)
+#define LF_UNITY_CLASS_MESH_COLLIDER (64)
+#define LF_UNITY_CLASS_BOX_COLLIDER (65)
+#define LF_UNITY_CLASS_LIGHT       (108)
+#define LF_UNITY_CLASS_MONO_BEHAVIOUR (114)
+#define LF_UNITY_CLASS_RECT_TRANSFORM (224)
 #define LF_UNITY_CLASS_TEXT_ASSET  (49)
 #define LF_UNITY_CLASS_AUDIO_CLIP  (83)
 #define LF_UNITY_CLASS_MONO_SCRIPT (115)
@@ -333,6 +347,66 @@ lf_dxt_decode(
 	guint         height,
 	guint8       *rgba
 );
+
+/* ------------------------------------------------------------------ */
+/* meshes                                                             */
+/* ------------------------------------------------------------------ */
+
+/* one submesh: a triangle list of indices into the mesh's vertices */
+typedef struct {
+	guint32 *indices;
+	guint    n_indices;   /* a multiple of 3; 0 for a topology not drawn */
+	gint     topology;    /* Unity MeshTopology: 0 triangles, 2 quads ... */
+} LfUnitySubmesh;
+
+/*
+ * LfUnityMesh:
+ * A decoded Unity Mesh in its own (Unity, left-handed, Y up) model
+ * space: the vertex channels librefall draws, and the submeshes with
+ * their base vertex applied and every index checked against the vertex
+ * count.  Reference counted, immutable once decoded.
+ */
+typedef struct {
+	gint            ref_count;
+	gchar          *name;
+	guint           n_vertices;
+	gfloat         *positions;   /* 3 per vertex */
+	gfloat         *normals;     /* 3 per vertex, NULL when absent */
+	gfloat         *uvs;         /* TexCoord0, 2 per vertex, NULL when absent */
+	guint8         *colors;      /* RGBA8 per vertex, NULL when absent */
+	LfUnitySubmesh *submeshes;
+	guint           n_submeshes;
+	guint           n_triangles;
+	gboolean        wide_indices; /* the index buffer was 32-bit */
+} LfUnityMesh;
+
+LfUnityMesh *lf_unity_mesh_ref(LfUnityMesh *mesh);
+void         lf_unity_mesh_unref(LfUnityMesh *mesh);
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfUnityMesh, lf_unity_mesh_unref)
+
+/*
+ * lf_unity_mesh_decode:
+ * Decodes a Mesh object (@value, read through its type tree).  The
+ * vertex buffer is m_VertexData's own bytes or, when those are empty,
+ * @stream (the m_StreamData range of the resource node, read by the
+ * caller; nullable).  @unity_version ("2019.4.40f1") picks the vertex
+ * format table (Unity 2019 changed it).  Fails with
+ * LF_ERROR_UNSUPPORTED for compressed meshes (m_MeshCompression) and
+ * vertex formats it cannot convert, LF_ERROR_INVALID_DATA for channels,
+ * streams, index buffers or submeshes that do not fit their buffers or
+ * indices past the vertex count.
+ */
+LfUnityMesh *
+lf_unity_mesh_decode(
+	LfUnityValue  *value,
+	const gchar   *unity_version,
+	GBytes        *stream,
+	GError       **error
+);
+
+/* half-precision float bits to float */
+gfloat
+lf_unity_half_to_float(guint16 bits);
 
 /* ------------------------------------------------------------------ */
 /* FSB5 (AudioClip resources)                                         */

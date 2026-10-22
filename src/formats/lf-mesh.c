@@ -38,6 +38,7 @@ struct _LfMesh {
 	gchar           *source;     /* the replacement file, nullable */
 	LfMeshCollision  collision;
 	LfMeshRig       *rig;        /* the moving glTF behind a rest-pose mesh, nullable (G8) */
+	LfMesh          *collider;   /* a prefab's collider shapes, nullable */
 };
 
 G_DEFINE_BOXED_TYPE(LfMesh, lf_mesh, lf_mesh_ref, lf_mesh_unref)
@@ -97,6 +98,7 @@ lf_mesh_unref(LfMesh *self)
 	g_array_unref(self->submeshes);
 	g_clear_pointer(&self->original, lf_mesh_unref);
 	g_clear_pointer(&self->rig, lf_mesh_rig_unref);
+	g_clear_pointer(&self->collider, lf_mesh_unref);
 	g_free(self->source);
 	g_free(self);
 }
@@ -569,8 +571,22 @@ lf_mesh_get_collision_mesh(LfMesh *self)
 		return self->original;
 	case LF_MESH_COLLISION_MODEL:
 	default:
-		return self;
+		/* a Daggerfall Unity prefab collides with its colliders */
+		return self->collider != NULL ? self->collider : self;
 	}
+}
+
+void
+lf_mesh_set_collider(
+	LfMesh *self,
+	LfMesh *collider
+){
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(collider != self);
+
+	g_clear_pointer(&self->collider, lf_mesh_unref);
+	if (collider != NULL)
+		self->collider = lf_mesh_ref(collider);
 }
 
 /* --- gaps G8: material maps and the rig of a moving glTF --- */

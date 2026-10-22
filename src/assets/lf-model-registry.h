@@ -17,6 +17,7 @@
 #include <glib-object.h>
 #include "lf-types.h"
 #include "formats/lf-mesh.h"
+#include "world/lf-world-time.h"
 
 G_BEGIN_DECLS
 
@@ -69,6 +70,11 @@ G_DECLARE_FINAL_TYPE(LfModelRegistry, lf_model_registry, LF, MODEL_REGISTRY, GOb
  * texture packs, its UVs spanning the original record; any other
  * material draws its base colour texture (embedded, a data URI or a file
  * next to the model) times its base colour factor.
+ *
+ * - *Daggerfall Unity prefabs*: a GameObject of a mounted .dfmod bundle
+ *   named after a model id replaces it, as Daggerfall Unity's
+ *   MeshReplacement does (lf_model_registry_get_prefab()); ids ARCH3D
+ *   lacks are drawn from their prefab.
  *
  * Failures (a malformed file, an unknown texture) are #GError for the
  * explicit calls; lf_assets_get_mesh() reports them with g_warning() and
@@ -255,6 +261,71 @@ lf_model_registry_set_flat(
  */
 guint
 lf_model_registry_get_replaced_count(LfModelRegistry *self);
+
+/**
+ * lf_model_registry_get_prefab:
+ * @self: an #LfModelRegistry
+ * @model_id: ARCH3D object id (or a new id a mod's world data places)
+ * @original: (nullable): the ARCH3D model, kept for its layout (doors)
+ * @error: return location for a #GError
+ *
+ * The Daggerfall Unity prefab drawn in place of @model_id
+ * (MeshReplacement.ImportCustomGameobject()): the mounted .dfmod bundles
+ * (lf_vfs_get_sources()) are searched from the one that wins down, each
+ * for "<id>_<Climate><Season>" ("<id>_Desert" in the desert) under the
+ * climate set with lf_model_registry_set_climate(), then "<id>"; a
+ * prefab with nothing to draw (no mesh renderer with a mesh) is passed
+ * over, unless nothing else stands for an id ARCH3D lacks: then the
+ * model is an empty mesh that neither draws nor collides (Daggerfall
+ * Unity places the empty object or the particle system).  The prefab's meshes, in its Transform hierarchy, become one
+ * #LfMesh in Daggerfall units placed like the model (the prefab root's
+ * position and rotation are the model's, its scale multiplies the
+ * model's); its MeshCollider and BoxCollider shapes collide (its drawn
+ * triangles when it has none).  Cached per prefab.
+ *
+ * Errors: %LF_ERROR_INVALID_DATA, %LF_ERROR_UNSUPPORTED or
+ * %LF_ERROR_NOT_FOUND when the chosen prefab does not read.
+ *
+ * Returns: (transfer full) (nullable): the mesh; %NULL without @error
+ *   when no bundle has a prefab for @model_id
+ */
+LfMesh *
+lf_model_registry_get_prefab(
+	LfModelRegistry  *self,
+	guint32           model_id,
+	LfMesh           *original,
+	GError          **error
+);
+
+/**
+ * lf_model_registry_set_climate:
+ * @self: an #LfModelRegistry
+ * @known: whether @base and @season apply; %FALSE looks up "<id>" only
+ *   (Daggerfall Unity without a game running)
+ * @base: the player's climate
+ * @season: the calendar season
+ *
+ * The climate and season prefab names are looked up for
+ * (MeshReplacement.MakeModelKey()); the builders set it from the
+ * location and the clock before building (#LfWorld does).
+ */
+void
+lf_model_registry_set_climate(
+	LfModelRegistry *self,
+	gboolean         known,
+	LfClimateBase    base,
+	LfWorldSeason    season
+);
+
+/**
+ * lf_model_registry_get_prefab_count:
+ * @self: an #LfModelRegistry
+ *
+ * Returns: how many prefabs were converted into meshes since the last
+ *   lf_model_registry_clear_cache()
+ */
+guint
+lf_model_registry_get_prefab_count(LfModelRegistry *self);
 
 /**
  * lf_model_registry_clear_cache:

@@ -1,0 +1,812 @@
+/*
+ * lf-prefab-models.c - Daggerfall Unity prefabs as model replacements
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Parts ported from Daggerfall Unity (MIT License,
+ * Copyright (C) 2009-2023 Daggerfall Workshop, http://www.dfworkshop.net):
+ * Assets/Scripts/Utility/AssetInjection/MeshReplacement.cs (original
+ * author Uncanny_Valley, contributor TheLacus): the lookup of
+ * TryImportGameObject() / MakeModelKey() / GetName() (climate and season
+ * names, then the id; mods searched by load order, highest priority
+ * first, names in priority order within a mod), the placement of
+ * ImportCustomGameobject() and the material swap of FinaliseMaterials().
+ * See docs/licenses.org.
+ *
+ * Where we differ (docs/mods/models.org): a prefab with nothing to draw
+ * (Beautiful Cities and Beautiful Villages ship such empty placeholders
+ * under the names of Rosy's Resources' models) is passed over instead of
+ * hiding the model; a prefab without colliders collides with its drawn
+ * triangles rather than not at all.
+ *
+ * Space: a prefab's vertices are in Unity's model space (left-handed,
+ * Y up, Daggerfall Unity's MeshReader.GlobalScale of 0.025 per
+ * Daggerfall unit).  DFU builds ARCH3D models as (x, -y, z) * 0.025 of
+ * the Daggerfall points, so a Unity point becomes the Daggerfall point
+ * (x, -y, z) * 40 and the builders place the LfMesh with the model
+ * record's own transform, exactly as they place ARCH3D models.  Unity
+ * points flip handedness on the way to the engine (lf-coords.h), so each
+ * triangle is stored turned round (a, c, b) to stay front-facing; a
+ * mirrored node (negative scale) turns it back.  Unity's texture rows
+ * run bottom-up: v becomes 1 - v.
+ */
+
+#include "librefall.h"
+#include "assets/lf-prefab-models-private.h"
+#include "formats/lf-mesh-private.h"
+
+#include <math.h>
+#include <string.h>
+
+/* Daggerfall units per Unity unit (1 / MeshReader.GlobalScale) */
+#define DF_PER_UNITY (40.0f)
+
+/* the shared material key of untextured prefab materials (their colour
+ * rides on the points) */
+#define WHITE_KEY        "prefab#white"
+#define WHITE_CUTOUT_KEY "prefab#white-cutout"
+
+struct _LfPrefabModels {
+	LfAssets      *assets;       /* weak */
+	gboolean       climate_known;
+	LfClimateBase  climate;
+	LfWorldSeason  season;
+	GHashTable    *meshes;       /* LfDfmodAsset* -> LfMesh* (NULL: nothing drawn) */
+	GHashTable    *empties;      /* LfDfmodAsset* -> empty LfMesh*, prefabs that draw nothing
+	                              * standing for ids ARCH3D lacks */
+	guint          converted_empty;
+	GHashTable    *images;       /* material key -> GrlImage* */
+	guint          converted;
+	GPtrArray     *mods;         /* the mounted bundles, top first (mounted_mods()) */
+	guint          mods_overlays; /* the VFS's overlay count when @mods was listed */
+};
+
+static void
+mesh_unref_nullable(gpointer data)
+{
+	if (data != NULL)
+		lf_mesh_unref((LfMesh *)data);
+}
+
+LfPrefabModels *
+lf_prefab_models_new(LfAssets *assets)
+{
+	LfPrefabModels *self;
+
+	self = g_new0(LfPrefabModels, 1);
+	self->assets = assets;
+	self->meshes = g_hash_table_new_full(g_direct_hash, g_direct_equal,
+	                                     (GDestroyNotify)lf_dfmod_asset_unref, mesh_unref_nullable);
+	self->images = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_object_unref);
+	self->empties = g_hash_table_new_full(g_direct_hash, g_direct_equal,
+	                                      (GDestroyNotify)lf_dfmod_asset_unref,
+	                                      (GDestroyNotify)lf_mesh_unref);
+	return self;
+}
+
+void
+lf_prefab_models_free(LfPrefabModels *self)
+{
+	if (self == NULL)
+		return;
+	g_hash_table_unref(self->meshes);
+	g_hash_table_unref(self->images);
+	g_hash_table_unref(self->empties);
+	g_clear_pointer(&self->mods, g_ptr_array_unref);
+	g_free(self);
+}
+
+void
+lf_prefab_models_set_climate(
+	LfPrefabModels *self,
+	gboolean        known,
+	LfClimateBase   base,
+	LfWorldSeason   season
+){
+	self->climate_known = known;
+	self->climate = base;
+	self->season = season;
+}
+
+guint
+lf_prefab_models_get_count(LfPrefabModels *self)
+{
+	return self->converted;
+}
+
+guint
+lf_prefab_models_get_empty_count(LfPrefabModels *self)
+{
+	return self->converted_empty;
+}
+
+void
+lf_prefab_models_clear(LfPrefabModels *self)
+{
+	g_hash_table_remove_all(self->meshes);
+	g_hash_table_remove_all(self->images);
+	g_hash_table_remove_all(self->empties);
+	g_clear_pointer(&self->mods, g_ptr_array_unref);
+	self->converted = 0;
+	self->converted_empty = 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* naming (MeshReplacement.GetName)                                   */
+/* ------------------------------------------------------------------ */
+
+gchar *
+lf_prefab_models_variant_name(
+	guint32        model_id,
+	LfClimateBase  base,
+	LfWorldSeason  season
+){
+	static const gchar *const climates[] = { "Desert", "Mountain", "Temperate", "Swamp" };
+	static const gchar *const seasons[] = { "Fall", "Spring", "Summer", "Winter" };
+	guint c;
+	guint s;
+
+	c = (guint)base < G_N_ELEMENTS(climates) ? (guint)base : (guint)LF_CLIMATE_BASE_TEMPERATE;
+	s = (guint)season < G_N_ELEMENTS(seasons) ? (guint)season : (guint)LF_WORLD_SEASON_SUMMER;
+	/* the desert has no seasons in Daggerfall Unity's names */
+	if (base == LF_CLIMATE_BASE_DESERT)
+		return g_strdup_printf("%u_%s", model_id, climates[c]);
+	return g_strdup_printf("%u_%s%s", model_id, climates[c], seasons[s]);
+}
+
+/*
+ * mounted_mods:
+ * The mounted bundles, the one that wins first (transfer full).  Listed
+ * again whenever the VFS's overlay stack changed size (a bundle mounted
+ * or unmounted), since every model lookup asks.
+ */
+static GPtrArray *
+mounted_mods(LfPrefabModels *self)
+{
+	LfVfs *vfs;
+	guint count;
+	guint i;
+
+	vfs = lf_assets_get_vfs(self->assets);
+	count = lf_vfs_get_overlay_count(vfs);
+	if (self->mods == NULL || self->mods_overlays != count) {
+		g_autoptr(GPtrArray) sources = NULL;
+
+		g_clear_pointer(&self->mods, g_ptr_array_unref);
+		self->mods = g_ptr_array_new_with_free_func(g_object_unref);
+		self->mods_overlays = count;
+		sources = lf_vfs_get_sources(vfs);
+		for (i = 0; i < sources->len; i++) {
+			GObject *source;
+
+			source = (GObject *)g_ptr_array_index(sources, i);
+			if (LF_IS_DFMOD(source))
+				g_ptr_array_add(self->mods, g_object_ref(source));
+		}
+	}
+	return g_ptr_array_ref(self->mods);
+}
+
+gchar *
+lf_prefab_models_dup_climate_key(
+	LfPrefabModels *self,
+	guint32         model_id
+){
+	g_autoptr(GPtrArray) mods = NULL;
+	guint i;
+
+	mods = mounted_mods(self);
+	for (i = 0; i < mods->len; i++) {
+		if (lf_dfmod_has_prefab_variant((LfDfmod *)g_ptr_array_index(mods, i), model_id)) {
+			if (!self->climate_known)
+				return g_strdup_printf("%u/-", model_id);
+			return lf_prefab_models_variant_name(model_id, self->climate, self->season);
+		}
+	}
+	return NULL;
+}
+
+LfMesh *
+lf_prefab_models_get(
+	LfPrefabModels  *self,
+	guint32          model_id,
+	LfMesh          *original,
+	GError         **error
+){
+	g_autoptr(GPtrArray) mods = NULL;
+	g_autofree gchar *variant = NULL;
+	g_autofree gchar *base = NULL;
+	const gchar *names[2];
+	LfDfmodAsset *empty;
+	LfDfmod *empty_mod;
+	guint n_names;
+	guint i;
+	guint j;
+	guint k;
+
+	mods = mounted_mods(self);
+	if (mods->len == 0)
+		return NULL;
+	base = g_strdup_printf("%u", model_id);
+	n_names = 0;
+	if (self->climate_known) {
+		variant = lf_prefab_models_variant_name(model_id, self->climate, self->season);
+		names[n_names++] = variant;
+	}
+	names[n_names++] = base;
+
+	/* TryImportGameObject: the mods by load order, the one that wins
+	 * first; within a mod, the names by priority */
+	empty = NULL;
+	empty_mod = NULL;
+	for (i = 0; i < mods->len; i++) {
+		LfDfmod *mod;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		for (k = 0; k < n_names; k++) {
+			g_autoptr(LfDfmodPrefab) prefab = NULL;
+			LfDfmodAsset *asset;
+			gpointer cached;
+			LfMesh *mesh;
+
+			asset = lf_dfmod_find_prefab(mod, names[k]);
+			if (asset == NULL)
+				continue;
+			if (g_hash_table_lookup_extended(self->meshes, asset, NULL, &cached)) {
+				if (cached != NULL)
+					return lf_mesh_ref((LfMesh *)cached);
+				/* nothing to draw: passed over */
+				if (empty == NULL) {
+					empty = asset;
+					empty_mod = mod;
+				}
+				continue;
+			}
+
+			prefab = lf_dfmod_load_prefab(mod, asset, mods, error);
+			if (prefab == NULL) {
+				g_prefix_error(error, "%s: ", lf_dfmod_get_name(mod));
+				return NULL;
+			}
+			if (prefab->n_triangles == 0) {
+				g_debug("models: prefab %s of %s draws nothing (%u node(s), %u unresolved "
+				        "reference(s)); passed over for model %u", names[k],
+				        lf_dfmod_get_name(mod), prefab->n_nodes, prefab->unresolved, model_id);
+				g_hash_table_insert(self->meshes, lf_dfmod_asset_ref(asset), NULL);
+				if (empty == NULL) {
+					empty = asset;
+					empty_mod = mod;
+				}
+				continue;
+			}
+			mesh = lf_prefab_models_build(self->assets, prefab, model_id, original, self->images,
+			                              error);
+			if (mesh == NULL)
+				return NULL;
+			for (j = 0; j < prefab->skipped->len; j++)
+				g_debug("models: prefab %s of %s: %s skipped", names[k], lf_dfmod_get_name(mod),
+				        (const gchar *)g_ptr_array_index(prefab->skipped, j));
+			g_debug("models: model %u drawn from prefab %s (%u triangle(s), %u collider(s))",
+			        model_id, prefab->source, lf_mesh_get_triangle_count(mesh),
+			        prefab->colliders->len);
+			g_hash_table_insert(self->meshes, lf_dfmod_asset_ref(asset), lf_mesh_ref(mesh));
+			self->converted++;
+			return mesh;
+		}
+	}
+
+	/* only prefabs with nothing to draw, and no ARCH3D model to fall back
+	 * on: the prefab is what Daggerfall Unity places (an empty object, a
+	 * particle system librefall does not draw), so the model is there but
+	 * draws and collides with nothing, rather than missing */
+	if (empty != NULL && original == NULL) {
+		g_autofree gchar *source = NULL;
+		LfMesh *mesh;
+
+		mesh = (LfMesh *)g_hash_table_lookup(self->empties, empty);
+		if (mesh != NULL)
+			return lf_mesh_ref(mesh);
+		source = g_strdup_printf("dfmod:%s/%s", lf_dfmod_get_name(empty_mod),
+		                         lf_dfmod_asset_get_container(empty) != NULL ?
+		                         lf_dfmod_asset_get_container(empty) :
+		                         lf_dfmod_asset_get_name(empty));
+		mesh = lf_mesh_new(model_id, 0.0f);
+		lf_mesh_set_replacement(mesh, NULL, source, LF_MESH_COLLISION_NONE);
+		g_debug("models: model %u is prefab %s, which draws nothing", model_id, source);
+		g_hash_table_insert(self->empties, lf_dfmod_asset_ref(empty), lf_mesh_ref(mesh));
+		self->converted++;
+		self->converted_empty++;
+		return mesh;
+	}
+	return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* conversion                                                         */
+/* ------------------------------------------------------------------ */
+
+/* a column-major Unity matrix applied to a point */
+static void
+apply_point(
+	const gfloat *m,
+	const gfloat *in,
+	gfloat       *out
+){
+	out[0] = m[0] * in[0] + m[4] * in[1] + m[8] * in[2] + m[12];
+	out[1] = m[1] * in[0] + m[5] * in[1] + m[9] * in[2] + m[13];
+	out[2] = m[2] * in[0] + m[6] * in[1] + m[10] * in[2] + m[14];
+}
+
+/* the inverse transpose of the upper 3x3 of @m (row-major @n), and its determinant */
+static gfloat
+normal_matrix(
+	const gfloat *m,
+	gfloat       *n
+){
+	gfloat a[9];
+	gfloat det;
+	guint r;
+	guint c;
+
+	/* a: row-major copy of the 3x3 */
+	for (r = 0; r < 3; r++) {
+		for (c = 0; c < 3; c++)
+			a[r * 3 + c] = m[c * 4 + r];
+	}
+	det = a[0] * (a[4] * a[8] - a[5] * a[7]) -
+	      a[1] * (a[3] * a[8] - a[5] * a[6]) +
+	      a[2] * (a[3] * a[7] - a[4] * a[6]);
+	/* the cofactor matrix over the determinant is the inverse transpose
+	 * (the normals are normalized afterwards; the sign matters for a
+	 * mirrored node) */
+	{
+		gfloat k;
+
+		k = fabsf(det) > 1e-30f ? 1.0f / det : 1.0f;
+		n[0] = (a[4] * a[8] - a[5] * a[7]) * k;
+		n[1] = -(a[3] * a[8] - a[5] * a[6]) * k;
+		n[2] = (a[3] * a[7] - a[4] * a[6]) * k;
+		n[3] = -(a[1] * a[8] - a[2] * a[7]) * k;
+		n[4] = (a[0] * a[8] - a[2] * a[6]) * k;
+		n[5] = -(a[0] * a[7] - a[1] * a[6]) * k;
+		n[6] = (a[1] * a[5] - a[2] * a[4]) * k;
+		n[7] = -(a[0] * a[5] - a[2] * a[3]) * k;
+		n[8] = (a[0] * a[4] - a[1] * a[3]) * k;
+	}
+	return det;
+}
+
+/* Unity root space -> Daggerfall units */
+static void
+unity_to_df(
+	const gfloat *u,
+	gfloat       *df
+){
+	df[0] = u[0] * DF_PER_UNITY;
+	df[1] = -u[1] * DF_PER_UNITY;
+	df[2] = u[2] * DF_PER_UNITY;
+}
+
+/* how a material slot is drawn */
+typedef struct {
+	guint    submesh;
+	gboolean df;           /* a Daggerfall texture: UVs in texels */
+	gboolean white;        /* the material's colour rides on the points */
+	gfloat   width;
+	gfloat   height;
+	gfloat   scale[2];
+	gfloat   offset[2];
+	guint8   color[4];     /* the points' colour for white submeshes */
+} Target;
+
+static guint8
+color_byte(gfloat v)
+{
+	return (guint8)(CLAMP(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+}
+
+/* the Daggerfall texture a material draws, or FALSE */
+static gboolean
+material_df_texture(
+	LfAssets              *assets,
+	const LfDfmodMaterial *m,
+	guint                 *archive,
+	guint                 *record
+){
+	g_autofree gchar *loose = NULL;
+
+	if (m->df_archive >= 0) {
+		*archive = (guint)m->df_archive;
+		*record = (guint)m->df_record;
+		return TRUE;
+	}
+	/* FinaliseMaterials: a material named "AAA_R-0" draws the Daggerfall
+	 * material when a replacement texture exists among the loose files
+	 * (here: any texture override of the VFS) */
+	if (m->named_archive < 0)
+		return FALSE;
+	loose = lf_dfu_find_texture(lf_assets_get_vfs(assets), (guint)m->named_archive,
+	                            (guint)m->named_record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL);
+	if (loose == NULL)
+		return FALSE;
+	*archive = (guint)m->named_archive;
+	*record = (guint)m->named_record;
+	return TRUE;
+}
+
+/*
+ * resolve_target:
+ * The submesh of @mesh a material draws into, creating it: a Daggerfall
+ * texture (RuntimeMaterials, or FinaliseMaterials' swap), the material's
+ * own texture (decoded once per texture, cached in @images), or the
+ * shared white texture; the material's colour rides on the points.
+ */
+static void
+resolve_target(
+	LfAssets              *assets,
+	LfMesh                *mesh,
+	const LfDfmodPrefab   *prefab,
+	const LfDfmodMaterial *m,
+	GHashTable            *images,
+	Target                *t
+){
+	GrlImage *image;
+	guint archive;
+	guint record;
+	guint8 color[4];
+
+	memset(t, 0, sizeof(*t));
+	t->scale[0] = t->scale[1] = 1.0f;
+	t->width = t->height = 1.0f;
+	color[0] = color_byte(m->color[0]);
+	color[1] = color_byte(m->color[1]);
+	color[2] = color_byte(m->color[2]);
+	color[3] = color_byte(m->color[3]);
+
+	/* --- a Daggerfall texture (climate swaps and packs apply in the batch) --- */
+	if (material_df_texture(assets, m, &archive, &record)) {
+		g_autoptr(GError) error = NULL;
+		guint w;
+		guint h;
+
+		if (lf_assets_get_texture_size(assets, archive, record, &w, &h, &error)) {
+			t->df = TRUE;
+			t->width = (gfloat)w;
+			t->height = (gfloat)h;
+			t->submesh = lf_mesh_submesh_for_texture(mesh, archive, record);
+			memset(t->color, 0xff, sizeof(t->color));
+			return;
+		}
+		g_debug("models: prefab %s: material %s: TEXTURE.%03u %u: %s; drawn untextured",
+		        prefab->name, m->name, archive, record, error->message);
+	}
+
+	/* --- the material's own texture --- */
+	/* keyed by the texture, not the material: materials sharing a
+	 * texture share its GPU texture and its batch material (their colours
+	 * ride on the points), so the static batch draws one call for them */
+	if (m->texture != NULL) {
+		g_autofree gchar *key = NULL;
+
+		key = g_strdup_printf("%s#tex:%u:%" G_GINT64_FORMAT "%s", lf_dfmod_get_name(m->texture_mod),
+		                      lf_dfmod_asset_get_file_index(m->texture),
+		                      lf_dfmod_asset_get_path_id(m->texture), m->cutout ? "#cutout" : "");
+		image = (GrlImage *)g_hash_table_lookup(images, key);
+		if (image == NULL) {
+			g_autoptr(GError) error = NULL;
+			g_autoptr(GBytes) rgba = NULL;
+			guint w;
+			guint h;
+
+			rgba = lf_dfmod_decode_texture(m->texture_mod, m->texture, &w, &h, &error);
+			if (rgba != NULL && w > 0 && h > 0) {
+				image = grl_image_new_from_pixels((gint)w, (gint)h,
+				                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+				                                  (const guint8 *)g_bytes_get_data(rgba, NULL));
+				if (image != NULL)
+					g_hash_table_insert(images, g_strdup(key), image);
+			} else {
+				g_debug("models: prefab %s: material %s: %s; drawn untextured", prefab->name,
+				        m->name, error != NULL ? error->message : "an empty texture");
+			}
+		}
+		if (image != NULL) {
+			static const guint8 white[4] = { 255, 255, 255, 255 };
+
+			t->submesh = lf_mesh_submesh_for_image(mesh, key, image, white, m->cutout);
+			t->white = TRUE;   /* the material's colour on the points */
+			t->scale[0] = m->scale[0];
+			t->scale[1] = m->scale[1];
+			t->offset[0] = m->offset[0];
+			t->offset[1] = m->offset[1];
+			memcpy(t->color, color, sizeof(t->color));
+			return;
+		}
+	}
+
+	/* --- untextured: one white texture shared by every such material --- */
+	if (m->missing != NULL)
+		g_debug("models: prefab %s: material %s: %s; drawn untextured", prefab->name, m->name,
+		        m->missing);
+	{
+		const gchar *key;
+		static const guint8 white[4] = { 255, 255, 255, 255 };
+
+		key = m->cutout ? WHITE_CUTOUT_KEY : WHITE_KEY;
+		image = (GrlImage *)g_hash_table_lookup(images, key);
+		if (image == NULL) {
+			image = grl_image_new_from_pixels(1, 1, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, white);
+			g_hash_table_insert(images, g_strdup(key), image);
+		}
+		t->white = TRUE;
+		t->submesh = lf_mesh_submesh_for_image(mesh, key, image, white, m->cutout);
+		memcpy(t->color, color, sizeof(t->color));
+	}
+}
+
+/* adds the triangles of one submesh of a part */
+static void
+add_triangles(
+	LfMesh                  *mesh,
+	const LfDfmodPrefabPart *part,
+	const LfUnitySubmesh    *sub,
+	const Target            *t,
+	const gfloat            *nmat,
+	gboolean                 mirrored
+){
+	const LfUnityMesh *um;
+	guint i;
+
+	um = part->mesh;
+	for (i = 0; i + 2 < sub->n_indices; i += 3) {
+		LfMeshPoint face[3];
+		guint8 rgba[12];
+		guint corner[3];
+		gfloat e1[3];
+		gfloat e2[3];
+		gfloat flat[3];
+		gfloat len;
+		guint k;
+
+		/* turned round for the mirror into the engine's handedness */
+		corner[0] = sub->indices[i];
+		corner[1] = mirrored ? sub->indices[i + 1] : sub->indices[i + 2];
+		corner[2] = mirrored ? sub->indices[i + 2] : sub->indices[i + 1];
+
+		for (k = 0; k < 3; k++) {
+			gfloat root[3];
+			gfloat df[3];
+
+			apply_point(part->matrix, &um->positions[(gsize)corner[k] * 3], root);
+			unity_to_df(root, df);
+			face[k].x = df[0];
+			face[k].y = df[1];
+			face[k].z = df[2];
+		}
+
+		/* the face normal: front faces wind counter-clockwise in the
+		 * engine, which the Daggerfall conversion keeps (a rotation) */
+		for (k = 0; k < 3; k++) {
+			e1[k] = (&face[1].x)[k] - (&face[0].x)[k];
+			e2[k] = (&face[2].x)[k] - (&face[0].x)[k];
+		}
+		flat[0] = e1[1] * e2[2] - e1[2] * e2[1];
+		flat[1] = e1[2] * e2[0] - e1[0] * e2[2];
+		flat[2] = e1[0] * e2[1] - e1[1] * e2[0];
+		len = sqrtf(flat[0] * flat[0] + flat[1] * flat[1] + flat[2] * flat[2]);
+		if (len < 1e-9f || !isfinite(len))
+			continue;   /* degenerate: nothing to draw or collide */
+
+		for (k = 0; k < 3; k++) {
+			gfloat n[3];
+
+			if (um->normals != NULL) {
+				const gfloat *src;
+				gfloat nl;
+
+				src = &um->normals[(gsize)corner[k] * 3];
+				n[0] = nmat[0] * src[0] + nmat[1] * src[1] + nmat[2] * src[2];
+				n[1] = -(nmat[3] * src[0] + nmat[4] * src[1] + nmat[5] * src[2]);
+				n[2] = nmat[6] * src[0] + nmat[7] * src[1] + nmat[8] * src[2];
+				nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+				if (nl > 1e-12f && isfinite(nl)) {
+					n[0] /= nl;
+					n[1] /= nl;
+					n[2] /= nl;
+				} else {
+					n[0] = flat[0] / len;
+					n[1] = flat[1] / len;
+					n[2] = flat[2] / len;
+				}
+			} else {
+				n[0] = flat[0] / len;
+				n[1] = flat[1] / len;
+				n[2] = flat[2] / len;
+			}
+			face[k].nx = n[0];
+			face[k].ny = n[1];
+			face[k].nz = n[2];
+
+			/* UVs: _MainTex_ST, then Unity's bottom-up rows flipped */
+			if (um->uvs != NULL) {
+				gfloat u;
+				gfloat v;
+
+				u = um->uvs[(gsize)corner[k] * 2] * t->scale[0] + t->offset[0];
+				v = um->uvs[(gsize)corner[k] * 2 + 1] * t->scale[1] + t->offset[1];
+				face[k].u = u * t->width;
+				face[k].v = (1.0f - v) * t->height;
+			} else {
+				face[k].u = 0.0f;
+				face[k].v = 0.0f;
+			}
+
+			/* the points' colour: the mesh's own times a white
+			 * submesh's material colour */
+			if (um->colors != NULL) {
+				guint c;
+
+				for (c = 0; c < 4; c++)
+					rgba[k * 4 + c] = (guint8)(((guint)um->colors[(gsize)corner[k] * 4 + c] *
+					                            t->color[c] + 127u) / 255u);
+			} else {
+				memcpy(&rgba[k * 4], t->color, 4);
+			}
+		}
+		if (um->colors != NULL || t->white)
+			lf_mesh_add_face_colored(mesh, t->submesh, face, rgba, 3);
+		else
+			lf_mesh_add_face(mesh, t->submesh, face, 3);
+	}
+}
+
+/* one triangle of a collider in root space, as a Daggerfall face */
+static void
+collider_triangle(
+	LfMesh       *collider,
+	guint         submesh,
+	const gfloat *matrix,
+	const gfloat *a,
+	const gfloat *b,
+	const gfloat *c
+){
+	LfMeshPoint face[3];
+	const gfloat *corner[3];
+	guint k;
+
+	memset(face, 0, sizeof(face));
+	/* the winding does not matter to collision; keep the drawn rule */
+	corner[0] = a;
+	corner[1] = c;
+	corner[2] = b;
+	for (k = 0; k < 3; k++) {
+		gfloat root[3];
+		gfloat df[3];
+
+		apply_point(matrix, corner[k], root);
+		unity_to_df(root, df);
+		face[k].x = df[0];
+		face[k].y = df[1];
+		face[k].z = df[2];
+	}
+	lf_mesh_add_face(collider, submesh, face, 3);
+}
+
+/* the colliders as one mesh, NULL when the prefab has none */
+static LfMesh *
+build_collider(
+	const LfDfmodPrefab *prefab,
+	guint32              object_id
+){
+	g_autoptr(LfMesh) collider = NULL;
+	guint submesh;
+	guint i;
+
+	if (prefab->colliders->len == 0)
+		return NULL;
+	collider = lf_mesh_new(object_id, 0.0f);
+	submesh = lf_mesh_submesh_for_texture(collider, 0, 0);
+	for (i = 0; i < prefab->colliders->len; i++) {
+		const LfDfmodPrefabCollider *c;
+
+		c = (const LfDfmodPrefabCollider *)g_ptr_array_index(prefab->colliders, i);
+		if (c->kind == LF_DFMOD_COLLIDER_MESH) {
+			guint s;
+
+			for (s = 0; s < c->mesh->n_submeshes; s++) {
+				const LfUnitySubmesh *sub;
+				guint t;
+
+				sub = &c->mesh->submeshes[s];
+				for (t = 0; t + 2 < sub->n_indices; t += 3)
+					collider_triangle(collider, submesh, c->matrix,
+					                  &c->mesh->positions[(gsize)sub->indices[t] * 3],
+					                  &c->mesh->positions[(gsize)sub->indices[t + 1] * 3],
+					                  &c->mesh->positions[(gsize)sub->indices[t + 2] * 3]);
+			}
+		} else {
+			/* a BoxCollider: its eight corners, twelve triangles */
+			static const guint quads[6][4] = {
+				{ 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 },
+				{ 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 }
+			};
+			gfloat corner[8][3];
+			guint q;
+
+			for (q = 0; q < 8; q++) {
+				corner[q][0] = c->center[0] + ((q & 1) ? 0.5f : -0.5f) * c->size[0];
+				corner[q][1] = c->center[1] + ((q & 2) ? 0.5f : -0.5f) * c->size[1];
+				corner[q][2] = c->center[2] + ((q & 4) ? 0.5f : -0.5f) * c->size[2];
+			}
+			for (q = 0; q < 6; q++) {
+				collider_triangle(collider, submesh, c->matrix, corner[quads[q][0]],
+				                  corner[quads[q][1]], corner[quads[q][2]]);
+				collider_triangle(collider, submesh, c->matrix, corner[quads[q][0]],
+				                  corner[quads[q][2]], corner[quads[q][3]]);
+			}
+		}
+	}
+	if (lf_mesh_get_triangle_count(collider) == 0)
+		return NULL;
+	return (LfMesh *)g_steal_pointer(&collider);
+}
+
+LfMesh *
+lf_prefab_models_build(
+	LfAssets       *assets,
+	LfDfmodPrefab  *prefab,
+	guint32         object_id,
+	LfMesh         *original,
+	GHashTable     *images,
+	GError        **error
+){
+	g_autoptr(LfMesh) mesh = NULL;
+	g_autoptr(LfMesh) collider = NULL;
+	guint p;
+
+	g_return_val_if_fail(LF_IS_ASSETS(assets), NULL);
+	g_return_val_if_fail(prefab != NULL, NULL);
+	g_return_val_if_fail(images != NULL, NULL);
+
+	mesh = lf_mesh_new(object_id, 0.0f);
+	for (p = 0; p < prefab->parts->len; p++) {
+		const LfDfmodPrefabPart *part;
+		gfloat nmat[9];
+		gboolean mirrored;
+		guint s;
+
+		part = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, p);
+		mirrored = normal_matrix(part->matrix, nmat) < 0.0f;
+		for (s = 0; s < part->mesh->n_submeshes; s++) {
+			const LfDfmodMaterial *m;
+			Target t;
+
+			if (part->mesh->submeshes[s].n_indices == 0)
+				continue;
+			/* Unity draws submesh i with material slot i; a submesh
+			 * without a material is not drawn */
+			m = s < part->materials->len ?
+			    (const LfDfmodMaterial *)g_ptr_array_index(part->materials, s) : NULL;
+			if (m == NULL) {
+				g_debug("models: prefab %s: %s submesh %u has no material; not drawn",
+				        prefab->name, part->node, s);
+				continue;
+			}
+			resolve_target(assets, mesh, prefab, m, images, &t);
+			add_triangles(mesh, part, &part->mesh->submeshes[s], &t, nmat, mirrored);
+		}
+	}
+	if (lf_mesh_get_triangle_count(mesh) == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "prefab %s (%s) has no drawable triangle", prefab->name, prefab->source);
+		return NULL;
+	}
+
+	/* its colliders collide; without any, its drawn triangles do */
+	collider = build_collider(prefab, object_id);
+	if (collider != NULL)
+		lf_mesh_set_collider(mesh, collider);
+	lf_mesh_set_replacement(mesh, original, prefab->source, LF_MESH_COLLISION_MODEL);
+	return (LfMesh *)g_steal_pointer(&mesh);
+}

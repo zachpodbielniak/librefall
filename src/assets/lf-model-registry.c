@@ -18,6 +18,7 @@
 
 #include "librefall.h"
 #include "assets/lf-model-registry-private.h"
+#include "assets/lf-prefab-models-private.h"
 #include "formats/lf-mesh-private.h"
 #include "world/lf-mesh-rig-private.h"
 
@@ -39,6 +40,7 @@ struct _LfModelRegistry {
 	GHashTable *named;         /* name -> LfMesh* */
 	GHashTable *flats;         /* GUINT_TO_POINTER(flat key) -> LfMesh* or NULL (absent) */
 	guint       replaced;
+	LfPrefabModels *prefabs;   /* the bundles' prefabs (lf-prefab-models.c) */
 };
 
 G_DEFINE_FINAL_TYPE(LfModelRegistry, lf_model_registry, G_TYPE_OBJECT)
@@ -54,6 +56,7 @@ lf_model_registry_finalize(GObject *object)
 	g_hash_table_unref(self->flat_paths);
 	g_hash_table_unref(self->named);
 	g_hash_table_unref(self->flats);
+	lf_prefab_models_free(self->prefabs);
 
 	G_OBJECT_CLASS(lf_model_registry_parent_class)->finalize(object);
 }
@@ -92,6 +95,7 @@ lf_model_registry_new(LfAssets *assets)
 
 	self = (LfModelRegistry *)g_object_new(LF_TYPE_MODEL_REGISTRY, NULL);
 	self->assets = assets;
+	self->prefabs = lf_prefab_models_new(assets);
 	return self;
 }
 
@@ -1125,5 +1129,46 @@ lf_model_registry_clear_cache(LfModelRegistry *self)
 
 	g_hash_table_remove_all(self->named);
 	g_hash_table_remove_all(self->flats);
+	lf_prefab_models_clear(self->prefabs);
 	self->replaced = 0;
+}
+
+/* --- Daggerfall Unity prefabs (lf-prefab-models.c) --- */
+
+LfMesh *
+lf_model_registry_get_prefab(
+	LfModelRegistry  *self,
+	guint32           model_id,
+	LfMesh           *original,
+	GError          **error
+){
+	g_return_val_if_fail(LF_IS_MODEL_REGISTRY(self), NULL);
+	return lf_prefab_models_get(self->prefabs, model_id, original, error);
+}
+
+void
+lf_model_registry_set_climate(
+	LfModelRegistry *self,
+	gboolean         known,
+	LfClimateBase    base,
+	LfWorldSeason    season
+){
+	g_return_if_fail(LF_IS_MODEL_REGISTRY(self));
+	lf_prefab_models_set_climate(self->prefabs, known, base, season);
+}
+
+gchar *
+lf_model_registry_dup_climate_key(
+	LfModelRegistry *self,
+	guint32          model_id
+){
+	g_return_val_if_fail(LF_IS_MODEL_REGISTRY(self), NULL);
+	return lf_prefab_models_dup_climate_key(self->prefabs, model_id);
+}
+
+guint
+lf_model_registry_get_prefab_count(LfModelRegistry *self)
+{
+	g_return_val_if_fail(LF_IS_MODEL_REGISTRY(self), 0);
+	return lf_prefab_models_get_count(self->prefabs);
 }

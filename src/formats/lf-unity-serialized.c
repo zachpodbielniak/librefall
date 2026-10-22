@@ -287,6 +287,8 @@ lf_unity_asset_file_free(LfUnityAssetFile *file)
 		g_array_unref(file->objects);
 	if (file->externals != NULL)
 		g_ptr_array_unref(file->externals);
+	if (file->by_path != NULL)
+		g_hash_table_unref(file->by_path);
 	g_free(file);
 }
 
@@ -325,6 +327,7 @@ lf_unity_asset_file_new(
 	g_array_set_clear_func(file->types, type_clear);
 	file->objects = g_array_new(FALSE, TRUE, sizeof(LfUnityObject));
 	file->externals = g_ptr_array_new_with_free_func(g_free);
+	file->by_path = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 
 	/* --- header: always big endian --- */
 	lf_unity_reader_init(&r, bytes, length, TRUE);
@@ -444,6 +447,16 @@ lf_unity_asset_file_new(
 			return NULL;
 		}
 		g_array_append_val(file->objects, object);
+		/* the path index: prefabs resolve many references, and a bundle
+		 * holds thousands of objects (the first of a duplicate id wins,
+		 * as the linear search did) */
+		if (!g_hash_table_contains(file->by_path, &object.path_id)) {
+			gint64 *key;
+
+			key = g_new(gint64, 1);
+			*key = object.path_id;
+			g_hash_table_insert(file->by_path, key, GUINT_TO_POINTER(file->objects->len));
+		}
 	}
 
 	/* --- script types (skipped), externals --- */
@@ -474,16 +487,12 @@ lf_unity_asset_file_find_object(
 	const LfUnityAssetFile *file,
 	gint64                  path_id
 ){
-	guint i;
+	guint at;
 
-	for (i = 0; i < file->objects->len; i++) {
-		const LfUnityObject *o;
-
-		o = &g_array_index(file->objects, LfUnityObject, i);
-		if (o->path_id == path_id)
-			return o;
-	}
-	return NULL;
+	at = GPOINTER_TO_UINT(g_hash_table_lookup(file->by_path, &path_id));
+	if (at == 0 || at > file->objects->len)
+		return NULL;
+	return &g_array_index(file->objects, LfUnityObject, at - 1);
 }
 
 gchar *

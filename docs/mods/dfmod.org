@@ -3,10 +3,10 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-21T23:45:00-04:00
+#+updated: 2026-10-22T02:00:00-04:00
 #+version: 0.1.0
 
-Status: implemented (M9, U9.2).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/arena2/test-arena2-dfmod.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
+Status: implemented (M9, U9.2; prefabs since v0.18.x).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-prefab.c= (prefabs), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/test-dfmod-prefab.c=, =tests/arena2/test-arena2-dfmod.c=, =tests/arena2/test-arena2-asset-packs.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
 
 * Goal
 
@@ -28,7 +28,9 @@ One =LfDfmodAsset= (reference-counted boxed, immutable) per:
 - =AudioClip= (class 83): kind =audio=, the FSB5 codec peeked from the first bytes of its resource;
 - =TextAsset= (class 49): kind =text=, or =manifest= for =*.dfmod.json=, =script= for C# (=.cs=, =.cs.txt=, =.dll=), =texture= for PNG / JPEG and =audio= for WAV / OGG / MP3 stored as bytes;
 - =MonoScript= (class 115): kind =script=;
-- any other object named in the bundle's =m_Container= (meshes, prefabs, materials): kind =other=, with a reason.
+- a =GameObject= (class 1) of the =m_Container= (a =.prefab=, or an imported model's root): kind =prefab=, detail "prefab for model N" when its name is a model id or a climate variant of one (it replaces that model, [[file:models.org][models.org]], "Daggerfall Unity prefabs"); a billboard name (=<archive>_<record>=) or any other name carries a reason (only the mod's own C# places those);
+- a =Mesh= (class 43) or =Material= (class 21) of the container: kind =mesh= / =material=, read when a prefab draws them;
+- any other object named in the bundle's =m_Container= (sprites, shaders ...): kind =other=, with a reason.
 
 An asset that is not exposed always carries a reason (=lf_dfmod_asset_get_reason()=), which =lf-dump dfmod= prints; nothing is dropped silently.
 
@@ -92,6 +94,10 @@ Unless =mods.world-data= is off, =lf_dfmod_library_mount()= also hands every =Wo
 
 World data from the city and village packs names flat archives past 511 that the game data does not have (1010, 1200 .. 1627, 10010, 10021, 56790, ...).  Their images live in the texture packs' bundles (Daggerfall Expanded Textures, Rosy's Resources, the RMB Resource Pack) as =Texture2D= assets named =<archive>_<record>-<frame>= (=10021_16-0=), the name Daggerfall Unity's =TextureReplacement.GetName()= gives (=lf-dump dfmod= lists them as =-> Textures/10021_16-0.png=, the "any other texture" row above).  Nothing special is needed to use them: the bundle's =find_file()= decodes the image into the cache when =LfAssets= asks for =Textures/<archive>_<record>-<frame>.png=, frames are asked for until one is missing, and a sidecar =Textures/<archive>_<record>-0.xml= scales the billboard ([[file:world-data.org][world-data.org]], "Custom flat archives").  A record whose image a bundle lists but cannot decode (see "Limits") is reported once and its flats are skipped.
 
+** Prefabs
+
+Every =GameObject= of the container is indexed by the name Daggerfall Unity's =AssetBundle.Contains()= finds it under: the container file name without extension, any case (=lf_dfmod_find_prefab()=); of a =.prefab= and an imported model file (=.dae=, =.fbx=) of the same name, the prefab wins (Rosy's Resources ships both).  Nothing is read at mount time; =lf_dfmod_load_prefab()= (private, =mod/lf-dfmod-private.h=) walks one prefab's hierarchy when a model id asks for it, decoding each =Mesh= once per bundle object (cached on the bundle) and resolving references into other mounted bundles by their serialized file's node name.  What is read and how it is drawn is in [[file:models.org][models.org]], "Daggerfall Unity prefabs"; the Unity classes in [[file:../formats/dfmod.org][formats/dfmod.org]], "Prefabs".  =lf-dump dfmod FILE --record N= on a prefab lists its parts, material slots, colliders and skipped components.
+
 Daggerfall Unity asks a bundle for a sidecar by its asset name alone (=XMLManager.TryReadXml()=: ="<name>.xml"=), wherever the author kept it, and packs file them in folders of their own (Daggerfall Enemy Expansion's =Textures/arena - medusa/1611_1-0.xml=).  A text asset ending in =.xml= that is named like a texture (=<archive>_<record>-<frame>=) or sits under a =Textures= folder is therefore exposed at the flat Daggerfall Unity path (=Textures/1611_1-0.xml=, =Textures/Img/NAME.IMG.xml=), where the loose-file lookups read it.  The same pack's mobile sprite archives (1500 .. 1708) are custom archives drawn by the enemies ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]), and Reanimated Animals' =Textures/201_<record>-<frame>= frames replace the animals with more frames than the game has ([[file:../look/animal-frames.org][look/animal-frames.org]]).
 
 * Translation packs
@@ -102,7 +108,7 @@ Translation packs are not read from bundles or mod overlays: =LfL10n= is process
 
 - Vorbis AudioClips (Unity's default import for sounds) are rebuilt since the gaps pass when the Vorbis setup header their bank names is in =dfmod.vorbis-setups= (FMOD keeps only the header's CRC-32; librefall does not ship the known table, which was extracted from FMOD: [[file:../formats/dfmod.org][formats/dfmod.org]], "FSB5 Vorbis"); without it the clip is listed with the file it wants.  GC ADPCM, IMA ADPCM and the PlayStation VAG / HEVAG clips (console AudioClips) are rebuilt as 16-bit PCM WAV and exposed as =Sound/<name>.wav=; XMA, CELT, ATRAC9 and xWMA need their platform decoders and are not.  Such clips are listed with the reason; the player can use the mod's loose-file release.
 - Crunch-compressed textures (DXT1Crunched, DXT5Crunched) are listed, not decoded.  BC7 textures (Unity format 25, and texture arrays in =RGBA_BC7_*=) are decoded by libregnum's =lrg_dds_decode_bc7()= (=LrgDdsImage='s BC7 decoder, all eight modes); before that the 340 BC7 textures of the installed packs (World of Daggerfall - Biomes 224, the RMB Resource Pack 55, Beautiful Villages 30, Beautiful Cities 21, World of Daggerfall 10) were skipped, among them the custom flats 1210-13, 1210-16, 1210-19 and 1210-20 the city of Daggerfall places (24 of its 977 custom flat records), which now draw.
-- Meshes, prefabs and materials are not read from bundles (model replacement is U9.3's, from glTF / loose files).
+- Prefabs replace models by id (MeshReplacement); billboard prefabs (=<archive>_<record>=, e.g. DET Harvestable Crops' =301_21=, whose prefabs hold a capsule collider only) and prefabs only a mod's C# places (World of Daggerfall's rocks and mountains) are listed with a reason, not drawn.  Particle systems, lights, animators and DFU scripts other than =RuntimeMaterials= on a prefab are skipped (listed by =lf-dump=); =CustomDoor= doors are not made (the block's doors stay, from the ARCH3D model).
 - C# code is never compiled or run; behaviour from script mods comes from librefall's own mods.
-- Objects in other serialized files of a multi-file bundle are only reachable when they are in that file's own container (the reader resolves =m_FileID= 0 only).
+- Assets are catalogued per serialized file (=m_FileID= 0 of its own container); a prefab's references into another serialized file of the bundle, or into another mounted bundle's file, resolve by the external file's node name; Unity's built-in resources (=Library/unity default resources=) never do (counted, logged).
 - Bundles built without type trees (=DisableWriteTypeTree=) list their named objects but expose nothing.

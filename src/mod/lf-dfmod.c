@@ -12,13 +12,17 @@
  *   4. one LfDfmodAsset per Texture2D, AudioClip, TextAsset, MonoScript
  *      and per other contained object, with the override path it is
  *      exposed at (the naming rules are in docs/mods/dfmod.org);
- *   5. the ModInfo manifest (a TextAsset "<mod>.dfmod.json").
+ *   5. the ModInfo manifest (a TextAsset "<mod>.dfmod.json");
+ *   6. the prefab index: the GameObjects of the container by the name
+ *      Daggerfall Unity's AssetBundle lookup finds them under (read by
+ *      lf-dfmod-prefab.c when a model id asks for one).
  * Nothing is decoded until an asset is looked up: lf_vfs_source_find_file()
  * decodes it into the cache directory once and returns that file.
  */
 
 #include "librefall.h"
 #include "formats/lf-unity-private.h"
+#include "mod/lf-dfmod-private.h"
 
 #include <json-glib/json-glib.h>
 #include <string.h>
@@ -34,7 +38,10 @@ G_DEFINE_ENUM_TYPE(LfDfmodAssetKind, lf_dfmod_asset_kind,
 	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_TEXT, "text"),
 	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_MANIFEST, "manifest"),
 	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_SCRIPT, "script"),
-	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_OTHER, "other"))
+	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_OTHER, "other"),
+	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_PREFAB, "prefab"),
+	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_MESH, "mesh"),
+	G_DEFINE_ENUM_VALUE(LF_DFMOD_ASSET_MATERIAL, "material"))
 
 struct _LfDfmodAsset {
 	gint              ref_count;
@@ -153,6 +160,10 @@ struct _LfDfmod {
 	GPtrArray        *files;      /* LfUnityAssetFile* */
 	GPtrArray        *assets;     /* LfDfmodAsset* */
 	GHashTable       *exposed;    /* lower-case vfs path -> LfDfmodAsset* (borrowed) */
+	GHashTable       *objects;    /* "file:path id" -> LfDfmodAsset* (borrowed) */
+	GHashTable       *prefabs;    /* lower-case prefab name -> LfDfmodAsset* (borrowed) */
+	GHashTable       *variants;   /* model ids with a climate / season prefab */
+	guint             n_prefabs;
 
 	gboolean          has_manifest;
 	gchar            *title;
@@ -183,6 +194,9 @@ lf_dfmod_finalize(GObject *object)
 	g_ptr_array_unref(self->files);
 	g_ptr_array_unref(self->assets);
 	g_hash_table_unref(self->exposed);
+	g_hash_table_unref(self->objects);
+	g_hash_table_unref(self->prefabs);
+	g_hash_table_unref(self->variants);
 	g_free(self->title);
 	g_free(self->version);
 	g_free(self->author);
@@ -206,6 +220,9 @@ lf_dfmod_init(LfDfmod *self)
 	self->files = g_ptr_array_new_with_free_func((GDestroyNotify)lf_unity_asset_file_free);
 	self->assets = g_ptr_array_new_with_free_func((GDestroyNotify)lf_dfmod_asset_unref);
 	self->exposed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->objects = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->prefabs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->variants = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->dependencies = g_new0(gchar *, 1);
 }
 
@@ -822,6 +839,64 @@ parse_manifest(
 	self->has_manifest = TRUE;
 }
 
+/* the name AssetBundle.Contains() finds a container asset under: its
+ * file name without extension, lower case (else its m_Name) */
+static gchar *
+prefab_key(const LfDfmodAsset *a)
+{
+	g_autofree gchar *base = NULL;
+	gchar *dot;
+
+	if (a->container == NULL)
+		return g_utf8_strdown(a->name, -1);
+	base = g_strdup(container_basename(a->container));
+	dot = strrchr(base, '.');
+	if (dot != NULL && dot != base)
+		*dot = '\0';
+	return g_utf8_strdown(base, -1);
+}
+
+/*
+ * classify_prefab:
+ * A GameObject of the container: indexed under its name (a ".prefab"
+ * wins over an imported model file of the same name, which has no
+ * components of its own), and described by what MeshReplacement does
+ * with the name (lf_dfmod_prefab_name_model()).
+ */
+static void
+classify_prefab(
+	LfDfmod      *self,
+	LfDfmodAsset *a
+){
+	g_autofree gchar *key = NULL;
+	LfDfmodAsset *existing;
+	const gchar *variant;
+	gboolean billboard;
+	guint32 model;
+
+	a->kind = LF_DFMOD_ASSET_PREFAB;
+	self->n_prefabs++;
+	key = prefab_key(a);
+	model = lf_dfmod_prefab_name_model(key, &variant, &billboard);
+	if (model != 0 && variant != NULL)
+		g_hash_table_add(self->variants, GUINT_TO_POINTER(model));
+	if (model != 0)
+		a->detail = g_strdup_printf("prefab for model %u", model);
+	else
+		a->detail = g_strdup("prefab");
+	if (billboard)
+		a->reason = g_strdup("billboard prefabs (<archive>_<record>) are not drawn by librefall");
+	else if (model == 0)
+		a->reason = g_strdup("not named after a model id; only the mod's own scripts place it");
+
+	existing = (LfDfmodAsset *)g_hash_table_lookup(self->prefabs, key);
+	if (existing != NULL &&
+	    (existing->container == NULL || g_str_has_suffix(existing->container, ".prefab") ||
+	     a->container == NULL || !g_str_has_suffix(a->container, ".prefab")))
+		return;
+	g_hash_table_replace(self->prefabs, g_steal_pointer(&key), a);
+}
+
 /* catalogues every interesting object of serialized file @index */
 static void
 catalogue_file(
@@ -859,6 +934,9 @@ catalogue_file(
 
 		if (decoded)
 			v = lf_unity_asset_file_read_object(file, o, &error);
+		else if (o->class_id == LF_UNITY_CLASS_GAME_OBJECT)
+			/* m_Name is not a GameObject's first field: read it (small) */
+			v = lf_unity_asset_file_read_object(file, o, NULL);
 		if (v != NULL)
 			name = lf_unity_value_dup_string(v, "m_Name");
 		if (name == NULL)
@@ -900,6 +978,17 @@ catalogue_file(
 				a->kind = LF_DFMOD_ASSET_SCRIPT;
 				a->reason = g_strdup("C# mod code is not run by librefall");
 				break;
+			case LF_UNITY_CLASS_GAME_OBJECT:
+				classify_prefab(self, a);
+				break;
+			case LF_UNITY_CLASS_MESH:
+				a->kind = LF_DFMOD_ASSET_MESH;
+				a->detail = g_strdup("Mesh");
+				break;
+			case LF_UNITY_CLASS_MATERIAL:
+				a->kind = LF_DFMOD_ASSET_MATERIAL;
+				a->detail = g_strdup("Material");
+				break;
 			default: {
 				const gchar *cls;
 
@@ -924,6 +1013,8 @@ catalogue_file(
 			}
 		}
 		g_ptr_array_add(self->assets, a);
+		g_hash_table_insert(self->objects,
+		                    g_strdup_printf("%u:%" G_GINT64_FORMAT, index, o->path_id), a);
 
 		/* gaps G8: a texture array's layers, each at its record's path */
 		if (layers != NULL) {
@@ -1200,6 +1291,108 @@ lf_dfmod_find_asset_by_name(
 	return NULL;
 }
 
+LfDfmodAsset *
+lf_dfmod_find_prefab(
+	LfDfmod     *self,
+	const gchar *name
+){
+	g_autofree gchar *key = NULL;
+
+	g_return_val_if_fail(LF_IS_DFMOD(self), NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+
+	key = g_utf8_strdown(name, -1);
+	return (LfDfmodAsset *)g_hash_table_lookup(self->prefabs, key);
+}
+
+gboolean
+lf_dfmod_has_prefab_variant(
+	LfDfmod *self,
+	guint32  model_id
+){
+	g_return_val_if_fail(LF_IS_DFMOD(self), FALSE);
+	return g_hash_table_contains(self->variants, GUINT_TO_POINTER(model_id));
+}
+
+guint
+lf_dfmod_get_prefab_count(LfDfmod *self)
+{
+	g_return_val_if_fail(LF_IS_DFMOD(self), 0);
+	return self->n_prefabs;
+}
+
+/* --- private: the prefab reader's view of the bundle --- */
+
+guint
+lf_dfmod_get_file_count(LfDfmod *self)
+{
+	g_return_val_if_fail(LF_IS_DFMOD(self), 0);
+	return self->files->len;
+}
+
+LfUnityAssetFile *
+lf_dfmod_get_file(
+	LfDfmod *self,
+	guint    index
+){
+	g_return_val_if_fail(LF_IS_DFMOD(self), NULL);
+	if (index >= self->files->len)
+		return NULL;
+	return (LfUnityAssetFile *)g_ptr_array_index(self->files, index);
+}
+
+gint
+lf_dfmod_find_file_by_node(
+	LfDfmod     *self,
+	const gchar *external
+){
+	const gchar *want;
+	guint serialized;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_DFMOD(self), -1);
+	if (external == NULL)
+		return -1;
+	/* "archive:/CAB-x/CAB-x" names the node by its last part */
+	want = strrchr(external, '/');
+	want = want != NULL ? want + 1 : external;
+
+	/* the serialized nodes in the order open_bundle() read them */
+	serialized = 0;
+	for (i = 0; i < lf_unity_bundle_get_node_count(self->bundle); i++) {
+		const gchar *node;
+
+		node = lf_unity_bundle_get_node_path(self->bundle, i);
+		if ((lf_unity_bundle_get_node_flags(self->bundle, i) & LF_UNITY_NODE_SERIALIZED) == 0 ||
+		    g_str_has_suffix(node, ".resS") || g_str_has_suffix(node, ".resource"))
+			continue;
+		if (g_ascii_strcasecmp(node, want) == 0)
+			return serialized < self->files->len ? (gint)serialized : -1;
+		serialized++;
+	}
+	return -1;
+}
+
+guint
+lf_dfmod_asset_get_file_index(LfDfmodAsset *asset)
+{
+	g_return_val_if_fail(asset != NULL, 0);
+	return asset->file_index;
+}
+
+LfDfmodAsset *
+lf_dfmod_find_object_asset(
+	LfDfmod *self,
+	guint    file_index,
+	gint64   path_id
+){
+	g_autofree gchar *key = NULL;
+
+	g_return_val_if_fail(LF_IS_DFMOD(self), NULL);
+	key = g_strdup_printf("%u:%" G_GINT64_FORMAT, file_index, path_id);
+	return (LfDfmodAsset *)g_hash_table_lookup(self->objects, key);
+}
+
 /* ------------------------------------------------------------------ */
 /* decoding                                                           */
 /* ------------------------------------------------------------------ */
@@ -1249,6 +1442,18 @@ read_resource(
 	}
 	return lf_unity_bundle_read_node_range(self->bundle, (guint)node, (guint64)offset,
 	                                       (guint64)size, error);
+}
+
+GBytes *
+lf_dfmod_read_resource(
+	LfDfmod      *self,
+	const gchar  *source,
+	gint64        offset,
+	gint64        size,
+	GError      **error
+){
+	g_return_val_if_fail(LF_IS_DFMOD(self), NULL);
+	return read_resource(self, source, offset, size, error);
 }
 
 GBytes *

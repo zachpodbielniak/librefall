@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-22T02:00:00-04:00
 #+version: 1.0.0
 
 librefall has two kinds of add-on content, both found in the same mod directories:
@@ -71,7 +71,8 @@ What is used and what is not:
 - textures (=Texture2D= in the RGBA32, ARGB32, BGRA32, RGB24, Alpha8, RGB565, ARGB4444, RGBA4444, DXT1 and DXT5 formats, and PNG / JPEG files stored as raw data) become PNG files: =TEXTURE.210_3-0= is =Textures/TEXTURE.210_3-0.png=, =*.IMG= art goes to =Textures/Img/=, =*.CIF= / =*.RCI= to =Textures/CifRci/=;
 - sounds (=AudioClip= imported as PCM, or MP3) become =Sound/NAME.wav= / =.mp3=; WAV, OGG and MP3 files stored as raw data are used as they are;
 - data files (JSON, CSV, text) keep the Daggerfall Unity folder they were in (=WorldData/=, =Quests/=, =Text/=, ...);
-- not used: the mod's C# code (librefall never runs it: the features of script mods come from librefall's own mods), crunch-compressed textures, sounds imported as Vorbis (Unity's default; the FMOD format they are stored in drops part of the Vorbis stream, so they cannot be rebuilt: use the mod's loose-file release if it has one), meshes, prefabs and materials.
+- prefabs named after a model id (=42077=, =41600_Desert=) replace that model, or draw a new building or prop a mod's world data places, as in Daggerfall Unity: their meshes, materials, textures and colliders are read from the bundle (details in [[file:../mods/models.org][mods/models.org]]);
+- not used: the mod's C# code (librefall never runs it: the features of script mods come from librefall's own mods), crunch-compressed textures, sounds imported as Vorbis (Unity's default; the FMOD format they are stored in drops part of the Vorbis stream, so they cannot be rebuilt: use the mod's loose-file release if it has one), prefabs that replace billboards or that only a mod's scripts place, and the particle effects, lights and scripts on a prefab.
 
 Decoded files are cached in =~/.cache/librefall/dfmod/= the first time the game asks for them (a bundle that changes gets a new cache folder; the cache can be deleted at any time).  Bundles are never modified, and librefall ships none.
 

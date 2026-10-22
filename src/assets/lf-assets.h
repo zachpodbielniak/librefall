@@ -474,8 +474,12 @@ lf_assets_get_arch3d(
  * A mod's replacement file for @model_id (=models/<id>.glb= or
  * =.gltf= in an overlay, or one registered with
  * lf_model_registry_set_replacement()) is returned in place of the
- * ARCH3D model; a replacement that fails to load is reported with
- * g_warning() and the original is used (docs/mods/models.org).
+ * ARCH3D model; else a Daggerfall Unity prefab of a mounted .dfmod
+ * bundle named after @model_id (lf_model_registry_get_prefab()), which
+ * also provides ids ARCH3D lacks.  A replacement that fails to load is
+ * reported with g_warning() and the original is used
+ * (docs/mods/models.org).  Models a bundle has climate prefabs for are
+ * cached per climate (lf_model_registry_set_climate()).
  *
  * Returns: (transfer none) (nullable): the cached decoded model
  */
@@ -494,10 +498,10 @@ lf_assets_get_mesh(
  *
  * Whether a builder skips a model it cannot load instead of failing:
  * world data from Daggerfall Unity mods names models that are in no
- * ARCH3D.BSA, which Daggerfall Unity takes from the mod's prefabs
- * (MeshReplacement.ImportCustomGameobject; librefall does not read
- * bundle prefabs, docs/mods/dfmod.org) and otherwise leaves out, so one
- * such model must not fail a whole town.  %TRUE for a not-found failure
+ * ARCH3D.BSA, which Daggerfall Unity takes from the mods' prefabs
+ * (MeshReplacement.ImportCustomGameobject, as lf_assets_get_mesh() does)
+ * and otherwise leaves out, so one such model no mounted bundle has
+ * must not fail a whole town.  %TRUE for a not-found failure
  * (%LF_ERROR_NOT_FOUND), reported once per model id as a message;
  * %FALSE for anything else (a broken ARCH3D stays an error).
  *
