@@ -47,6 +47,14 @@ lf_mobile_enemy_free(LfMobileEnemy *self)
 
 G_DEFINE_BOXED_TYPE(LfMobileEnemy, lf_mobile_enemy, lf_mobile_enemy_copy, lf_mobile_enemy_free)
 
+gint
+lf_mobile_enemy_get_equipment_id(const LfMobileEnemy *self)
+{
+	g_return_val_if_fail(self != NULL, -1);
+
+	return self->equipment_id > 0 ? self->equipment_id : self->id;
+}
+
 /* --- LfEnemyCatalog --- */
 
 /* longest random encounter list accepted (classic lists have 20) */

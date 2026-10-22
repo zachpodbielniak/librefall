@@ -48,6 +48,7 @@ struct _LfEnemy {
 	guint64            summoner;     /* the champion that called it, 0 none */
 	gchar             *kind_name;    /* the catalog's name, before any special name */
 	gboolean           defender;     /* a town watch defender (U12.4) */
+	gboolean           burnt;        /* a corpse that stays down (foes.expansion) */
 	gboolean           quest_foe;    /* G9: a quest spawned it (not saved) */
 	gboolean           hidden;       /* M19: not drawn (lf_enemy_set_drawn()) */
 	gdouble            power_clocks[LF_ENEMY_CLOCK_COUNT]; /* champion power cycles (saved) */
@@ -254,6 +255,9 @@ lf_enemy_save_state(
 	 * key reads as no defender */
 	if (self->defender)
 		g_variant_dict_insert(dict, "defender", "b", TRUE);
+	/* the same for a burnt corpse (foes.expansion): absent reads as not */
+	if (self->burnt)
+		g_variant_dict_insert(dict, "burnt", "b", TRUE);
 }
 
 /* reads them back; the mobile id must be the enemy's own */
@@ -283,6 +287,8 @@ lf_enemy_restore_state(
 	self->hostile = hostile;
 	if (!g_variant_dict_lookup(dict, "defender", "b", &self->defender))
 		self->defender = FALSE;
+	if (!g_variant_dict_lookup(dict, "burnt", "b", &self->burnt))
+		self->burnt = FALSE;
 	return restore_foe(self, dict, error);
 }
 
@@ -389,6 +395,24 @@ lf_enemy_set_defender(
 	g_return_if_fail(LF_IS_ENEMY(self));
 
 	self->defender = defender;
+}
+
+gboolean
+lf_enemy_is_burnt(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), FALSE);
+
+	return self->burnt;
+}
+
+void
+lf_enemy_set_burnt(
+	LfEnemy  *self,
+	gboolean  burnt
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	self->burnt = burnt;
 }
 
 gboolean

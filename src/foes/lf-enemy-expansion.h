@@ -101,6 +101,44 @@ lf_enemy_expansion_load(
 );
 
 /**
+ * lf_enemy_expansion_get_column_report:
+ * @catalog: a catalog lf_enemy_expansion_load() extended
+ * @column: a CSV column (`Group`, `Language`, `Spellbook`, `OnHit`,
+ *   `NoBlood`, `EquipmentTable`), `corpse-prefab` (corpses that get back
+ *   up) or `setting:<key>` (a key of the pack's modsettings.json read)
+ * @out_set: (out) (optional): the rows of the last load that set it
+ * @out_applied: (out) (optional): those librefall applies (the others
+ *   name something it does not know and were logged)
+ *
+ * What the last load did with the columns past the classic ones
+ * (docs/entity/enemy-expansion.org, "Columns").
+ *
+ * Returns: %TRUE when a row set @column
+ */
+gboolean
+lf_enemy_expansion_get_column_report(
+	LfEnemyCatalog *catalog,
+	const gchar    *column,
+	guint          *out_set,
+	guint          *out_applied
+);
+
+/**
+ * lf_enemy_expansion_attach:
+ * @session: the session
+ *
+ * The run-time part of an enemy pack (nothing saved here; a burnt
+ * corpse rides its enemy record, lf_enemy_is_burnt()): a dead enemy
+ * whose definition has respawn_seconds (an enemy pack's corpse prefab)
+ * gets back up whole after that many seconds, leaving what was in its
+ * body on the ground, unless a spell dealt its killing blow (then its
+ * corpse shows the ash record and stays down).  Idle without such
+ * enemies.
+ */
+void
+lf_enemy_expansion_attach(LfSession *session);
+
+/**
  * lf_enemy_expansion_newcomer_id:
  * @tables: the game tables
  *

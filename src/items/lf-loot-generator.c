@@ -984,9 +984,11 @@ lf_loot_generator_generate_for_definition(
 			g_warning("loot: enemy %d: %s", definition->id, error->message);
 	}
 	if (equipment) {
-		variant = lf_loot_generator_get_equipment_variant(self, definition->id, kind, random);
-		equip_variant(self, definition->id, kind == LF_ENTITY_KIND_CLASS, level, variant, random,
-		              destination, NULL);
+		/* an enemy pack's EquipmentTable: the rules of the class it names */
+		variant = lf_loot_generator_get_equipment_variant(self,
+			lf_mobile_enemy_get_equipment_id(definition), kind, random);
+		equip_variant(self, lf_mobile_enemy_get_equipment_id(definition), kind == LF_ENTITY_KIND_CLASS,
+		              level, variant, random, destination, NULL);
 	}
 	maybe_map(self, definition->map_chance, random, destination);
 	if (key != NULL && key[0] != '\0')

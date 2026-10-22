@@ -39,6 +39,14 @@ G_BEGIN_DECLS
  */
 #define LF_MAGIC_MAX_CATCHUP_ROUNDS (2 * 24 * 60)
 
+/**
+ * LF_MAGIC_MOD_SPELLS_FILE:
+ *
+ * The text asset mods add spell records with (Daggerfall Unity's
+ * `SpellRecords.json`), merged over SPELLS.STD by lf_magic_new().
+ */
+#define LF_MAGIC_MOD_SPELLS_FILE "SpellRecords.json"
+
 #define LF_TYPE_MAGIC (lf_magic_get_type())
 
 G_DECLARE_FINAL_TYPE(LfMagic, lf_magic, LF, MAGIC, GObject)
@@ -52,8 +60,9 @@ G_DECLARE_FINAL_TYPE(LfMagic, lf_magic, LF, MAGIC, GObject)
  * (`magic.spells-path`, else ARENA2/SPELLS.STD or the DAGGER directory;
  * without it one message and no standard spells: starting spells, guild
  * spells and MAGIC.DEF's spell enchantments are then empty), MAGIC.DEF
- * (optional), the magic round clock and the class starting spells
- * (data/tables/starting-spells.yaml).
+ * (optional), the mods' spell records (every %LF_MAGIC_MOD_SPELLS_FILE on
+ * the VFS, lf_effect_registry_merge_spell_records()), the magic round
+ * clock and the class starting spells (data/tables/starting-spells.yaml).
  *
  * lf_magic_update() runs every tick after the entities: one magic round
  * per game minute passed (at most %LF_MAGIC_MAX_CATCHUP_ROUNDS at once;

@@ -1478,6 +1478,17 @@ lf_enemy_ai_get_language_skill(gint mobile_id)
 	}
 }
 
+/* a pack's own language first, then the classic rule of the id */
+LfSkill
+lf_enemy_ai_get_definition_language(const LfMobileEnemy *definition)
+{
+	if (definition == NULL)
+		return LF_SKILL_NONE;
+	if (definition->has_language)
+		return (LfSkill)definition->language;
+	return lf_enemy_ai_get_language_skill(definition->id);
+}
+
 /*
  * try_pacify:
  * DFU EnemySenses on the first detection of the player and
@@ -1501,7 +1512,9 @@ try_pacify(
 	if (lf_entity_get_kind(entity) != LF_ENTITY_KIND_MONSTER &&
 	    lf_entity_get_kind(entity) != LF_ENTITY_KIND_CLASS)
 		return;
-	skill = lf_enemy_ai_get_language_skill(lf_enemy_get_mobile_id(self->enemy));
+	skill = lf_enemy_get_definition(self->enemy) != NULL
+	        ? lf_enemy_ai_get_definition_language(lf_enemy_get_definition(self->enemy))
+	        : lf_enemy_ai_get_language_skill(lf_enemy_get_mobile_id(self->enemy));
 	if (skill == LF_SKILL_NONE || !LF_IS_PLAYER(self->target))
 		return;
 	player = LF_PLAYER(self->target);

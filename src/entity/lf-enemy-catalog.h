@@ -52,6 +52,13 @@ G_BEGIN_DECLS
 #define LF_MOBILE_ENEMY_FIRST_CLASS_ID (128)
 
 /**
+ * LF_MOBILE_ENEMY_MAX_SPELLS:
+ *
+ * Most spell ids an #LfMobileEnemy's own spellbook holds.
+ */
+#define LF_MOBILE_ENEMY_MAX_SPELLS (16)
+
+/**
  * LfMobileEnemy:
  * @id: mobile id (DFU `MobileTypes`: 0 rat .. 42 lamia, 128 mage .. 146
  *   city watch; mods add more, lf_mobile_enemy_id_is_class() tells
@@ -115,6 +122,31 @@ G_BEGIN_DECLS
  * @seducer_transform2_frames: wings sequence
  * @n_seducer_transform2_frames: its length
  * @team: infighting team
+ * @has_enemy_group: @enemy_group is set (an enemy pack's `Group` column);
+ *   %FALSE takes the classic group of the mobile id
+ * @enemy_group: the #LfEnemyGroup (pacify spells, attack modifiers)
+ * @has_language: @language is set (an enemy pack's `Language` column);
+ *   %FALSE takes the classic language of the mobile id
+ * @language: the #LfSkill that pacifies it, %LF_SKILL_NONE for none
+ * @on_hit: what its hits do beside the damage (an enemy pack's `OnHit`
+ *   code, data/tables/enemy-expansion.yaml `on-hit`); 0 takes the
+ *   classic rule of the mobile id
+ * @no_blood: bleeds no blood (an enemy pack's `NoBlood`): the
+ *   bloodless splash, no blood decals
+ * @has_spellbook: @spellbook (or @spellbook_class) replaces the classic
+ *   spell list of the mobile id (an enemy pack's `Spellbook`)
+ * @spellbook_class: casts the class enemies' spell sets by level
+ * @spellbook: spell ids (SPELLS.STD and mods' SpellRecords.json)
+ * @n_spellbook: their number
+ * @equipment_id: the mobile id whose starting equipment rules it takes
+ *   (an enemy pack's `EquipmentTable`), 0 for its own
+ * @respawn_seconds: seconds after death its corpse gets back up (an
+ *   enemy pack's corpse prefab), 0 never
+ * @ash_texture_archive: corpse archive once burnt down for good
+ * @ash_texture_record: its record
+ * @skeletal: takes the skeletal warrior's weapon rule (half damage from
+ *   edged weapons, double from silver): an enemy pack's `Skeletal`
+ *   affinity
  *
  * One enemy definition (Daggerfall Unity's `MobileEnemy`).  Frame
  * sequences hold frame indices of the state's records with
@@ -179,6 +211,21 @@ typedef struct {
 	gint              seducer_transform2_frames[16];
 	guint             n_seducer_transform2_frames;
 	LfMobileTeam      team;
+	gboolean          has_enemy_group;
+	gint              enemy_group;
+	gboolean          has_language;
+	gint              language;
+	gint              on_hit;
+	gboolean          no_blood;
+	gboolean          has_spellbook;
+	gboolean          spellbook_class;
+	gint              spellbook[16];
+	guint             n_spellbook;
+	gint              equipment_id;
+	gfloat            respawn_seconds;
+	gint              ash_texture_archive;
+	gint              ash_texture_record;
+	gboolean          skeletal;
 } LfMobileEnemy;
 
 GType lf_mobile_enemy_get_type(void) G_GNUC_CONST;
@@ -201,6 +248,19 @@ void
 lf_mobile_enemy_free(LfMobileEnemy *self);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfMobileEnemy, lf_mobile_enemy_free)
+
+/**
+ * lf_mobile_enemy_get_equipment_id:
+ * @self: a definition
+ *
+ * The mobile id whose starting equipment rules the enemy is armed by:
+ * @self->equipment_id when an enemy pack's `EquipmentTable` named a
+ * class, else its own id.
+ *
+ * Returns: a mobile id
+ */
+gint
+lf_mobile_enemy_get_equipment_id(const LfMobileEnemy *self);
 
 #define LF_TYPE_ENEMY_CATALOG (lf_enemy_catalog_get_type())
 

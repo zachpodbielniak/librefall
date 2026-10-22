@@ -24,12 +24,42 @@
 #                           chance: what the class files do not give)
 #   farm-raid-newcomer      the new enemy a farm raid of bandits may bring
 #                           (living.farm-raids) when the pack defines it
+#   no-blood-index          the splash (TEXTURE.380 record) of an enemy
+#                           whose NoBlood column is set: the classic
+#                           bloodless one of the skeletons, ghosts and
+#                           liches
+#   spellbook-tables        the names a Spellbook cell may give instead of
+#                           spell ids: the classic monster whose spell list
+#                           it is (data/tables/enemy-spells.yaml, Daggerfall
+#                           Unity's EnemyEntity lists); "Class" is the class
+#                           enemies' sets by level
+#   equipment-tables        the names an EquipmentTable cell gives: the
+#                           classic class (mobile id, DFU ClassCareers + 128;
+#                           Guard the city watch) whose starting equipment
+#                           rules arm the enemy
+#   on-hit                  what an OnHit code does when the enemy's blow
+#                           lands: `mobile` takes that classic monster's
+#                           rule (data/tables/diseases.yaml monster-hits:
+#                           Daggerfall Unity's OnMonsterHit cases in their
+#                           order, 1 the rat .. 9 the vampire); `spell`
+#                           readies that spell (free, cast at once, as the
+#                           spiders' paralysis) unless the target already
+#                           carries the effect `unless`.  The codes and
+#                           spell ids are derived from what the packs
+#                           ship (docs/entity/enemy-expansion.org, OnHit)
+#   mod-settings            the settings file a pack ships (Daggerfall
+#                           Unity's modsettings.json) and the keys read
+#                           from it: corpse-respawn-off, a toggle that
+#                           keeps corpses that respawn down
+#   corpse-prefab           the text asset beside a corpse record that
+#                           makes the corpse get back up:
+#                           <archive>_<record> + this suffix
 #
 # See docs/entity/enemy-expansion.org.
 provenance:
   source: "librefall; spell-frames and ranged-attack-frames from Daggerfall Unity Assets/Scripts/Utility/EnemyBasics.cs"
   license: "AGPL-3.0-or-later; the two frame sequences MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
-  notes: "file names as the packs ship them; no pack number is copied here"
+  notes: "file names, setting keys and the on-hit codes as the packs ship them; no enemy of a pack is copied here"
 data:
   files:
     monsters: "Text/MonsterBase.mdb.csv"
@@ -42,3 +72,56 @@ data:
   ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
   class-template: 144
   farm-raid-newcomer: 387
+  no-blood-index: 2
+  spellbook-tables:
+    Imp: 1
+    Ghost: 18
+    OrcShaman: 21
+    Wraith: 23
+    FrostDaedra: 25
+    FireDaedra: 26
+    Daedroth: 27
+    Vampire: 28
+    Seducer: 29
+    VampireAncient: 30
+    DaedraLord: 31
+    Lich: 32
+    AncientLich: 33
+  equipment-tables:
+    Mage: 128
+    Spellsword: 129
+    Battlemage: 130
+    Sorcerer: 131
+    Healer: 132
+    Nightblade: 133
+    Bard: 134
+    Burglar: 135
+    Rogue: 136
+    Acrobat: 137
+    Thief: 138
+    Assassin: 139
+    Monk: 140
+    Archer: 141
+    Ranger: 142
+    Barbarian: 143
+    Warrior: 144
+    Knight: 145
+    Guard: 146
+  on-hit:
+    - {code: 1, mobile: 0}
+    - {code: 2, mobile: 3}
+    - {code: 3, mobile: 6}
+    - {code: 4, mobile: 9}
+    - {code: 5, mobile: 10}
+    - {code: 6, mobile: 14}
+    - {code: 7, mobile: 17}
+    - {code: 8, mobile: 19}
+    - {code: 9, mobile: 28}
+    - {code: 10, effect: spell, spell: 500}
+    - {code: 11, effect: spell, spell: 23, unless: Silence}
+    - {code: 12, effect: spell, spell: 501}
+    - {code: 13, effect: spell, spell: 502}
+  mod-settings:
+    file: "modsettings.json"
+    corpse-respawn-off: "DisableTrollRespawn"
+  corpse-prefab: ".imported.json"

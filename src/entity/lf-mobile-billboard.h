@@ -276,6 +276,32 @@ void
 lf_mobile_billboard_set_corpse(LfMobileBillboard *self);
 
 /**
+ * lf_mobile_billboard_set_corpse_texture:
+ * @self: an #LfMobileBillboard
+ * @archive: the corpse archive from now on
+ * @record: its record
+ *
+ * Another corpse picture (both genders), such as a burnt corpse of an
+ * enemy pack; the corpse keeps its size.
+ */
+void
+lf_mobile_billboard_set_corpse_texture(
+	LfMobileBillboard *self,
+	gint               archive,
+	gint               record
+);
+
+/**
+ * lf_mobile_billboard_stand_up:
+ * @self: an #LfMobileBillboard
+ *
+ * A corpse gets back up (an enemy pack's corpse that respawns): the
+ * billboard animates again from the idle state.
+ */
+void
+lf_mobile_billboard_stand_up(LfMobileBillboard *self);
+
+/**
  * lf_mobile_billboard_is_corpse:
  * @self: an #LfMobileBillboard
  *

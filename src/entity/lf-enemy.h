@@ -169,6 +169,30 @@ lf_enemy_set_defender(
 );
 
 /**
+ * lf_enemy_is_burnt:
+ * @self: an #LfEnemy
+ *
+ * A corpse burnt down for good: an enemy whose corpse gets back up
+ * (#LfMobileEnemy respawn_seconds, an enemy pack's corpse prefab) that
+ * a spell killed stays dead (foes.expansion, docs/entity/enemy-expansion.org).
+ *
+ * Returns: %TRUE when burnt
+ */
+gboolean
+lf_enemy_is_burnt(LfEnemy *self);
+
+/**
+ * lf_enemy_set_burnt:
+ * @self: an #LfEnemy
+ * @burnt: whether its corpse is burnt down (saved with the enemy)
+ */
+void
+lf_enemy_set_burnt(
+	LfEnemy  *self,
+	gboolean  burnt
+);
+
+/**
  * lf_enemy_is_quest_foe:
  * @self: an #LfEnemy
  *

@@ -374,6 +374,67 @@ LfSpellsStd *
 lf_effect_registry_get_standard_spells(LfEffectRegistry *self);
 
 /**
+ * lf_effect_registry_add_spell_record:
+ * @self: an #LfEffectRegistry
+ * @record: a spell record (copied)
+ *
+ * A mod's spell record: it replaces the standard spell of its index or
+ * joins them (ids past SPELLS.STD's, such as an enemy pack's 500 ..),
+ * and stays on top when lf_effect_registry_set_standard_spells() loads
+ * another SPELLS.STD.  Not offered for sale: the spell shops list
+ * SPELLS.STD itself.
+ */
+void
+lf_effect_registry_add_spell_record(
+	LfEffectRegistry    *self,
+	const LfSpellRecord *record
+);
+
+/**
+ * lf_effect_registry_get_mod_spell_count:
+ * @self: an #LfEffectRegistry
+ *
+ * Returns: the number of records added by lf_effect_registry_add_spell_record()
+ */
+guint
+lf_effect_registry_get_mod_spell_count(LfEffectRegistry *self);
+
+/**
+ * lf_effect_registry_merge_spell_records:
+ * @self: an #LfEffectRegistry
+ * @json: a mod's `SpellRecords.json`: an array of Daggerfall Unity
+ *   SpellRecordData objects (`index`, `spellName`, `element`,
+ *   `rangeType`, `cost`, `icon`, `effects` of EffectRecordData: `type`,
+ *   `subType`, `durationBase` .. `magnitudePerLevel`)
+ * @length: its length, -1 for nul-terminated
+ * @origin: (nullable): where it was read, for messages
+ * @out_loaded: (out) (optional): records that can be cast
+ * @out_skipped: (out) (optional): entries skipped (not an object, no
+ *   index) or records nothing of which is implemented
+ * @error: return location for a #GError
+ *
+ * Daggerfall Unity's `TextAssetReader.Merge(spells, "SpellRecords.json")`
+ * at `RebuildClassicSpellsDict`: each entry is deserialized over the
+ * record of its index (members not given stay) or becomes a new record,
+ * added with lf_effect_registry_add_spell_record().  An effect slot no
+ * template implements is logged and left out when the spell is cast; a
+ * bad entry is logged and skipped.
+ *
+ * Returns: %FALSE with %LF_ERROR_INVALID_DATA (nothing merged) when the
+ *   text is not a JSON array
+ */
+gboolean
+lf_effect_registry_merge_spell_records(
+	LfEffectRegistry  *self,
+	const gchar       *json,
+	gssize             length,
+	const gchar       *origin,
+	guint             *out_loaded,
+	guint             *out_skipped,
+	GError           **error
+);
+
+/**
  * lf_effect_registry_get_classic_spell:
  * @self: an #LfEffectRegistry
  * @spell_id: a SPELLS.STD spell id

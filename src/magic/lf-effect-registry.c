@@ -20,6 +20,7 @@
 #include "librefall.h"
 #include "magic/lf-magic-private.h"
 
+#include <json-glib/json-glib.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -37,6 +38,7 @@ struct _LfEffectRegistry {
 	GHashTable  *recipes;     /* GINT_TO_POINTER(recipe key) -> LfPotionRecipe* */
 	LfSpellsStd *spells;      /* owned, nullable */
 	GHashTable  *spell_ids;   /* GINT_TO_POINTER(id) -> const LfSpellRecord* (borrowed) */
+	GHashTable  *mod_spells;  /* GINT_TO_POINTER(id) -> LfSpellRecord* (owned): mods' records */
 };
 
 G_DEFINE_FINAL_TYPE(LfEffectRegistry, lf_effect_registry, G_TYPE_OBJECT)
@@ -62,6 +64,7 @@ lf_effect_registry_finalize(GObject *object)
 	g_hash_table_unref(self->classic);
 	g_hash_table_unref(self->recipes);
 	g_hash_table_unref(self->spell_ids);
+	g_hash_table_unref(self->mod_spells);
 	g_clear_object(&self->spells);
 	G_OBJECT_CLASS(lf_effect_registry_parent_class)->finalize(object);
 }
@@ -80,6 +83,8 @@ lf_effect_registry_init(LfEffectRegistry *self)
 	self->recipes = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
 	                                      (GDestroyNotify)lf_potion_recipe_free);
 	self->spell_ids = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->mod_spells = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
+	                                         (GDestroyNotify)lf_spell_record_free);
 }
 
 LfEffectRegistry *
@@ -685,6 +690,9 @@ lf_effect_registry_set_standard_spells(
 	LfEffectRegistry *self,
 	LfSpellsStd      *spells
 ){
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
 	guint i;
 
 	g_return_if_fail(LF_IS_EFFECT_REGISTRY(self));
@@ -692,9 +700,7 @@ lf_effect_registry_set_standard_spells(
 
 	g_hash_table_remove_all(self->spell_ids);
 	g_set_object(&self->spells, spells);
-	if (spells == NULL)
-		return;
-	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+	for (i = 0; spells != NULL && i < lf_spells_std_get_count(spells); i++) {
 		const LfSpellRecord *record;
 		gpointer id;
 
@@ -704,6 +710,267 @@ lf_effect_registry_set_standard_spells(
 		if (!g_hash_table_contains(self->spell_ids, id))
 			g_hash_table_insert(self->spell_ids, id, (gpointer)record);
 	}
+	/* the mods' records stay on top of a new SPELLS.STD */
+	g_hash_table_iter_init(&iter, self->mod_spells);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_hash_table_replace(self->spell_ids, key, value);
+}
+
+void
+lf_effect_registry_add_spell_record(
+	LfEffectRegistry    *self,
+	const LfSpellRecord *record
+){
+	LfSpellRecord *copy;
+	gpointer id;
+
+	g_return_if_fail(LF_IS_EFFECT_REGISTRY(self));
+	g_return_if_fail(record != NULL);
+
+	copy = lf_spell_record_copy(record);
+	id = GINT_TO_POINTER((gint)copy->index);
+	/* the borrowed pointer first: replacing may free the old record */
+	g_hash_table_replace(self->spell_ids, id, copy);
+	g_hash_table_replace(self->mod_spells, id, copy);
+}
+
+guint
+lf_effect_registry_get_mod_spell_count(LfEffectRegistry *self)
+{
+	g_return_val_if_fail(LF_IS_EFFECT_REGISTRY(self), 0);
+
+	return g_hash_table_size(self->mod_spells);
+}
+
+/* integer member @name of @object into @out (clamped to @min ..); FALSE when absent */
+static gboolean
+json_int(
+	JsonObject  *object,
+	const gchar *name,
+	gint64       min,
+	gint64      *out
+){
+	JsonNode *node;
+	GType type;
+
+	node = json_object_get_member(object, name);
+	if (node == NULL || !JSON_NODE_HOLDS_VALUE(node))
+		return FALSE;
+	type = json_node_get_value_type(node);
+	if (type == G_TYPE_INT64)
+		*out = json_node_get_int(node);
+	else if (type == G_TYPE_DOUBLE)
+		*out = (gint64)json_node_get_double(node);
+	else if (type == G_TYPE_BOOLEAN)
+		*out = json_node_get_boolean(node) ? 1 : 0;
+	else
+		return FALSE;
+	if (*out < min)
+		*out = min;
+	return TRUE;
+}
+
+/* the unsigned field of a slot, kept when absent (fsSerializer's merge) */
+static void
+json_slot_field(
+	JsonObject  *object,
+	const gchar *name,
+	guint       *field
+){
+	gint64 value;
+
+	if (json_int(object, name, 0, &value))
+		*field = (guint)MIN(value, (gint64)G_MAXUINT);
+}
+
+/*
+ * merge_effect:
+ * One EffectRecordData object into @slot: DFU's field names (type,
+ * subType, durationBase ...); members not given keep the slot's value.
+ */
+static void
+merge_effect(
+	JsonObject    *object,
+	LfSpellEffect *slot
+){
+	gint64 value;
+
+	if (json_int(object, "type", -1, &value))
+		slot->type = (gint)MIN(value, (gint64)G_MAXINT);
+	if (json_int(object, "subType", -1, &value))
+		slot->subtype = (gint)MIN(value, (gint64)G_MAXINT);
+	json_slot_field(object, "durationBase", &slot->duration_base);
+	json_slot_field(object, "durationMod", &slot->duration_mod);
+	json_slot_field(object, "durationPerLevel", &slot->duration_per_level);
+	json_slot_field(object, "chanceBase", &slot->chance_base);
+	json_slot_field(object, "chanceMod", &slot->chance_mod);
+	json_slot_field(object, "chancePerLevel", &slot->chance_per_level);
+	json_slot_field(object, "magnitudeBaseLow", &slot->magnitude_base_low);
+	json_slot_field(object, "magnitudeBaseHigh", &slot->magnitude_base_high);
+	json_slot_field(object, "magnitudeLevelBase", &slot->magnitude_level_base);
+	json_slot_field(object, "magnitudeLevelHigh", &slot->magnitude_level_high);
+	json_slot_field(object, "magnitudePerLevel", &slot->magnitude_per_level);
+}
+
+/*
+ * merge_record:
+ * One SpellRecordData object over @record (a copy of the record of its
+ * index, or a fresh one): the members given replace, the rest stay, as
+ * fsSerializer deserializes into an existing object.  An `effects` array
+ * replaces the slots; slots past its end are unused (type -1).
+ */
+static void
+merge_record(
+	JsonObject    *object,
+	LfSpellRecord *record
+){
+	JsonArray *effects;
+	gint64 value;
+	guint n;
+	guint i;
+
+	if (json_object_has_member(object, "spellName") &&
+	    JSON_NODE_HOLDS_VALUE(json_object_get_member(object, "spellName")) &&
+	    json_node_get_value_type(json_object_get_member(object, "spellName")) == G_TYPE_STRING) {
+		g_free(record->name);
+		record->name = g_strdup(json_object_get_string_member(object, "spellName"));
+	}
+	if (json_int(object, "element", 0, &value))
+		record->element = (guint)MIN(value, (gint64)G_MAXUINT);
+	if (json_int(object, "rangeType", 0, &value))
+		record->range_type = (guint)MIN(value, (gint64)G_MAXUINT);
+	if (json_int(object, "cost", 0, &value))
+		record->cost = (guint)MIN(value, (gint64)G_MAXUINT);
+	if (json_int(object, "icon", 0, &value))
+		record->icon = (guint)MIN(value, (gint64)G_MAXUINT);
+	if (!json_object_has_member(object, "effects") ||
+	    !JSON_NODE_HOLDS_ARRAY(json_object_get_member(object, "effects")))
+		return;
+	effects = json_object_get_array_member(object, "effects");
+	n = json_array_get_length(effects);
+	for (i = 0; i < LF_SPELL_EFFECT_COUNT; i++) {
+		JsonNode *node;
+
+		memset(&record->effects[i], 0, sizeof(LfSpellEffect));
+		record->effects[i].type = -1;
+		record->effects[i].subtype = -1;
+		if (i >= n)
+			continue;
+		node = json_array_get_element(effects, i);
+		if (!JSON_NODE_HOLDS_OBJECT(node))
+			continue;
+		/* an EffectRecordData given is a struct: its absent members are 0 */
+		record->effects[i].type = 0;
+		record->effects[i].subtype = 0;
+		merge_effect(json_node_get_object(node), &record->effects[i]);
+	}
+	if (n > LF_SPELL_EFFECT_COUNT)
+		g_message("magic: spell %u (%s) has %u effects; the first %u are kept", record->index,
+		          record->name != NULL ? record->name : "", n, (guint)LF_SPELL_EFFECT_COUNT);
+}
+
+gboolean
+lf_effect_registry_merge_spell_records(
+	LfEffectRegistry  *self,
+	const gchar       *json,
+	gssize             length,
+	const gchar       *origin,
+	guint             *out_loaded,
+	guint             *out_skipped,
+	GError           **error
+){
+	g_autoptr(JsonParser) parser = NULL;
+	g_autoptr(GError) local = NULL;
+	JsonArray *entries;
+	JsonNode *root;
+	guint loaded;
+	guint skipped;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_EFFECT_REGISTRY(self), FALSE);
+	g_return_val_if_fail(json != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	loaded = 0;
+	skipped = 0;
+	if (origin == NULL)
+		origin = "SpellRecords.json";
+	parser = json_parser_new();
+	if (!json_parser_load_from_data(parser, json, length, &local)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: %s", origin, local->message);
+		return FALSE;
+	}
+	root = json_parser_get_root(parser);
+	if (root == NULL || !JSON_NODE_HOLDS_ARRAY(root)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: not a JSON array of spell records",
+		            origin);
+		return FALSE;
+	}
+
+	/* --- every entry, merged over the record of its index --- */
+	entries = json_node_get_array(root);
+	for (i = 0; i < json_array_get_length(entries); i++) {
+		g_autoptr(LfSpellRecord) record = NULL;
+		g_autoptr(LfEffectBundleSettings) settings = NULL;
+		g_autoptr(GError) convert = NULL;
+		const LfSpellRecord *existing;
+		JsonNode *node;
+		JsonObject *object;
+		gint64 index;
+		guint e;
+
+		node = json_array_get_element(entries, i);
+		if (!JSON_NODE_HOLDS_OBJECT(node)) {
+			g_message("magic: %s: entry %u is not an object; it is skipped", origin, i);
+			skipped++;
+			continue;
+		}
+		object = json_node_get_object(node);
+		if (!json_int(object, "index", G_MININT64, &index) || index < 0 || index > G_MAXINT) {
+			g_message("magic: %s: entry %u has no spell index; it is skipped", origin, i);
+			skipped++;
+			continue;
+		}
+		existing = lf_effect_registry_get_classic_spell(self, (gint)index);
+		if (existing != NULL) {
+			record = lf_spell_record_copy(existing);
+		} else {
+			record = g_new0(LfSpellRecord, 1);
+			record->name = g_strdup("");
+			for (e = 0; e < LF_SPELL_EFFECT_COUNT; e++) {
+				record->effects[e].type = -1;
+				record->effects[e].subtype = -1;
+			}
+		}
+		record->index = (guint)index;
+		merge_record(object, record);
+		lf_effect_registry_add_spell_record(self, record);
+
+		/* --- an effect no template implements is named and skipped;
+		 * a record nothing of which can be cast is counted skipped --- */
+		for (e = 0; e < LF_SPELL_EFFECT_COUNT; e++) {
+			if (record->effects[e].type < 0 ||
+			    lf_effect_registry_get_template_for_record(self, &record->effects[e]) != NULL)
+				continue;
+			g_message("magic: %s: spell %u (%s): effect %d/%d is not implemented; that effect "
+			          "is skipped", origin, record->index, record->name, record->effects[e].type,
+			          record->effects[e].subtype);
+		}
+		settings = lf_effect_registry_spell_to_bundle_settings(self, record, LF_BUNDLE_TYPE_SPELL,
+		                                                       &convert);
+		if (settings == NULL) {
+			g_message("magic: %s: spell %u (%s) cannot be cast: %s", origin, record->index,
+			          record->name, convert->message);
+			skipped++;
+			continue;
+		}
+		loaded++;
+	}
+	if (out_loaded != NULL)
+		*out_loaded = loaded;
+	if (out_skipped != NULL)
+		*out_skipped = skipped;
+	return TRUE;
 }
 
 LfSpellsStd *

@@ -23,7 +23,9 @@
 
 #include "librefall.h"
 #include "entity/lf-entity-private.h"
+#include "combat/lf-casting-private.h"
 
+#include <json-glib/json-glib.h>
 #include <libregnum.h>
 #include <string.h>
 
@@ -32,6 +34,9 @@
 
 /* the owner tag of an overlay pushed for the expansion */
 #define OVERLAY_OWNER "enemy-expansion"
+
+/* the catalog data holding what one load applied (column report) */
+#define REPORT_KEY "lf-enemy-expansion-report"
 
 /* WeaponMaterialTypes member names after None (Iron = 0) */
 static const gchar * const metal_names[] = {
@@ -456,6 +461,265 @@ career_for(
 /* ------------------------------------------------------------------ */
 /* Enemies                                                               */
 
+/* ------------------------------------------------------------------ */
+/* The column report                                                     */
+
+/* how many rows set a column, and how many of those were applied */
+typedef struct {
+	guint set;
+	guint applied;
+} ColumnCount;
+
+/* the report of @catalog's last load, made when missing */
+static GHashTable *
+report_of(LfEnemyCatalog *catalog)
+{
+	GHashTable *report;
+
+	report = (GHashTable *)g_object_get_data(G_OBJECT(catalog), REPORT_KEY);
+	if (report == NULL) {
+		report = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+		g_object_set_data_full(G_OBJECT(catalog), REPORT_KEY, report,
+		                       (GDestroyNotify)g_hash_table_unref);
+	}
+	return report;
+}
+
+/* one row set @column; @applied when librefall does what it says */
+static void
+report_column(
+	GHashTable  *report,
+	const gchar *column,
+	gboolean     applied
+){
+	ColumnCount *count;
+
+	if (report == NULL)
+		return;
+	count = (ColumnCount *)g_hash_table_lookup(report, column);
+	if (count == NULL) {
+		count = g_new0(ColumnCount, 1);
+		g_hash_table_insert(report, g_strdup(column), count);
+	}
+	count->set++;
+	if (applied)
+		count->applied++;
+}
+
+/* the int value of @name in the table map @map, any case; FALSE when absent */
+static gboolean
+table_map_int(
+	LfTables    *tables,
+	const gchar *map,
+	const gchar *name,
+	gint        *out
+){
+	g_autoptr(GVariant) dict = NULL;
+	GVariantIter iter;
+	const gchar *key;
+	GVariant *value;
+
+	dict = lf_tables_lookup(tables, LF_ENEMY_EXPANSION_TABLE, map);
+	if (dict == NULL || !g_variant_is_of_type(dict, G_VARIANT_TYPE_VARDICT))
+		return FALSE;
+	g_variant_iter_init(&iter, dict);
+	while (g_variant_iter_next(&iter, "{&sv}", &key, &value)) {
+		gboolean match;
+
+		match = g_ascii_strcasecmp(key, name) == 0 && g_variant_is_of_type(value, G_VARIANT_TYPE_INT64);
+		if (match)
+			*out = (gint)g_variant_get_int64(value);
+		g_variant_unref(value);
+		if (match)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* whether the table's on-hit list has @code */
+static gboolean
+on_hit_known(
+	LfTables *tables,
+	gint      code
+){
+	g_autoptr(GVariant) rows = NULL;
+	gsize i;
+
+	rows = lf_tables_lookup(tables, LF_ENEMY_EXPANSION_TABLE, "on-hit");
+	if (rows == NULL || !g_variant_is_of_type(rows, G_VARIANT_TYPE("av")))
+		return FALSE;
+	for (i = 0; i < g_variant_n_children(rows); i++) {
+		g_autoptr(GVariant) boxed = NULL;
+		g_autoptr(GVariant) row = NULL;
+		gint64 value;
+
+		boxed = g_variant_get_child_value(rows, i);
+		row = g_variant_get_variant(boxed);
+		if (g_variant_is_of_type(row, G_VARIANT_TYPE_VARDICT) &&
+		    g_variant_lookup(row, "code", "x", &value) && value == code)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * read_spellbook:
+ * A Spellbook cell: spell ids ("7,10,29,44"; SPELLS.STD and the mods'
+ * SpellRecords.json), the name of a classic monster's list ("FireDaedra",
+ * the table's spellbook-tables) or "Class" (the class sets by level).
+ * Returns FALSE when a part names nothing librefall knows (logged; the
+ * parts it knows are kept).
+ */
+static gboolean
+read_spellbook(
+	const gchar   *text,
+	LfMobileEnemy *def,
+	LfTables      *tables
+){
+	g_auto(GStrv) parts = NULL;
+	gboolean known;
+	guint i;
+
+	def->has_spellbook = FALSE;
+	def->spellbook_class = FALSE;
+	def->n_spellbook = 0;
+	known = TRUE;
+	parts = g_strsplit_set(text, ",; ", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		gchar *end;
+		gint64 id;
+		gint mobile;
+
+		if (parts[i][0] == '\0')
+			continue;
+		id = g_ascii_strtoll(parts[i], &end, 10);
+		if (end != parts[i] && *end == '\0' && id >= 0 && id <= G_MAXINT) {
+			if (def->n_spellbook < LF_MOBILE_ENEMY_MAX_SPELLS)
+				def->spellbook[def->n_spellbook++] = (gint)id;
+			def->has_spellbook = TRUE;
+		} else if (g_ascii_strcasecmp(parts[i], "Class") == 0) {
+			def->spellbook_class = TRUE;
+			def->has_spellbook = TRUE;
+		} else if (table_map_int(tables, "spellbook-tables", parts[i], &mobile)) {
+			g_autoptr(GArray) list = NULL;
+			guint k;
+
+			list = lf_enemy_spells_get_list(mobile, 0, FALSE);
+			for (k = 0; k < list->len && def->n_spellbook < LF_MOBILE_ENEMY_MAX_SPELLS; k++)
+				def->spellbook[def->n_spellbook++] = g_array_index(list, gint, k);
+			def->has_spellbook = TRUE;
+		} else {
+			g_message("enemy expansion: id %d: Spellbook \"%s\" names no spell list librefall "
+			          "knows; it is skipped", def->id, parts[i]);
+			known = FALSE;
+		}
+	}
+	return known;
+}
+
+/*
+ * read_extras:
+ * The columns past the classic MobileEnemy fields (docs/entity/
+ * enemy-expansion.org, "Columns"): Group, Language, Spellbook, OnHit,
+ * NoBlood, EquipmentTable.  A file that has the column decides for its
+ * rows (an empty Group or Language is none); one without it keeps the
+ * classic rule.  Each set cell is counted in @report, applied or not.
+ */
+static void
+read_extras(
+	const Sheet   *sheet,
+	guint          r,
+	LfMobileEnemy *def,
+	LfTables      *tables,
+	GHashTable    *report
+){
+	g_autofree gchar *field = NULL;
+	const gchar *text;
+	gint value;
+
+	/* --- Group: DFCareer.EnemyGroups --- */
+	if (sheet_column(sheet, "Group") >= 0) {
+		text = sheet_field(sheet, r, "Group", &field);
+		def->has_enemy_group = TRUE;
+		def->enemy_group = LF_ENEMY_GROUP_NONE;
+		if (text[0] != '\0') {
+			g_autofree gchar *nick = NULL;
+
+			nick = pascal_to_nick(text);
+			if (lf_enum_from_nick(LF_TYPE_ENEMY_GROUP, nick, &value)) {
+				def->enemy_group = value;
+				report_column(report, "Group", TRUE);
+			} else {
+				g_message("enemy expansion: id %d: Group \"%s\" is not one librefall knows; none",
+				          def->id, text);
+				report_column(report, "Group", FALSE);
+			}
+		}
+	}
+
+	/* --- Language: the DFCareer.Skills member that pacifies it --- */
+	if (sheet_column(sheet, "Language") >= 0) {
+		text = sheet_field(sheet, r, "Language", &field);
+		def->has_language = TRUE;
+		def->language = LF_SKILL_NONE;
+		if (text[0] != '\0') {
+			g_autofree gchar *nick = NULL;
+
+			nick = pascal_to_nick(text);
+			if (lf_enum_from_nick(LF_TYPE_SKILL, nick, &value) && value != LF_SKILL_NONE) {
+				def->language = value;
+				report_column(report, "Language", TRUE);
+			} else {
+				g_message("enemy expansion: id %d: Language \"%s\" is not a skill librefall knows; "
+				          "none", def->id, text);
+				report_column(report, "Language", FALSE);
+			}
+		}
+	}
+
+	/* --- Spellbook --- */
+	text = sheet_field(sheet, r, "Spellbook", &field);
+	if (text[0] != '\0')
+		report_column(report, "Spellbook", read_spellbook(text, def, tables) && def->has_spellbook);
+
+	/* --- OnHit: a code of the table's on-hit list --- */
+	text = sheet_field(sheet, r, "OnHit", &field);
+	if (text[0] != '\0') {
+		value = value_int(text, -1);
+		if (value > 0 && on_hit_known(tables, value)) {
+			def->on_hit = value;
+			report_column(report, "OnHit", TRUE);
+		} else {
+			g_message("enemy expansion: id %d: OnHit \"%s\" is not a code librefall knows; its hits "
+			          "do nothing more", def->id, text);
+			report_column(report, "OnHit", FALSE);
+		}
+	}
+
+	/* --- NoBlood: the bloodless splash, no blood marks --- */
+	if (value_bool(sheet_field(sheet, r, "NoBlood", &field))) {
+		gint64 index;
+
+		def->no_blood = TRUE;
+		if (lf_tables_lookup_int(tables, LF_ENEMY_EXPANSION_TABLE, "no-blood-index", &index))
+			def->blood_index = (gint)index;
+		report_column(report, "NoBlood", TRUE);
+	}
+
+	/* --- EquipmentTable: the class whose equipment rules arm it --- */
+	text = sheet_field(sheet, r, "EquipmentTable", &field);
+	if (text[0] != '\0') {
+		if (table_map_int(tables, "equipment-tables", text, &value)) {
+			def->equipment_id = value;
+			report_column(report, "EquipmentTable", TRUE);
+		} else {
+			g_message("enemy expansion: id %d: EquipmentTable \"%s\" is not a class librefall "
+			          "knows; it is armed as itself", def->id, text);
+			report_column(report, "EquipmentTable", FALSE);
+		}
+	}
+}
+
 /* the fields both new monsters and new classes have */
 static void
 read_common(
@@ -473,8 +737,16 @@ read_common(
 
 	def->behaviour = (LfMobileBehaviour)value_enum(LF_TYPE_MOBILE_BEHAVIOUR,
 		sheet_field(sheet, r, "Behaviour", &field), def->behaviour, def->id, "Behaviour");
-	def->affinity = (LfMobileAffinity)value_enum(LF_TYPE_MOBILE_AFFINITY,
-		sheet_field(sheet, r, "Affinity", &field), def->affinity, def->id, "Affinity");
+	/* "Skeletal" is no MobileAffinity member: the pack's undead that take
+	 * the skeletal warrior's weapon rule */
+	text = sheet_field(sheet, r, "Affinity", &field);
+	if (g_ascii_strcasecmp(text, "Skeletal") == 0) {
+		def->affinity = LF_MOBILE_AFFINITY_UNDEAD;
+		def->skeletal = TRUE;
+	} else {
+		def->affinity = (LfMobileAffinity)value_enum(LF_TYPE_MOBILE_AFFINITY, text, def->affinity,
+		                                             def->id, "Affinity");
+	}
 	def->team = (LfMobileTeam)value_enum(LF_TYPE_MOBILE_TEAM,
 		sheet_field(sheet, r, "Team", &field), def->team, def->id, "Team");
 	def->male_texture = value_int(sheet_field(sheet, r, "MaleTexture", &field), def->male_texture);
@@ -626,6 +898,184 @@ start_definition(
 	return blank_definition(id);
 }
 
+/* ------------------------------------------------------------------ */
+/* The corpse prefab and the pack's settings                             */
+
+/* a number member of a JSON object (integers convert); FALSE when absent */
+static gboolean
+json_number(
+	JsonObject  *object,
+	const gchar *name,
+	gdouble     *out
+){
+	JsonNode *node;
+	GType type;
+
+	node = json_object_get_member(object, name);
+	if (node == NULL || !JSON_NODE_HOLDS_VALUE(node))
+		return FALSE;
+	type = json_node_get_value_type(node);
+	if (type == G_TYPE_INT64)
+		*out = (gdouble)json_node_get_int(node);
+	else if (type == G_TYPE_DOUBLE)
+		*out = json_node_get_double(node);
+	else
+		return FALSE;
+	return TRUE;
+}
+
+/* @path parsed as JSON, NULL (logged) when it is not */
+static JsonParser *
+read_json(const gchar *path)
+{
+	g_autoptr(GError) error = NULL;
+	JsonParser *parser;
+
+	parser = json_parser_new();
+	if (!json_parser_load_from_file(parser, path, &error)) {
+		g_warning("enemy expansion: %s: %s; the file is skipped", path, error->message);
+		g_object_unref(parser);
+		return NULL;
+	}
+	return parser;
+}
+
+/*
+ * read_corpse_prefab:
+ * The prefab a pack puts on a corpse record (`<archive>_<record>` plus
+ * the table's corpse-prefab suffix, a GameObject Daggerfall Unity puts
+ * in place of that corpse billboard): a component with a RespawnTime
+ * makes the corpse get back up after that many seconds, its AshArchive
+ * and AshRecord the corpse that stays down.  A broken file is logged and
+ * the corpse stays a corpse.
+ */
+static gboolean
+read_corpse_prefab(
+	LfVfs         *vfs,
+	LfTables      *tables,
+	LfMobileEnemy *def
+){
+	g_autoptr(JsonParser) parser = NULL;
+	g_autofree gchar *suffix = NULL;
+	g_autofree gchar *relative = NULL;
+	g_autofree gchar *path = NULL;
+	JsonNode *root;
+	JsonArray *components;
+	guint i;
+
+	def->respawn_seconds = 0.0f;
+	if (def->corpse_texture_archive <= 0)
+		return FALSE;
+	suffix = lf_tables_lookup_string(tables, LF_ENEMY_EXPANSION_TABLE, "corpse-prefab");
+	if (suffix == NULL)
+		return FALSE;
+	relative = g_strdup_printf("%d_%d%s", def->corpse_texture_archive, def->corpse_texture_record,
+	                           suffix);
+	path = lf_vfs_find_override(vfs, relative, NULL);
+	if (path == NULL)
+		return FALSE;
+	parser = read_json(path);
+	if (parser == NULL)
+		return FALSE;
+	root = json_parser_get_root(parser);
+	if (root == NULL || !JSON_NODE_HOLDS_OBJECT(root) ||
+	    !json_object_has_member(json_node_get_object(root), "Components") ||
+	    !JSON_NODE_HOLDS_ARRAY(json_object_get_member(json_node_get_object(root), "Components")))
+		return FALSE;
+	components = json_object_get_array_member(json_node_get_object(root), "Components");
+	for (i = 0; i < json_array_get_length(components); i++) {
+		JsonNode *node;
+		JsonObject *component;
+		gdouble seconds;
+		gdouble ash;
+
+		node = json_array_get_element(components, i);
+		if (!JSON_NODE_HOLDS_OBJECT(node))
+			continue;
+		component = json_node_get_object(node);
+		if (!json_number(component, "RespawnTime", &seconds) || seconds <= 0.0)
+			continue;
+		def->respawn_seconds = (gfloat)seconds;
+		def->ash_texture_archive = json_number(component, "AshArchive", &ash) ? (gint)ash : 0;
+		def->ash_texture_record = json_number(component, "AshRecord", &ash) ? (gint)ash : 0;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/*
+ * read_setting:
+ * The default value of toggle @key in the packs' settings files (every
+ * copy of the table's mod-settings file on the VFS, the top one
+ * deciding): Daggerfall Unity's ModSettings layout, Sections[].Keys[]
+ * with Name and Value.  Returns FALSE when no file has the key.
+ */
+static gboolean
+read_setting(
+	LfVfs       *vfs,
+	LfTables    *tables,
+	const gchar *key,
+	gboolean    *out_value
+){
+	g_autoptr(GPtrArray) paths = NULL;
+	g_autofree gchar *file = NULL;
+	gboolean found;
+	guint p;
+
+	found = FALSE;
+	file = lf_tables_lookup_string(tables, LF_ENEMY_EXPANSION_TABLE, "mod-settings/file");
+	if (file == NULL || key == NULL)
+		return FALSE;
+	paths = lf_vfs_find_override_all(vfs, file, NULL);
+	for (p = 0; paths != NULL && p < paths->len; p++) {
+		g_autoptr(JsonParser) parser = NULL;
+		JsonNode *root;
+		JsonArray *sections;
+		guint s;
+
+		parser = read_json((const gchar *)g_ptr_array_index(paths, p));
+		if (parser == NULL)
+			continue;
+		root = json_parser_get_root(parser);
+		if (root == NULL || !JSON_NODE_HOLDS_OBJECT(root) ||
+		    !json_object_has_member(json_node_get_object(root), "Sections") ||
+		    !JSON_NODE_HOLDS_ARRAY(json_object_get_member(json_node_get_object(root), "Sections")))
+			continue;
+		sections = json_object_get_array_member(json_node_get_object(root), "Sections");
+		for (s = 0; s < json_array_get_length(sections); s++) {
+			JsonNode *section;
+			JsonArray *keys;
+			guint k;
+
+			section = json_array_get_element(sections, s);
+			if (!JSON_NODE_HOLDS_OBJECT(section) ||
+			    !json_object_has_member(json_node_get_object(section), "Keys") ||
+			    !JSON_NODE_HOLDS_ARRAY(json_object_get_member(json_node_get_object(section), "Keys")))
+				continue;
+			keys = json_object_get_array_member(json_node_get_object(section), "Keys");
+			for (k = 0; k < json_array_get_length(keys); k++) {
+				JsonNode *entry;
+				JsonObject *object;
+				JsonNode *value;
+
+				entry = json_array_get_element(keys, k);
+				if (!JSON_NODE_HOLDS_OBJECT(entry))
+					continue;
+				object = json_node_get_object(entry);
+				if (g_strcmp0(json_object_get_string_member_with_default(object, "Name", ""), key) != 0)
+					continue;
+				value = json_object_get_member(object, "Value");
+				if (value == NULL || !JSON_NODE_HOLDS_VALUE(value) ||
+				    json_node_get_value_type(value) != G_TYPE_BOOLEAN)
+					continue;
+				*out_value = json_node_get_boolean(value);
+				found = TRUE;
+			}
+		}
+	}
+	return found;
+}
+
 /* counts of what one preparation did, for the summary line */
 typedef struct {
 	guint added;
@@ -643,11 +1093,14 @@ add_new_enemies(
 	GPtrArray      *sheets,
 	GHashTable     *careers,
 	gboolean        classes,
+	gboolean        respawn_off,
 	GHashTable     *skipped,
 	Counts         *counts
 ){
+	GHashTable *report;
 	guint s;
 
+	report = report_of(catalog);
 	for (s = 0; s < sheets->len; s++) {
 		Sheet *sheet;
 		guint r;
@@ -691,6 +1144,18 @@ add_new_enemies(
 				        name, id, def->female_texture);
 				def->female_texture = def->male_texture;
 			}
+			/* --- the columns past the classic ones (an enemy that is
+			 * added only) --- */
+			read_extras(sheet, r, def, tables, report);
+
+			/* --- a corpse that gets back up, unless the pack's
+			 * setting keeps it down --- */
+			if (read_corpse_prefab(vfs, tables, def)) {
+				report_column(report, "corpse-prefab", TRUE);
+				if (respawn_off)
+					def->respawn_seconds = 0.0f;
+			}
+
 			text = sheet_field(sheet, r, "Career", &field);
 			career = career_for(careers, text[0] != '\0' ? text : name, name);
 			lf_enemy_catalog_insert(catalog, def, career);
@@ -937,6 +1402,29 @@ mount_pack(
 /* ------------------------------------------------------------------ */
 /* Public                                                               */
 
+/* one line: how many rows set each extra column and how many apply */
+static void
+log_columns(LfEnemyCatalog *catalog)
+{
+	static const gchar *const columns[] = {
+		"Group", "Language", "Spellbook", "OnHit", "NoBlood", "EquipmentTable", "corpse-prefab"
+	};
+	g_autoptr(GString) line = NULL;
+	guint i;
+
+	line = g_string_new(NULL);
+	for (i = 0; i < G_N_ELEMENTS(columns); i++) {
+		guint set;
+		guint applied;
+
+		if (!lf_enemy_expansion_get_column_report(catalog, columns[i], &set, &applied))
+			continue;
+		g_string_append_printf(line, "%s%s %u/%u", line->len > 0 ? ", " : "", columns[i], applied, set);
+	}
+	if (line->len > 0)
+		g_message("enemy expansion: columns applied: %s", line->str);
+}
+
 guint
 lf_enemy_expansion_load(
 	LfEnemyCatalog *catalog,
@@ -957,6 +1445,8 @@ lf_enemy_expansion_load(
 	g_autofree gchar *monster_changes_file = NULL;
 	g_autofree gchar *class_changes_file = NULL;
 	g_autofree gchar *encounters_file = NULL;
+	g_autofree gchar *setting = NULL;
+	gboolean respawn_off;
 	Counts counts;
 
 	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(catalog), 0);
@@ -983,8 +1473,20 @@ lf_enemy_expansion_load(
 	 * name them (an entry left out keeps the classic slot) --- */
 	careers = load_careers(career_sheets);
 	skipped = g_hash_table_new(g_direct_hash, g_direct_equal);
-	add_new_enemies(catalog, tables, vfs, monsters, careers, FALSE, skipped, &counts);
-	add_new_enemies(catalog, tables, vfs, classes, careers, TRUE, skipped, &counts);
+
+	/* --- this load's report; the pack's settings first --- */
+	g_object_set_data(G_OBJECT(catalog), REPORT_KEY, NULL);
+	respawn_off = FALSE;
+	setting = lf_tables_lookup_string(tables, LF_ENEMY_EXPANSION_TABLE, "mod-settings/corpse-respawn-off");
+	if (read_setting(vfs, tables, setting, &respawn_off)) {
+		g_autofree gchar *column = NULL;
+
+		column = g_strconcat("setting:", setting, NULL);
+		report_column(report_of(catalog), column, TRUE);
+		g_debug("enemy expansion: %s = %s", setting, respawn_off ? "true" : "false");
+	}
+	add_new_enemies(catalog, tables, vfs, monsters, careers, FALSE, respawn_off, skipped, &counts);
+	add_new_enemies(catalog, tables, vfs, classes, careers, TRUE, respawn_off, skipped, &counts);
 	change_classic(catalog, vfs, monster_changes, &counts);
 	change_classic(catalog, vfs, class_changes, &counts);
 	replace_encounters(catalog, encounters, &counts);
@@ -993,6 +1495,7 @@ lf_enemy_expansion_load(
 		g_message("enemy expansion: %u new enemies, %u classic enemies changed, %u encounter "
 		          "tables replaced, %u left out without sprites", counts.added, counts.changed,
 		          counts.tables, counts.skipped);
+	log_columns(catalog);
 	return counts.added;
 }
 
@@ -1050,6 +1553,283 @@ lf_enemy_expansion_prepare(
 		          "in the enemy-expansion asset pack or in a mounted bundle; new enemy ids will not "
 		          "spawn (librefall --fetch-assets enemy-expansion)");
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Corpses that get back up                                             */
+
+#define RESPAWN_DATA_KEY "lf-enemy-expansion-respawns"
+#define RESPAWN_OWNER    "enemy-expansion"
+/* how often the dead are looked over (seconds) */
+#define RESPAWN_SCAN     (0.25)
+
+typedef struct {
+	LfSession  *session;    /* weak */
+	LfHookBus  *hooks;      /* owned */
+	guint       hook_damage;
+	guint       hook_update;
+	GHashTable *waiting;    /* gint64 load id -> gdouble seconds left (owned) */
+	gdouble     scan_left;
+} Respawns;
+
+static void
+respawns_free(gpointer data)
+{
+	Respawns *self;
+
+	self = (Respawns *)data;
+	if (self->hooks != NULL) {
+		lf_hook_bus_disconnect(self->hooks, self->hook_damage);
+		lf_hook_bus_disconnect(self->hooks, self->hook_update);
+		g_object_unref(self->hooks);
+	}
+	g_clear_weak_pointer(&self->session);
+	g_hash_table_unref(self->waiting);
+	g_free(self);
+}
+
+/* the ash corpse of a burnt enemy, on its billboard and its body */
+static void
+show_ash(LfEnemy *enemy)
+{
+	const LfMobileEnemy *def;
+
+	def = lf_enemy_get_definition(enemy);
+	if (def == NULL || def->ash_texture_archive <= 0)
+		return;
+	if (lf_enemy_get_billboard(enemy) != NULL)
+		lf_mobile_billboard_set_corpse_texture(lf_enemy_get_billboard(enemy), def->ash_texture_archive,
+		                                       def->ash_texture_record);
+	if (lf_enemy_get_corpse(enemy) != NULL)
+		lf_container_set_texture(lf_enemy_get_corpse(enemy), def->ash_texture_archive,
+		                         def->ash_texture_record);
+}
+
+/* whether @entity is an enemy whose corpse gets back up */
+static LfEnemy *
+respawning(gpointer entity)
+{
+	const LfMobileEnemy *def;
+
+	if (entity == NULL || !LF_IS_ENEMY(entity))
+		return NULL;
+	def = lf_enemy_get_definition(LF_ENEMY(entity));
+	return def != NULL && def->respawn_seconds > 0.0f ? LF_ENEMY(entity) : NULL;
+}
+
+/*
+ * on_damage_applied:
+ * A spell's killing blow burns the corpse down for good: the pack's own
+ * setting says the corpses are kept down only by magic ("No Magic
+ * runs"), and its ash record is the corpse that stays.
+ */
+static gboolean
+on_damage_applied(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	Respawns *self;
+	LfEnemy *enemy;
+	gint64 load_id;
+
+	self = (Respawns *)user_data;
+	enemy = respawning(lf_hook_event_get_subject(event));
+	if (enemy == NULL || !lf_hook_event_get_boolean(event, "fatal", FALSE) ||
+	    lf_hook_event_get_boolean(event, "god-mode", FALSE) ||
+	    g_strcmp0(lf_hook_event_get_string(event, "source"), "spell") != 0)
+		return FALSE;
+	lf_enemy_set_burnt(enemy, TRUE);
+	show_ash(enemy);
+	load_id = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
+	g_hash_table_remove(self->waiting, &load_id);
+	return FALSE;
+}
+
+/*
+ * stand_up:
+ * The corpse gets back up whole: what the player left in the body stays
+ * on the ground as a pile, the body is gone, the enemy lives and fights
+ * again.
+ */
+static void
+stand_up(
+	Respawns *self,
+	LfEnemy  *enemy
+){
+	g_autofree gchar *text = NULL;
+	LfLootSystem *loot;
+	LfContainer *corpse;
+	LfEntity *entity;
+
+	entity = LF_ENTITY(enemy);
+	loot = lf_session_get_loot(self->session);
+	corpse = lf_enemy_get_corpse(enemy);
+	if (corpse != NULL && loot != NULL) {
+		LfItemCollection *items;
+		LfContainer *pile;
+		gfloat position[3];
+
+		items = lf_container_get_items(corpse);
+		lf_entity_get_position(entity, position);
+		pile = NULL;
+		while (items != NULL && lf_item_collection_get_count(items) > 0) {
+			g_autoptr(LfItem) item = NULL;
+
+			item = (LfItem *)g_object_ref(lf_item_collection_get_item(items, 0));
+			lf_item_collection_remove(items, item);
+			if (pile == NULL)
+				pile = lf_loot_system_add_pile(loot, item, position, lf_entity_get_name(entity));
+			else
+				lf_item_collection_add(lf_container_get_items(pile), item);
+		}
+		lf_loot_system_remove(loot, corpse);
+	}
+	lf_enemy_set_corpse(enemy, NULL);
+	lf_effect_manager_clear(lf_entity_get_effects(entity));
+	lf_entity_revive(entity, lf_entity_get_max_health(entity));
+	if (lf_enemy_get_billboard(enemy) != NULL)
+		lf_mobile_billboard_stand_up(lf_enemy_get_billboard(enemy));
+	lf_enemy_set_hostile(enemy, TRUE);
+	text = g_strdup_printf("The %s rises again, its wounds closed.", lf_entity_get_name(entity));
+	lf_session_post_message(self->session, text);
+	g_debug("enemy expansion: %s (load id %" G_GUINT64_FORMAT ") got back up", lf_entity_get_name(entity),
+	        lf_entity_get_load_id(entity));
+}
+
+/*
+ * look_over:
+ * Every dead enemy whose corpse gets back up: a burnt one shows its ash
+ * (a restored save too), any other starts its wait (a restored one waits
+ * the whole time again: the time left is not saved).
+ */
+static void
+look_over(
+	Respawns        *self,
+	LfEntityManager *entities
+){
+	guint i;
+
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEnemy *enemy;
+		gdouble seconds;
+		gint64 load_id;
+
+		enemy = respawning(lf_entity_manager_get_entity(entities, i));
+		if (enemy == NULL || !lf_entity_is_dead(LF_ENTITY(enemy)))
+			continue;
+		if (lf_enemy_is_burnt(enemy)) {
+			show_ash(enemy);
+			continue;
+		}
+		load_id = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
+		seconds = (gdouble)lf_enemy_get_definition(enemy)->respawn_seconds;
+		if (!g_hash_table_contains(self->waiting, &load_id))
+			g_hash_table_insert(self->waiting, g_memdup2(&load_id, sizeof(load_id)),
+			                    g_memdup2(&seconds, sizeof(seconds)));
+	}
+}
+
+static gboolean
+on_post_update(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	g_autoptr(GArray) due = NULL;
+	Respawns *self;
+	LfEntityManager *entities;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	gdouble delta;
+	guint i;
+
+	self = (Respawns *)user_data;
+	if (self->session == NULL)
+		return FALSE;
+	entities = lf_session_get_entities(self->session);
+	if (entities == NULL)
+		return FALSE;
+	delta = lf_hook_event_get_double(event, "delta", 0.0);
+	if (!(delta > 0.0))
+		return FALSE;
+
+	/* --- the waits run down; the due ones are collected first --- */
+	due = g_array_new(FALSE, FALSE, sizeof(gint64));
+	g_hash_table_iter_init(&iter, self->waiting);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_find(entities, (guint64)*(gint64 *)key);
+		if (respawning(entity) == NULL || !lf_entity_is_dead(entity) ||
+		    lf_enemy_is_burnt(LF_ENEMY(entity))) {
+			g_hash_table_iter_remove(&iter);
+			continue;
+		}
+		*(gdouble *)value -= delta;
+		if (*(gdouble *)value <= 0.0) {
+			g_array_append_val(due, *(gint64 *)key);
+			g_hash_table_iter_remove(&iter);
+		}
+	}
+	for (i = 0; i < due->len; i++) {
+		LfEntity *entity;
+
+		entity = lf_entity_manager_find(entities, (guint64)g_array_index(due, gint64, i));
+		if (respawning(entity) != NULL)
+			stand_up(self, LF_ENEMY(entity));
+	}
+
+	/* --- the newly dead (and the restored) join the wait --- */
+	self->scan_left -= delta;
+	if (self->scan_left <= 0.0) {
+		self->scan_left = RESPAWN_SCAN;
+		look_over(self, entities);
+	}
+	return FALSE;
+}
+
+void
+lf_enemy_expansion_attach(LfSession *session)
+{
+	Respawns *self;
+
+	g_return_if_fail(LF_IS_SESSION(session));
+
+	if (g_object_get_data(G_OBJECT(session), RESPAWN_DATA_KEY) != NULL ||
+	    lf_session_get_hooks(session) == NULL)
+		return;
+	self = g_new0(Respawns, 1);
+	g_set_weak_pointer(&self->session, session);
+	self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
+	self->waiting = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	/* late: after the hit has been dealt with by everyone else */
+	self->hook_damage = lf_hook_bus_connect_full(self->hooks, LF_HOOK_DAMAGE_APPLIED, RESPAWN_OWNER,
+	                                             on_damage_applied, self, NULL, 900);
+	self->hook_update = lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, RESPAWN_OWNER,
+	                                             on_post_update, self, NULL, 0);
+	g_object_set_data_full(G_OBJECT(session), RESPAWN_DATA_KEY, self, respawns_free);
+}
+
+gboolean
+lf_enemy_expansion_get_column_report(
+	LfEnemyCatalog *catalog,
+	const gchar    *column,
+	guint          *out_set,
+	guint          *out_applied
+){
+	GHashTable *report;
+	ColumnCount *count;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(catalog), FALSE);
+	g_return_val_if_fail(column != NULL, FALSE);
+
+	report = (GHashTable *)g_object_get_data(G_OBJECT(catalog), REPORT_KEY);
+	count = report != NULL ? (ColumnCount *)g_hash_table_lookup(report, column) : NULL;
+	if (out_set != NULL)
+		*out_set = count != NULL ? count->set : 0;
+	if (out_applied != NULL)
+		*out_applied = count != NULL ? count->applied : 0;
+	return count != NULL;
 }
 
 gint

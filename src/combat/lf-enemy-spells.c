@@ -186,8 +186,21 @@ lf_enemy_spells_assign(
 
 	entity = LF_ENTITY(enemy);
 	definition = lf_enemy_get_definition(enemy);
-	ids = lf_enemy_spells_get_list(lf_enemy_get_mobile_id(enemy), lf_entity_get_level(entity),
-	                               definition != NULL && definition->casts_spells);
+	if (definition != NULL && definition->has_spellbook) {
+		/* an enemy pack's Spellbook column: its own ids, or the class
+		 * enemies' sets by level ("Class") */
+		if (definition->spellbook_class) {
+			ids = lf_enemy_spells_get_list(LF_MOBILE_ENEMY_FIRST_CLASS_ID, lf_entity_get_level(entity),
+			                               TRUE);
+		} else {
+			ids = g_array_new(FALSE, FALSE, sizeof(gint));
+			g_array_append_vals(ids, definition->spellbook,
+			                    MIN(definition->n_spellbook, (guint)LF_MOBILE_ENEMY_MAX_SPELLS));
+		}
+	} else {
+		ids = lf_enemy_spells_get_list(lf_enemy_get_mobile_id(enemy), lf_entity_get_level(entity),
+		                               definition != NULL && definition->casts_spells);
+	}
 	if (ids->len == 0)
 		return TRUE;
 
