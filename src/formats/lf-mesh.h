@@ -280,7 +280,8 @@ lf_mesh_get_submesh_color(
  * @self: an #LfMesh
  *
  * Returns: %TRUE when the mesh was read from a replacement or added
- *   model file (docs/mods/models.org) rather than ARCH3D.BSA
+ *   model file, or a mod bundle's prefab (docs/mods/models.org), rather
+ *   than ARCH3D.BSA
  */
 gboolean
 lf_mesh_is_replacement(LfMesh *self);
@@ -290,7 +291,8 @@ lf_mesh_is_replacement(LfMesh *self);
  * @self: an #LfMesh
  *
  * Returns: (transfer none) (nullable) (type filename): the model file a
- *   replacement was read from, %NULL for ARCH3D models
+ *   replacement was read from ("dfmod:<bundle>/<container path>" for a
+ *   bundle's prefab), %NULL for ARCH3D models
  */
 const gchar *
 lf_mesh_get_source(LfMesh *self);
@@ -324,7 +326,9 @@ lf_mesh_get_collision(LfMesh *self);
  * @self: an #LfMesh
  *
  * The mesh whose triangles collide in @self's place, following
- * lf_mesh_get_collision().
+ * lf_mesh_get_collision(); under %LF_MESH_COLLISION_MODEL a Daggerfall
+ * Unity prefab with colliders (docs/mods/models.org) collides with
+ * those shapes rather than its drawn triangles.
  *
  * Returns: (transfer none) (nullable): @self, its original, or %NULL
  *   when nothing collides

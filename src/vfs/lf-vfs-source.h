@@ -88,6 +88,20 @@ lf_vfs_add_source(
 	const gchar *owner
 );
 
+/**
+ * lf_vfs_get_sources:
+ * @self: an #LfVfs
+ *
+ * The overlay sources of @self (lf_vfs_add_source()), the top of the
+ * stack (the one that wins) first.  Directory overlays and replacement
+ * packs are not listed.  The model registry finds the mounted .dfmod
+ * bundles' prefabs through this list (docs/mods/models.org).
+ *
+ * Returns: (transfer container) (element-type LfVfsSource): the sources
+ */
+GPtrArray *
+lf_vfs_get_sources(LfVfs *self);
+
 G_END_DECLS
 
 #endif /* LF_VFS_SOURCE_H */

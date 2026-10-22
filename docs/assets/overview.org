@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-21T23:45:00-04:00
+#+updated: 2026-10-22T02:00:00-04:00
 #+version: 0.1.0
 
 * Pieces
@@ -52,7 +52,7 @@ Custom archives have no original: an archive past =LF_ASSETS_MAX_CLASSIC_ARCHIVE
 
 ** Models
 
-=lf_assets_get_mesh()= decodes ARCH3D models once (with DFU's model fix table applied) and caches them.  When an overlay holds =models/<id>.glb= or =.gltf= (or a file was registered for the id), the store's =LfModelRegistry= converts it into an =LfMesh= in Daggerfall units and that replacement is cached and returned instead, keeping the original for its layout (=lf_mesh_get_original()=); a replacement that fails to load is a warning and the original is used.  A model id neither ARCH3D nor a mod has (world data naming a Daggerfall Unity mod's prefab) is =LF_ERROR_NOT_FOUND=; the builders ask =lf_assets_skip_missing_model()= and leave such a model out with one message per id instead of failing the build.  =lf_assets_get_flat_model()= gives the model replacing a billboard, =lf_assets_get_named_model()= an added model, =lf_assets_clear_models()= forgets every loaded model.  Replacement materials that bring their own image upload through =lf_assets_get_image_texture()=, cached by material key and dropped by =lf_assets_clear_gpu()=.  See [[file:../mods/models.org][mods/models.org]].
+=lf_assets_get_mesh()= decodes ARCH3D models once (with DFU's model fix table applied) and caches them.  When an overlay holds =models/<id>.glb= or =.gltf= (or a file was registered for the id), the store's =LfModelRegistry= converts it into an =LfMesh= in Daggerfall units and that replacement is cached and returned instead, keeping the original for its layout (=lf_mesh_get_original()=); a replacement that fails to load is a warning and the original is used.  Without a glTF file, a Daggerfall Unity prefab of a mounted =.dfmod= bundle named after the id is converted the same way (=lf_model_registry_get_prefab()=, also for ids ARCH3D lacks; cached per climate when a bundle has climate prefabs for the id).  A model id neither ARCH3D nor a mod nor a bundle has is =LF_ERROR_NOT_FOUND=; the builders ask =lf_assets_skip_missing_model()= and leave such a model out with one message per id instead of failing the build.  =lf_assets_get_flat_model()= gives the model replacing a billboard, =lf_assets_get_named_model()= an added model, =lf_assets_clear_models()= forgets every loaded model.  Replacement materials that bring their own image upload through =lf_assets_get_image_texture()=, cached by material key and dropped by =lf_assets_clear_gpu()=.  See [[file:../mods/models.org][mods/models.org]].
 
 * LfModelBatch
 

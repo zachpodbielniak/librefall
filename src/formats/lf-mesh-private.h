@@ -77,6 +77,19 @@ lf_mesh_set_replacement(
 	LfMeshCollision  collision
 );
 
+/*
+ * lf_mesh_set_collider:
+ * The geometry that collides in @self's place under
+ * LF_MESH_COLLISION_MODEL (referenced; NULL clears): a Daggerfall Unity
+ * prefab's MeshCollider and BoxCollider shapes (docs/mods/models.org).
+ * lf_mesh_get_collision_mesh() returns it.
+ */
+void
+lf_mesh_set_collider(
+	LfMesh *self,
+	LfMesh *collider
+);
+
 /* gaps G8: a submesh's normal, metallic-gloss or height image (referenced); NULL clears */
 void
 lf_mesh_set_submesh_map(

@@ -151,10 +151,12 @@ check_standard(LfDfmod *mod)
 	a = asset(mod, "TestModLoader");
 	g_assert_cmpint(lf_dfmod_asset_get_kind(a), ==, LF_DFMOD_ASSET_SCRIPT);
 	g_assert_nonnull(lf_dfmod_asset_get_reason(a));
+	/* a Mesh: read when a prefab draws it, never a file of its own */
 	a = asset(mod, "Barrel");
-	g_assert_cmpint(lf_dfmod_asset_get_kind(a), ==, LF_DFMOD_ASSET_OTHER);
+	g_assert_cmpint(lf_dfmod_asset_get_kind(a), ==, LF_DFMOD_ASSET_MESH);
 	g_assert_cmpstr(lf_dfmod_asset_get_detail(a), ==, "Mesh");
 	g_assert_null(lf_dfmod_asset_get_vfs_path(a));
+	g_assert_null(lf_dfmod_asset_get_reason(a));
 }
 
 static LfDfmod *

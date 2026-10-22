@@ -1175,6 +1175,10 @@ build_options(
 	lf_build_options_from_climate(options, &climate,
 	                              summer ? LF_CLIMATE_SEASON_SUMMER :
 	                              lf_world_time_get_climate_season(self->clock));
+	/* the prefab names of mod bundles follow the player's climate and the
+	 * calendar season, interiors included (MeshReplacement.MakeModelKey) */
+	lf_model_registry_set_climate(lf_assets_get_model_registry(self->assets), TRUE,
+	                              options->climate, lf_world_time_get_season(self->clock));
 	options->building_tint = self->building_tint;
 	options->building_tint_data = self->building_tint_data;
 }

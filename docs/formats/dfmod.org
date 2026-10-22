@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall formats m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-22T02:00:00-04:00
 #+version: 0.1.0
 
 Status: implemented (M9, U9.2).  Readers: =LfUnityBundle= (=src/formats/lf-unity-bundle.c=, public), the private serialized file, type tree, texture and FSB5 readers (=src/formats/lf-unity-serialized.c=, =lf-unity-texture.c=, =lf-unity-compress.c=, declared in =lf-unity-private.h=).  How the assets are used: [[file:../mods/dfmod.org][mods/dfmod.org]].  Written from the public descriptions of the formats every open Unity asset tool documents; no Unity, FMOD or Daggerfall Unity code is used.
@@ -79,9 +79,29 @@ A field whose meta flags (or whose =Array= child's) have =0x4000= aligns the str
 | Texture2D (28) | =m_Name=, =m_Width=, =m_Height=, =m_TextureFormat=, =image data= (inline pixels) or =m_StreamData= (=offset=, =size=, =path= = ="archive:/CAB-x/CAB-x.resS"=) |
 | TextAsset (49) | =m_Name= (without the last extension), =m_Script= (the bytes) |
 | AudioClip (83) | =m_Name=, =m_Channels=, =m_Frequency=, =m_Resource= (=m_Source= = ="archive:/CAB-x/CAB-x.resource"=, =m_Offset=, =m_Size=): an FSB5 bank |
-| MonoScript (115) | =m_Name= (listed as code, never run) |
+| MonoScript (115) | =m_Name= (listed as code, never run), =m_ClassName= (the script a prefab's MonoBehaviour names) |
 
 Resource paths are matched to bundle nodes by their last component.
+
+** Prefabs
+
+A prefab's objects are read when a model id asks for it ([[file:../mods/models.org][mods/models.org]], "Daggerfall Unity prefabs"; =src/mod/lf-dfmod-prefab.c=, =src/formats/lf-unity-mesh.c=).  References are =PPtr= values: =m_FileID= 0 is this serialized file, =N= > 0 the N-th external file, whose path (="archive:/CAB-x/CAB-x"=) names a node of this bundle or of another mounted one; =m_PathID= 0 is null.  Every object is read through its type tree, so the layouts of Unity 5 to 2022 are taken as their trees describe them; the field names below are Unity 2019.4's (the installed packs').
+
+| Class | Fields used |
+|-------+-------------|
+| GameObject (1) | =m_Component= (=ComponentPair= =component=, or Unity 5's =pair= =second=), =m_Name=, =m_IsActive= |
+| Transform (4), RectTransform (224) | =m_GameObject=, =m_LocalRotation= (x y z w), =m_LocalPosition=, =m_LocalScale=, =m_Children= |
+| MeshFilter (33) | =m_Mesh= |
+| MeshRenderer (23) | =m_Enabled=, =m_Materials= (one per submesh) |
+| Mesh (43) | =m_Name=, =m_SubMeshes= (=firstByte=, =indexCount=, =topology=: triangles, quads split, lines and points skipped; =baseVertex=), =m_IndexFormat= (0: 16-bit, 1: 32-bit), =m_IndexBuffer=, =m_VertexData= (=m_VertexCount=, =m_Channels=: =stream=, =offset=, =format=, =dimension=; =m_DataSize=), =m_StreamData= (vertex data in the =.resS= node when =m_DataSize= is empty), =m_MeshCompression= (non-zero with no vertex data: refused, =LF_ERROR_UNSUPPORTED=; no installed pack uses it) |
+| Material (21) | =m_Name=, =m_ShaderKeywords=, =m_CustomRenderQueue=, =m_SavedProperties=: =m_TexEnvs= =_MainTex= / =_BaseMap= (=m_Texture=, =m_Scale=, =m_Offset=), =m_Floats= =_Mode=, =m_Colors= =_Color= / =_BaseColor= |
+| MeshCollider (64) | =m_Enabled=, =m_IsTrigger=, =m_Mesh= |
+| BoxCollider (65) | =m_Enabled=, =m_IsTrigger=, =m_Size=, =m_Center= |
+| MonoBehaviour (114) | =m_Enabled=, =m_Script=; for =RuntimeMaterials= its serialized fields =Materials= (=Index=, =Archive=, =Record=, =ApplyClimate=) |
+
+Vertex channels: Unity 2018 and later list 14 (vertex, normal, tangent, colour, eight UV sets, blend weights, blend indices), Unity 5 and 2017 eight (vertex, normal, colour, four UV sets, tangent).  The channels are grouped into streams; a stream's stride is the sum of its channels' sizes, streams follow each other, each on a 16-byte boundary.  Formats: Unity 2019's =VertexFormat= (float, half, unorm8, snorm8, unorm16, snorm16, uint8, sint8, uint16, sint16, uint32, sint32); earlier versions' =VertexChannelFormat= (float, half, colour, byte, uint32) map onto it.  The vertex position, normal, first UV set and colour are decoded; every channel must fit the vertex data and every index (with =baseVertex=) the vertex count, or the mesh fails with =LF_ERROR_INVALID_DATA=.  The installed packs use 16-bit indices, triangles, float positions and normals, half or float UVs and unorm8 colours, some with their vertex data in the =.resS= node.
+
+The serialized file keeps a path-id index, so resolving a reference is a hash lookup (a bundle holds up to 9 000 objects).
 
 ** Texture formats
 
@@ -130,4 +150,4 @@ XMA (Xbox 360 / One: an MDCT codec of Microsoft's), CELT (FMOD's own build of an
 
 * Tests
 
-=tests/test-fsb5-vorbis.c= rebuilds a Vorbis bank (our own libvorbis encoding of a 440 Hz tone, split as FMOD stores it: =tests/fixtures/audio/fsb5-vorbis-setup.bin=, =fsb5-vorbis-packets.bin=) into a WAV of the bank's frames and pitch, and checks the CRC-32, a missing header (the error names it), a header with another CRC, a bank without its chunk and a cut packet.  =tests/test-fsb5-adpcm.c= checks the three ADPCM decoders against hand-computed codes (a zero-coefficient GC ADPCM frame, the coefficient history, an IMA block, VAG filters 0 and 1, stereo interleave, a bank without coefficients).  =tests/test-dfmod.c= (13 cases) builds bundles with =tests/fixtures/lf-test-dfmod.c=, which writes real type trees (common and local strings), an AssetBundle with its container, inline RGBA32 and streamed DXT1 textures, text assets, PCM and Vorbis clips in FSB5 banks, a MonoScript and a Mesh, into stored, LZ4, LZ4HC and LZMA containers with one or many blocks, blocks info after the header or at the end, and serialized file versions 17 .. 22: every decoded value is checked; every pixel format and the FSB5 codecs are checked directly; every truncation of a stored and an LZ4 bundle and 3 000 random corruptions fail with a =GError= or decode cleanly; other containers and versions fail with the documented codes; a bundle without type trees still lists its objects; a streamed BC7 =Texture2D= (a city flat's record) and a BC7 texture array decode with their rows flipped (=/dfmod/texture-bc7=).  =tests/arena2/test-arena2-dfmod.c= mounts a synthetic bundle over the real ARENA2 through the configuration (=make test-arena2=, the M9 exit check).
+=tests/test-fsb5-vorbis.c= rebuilds a Vorbis bank (our own libvorbis encoding of a 440 Hz tone, split as FMOD stores it: =tests/fixtures/audio/fsb5-vorbis-setup.bin=, =fsb5-vorbis-packets.bin=) into a WAV of the bank's frames and pitch, and checks the CRC-32, a missing header (the error names it), a header with another CRC, a bank without its chunk and a cut packet.  =tests/test-fsb5-adpcm.c= checks the three ADPCM decoders against hand-computed codes (a zero-coefficient GC ADPCM frame, the coefficient history, an IMA block, VAG filters 0 and 1, stereo interleave, a bank without coefficients).  =tests/test-dfmod.c= (13 cases) builds bundles with =tests/fixtures/lf-test-dfmod.c=, which writes real type trees (common and local strings), an AssetBundle with its container, inline RGBA32 and streamed DXT1 textures, text assets, PCM and Vorbis clips in FSB5 banks, a MonoScript and a Mesh, into stored, LZ4, LZ4HC and LZMA containers with one or many blocks, blocks info after the header or at the end, and serialized file versions 17 .. 22: every decoded value is checked; every pixel format and the FSB5 codecs are checked directly; every truncation of a stored and an LZ4 bundle and 3 000 random corruptions fail with a =GError= or decode cleanly; other containers and versions fail with the documented codes; a bundle without type trees still lists its objects; a streamed BC7 =Texture2D= (a city flat's record) and a BC7 texture array decode with their rows flipped (=/dfmod/texture-bc7=).  =tests/arena2/test-arena2-dfmod.c= mounts a synthetic bundle over the real ARENA2 through the configuration (=make test-arena2=, the M9 exit check).  =tests/test-dfmod-prefab.c= writes prefab objects (GameObject, Transform, MeshFilter, MeshRenderer, Mesh with 16- and 32-bit index buffers, Material, MeshCollider, BoxCollider, a RuntimeMaterials MonoBehaviour) with Unity 2019's type trees and checks the reader and the conversion, malformed objects included; =tests/arena2/test-arena2-asset-packs.c= reads every prefab of the installed packs.

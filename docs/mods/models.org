@@ -1,9 +1,9 @@
 #+title: Replacement and added models
-#+description: glTF models that replace ARCH3D models by id, turn billboards into 3D models, or add named models for world-data overrides and scripts (M9, U9.3)
+#+description: glTF models and Daggerfall Unity bundle prefabs that replace ARCH3D models by id, turn billboards into 3D models, or add named models for world-data overrides and scripts (M9, U9.3; prefabs since v0.18.x)
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-22T02:00:00-04:00
 #+version: 0.1.0
 
 * What it does
@@ -15,6 +15,8 @@ A mod can bring 3D models in glTF 2.0 (=.glb= or =.gltf=) and librefall uses the
 - *Added models*: =models/<name>.glb= is the model =<name>=, which scripts (=lf.models.place=) and C code (=lf_scene_add_named_model()=) place where they like.
 - *Ships* (M15 U15.3): the added models =ship-rowboat=, =ship-sloop=, =ship-cog=, =ship-caravel= and =ship-carrack= replace the built-in ship models with =sea.detailed-ships= on; their origin is the middle of the main deck, +Z towards the bow, and their collision (the sidecar's =collision=) is the deck the player walks on ([[file:../sea/captain.org][sea/captain.org]], "Detailed ships").
 - *Models world data adds*: a world-data override ([[file:world-data.org][world-data.org]]) places models by id, as Daggerfall Unity's does: a block record may name an id ARCH3D lacks (a mod's custom model id), and =models/<id>.glb= then provides it exactly like a replacement (=lf_assets_get_mesh()= asks the registry with no original).  Without a model file for such an id the record draws nothing.
+
+- *Daggerfall Unity prefabs*: a prefab named after a model id in a mounted =.dfmod= bundle replaces that model, or provides an id ARCH3D lacks, as Daggerfall Unity's =MeshReplacement= does (below, "Daggerfall Unity prefabs").
 
 Models come from the mod's data overlay (the =data/= directory next to =mod.yaml=, see [[file:overview.org][overview.org]]), like replacement textures; the last mod loaded wins.  File and directory names ignore case.  A plain run has no model files and draws the base game unchanged.
 
@@ -42,7 +44,53 @@ my-models/
 | =models/<name>.glb= / =.gltf= | the added model =<name>=: letters, digits, =-=, =_= and =.= | =lf_model_registry_lookup()= |
 | =models/<stem>.yaml= | the sidecar of =<stem>.glb= or =<stem>.gltf= | read with the model |
 
-=.glb= wins over =.gltf= when both exist; the reader decides by content, not by extension.  Daggerfall Unity ships its replacement models as Unity prefabs inside =.dfmod= bundles, which this layer does not read (the =.dfmod= reader is U9.2's); the numbering by model id and the flat names are the same, so models exported from such a mod to glTF drop in under the same names.
+=.glb= wins over =.gltf= when both exist; the reader decides by content, not by extension.  Daggerfall Unity ships its replacement models as Unity prefabs inside =.dfmod= bundles; those are read too (next section), after the glTF files, and the numbering by model id is the same, so a model exported from such a mod to glTF drops in under the same name and wins.
+
+* Daggerfall Unity prefabs
+
+Ported from Daggerfall Unity's =MeshReplacement= (=Assets/Scripts/Utility/AssetInjection/MeshReplacement.cs=, MIT, [[file:../licenses.org][licenses.org]]); the bundle side is [[file:dfmod.org][dfmod.org]], the Unity classes [[file:../formats/dfmod.org][formats/dfmod.org]].  Code: =src/assets/lf-prefab-models.c= (lookup and conversion, private header =assets/lf-prefab-models-private.h=), =src/mod/lf-dfmod-prefab.c= (reading a prefab), =src/formats/lf-unity-mesh.c= (Unity meshes).
+
+** Lookup and precedence
+
+For model id =<id>=, =lf_assets_get_mesh()= takes, in order:
+
+1. a glTF replacement (registered, or =models/<id>.glb= / =.gltf= in an overlay);
+2. a prefab of a mounted bundle (=lf_model_registry_get_prefab()=): the bundles are searched from the one that wins (the last mounted, [[file:dfmod.org][dfmod.org]], "Discovery and load order") down, and in each bundle the names in =MeshReplacement.GetName()='s priority: ="<id>_<Climate><Season>"= (=42077_TemperateWinter=; climates =Desert=, =Mountain=, =Temperate=, =Swamp=; seasons =Fall=, =Spring=, =Summer=, =Winter=) or ="<id>_Desert"= in the desert (no season), then ="<id>"=.  Names match any case (Windmills of Daggerfall ships =41600_desert=), and a =.prefab= wins over an imported model file of the same name;
+3. the ARCH3D model.
+
+The climate is the player's location's climate and the season the calendar's (=MeshReplacement.MakeModelKey()=, interiors included), set by =LfWorld= before it builds (=lf_model_registry_set_climate()=); without one (tools, tests) only ="<id>"= is looked up, as in Daggerfall Unity without a game running.  A model a bundle has climate prefabs for is cached per climate, every other model once.
+
+Where we differ from Daggerfall Unity:
+
+- A prefab with nothing to draw (no enabled =MeshRenderer= with a =MeshFilter= mesh and a material) is passed over and the search goes on.  Beautiful Cities and Beautiful Villages each ship 18 such placeholders (=42069= .. =42086=, every mesh and material reference null) under the names of Rosy's Resources' models, and both load after it; Daggerfall Unity would hide those buildings when the player's load order puts the placeholders last.  Only when nothing else stands for an id ARCH3D lacks is the empty prefab the model: an empty mesh that neither draws nor collides (the RMB Resource Pack's =53211= is an empty object, its =52991= a particle system librefall does not draw), so no model id is left out.
+- A prefab without any collider collides with its drawn triangles (Daggerfall Unity: not at all), so a model whose author forgot the collider is no ghost.
+
+** Placement
+
+=ImportCustomGameobject()= puts the prefab's root at the model's position and rotation and multiplies the root's own scale by the model's; the rest of the hierarchy keeps its local transforms.  librefall bakes the prefab into one =LfMesh= in the model's own space: every =MeshFilter= mesh is taken through the product of the Transforms from the root down (the root's position and rotation dropped, its scale kept) into the root's Unity space, then to Daggerfall units as =(x, -y, z) * 40= (Daggerfall Unity's =MeshReader= builds ARCH3D models as =(x, -y, z) * 0.025=), and the builders place it with the model record's transform exactly as they place ARCH3D models.  Unity's space is left-handed: each triangle is stored turned round so front faces stay front faces; a node with a negative scale turns it back.  Normals go through the inverse transpose; Unity's texture rows run bottom-up, so =v= becomes =1 - v= after the material's =_MainTex= scale and offset.
+
+Inactive GameObjects (with their subtree), disabled renderers and disabled or trigger colliders are left out, as Unity does.
+
+** Materials
+
+Submesh =i= of a mesh draws with material slot =i= of its =MeshRenderer= (a submesh without a material is not drawn, as in Unity):
+
+- the slot's entry of a =RuntimeMaterials= component on the same GameObject (Daggerfall Unity's script: =Index=, =Archive=, =Record=, =ApplyClimate=) draws that Daggerfall texture, with climate swaps and texture packs as ARCH3D models get them (the RMB Resource Pack and Windmills of Daggerfall use it);
+- a material named like a Daggerfall texture (="210_3-0"=, =TextureReplacement.IsDaggerfallTexture()=) draws that Daggerfall texture when a texture pack or mod replaces it (=FinaliseMaterials()=);
+- otherwise the material's =_MainTex= (or =_BaseMap=), decoded from the bundle once per texture (any format the bundle reader decodes, BC7 included), times =_Color=; Standard shader cut-out and transparent modes (=_Mode=, the alpha keywords, a render queue from 2450) draw cut out;
+- a material without a texture draws its =_Color= on one white texel shared by every such material; one whose texture reference does not resolve (a dangling or built-in reference) does the same and is logged (debug).
+
+** Doors, collision and layout
+
+Doors, action records and RMB placement come from the block, as with glTF replacements: a prefab replacing an ARCH3D model keeps the original's door faces (=lf_mesh_get_original()=), and a new id has none.  Daggerfall Unity's =CustomDoor= component (Daggerfall Expanded Textures) is not read.  =MeshCollider= meshes and =BoxCollider= boxes (centre, size, through their GameObject's transform) are the prefab's collision (=lf_mesh_get_collision_mesh()= returns them); sphere and capsule colliders are skipped.
+
+** What is not read
+
+Particle systems, lights (no installed pack has one), animators and every other script are skipped and listed (=lf-dump dfmod FILE --record N=; the model registry's debug log).  Billboard prefabs (=<archive>_<record>=) and prefabs only a mod's C# places are not drawn ([[file:dfmod.org][dfmod.org]], "Limits").
+
+** Performance
+
+Nothing is read when a bundle mounts beyond the name index.  A prefab is read the first time a model id asks for it; its meshes are decoded once per bundle object (the RMB Resource Pack's 1131 prefabs share 511 meshes) and cached on the bundle, decoded textures once per texture, GPU textures once per texture (=lf_assets_get_image_texture()=; materials sharing a texture share its batch material, their colours on the points, so the static batch draws them in one call), and the converted =LfMesh= once per prefab.  Mounting the packs takes as long as before (about 8 s of a headless start, almost all of it the bundles' world data).  Reading all 1743 prefabs of the installed packs takes about 25 s of a test run; building Daggerfall (14 models from prefabs) takes 0.1 s.  Drawn, the prefabs cost frame time: =tests/perf/run-perf.sh city= with the installed packs mounted (vsync off, uncapped, the private headless mutter on the Radeon 890M, a machine with a load average of 10 .. 16) ran at 135 .. 170 FPS (5.7 .. 7.5 ms) before and 95 .. 130 FPS (7.7 .. 10.5 ms) after, CPU =models= 0.16 to 0.6 ms and GPU =models= 0.7 to 1.5 ms: the 19 models the scene draws from prefabs (4 100 triangles; the chimneys of Daggerfall Expanded Textures on most roofs, the RMB Resource Pack's stalls, docks and walls, the windmill) bring their own alpha-tested textures, each a material of its own in every batch chunk it appears in.  No single prefab accounts for it.  The capped game (60 FPS) is unaffected.
 
 * Units, axes and orientation
 
@@ -97,7 +145,7 @@ Using Daggerfall texture names keeps a replacement in style with its surrounding
 
 * Failures
 
-A replacement found by name that fails to load (a broken or truncated file, a Draco-compressed mesh, a bad sidecar, an unknown Daggerfall texture, a model without triangles) is reported once with a warning naming the file and the reason, and the original model (or the billboard) is used.  The explicit calls (=lf_model_registry_load_file()=, =lf_model_registry_lookup()=, =lf_scene_add_named_model()=) return the =GError= instead.
+A replacement found by name that fails to load (a broken or truncated file, a Draco-compressed mesh, a bad sidecar, an unknown Daggerfall texture, a model without triangles; a bundle prefab whose GameObject, Transform or Mesh does not read, whose hierarchy loops, or whose mesh indexes past its vertices) is reported with a warning naming the file and the reason, and the original model (or the billboard) is used; for an id ARCH3D lacks the model is then left out (=lf_assets_skip_missing_model()=).  The explicit calls (=lf_model_registry_load_file()=, =lf_model_registry_lookup()=, =lf_scene_add_named_model()=) return the =GError= instead.
 
 * API
 
@@ -113,6 +161,7 @@ A replacement found by name that fails to load (a broken or truncated file, a Dr
 | =lf_model_registry_set_replacement()=, =lf_model_registry_set_flat()=, =lf_model_registry_register()= | register a file for a model id, a billboard or a name, winning over the overlays' files |
 | =lf_model_registry_lookup()= | an added model (registered, then =models/<name>=) |
 | =lf_model_registry_get_replaced_count()=, =lf_model_registry_clear_cache()= | statistics; forgetting loaded models |
+| =lf_model_registry_get_prefab()=, =lf_model_registry_set_climate()=, =lf_model_registry_get_prefab_count()= | the bundle prefab for a model id under the current climate; how many were converted |
 | =lf_scene_add_model_mesh()=, =lf_scene_add_named_model()= | place a model on its own in a scene (with a transform, optionally colliding) |
 | =lf_scene_get_model_count()=, =lf_scene_get_model()=, =lf_scene_set_model_visible()=, =lf_scene_get_flat_model()= | the scene's own models and which flat each draws |
 | =lf_mesh_is_replacement()=, =lf_mesh_get_source()=, =lf_mesh_get_original()=, =lf_mesh_get_collision()=, =lf_mesh_get_collision_mesh()=, =lf_mesh_get_submesh_image()=, =lf_mesh_get_submesh_color()= | what a converted mesh carries |
@@ -137,6 +186,8 @@ Files in =data/models/= need no script at all.
 
 * Tests
 
+- =tests/test-dfmod-prefab.c=: bundle prefabs from =tests/fixtures/lf-test-dfmod.c= (GameObject, Transform, MeshFilter, MeshRenderer, Mesh, Material, MeshCollider, BoxCollider and a RuntimeMaterials behaviour in Unity 2019's layout): a prefab replacing the synthetic ARCH3D model in a dungeon block (drawn, collided, the original kept), an id ARCH3D lacks in a town block (its BoxCollider collides), nested transforms (root position and rotation dropped, scale kept, a turned child, an inactive child and a disabled renderer left out, a MeshCollider), one submesh per material (own texture with =_MainTex= scale, RuntimeMaterials, colour, the named-texture swap), 16- and 32-bit indices, a dangling texture reference, malformed objects (an index past the vertices, missing vertex data, a looping hierarchy, a material slot naming a Transform; the original drawn with a warning), the climate names and the bundles' precedence (an empty prefab passed over, or standing for a new id), the name rules.
+- =tests/arena2/test-arena2-asset-packs.c= (=make test-arena2=): every prefab of the installed packs reads; Daggerfall and the first three villages of its region with Beautiful Villages' blocks build with no model id skipped.
 - =tests/test-m9-models.c=: the conversion (units, axes, normals, winding, radius), Daggerfall-texture and image materials and their batch materials, a synthetic RDB block whose model 1000 is a cube (the batch draws 12 triangles, collision is the cube's 2 m box where the quad lay), an RMB building replaced with its door kept, sidecars (scale, rotation, offset, =collision= =none= and =original=, a mirror, broken sidecars), billboard replacements (index, base, collision, moving, hiding, the DFU name), named models (overlay, registration, bad and unknown names), malformed files falling back with a warning; the GLB cubes come from =tests/fixtures/lf-test-gltf.c=.
 - libregnum's =tests/test-gltf-geometry.c= covers the reader.
 - =tests/window/m9-models.lua= shows a replaced model, a billboard turned into a model and an added model in Privateer's Hold.

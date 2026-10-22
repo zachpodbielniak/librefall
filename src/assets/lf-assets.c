@@ -44,6 +44,8 @@ struct _LfAssets {
 	LfArch3dFile *arch3d;         /* lazily loaded */
 	GHashTable   *texture_files;  /* GUINT_TO_POINTER(archive) -> LfTextureFile* */
 	GHashTable   *meshes;         /* GUINT_TO_POINTER(model id) -> LfMesh* */
+	GHashTable   *climate_meshes; /* climate key -> LfMesh*, models whose prefab depends
+	                               * on the climate (lf_model_registry_dup_climate_key()) */
 	GHashTable   *textures;       /* guint64* key -> GrlTexture* */
 	GHashTable   *billboard_scales; /* archive << 16 | record -> gfloat[2] */
 	GHashTable   *archive_kinds;  /* archive -> ARCHIVE_CLASSIC / ARCHIVE_CUSTOM */
@@ -115,6 +117,8 @@ lf_assets_dispose(GObject *object)
 		g_hash_table_remove_all(self->texture_files);
 	if (self->meshes != NULL)
 		g_hash_table_remove_all(self->meshes);
+	if (self->climate_meshes != NULL)
+		g_hash_table_remove_all(self->climate_meshes);
 	if (self->textures != NULL)
 		g_hash_table_remove_all(self->textures);
 	if (self->image_textures != NULL)
@@ -134,6 +138,7 @@ lf_assets_finalize(GObject *object)
 	self = LF_ASSETS(object);
 	g_hash_table_unref(self->texture_files);
 	g_hash_table_unref(self->meshes);
+	g_hash_table_unref(self->climate_meshes);
 	g_hash_table_unref(self->textures);
 	g_hash_table_unref(self->billboard_scales);
 	g_hash_table_unref(self->archive_kinds);
@@ -165,6 +170,8 @@ lf_assets_init(LfAssets *self)
 	                                            NULL, g_object_unref);
 	self->meshes = g_hash_table_new_full(g_direct_hash, g_direct_equal,
 	                                     NULL, (GDestroyNotify)lf_mesh_unref);
+	self->climate_meshes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+	                                             (GDestroyNotify)lf_mesh_unref);
 	self->textures = g_hash_table_new_full(g_int64_hash, g_int64_equal,
 	                                       g_free, texture_value_free);
 	self->billboard_scales = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
@@ -1089,12 +1096,19 @@ lf_assets_get_mesh(
 	g_autoptr(GError) arch_error = NULL;
 	g_autoptr(GError) replace_error = NULL;
 	g_autoptr(LfMesh) original = NULL;
+	g_autofree gchar *climate_key = NULL;
 	LfMesh *mesh;
 	LfArch3dFile *arch;
 
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
 
-	mesh = (LfMesh *)g_hash_table_lookup(self->meshes, GUINT_TO_POINTER(model_id));
+	/* a model a bundle has climate prefabs for ("<id>_Desert" ...) is
+	 * cached per climate (MeshReplacement.MakeModelKey) */
+	climate_key = lf_model_registry_dup_climate_key(self->models, model_id);
+	if (climate_key != NULL)
+		mesh = (LfMesh *)g_hash_table_lookup(self->climate_meshes, climate_key);
+	else
+		mesh = (LfMesh *)g_hash_table_lookup(self->meshes, GUINT_TO_POINTER(model_id));
 	if (mesh != NULL)
 		return mesh;
 
@@ -1109,6 +1123,15 @@ lf_assets_get_mesh(
 	if (mesh == NULL && replace_error != NULL)
 		g_warning("assets: replacement for model %u: %s; using the original",
 		          model_id, replace_error->message);
+
+	/* then a Daggerfall Unity prefab of a mounted bundle
+	 * (MeshReplacement.ImportCustomGameobject), also for ids ARCH3D lacks */
+	if (mesh == NULL && replace_error == NULL) {
+		mesh = lf_model_registry_get_prefab(self->models, model_id, original, &replace_error);
+		if (mesh == NULL && replace_error != NULL)
+			g_warning("assets: prefab for model %u: %s; using the original", model_id,
+			          replace_error->message);
+	}
 	if (mesh == NULL)
 		mesh = g_steal_pointer(&original);
 	if (mesh == NULL) {
@@ -1116,7 +1139,10 @@ lf_assets_get_mesh(
 		return NULL;
 	}
 
-	g_hash_table_insert(self->meshes, GUINT_TO_POINTER(model_id), mesh);
+	if (climate_key != NULL)
+		g_hash_table_insert(self->climate_meshes, g_steal_pointer(&climate_key), mesh);
+	else
+		g_hash_table_insert(self->meshes, GUINT_TO_POINTER(model_id), mesh);
 	return mesh;
 }
 
@@ -1132,7 +1158,7 @@ lf_assets_skip_missing_model(
 		return FALSE;
 	if (!g_hash_table_contains(self->missing_models, GUINT_TO_POINTER(model_id))) {
 		g_hash_table_add(self->missing_models, GUINT_TO_POINTER(model_id));
-		g_message("assets: model %u: %s; skipped (a Daggerfall Unity mod's prefab?)", model_id,
+		g_message("assets: model %u: %s; skipped (no mounted bundle has its prefab)", model_id,
 		          failure->message);
 	}
 	return TRUE;
@@ -1302,6 +1328,7 @@ lf_assets_clear_models(LfAssets *self)
 {
 	g_return_if_fail(LF_IS_ASSETS(self));
 	g_hash_table_remove_all(self->meshes);
+	g_hash_table_remove_all(self->climate_meshes);
 	lf_model_registry_clear_cache(self->models);
 }
 

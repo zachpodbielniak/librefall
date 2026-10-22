@@ -432,6 +432,25 @@ lf_vfs_add_source(
 	g_ptr_array_add(self->overlays, o);
 }
 
+GPtrArray *
+lf_vfs_get_sources(LfVfs *self)
+{
+	GPtrArray *out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_VFS(self), NULL);
+
+	out = g_ptr_array_new_with_free_func(g_object_unref);
+	for (i = self->overlays->len; i > 0; i--) {
+		Overlay *o;
+
+		o = (Overlay *)g_ptr_array_index(self->overlays, i - 1);
+		if (o->source != NULL)
+			g_ptr_array_add(out, g_object_ref(o->source));
+	}
+	return out;
+}
+
 /* M19 (U19.4): each overlay that has the file, bottom first */
 GPtrArray *
 lf_vfs_find_override_all(

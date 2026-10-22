@@ -29,8 +29,14 @@ G_BEGIN_DECLS
  *   as is
  * @LF_DFMOD_ASSET_MANIFEST: the mod's ModInfo (.dfmod.json)
  * @LF_DFMOD_ASSET_SCRIPT: C# code (MonoScript, .cs or .dll), never run
- * @LF_DFMOD_ASSET_OTHER: anything else (meshes, prefabs, materials ...),
- *   listed but not exposed
+ * @LF_DFMOD_ASSET_OTHER: anything else (sprites, shaders ...), listed
+ *   but not exposed
+ * @LF_DFMOD_ASSET_PREFAB: a GameObject (a prefab or an imported model's
+ *   root); not exposed as a file, but drawn in place of the model id it
+ *   is named after (Daggerfall Unity's MeshReplacement,
+ *   docs/mods/models.org)
+ * @LF_DFMOD_ASSET_MESH: a Mesh, read when a prefab draws it
+ * @LF_DFMOD_ASSET_MATERIAL: a Material, read when a prefab draws it
  *
  * What an asset of a .dfmod bundle is.  The nicks are stable names.
  */
@@ -40,7 +46,10 @@ typedef enum {
 	LF_DFMOD_ASSET_TEXT,
 	LF_DFMOD_ASSET_MANIFEST,
 	LF_DFMOD_ASSET_SCRIPT,
-	LF_DFMOD_ASSET_OTHER
+	LF_DFMOD_ASSET_OTHER,
+	LF_DFMOD_ASSET_PREFAB,
+	LF_DFMOD_ASSET_MESH,
+	LF_DFMOD_ASSET_MATERIAL
 } LfDfmodAssetKind;
 
 GType lf_dfmod_asset_kind_get_type(void) G_GNUC_CONST;
@@ -163,7 +172,8 @@ G_DECLARE_FINAL_TYPE(LfDfmod, lf_dfmod, LF, DFMOD, GObject)
  * LfDfmod:
  *
  * A Daggerfall Unity mod bundle (.dfmod, a UnityFS asset bundle) opened
- * for its texture, sound and data assets.  Implements #LfVfsSource: once
+ * for its texture, sound, data and prefab assets (prefabs replace models
+ * by id through #LfModelRegistry).  Implements #LfVfsSource: once
  * added to an #LfVfs (lf_vfs_add_source()), its assets resolve through
  * lf_vfs_find_override() as if they were loose files in Daggerfall
  * Unity's StreamingAssets layout, so every replacement rule written for
@@ -354,6 +364,34 @@ lf_dfmod_find_asset_by_name(
 	LfDfmod     *self,
 	const gchar *name
 );
+
+/**
+ * lf_dfmod_find_prefab:
+ * @self: an #LfDfmod
+ * @name: a prefab name, e.g. "42077" or "41600_Desert", any case
+ *
+ * The GameObject asset Daggerfall Unity's ModManager.TryGetAsset() finds
+ * under @name: one whose container file name without extension (or,
+ * outside the container, whose m_Name) is @name, a ".prefab" winning
+ * over a model file (".dae", ".fbx" ...) of the same name.  A hash
+ * lookup.
+ *
+ * Returns: (transfer none) (nullable): the prefab asset, or %NULL
+ */
+LfDfmodAsset *
+lf_dfmod_find_prefab(
+	LfDfmod     *self,
+	const gchar *name
+);
+
+/**
+ * lf_dfmod_get_prefab_count:
+ * @self: an #LfDfmod
+ *
+ * Returns: the number of prefab assets (%LF_DFMOD_ASSET_PREFAB)
+ */
+guint
+lf_dfmod_get_prefab_count(LfDfmod *self);
 
 /**
  * lf_dfmod_decode_texture:

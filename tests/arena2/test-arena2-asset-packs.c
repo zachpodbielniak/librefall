@@ -21,7 +21,12 @@
  *     Villages when they are installed;
  *   - the city of Daggerfall builds with them, and every custom flat its
  *     blocks name finds its image in the mounted packs, decoded (BC7
- *     included; none left in a format not decoded);
+ *     included; none left in a format not decoded); every model id its
+ *     blocks name is drawn (from ARCH3D or a pack's prefab: none skipped);
+ *   - every prefab of every pack reads (Daggerfall Unity's
+ *     MeshReplacement; counted per pack: read fully, with references
+ *     that do not resolve, drawing nothing), and a village with Beautiful
+ *     Villages' blocks draws its prefabs;
  *   - with Reanimated Animals, every animal record of TEXTURE.201 takes
  *     its frames from the pack (more than the classic record for some),
  *     each frame decoding;
@@ -36,6 +41,7 @@
 
 #include <librefall.h>
 #include <libregnum.h>
+#include "mod/lf-dfmod-private.h"
 
 #include <string.h>
 
@@ -254,6 +260,24 @@ count_custom(
 	}
 }
 
+/* the model ids a build left out (lf_assets_skip_missing_model()'s message) */
+static guint skipped_models = 0;
+
+static void
+count_skipped(
+	const gchar    *domain,
+	GLogLevelFlags  level,
+	const gchar    *message,
+	gpointer        data
+){
+	(void)domain;
+	(void)level;
+	(void)data;
+	if (strstr(message, "skipped (no mounted bundle has its prefab)") != NULL)
+		skipped_models++;
+	g_test_message("%s", message);
+}
+
 static void
 test_packs_daggerfall_city(void)
 {
@@ -334,11 +358,29 @@ test_packs_daggerfall_city(void)
 		}
 	}
 
-	/* the build: every custom flat drawn from its pack image */
+	/* the build: every custom flat drawn from its pack image, every model
+	 * id drawn (ARCH3D, or the prefab of a pack) */
 	scene = lf_scene_new(assets, hooks);
-	built = lf_location_builder_build(scene, blocks, location, &options, &error);
+	lf_model_registry_set_climate(lf_assets_get_model_registry(assets), TRUE, options.climate,
+	                              LF_WORLD_SEASON_SUMMER);
+	skipped_models = 0;
+	{
+		guint handler;
+		gint64 start;
+
+		handler = g_log_set_handler("Librefall", G_LOG_LEVEL_MESSAGE, count_skipped, NULL);
+		start = g_get_monotonic_time();
+		built = lf_location_builder_build(scene, blocks, location, &options, &error);
+		g_test_message("Daggerfall built in %.2f s", (gdouble)(g_get_monotonic_time() - start) / 1e6);
+		g_log_remove_handler("Librefall", handler);
+	}
 	g_assert_no_error(error);
 	g_assert_true(built);
+	g_test_message("Daggerfall: %u model(s) from prefabs, %u model id(s) skipped",
+	               lf_model_registry_get_prefab_count(lf_assets_get_model_registry(assets)),
+	               skipped_models);
+	g_assert_cmpuint(skipped_models, ==, 0);
+	g_assert_cmpuint(lf_model_registry_get_prefab_count(lf_assets_get_model_registry(assets)), >, 0);
 	drawn = 0;
 	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
 		guint archive;
@@ -356,6 +398,186 @@ test_packs_daggerfall_city(void)
 	/* the packs' BC7 flats (1210-13 ...) decode since libregnum's BC7
 	 * decoder; crunched images would still be listed here */
 	g_assert_cmpuint(count.undecoded, ==, 0);
+
+	lf_blocks_file_set_world_data(blocks, NULL);
+	lf_maps_file_set_world_data(maps, NULL);
+	lf_dfmod_library_unmount(library, vfs);
+}
+
+/* every prefab of every pack, read as MeshReplacement would use it */
+static void
+test_packs_prefabs(void)
+{
+	g_autoptr(GPtrArray) packs = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	GPtrArray *mods;
+	guint total;
+	guint failed_total;
+	guint i;
+
+	packs = installed_packs();
+	if (packs == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	mods = lf_dfmod_library_get_mods(library);
+
+	total = 0;
+	failed_total = 0;
+	for (i = 0; i < mods->len; i++) {
+		LfDfmod *mod;
+		GPtrArray *assets;
+		guint prefabs;
+		guint full;
+		guint partial;
+		guint failed;
+		guint empty;
+		guint models;
+		guint k;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		assets = lf_dfmod_get_assets(mod);
+		prefabs = full = partial = failed = empty = models = 0;
+		for (k = 0; k < assets->len; k++) {
+			g_autoptr(LfDfmodPrefab) prefab = NULL;
+			g_autoptr(GError) error = NULL;
+			LfDfmodAsset *a;
+
+			a = (LfDfmodAsset *)g_ptr_array_index(assets, k);
+			if (lf_dfmod_asset_get_kind(a) != LF_DFMOD_ASSET_PREFAB)
+				continue;
+			prefabs++;
+			if (lf_dfmod_asset_get_reason(a) == NULL)
+				models++;
+			prefab = lf_dfmod_load_prefab(mod, a, mods, &error);
+			if (prefab == NULL) {
+				failed++;
+				g_test_message("%s: prefab %s does not read: %s", lf_dfmod_get_name(mod),
+				               lf_dfmod_asset_get_name(a), error->message);
+				continue;
+			}
+			if (prefab->unresolved == 0)
+				full++;
+			else
+				partial++;
+			if (prefab->n_triangles == 0)
+				empty++;
+		}
+		if (prefabs == 0)
+			continue;
+		g_test_message("%s: %u prefab(s) (%u named after a model id): %u read fully, %u with "
+		               "unresolved references, %u failed; %u draw nothing",
+		               lf_dfmod_get_name(mod), prefabs, models, full, partial, failed, empty);
+		total += prefabs;
+		failed_total += failed;
+	}
+	g_test_message("%u prefab(s) in the packs, %u failed", total, failed_total);
+	g_assert_cmpuint(failed_total, ==, 0);
+}
+
+/* a village of the Daggerfall region drawing Beautiful Villages' blocks:
+ * every model id drawn, some from prefabs */
+static void
+test_packs_village(void)
+{
+	g_autoptr(GPtrArray) packs = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfRegion) region = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	g_autofree gchar *maps_path = NULL;
+	LfDfmod *villages;
+	LfWorldData *registry;
+	GPtrArray *mods;
+	guint built;
+	guint r;
+	guint l;
+	guint i;
+
+	packs = installed_packs();
+	if (packs == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	villages = NULL;
+	mods = lf_dfmod_library_get_mods(library);
+	for (i = 0; i < mods->len; i++) {
+		if (g_ascii_strcasecmp(lf_dfmod_get_name((LfDfmod *)g_ptr_array_index(mods, i)),
+		                       "beautiful villages") == 0)
+			villages = (LfDfmod *)g_ptr_array_index(mods, i);
+	}
+	if (villages == NULL) {
+		g_test_skip("Beautiful Villages is not installed");
+		lf_dfmod_library_unmount(library, vfs);
+		return;
+	}
+	registry = lf_world_data_get_for_vfs(vfs);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	blocks_path = lf_fs_find_child_ci(arena2, "BLOCKS.BSA");
+	maps_path = lf_fs_find_child_ci(arena2, "MAPS.BSA");
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	g_assert_no_error(error);
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	g_assert_no_error(error);
+	lf_blocks_file_set_world_data(blocks, registry);
+	lf_maps_file_set_world_data(maps, registry);
+
+	/* the first three villages of the Daggerfall region with a block of
+	 * Beautiful Villages */
+	g_assert_true(lf_maps_file_find_location(maps, NULL, "Daggerfall", &r, &l, &error));
+	region = lf_maps_file_get_region(maps, r, &error);
+	g_assert_no_error(error);
+	built = 0;
+	for (l = 0; l < lf_region_get_location_count(region) && built < 3; l++) {
+		g_autoptr(LfLocation) location = NULL;
+		g_autoptr(LfScene) scene = NULL;
+		const gchar * const *names;
+		LfClimateSettings climate;
+		LfBuildOptions options;
+		gboolean overridden;
+		guint handler;
+		guint before;
+		guint n;
+		guint k;
+
+		if (lf_region_get_location(region, l)->location_type != LF_LOCATION_TYPE_TOWN_VILLAGE)
+			continue;
+		location = lf_maps_file_get_location(maps, r, l, &error);
+		g_assert_no_error(error);
+		names = lf_location_get_block_names(location, &n);
+		overridden = FALSE;
+		for (k = 0; k < n && !overridden; k++)
+			overridden = names[k] != NULL && lf_dfmod_find_asset_by_name(villages, names[k]) != NULL;
+		if (!overridden)
+			continue;
+
+		lf_location_get_climate_settings(location, &climate);
+		lf_build_options_from_climate(&options, &climate, LF_CLIMATE_SEASON_SUMMER);
+		lf_model_registry_set_climate(lf_assets_get_model_registry(assets), TRUE, options.climate,
+		                              LF_WORLD_SEASON_SUMMER);
+		scene = lf_scene_new(assets, hooks);
+		before = lf_model_registry_get_prefab_count(lf_assets_get_model_registry(assets));
+		skipped_models = 0;
+		handler = g_log_set_handler("Librefall", G_LOG_LEVEL_MESSAGE, count_skipped, NULL);
+		g_assert_true(lf_location_builder_build(scene, blocks, location, &options, &error));
+		g_log_remove_handler("Librefall", handler);
+		g_assert_no_error(error);
+		g_test_message("%s: %u new model(s) from prefabs, %u model id(s) skipped",
+		               lf_location_get_name(location),
+		               lf_model_registry_get_prefab_count(lf_assets_get_model_registry(assets)) - before,
+		               skipped_models);
+		g_assert_cmpuint(skipped_models, ==, 0);
+		built++;
+	}
+	g_assert_cmpuint(built, >, 0);
+	g_assert_cmpuint(lf_model_registry_get_prefab_count(lf_assets_get_model_registry(assets)), >, 0);
 
 	lf_blocks_file_set_world_data(blocks, NULL);
 	lf_maps_file_set_world_data(maps, NULL);
@@ -578,6 +800,8 @@ main(
 
 	g_test_add_func("/arena2/asset-packs/world-data", test_packs_world_data);
 	g_test_add_func("/arena2/asset-packs/daggerfall-city", test_packs_daggerfall_city);
+	g_test_add_func("/arena2/asset-packs/prefabs", test_packs_prefabs);
+	g_test_add_func("/arena2/asset-packs/village", test_packs_village);
 	g_test_add_func("/arena2/asset-packs/animals", test_packs_animals);
 	g_test_add_func("/arena2/asset-packs/enemy-expansion", test_packs_enemy_expansion);
 	return g_test_run();

@@ -8,9 +8,12 @@
  * a UnityFS container (stored, LZ4, LZ4HC or LZMA blocks; blocks info
  * after the header or at the end), one serialized file with real type
  * trees (an AssetBundle with its m_Container, Texture2D, TextAsset,
- * AudioClip, MonoScript and Mesh objects), the .resS node for streamed
- * texture pixels and the .resource node for FSB5 sound banks.  Only our
- * own synthetic content; no Unity or Daggerfall data.
+ * AudioClip, MonoScript and Mesh objects, and the prefab classes:
+ * GameObject, Transform, MeshFilter, MeshRenderer, Material,
+ * MeshCollider, BoxCollider and a RuntimeMaterials MonoBehaviour, with
+ * Unity 2019's field layout), the .resS node for streamed texture pixels
+ * and the .resource node for FSB5 sound banks.  Only our own synthetic
+ * content; no Unity or Daggerfall data.
  */
 
 #ifndef LF_TEST_DFMOD_H
@@ -25,10 +28,27 @@ typedef enum {
 	LF_TEST_DFMOD_TEXT,      /* TextAsset: data */
 	LF_TEST_DFMOD_AUDIO,     /* AudioClip: data is the FSB5 bank */
 	LF_TEST_DFMOD_SCRIPT,    /* MonoScript */
-	LF_TEST_DFMOD_MESH,      /* Mesh (only m_Name) */
-	LF_TEST_DFMOD_TEXTURE_ARRAY  /* Texture2DArray (G8): format is the GraphicsFormat,
+	LF_TEST_DFMOD_MESH,      /* Mesh: positions ... below (none: an empty mesh) */
+	LF_TEST_DFMOD_TEXTURE_ARRAY, /* Texture2DArray (G8): format is the GraphicsFormat,
 	                              * width, height, depth, data inline */
+	LF_TEST_DFMOD_GAME_OBJECT,   /* refs: its components; inactive: m_IsActive 0 */
+	LF_TEST_DFMOD_TRANSFORM,     /* owner, father, refs: children; v: position xyz,
+	                              * rotation xyzw, scale xyz */
+	LF_TEST_DFMOD_MESH_FILTER,   /* owner, refs[0]: the mesh */
+	LF_TEST_DFMOD_MESH_RENDERER, /* owner, refs: the materials; inactive: disabled */
+	LF_TEST_DFMOD_MATERIAL,      /* refs[0]: _MainTex; v: _Color rgba, then _MainTex
+	                              * scale xy and offset xy at v[4 .. 7] (0 0 0 0: 1 1 0 0);
+	                              * format: _Mode */
+	LF_TEST_DFMOD_MESH_COLLIDER, /* owner, refs[0]: the mesh; inactive: disabled */
+	LF_TEST_DFMOD_BOX_COLLIDER,  /* owner, v: centre xyz, size xyz */
+	LF_TEST_DFMOD_BEHAVIOUR      /* RuntimeMaterials: owner, refs[0]: its MonoScript,
+	                              * runtime: (slot, archive, record, climate) x n_runtime */
 } LfTestDfmodKind;
+
+/* a reference to asset @i of the array (0 is a null reference) */
+#define LF_TEST_DFMOD_REF(i) ((gint)(i) + 1)
+/* a reference to an object the bundle does not have */
+#define LF_TEST_DFMOD_DANGLING (-1)
 
 typedef struct {
 	LfTestDfmodKind  kind;
@@ -40,6 +60,29 @@ typedef struct {
 	gboolean         streamed;   /* textures: pixels in the .resS node */
 	GBytes          *data;       /* pixels / text / FSB5 bank */
 	guint            depth;      /* texture arrays: layers */
+
+	/* prefab objects: references are LF_TEST_DFMOD_REF(index), 0 none */
+	gint             owner;      /* components: their GameObject */
+	gint             father;     /* transforms */
+	gint             refs[8];
+	guint            n_refs;
+	gfloat           v[10];
+	gboolean         inactive;
+
+	/* meshes: float positions (3), normals (3, nullable) and uvs (2,
+	 * nullable) per vertex; indices in submeshes of the given counts, one
+	 * after the other; wide: a 32-bit index buffer */
+	const gfloat    *positions;
+	const gfloat    *normals;
+	const gfloat    *uvs;
+	guint            n_vertices;
+	guint            vertex_count;  /* written m_VertexCount when not 0 (malformed tests) */
+	const guint32   *indices;
+	const guint     *submesh_counts;
+	guint            n_submeshes;
+	gboolean         wide;
+	const gint      *runtime;
+	guint            n_runtime;
 } LfTestDfmodAsset;
 
 typedef struct {
