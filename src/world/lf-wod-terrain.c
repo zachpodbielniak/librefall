@@ -27,6 +27,7 @@
 
 #include "librefall.h"
 #include "world/lf-wod-terrain-private.h"
+#include "world/lf-wod-rivers-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -69,6 +70,16 @@
  * side of the water, the relief back in full RIVER_FADE samples further */
 #define RIVER_CLEAR   (4.0f)
 #define RIVER_FADE    (28.0f)
+
+/* the wod-bridges unit: World of Daggerfall's bridges stand in the same
+ * valleys: no relief within BRIDGE_CLEAR samples of a bridge's corridor
+ * (its span and deck), full relief BRIDGE_FADE samples further out */
+#define BRIDGE_CLEAR  (4.0f)
+#define BRIDGE_FADE   (28.0f)
+
+/* the most river segments and bridges one pixel's relief looks at */
+#define MAX_RIVER_SEGMENTS (512)
+#define MAX_BRIDGES        (32)
 
 /* texels of the box blur run twice over the world maps on load: their
  * texels are blocky per map pixel, and the relief must not show it */
@@ -1176,7 +1187,6 @@ typedef struct {
 static guint
 collect_segments(
 	LfRoadNetwork *roads,
-	const guint8  *rivers,
 	gint           map_x,
 	gint           map_y,
 	Segment       *out,
@@ -1202,11 +1212,8 @@ collect_segments(
 
 			if (px < 0 || px >= MAP_W || py < 0 || py >= MAP_H)
 				continue;
-			if (roads != NULL)
-				mask = (guint8)(lf_road_network_get_mask(roads, px, py, LF_ROAD_KIND_ROAD) |
-				                lf_road_network_get_mask(roads, px, py, LF_ROAD_KIND_TRACK));
-			else
-				mask = rivers[(gsize)py * MAP_W + (gsize)px];
+			mask = (guint8)(lf_road_network_get_mask(roads, px, py, LF_ROAD_KIND_ROAD) |
+			                lf_road_network_get_mask(roads, px, py, LF_ROAD_KIND_TRACK));
 			if (mask == 0)
 				continue;
 			/* the pixel's middle in world samples (y north) */
@@ -1251,14 +1258,16 @@ segment_distance(
  * Masks:
  * The per-pixel inputs of the relief, gathered once: the climate
  * weights of the 3 x 3 pixels (for the bilinear blend between pixel
- * centres) and the road lines.
+ * centres), the road lines, the river lines and the bridges near.
  */
 typedef struct {
 	ClimateWeights climate[3][3];   /* [y - map_y + 1][x - map_x + 1] */
 	Segment        roads[72];
 	guint          n_roads;
-	Segment        rivers[72];
+	Segment       *rivers;          /* MAX_RIVER_SEGMENTS, owned */
 	guint          n_rivers;
+	const LfWodBridge *bridges[MAX_BRIDGES];
+	guint          n_bridges;
 	gboolean       any_mountain;
 	gboolean       any_dunes;
 	gboolean       any_land;
@@ -1268,7 +1277,7 @@ static void
 gather_masks(
 	LfMapsFile    *maps,
 	LfRoadNetwork *roads,
-	const guint8  *rivers,
+	LfWodRivers   *rivers,
 	gint           map_x,
 	gint           map_y,
 	Masks         *m
@@ -1295,10 +1304,16 @@ gather_masks(
 		}
 	}
 	if (roads != NULL)
-		m->n_roads = collect_segments(roads, NULL, map_x, map_y, m->roads, G_N_ELEMENTS(m->roads));
-	if (rivers != NULL)
-		m->n_rivers = collect_segments(NULL, rivers, map_x, map_y, m->rivers,
-		                               G_N_ELEMENTS(m->rivers));
+		m->n_roads = collect_segments(roads, map_x, map_y, m->roads, G_N_ELEMENTS(m->roads));
+	/* the network's rivers (smoothed, routed under the bridges) within
+	 * the valley's reach, and the bridges standing in them */
+	if (rivers != NULL) {
+		m->rivers = g_new(Segment, MAX_RIVER_SEGMENTS);
+		m->n_rivers = lf_wod_rivers_collect_segments(rivers, map_x, map_y,
+		                                             (gdouble)(RIVER_CLEAR + RIVER_FADE),
+		                                             (gdouble *)m->rivers, MAX_RIVER_SEGMENTS);
+		m->n_bridges = lf_wod_rivers_collect_bridges(rivers, map_x, map_y, m->bridges, MAX_BRIDGES);
+	}
 }
 
 /* the climate weights at a continuous map position, bilinear between the
@@ -1467,7 +1482,7 @@ lf_wod_terrain_shape(
 	LfWodTerrain  *self,
 	LfMapsFile    *maps,
 	LfRoadNetwork *roads,
-	const guint8  *rivers,
+	LfWodRivers   *rivers,
 	gint           map_x,
 	gint           map_y,
 	gfloat         terrain_scale,
@@ -1574,6 +1589,18 @@ lf_wod_terrain_shape(
 						nearest = MIN(nearest, segment_distance(&masks.rivers[k], wx, wy));
 					gate *= smoothstep_d(RIVER_CLEAR, RIVER_CLEAR + RIVER_FADE, nearest);
 				}
+				/* and so do World of Daggerfall's bridges over them */
+				if (masks.n_bridges > 0) {
+					gdouble nearest;
+					guint k;
+
+					nearest = G_MAXDOUBLE;
+					for (k = 0; k < masks.n_bridges; k++)
+						nearest = MIN(nearest, lf_wod_rivers_corridor_distance(masks.bridges[k],
+						                                                       lf_wod_rivers_all_parts(masks.bridges[k]),
+						                                                       wx, wy));
+					gate *= smoothstep_d(BRIDGE_CLEAR, BRIDGE_CLEAR + BRIDGE_FADE, nearest);
+				}
 				if (gate <= 0.0)
 					continue;
 
@@ -1630,4 +1657,5 @@ lf_wod_terrain_shape(
 			heights[i] = (gfloat)CLAMP(h, 0.0, 1.0);
 		}
 	}
+	g_free(masks.rivers);
 }

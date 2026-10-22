@@ -1771,7 +1771,9 @@ lf_wod_locations_measure_docks(
 		Prefab *prefab;
 
 		p = &g_array_index(self->placements, LfWodPlacement, i);
-		if (p->kind != LF_WOD_PLACEMENT_PORT)
+		/* the docks and (the wod-bridges unit) the bridges: their spans
+		 * run far past the footprint the lists give */
+		if (p->kind != LF_WOD_PLACEMENT_PORT && p->kind != LF_WOD_PLACEMENT_BRIDGE)
 			continue;
 		prefab = find_prefab(self, p->prefab);
 		if (prefab == NULL || g_hash_table_contains(seen, prefab))
@@ -1780,14 +1782,91 @@ lf_wod_locations_measure_docks(
 		if (measure_one(self, prefab, assets, blocks))
 			measured++;
 		else
-			g_debug("wod-locations: dock %s has no geometry to measure; its footprint stands for it",
+			g_debug("wod-locations: %s has no geometry to measure; its footprint stands for it",
 			        prefab->name);
+		/* a bridge's parts (WOD_WoodenBridge_04's six WOD_WoodenBridge_01
+		 * spans): measured too, so a part may be left out on its own
+		 * (lf_wod_locations_get_span_parts()) */
+		if (p->kind == LF_WOD_PLACEMENT_BRIDGE) {
+			guint k;
+
+			for (k = 0; k < prefab->objects->len; k++) {
+				const LfWodObject *o;
+				Prefab *part;
+
+				o = &g_array_index(prefab->objects, LfWodObject, k);
+				if (o->kind != LF_WOD_OBJECT_LOCATION)
+					continue;
+				part = find_prefab(self, o->name);
+				if (part == NULL || part == prefab || g_hash_table_contains(seen, part))
+					continue;
+				g_hash_table_add(seen, part);
+				if (measure_one(self, part, assets, blocks))
+					measured++;
+			}
+		}
 	}
 	self->measured = TRUE;
 	g_mutex_unlock(&self->measure_lock);
-	g_message("wod-locations: %u dock prefab(s) measured in %.1f ms", measured,
+	g_message("wod-locations: %u dock and bridge prefab(s) measured in %.1f ms", measured,
 	          (gdouble)(g_get_monotonic_time() - start) / 1000.0);
 	return measured;
+}
+
+/* the parts of a bridge prefab along its span (see the header) */
+static guint
+span_parts(
+	LfWodLocations *self,
+	const Prefab   *prefab,
+	gdouble        *a0,
+	gdouble        *a1,
+	guint          *index,
+	guint           max
+){
+	guint n;
+	guint k;
+
+	n = 0;
+	for (k = 0; k < prefab->objects->len && k < 32; k++) {
+		const LfWodObject *o;
+		const Prefab *part;
+
+		o = &g_array_index(prefab->objects, LfWodObject, k);
+		if (o->kind != LF_WOD_OBJECT_LOCATION)
+			continue;
+		part = find_prefab(self, o->name);
+		/* only parts measured, unturned (about Y by under a degree) and
+		 * unscaled along the span can be placed on it */
+		if (part == NULL || part->ext_mask == NULL || fabsf(o->rotation[1]) > 0.01f ||
+		    fabsf(o->rotation[0]) > 0.01f || fabsf(o->rotation[2]) > 0.01f || fabsf(o->scale[2] - 1.0f) > 0.01f)
+			return 0;
+		if (n >= max)
+			return 0;
+		a0[n] = (gdouble)o->position[2] / LF_TERRAIN_TILE_SIZE + (gdouble)part->ext_y0;
+		a1[n] = (gdouble)o->position[2] / LF_TERRAIN_TILE_SIZE + (gdouble)(part->ext_y0 + part->ext_h);
+		index[n] = k;
+		n++;
+	}
+	return n;
+}
+
+guint
+lf_wod_locations_get_span_parts(
+	LfWodLocations *self,
+	const gchar    *prefab,
+	gdouble        *a0,
+	gdouble        *a1,
+	guint          *index,
+	guint           max
+){
+	const Prefab *p;
+
+	g_return_val_if_fail(LF_IS_WOD_LOCATIONS(self), 0);
+	g_return_val_if_fail(prefab != NULL, 0);
+	g_return_val_if_fail(max == 0 || (a0 != NULL && a1 != NULL && index != NULL), 0);
+
+	p = find_prefab(self, prefab);
+	return p != NULL ? span_parts(self, p, a0, a1, index, max) : 0;
 }
 
 /* whether local cell (@cx, @cy) of @prefab's extent holds geometry */
@@ -1846,6 +1925,73 @@ dock_covers(
 	ay = (gint)floorf(ly - 0.5f);
 	return extent_cell(prefab, ax, ay) || extent_cell(prefab, ax + 1, ay) ||
 	       extent_cell(prefab, ax, ay + 1) || extent_cell(prefab, ax + 1, ay + 1);
+}
+
+/* the wod-bridges unit: whether sample (@sx, @sy) lies within half a
+ * tile of a cell of a bridge's measured span (its footprint left out) */
+static gboolean
+span_covers(
+	const LfWodPlacement *p,
+	const Prefab         *prefab,
+	gfloat                sx,
+	gfloat                sy
+){
+	gfloat c;
+	gfloat s;
+	gfloat wx;
+	gfloat wy;
+	gfloat lx;
+	gfloat ly;
+	gint ax;
+	gint ay;
+
+	if (prefab->ext_mask == NULL || p->scale <= 0.0f)
+		return FALSE;
+	c = cosf(p->rotation * (gfloat)G_PI / 180.0f);
+	s = sinf(p->rotation * (gfloat)G_PI / 180.0f);
+	wx = (sx - (gfloat)p->terrain_x) / p->scale;
+	wy = (sy - (gfloat)p->terrain_y) / p->scale;
+	lx = wx * c - wy * s;
+	ly = wx * s + wy * c;
+	ax = (gint)floorf(lx - 0.5f);
+	ay = (gint)floorf(ly - 0.5f);
+	return extent_cell(prefab, ax, ay) || extent_cell(prefab, ax + 1, ay) ||
+	       extent_cell(prefab, ax, ay + 1) || extent_cell(prefab, ax + 1, ay + 1);
+}
+
+/* the wod-bridges unit: whether sample (@sx, @sy) lies only along parts
+ * of a bridge in @skip (left out), none kept */
+static gboolean
+span_skipped(
+	LfWodLocations       *self,
+	const LfWodPlacement *p,
+	const Prefab         *prefab,
+	guint32               skip,
+	gfloat                sx,
+	gfloat                sy
+){
+	gdouble a0[32];
+	gdouble a1[32];
+	guint index[32];
+	gdouble along;
+	gboolean in_skipped;
+	guint n;
+	guint k;
+
+	if (skip == 0 || p->scale <= 0.0f)
+		return FALSE;
+	n = span_parts(self, prefab, a0, a1, index, G_N_ELEMENTS(a0));
+	along = ((gdouble)(sx - (gfloat)p->terrain_x) * sin((gdouble)p->rotation * G_PI / 180.0) +
+	         (gdouble)(sy - (gfloat)p->terrain_y) * cos((gdouble)p->rotation * G_PI / 180.0)) / (gdouble)p->scale;
+	in_skipped = FALSE;
+	for (k = 0; k < n; k++) {
+		if (along < a0[k] - 0.5 || along > a1[k] + 0.5)
+			continue;
+		if ((skip & (1u << index[k])) == 0)
+			return FALSE;
+		in_skipped = TRUE;
+	}
+	return in_skipped;
 }
 
 gboolean
@@ -2846,6 +2992,7 @@ lf_wod_locations_clearance(
 	for (i = 0; i < n; i++) {
 		const Prefab *prefab;
 		LfWodPlacement fitted;
+		guint32 skip;
 		gfloat x0;
 		gfloat x1;
 		gfloat y0;
@@ -2863,11 +3010,22 @@ lf_wod_locations_clearance(
 		/* a dock moved to the coast keeps its harbour clear there; nothing
 		 * grows under any part of a dock (its measured extent) */
 		(void)lf_terrain_sample_get_dock_move(sample, i, &fitted.terrain_x, &fitted.terrain_y);
-		if (list[i].kind == LF_WOD_PLACEMENT_PORT) {
+		/* the wod-bridges unit: a measured bridge keeps clear the cells its
+		 * span covers (its footprint's box, turned 45 degrees, would clear a
+		 * square around it and not reach its ends), not those of a part
+		 * left out */
+		skip = 0;
+		if (list[i].kind == LF_WOD_PLACEMENT_BRIDGE)
+			(void)lf_terrain_sample_get_bridge(sample, fitted.terrain_x, fitted.terrain_y, NULL, &skip);
+		if (list[i].kind == LF_WOD_PLACEMENT_PORT ||
+		    (list[i].kind == LF_WOD_PLACEMENT_BRIDGE && prefab->ext_mask != NULL)) {
 			dock_bounds(&fitted, prefab, &x0, &x1, &y0, &y1);
 			for (y = MAX((gint)floorf(y0), 0); y < MIN((gint)ceilf(y1), TDIM); y++) {
 				for (x = MAX((gint)floorf(x0), 0); x < MIN((gint)ceilf(x1), TDIM); x++) {
-					if (!dock_covers(&fitted, prefab, (gfloat)x + 0.5f, (gfloat)y + 0.5f))
+					if (list[i].kind == LF_WOD_PLACEMENT_BRIDGE ?
+					    !span_covers(&fitted, prefab, (gfloat)x + 0.5f, (gfloat)y + 0.5f) ||
+					    span_skipped(self, &fitted, prefab, skip, (gfloat)x + 0.5f, (gfloat)y + 0.5f) :
+					    !dock_covers(&fitted, prefab, (gfloat)x + 0.5f, (gfloat)y + 0.5f))
 						continue;
 					mask[y * TDIM + x] = 1;
 					any = TRUE;
@@ -2913,6 +3071,14 @@ lf_wod_locations_get_ground(
 		                                         (gfloat)placement->terrain_y / (gfloat)TDIM);
 		return MAX(ground, LF_TERRAIN_OCEAN_ELEVATION * scale);
 	}
+	/* the wod-bridges unit: a bridge stands on the level its corridor was
+	 * levelled to (the river's bed may run under its centre) */
+	if (placement->kind == LF_WOD_PLACEMENT_BRIDGE) {
+		gfloat level;
+
+		if (lf_terrain_sample_get_bridge(sample, placement->terrain_x, placement->terrain_y, &level, NULL))
+			return level * LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	}
 	return lf_terrain_sample_sample_height(sample, (gfloat)placement->terrain_x / (gfloat)TDIM,
 	                                       (gfloat)placement->terrain_y / (gfloat)TDIM);
 }
@@ -2930,6 +3096,7 @@ typedef struct {
 	LfWodStats     *stats;
 	const gchar    *scope;
 	guint           placement;   /* index in the pixel, for load ids */
+	guint32         skip;        /* the wod-bridges unit: top-level objects left out */
 	gint            map_x;       /* the pixel, for the interior keys */
 	gint            map_y;
 } Build;
@@ -3206,6 +3373,9 @@ add_prefab(
 		gint id;
 
 		o = &g_array_index(prefab->objects, LfWodObject, i);
+		/* a bridge's part that would run into a town (the terrain left it out) */
+		if (depth == 0 && i < 32 && (b->skip & (1u << i)) != 0)
+			continue;
 		trs_quat(o->position, o->rotation, o->scale, &local);
 		lf_transform_multiply(parent, &local, &world);
 		placed = TRUE;
@@ -3380,6 +3550,9 @@ lf_wod_locations_instantiate(
 		scope = g_strdup_printf("wod:%d:%d:%s", map_x, map_y, list[i].prefab);
 		b.scope = scope;
 		b.placement = i;
+		b.skip = 0;
+		if (list[i].kind == LF_WOD_PLACEMENT_BRIDGE)
+			(void)lf_terrain_sample_get_bridge(sample, fitted.terrain_x, fitted.terrain_y, NULL, &b.skip);
 		add_prefab(&b, prefab, &world, 0);
 		b.stats->locations++;
 		placed++;
