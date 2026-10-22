@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-21T20:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.1.0
 
 Status: implemented (M9, U9.2).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/arena2/test-arena2-dfmod.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
@@ -91,6 +91,8 @@ Unless =mods.world-data= is off, =lf_dfmod_library_mount()= also hands every =Wo
 * Custom billboard textures
 
 World data from the city and village packs names flat archives past 511 that the game data does not have (1010, 1200 .. 1627, 10010, 10021, 56790, ...).  Their images live in the texture packs' bundles (Daggerfall Expanded Textures, Rosy's Resources, the RMB Resource Pack) as =Texture2D= assets named =<archive>_<record>-<frame>= (=10021_16-0=), the name Daggerfall Unity's =TextureReplacement.GetName()= gives (=lf-dump dfmod= lists them as =-> Textures/10021_16-0.png=, the "any other texture" row above).  Nothing special is needed to use them: the bundle's =find_file()= decodes the image into the cache when =LfAssets= asks for =Textures/<archive>_<record>-<frame>.png=, frames are asked for until one is missing, and a sidecar =Textures/<archive>_<record>-0.xml= scales the billboard ([[file:world-data.org][world-data.org]], "Custom flat archives").  A record whose image a bundle lists but cannot decode (see "Limits") is reported once and its flats are skipped.
+
+Daggerfall Unity asks a bundle for a sidecar by its asset name alone (=XMLManager.TryReadXml()=: ="<name>.xml"=), wherever the author kept it, and packs file them in folders of their own (Daggerfall Enemy Expansion's =Textures/arena - medusa/1611_1-0.xml=).  A text asset ending in =.xml= that is named like a texture (=<archive>_<record>-<frame>=) or sits under a =Textures= folder is therefore exposed at the flat Daggerfall Unity path (=Textures/1611_1-0.xml=, =Textures/Img/NAME.IMG.xml=), where the loose-file lookups read it.  The same pack's mobile sprite archives (1500 .. 1708) are custom archives drawn by the enemies ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]), and Reanimated Animals' =Textures/201_<record>-<frame>= frames replace the animals with more frames than the game has ([[file:../look/animal-frames.org][look/animal-frames.org]]).
 
 * Translation packs
 

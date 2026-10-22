@@ -672,7 +672,7 @@ mute_human_sounds(LfEnemyAi *self)
 	gint id;
 
 	id = lf_enemy_get_mobile_id(self->enemy);
-	return id >= LF_MOBILE_ENEMY_FIRST_CLASS_ID && id != ID_CITY_WATCH;
+	return lf_mobile_enemy_id_is_class(id) && id != ID_CITY_WATCH;
 }
 
 /* a new event of @point about @self's enemy (load-id as a string,
@@ -1439,7 +1439,7 @@ predict_next(
 LfSkill
 lf_enemy_ai_get_language_skill(gint mobile_id)
 {
-	if (mobile_id >= LF_MOBILE_ENEMY_FIRST_CLASS_ID) {
+	if (lf_mobile_enemy_id_is_class(mobile_id)) {
 		switch (mobile_id - LF_MOBILE_ENEMY_FIRST_CLASS_ID) {
 		case 5:    /* Nightblade */
 		case 7:    /* Burglar */

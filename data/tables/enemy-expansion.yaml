@@ -1,35 +1,44 @@
-# enemy-expansion.yaml - health and armor changes, and one new id (M23)
+# enemy-expansion.yaml - how foes.expansion reads an enemy pack (M23, pack sprites)
 #
 # Copyright (C) 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Re-derived. These numbers are librefall's. They are not taken from
-# Daggerfall Enemy Expansion or from any other mod. A new id is a copy
-# of a classic enemy (copy-of) plus the deltas, and it is added only
-# when the player has a file named by sprite. That file is a presence
-# gate; its bytes are not a texture we draw.
+# No enemy of the pack is listed here: with foes.expansion on, the
+# definitions are read at run time from the player's own installed pack
+# (Daggerfall Enemy Expansion and other packs built the same way ship
+# their enemies as CSV text assets, Text/<file>.csv, beside their
+# Textures/<archive>_<record>-<frame>.png sprites).  This table names
+# those files and fills in what the files leave out:
+#
+#   files                   the text assets (VFS paths), every mod's copy
+#                           read bottom first, a later row replacing an
+#                           earlier one of the same id
+#   spell-frames            the spell sequence of an enemy that casts
+#                           magic with its own spell records (20 .. 24),
+#                           the most common one of Daggerfall Unity's
+#                           EnemyBasics (four spell frames, the last held)
+#   ranged-attack-frames    the bow sequence of an enemy with a ranged
+#                           attack, Daggerfall Unity's for every archer
+#   class-template          the classic class whose definition a new
+#                           class enemy starts from (blood, weight, map
+#                           chance: what the class files do not give)
+#   farm-raid-newcomer      the new enemy a farm raid of bandits may bring
+#                           (living.farm-raids) when the pack defines it
+#
+# See docs/entity/enemy-expansion.org.
 provenance:
-  source: "librefall, re-derived for M23 U23.3; not a mod's table"
-  license: "AGPL-3.0-or-later"
-  notes: "health deltas are added to the classic row and clamped to 1..100000; armor to 0..100000; a new id copies a classic id"
+  source: "librefall; spell-frames and ranged-attack-frames from Daggerfall Unity Assets/Scripts/Utility/EnemyBasics.cs"
+  license: "AGPL-3.0-or-later; the two frame sequences MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
+  notes: "file names as the packs ship them; no pack number is copied here"
 data:
-  adjustments:
-    - id: 0
-      min-health-delta: 3
-      max-health-delta: 5
-      armor-delta: 1
-    - id: 7
-      min-health-delta: 7
-      max-health-delta: 9
-      armor-delta: 2
-    - id: 16
-      min-health-delta: 11
-      max-health-delta: 13
-      armor-delta: 1
-  newcomers:
-    - id: 900
-      copy-of: 138
-      min-health-delta: 6
-      max-health-delta: 8
-      armor-delta: 2
-      sprite: "900.img"
+  files:
+    monsters: "Text/MonsterBase.mdb.csv"
+    classes: "Text/ClassBase.mdb.csv"
+    careers: "Text/CareerBase.cdb.csv"
+    monster-changes: "Text/ClassicMonsterReplacement.mdb.csv"
+    class-changes: "Text/ClassicClassBase.mdb.csv"
+    encounters: "Text/DefaultTableReplacement.tdb.csv"
+  spell-frames: [0, 1, 2, 3, 3]
+  ranged-attack-frames: [3, 2, 0, 0, 0, -1, 1, 1, 2, 3]
+  class-template: 144
+  farm-raid-newcomer: 387

@@ -647,21 +647,58 @@ lf_mobile_billboard_load_records(
 
 	/* --- the sprite archive --- */
 	archive = (guint)lf_mobile_billboard_get_archive(self);
-	file = lf_assets_get_texture_file(assets, archive, error);
-	if (file == NULL)
-		return FALSE;
-	count = lf_texture_file_get_record_count(file);
-	frames = g_array_sized_new(FALSE, TRUE, sizeof(guint), count);
-	sizes = g_array_sized_new(FALSE, TRUE, sizeof(gfloat), count * 2);
-	for (i = 0; i < count; i++) {
-		guint n;
-
-		n = lf_texture_file_get_frame_count(file, i);
-		if (!lf_assets_get_billboard_size(assets, archive, i, &width, &height, error))
+	if (lf_assets_is_custom_archive(assets, archive)) {
+		/*
+		 * a mod's archive (DaggerfallMobileUnit.AssignMeshAndMaterial for
+		 * a texture without a TEXTURE file): records while frame 0
+		 * exists, each with its consecutive frames, sized by its first
+		 * image and the record's XML scale, without the classic growth
+		 */
+		count = lf_assets_get_custom_record_count(assets, archive);
+		if (count == 0) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND,
+			            "sprite archive %u: no pack or mod provides Textures/%u_0-0.png",
+			            archive, archive);
 			return FALSE;
-		g_array_append_val(frames, n);
-		g_array_append_val(sizes, width);
-		g_array_append_val(sizes, height);
+		}
+		frames = g_array_sized_new(FALSE, TRUE, sizeof(guint), count);
+		sizes = g_array_sized_new(FALSE, TRUE, sizeof(gfloat), count * 2);
+		for (i = 0; i < count; i++) {
+			guint n;
+			guint w;
+			guint h;
+			gfloat sx;
+			gfloat sy;
+
+			n = lf_assets_get_flat_frame_count(assets, archive, i);
+			if (!lf_assets_get_texture_size(assets, archive, i, &w, &h, error))
+				return FALSE;
+			lf_dfu_get_billboard_scale(lf_assets_get_vfs(assets), archive, i, &sx, &sy);
+			width = (gfloat)w * sx * LF_WORLD_SCALE;
+			height = (gfloat)h * sy * LF_WORLD_SCALE;
+			g_array_append_val(frames, n);
+			g_array_append_val(sizes, width);
+			g_array_append_val(sizes, height);
+		}
+	} else {
+		/* DaggerfallMobileUnit.CacheRecordSizesAndFrames: the TEXTURE
+		 * file's records and frame counts, a pack replacing the images */
+		file = lf_assets_get_texture_file(assets, archive, error);
+		if (file == NULL)
+			return FALSE;
+		count = lf_texture_file_get_record_count(file);
+		frames = g_array_sized_new(FALSE, TRUE, sizeof(guint), count);
+		sizes = g_array_sized_new(FALSE, TRUE, sizeof(gfloat), count * 2);
+		for (i = 0; i < count; i++) {
+			guint n;
+
+			n = lf_texture_file_get_frame_count(file, i);
+			if (!lf_assets_get_billboard_size(assets, archive, i, &width, &height, error))
+				return FALSE;
+			g_array_append_val(frames, n);
+			g_array_append_val(sizes, width);
+			g_array_append_val(sizes, height);
+		}
 	}
 	lf_mobile_billboard_set_records(self, (const guint *)(gpointer)frames->data,
 	                                (const gfloat *)(gpointer)sizes->data, count);
@@ -940,9 +977,14 @@ lf_mobile_billboard_draw(
 		                  self->definition->female_corpse_texture_archive :
 		                  self->definition->corpse_texture_archive);
 
-	/* --- texture and size of the record --- */
+	/* --- texture and size of the record (the cached record sizes of
+	 * the sprite archive, which a mod's archive needs; corpses ask) --- */
 	texture = lf_assets_get_texture(assets, archive, (guint)record, (guint)frame, TRUE, &error);
-	if (texture == NULL ||
+	if (texture != NULL && !self->corpse && record >= 0 &&
+	    (guint)record * 2 + 1 < self->sizes->len) {
+		width = g_array_index(self->sizes, gfloat, (guint)record * 2);
+		height = g_array_index(self->sizes, gfloat, (guint)record * 2 + 1);
+	} else if (texture == NULL ||
 	    !lf_assets_get_billboard_size(assets, archive, (guint)record, &width, &height,
 	                                  error == NULL ? &error : NULL)) {
 		if (!self->warned)

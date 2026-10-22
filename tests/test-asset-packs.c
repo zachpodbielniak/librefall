@@ -36,6 +36,7 @@
 #include <archive_entry.h>
 #endif
 
+#include "fixtures/lf-test-packs.h"
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-dfmod.h"
 
@@ -1534,38 +1535,36 @@ test_loader_enemy_sprites(void)
 #ifdef LF_HAS_LIBARCHIVE
 	g_autoptr(LfConfig) config = NULL;
 	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(GBytes) bundle = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *root = NULL;
-	g_autofree gchar *sprite = NULL;
-	g_autofree gchar *path = NULL;
 	Entry entry;
 	LfTables *tables;
-	gint nid;
+	gsize size;
 
 	if (!need_libarchive())
 		return;
 	tables = lf_tables_get_default();
-	sprite = lf_enemy_expansion_newcomer_sprite(tables);
-	nid = lf_enemy_expansion_newcomer_id(tables);
-	g_assert_nonnull(sprite);
-	g_assert_cmpint(nid, >, 0);
 
+	/* the pack as Nexus ships it: the bundle under Mods/ */
 	root = g_dir_make_tmp("lf-asset-enemy-XXXXXX", NULL);
-	path = g_strdup_printf("Enemy Expansion/Textures/deep/%s", sprite);
-	entry.path = path;
+	bundle = lf_test_packs_enemy_bundle();
+	entry.path = "Enemy Expansion/Mods/test enemies.dfmod";
 	entry.kind = 'f';
-	entry.data = "presence";
-	entry.size = 0;
+	entry.data = (const gchar *)g_bytes_get_data(bundle, &size);
+	entry.size = size;
 	install_entries(root, LF_ENEMY_EXPANSION_ASSET_PACK, &entry, 1);
 
 	config = lf_config_new();
 	g_object_set(config, "assets-dir", root, "foes-expansion", TRUE, "foes-expansion-path", "", NULL);
 	catalog = lf_enemy_catalog_new(tables, NULL, NULL, &error);
 	g_assert_no_error(error);
-	/* no warning: the sprite is found in the pack (a warning would be fatal here) */
+	/* no warning (it would be fatal here): the pack's bundle is read */
 	g_assert_true(lf_enemy_expansion_prepare(config, NULL, tables, &catalog, &error));
 	g_assert_no_error(error);
-	g_assert_nonnull(lf_enemy_catalog_lookup(catalog, nid));
+	g_assert_nonnull(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_MONSTER));
+	g_assert_nonnull(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_CLASS));
+	g_assert_null(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_MISSING));
 	lf_td_rm_rf(root);
 #else
 	need_libarchive();

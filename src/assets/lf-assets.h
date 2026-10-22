@@ -200,6 +200,48 @@ lf_assets_is_custom_archive(
 );
 
 /**
+ * lf_assets_get_replacement_frame_count:
+ * @self: an #LfAssets
+ * @archive: a texture archive number
+ * @record: record index
+ *
+ * The frames a pack or mod provides for a record as Daggerfall Unity's
+ * static billboards import them (TextureReplacement.
+ * GetStaticBillboardMaterial): none unless frame 0 has a replacement
+ * image (lf_dfu_find_texture()), then frames 0, 1, ... while the next
+ * one exists, up to 64.  Each frame is looked up on its own, so a loose
+ * file above a bundle wins frame by frame.  Probed once per record.
+ *
+ * Returns: the replacement set's frame count, 0 when frame 0 is not
+ *   replaced
+ */
+guint
+lf_assets_get_replacement_frame_count(
+	LfAssets *self,
+	guint     archive,
+	guint     record
+);
+
+/**
+ * lf_assets_get_custom_record_count:
+ * @self: an #LfAssets
+ * @archive: a texture archive number
+ *
+ * The records of a custom archive (lf_assets_is_custom_archive()) as
+ * Daggerfall Unity imports a mobile sprite archive without a TEXTURE
+ * file (TextureReplacement.GetMobileBillboardMaterial): records 0, 1,
+ * ... while `<archive>_<record>-0.png` exists.  Probed once per archive.
+ *
+ * Returns: the record count; 0 for a classic archive or when no pack
+ *   provides record 0
+ */
+guint
+lf_assets_get_custom_record_count(
+	LfAssets *self,
+	guint     archive
+);
+
+/**
  * lf_assets_get_flat_frame_count:
  * @self: an #LfAssets
  * @archive: a flat texture archive number
@@ -209,7 +251,10 @@ lf_assets_is_custom_archive(
  * for a custom archive the consecutive frames its pack images provide
  * (`<archive>_<record>-0.png`, `-1.png`, ... up to 64; Daggerfall Unity
  * imports until one is missing).  A custom record with no image is
- * reported once (a message) and has 0 frames.
+ * reported once (a message) and has 0 frames.  A classic record whose
+ * frame 0 a pack or mod replaces takes the replacement set's count
+ * instead (lf_assets_get_replacement_frame_count()), fewer or more than
+ * the TEXTURE record has.
  *
  * Returns: the frame count, 0 when the record does not exist
  */

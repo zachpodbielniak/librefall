@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall living m23
 #+created: 2026-10-21T12:00:00-04:00
-#+updated: 2026-10-21T12:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.15.17
 
 M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =living.farm-raids= is off in a plain run, and town raids (=living.raids=, [[file:roads.org][roads.org]]) are not this system.
@@ -12,7 +12,7 @@ M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). 
 
 On, entering a location whose type is =home-farms= rolls one visit. A criminal in that region (legal reputation below 0) is met by three bandits who are not hostile, and leaving them does not shut the farm. Anyone else defends a roll of three hostile bandits, two hostile orcs, or one hostile giant. The mobile ids are the classic ones (138, 7 and 16). The party stands at the player's feet.
 
-When =foes.expansion= is also on and the expansion table's new id is in the catalog, one roll in four of a hostile visit replaces the last member with that id. The new id is added only when the player has its sprite ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]). Without it the party stays classic.
+When =foes.expansion= is also on and the enemy pack's newcomer is in the catalog (=farm-raid-newcomer= of =data/tables/enemy-expansion.yaml=, 387: Daggerfall Enemy Expansion's Rogue Rider, a criminal), one roll in four of a hostile visit replaces the last member with that id. It is in the catalog only when the player's pack defines it and its sprites draw ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]). Without it the party stays classic.
 
 A farm already shut is not rolled again. Its doors stay shut while the player is inside and the option is on: =building-locked= votes deny. Another farm, or the option turned off, does not.
 

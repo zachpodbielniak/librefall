@@ -478,6 +478,28 @@ lf_scene_get_flat(
 	return TRUE;
 }
 
+/* the frame a flat shows and its frame count (lf_scene_update steps it) */
+gboolean
+lf_scene_get_flat_frame(
+	LfScene *self,
+	guint    index,
+	guint   *frame,
+	guint   *frames
+){
+	Flat *flat;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (index >= self->flats->len)
+		return FALSE;
+	flat = &g_array_index(self->flats, Flat, index);
+	if (frame != NULL)
+		*frame = flat->frame;
+	if (frames != NULL)
+		*frames = flat->frames;
+	return TRUE;
+}
+
 void
 lf_scene_set_flat_position(
 	LfScene      *self,

@@ -647,6 +647,43 @@ classify_audio(
 	}
 }
 
+/* whether a container path runs through a Textures directory */
+static gboolean
+container_in_textures(const gchar *container)
+{
+	g_auto(GStrv) parts = NULL;
+	guint i;
+
+	if (container == NULL)
+		return FALSE;
+	parts = g_strsplit(container, "/", -1);
+	for (i = 0; parts[i] != NULL && parts[i + 1] != NULL; i++) {
+		if (g_ascii_strcasecmp(parts[i], "Textures") == 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* "<archive>_<record>-<frame>..." (TextureReplacement.GetName) */
+static gboolean
+looks_like_texture_name(const gchar *file)
+{
+	const gchar *p;
+
+	p = file;
+	if (!g_ascii_isdigit(*p))
+		return FALSE;
+	while (g_ascii_isdigit(*p))
+		p++;
+	if (*p++ != '_' || !g_ascii_isdigit(*p))
+		return FALSE;
+	while (g_ascii_isdigit(*p))
+		p++;
+	if (*p++ != '-' || !g_ascii_isdigit(*p))
+		return FALSE;
+	return TRUE;
+}
+
 /* classifies a TextAsset by its container name */
 static void
 classify_text(
@@ -699,6 +736,16 @@ classify_text(
 		a->kind = LF_DFMOD_ASSET_AUDIO;
 		a->from_bytes = TRUE;
 		a->vfs_path = g_strconcat("Sound/", file, NULL);
+		return;
+	}
+	/*
+	 * a billboard or image sidecar (XMLManager.TryReadXml): Daggerfall
+	 * Unity asks a bundle for "<name>.xml" by name alone, so one kept in
+	 * a folder of its own (Textures/<enemy>/1611_1-0.xml) is found as
+	 * Textures/1611_1-0.xml, where the loose lookups read it
+	 */
+	if (strcmp(ext, "xml") == 0 && (looks_like_texture_name(file) || container_in_textures(a->container))) {
+		a->vfs_path = texture_path(file);
 		return;
 	}
 	a->vfs_path = text_path(a->container, file);

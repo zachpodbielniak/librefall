@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall entity
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 0.2.0
 
 =src/entity/lf-mobile-billboard.{h,c}=; ports Daggerfall Unity's =DaggerfallMobileUnit= and =MobileUnit= with the animation tables of =EnemyBasics=.
@@ -38,7 +38,7 @@ Exceptions from =GetStateAnims=: ghosts and wraiths (18, 23) mirror their own vi
 
 =lf_mobile_billboard_set_state(state, attack variant)= restarts the state from its first frame (refused for animations the enemy lacks, an empty attack variant, or a corpse).  The AI picks the attack variant with DFU's chances.
 
-Record facts come from =lf_mobile_billboard_set_records()= (frame counts, sizes) or =lf_mobile_billboard_load_records(assets)= (the TEXTURE file: every record's frame count and =lf_assets_get_billboard_size()=, and the corpse texture's size).  The entity manager loads them at spawn when the world's scene has an asset store.  Without them (headless unit tests) loops assume =LF_MOBILE_BILLBOARD_DEFAULT_FRAMES= frames, attacks follow their lists, and the size is =LF_MOBILE_BILLBOARD_DEFAULT_WIDTH= x =LF_MOBILE_BILLBOARD_DEFAULT_HEIGHT=.  =lf_mobile_billboard_get_size()= (record 0, or the corpse) is the hit-test cylinder's height and the AI's eye height.
+Record facts come from =lf_mobile_billboard_set_records()= (frame counts, sizes) or =lf_mobile_billboard_load_records(assets)= (the TEXTURE file: every record's frame count and =lf_assets_get_billboard_size()=, and the corpse texture's size; a mod's custom archive without a TEXTURE file: the records and frames its packs provide, sized by their images and sidecars, [[file:enemy-expansion.org][enemy-expansion.org]]).  The draw uses those record sizes.  The entity manager loads them at spawn when the world's scene has an asset store.  Without them (headless unit tests) loops assume =LF_MOBILE_BILLBOARD_DEFAULT_FRAMES= frames, attacks follow their lists, and the size is =LF_MOBILE_BILLBOARD_DEFAULT_WIDTH= x =LF_MOBILE_BILLBOARD_DEFAULT_HEIGHT=.  =lf_mobile_billboard_get_size()= (record 0, or the corpse) is the hit-test cylinder's height and the AI's eye height.
 
 * Corpses
 

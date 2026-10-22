@@ -789,6 +789,107 @@ lf_enemy_catalog_add_copy(
 }
 
 /*
+ * lf_mobile_enemy_id_is_class:
+ * DaggerfallEntity.IsClassEnemyId (Daggerfall Unity, MIT, Copyright (C)
+ * 2009-2023 Daggerfall Workshop): bit 7 tells a class from a monster,
+ * so 0-127 are monsters, 128-255 classes, 256-383 monsters again ...
+ */
+gboolean
+lf_mobile_enemy_id_is_class(gint mobile_id)
+{
+	return mobile_id >= 0 && (mobile_id & 128) != 0;
+}
+
+/*
+ * lf_enemy_catalog_insert:
+ * Adds or replaces a definition (EnemyBasics.Enemies, which mods
+ * extend), and registers its career (RegisterCustomCareerTemplate:
+ * a later registration wins).
+ */
+void
+lf_enemy_catalog_insert(
+	LfEnemyCatalog      *self,
+	const LfMobileEnemy *definition,
+	LfCareer            *career
+){
+	LfMobileEnemy *copy;
+	gboolean known;
+
+	g_return_if_fail(LF_IS_ENEMY_CATALOG(self));
+	g_return_if_fail(definition != NULL);
+
+	known = g_hash_table_contains(self->enemies, GINT_TO_POINTER(definition->id));
+	copy = lf_mobile_enemy_copy(definition);
+	g_hash_table_replace(self->enemies, GINT_TO_POINTER(copy->id), copy);
+	if (!known) {
+		g_array_append_val(self->ids, copy->id);
+		g_array_sort(self->ids, compare_ids);
+	}
+	if (career != NULL) {
+		g_hash_table_replace(self->careers, GINT_TO_POINTER(copy->id), lf_career_ref(career));
+		g_hash_table_remove(self->missing, GINT_TO_POINTER(copy->id));
+	}
+}
+
+gboolean
+lf_enemy_catalog_set_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	const gint     *ids,
+	guint           n_ids
+){
+	GArray *list;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), FALSE);
+	g_return_val_if_fail(ids != NULL || n_ids == 0, FALSE);
+
+	if (table >= self->encounters->len || n_ids == 0 || n_ids > LF_ENEMY_CATALOG_MAX_ENCOUNTERS)
+		return FALSE;
+	/* as the table loader: every entry must be an enemy the catalog has */
+	for (i = 0; i < n_ids; i++) {
+		if (!g_hash_table_contains(self->enemies, GINT_TO_POINTER(ids[i])))
+			return FALSE;
+	}
+	list = g_array_sized_new(FALSE, FALSE, sizeof(gint), n_ids);
+	g_array_append_vals(list, ids, n_ids);
+	if (g_ptr_array_index(self->encounters, table) != NULL)
+		g_array_unref((GArray *)g_ptr_array_index(self->encounters, table));
+	g_ptr_array_index(self->encounters, table) = list;
+	return TRUE;
+}
+
+const gint *
+lf_enemy_catalog_get_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint          *out_count
+){
+	GArray *list;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), NULL);
+
+	if (out_count != NULL)
+		*out_count = 0;
+	if (table >= self->encounters->len)
+		return NULL;
+	list = (GArray *)g_ptr_array_index(self->encounters, table);
+	if (list == NULL)
+		return NULL;
+	if (out_count != NULL)
+		*out_count = list->len;
+	return (const gint *)(gpointer)list->data;
+}
+
+guint
+lf_enemy_catalog_get_encounter_table_count(LfEnemyCatalog *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), 0);
+
+	return self->encounters->len;
+}
+
+/*
  * lf_enemy_catalog_get_career:
  * Monsters (ids below 128) read ENEMYnnn.CFG from MONSTER.BSA once;
  * humanoids index the class array (class n is mobile 128 + n).  A

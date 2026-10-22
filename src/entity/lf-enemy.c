@@ -529,7 +529,8 @@ lf_enemy_new(
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "no enemy with mobile id %d", mobile_id);
 		return NULL;
 	}
-	kind = mobile_id < LF_MOBILE_ENEMY_FIRST_CLASS_ID ? LF_ENTITY_KIND_MONSTER : LF_ENTITY_KIND_CLASS;
+	/* DFU IsClassEnemyId: mods' ids 256 .. 383 are monsters again */
+	kind = lf_mobile_enemy_id_is_class(mobile_id) ? LF_ENTITY_KIND_CLASS : LF_ENTITY_KIND_MONSTER;
 
 	/* --- gender: fixed, given, or picked for humanoids --- */
 	if (definition->gender != LF_MOBILE_GENDER_UNSPECIFIED)
@@ -673,7 +674,7 @@ lf_enemy_apply_meaner_monsters(
 	g_return_val_if_fail(LF_IS_RANDOM(random), FALSE);
 
 	if (self->meaner || self->definition == NULL ||
-	    self->mobile_id >= LF_MOBILE_ENEMY_FIRST_CLASS_ID ||
+	    lf_mobile_enemy_id_is_class(self->mobile_id) ||
 	    !lf_foe_meaner_monsters_apply(self->definition))
 		return FALSE;
 	self->meaner = TRUE;

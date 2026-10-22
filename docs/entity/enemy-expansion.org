@@ -1,28 +1,66 @@
 #+title: Enemy expansion
-#+description: Table changes to classic monsters, and a new enemy id only when the player has supplied its sprite
+#+description: foes.expansion: an enemy pack's new monsters and classes, their sprite archives, careers, changes to classic enemies and encounter tables, read from the player's installed Daggerfall Enemy Expansion
 #+authors: Zach Podbielniak
 #+categories: librefall entity m23
 #+created: 2026-10-21T12:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
-#+version: 0.15.17
+#+updated: 2026-10-21T23:45:00-04:00
+#+version: 0.17.2
 
-M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =foes.expansion= is off in a plain run. Off, the classic catalog is unchanged, and a broken =foes.expansion-path= is not read.
+M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]), rewritten by the pack-sprites unit.  =foes.expansion= is off in a plain run: the classic catalog and encounter tables stay, and a broken =foes.expansion-path= is not read.  On, the enemies of the player's own enemy pack join the game: they spawn from the encounter tables, draw their own sprite archives in every animation state and view, and fight as monsters or classes by Daggerfall Unity's rules.
 
-* What turns on
+* What the pack defines
 
-On, =data/tables/enemy-expansion.yaml= is applied at session start. The adjustments raise the health and armor of classic ids already in the catalog. A new id is a copy of a classic enemy plus its own deltas, and it is inserted only when a file of the row's =sprite= name is present. The file is a presence gate: its bytes are not read, and the enemy is drawn with the classic sprite it was copied from. Nothing is committed.
+Daggerfall Enemy Expansion 1.3.4 (Kab and Kamer; =librefall --fetch-assets enemy-expansion=, [[file:../assets/fetching.org][assets/fetching.org]]) is one =.dfmod= (=lf-dump dfmod FILE= lists it, =--out DIR= extracts it).  It is built on the Daggerfall Bestiary Project's framework: its C# code (=Daggerfall Enemy Expansion.dll=, which librefall does not run) reads its enemies from data the bundle carries, and that data is what librefall reads:
 
-The file is looked up in =foes.expansion-path= when that path is set. An explicitly set path that is missing, or that is not a directory, fails session start and names the path. Empty, a file of that name anywhere in the installed =enemy-expansion= asset pack counts (=librefall --fetch-assets enemy-expansion=, [[file:../assets/fetching.org][assets/fetching.org]]), then the same relative name on a mounted bundle (the overlay stack, including =Textures/= under it). Empty with no such file: the adjustments still apply, the new id is not added, and one warning is logged.
+| Text asset (VFS path) | Rows | What it holds |
+|-----------------------+------+---------------|
+| =Text/MonsterBase.mdb.csv= | 35 | new monsters, ids 256 .. 290: name, career, level, behaviour, affinity, team, sprite archives (1600 .. 1708), corpse, idle, magic, ranged, attack sequences and chances, damage, health, armor, weight, doors, loot, sounds, metal, glow |
+| =Text/ClassBase.mdb.csv= | 15 | new classes, ids 384 .. 398 (riders, necromancers, knights, the dark brotherhood ...): the same columns a class needs, sprite archives 1500 .. 1533, a forced gender |
+| =Text/CareerBase.cdb.csv= | 44 | careers by name: hit points per level, the eight attributes, the six tolerances, the humanoid attack modifier |
+| =Text/ClassicMonsterReplacement.mdb.csv= | 16 | changes to classic monsters (empty cells keep the classic value): level, damage, armor, health, team, sprite archive |
+| =Text/ClassicClassBase.mdb.csv= | 2 | new sprite archives for classic classes (the monk 140: 1519 / 1520, the barbarian 143: 1507 / 1508) |
+| =Text/DefaultTableReplacement.tdb.csv= | 39 | the 38 random encounter tables (dungeon types, under water, the exterior tables by climate and time), 20 entries each, and a second laboratory table (=DwarvenLab=, the Dwemer spheres) |
+| =Textures/<archive>_<record>-<frame>= | 6917 | the sprite archives: 50 of them, records 0-4 move, 5-9 attack, 10-14 hurt, 15-19 idle, 20-24 the bow or the spell, 25 .. the second spell or the corpse |
+| =Textures/<enemy>/<archive>_<record>-0.xml= | 1128 | billboard scales (=scaleX=, =scaleY=), kept in a folder per enemy |
+| =SpellRecords.json=, =modsettings.json=, two clips, a corpse =GameObject= | | custom spells 500 ..; the troll respawn setting; Vorbis clips 1000 / 1001 (not decodable, [[file:../mods/dfmod.org][mods/dfmod.org]]) |
 
-An adjustment whose id is not in the catalog fails session start. That is a broken table, not a skipped enemy.
+The table librefall had before this unit (three invented health and armor changes and one "new id" copied from a classic class behind a presence file) matched none of this and is gone.  =data/tables/enemy-expansion.yaml= now names the files and holds only what they leave out: the spell sequence of an enemy with spell records (={0, 1, 2, 3, 3}=, the most common of Daggerfall Unity's =EnemyBasics=), the bow sequence (={3, 2, 0, 0, 0, -1, 1, 1, 2, 3}=, Daggerfall Unity's for every archer), the classic class a new class starts from (144, for blood, weight and sounds) and the farm raids' newcomer (387, the Rogue Rider).
+
+* How it is applied
+
+=lf_enemy_expansion_prepare()= (session start) finds the pack and =lf_enemy_expansion_load()= reads every mod's copy of each file, bottom first, so a later mod's row replaces an earlier one of the same id (Daggerfall Unity's =RegisterCustomCareerTemplate= keeps the last too):
+
+1. careers by name, each copied per enemy under the enemy's own name (=Lizard Man= and =Lizard Warrior= share the =Lizardman= career);
+2. new monsters, then new classes, into the catalog with their careers (=lf_enemy_catalog_insert()=, the port of a mod appending to =EnemyBasics.Enemies=).  Bit 7 of the id tells a class from a monster (=lf_mobile_enemy_id_is_class()=, Daggerfall Unity's =IsClassEnemyId=: 0-127 monsters, 128-255 classes, 256-383 monsters, 384-511 classes), so a monster keeps its row's level, health and armor and a class is levelled to the player with its career's hit points, as =EnemyEntity.SetEnemyCareer= does for custom careers;
+3. the changed classic enemies (empty cells kept), a new sprite archive only when it can be drawn;
+4. the encounter tables named by =Table Indices=; an entry naming an enemy left out keeps the classic table's entry in that slot.  A later row for the same table replaces it, so =DwarvenLab= is the laboratory table.
+
+The CSV columns map to =LfMobileEnemy= by their names: =Behaviour=, =Affinity= and =Team= are Daggerfall Unity's member names (=KnightsAndMages= is =knights-and-mages=; one librefall does not know, such as the affinity =Skeletal=, keeps the default and is logged at debug level), =MinMetalToHit= a =WeaponMaterialTypes= name, =PrimaryAttackAnimFrames=, =2= and =3= the attack sequences with their =ChanceForAttack= (=-1= the hit), =HasRangedAttack= the bow records (and, with =CastsMagic=, the second ranged records 25-29), =CastsMagic= without =NoSpellAnims= the spell records 20-24, =GlowColor= a Unity colour =new Color(r, g, b) * scale= (the alpha is the scale), =ForcedGender= =Male= or =Female=.  Not used: =Group=, =Language= (pacifying keeps the classic rule), =Spellbook= (a custom monster that casts gets the class spell sets), =OnHit=, =NoBlood=, =EquipmentTable=, the custom spells and the troll respawn.
+
+* Sprites
+
+A new enemy is added only when its sprite archive can be drawn: a =TEXTURE.nnn= of the game data, or a pack's =Textures/<archive>_0-0.png= on the VFS.  One without is left out with a message naming it (=enemy expansion: NAME (id N) has no sprites: neither TEXTURE.nnnn nor Textures/nnnn_0-0.png; it is left out=); a female archive that is missing draws the male one.  A summary line counts what was added, changed, replaced and left out.
+
+The archives are custom archives (=lf_assets_is_custom_archive()=: past 511, no =TEXTURE= file).  =lf_mobile_billboard_load_records()= reads them as Daggerfall Unity's =DaggerfallMobileUnit= does for a texture without a =TEXTURE= file (=TextureReplacement.GetMobileBillboardMaterial=): the records run while =<archive>_<record>-0.png= exists (=lf_assets_get_custom_record_count()=), each with its consecutive frames, sized by its first image and its sidecar's scale without the classic growth.  The animation states use the classic layout ([[file:billboards.org][billboards.org]]): move, attack, hurt and idle over five stored views (three mirrored), the bow and spell records, the corpse record of the row on death.  The pack's sidecars sit in a folder per enemy; the bundle loader exposes them at =Textures/<archive>_<record>-0.xml= ([[file:../mods/dfmod.org][mods/dfmod.org]]).  Classic enemies keep their classic sprites unless the pack changes their archive to one that can be drawn: the monk and the barbarian draw the pack's 1519 / 1520 and 1507 / 1508, the grizzly bear the game's own =TEXTURE.457=; a changed archive that neither the game data nor a pack has is not taken (a message says so).  =lf.entity.sprite(id)= reports the state, archive, frame and record count ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
+
+With the installed pack all 50 new enemies are added, none left out, and every state of both sprite sets resolves (=make test-arena2=, =/arena2/asset-packs/enemy-expansion=): 50 new enemies, 18 classic enemies changed, 39 encounter tables replaced.
+
+* Where the pack is read from
+
+=foes.expansion-path= set: a directory in Daggerfall Unity's layout (=Text/= definitions and =Textures/= sprites, what =lf-dump dfmod FILE --out DIR= writes), pushed on top of the VFS as the overlay =enemy-expansion= so its sprites draw too.  A set path that is missing, or that is not a directory, fails session start and names the path.  Empty: the installed =enemy-expansion= pack.  Its =.dfmod= is normally mounted already by the bundle loader with every installed pack (=lf_dfmod_library_configure()=); when the definitions are not on the VFS yet, its bundles are mounted here, or a loose copy is overlaid by the parent of its =Text= directory.  On with no new enemy anywhere: one warning (=new enemy ids will not spawn=), and the classic catalog stays.
 
 * Saves
 
-A saved enemy whose mobile id the catalog does not have is omitted and logged (=unknown enemy id=). The other records of that space still restore. A record whose key, load id or shape does not agree still fails the whole restore, and nothing already restored is dropped by that failure. No save section was added: the entity records are the existing ones, and an id this catalog does not know is simply absent.
+A saved enemy whose mobile id the catalog does not have (the pack removed, or the option off) is omitted and logged (=unknown enemy id=).  The other records of that space still restore.  A record whose key, load id or shape does not agree still fails the whole restore, and nothing already restored is dropped by that failure.
+
+* Tests
+
+=tests/test-enemy-expansion.c=, with the synthetic pack of =tests/fixtures/lf-test-packs.c= (a monster, a class with spell records, the farm raids' rider, a monster without sprites, careers, a classic change, a crypt table, a sidecar in a folder): the option off and broken paths; no pack warns once; a loose pack, a mounted bundle and an installed pack not yet mounted each add the monster and the classes with their careers, change the rat, replace the crypt table keeping the classic slot of the enemy left out, and name that enemy in a message; a spawned monster is a monster and a class a class, and their archives draw the move, attack, hurt, idle, spell and corpse records with the bundle's frame counts and the sidecar's scale; a save with a new id restores without it.  Real data: =/arena2/asset-packs/enemy-expansion=.
 
 * API
 
-- =src/foes/lf-enemy-expansion.h=: =LF_ENEMY_EXPANSION_TABLE=, =LF_ENEMY_EXPANSION_ASSET_PACK=, =lf_enemy_expansion_prepare()=, =lf_enemy_expansion_newcomer_id()=, =lf_enemy_expansion_newcomer_sprite()=.
-- =lf_enemy_catalog_adjust()= and =lf_enemy_catalog_add_copy()= on the catalog the session already builds.
+- =src/foes/lf-enemy-expansion.h=: =LF_ENEMY_EXPANSION_TABLE=, =LF_ENEMY_EXPANSION_ASSET_PACK=, =lf_enemy_expansion_prepare()=, =lf_enemy_expansion_load()=, =lf_enemy_expansion_newcomer_id()=.
+- =src/entity/lf-enemy-catalog.h=: =lf_mobile_enemy_id_is_class()=, =lf_enemy_catalog_insert()=, =lf_enemy_catalog_set_encounters()=, =lf_enemy_catalog_get_encounters()=, =lf_enemy_catalog_get_encounter_table_count()=.
+- =src/assets/lf-assets.h=: =lf_assets_get_custom_record_count()=.
 
-The numbers are librefall's. No mod table, sprite or text is used ([[file:../licenses.org][licenses.org]]).
+The class rule, the custom careers and the custom mobile archives are ports of Daggerfall Unity (MIT, [[file:../licenses.org][licenses.org]]).  The pack's files are the player's, read at run time; none is committed.

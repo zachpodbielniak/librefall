@@ -7536,25 +7536,28 @@ lf_config_class_init(LfConfigClass *klass)
 	/**
 	 * LfConfig:foes-expansion:
 	 *
-	 * Apply the expansion table to classic monsters (M23).
+	 * Load an enemy pack's new enemies, changes and encounter tables (M23).
 	 */
 	properties[PROP_FOES_EXPANSION] = g_param_spec_boolean(
 		"foes-expansion", NULL,
-		"On, the enemy-expansion table changes the health and armor of original monsters, and "
-		"new enemy ids are added when their sprite file is present. Off, the classic table is "
-		"unchanged (M23)",
+		"On, an installed enemy pack (Daggerfall Enemy Expansion) adds its new monsters and "
+		"classes with their own sprites, changes the classic enemies it changes and replaces "
+		"the random encounter tables; an enemy whose sprites are missing is left out. Off, the "
+		"classic enemies and tables are unchanged (M23)",
 		FALSE, RW_FLAGS);
 
 	/**
 	 * LfConfig:foes-expansion-path:
 	 *
-	 * Directory of sprite files that allow new enemy ids (M23).
+	 * An enemy pack unpacked in Daggerfall Unity's layout (M23).
 	 */
 	properties[PROP_FOES_EXPANSION_PATH] = g_param_spec_string(
 		"foes-expansion-path", NULL,
-		"Directory of sprite files for new enemy ids. Empty, with foes.expansion on, uses a "
-		"mounted bundle and otherwise skips the new ids after one warning. A path that is set "
-		"and missing or not a directory is an error at session start when the option is on (M23)",
+		"Directory of an enemy pack in Daggerfall Unity's layout (Text/ definitions, Textures/ "
+		"sprites; what lf-dump dfmod --out writes), used instead of the installed pack. Empty, "
+		"with foes.expansion on, uses the installed enemy-expansion pack or a mounted bundle, "
+		"and warns once when there is none. A path that is set and missing or not a directory "
+		"is an error at session start when the option is on (M23)",
 		"", RW_FLAGS);
 
 	/**
@@ -7564,9 +7567,11 @@ lf_config_class_init(LfConfigClass *klass)
 	 */
 	properties[PROP_LOOK_ANIMAL_FRAMES] = g_param_spec_string(
 		"look-animal-frames", NULL,
-		"Directory of frames for horse, dog, pig, cow, cat, camel and seagull, overlaid on the "
-		"game's sprites. Empty uses the game's sprites. A path that is set and missing or not a "
-		"directory is an error at session start (M23)",
+		"Directory of frames for horse, dog, pig, cow, cat, camel and seagull "
+		"(Textures/201_<record>-<frame>.png), overlaid over the game's sprites and any mounted "
+		"pack, as many frames as it holds. Empty uses the installed reanimated-animals pack, "
+		"else the game's sprites. A path that is set and missing or not a directory is an "
+		"error at session start (M23)",
 		"", RW_FLAGS);
 
 	/**

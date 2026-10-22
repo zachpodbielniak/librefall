@@ -1,29 +1,45 @@
 #+title: Animal frames
-#+description: A player-supplied overlay for the passive animals, and the tree-climate audit
+#+description: The animals' replacement frames from Reanimated Animals or the player's own overlay, the frame count taken from the replacement set, and the tree-climate audit
 #+authors: Zach Podbielniak
 #+categories: librefall look m23
 #+created: 2026-10-21T12:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
-#+version: 0.15.17
+#+updated: 2026-10-21T23:45:00-04:00
+#+version: 0.17.2
 
-M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]). =look.animal-frames= is empty in a plain run, and an empty path keeps the game's sprites, unless the =reanimated-animals= asset pack is installed (=librefall --fetch-assets reanimated-animals=, [[file:../assets/fetching.org][assets/fetching.org]]).
+M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]), completed by the pack-sprites unit.  The passive animals of town and farm blocks (horse, dog, pig, cow, cat, camel, seagull ...) are the records of =TEXTURE.201=, static billboards the scene animates ([[file:../world/scene.org][world/scene.org]]).  Their frames come from, in order of precedence:
 
-* The downloaded pack
+1. =look.animal-frames= when set: the player's loose frames, an overlay on top of everything;
+2. a mounted Daggerfall Unity bundle, such as the installed =reanimated-animals= asset pack (=librefall --fetch-assets reanimated-animals=, [[file:../assets/fetching.org][assets/fetching.org]]);
+3. the game's own =TEXTURE.201=.
 
-With the path empty and the pack installed, =lf_animal_frames_find_in_pack()= picks the overlay root inside it: the parent of its first =Textures= directory (any case, four levels down, name order), which is Daggerfall Unity's loose layout (=Textures/<archive>_<record>-<frame>.png=) the overlay resolves; failing that, the first directory holding a =.png=, =.tga=, =.bmp= or =.img= frame named for an animal (below).  That directory is overlaid as =animal-frames=, as a set path would be.  A pack with neither logs a message and keeps the game's sprites; a pack published as a =.dfmod= applies through the bundle loader anyway.  The pack's real layout was not inspected for this change.
+* How many frames an animal runs through
 
-* The overlay
+Daggerfall Unity's =TextureReplacement.GetStaticBillboardMaterial= imports a billboard's frames while =<archive>_<record>-<frame>.png= exists and =DaggerfallBillboard.AnimateBillboard= then plays "all -and only- textures found on disk, even if they are less or more than vanilla frames".  librefall ports this in =lf_assets_get_replacement_frame_count()= (=src/assets/lf-assets.c=): when frame 0 of a record has a replacement (=lf_dfu_find_texture()=, every layer of the VFS), the frames are counted while the next one exists, up to 64, once per record.  =lf_assets_get_flat_frame_count()= returns that count instead of the =TEXTURE= record's, so the scene registers one material per replacement frame and =lf_scene_update()= steps through all of them.  A record whose frame 0 nothing replaces keeps its classic count.  Frames past the classic count load from the replacement like any other (=lf_assets_load_texture_image()=); the billboard keeps the classic record's size (=GetBillboardMesh= of the classic record, times a sidecar's scale).
 
-A set path must be a readable directory. It is pushed onto the virtual file system as an overlay owned by =animal-frames=, the same layer a mounted bundle uses. A missing path, or a path that is not a directory, fails session start and names the path. The files are not read here and none are committed. The player installs their own pack.
+The rate is Daggerfall Unity's =animalFps=, 5 frames a second, which is =LF_SCENE_FLAT_FPS=: every flat of a scene steps together.  =lf_scene_get_flat_frame()= reports the frame a flat shows and its count; scripts read it through =lf.world.nearest_flat(201)= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).
 
-A frame file is the animal's name, or that name, a dot and any suffix, in any case. The animals are horse, dog, pig, cow, cat, camel and seagull. Camel and seagull are the ones whose classic records do not animate; a pack may still carry frames for them. =cathode= is not a cat, and =camelopard= is not a camel.
+Reanimated Animals (DaveDraws, version 1.0) ships one =.dfmod= holding =Textures/201_<record>-<frame>= images for all twelve records of =TEXTURE.201=, 82 frames in all: every record has more frames than the classic one (record 1 nine instead of four, record 11 eight instead of one).  All of them animate (=make test-arena2=, =/arena2/asset-packs/animals=).
+
+* The installed pack
+
+Since v0.16.4 every installed asset pack that holds a =.dfmod= is mounted by the bundle loader (=lf_dfmod_library_configure()=, [[file:../mods/dfmod.org][mods/dfmod.org]]); Reanimated Animals is one, so its frames apply when it is installed, with =look.animal-frames= empty, and =lf_animal_frames_install()= has nothing to overlay (a debug line says the pack applies through the mounted bundles).  A pack installed as loose files instead is overlaid as =animal-frames= from =lf_animal_frames_find_in_pack()=: the parent of its first =Textures= directory (any case, four levels down, name order), failing that the first directory holding a =.png=, =.tga=, =.bmp= or =.img= named for an animal (=horse.png=, =cat.0.png=; =cathode= is not a cat, =camelopard= not a camel).  An installed pack with neither logs that it holds no =.dfmod= bundle, no =Textures= directory and no frame named for an animal, and the animals keep the game's sprites.
+
+* The explicit overlay
+
+A set =look.animal-frames= must be a readable directory.  It is pushed onto the virtual file system as an overlay owned by =animal-frames= after the bundles are mounted, so its files win.  The frames are Daggerfall Unity's names under it (=Textures/201_4-0.png=); a path naming the =Textures= directory itself pushes its parent.  Lookups are per frame, as in Daggerfall Unity: a loose =201_4-0.png= replaces that frame and a bundle's =201_4-1.png= .. still supply the rest, and the record runs through as many consecutive frames as the layers together provide.  A missing path, or a path that is not a directory, fails session start and names the path.  The files are not read here and none are committed.
 
 * Trees
 
 =lf_world_look_tree_shape()= was audited against every climate =LfClimate= registers (ocean, desert, the hot desert, mountain, rainforest, swamp, subtropical, mountain woods, woodlands, haunted woodlands), in winter and out. Each one already returns a real mesh: conifer, broadleaf, palm, dead or shrub. There is no steppe id, and no climate falls through to a billboard-only tree, so no mesh was added. Low-poly trees stay =video.trees= ([[file:world-look.org][world-look.org]]).
 
+* Tests
+
+=tests/test-animal-frames.c= (synthetic bundles of =tests/fixtures/lf-test-packs.c=): a bundle with eight frames for record 4 of a one-frame =TEXTURE.201= animates the flat through all eight at =LF_SCENE_FLAT_FPS=, a record it does not replace keeps one frame; a loose directory (or its =Textures= directory) wins frame 0 over the bundle, which supplies the rest; an installed pack holding a =.dfmod= overlays nothing and logs nothing, one with no frames logs why.  Real data: =/arena2/asset-packs/animals= in =tests/arena2/test-arena2-asset-packs.c=.
+
 * API
 
 - =src/look/lf-animal-frames.h=: =LF_ANIMAL_FRAMES_ASSET_PACK=, =lf_animal_frames_install()=, =lf_animal_frames_find_in_pack()=, =lf_animal_frames_names_animal()=.
+- =src/assets/lf-assets.h=: =lf_assets_get_replacement_frame_count()=, =lf_assets_get_flat_frame_count()=.
+- =src/world/lf-scene.h=: =lf_scene_get_flat_frame()=.
 
-The behaviour is re-derived. No pack is shipped ([[file:../licenses.org][licenses.org]]).
+The frame counting is a port of Daggerfall Unity (MIT, [[file:../licenses.org][licenses.org]]).  No pack is shipped.

@@ -6,8 +6,10 @@
  *
  * M23 (U23.3). Re-derived. The directory is checked, then handed to the
  * existing overlay. The file bytes are not read and no art is shipped.
- * Horse, dog, pig, cow, cat, camel and seagull are the names a pack is
- * expected to use; camel and seagull are the ones that did not animate.
+ * The frames themselves are Daggerfall Unity's
+ * Textures/201_<record>-<frame>.png; how many a record animates through
+ * is lf_assets_get_flat_frame_count()'s business.  A pack published as a
+ * .dfmod bundle is mounted by the bundle loader and needs no overlay.
  *
  * See docs/look/animal-frames.org.
  */
@@ -89,6 +91,25 @@ lf_animal_frames_find_in_pack(LfAssetStore *store)
 	return NULL;
 }
 
+/*
+ * overlay_root:
+ * The directory to push for a set path: the path itself, or its parent
+ * when the player named the Textures directory of a Daggerfall Unity
+ * layout (the frames are looked up as Textures/201_<record>-<frame>.png).
+ */
+static gchar *
+overlay_root(const gchar *expanded)
+{
+	g_autofree gchar *base = NULL;
+	g_autofree gchar *inner = NULL;
+
+	base = g_path_get_basename(expanded);
+	inner = g_build_filename(expanded, "Textures", NULL);
+	if (g_ascii_strcasecmp(base, "Textures") == 0 && !g_file_test(inner, G_FILE_TEST_IS_DIR))
+		return g_path_get_dirname(expanded);
+	return g_strdup(expanded);
+}
+
 gboolean
 lf_animal_frames_install(
 	LfConfig *config,
@@ -97,6 +118,7 @@ lf_animal_frames_install(
 ){
 	g_autofree gchar *path = NULL;
 	g_autofree gchar *expanded = NULL;
+	g_autofree gchar *root = NULL;
 	GDir *dir;
 	GError *local;
 
@@ -108,6 +130,7 @@ lf_animal_frames_install(
 	if (path == NULL || path[0] == '\0') {
 		g_autoptr(LfAssetStore) store = NULL;
 		g_autoptr(LfAssetManifest) manifest = NULL;
+		g_auto(GStrv) bundles = NULL;
 		g_autofree gchar *found = NULL;
 
 		/* empty: the game's sprites, or the downloaded pack's frames */
@@ -115,11 +138,22 @@ lf_animal_frames_install(
 		manifest = lf_asset_store_get_manifest(store, LF_ANIMAL_FRAMES_ASSET_PACK);
 		if (manifest == NULL)
 			return TRUE;
+
+		/* a .dfmod is mounted with every installed pack's bundles
+		 * (lf_dfmod_library_configure()); its Textures/201_* frames
+		 * replace the animals there, nothing to overlay here */
+		bundles = lf_asset_store_find_dirs_with_suffix(store, LF_ANIMAL_FRAMES_ASSET_PACK, ".dfmod");
+		if (bundles[0] != NULL) {
+			g_debug("look.animal-frames: the %s pack is a Daggerfall Unity bundle in %s; "
+			        "its frames apply through the mounted bundles", LF_ANIMAL_FRAMES_ASSET_PACK,
+			        bundles[0]);
+			return TRUE;
+		}
 		found = lf_animal_frames_find_in_pack(store);
 		if (found == NULL) {
-			g_message("look.animal-frames: the %s pack in %s has no Textures directory and no "
-			          "frame named for an animal; keeping the game's sprites",
-			          LF_ANIMAL_FRAMES_ASSET_PACK, manifest->path);
+			g_message("look.animal-frames: the %s pack in %s holds no .dfmod bundle, no "
+			          "Textures directory and no frame named for an animal; the animals keep "
+			          "the game's sprites", LF_ANIMAL_FRAMES_ASSET_PACK, manifest->path);
 			return TRUE;
 		}
 		lf_vfs_add_overlay(vfs, found, "animal-frames");
@@ -140,6 +174,8 @@ lf_animal_frames_install(
 		return FALSE;
 	}
 	g_dir_close(dir);
-	lf_vfs_add_overlay(vfs, expanded, "animal-frames");
+	/* pushed last, above the mounted bundles: a loose frame wins */
+	root = overlay_root(expanded);
+	lf_vfs_add_overlay(vfs, root, "animal-frames");
 	return TRUE;
 }

@@ -1,12 +1,12 @@
 /*
- * lf-enemy-expansion.h - table changes for classic monsters, and new ids
- * when the player has the sprites
+ * lf-enemy-expansion.h - an enemy pack's new enemies, sprites and
+ * encounter tables, read from the player's own install
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * M23 (U23.3). foes.expansion. The numbers are librefall's, in
- * data/tables/enemy-expansion.yaml. No sprite is committed. See
+ * M23 (U23.3). foes.expansion. The enemies are the player's pack's,
+ * read at run time; nothing of it is committed. See
  * docs/entity/enemy-expansion.org.
  */
 
@@ -26,36 +26,40 @@ G_BEGIN_DECLS
 /**
  * LF_ENEMY_EXPANSION_TABLE:
  *
- * The embedded table of health and armor changes, and of new enemy ids.
+ * The embedded table naming the pack's definition files and the frame
+ * sequences they leave out (data/tables/enemy-expansion.yaml).
  */
 #define LF_ENEMY_EXPANSION_TABLE "enemy-expansion"
 
 /**
  * LF_ENEMY_EXPANSION_ASSET_PACK:
  *
- * The asset pack (data/tables/asset-packs.yaml) searched for the sprite
- * files when foes.expansion-path is empty.
+ * The asset pack (data/tables/asset-packs.yaml) read when
+ * foes.expansion-path is empty.
  */
 #define LF_ENEMY_EXPANSION_ASSET_PACK "enemy-expansion"
 
 /**
  * lf_enemy_expansion_prepare:
  * @config: the configuration
- * @vfs: (nullable): the virtual file system, for a mounted bundle when
- *   the path is empty
+ * @vfs: (nullable): the virtual file system the game draws from; %NULL
+ *   reads the pack through a private one (its sprites then do not draw)
  * @tables: the game tables
  * @catalog: (inout): the session's catalog; created when the option is
  *   on and this is %NULL
  * @error: return location for a #GError
  *
  * The option off returns without reading the path, so a stale broken
- * path does not change a classic run. On, table changes to original
- * monsters always apply. A new id is added only when its sprite file is
- * in @foes.expansion-path, or, when that path is empty, anywhere in the
- * installed %LF_ENEMY_EXPANSION_ASSET_PACK asset pack (assets.dir) or on
- * a mounted bundle. An explicitly set path that is missing or not a
- * directory is an error. On, with no sprite anywhere, one warning is
- * logged and the new ids are left out.
+ * path does not change a classic run.  On, the pack is found and its
+ * definitions loaded (lf_enemy_expansion_load()): a set
+ * foes.expansion-path is a Daggerfall Unity layout (`Text/` and
+ * `Textures/`, what `lf-dump dfmod --out` writes) pushed on top of @vfs
+ * as the overlay "enemy-expansion"; empty, the installed
+ * %LF_ENEMY_EXPANSION_ASSET_PACK pack (assets.dir), whose .dfmod the
+ * bundle loader has usually mounted already (else it is mounted here,
+ * or its loose copy overlaid).  An explicitly set path that is missing
+ * or not a directory is an error.  On with no new enemy anywhere, one
+ * warning is logged and the classic catalog stays.
  *
  * Returns: %TRUE, or %FALSE with @error
  */
@@ -69,26 +73,44 @@ lf_enemy_expansion_prepare(
 );
 
 /**
+ * lf_enemy_expansion_load:
+ * @catalog: the catalog to extend
+ * @vfs: where the pack's files are (its bundles or overlays)
+ * @tables: the game tables (%LF_ENEMY_EXPANSION_TABLE)
+ *
+ * Reads every mod's copy of the definition files the table names
+ * (`Text/MonsterBase.mdb.csv`, `Text/ClassBase.mdb.csv`,
+ * `Text/CareerBase.cdb.csv`, `Text/ClassicMonsterReplacement.mdb.csv`,
+ * `Text/ClassicClassBase.mdb.csv`, `Text/DefaultTableReplacement.tdb.csv`),
+ * bottom first: new monsters and classes join the catalog with their
+ * careers (lf_enemy_catalog_insert()), classic ones take the changed
+ * cells, and the encounter tables are replaced
+ * (lf_enemy_catalog_set_encounters()).  A new enemy whose sprite
+ * archive neither the game data (TEXTURE.nnn) nor a pack
+ * (`Textures/<archive>_0-0.png`) provides is left out with a message,
+ * and an encounter entry naming an enemy left out keeps the classic
+ * table's entry.  Broken files are logged and skipped.
+ *
+ * Returns: the number of new enemies added
+ */
+guint
+lf_enemy_expansion_load(
+	LfEnemyCatalog *catalog,
+	LfVfs          *vfs,
+	LfTables       *tables
+);
+
+/**
  * lf_enemy_expansion_newcomer_id:
  * @tables: the game tables
  *
- * Returns: the first new enemy id in the expansion table, or -1
+ * The new enemy a bandits' farm raid may bring (living.farm-raids),
+ * when the catalog has it.
+ *
+ * Returns: its mobile id (the table's farm-raid-newcomer), or -1
  */
 gint
 lf_enemy_expansion_newcomer_id(LfTables *tables);
-
-/**
- * lf_enemy_expansion_newcomer_sprite:
- * @tables: the game tables
- *
- * The file name the first new id needs before it is added. The file is
- * a presence gate; the enemy is drawn with the classic sprite it was
- * copied from.
- *
- * Returns: (transfer full) (nullable): the file name, or %NULL
- */
-gchar *
-lf_enemy_expansion_newcomer_sprite(LfTables *tables);
 
 G_END_DECLS
 

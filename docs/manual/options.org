@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
+#+updated: 2026-10-21T23:45:00-04:00
 #+version: 1.1.4
 
 * Where options come from
@@ -436,11 +436,11 @@ Achievements ([[file:../achievements/achievements.org][achievements/achievements
 
 ** =look=
 
-Frames the player supplies for the passive animals (M23, [[file:../look/animal-frames.org][look/animal-frames.org]]).  Empty keeps the game's sprites.
+Frames for the passive animals (M23, [[file:../look/animal-frames.org][look/animal-frames.org]]).  Empty uses the installed Reanimated Animals pack (=librefall --fetch-assets reanimated-animals=), else the game's sprites; an animal runs through as many frames as its replacement set has.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
-| =look.animal-frames= | empty | a directory | Frames for horse, dog, pig, cow, cat, camel and seagull, overlaid on the game's sprites; empty uses the game's sprites; a path that is set and missing or not a directory is an error at session start (M23) |
+| =look.animal-frames= | empty | a directory | Your own frames for horse, dog, pig, cow, cat, camel and seagull (=Textures/201_<record>-<frame>.png=, or the =Textures= directory itself), over the game's sprites and any installed pack, as many frames as it holds; empty uses the installed pack, else the game's sprites; a path that is set and missing or not a directory is an error at session start (M23) |
 
 ** =colour=
 
@@ -533,8 +533,8 @@ Elite and champion foes, the plain-foe loot cap and Meaner Monsters ([[file:../e
 | =foes.elite-dungeons= | =false= | boolean | Elite Dungeons: a share of the dungeons are marked (a stable draw per dungeon and game); in a marked dungeon half the eligible foes spawn as elites and a fifth as champions, whatever =foes.elites= and =foes.champions= say (G9) |
 | =foes.elite-dungeon-chance= | =100= | 0 .. 1000 | Per mille of the dungeons Elite Dungeons marks (G9) |
 | =foes.tough-dungeons= | =false= | boolean | Tougher dungeons past 100: foes spawned in a dungeon have more health and hit harder as the best skill of the character climbs from 100 to 200, up to double health and a half more damage (G9) |
-| =foes.expansion= | =false= | boolean | Enemy expansion: the enemy-expansion table changes the health and armor of original monsters, and a new enemy id is added only when its sprite file is present (M23; [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
-| =foes.expansion-path= | empty | a directory | Sprite files that allow those new enemy ids; empty uses a mounted bundle and otherwise skips the new ids after one warning; a path that is set and missing or not a directory is an error when =foes.expansion= is on (M23) |
+| =foes.expansion= | =false= | boolean | Enemy expansion: the installed Daggerfall Enemy Expansion (=librefall --fetch-assets enemy-expansion=) adds its 35 monsters and 15 classes with their own sprites, careers and attacks, changes the classic enemies it changes and replaces the random encounter tables; an enemy whose sprites are missing is left out with a message (M23; [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
+| =foes.expansion-path= | empty | a directory | The pack unpacked in Daggerfall Unity's layout (=Text/= and =Textures/=, what =lf-dump dfmod FILE --out DIR= writes), used instead of the installed pack; empty uses the installed pack or a mounted bundle and warns once when there is none; a path that is set and missing or not a directory is an error when =foes.expansion= is on (M23) |
 
 ** =progression=
 
