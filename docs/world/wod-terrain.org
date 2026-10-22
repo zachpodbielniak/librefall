@@ -1,0 +1,159 @@
+#+title: World of Daggerfall's terrain and biomes
+#+description: World of Daggerfall - Terrain's generated relief (the generator ini and the raster maps) and World of Daggerfall - Biomes' climate map, ground tile sets and rivers, re-derived from the packs' data
+#+authors: Zach Podbielniak
+#+categories: librefall world packs
+#+created: 2026-10-22T06:00:00-04:00
+#+updated: 2026-10-22T06:00:00-04:00
+#+version: 0.20.0
+
+* Overview
+
+World of Daggerfall ships two more bundles beside its locations ([[file:wod-locations.org][wod-locations.org]]):
+
+- *World of Daggerfall - Terrain* (monobelisk, Freak2121, carademono and Ninelan, 1.5.0): "adds generated natural looking mountains, hills, rivers, canyons, and dunes to the original terrain".  In Daggerfall Unity it replaces the terrain sampler with compute shaders driven by an ini of noise generators and world-sized raster maps.
+- *World of Daggerfall - Biomes* (carademono and Kab the Bird Ranger, 0.4.0): "diversifies biomes across the Iliac Bay" with a 1000 x 500 climate map and 224 ground tiles; its manifest says it needs Daggerfall Expanded Textures.
+
+librefall applies both itself, when their bundles are mounted (=librefall --fetch-assets world-of-daggerfall=, [[file:../assets/fetching.org][assets/fetching.org]]), as it applies the locations: there is no option of its own, and disabling a bundle (=dfmod.disabled=) turns that part off.  Without the bundles, or when their data does not read, the terrain is the classic one ([[file:terrain.org][terrain.org]]).
+
+| Piece | Type / functions | File |
+|-------+------------------+------|
+| The generators, the maps, the relief | =LfWodTerrain=, =lf_wod_terrain_*()= | =src/world/lf-wod-terrain.c= |
+| The sampler's hook | =lf_wod_terrain_shape()= (private) | =src/world/lf-wod-terrain-private.h= |
+| The climate map, ground sets, rivers | =LfWodBiomes=, =lf_wod_biomes_*()= | =src/world/lf-wod-biomes.c= |
+| In the sampler | =lf_terrain_sampler_set_wod_terrain()=, =lf_terrain_sampler_set_wod_biomes()= | =src/world/lf-terrain-sampler.c= |
+| The climate at start-up | =lf_wod_biomes_apply_for_vfs()= (after the coastal dilation) | =src/session/lf-session.c=, =src/main.c= |
+| The markers in the streamed pixels | (inside the entity manager and the loot system) | =src/entity/lf-entity-manager.c=, =src/items/lf-loot-system.c= |
+
+* Provenance (re-derived)
+
+Neither mod has a licence.  Their C# (=world of daggerfall - terrain.dll=), their compute shaders (=MainHeightmapComputer=, =TerrainComputer=, =MainHeightmapSmoother=, which librefall's bundle reader lists but never reads) and their repositories were not read, fetched or ported.  What is used:
+
+- the data in the player's installed bundles: the generator ini, the five textures of the terrain bundle, the climate map and the 224 tiles of the biomes bundle, compared with Daggerfall's own CLIMATE.PAK, MAPS.BSA and WOODS.WLD and with World of Daggerfall's placement lists;
+- the bundles' descriptions (the manifests' one-line summaries, the ini's own comments);
+- published algorithms: Ken Perlin's improved noise interpolant, Inigo Quilez's articles on gradient noise derivatives and derivative-damped ("eroded") fractal noise, Giliam de Carpentier's Swiss and Jordan turbulence ("Scape", 2009);
+- Daggerfall Unity (MIT) where it is ported elsewhere already: the terrain sampler pipeline, the climate settings and the coastal dilation, the terrain texturing.
+
+[[file:../licenses.org][licenses.org]] records it.  Every reading of the data below names its evidence; where the data does not decide, the choice is marked as ours.
+
+* World of Daggerfall - Terrain
+
+** The data
+
+| Asset | What it holds | Read as |
+|-------+---------------+---------|
+| =interesting_terrains= (text) | 13 ini sections: =swissFolded= ("Main mountain generator"), =jordanFolded= ("Hillscape generator"), =perlinBump= ("Flatness-preventing terrain bumps"), =iqMountain= ("Occasional sharp hills"), =swissFaults= ("Cliff/ravine/canyon generator"), =swissDune= ("Dunes for deserts"), =mntVar= ("Mask used to alternate between mountains and cliffs"), =colorVar= ("A 4-color noise sample"), =mountainBase= ("Add occasional mountains to non-montane regions"), =hillBase= ("Add occasional hills to non-woodland hills regions"), and =perlinTile=, =swissCell=, =perlinDune= marked "Currently unused" | the generators (=LfWodGenerator=), keys =octaves=, =frequency=, =amplitude=, =lacunarity=, =persistence=, =persistence1=, =offset=x,y=, =ridgeOffset=, =warp=, =warp0=, =damp0=, =damp=, =damp_scale=, =maxHeight= |
+| =daggerfall_heightmap= (DXT1 2048 x 1024) | every texel black | blank: the mod computes its base heights at run time (its =MainHeightmapComputer=); the classic heights are the base here.  Read, its blankness logged |
+| =daggerfall_deriv_map= (RGB 2048 x 1024, grey) | 0 at sea; the land 44 on average, up to 246 in the mountains; dark lines that are roads (their network is Basic Roads' own drawing, not librefall's generated one) | the slope the mod gives the land: the generated relief's weight |
+| =daggerfall_road_map= (DXT1 2048 x 1024) | white, with 37 619 map pixels of dark spots 1 .. 2 pixels wide spread over the inhabited land (they avoid the classic locations' own pixels: 1518 against 1785 by chance) and one large dark area over the north-west's river country, where 62 of World of Daggerfall's 67 bridges stand; World of Daggerfall's mountain prefabs avoid the dark (811 of 11 153 mountain pixels on the dark against 2597 by chance) | where the mod raises features of its own: sharp hills (=iqMountain=) at the spots and over the dark area.  Despite its name it is not the roads (they are in the slope map) |
+| =daggerfall_port_map= (RGB 2048 x 1024) | red Gaussian spots under 350 of World of Daggerfall's 384 dock pixels; one green area round map pixel (722, 199) (the Isle of Balfiera); a blue 40 x 40 square in the corner (unused) | the harbours' coast and Balfiera keep their classic shape |
+| =tileable_noise= (RGB 128 x 128) | a tiling grey noise | the "colorVar" variation of the hills |
+
+The 2048 x 1024 maps cover the 1000 x 500 map pixels (about 2.05 texels per pixel), north at the top.  They are smoothed on load (a box blur of 2 texels, twice each way): their texels are blocky per map pixel and the relief must not show those steps.
+
+** Units
+
+The ini's frequencies and warps are read as metres, Daggerfall Unity's world unit (a heightmap sample is 6.4 m): the warps then displace by 0.02 .. 0.31 of a cycle of their own octave (=warp x frequency=), de Carpentier's usual range, and the features come out where the comments put them: mountains about 2 km apart, hills 1 km, cliffs 500 m, dunes 100 m, the masks 10 km.  =maxHeight= is the generator's height in metres at full weight, scaled into Daggerfall's 1924 m terrain (1539 height units times the terrain scale 1.25) by 0.15 (ours: the ini's 3131 m mountains and 5000 m faults would leave every slope a cliff).  Octaves finer than 100 m are dropped for the large generators (each octave of a fractal sum adds as much slope as the one before; the ini asks for 12 to 16), and the bumps' first octave is slowed to 80 % of the grid's Nyquist (16 m instead of 12.5 m; finer bumps alias into a moire).
+
+** The relief
+
+For every heightmap sample of a map pixel (=lf_wod_terrain_shape()=, called by the sampler instead of the classic normalisation):
+
+1. the classic heights before the ocean clamp (=lf_terrain_generate_raw_heights()=) are the base;
+2. a gate: the relief fades in above the beach line over 80 height units (water, beaches and the coastline stay classic), is held back at the harbours (the port map's red and green), within 2.5 .. 12.5 samples of librefall's roads and tracks (the lines from each pixel's middle to the edges its compass bits name, of the 3 x 3 pixels around: =travel.roads=) and within 4 .. 32 samples of the climate map's rivers (their valleys);
+3. the large generators, on every fourth sample and interpolated between (both pixel edges lie on that grid), weighted by the climate (bilinear between the pixel centres of the 3 x 3 pixels, so neighbouring pixels agree) and the slope map:
+   - mountains, =swissFolded= cubed (narrow crests over wide valleys), in the mountain (1.0) and mountain woods (0.65) climates, times =0.3 + 0.7 x steepness=, times a massif mask from =mountainBase= (10 km) so a range rises and falls; where =mntVar= is high, mixed with =swissFaults= (cliffs and canyons);
+   - hills, =jordanFolded=, in the woodlands (0.7), mountain woods (0.6), rainforest (0.5), subtropics (0.35) and elsewhere where =hillBase= is high, times =0.25 + 0.75 x steepness= and the noise image's variation;
+   - sharp hills, =iqMountain=, where the road map is dark and where =mountainBase= is high outside the mountains;
+   - dunes, =swissDune=, in the deserts (1.0) and the subtropics (0.4);
+   - the swamps keep a third of all that;
+4. the bumps, =perlinBump=, on all the land at every sample;
+5. the ocean clamp, then peaks above 0.6 of the range are compressed (=tanh=) instead of clipped flat.
+
+Every term is a function of the sample's world position and of the maps around it, so the edge samples two neighbouring pixels share are equal and a pixel comes out the same on every thread and every run.  The town flattening, World of Daggerfall's location flattening, the roads' smoothing, the streams, the seabed and the landform detail (=video.landforms=) all run on these heights as they run on the classic ones; the ground tiles are classified from them (rock and dirt follow the new slopes).
+
+** Generators the relief does not use
+
+=perlinTile=, =swissCell= and =perlinDune= ("Currently unused" in the ini) are read and kept, not used.
+
+* World of Daggerfall - Biomes
+
+** The climate map
+
+One RGB pixel per map pixel; four colours:
+
+| Colour | Pixels | Over (CLIMATE.PAK after the coastal dilation) | Read as |
+|--------+--------+-----------------------------------------------+---------|
+| black | 478 255 | everything else | the classic climate |
+| orange (255, 165, 0) | 12 127 | subtropical 11 852, mountain 158, swamp 117 (Hammerfell's south coast) | =LF_WOD_BIOME_SAVANNA=: subtropical, on the grassy sand set |
+| aqua (1, 255, 226) | 6 228 | woodlands 6 228 (High Rock's western coast, Betony) | =LF_WOD_BIOME_HEATH=: woodlands, on the brown heath set |
+| white | 3 390 | woodlands 1 593, mountain woods 1 299, mountain 356, haunted woodlands 142, in one-pixel branching lines | =LF_WOD_BIOME_RIVER=: a river through the pixel (46 of the 67 World of Daggerfall bridges stand on these pixels) |
+
+Compared with the undilated CLIMATE.PAK, 924 aqua and 787 orange pixels are ocean; after Daggerfall Unity's two-pass coastal dilation none is: the map was drawn on the dilated coast, so it is applied after the dilation.
+
+** Climate precedence
+
+CLIMATE.PAK, then the coastal dilation (=lf_terrain_dilate_coastal_climate()=), then the climate map (=lf_wod_biomes_apply_climate()=, rewriting CLIMATE.PAK in memory once at start-up): orange pixels become subtropical (275 pixels change: 158 mountain and 117 swamp), aqua pixels woodlands (no change), white and black keep theirs.  Everything that reads the climate (the terrain's ground set and nature, the weather and its regions, the sky, encounters, survival, the world look) reads the rewritten value, so the ground, the plants, the weather and the foes agree.  The sampler applies the same rule to its own climate (=lf_wod_biomes_get_climate()=) when a world was started without the start-up step.  The politic (region) map is untouched.
+
+** The ground sets
+
+The bundle replaces every record (0 .. 55) of four archives Daggerfall's terrain never draws: TEXTURE.003 is the desert's winter slot (deserts have no snow), 004, 104 and 304 are the rain sets.  The replacements are seen through the VFS like any texture override (=Textures/304_12-0.png=); which pixels draw them (=lf_wod_biomes_get_ground_archive()=, =lf_terrain_sample_get_ground_archive()=):
+
+| Set | Look | Drawn on | Winter |
+|-----+------+----------+--------|
+| 004 | sand with grass | the orange (savanna) pixels | 004 (a desert set) |
+| 304 | brown heath on the temperate layout | the aqua (heath) pixels | 303, the classic snow |
+| 003 | flat sand, stone paving | the hot desert (desert2, 225) | 003 |
+| 104 | brown-green highland on the mountain layout | the mountain woods (230), outside the map's biomes | 103, the classic snow |
+
+The first two follow the map.  The last two are ours: the map uses only three colours for four sets, and the hot desert and the mountain woods are the two classic climates that share a set with another (desert / desert2 on 002, mountain / mountain woods on 102), so they are where a fourth and fifth look diversify the bay.  A set no mounted bundle replaces is never drawn (its classic archive is a rain or unused set).
+
+** Rivers
+
+The white pixels' compass bits (=lf_wod_biomes_get_river_mask()=): each side neighbour that is a river, each diagonal one that no shared side neighbour joins; symmetric, so the lines meet at the pixels' shared edges.  The sampler paints them with the streams' painter (=lf_terrain_streams_paint()=, [[file:../look/world-look.org][look/world-look.org]]): water corners within 1.2 tiles of the lines from each pixel's middle, the bed lowered by =LF_WOD_RIVER_DIP= (2.5 m), and the relief keeps a valley along them.  A town's rectangle is left alone.  The map's lines follow the pixel grid, so the rivers step at right angles.
+
+** Daggerfall Expanded Textures
+
+The biomes apply only when a mounted bundle's title or file name folds to "daggerfall expanded textures" (the manifest's dependency); otherwise one message says so and the classic climates stay.
+
+* The markers in the streamed overworld
+
+World of Daggerfall's camps, forts, towers and ruins carry editor markers (=lf_wod_locations_instantiate()= records them as the pixel scene's =LfSceneSpawn=s).  While the exterior is the active space:
+
+- *enemies*: the entity manager follows the overworld's =pixel-loaded= / =pixel-unloaded= ([[file:../entity/manager.org][entity/manager.org]]).  A pixel's 199.16 (fixed) and 199.15 (random) markers become enemies as a dungeon's do (the same random stream per marker, aquatic only in water, the spawn filter, the =entity-spawned= hook with its elites, champions and revenants); random markers draw from the wilderness encounter table of the pixel's climate and the hour (=lf_encounters_choose_table()=, as the random encounters do).  The marker's =TeamOverride= becomes the enemy's team (=LfSceneSpawn.team_override=: 0 the player's foes, 1 the player's allies, 13 the undead ...).
+- *treasure*: the loot system places a pile per 199.19 marker ([[file:../items/loot.org][items/loot.org]]).
+- *streamed out*: a pixel's enemies are remembered by load id and removed, its piles kept aside; streamed in again, the living come back at their markers, the dead as corpses, the piles as left, emptied piles never.
+- *saves*: the streamed pixels' enemies and piles are not part of a save (a loaded game spawns them afresh); emptied piles stay emptied.
+
+* API
+
+| Function | Purpose |
+|----------+---------|
+| =lf_wod_terrain_get_for_vfs()=, =lf_wod_biomes_get_for_vfs()= | the packs of the mounted bundles, cached on the VFS |
+| =lf_wod_terrain_new()=, =lf_wod_terrain_load_generators()=, =lf_wod_terrain_set_map()=, =lf_wod_terrain_load_dfmod()= | build a relief by hand (tests, tools) |
+| =lf_wod_terrain_get_generator()=, =..._get_generator_count()=, =..._has_map()=, =..._sample_map()=, =..._is_complete()= | what was read |
+| =lf_terrain_sampler_set_wod_terrain()=, =lf_terrain_sampler_get_wod_terrain()= | the sampler's relief |
+| =lf_wod_biomes_new()=, =lf_wod_biomes_set_climate_map()=, =lf_wod_biomes_add_tile()=, =lf_wod_biomes_load_dfmod()= | build biomes by hand |
+| =lf_wod_biomes_get_biome()=, =..._get_biome_count()=, =..._get_tile_count()=, =..._get_climate()=, =..._get_ground_archive()=, =..._get_river_mask()= | the map's answers |
+| =lf_wod_biomes_apply_climate()=, =lf_wod_biomes_apply_for_vfs()= | the climate rewrite |
+| =lf_terrain_sampler_set_wod_biomes()= | the sampler's ground sets and rivers |
+
+* Tests
+
+- =tests/test-wod-terrain.c= (hermetic; a synthetic ini and maps of our own numbers, bundles from =fixtures/lf-test-dfmod=, the synthetic overworld): the ini read (a BOM, CRLF, comments, defaults, an unknown section and key kept out) and 19 malformed forms (=LF_ERROR_INVALID_DATA=, the generators read before kept); the maps (smoothing, the wrapping noise, wrong sizes and short pixels refused); the relief deterministic (twice, four threads, two samplers: equal bytes), seamless (the east and north edges equal), stronger on a mountain climate, the classic heights with an incomplete set or none; a road through a pixel and a harbour held level; the bundle read and handed to the overworld's sampler, a broken ini giving the classic terrain with the world still loading; the climate map (counts, a foreign colour and wrong sizes refused, climates, ground sets with and without the tiles and in winter, the river bits, the climate rewrite once); the sampler's climate, nature archive, ground sets and river water with its seam; the biomes bundle read, its tile drawn for TEXTURE.304 through the assets, refused without Daggerfall Expanded Textures and with a bad map; a camp's three enemies (one of the undead team) and its pile spawned as its pixel streams in, on the ground at the marker, removed when it streams out, back on return with the killed rat still dead, none of them in the save.  Run under ASAN as well, with =test-wod-locations=, =test-entities=, =test-items= and =test-overworld=.
+- =tests/arena2/test-arena2-asset-packs.c= (=make test-arena2=, =/arena2/asset-packs/wod-terrain= and =/wod-spawns=): with the installed packs, 13 generators and the four maps (the heightmap blank); 12 127 savanna, 6 228 heath and 3 390 river pixels; 224 of 224 ground tiles from the biomes bundle, none missing; 275 pixels change climate; the sets drawn on 11 740 (003), 12 127 (004), 18 379 (104) and 6 228 (304) pixels; the open Iliac Bay at sea level, Westhead Moor Docks' coast from the water up, the Wrothgarian Mountains above 1000 m and above their classic heights, Dak'fron's dunes; librefall's roads in the north-east highlands flatter than the ground beside them; and in a game, a camp's enemies spawned around its pixel and back on return.
+
+* Measurements
+
+Measured on 2026-10-22 against v0.20.0, the same installed packs, on the shared 20-core host with other work running.
+
+- *Reading the packs*: 0.27 .. 0.29 s once, when the first overworld is made (the four maps decoded and smoothed, the climate map read); about 20 MB for the smoothed maps (16 bits per texel).
+- *A map pixel's terrain* (=make test-arena2=, the 10 x 10 around Daggerfall, single thread): 2.63 ms classic, 3.84 ms with the relief and the biomes.  In the north-east mountains 2.6 ms against 3.7 .. 4.2 ms.  Sampling runs on the overworld's worker threads.
+- *Slopes* (the scratch renderer over 32 km squares, every sample): mean slope 0.10 -> 0.30 in the Wrothgarian Mountains (0.7 % of the samples steeper than 45 degrees), 0.06 -> 0.18 round Daggerfall, 0.08 -> 0.17 in the hills north of it, 0.06 -> 0.17 in Dak'fron (the dunes).
+- *Streaming in the window*: =run-perf.sh= with the ground-level walk east from map pixel 198,210 at 1.5 units a frame (the World of Daggerfall locations unit's scratch scene), 3600 frames, vsync off.  Interval averages 125 .. 190 FPS before and 153 .. 232 FPS after (frame time 5.3 .. 8.0 ms before, 4.3 .. 6.5 ms after; the host's load varied).  The pixel crossings hitch in both, 46 .. 93 ms before and 40 .. 88 ms after, nearly all =update= (the new row of pixels); the worst was 92.7 ms before and 88.2 ms after.  The relief brings no hitch of its own.  New in the after run: thirteen frames of 26 .. 37 ms while the player settles at the start, the camp enemies spawned around the start meeting the player (their UI messages).
+
+* What is not done
+
+- *The mod's own numbers.*  Without its shaders the composition of the generators, the weights, the units and the scale of =maxHeight= are ours (above); the relief has the character the ini describes, not the mod's exact shapes.
+- *Rivers' look.*  The climate map's lines step at right angles; the rivers are narrow streams (1.2 tiles), not carved river channels, and do not widen downstream.
+- *The deriv map's roads.*  Basic Roads' network as the mod drew it is only seen through the slope map (its roads get no relief); librefall's own generated roads (=travel.roads=) are a different network and are held level separately.
+- *Streamed enemies across saves.*  Not saved: a loaded game spawns them afresh (above).

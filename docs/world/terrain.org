@@ -96,6 +96,10 @@ So the terrain falls back to its own height exactly at the pixel edges and neigh
 
 World of Daggerfall's ground locations are flattened after that, each over its own footprint with a short band (=lf_terrain_sampler_set_wod_locations()=; [[file:wod-locations.org][wod-locations.org]], "Flattening").
 
+** World of Daggerfall - Terrain and - Biomes
+
+With World of Daggerfall - Terrain mounted (=lf_terrain_sampler_set_wod_terrain()=, set by the overworld from =lf_wod_terrain_get_for_vfs()=) the heights are the raw classic ones plus the pack's generated relief, then the ocean clamp and the normalization (=lf_wod_terrain_shape()=), before the location average, the flattening and the texturing; every sample stays a function of its world position, so pixels stay seamless and the same on every thread.  With World of Daggerfall - Biomes (=lf_terrain_sampler_set_wod_biomes()=) a sample's climate is the climate map's, =lf_terrain_sample_get_ground_archive()= returns the biome's tile set (004, 304, 003 or 104 with their winter sets) when the pixel has one, and the map's rivers are painted with the streams' painter after the roads.  [[file:wod-terrain.org][wod-terrain.org]] describes both.
+
 ** Placement
 
 =lf_terrain_sample_get_location_origin()= gives block (0, 0)'s origin relative to the map pixel origin: =(origin.x * 6.4, h + 0.05, -origin.y * 6.4)= where =h= is the terrain height at =LF_TERRAIN_LOCATION_SAMPLE_POS= (=129 * 0.55 / 128=) on both axes, as =StreamingWorld.CreateLocationGameObject= samples it, and 0.05 is DFU's =2 * GlobalScale= lift.  A scene from =lf_location_builder_build()= (which lays block =(x, y)= at engine =(102.4 x, 0, -102.4 y)=) is placed by translating it by map pixel origin + this offset.
