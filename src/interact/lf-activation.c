@@ -535,6 +535,34 @@ building_type(
 	return lf_interior_builder_get_building_type(block, key->record);
 }
 
+/* the building type of a custom interior key that names a block's
+ * building (World of Daggerfall's), -1 for other keys */
+static gint
+interior_building_type(
+	LfActivation *self,
+	const gchar  *interior
+){
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autofree gchar *name = NULL;
+	LfBlocksFile *blocks;
+	const gchar *found;
+	guint record;
+	guint index;
+
+	blocks = lf_world_get_blocks(self->world);
+	if (blocks == NULL ||
+	    !lf_wod_locations_parse_interior_key(interior, NULL, NULL, NULL, NULL, &name, &record))
+		return -1;
+	found = name;
+	if (!lf_blocks_file_find_block(blocks, found, &index)) {
+		found = lf_blocks_file_check_name(blocks, name);
+		if (found == NULL || !lf_blocks_file_find_block(blocks, found, &index))
+			return -1;
+	}
+	block = lf_blocks_file_get_rmb(blocks, index, NULL);
+	return block != NULL ? lf_interior_builder_get_building_type(block, record) : -1;
+}
+
 /* LF_HOOK_ENTER_BUILDING; FALSE when a handler denied */
 static gboolean
 emit_enter_building(
@@ -625,10 +653,14 @@ describe(
 		if (inside(self))
 			return g_strdup("The way out.");
 		key = lf_scene_object_get_building(target->object);
-		if (key == NULL)
+		if (key == NULL && lf_scene_object_get_interior(target->object) == NULL)
 			return g_strdup("An entrance.");
-		location = door_location(self, target->object);
-		type = building_type(self, location, key);
+		if (lf_scene_object_get_interior(target->object) != NULL) {
+			type = interior_building_type(self, lf_scene_object_get_interior(target->object));
+		} else {
+			location = door_location(self, target->object);
+			type = building_type(self, location, key);
+		}
 		nick = type >= 0 ? lf_enum_to_nick(LF_TYPE_BUILDING_TYPE, type) : NULL;
 		if (nick == NULL)
 			return g_strdup("The door of a building.");
@@ -788,6 +820,37 @@ use_static_door(
 		if (!lf_world_exit_interior(self->world, error))
 			return FALSE;
 		result->outcome = LF_ACTIVATION_OUTCOME_EXITED;
+		return TRUE;
+	}
+
+	/* pack gaps: a building no location owns (World of Daggerfall's farms
+	 * and docks) is a custom interior named by the door */
+	if (lf_scene_object_get_interior(door) != NULL) {
+		g_autofree gchar *interior = g_strdup(lf_scene_object_get_interior(door));
+
+		key = lf_scene_object_get_building(door);
+		if (key != NULL)
+			copy = *key;
+		else
+			memset(&copy, 0, sizeof(copy));
+		type = interior_building_type(self, interior);
+		if (!emit_enter_building(self, &copy, type, NULL)) {
+			result->outcome = LF_ACTIVATION_OUTCOME_BUILDING_DENIED;
+			return TRUE;
+		}
+		{
+			g_autoptr(GError) local = NULL;
+
+			if (!lf_world_enter_custom_interior(self->world, interior, &local)) {
+				/* a building with no interior models: nothing happens, as
+				 * for a town's (PlayerActivate) */
+				if (g_error_matches(local, LF_ERROR, LF_ERROR_NOT_FOUND))
+					return TRUE;
+				g_propagate_error(error, g_steal_pointer(&local));
+				return FALSE;
+			}
+		}
+		result->outcome = LF_ACTIVATION_OUTCOME_ENTERED_BUILDING;
 		return TRUE;
 	}
 

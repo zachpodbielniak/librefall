@@ -19,6 +19,7 @@
 #include "fixtures/lf-test-data.h"
 #include "fixtures/lf-test-dfmod.h"
 #include "fixtures/lf-test-world.h"
+#include "fixtures/lf-test-blocks.h"
 #include "world/lf-wod-locations-private.h"
 
 #include <math.h>
@@ -409,7 +410,7 @@ test_shape_terrain(void)
 
 	/* queried once (sorted) before the workers flatten */
 	(void)lf_wod_locations_get_placement_count(index);
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 5, 5, heights, NULL, river, NULL), ==, 1);
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 5, 5, heights, NULL, river, NULL, NULL, NULL), ==, 1);
 
 	/* inside the footprint (62 .. 66): the average of the samples there */
 	sum = 0.0;
@@ -444,15 +445,15 @@ test_shape_terrain(void)
 	classic.x_max = 63.0f;
 	classic.y_min = 40.0f;
 	classic.y_max = 88.0f;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 6, 5, heights, NULL, NULL, &classic), ==, 0);
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 6, 5, heights, NULL, NULL, &classic, NULL, NULL), ==, 0);
 	g_assert_cmpmem(heights, sizeof(gfloat) * HD * HD, before, sizeof(gfloat) * HD * HD);
 	/* nowhere near: built */
 	classic.x_max = 50.0f;
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 6, 5, heights, before, NULL, &classic), ==, 1);
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 6, 5, heights, before, NULL, &classic, NULL, NULL), ==, 1);
 	/* the classic heights get the same target */
 	g_assert_cmpfloat_with_epsilon(before[64 * HD + 64], heights[64 * HD + 64], 1e-6f);
 	/* out of the map: nothing */
-	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, -1, 5, heights, NULL, NULL, NULL), ==, 0);
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, -1, 5, heights, NULL, NULL, NULL, NULL, NULL), ==, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -866,6 +867,570 @@ test_overlap_and_missing(
 	g_assert_cmpuint(stats.unresolved, ==, 1);
 }
 
+/* ------------------------------------------------------------------ */
+/* the pack-gaps unit: librefall's roads                              */
+/* ------------------------------------------------------------------ */
+
+static void
+test_roads(void)
+{
+	g_autoptr(LfWodLocations) index = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree guint8 *ribbon = NULL;
+	g_autofree guint8 *full = NULL;
+	const LfWodPlacement *list;
+	LfWodPlacement out;
+	LfTerrainRect town;
+	gfloat x0;
+	gint x;
+	gint y;
+	guint n;
+	guint i;
+
+	index = lf_wod_locations_new();
+	/* a 4 x 4 camp and 10 x 10 rocks on a north-south road, a dock and a
+	 * bridge on it, a camp clear of it */
+	g_assert_true(lf_wod_locations_add_prefab(index, "Camp",
+		"<locationPrefab><height>4</height><width>4</width></locationPrefab>", -1, &error));
+	g_assert_true(lf_wod_locations_add_prefab(index, "Rocks", ROCKS, -1, &error));
+	g_assert_true(lf_wod_locations_add_placements(index, "T.csv",
+		"name,type,prefab,worldX,worldY,terrainX,terrainY\n"
+		"a,0,Camp,5,5,64,64\n"
+		"b,1,Rocks,5,5,64,30\n"
+		"c,2,Rocks,5,5,64,100\n"
+		"d,3,Rocks,5,5,64,110\n"
+		"e,0,Camp,5,5,20,20\n", -1, NULL, &error));
+	g_assert_no_error(error);
+	list = lf_wod_locations_get_placements(index, 5, 5, &n);
+	g_assert_cmpuint(n, ==, 5);
+
+	/* the ribbon: tiles 63 .. 64 down the pixel */
+	ribbon = g_new0(guint8, LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+	for (y = 0; y < LF_TERRAIN_TILEMAP_DIM; y++)
+		for (x = 63; x <= 64; x++)
+			ribbon[y * LF_TERRAIN_TILEMAP_DIM + x] = 46;
+
+	for (i = 0; i < n; i++) {
+		const LfWodPlacement *p = &list[i];
+		LfWodRoadFit fit;
+
+		fit = lf_wod_locations_fit_roads(index, p, ribbon, NULL, &out);
+		if (p->kind == LF_WOD_PLACEMENT_PORT || p->kind == LF_WOD_PLACEMENT_BRIDGE ||
+		    p->terrain_x == 20) {
+			/* docks and bridges belong there; the far camp is clear */
+			g_assert_cmpint(fit, ==, LF_WOD_ROAD_CLEAR);
+			g_assert_cmpint(out.terrain_x, ==, p->terrain_x);
+			continue;
+		}
+		g_assert_cmpint(fit, ==, LF_WOD_ROAD_MOVED);
+		/* the nearest spot clear of the road (a camp of its margin too),
+		 * east first */
+		g_assert_cmpint(out.terrain_y, ==, p->terrain_y);
+		if (p->kind == LF_WOD_PLACEMENT_GROUND) {
+			x0 = (gfloat)out.terrain_x - 2.0f;
+			g_assert_cmpfloat(x0, ==, 64.0f + 1.0f + (gfloat)LF_WOD_LOCATIONS_ROAD_MARGIN);
+		} else {
+			x0 = (gfloat)out.terrain_x - 5.0f;
+			g_assert_cmpfloat(x0, ==, 65.0f);
+		}
+		g_assert_cmpint(lf_wod_locations_fit_roads(index, &out, ribbon, NULL, &out), ==,
+		                LF_WOD_ROAD_CLEAR);
+	}
+
+	/* no ribbon: nothing moves */
+	g_assert_cmpint(lf_wod_locations_fit_roads(index, &list[0], NULL, NULL, &out), ==, LF_WOD_ROAD_CLEAR);
+
+	/* a town east of the road: the camp goes west instead */
+	town.x_min = 66.0f;
+	town.x_max = 100.0f;
+	town.y_min = 0.0f;
+	town.y_max = 127.0f;
+	for (i = 0; i < n; i++) {
+		if (list[i].kind != LF_WOD_PLACEMENT_GROUND || list[i].terrain_x != 64)
+			continue;
+		g_assert_cmpint(lf_wod_locations_fit_roads(index, &list[i], ribbon, &town, &out), ==,
+		                LF_WOD_ROAD_MOVED);
+		g_assert_cmpint(out.terrain_x, <, 64);
+	}
+
+	/* roads everywhere: no spot within reach, the placements dropped */
+	full = g_malloc(LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+	memset(full, 46, LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+	for (i = 0; i < n; i++) {
+		if (list[i].kind != LF_WOD_PLACEMENT_GROUND && list[i].kind != LF_WOD_PLACEMENT_OVERLAPPING)
+			continue;
+		g_assert_cmpint(lf_wod_locations_fit_roads(index, &list[i], full, NULL, &out), ==,
+		                LF_WOD_ROAD_DROPPED);
+	}
+
+	/* no network, no ribbon */
+	g_assert_null(lf_wod_locations_road_ribbon(NULL, 5, 5));
+}
+
+/* the pack-gaps unit: docks dug into a harbour where the sea is near, a
+ * landing (with its pond when the pixel has river water) inland */
+static void
+test_shape_docks(void)
+{
+	g_autoptr(LfWodLocations) index = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gfloat *heights = NULL;
+	g_autofree gfloat *inland = NULL;
+	g_autofree gfloat *river = NULL;
+	const gfloat ocean = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
+	const gfloat metre = 1.0f / (LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE);
+	gint x;
+	gint y;
+
+	index = lf_wod_locations_new();
+	g_assert_true(lf_wod_locations_add_prefab(index, "Dock",
+		"<locationPrefab><height>4</height><width>4</width></locationPrefab>", -1, &error));
+	g_assert_true(lf_wod_locations_add_placements(index, "Docks.csv",
+		"name,type,prefab,worldX,worldY,terrainX,terrainY\n"
+		"a,2,Dock,7,5,64,64\n"
+		"b,2,Dock,8,5,64,64\n", -1, NULL, &error));
+	g_assert_no_error(error);
+	(void)lf_wod_locations_get_placement_count(index);
+
+	/* the sea south of row 30, land rising to 10 m over it at the dock */
+	heights = g_new(gfloat, HD * HD);
+	for (y = 0; y < HD; y++)
+		for (x = 0; x < HD; x++)
+			heights[y * HD + x] = y < 30 ? ocean : ocean + (gfloat)(y - 30) / 34.0f * 10.0f * metre;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 7, 5, heights, NULL, NULL, NULL, NULL, NULL), ==, 1);
+	/* dug just under the sea's level, the band sloping up, the sea kept */
+	g_assert_cmpfloat(heights[64 * HD + 64], <, ocean);
+	g_assert_cmpfloat(heights[62 * HD + 62], <, ocean);
+	g_assert_cmpfloat(heights[64 * HD + 70], >, heights[64 * HD + 66]);
+	g_assert_cmpfloat_with_epsilon(heights[10 * HD + 10], ocean, 1e-7f);
+
+	/* inland at 500 m, a dip in the footprint: flat at the dip, dry */
+	inland = g_new(gfloat, HD * HD);
+	for (x = 0; x < HD * HD; x++)
+		inland[x] = ocean + 500.0f * metre;
+	inland[63 * HD + 63] = ocean + 495.0f * metre;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 8, 5, inland, NULL, NULL, NULL, NULL, NULL), ==, 1);
+	g_assert_cmpfloat_with_epsilon(inland[64 * HD + 64], ocean + 495.0f * metre, 1e-6f);
+	g_assert_cmpfloat_with_epsilon(inland[65 * HD + 65], ocean + 495.0f * metre, 1e-6f);
+	/* with river water: a pond at the dip's level over the dug footprint */
+	for (x = 0; x < HD * HD; x++)
+		inland[x] = ocean + 500.0f * metre;
+	inland[63 * HD + 63] = ocean + 495.0f * metre;
+	river = g_new(gfloat, HD * HD);
+	for (x = 0; x < HD * HD; x++)
+		river[x] = NAN;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 8, 5, inland, NULL, river, NULL, NULL, NULL), ==, 1);
+	g_assert_cmpfloat_with_epsilon(river[64 * HD + 64], ocean + 495.0f * metre, 1e-6f);
+	g_assert_cmpfloat(inland[64 * HD + 64], <, river[64 * HD + 64]);
+	g_assert_true(isnan(river[10 * HD + 10]));
+
+	/* the sea south of row 30 again, the land rising steeply to 200 m at
+	 * the dock: too high for a harbour, so it moves to the coast (the
+	 * nearest tile within 3 m of the sea, south) and is dug there */
+	for (y = 0; y < HD; y++)
+		for (x = 0; x < HD; x++)
+			heights[y * HD + x] = y < 30 ? ocean : ocean + (gfloat)(y - 30) * 6.0f * metre;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 7, 5, heights, NULL, NULL, NULL, NULL, NULL), ==, 1);
+	g_assert_cmpfloat_with_epsilon(heights[64 * HD + 64], ocean + 34.0f * 6.0f * metre, 1e-6f);
+	g_assert_cmpfloat(heights[30 * HD + 64], <, ocean);
+	g_assert_cmpfloat(heights[31 * HD + 64], <, ocean);
+}
+
+/* a road network of two hamlets west and east of map pixel (62, 60) */
+static LfRoadNetwork *
+two_hamlets(void)
+{
+	g_autofree guint8 *heights = NULL;
+	g_autoptr(GError) error = NULL;
+	LfRoadNode nodes[2];
+	LfRoadNetwork *roads;
+
+	heights = g_malloc(1000 * 500);
+	memset(heights, 40, 1000 * 500);
+	nodes[0].x = 58;
+	nodes[0].y = 60;
+	nodes[0].type = LF_LOCATION_TYPE_TOWN_HAMLET;
+	nodes[1].x = 66;
+	nodes[1].y = 60;
+	nodes[1].type = LF_LOCATION_TYPE_TOWN_HAMLET;
+	roads = lf_road_network_build(nodes, 2, heights, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(roads);
+	return roads;
+}
+
+static void
+test_road_ribbon(void)
+{
+	g_autoptr(LfRoadNetwork) roads = NULL;
+	g_autoptr(LfWodLocations) index = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree guint8 *ribbon = NULL;
+	g_autofree guint8 *none = NULL;
+	g_autofree gfloat *heights = NULL;
+	const LfWodPlacement *list;
+	LfWodPlacement moved;
+	guint n;
+	guint i;
+	gint x;
+	gint y;
+
+	roads = two_hamlets();
+	g_assert_cmpint(lf_road_network_get_kind(roads, 62, 60), ==, LF_ROAD_KIND_ROAD);
+	ribbon = lf_wod_locations_road_ribbon(roads, 62, 60);
+	g_assert_nonnull(ribbon);
+	/* an east-west road: the middle rows, every column */
+	n = 0;
+	for (i = 0; i < LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM; i++)
+		if (ribbon[i] != 0)
+			n++;
+	g_assert_cmpuint(n, >=, LF_TERRAIN_TILEMAP_DIM * 2);
+	g_assert_cmpuint(ribbon[64 * LF_TERRAIN_TILEMAP_DIM + 10], !=, 0);
+	g_assert_cmpuint(ribbon[10 * LF_TERRAIN_TILEMAP_DIM + 10], ==, 0);
+	/* far from it: none */
+	none = lf_wod_locations_road_ribbon(roads, 300, 300);
+	g_assert_null(none);
+
+	/* a camp on that road is flattened where it is moved to, north of
+	 * the road; the road's own rows keep their heights */
+	index = lf_wod_locations_new();
+	g_assert_true(lf_wod_locations_add_prefab(index, "Camp",
+		"<locationPrefab><height>4</height><width>4</width></locationPrefab>", -1, &error));
+	g_assert_true(lf_wod_locations_add_placements(index, "T.csv",
+		"name,type,prefab,worldX,worldY,terrainX,terrainY\n"
+		"a,0,Camp,62,60,64,64\n", -1, NULL, &error));
+	g_assert_no_error(error);
+	list = lf_wod_locations_get_placements(index, 62, 60, &n);
+	g_assert_cmpuint(n, ==, 1);
+	g_assert_cmpint(lf_wod_locations_fit_roads(index, &list[0], ribbon, NULL, &moved), ==,
+	                LF_WOD_ROAD_MOVED);
+	g_assert_cmpint(moved.terrain_x, ==, 64);
+	g_assert_cmpint(moved.terrain_y, !=, 64);
+	heights = g_new(gfloat, HD * HD);
+	for (y = 0; y < HD; y++)
+		for (x = 0; x < HD; x++)
+			heights[y * HD + x] = (gfloat)x / 1000.0f;
+	g_assert_cmpuint(lf_wod_locations_shape_terrain(index, 62, 60, heights, NULL, NULL, NULL, roads, NULL), ==, 1);
+	/* flat across the moved footprint, the slope kept south of the road */
+	g_assert_cmpfloat_with_epsilon(heights[moved.terrain_y * HD + 62], heights[moved.terrain_y * HD + 66],
+	                               1e-6f);
+	g_assert_cmpfloat_with_epsilon(heights[30 * HD + 66] - heights[30 * HD + 62], 4.0f / 1000.0f, 1e-6f);
+}
+
+/* ------------------------------------------------------------------ */
+/* the pack-gaps unit: the farms' buildings                           */
+/* ------------------------------------------------------------------ */
+
+/* a farm: its RMB block (WODFARM.RMB, building 1 enterable) */
+static const gchar FARM[] =
+	"<locationPrefab><height>17</height><width>17</width>"
+	"<object><type>5</type><objectID>0</objectID><name>WODFARM.RMB</name>"
+	"<posX>-51.2</posX><posY>0.1</posY><posZ>-51.2</posZ><scaleX>1</scaleX><scaleY>1</scaleY><scaleZ>1</scaleZ>"
+	"<groundPlane>true</groundPlane></object>"
+	"</locationPrefab>";
+
+static const gchar FARM_CSV[] =
+	"name,type,prefab,worldX,worldY,terrainX,terrainY\n"
+	"WOD_Farm,0,WOD_Farm,70,70,64,64\n";
+
+static void
+test_keys(void)
+{
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *block = NULL;
+	gint x;
+	gint y;
+	guint p;
+	guint o;
+	guint r;
+
+	key = lf_wod_locations_make_interior_key(70, 71, 3, 0x10002, "WODFARM.RMB", 1);
+	g_assert_cmpstr(key, ==, "wod:70,71:3.65538:WODFARM.RMB:1");
+	g_assert_true(lf_wod_locations_parse_interior_key(key, &x, &y, &p, &o, &block, &r));
+	g_assert_cmpint(x, ==, 70);
+	g_assert_cmpint(y, ==, 71);
+	g_assert_cmpuint(p, ==, 3);
+	g_assert_cmpuint(o, ==, 0x10002);
+	g_assert_cmpstr(block, ==, "WODFARM.RMB");
+	g_assert_cmpuint(r, ==, 1);
+	g_assert_true(lf_wod_locations_parse_interior_key(key, NULL, NULL, NULL, NULL, NULL, NULL));
+
+	/* malformed: nothing taken */
+	g_assert_false(lf_wod_locations_parse_interior_key("", NULL, NULL, NULL, NULL, NULL, NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("wod", NULL, NULL, NULL, NULL, NULL, NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("caravan:1:2.3:B:4", NULL, NULL, NULL, NULL, NULL,
+	                                                   NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("wod:70,71:3.0:B", NULL, NULL, NULL, NULL, NULL,
+	                                                   NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("wod:1000,1:3.0:B:1", NULL, NULL, NULL, NULL, NULL,
+	                                                   NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("wod:7,1:x.0:B:1", NULL, NULL, NULL, NULL, NULL,
+	                                                   NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("wod:7,1:3.0::1", NULL, NULL, NULL, NULL, NULL,
+	                                                   NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("wod:7,1:3.0:B:70000", NULL, NULL, NULL, NULL,
+	                                                   NULL, NULL));
+	g_assert_false(lf_wod_locations_parse_interior_key("wod:7,1:3:B:1", NULL, NULL, NULL, NULL, NULL,
+	                                                   NULL));
+	g_clear_pointer(&block, g_free);
+	g_assert_false(lf_wod_locations_parse_interior_key("wod:7:3.0:B:1", NULL, NULL, NULL, NULL, &block,
+	                                                   NULL));
+	g_assert_null(block);
+}
+
+/* a farm streams in with its building door leading into the block's
+ * interior: entered through activation, saved inside and loaded again
+ * by its key, left through the door; keys naming nothing fail */
+static void
+test_farm_buildings(void)
+{
+	g_autoptr(GBytes) farm_block = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfWorldTime) clock = NULL;
+	g_autoptr(LfWorld) world = NULL;
+	g_autoptr(LfWorld) loaded = NULL;
+	g_autoptr(LfActionSystem) actions = NULL;
+	g_autoptr(LfActivation) activation = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *path = NULL;
+	LfActivationResult result;
+	LfSceneObject *door;
+	LfWodStats stats;
+	LfScene *scene;
+	Bundle b;
+	guint doors;
+	guint i;
+
+	root = g_dir_make_tmp("lf-wod-farm-XXXXXX", NULL);
+	farm_block = lf_tb_rmb_interior_exterior(TRUE, 2000);
+	arena2 = lf_tl_make_spaces_world_with(root, "WODFARM.RMB", farm_block);
+	config = lf_config_new();
+	g_object_set(config, "world-view-distance", 1, NULL);
+	vfs = lf_vfs_new(arena2);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	path = g_build_filename(arena2, "WOODS.WLD", NULL);
+	woods = lf_woods_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_free(path);
+	path = g_build_filename(arena2, "MAPS.BSA", NULL);
+	maps = lf_maps_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_free(path);
+	path = g_build_filename(arena2, "BLOCKS.BSA", NULL);
+	blocks = lf_blocks_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+
+	memset(&b, 0, sizeof(b));
+	b.keep = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
+	add_text(&b, "WOD_Farm", "assets/game/mods/wod/locations/WOD_Farm.txt", FARM);
+	add_text(&b, "Farm_Locations", "assets/game/mods/wod/locations/Farm_Locations.csv", FARM_CSV);
+	bytes = lf_test_dfmod_build(NULL, b.a, b.n);
+	g_ptr_array_unref(b.keep);
+	mod = lf_dfmod_new_from_bytes(bytes, "wod-farm", &error);
+	g_assert_no_error(error);
+	lf_vfs_add_source(vfs, LF_VFS_SOURCE(mod), LF_DFMOD_OWNER_PREFIX "wod-farm");
+
+	clock = lf_world_time_new();
+	world = lf_world_new(config, hooks, assets, maps, blocks, woods, clock);
+	g_assert_true(lf_world_teleport_map_pixel(world, 70, 70, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	lf_overworld_get_wod_stats(lf_world_get_overworld(world), &stats);
+	g_assert_cmpuint(stats.locations, ==, 1);
+	g_assert_cmpuint(stats.missing, ==, 0);
+	g_assert_cmpuint(stats.doors, ==, 1);
+
+	/* the tavern's door: its building key and the interior key */
+	scene = lf_overworld_get_pixel_scene(lf_world_get_overworld(world), 70, 70);
+	g_assert_nonnull(scene);
+	door = NULL;
+	doors = 0;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *o = lf_scene_get_object(scene, i);
+
+		if (lf_scene_object_get_kind(o) != LF_SCENE_OBJECT_KIND_STATIC_DOOR)
+			continue;
+		doors++;
+		if (lf_scene_object_get_interior(o) != NULL)
+			door = o;
+	}
+	g_assert_cmpuint(doors, ==, 1);
+	g_assert_nonnull(door);
+	g_assert_cmpstr(lf_scene_object_get_interior(door), ==, "wod:70,70:0.0:WODFARM.RMB:1");
+	g_assert_nonnull(lf_scene_object_get_building(door));
+	g_assert_cmpuint(lf_scene_object_get_building(door)->record, ==, 1);
+	/* the town's start and enter flats are not the pixel's markers */
+	g_assert_cmpuint(lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START), ==, 0);
+
+	/* entered: the interior of building 1, named by its type */
+	actions = lf_action_system_new(hooks, world);
+	activation = lf_activation_new(config, hooks, world, actions);
+	g_assert_true(lf_activation_activate_object(activation, door, &result, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(result.outcome, ==, LF_ACTIVATION_OUTCOME_ENTERED_BUILDING);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_INTERIOR);
+	g_assert_cmpstr(lf_world_get_custom_interior(world), ==, "wod:70,70:0.0:WODFARM.RMB:1");
+	g_assert_cmpstr(lf_location_get_name(lf_world_get_location(world)), ==, "Tavern");
+	g_assert_cmpuint(lf_scene_get_marker_count(lf_world_get_scene(world), LF_SCENE_MARKER_ENTER), >, 0);
+
+	/* saved inside, loaded into another world by the key alone */
+	state = lf_world_save_state(world);
+	loaded = lf_world_new(config, hooks, assets, maps, blocks, woods, clock);
+	g_assert_true(lf_world_restore_state(loaded, state, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(loaded), ==, LF_SPACE_INTERIOR);
+	g_assert_cmpstr(lf_world_get_custom_interior(loaded), ==, "wod:70,70:0.0:WODFARM.RMB:1");
+
+	/* out again: back on the farm */
+	g_assert_true(lf_world_exit_interior(world, &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
+	{
+		gint x;
+		gint y;
+
+		g_assert_true(lf_world_get_map_pixel(world, &x, &y));
+		g_assert_cmpint(x, ==, 70);
+		g_assert_cmpint(y, ==, 70);
+	}
+
+	/* keys that name nothing: not found, the space unchanged */
+	g_assert_false(lf_world_enter_custom_interior(world, "wod:70,70:0.0:NOSUCH.RMB:1", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_assert_false(lf_world_enter_custom_interior(world, "wod:70,70:0.0:WODFARM.RMB:9", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+	g_assert_false(lf_world_enter_custom_interior(world, "wod:broken", &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_world_get_space(world), ==, LF_SPACE_EXTERIOR);
+
+	g_clear_object(&activation);
+	g_clear_object(&actions);
+	g_clear_object(&loaded);
+	g_clear_object(&world);
+	lf_td_rm_rf(root);
+}
+
+/* a prefab with the farm block twice: every block is placed at layout
+ * (0, 0), so its load ids are scoped by placement and object; both doors
+ * stream in (a duplicate id would be a fatal warning), each with an id
+ * and an interior key of its own */
+static const gchar FARM_TWICE[] =
+	"<locationPrefab><height>17</height><width>17</width>"
+	"<object><type>5</type><objectID>0</objectID><name>WODFARM.RMB</name>"
+	"<posX>-51.2</posX><posY>0.1</posY><posZ>-51.2</posZ><scaleX>1</scaleX><scaleY>1</scaleY><scaleZ>1</scaleZ>"
+	"<groundPlane>true</groundPlane></object>"
+	"<object><type>5</type><objectID>1</objectID><name>WODFARM.RMB</name>"
+	"<posX>51.2</posX><posY>0.1</posY><posZ>51.2</posZ><scaleX>1</scaleX><scaleY>1</scaleY><scaleZ>1</scaleZ>"
+	"<groundPlane>true</groundPlane></object>"
+	"</locationPrefab>";
+
+static void
+test_farm_two_blocks(void)
+{
+	g_autoptr(GBytes) farm_block = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(LfWoodsFile) woods = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfWorldTime) clock = NULL;
+	g_autoptr(LfWorld) world = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GHashTable) keys = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *arena2 = NULL;
+	g_autofree gchar *path = NULL;
+	LfSceneObject *first;
+	LfSceneObject *second;
+	LfWodStats stats;
+	LfScene *scene;
+	Bundle b;
+	guint i;
+
+	root = g_dir_make_tmp("lf-wod-farm2-XXXXXX", NULL);
+	farm_block = lf_tb_rmb_interior_exterior(TRUE, 2000);
+	arena2 = lf_tl_make_spaces_world_with(root, "WODFARM.RMB", farm_block);
+	config = lf_config_new();
+	g_object_set(config, "world-view-distance", 1, NULL);
+	vfs = lf_vfs_new(arena2);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	path = g_build_filename(arena2, "WOODS.WLD", NULL);
+	woods = lf_woods_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_free(path);
+	path = g_build_filename(arena2, "MAPS.BSA", NULL);
+	maps = lf_maps_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+	g_free(path);
+	path = g_build_filename(arena2, "BLOCKS.BSA", NULL);
+	blocks = lf_blocks_file_new_from_file(path, &error);
+	g_assert_no_error(error);
+
+	memset(&b, 0, sizeof(b));
+	b.keep = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
+	add_text(&b, "WOD_Farm", "assets/game/mods/wod/locations/WOD_Farm.txt", FARM_TWICE);
+	add_text(&b, "Farm_Locations", "assets/game/mods/wod/locations/Farm_Locations.csv", FARM_CSV);
+	bytes = lf_test_dfmod_build(NULL, b.a, b.n);
+	g_ptr_array_unref(b.keep);
+	mod = lf_dfmod_new_from_bytes(bytes, "wod-farm", &error);
+	g_assert_no_error(error);
+	lf_vfs_add_source(vfs, LF_VFS_SOURCE(mod), LF_DFMOD_OWNER_PREFIX "wod-farm");
+
+	clock = lf_world_time_new();
+	world = lf_world_new(config, hooks, assets, maps, blocks, woods, clock);
+	g_assert_true(lf_world_teleport_map_pixel(world, 70, 70, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	lf_overworld_get_wod_stats(lf_world_get_overworld(world), &stats);
+	g_assert_cmpuint(stats.locations, ==, 1);
+	g_assert_cmpuint(stats.missing, ==, 0);
+	g_assert_cmpuint(stats.doors, ==, 2);
+
+	scene = lf_overworld_get_pixel_scene(lf_world_get_overworld(world), 70, 70);
+	g_assert_nonnull(scene);
+	keys = g_hash_table_new(g_str_hash, g_str_equal);
+	first = NULL;
+	second = NULL;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *o = lf_scene_get_object(scene, i);
+
+		if (lf_scene_object_get_interior(o) == NULL)
+			continue;
+		g_hash_table_add(keys, (gpointer)lf_scene_object_get_interior(o));
+		if (first == NULL)
+			first = o;
+		else
+			second = o;
+	}
+	g_assert_nonnull(first);
+	g_assert_nonnull(second);
+	g_assert_cmpuint(g_hash_table_size(keys), ==, 2);
+	g_assert_true(g_hash_table_contains(keys, "wod:70,70:0.0:WODFARM.RMB:1"));
+	g_assert_true(g_hash_table_contains(keys, "wod:70,70:0.1:WODFARM.RMB:1"));
+	g_assert_cmpuint(lf_scene_object_get_load_id(first), !=, lf_scene_object_get_load_id(second));
+
+	g_clear_object(&world);
+	lf_td_rm_rf(root);
+}
+
 gint
 main(
 	gint    argc,
@@ -883,6 +1448,12 @@ main(
 	           fixture_teardown);
 	g_test_add("/wod-locations/overworld/streaming", Fixture, NULL, fixture_setup, test_streaming,
 	           fixture_teardown);
+	g_test_add_func("/wod-locations/terrain/docks", test_shape_docks);
+	g_test_add_func("/wod-locations/roads/fit", test_roads);
+	g_test_add_func("/wod-locations/roads/ribbon", test_road_ribbon);
+	g_test_add_func("/wod-locations/buildings/keys", test_keys);
+	g_test_add_func("/wod-locations/buildings/farm", test_farm_buildings);
+	g_test_add_func("/wod-locations/buildings/two-blocks", test_farm_two_blocks);
 	g_test_add("/wod-locations/overworld/overlap-and-missing", Fixture, NULL, fixture_setup,
 	           test_overlap_and_missing, fixture_teardown);
 	return g_test_run();

@@ -126,6 +126,30 @@ lf_terrain_sampler_set_streams(
 const gfloat *
 lf_terrain_sample_get_river_water(LfTerrainSample *self);
 
+/*
+ * lf_terrain_sample_add_dock_move:
+ * The pack-gaps unit: World of Daggerfall's dock @index (its place in the
+ * pixel's placement list) was moved to tile (@x, @y) when the terrain
+ * was shaped (lf_wod_locations_shape_terrain()); the scene build and the
+ * nature read it back, so they put the dock where its harbour was dug.
+ */
+void
+lf_terrain_sample_add_dock_move(
+	LfTerrainSample *self,
+	guint            index,
+	gint             x,
+	gint             y
+);
+
+/* where dock @index was moved to; FALSE when it was not */
+gboolean
+lf_terrain_sample_get_dock_move(
+	LfTerrainSample *self,
+	guint            index,
+	gint            *x,
+	gint            *y
+);
+
 G_END_DECLS
 
 #endif /* LF_TERRAIN_RIVERS_PRIVATE_H */

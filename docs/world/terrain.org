@@ -84,7 +84,7 @@ The sampler finds the location with =lf_maps_file_find_location_at_map_pixel()= 
 
 ** Ground tiles and rectangle
 
-For each block =(bx, by)= (names resolved with =lf_blocks_file_check_name()=), RMB ground tile =[tx, 15 - ty]= goes to tilemap =(origin.x + 16 bx + tx, origin.y + 16 by + ty)= when its record is below 56; a zero byte is stored as the =0xff= placeholder so texturing leaves it alone, and turned back into 0 at the end.  Records 56+ are blend space (outside city walls) and are left to the texturing pass.  The bounds of the stored tiles, grown by 3 tiles for =TownCity= and 2 otherwise, are the location rectangle (=lf_terrain_sample_get_location_rect()=).
+For each block =(bx, by)= (names resolved with =lf_blocks_file_check_name()=), RMB ground tile =[tx, 15 - ty]= goes to tilemap =(origin.x + 16 bx + tx, origin.y + 16 by + ty)= when its record is below 56; a zero byte is stored as the =0xff= placeholder so texturing leaves it alone, and turned back into 0 at the end.  Records 56+ are blend space (outside city walls) and are left to the texturing pass.  The bounds of the stored tiles, grown by 3 tiles for =TownCity= and 2 otherwise, are the location rectangle (=lf_terrain_sample_get_location_rect()=).  A sample also remembers the road network painted into it (=lf_terrain_sample_get_roads()=, the pack-gaps unit), so World of Daggerfall's placements keep off the same ribbon when the pixel's scene is built ([[file:wod-locations.org][wod-locations.org]], "Roads").
 
 ** Flattening
 

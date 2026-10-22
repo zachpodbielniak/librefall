@@ -339,6 +339,17 @@ lf_terrain_sample_get_location_indices(
 );
 
 /**
+ * lf_terrain_sample_get_roads:
+ * @self: an #LfTerrainSample
+ *
+ * Returns: (transfer none) (nullable): the road network painted into
+ *   the sample (lf_terrain_sampler_set_roads() when it was taken), or
+ *   %NULL
+ */
+LfRoadNetwork *
+lf_terrain_sample_get_roads(LfTerrainSample *self);
+
+/**
  * lf_terrain_sample_get_location_rect:
  * @self: an #LfTerrainSample
  * @out_rect: (out caller-allocates): the flattened area including the

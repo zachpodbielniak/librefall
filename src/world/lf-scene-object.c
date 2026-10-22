@@ -40,6 +40,7 @@ struct _LfSceneObject {
 	gboolean             has_building;
 	gboolean             has_static_door;
 	gboolean             open;
+	gchar               *interior;     /* a custom interior's key, nullable (pack gaps) */
 };
 
 G_DEFINE_ENUM_TYPE(LfStaticDoorType, lf_static_door_type,
@@ -61,9 +62,17 @@ lf_scene_object_dispose(GObject *object)
 }
 
 static void
+lf_scene_object_finalize(GObject *object)
+{
+	g_free(LF_SCENE_OBJECT(object)->interior);
+	G_OBJECT_CLASS(lf_scene_object_parent_class)->finalize(object);
+}
+
+static void
 lf_scene_object_class_init(LfSceneObjectClass *klass)
 {
 	G_OBJECT_CLASS(klass)->dispose = lf_scene_object_dispose;
+	G_OBJECT_CLASS(klass)->finalize = lf_scene_object_finalize;
 }
 
 static void
@@ -328,6 +337,25 @@ lf_scene_object_get_building(LfSceneObject *self)
 	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
 
 	return self->has_building ? &self->building : NULL;
+}
+
+void
+lf_scene_object_set_interior(
+	LfSceneObject *self,
+	const gchar   *key
+){
+	g_return_if_fail(LF_IS_SCENE_OBJECT(self));
+
+	g_free(self->interior);
+	self->interior = key != NULL && key[0] != '\0' ? g_strdup(key) : NULL;
+}
+
+const gchar *
+lf_scene_object_get_interior(LfSceneObject *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(self), NULL);
+
+	return self->interior;
 }
 
 void
