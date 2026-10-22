@@ -247,7 +247,7 @@ Entities are named by their load id as a decimal string (64-bit ids do not fit s
 | =ai_path_length(id)= (M7 contract) | load id | walk-grid waypoints left | |
 | =ai_dormant(id)= (M7 contract) | load id | boolean | far from the player, updated less often |
 | =knockback(id, speed, dx, dy, dz)= (M7 contract) | load id, speed, direction | =true= | =lf_enemy_ai_knockback()= |
-| =language(mobile_id)= (M7 contract) | mobile id | =LfSkill= nick that pacifies it (=none=) | |
+| =language(mobile_id)= (M7 contract) | mobile id | =LfSkill= nick that pacifies it (=none=) | an enemy pack's own =Language= when the session's catalog has the id ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
 | =level()= | none | the player's level | |
 | =attribute(name)= | =LfAttribute= nick (=strength= .. =luck=) | the player's live value | |
 | =skill(name)= | =LfSkill= nick (=hand-to-hand=, =dodging=, ...) | the player's live value | |

@@ -541,6 +541,19 @@ lf_enemy_ai_is_bashing(LfEnemyAi *self);
 LfSkill
 lf_enemy_ai_get_language_skill(gint mobile_id);
 
+/**
+ * lf_enemy_ai_get_definition_language:
+ * @definition: (nullable): an enemy definition
+ *
+ * The language of a definition: its own (an enemy pack's `Language`
+ * column, @definition->has_language), else
+ * lf_enemy_ai_get_language_skill() of its mobile id.
+ *
+ * Returns: an #LfSkill, %LF_SKILL_NONE for %NULL
+ */
+LfSkill
+lf_enemy_ai_get_definition_language(const LfMobileEnemy *definition);
+
 /* --- M12 (U12.2): tactics, telegraphs, poise --- */
 
 /**

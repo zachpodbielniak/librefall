@@ -588,6 +588,8 @@ on_damage_applied(
 	gfloat direction[3];
 	gboolean enabled;
 	gboolean blood_fall;
+	const LfMobileEnemy *bloodless;
+	gpointer subject;
 	gboolean feel;
 	guint32 seed;
 	gint64 attacker;
@@ -611,6 +613,11 @@ on_damage_applied(
 		return FALSE;
 	if (!lf_hook_event_has_field(event, "x"))
 		return FALSE;
+	subject = lf_hook_event_get_subject(event);
+	bloodless = subject != NULL && LF_IS_ENEMY(subject) &&
+	            lf_enemy_get_definition(LF_ENEMY(subject)) != NULL &&
+	            lf_enemy_get_definition(LF_ENEMY(subject))->no_blood
+	            ? lf_enemy_get_definition(LF_ENEMY(subject)) : NULL;
 	/* with combat.impact-sprays on, the combat feel's own spray (followed
 	 * through on_impact()) leaves the marks of a live target, so these
 	 * two never double; a killing blow throws no spray, so it stays ours */
@@ -656,12 +663,18 @@ on_damage_applied(
 		direction[0] = cosf(angle);
 		direction[2] = sinf(angle);
 	}
-	/* the existing spray, unchanged, and only when this hook owns it */
+	/* the existing spray, unchanged, and only when this hook owns it; an
+	 * enemy pack's NoBlood enemy leaves the marks of its splash (bone
+	 * dust, sparks), never blood */
 	if (!feel && enabled) {
-		lf_decals_spray(self, lf_world_get_collision(world), origin, direction, seed);
+		if (bloodless != NULL)
+			lf_decals_spray_kind(self, lf_world_get_collision(world), origin, direction, seed,
+			                     (gint)lf_combat_feel_impact_for_blood(bloodless->blood_index));
+		else
+			lf_decals_spray(self, lf_world_get_collision(world), origin, direction, seed);
 		self->sprays++;
 	}
-	if (blood_fall) {
+	if (blood_fall && bloodless == NULL) {
 		gint amount;
 		gint struck;
 		gint health_after;

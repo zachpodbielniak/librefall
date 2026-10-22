@@ -312,6 +312,8 @@ entity_group(LfEntity *entity)
 {
 	if (!LF_IS_ENEMY(entity) || lf_entity_get_kind(entity) != LF_ENTITY_KIND_MONSTER)
 		return LF_ENEMY_GROUP_NONE;
+	if (lf_enemy_get_definition(LF_ENEMY(entity)) != NULL)
+		return lf_formulas_enemy_group(lf_enemy_get_definition(LF_ENEMY(entity)));
 	return lf_formulas_monster_enemy_group(lf_enemy_get_mobile_id(LF_ENEMY(entity)));
 }
 

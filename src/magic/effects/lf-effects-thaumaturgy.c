@@ -671,7 +671,9 @@ pacify_magic_round(LfEffect *effect)
 	if (host == NULL || !LF_IS_ENEMY(host) || lf_entity_get_kind(host) != LF_ENTITY_KIND_MONSTER)
 		return;
 	variant = CLAMP(lf_effect_get_current_variant(effect), 0, PACIFY_VARIANTS - 1);
-	if (lf_formulas_monster_enemy_group(lf_enemy_get_mobile_id(LF_ENEMY(host))) ==
+	if ((lf_enemy_get_definition(LF_ENEMY(host)) != NULL
+	     ? lf_formulas_enemy_group(lf_enemy_get_definition(LF_ENEMY(host)))
+	     : lf_formulas_monster_enemy_group(lf_enemy_get_mobile_id(LF_ENEMY(host)))) ==
 	    pacify_groups[variant])
 		lf_enemy_set_hostile(LF_ENEMY(host), FALSE);
 }

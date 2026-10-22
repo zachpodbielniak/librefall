@@ -824,6 +824,20 @@ LfEnemyGroup
 lf_formulas_monster_enemy_group(gint mobile_id);
 
 /**
+ * lf_formulas_enemy_group:
+ * @definition: (nullable): an enemy definition
+ *
+ * The group of a definition: its own (an enemy pack's `Group` column,
+ * @definition->has_enemy_group), else lf_formulas_monster_enemy_group()
+ * of a classic monster id.
+ *
+ * Returns: the group, %LF_ENEMY_GROUP_NONE for %NULL, class enemies
+ *   without a group of their own and unknown ids
+ */
+LfEnemyGroup
+lf_formulas_enemy_group(const LfMobileEnemy *definition);
+
+/**
  * lf_formulas_enemy_type_bonus:
  * @attacker: the attacker (its career and level)
  * @target: the target

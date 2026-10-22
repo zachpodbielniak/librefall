@@ -832,6 +832,19 @@ lf_formulas_monster_enemy_group(gint mobile_id)
 	return (LfEnemyGroup)group;
 }
 
+/* a pack's own group first, then the classic monsters' table */
+LfEnemyGroup
+lf_formulas_enemy_group(const LfMobileEnemy *definition)
+{
+	if (definition == NULL)
+		return LF_ENEMY_GROUP_NONE;
+	if (definition->has_enemy_group)
+		return (LfEnemyGroup)definition->enemy_group;
+	if (lf_mobile_enemy_id_is_class(definition->id))
+		return LF_ENEMY_GROUP_NONE;
+	return lf_formulas_monster_enemy_group(definition->id);
+}
+
 /*
  * Humans first (class enemies carry the human affinity), then the
  * monster's group; DFU looks the group up by career index, which for
@@ -860,9 +873,10 @@ lf_formulas_enemy_type_bonus(
 		return 0;
 	if (target_mobile->affinity == LF_MOBILE_AFFINITY_HUMAN)
 		return attack_modifier_damage(attacker, career->humanoid_attack_modifier);
-	if (target_mobile->id >= 128)
+	/* an enemy pack's Group column names the group of any id */
+	if (target_mobile->id >= 128 && !target_mobile->has_enemy_group)
 		return 0;
-	switch (lf_formulas_monster_enemy_group(target_mobile->id)) {
+	switch (lf_formulas_enemy_group(target_mobile)) {
 	case LF_ENEMY_GROUP_UNDEAD:
 		return attack_modifier_damage(attacker, career->undead_attack_modifier);
 	case LF_ENEMY_GROUP_DAEDRA:
@@ -1085,7 +1099,14 @@ weapon_attack_damage(
 	 * silver (mobiles.yaml).  Monsters only, see enemy_type_bonus.
 	 */
 	if (target_mobile != NULL && lf_entity_get_kind(target) == LF_ENTITY_KIND_MONSTER &&
-	    target_mobile->id < 128) {
+	    target_mobile->skeletal) {
+		/* an enemy pack's Skeletal affinity: the same rule */
+		if (!table_bool("weapons", "weapons/%d/blunt", weapon_template))
+			damage /= 2;
+		if (weapon_material == MATERIAL_SILVER)
+			damage *= 2;
+	} else if (target_mobile != NULL && lf_entity_get_kind(target) == LF_ENTITY_KIND_MONSTER &&
+	           target_mobile->id < 128) {
 		if (table_bool("mobiles", "monsters/%d/edged-half", target_mobile->id) &&
 		    !table_bool("weapons", "weapons/%d/blunt", weapon_template))
 			damage /= 2;

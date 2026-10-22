@@ -18,6 +18,15 @@
  * attack, hurt, idle, spell, the corpse) with the bundle's frame counts
  * and its sidecar's scale; a save with a new id restores the sibling and
  * skips the unknown id; a malformed record still fails the restore.
+ * The columns past the classic ones: each in its definition and the
+ * report (unknown names logged); SpellRecords.json merged over the
+ * standard spells; OnHit's disease at its chance, the spiders'
+ * paralysis and a custom spell readied by the blow; a spellbook enemy
+ * casting the pack's spell; a NoBlood enemy leaving no blood decal;
+ * EquipmentTable arming a class as the class named; Language talking
+ * enemies down; a corpse prefab's corpse getting back up, a spell's kill
+ * burning it (saved); the pack's setting keeping corpses down; broken
+ * settings, prefab and spell files logged and skipped.
  */
 
 #include <librefall.h>
@@ -29,6 +38,10 @@
 #include "fixtures/lf-test-packs.h"
 #include "fixtures/lf-test-dfmod.h"
 #include "fixtures/lf-test-data.h"
+#include "fixtures/lf-test-items.h"
+#include "items/lf-items-private.h"
+
+#include <math.h>
 
 /*
  * g_test_init makes a warning fatal, and g_test_expect_message() fatals
@@ -371,8 +384,15 @@ test_loose_pack(void)
 	/* the enemy without sprites is named; the summary counts it */
 	pattern = g_strdup_printf("Test Wisp (id %d) has no sprites", LF_TEST_PACKS_MISSING);
 	g_assert_nonnull(strstr(messages, pattern));
-	g_assert_nonnull(strstr(messages, "3 new enemies, 1 classic enemies changed, 1 encounter tables "
+	g_assert_nonnull(strstr(messages, "7 new enemies, 1 classic enemies changed, 1 encounter tables "
 	                                  "replaced, 1 left out without sprites"));
+	/* the cells that name nothing librefall knows are each named */
+	g_assert_nonnull(strstr(messages, "Group \"Elementals\""));
+	g_assert_nonnull(strstr(messages, "Language \"Klingon\""));
+	g_assert_nonnull(strstr(messages, "Spellbook \"Bogus\""));
+	g_assert_nonnull(strstr(messages, "OnHit \"77\""));
+	g_assert_nonnull(strstr(messages, "columns applied: Group 3/4, Language 5/6, Spellbook 1/2, "
+	                                  "OnHit 3/4, NoBlood 1/1, EquipmentTable 3/3, corpse-prefab 1/1"));
 	assert_pack_applied(lf_session_get_enemies(session));
 
 	/* the overlay is on the game's VFS: the sprites draw from it */
@@ -651,6 +671,949 @@ test_unknown_id_skipped(void)
 	lf_ts_world_teardown(&world);
 }
 
+/* ------------------------------------------------------------------ */
+/* The columns past the classic ones                                    */
+
+/* a loose pack in a new temporary directory (transfer full) */
+static gchar *
+loose_pack(void)
+{
+	g_autoptr(GError) error = NULL;
+	gchar *dir;
+
+	dir = g_dir_make_tmp("lf-expansion-columns-XXXXXX", &error);
+	g_assert_no_error(error);
+	lf_test_packs_enemy_write_loose(dir);
+	return dir;
+}
+
+/* a session over the loose pack at @dir, a new game started */
+static LfSession *
+pack_session(
+	LfTsWorld   *world,
+	const gchar *dir
+){
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(GError) error = NULL;
+	LfSession *session;
+
+	g_object_set(world->config, "foes-expansion", TRUE, "foes-expansion-path", dir, "debug-seed", 1,
+	             NULL);
+	session = open_or_fail(world, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(session);
+	options = lf_new_game_options_new_from_config(world->config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	return session;
+}
+
+static LfEnemy *
+spawn_at(
+	LfSession *session,
+	gint       mobile_id,
+	gfloat     x,
+	gfloat     z
+){
+	g_autoptr(GError) error = NULL;
+	LfEnemy *enemy;
+	gfloat feet[3];
+
+	lf_entity_get_position(LF_ENTITY(lf_session_get_player(session)), feet);
+	feet[0] += x;
+	feet[2] += z;
+	enemy = lf_entity_manager_spawn_enemy(lf_session_get_entities(session), mobile_id, feet, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(enemy);
+	return enemy;
+}
+
+static void
+assert_report(
+	LfEnemyCatalog *catalog,
+	const gchar    *column,
+	guint           set,
+	guint           applied
+){
+	guint s;
+	guint a;
+
+	g_assert_true(lf_enemy_expansion_get_column_report(catalog, column, &s, &a));
+	g_assert_cmpuint(s, ==, set);
+	g_assert_cmpuint(a, ==, applied);
+}
+
+/* every column's meaning lands in the definitions */
+static void
+test_columns(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *dir = NULL;
+	LfEnemyCatalog *catalog;
+	const LfMobileEnemy *goblin;
+	const LfMobileEnemy *shade;
+	const LfMobileEnemy *hexer;
+	const LfMobileEnemy *regrower;
+	const LfMobileEnemy *druid;
+	const LfMobileEnemy *rider;
+	const LfMobileEnemy *sentry;
+
+	lf_ts_world_setup(&world);
+	dir = loose_pack();
+	session = pack_session(&world, dir);
+	catalog = lf_session_get_enemies(session);
+	goblin = lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_MONSTER);
+	shade = lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_SHADE);
+	hexer = lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_HEXER);
+	regrower = lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_REGROWER);
+	druid = lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_CLASS);
+	rider = lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_RIDER);
+	sentry = lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_SENTRY);
+	g_assert_nonnull(goblin);
+	g_assert_nonnull(shade);
+	g_assert_nonnull(hexer);
+	g_assert_nonnull(regrower);
+	g_assert_nonnull(sentry);
+
+	/* --- Group: the pack's own, an unknown one is none --- */
+	g_assert_cmpint(lf_formulas_enemy_group(goblin), ==, LF_ENEMY_GROUP_HUMANOID);
+	g_assert_cmpint(lf_formulas_enemy_group(shade), ==, LF_ENEMY_GROUP_UNDEAD);
+	g_assert_true(hexer->has_enemy_group);
+	g_assert_cmpint(lf_formulas_enemy_group(hexer), ==, LF_ENEMY_GROUP_NONE);
+	/* a class file without the column keeps the classic rule */
+	g_assert_false(druid->has_enemy_group);
+	g_assert_cmpint(lf_formulas_enemy_group(druid), ==, LF_ENEMY_GROUP_NONE);
+
+	/* --- Language: an empty cell is none (never talked down) --- */
+	g_assert_cmpint(lf_enemy_ai_get_definition_language(goblin), ==, LF_SKILL_ORCISH);
+	g_assert_cmpint(lf_enemy_ai_get_definition_language(shade), ==, LF_SKILL_NONE);
+	g_assert_cmpint(lf_enemy_ai_get_definition_language(hexer), ==, LF_SKILL_NONE);
+	/* the rider's Streetwise where the classic id rule says Etiquette */
+	g_assert_cmpint(lf_enemy_ai_get_language_skill(LF_TEST_PACKS_RIDER), ==, LF_SKILL_ETIQUETTE);
+	g_assert_cmpint(lf_enemy_ai_get_definition_language(rider), ==, LF_SKILL_STREETWISE);
+	g_assert_cmpint(lf_enemy_ai_get_definition_language(sentry), ==, LF_SKILL_ETIQUETTE);
+
+	/* --- Spellbook: ids, a classic monster's list, the class sets --- */
+	g_assert_true(hexer->has_spellbook);
+	g_assert_false(hexer->spellbook_class);
+	g_assert_cmpuint(hexer->n_spellbook, ==, 3);
+	g_assert_cmpint(hexer->spellbook[0], ==, 500);
+	g_assert_cmpint(hexer->spellbook[1], ==, 14);    /* the fire daedra's list */
+	g_assert_cmpint(hexer->spellbook[2], ==, 25);
+	g_assert_true(druid->has_spellbook);
+	g_assert_true(druid->spellbook_class);
+	g_assert_false(goblin->has_spellbook);
+
+	/* --- OnHit: known codes kept, an unknown one is nothing --- */
+	g_assert_cmpint(goblin->on_hit, ==, 1);
+	g_assert_cmpint(shade->on_hit, ==, 3);
+	g_assert_cmpint(hexer->on_hit, ==, 10);
+	g_assert_cmpint(regrower->on_hit, ==, 0);
+
+	/* --- NoBlood: the classic bloodless splash --- */
+	g_assert_true(shade->no_blood);
+	g_assert_cmpint(shade->blood_index, ==, 2);
+	g_assert_cmpint(lf_combat_feel_impact_for_blood(shade->blood_index), ==, LF_IMPACT_KIND_SPARKS);
+	g_assert_false(goblin->no_blood);
+	g_assert_cmpint(goblin->blood_index, ==, 0);
+
+	/* --- Affinity Skeletal: undead with the skeletal warrior's rule --- */
+	g_assert_true(shade->skeletal);
+	g_assert_cmpint(shade->affinity, ==, LF_MOBILE_AFFINITY_UNDEAD);
+
+	/* --- EquipmentTable: the class whose rules arm it --- */
+	g_assert_cmpint(lf_mobile_enemy_get_equipment_id(druid), ==, 128);
+	g_assert_cmpint(lf_mobile_enemy_get_equipment_id(rider), ==, 136);
+	g_assert_cmpint(lf_mobile_enemy_get_equipment_id(sentry), ==, 146);
+	g_assert_cmpint(lf_mobile_enemy_get_equipment_id(goblin), ==, LF_TEST_PACKS_MONSTER);
+
+	/* --- the corpse prefab --- */
+	g_assert_cmpfloat_with_epsilon(regrower->respawn_seconds, 2.0f, 1e-6);
+	g_assert_cmpint(regrower->ash_texture_archive, ==, LF_TEST_PACKS_MONSTER_TEX);
+	g_assert_cmpint(regrower->ash_texture_record, ==, 18);
+	g_assert_cmpfloat(goblin->respawn_seconds, ==, 0.0f);
+
+	/* --- the report: rows that set each column, applied --- */
+	assert_report(catalog, "Group", 4, 3);
+	assert_report(catalog, "Language", 6, 5);
+	assert_report(catalog, "Spellbook", 2, 1);
+	assert_report(catalog, "OnHit", 4, 3);
+	assert_report(catalog, "NoBlood", 1, 1);
+	assert_report(catalog, "EquipmentTable", 3, 3);
+	assert_report(catalog, "corpse-prefab", 1, 1);
+	assert_report(catalog, "setting:DisableTrollRespawn", 1, 1);
+	g_assert_false(lf_enemy_expansion_get_column_report(catalog, "NoSuchColumn", NULL, NULL));
+
+	g_clear_object(&session);
+	lf_td_rm_rf(dir);
+	lf_ts_world_teardown(&world);
+}
+
+/* SpellRecords.json merged over the standard spells */
+static void
+test_spell_records(void)
+{
+	g_autoptr(LfEffectRegistry) registry = NULL;
+	g_autoptr(LfEffectBundleSettings) leech = NULL;
+	g_autoptr(LfEffectBundleSettings) odd = NULL;
+	g_autoptr(LfEffectBundleSettings) renamed = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *text = NULL;
+	guint loaded;
+	guint skipped;
+
+	registry = lf_effect_registry_new_builtin();
+	dir = loose_pack();
+	path = g_build_filename(dir, "SpellRecords.json", NULL);
+	g_assert_true(g_file_get_contents(path, &text, NULL, NULL));
+
+	/* --- three castable, three skipped (502 has nothing implemented) --- */
+	g_test_expect_message("Librefall", G_LOG_LEVEL_MESSAGE, "*spell 501 (!Test Odd): effect 99/3 is "
+	                      "not implemented*");
+	g_test_expect_message("Librefall", G_LOG_LEVEL_MESSAGE, "*spell 502 (!Test Nothing): effect 98/0*");
+	g_test_expect_message("Librefall", G_LOG_LEVEL_MESSAGE, "*spell 502 (!Test Nothing) cannot be cast*");
+	g_test_expect_message("Librefall", G_LOG_LEVEL_MESSAGE, "*entry 4 is not an object*");
+	g_test_expect_message("Librefall", G_LOG_LEVEL_MESSAGE, "*entry 5 has no spell index*");
+	g_assert_true(lf_effect_registry_merge_spell_records(registry, text, -1, "test", &loaded,
+	                                                     &skipped, &error));
+	g_test_assert_expected_messages();
+	g_assert_no_error(error);
+	g_assert_cmpuint(loaded, ==, 3);
+	g_assert_cmpuint(skipped, ==, 3);
+	g_assert_cmpuint(lf_effect_registry_get_mod_spell_count(registry), ==, 4);
+
+	/* --- a custom spell as a castable bundle; the unknown slot left out --- */
+	leech = lf_effect_registry_classic_spell_settings(registry, 500, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(leech->name, ==, "!Test Leech");
+	g_assert_cmpuint(leech->effects->len, ==, 1);
+	g_assert_cmpint(leech->target, ==, LF_EFFECT_TARGET_TOUCH);
+	odd = lf_effect_registry_classic_spell_settings(registry, 501, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(odd->effects->len, ==, 1);
+	g_assert_null(lf_effect_registry_classic_spell_settings(registry, 502, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_NOT_FOUND);
+	g_clear_error(&error);
+
+	/* --- a later merge keeps what it does not give; another SPELLS.STD
+	 * keeps the mods' records --- */
+	g_assert_true(lf_effect_registry_merge_spell_records(registry,
+		"[ { \"index\": 500, \"spellName\": \"!Renamed\" } ]", -1, NULL, &loaded, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(loaded, ==, 1);
+	lf_effect_registry_set_standard_spells(registry, NULL);
+	renamed = lf_effect_registry_classic_spell_settings(registry, 500, &error);
+	g_assert_no_error(error);
+	g_assert_cmpstr(renamed->name, ==, "!Renamed");
+	g_assert_cmpuint(renamed->effects->len, ==, 1);
+
+	/* --- broken files: nothing merged --- */
+	g_assert_false(lf_effect_registry_merge_spell_records(registry, "[ { \"index\": ", -1, NULL, NULL,
+	                                                      NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_effect_registry_merge_spell_records(registry, "{ \"index\": 9 }", -1, NULL, NULL,
+	                                                      NULL, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_cmpuint(lf_effect_registry_get_mod_spell_count(registry), ==, 4);
+	lf_td_rm_rf(dir);
+}
+
+/* the ready spell's name of @enemy, NULL for none */
+static const gchar *
+ready_spell(LfEnemy *enemy)
+{
+	LfEffectBundle *bundle;
+
+	bundle = lf_effect_manager_get_ready_spell(lf_entity_get_effects(LF_ENTITY(enemy)));
+	return bundle != NULL ? lf_effect_bundle_get_settings(bundle)->name : NULL;
+}
+
+/* OnHit: a disease at its chance, the spiders' paralysis, a custom spell */
+static void
+test_on_hit(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *dir = NULL;
+	LfEntity *player;
+	LfEnemy *goblin;
+	LfEnemy *shade;
+	LfEnemy *hexer;
+	LfEnemy *regrower;
+	guint infections;
+	guint i;
+
+	lf_ts_world_setup(&world);
+	dir = loose_pack();
+	session = pack_session(&world, dir);
+	player = LF_ENTITY(lf_session_get_player(session));
+	goblin = spawn_at(session, LF_TEST_PACKS_MONSTER, 1.0f, 0.0f);
+	shade = spawn_at(session, LF_TEST_PACKS_SHADE, -1.0f, 0.0f);
+	hexer = spawn_at(session, LF_TEST_PACKS_HEXER, 0.0f, 1.0f);
+	regrower = spawn_at(session, LF_TEST_PACKS_REGROWER, 0.0f, -1.0f);
+	/*
+	 * Placed enemies' load ids (a dungeon's, as the game's are): the
+	 * damage hook's on-hit rules take an attacker id below G_MAXINT64,
+	 * and a run-time spawn's dynamic id is above it.
+	 */
+	lf_entity_set_load_id(LF_ENTITY(goblin), 7701);
+	lf_entity_set_load_id(LF_ENTITY(shade), 7702);
+	lf_entity_set_load_id(LF_ENTITY(hexer), 7703);
+	lf_entity_set_load_id(LF_ENTITY(regrower), 7704);
+
+	/* --- code 1: the rat's disease, 5 % of the blows that land (less
+	 * the player's saving throw; a level 1 player is never infected) --- */
+	lf_entity_set_level(player, 5);
+	infections = 0;
+	for (i = 0; i < 2000; i++) {
+		guint before;
+
+		lf_entity_set_health(player, lf_entity_get_max_health(player));
+		before = lf_effect_manager_get_bundle_count(lf_entity_get_effects(player));
+		lf_entity_damage(player, 1, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(goblin));
+		if (lf_effect_manager_get_bundle_count(lf_entity_get_effects(player)) > before) {
+			infections++;
+			lf_effect_manager_clear(lf_entity_get_effects(player));
+		lf_entity_set_magicka(LF_ENTITY(hexer), lf_entity_get_max_magicka(LF_ENTITY(hexer)));
+		}
+	}
+	g_test_message("code 1: %u infections in 2000 blows", infections);
+	g_assert_cmpuint(infections, >=, 25);
+	g_assert_cmpuint(infections, <=, 170);
+
+	/* --- code 3: the spiders' paralysis readied (spell 66) --- */
+	g_assert_null(ready_spell(shade));
+	lf_entity_set_health(player, lf_entity_get_max_health(player));
+	lf_entity_damage(player, 1, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(shade));
+	g_assert_cmpstr(ready_spell(shade), ==, "Test Spider Touch");
+
+	/* --- code 10: the pack's own spell 500 --- */
+	lf_entity_damage(player, 1, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(hexer));
+	g_assert_cmpstr(ready_spell(hexer), ==, "!Test Leech");
+
+	/* --- an unknown code: the blow does nothing more; a spell's blow
+	 * is no hit --- */
+	lf_entity_damage(player, 1, LF_DAMAGE_SOURCE_HAND_TO_HAND, LF_ENTITY(regrower));
+	g_assert_null(ready_spell(regrower));
+	lf_entity_damage(player, 1, LF_DAMAGE_SOURCE_SPELL, LF_ENTITY(goblin));
+	g_assert_null(ready_spell(goblin));
+
+	g_clear_object(&session);
+	lf_td_rm_rf(dir);
+	lf_ts_world_teardown(&world);
+}
+
+/* counts the session's "Save versus spell made." lines */
+static void
+on_save_message(
+	LfSession   *session,
+	const gchar *text,
+	gpointer     user_data
+){
+	(void)session;
+	if (g_strcmp0(text, "Save versus spell made.") == 0)
+		(*(guint *)user_data)++;
+}
+
+/* Spellbook: the enemy learns the pack's spell and casts it */
+static void
+test_spellbook_casts(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autoptr(GError) error = NULL;
+	LfSpellbook *book;
+	LfEntity *player;
+	LfEnemy *hexer;
+	gfloat at[3];
+	gint health;
+	guint saves;
+	guint casts;
+	guint i;
+
+	lf_ts_world_setup(&world);
+	dir = loose_pack();
+	session = pack_session(&world, dir);
+	player = LF_ENTITY(lf_session_get_player(session));
+	g_assert_cmpuint(lf_effect_registry_get_mod_spell_count(
+		lf_magic_get_registry(lf_session_get_magic(session))), ==, 4);
+	hexer = spawn_at(session, LF_TEST_PACKS_HEXER, 1.0f, 0.0f);
+
+	/* the custom spell learnt (the session hands spells out with the
+	 * starting equipment, which the synthetic world without FALL.EXE has
+	 * not: assigned here as the spawn would); the fire daedra's ids need
+	 * SPELLS.STD */
+	if (lf_spellbook_get_count(lf_entity_get_spellbook(LF_ENTITY(hexer))) == 0)
+		g_assert_true(lf_enemy_spells_assign(hexer, lf_session_get_magic(session), &error));
+	g_assert_no_error(error);
+	book = lf_entity_get_spellbook(LF_ENTITY(hexer));
+	g_assert_cmpuint(lf_spellbook_get_count(book), ==, 1);
+	g_assert_cmpstr(lf_spellbook_get_spell(book, 0)->name, ==, "!Test Leech");
+	g_assert_cmpint(lf_entity_get_magicka(LF_ENTITY(hexer)), >, 0);
+
+	/* within touch range, aimed at its target, it casts it: the leech
+	 * takes health */
+	lf_enemy_ai_set_target(lf_enemy_get_ai(hexer), player);
+	/* a weak will saves seldom against spells */
+	lf_entity_set_permanent_attribute(player, LF_ATTRIBUTE_WILLPOWER, 1);
+	lf_entity_set_permanent_attribute(player, LF_ATTRIBUTE_LUCK, 1);
+	health = lf_entity_get_health(player);
+	casts = 0;
+	/* the spell reaches the player: the leech takes health, or the
+	 * player saves against it; a cast is tried again until it took */
+	saves = 0;
+	g_signal_connect(session, "message", G_CALLBACK(on_save_message), &saves);
+	for (i = 0; i < 40 && lf_entity_get_health(player) >= health; i++) {
+		guint k;
+
+		lf_effect_manager_clear(lf_entity_get_effects(player));
+		/* back within touch reach (its brain moves it between tries) */
+		lf_entity_get_position(player, at);
+		at[0] += 1.0f;
+		lf_entity_set_position(LF_ENTITY(hexer), at);
+		if (lf_enemy_spells_try_cast(hexer, session, player, &error))
+			casts++;
+		g_assert_no_error(error);
+		for (k = 0; k < 10; k++)
+			lf_session_step(session, 1.0 / 30.0);
+	}
+	g_test_message("the leech: %u casts, %u saved against, health %d -> %d", casts, saves, health,
+	               lf_entity_get_health(player));
+	g_signal_handlers_disconnect_by_func(session, (gpointer)on_save_message, &saves);
+	g_assert_cmpuint(casts, >, 0);
+	g_assert_true(lf_entity_get_health(player) < health || saves > 0);
+
+	/* a pack class with "Class" learns no ids of its own here */
+	g_assert_true(lf_enemy_catalog_lookup(lf_session_get_enemies(session),
+	                                      LF_TEST_PACKS_CLASS)->spellbook_class);
+	g_clear_object(&session);
+	lf_td_rm_rf(dir);
+	lf_ts_world_teardown(&world);
+}
+
+/* ------------------------------------------------------------------ */
+/* NoBlood, EquipmentTable, Language and the corpses that get back up   */
+
+static void
+tri(
+	LfCollisionGeometry *g,
+	gfloat ax, gfloat ay, gfloat az,
+	gfloat bx, gfloat by, gfloat bz,
+	gfloat cx, gfloat cy, gfloat cz
+){
+	gfloat a[3];
+	gfloat b[3];
+	gfloat c[3];
+
+	a[0] = ax; a[1] = ay; a[2] = az;
+	b[0] = bx; b[1] = by; b[2] = bz;
+	c[0] = cx; c[1] = cy; c[2] = cz;
+	lf_collision_geometry_append_triangle(g, a, b, c, LF_COLLISION_TAG_STATIC);
+}
+
+/* an axis-aligned box of twelve triangles */
+static void
+box(
+	LfCollisionGeometry *g,
+	gfloat x0, gfloat y0, gfloat z0,
+	gfloat x1, gfloat y1, gfloat z1
+){
+	tri(g, x0, y0, z0, x1, y0, z0, x1, y0, z1);
+	tri(g, x0, y0, z0, x1, y0, z1, x0, y0, z1);
+	tri(g, x0, y1, z0, x1, y1, z1, x1, y1, z0);
+	tri(g, x0, y1, z0, x0, y1, z1, x1, y1, z1);
+	tri(g, x0, y0, z0, x0, y1, z1, x0, y1, z0);
+	tri(g, x0, y0, z0, x0, y0, z1, x0, y1, z1);
+	tri(g, x1, y0, z0, x1, y1, z0, x1, y1, z1);
+	tri(g, x1, y0, z0, x1, y1, z1, x1, y0, z1);
+	tri(g, x0, y0, z0, x1, y1, z0, x1, y0, z0);
+	tri(g, x0, y0, z0, x0, y1, z0, x1, y1, z0);
+	tri(g, x0, y0, z1, x1, y0, z1, x1, y1, z1);
+	tri(g, x0, y0, z1, x1, y1, z1, x0, y1, z1);
+}
+
+/* a closed room: floor top at y = 0, ceiling bottom at @height */
+static void
+room(
+	LfCollisionGeometry *g,
+	gfloat x0, gfloat z0,
+	gfloat x1, gfloat z1,
+	gfloat height
+){
+	box(g, x0, -1.0f, z0, x1, 0.0f, z1);
+	box(g, x0, height, z0, x1, height + 1.0f, z1);
+	box(g, x0 - 1.0f, 0.0f, z0, x0, height, z1);
+	box(g, x1, 0.0f, z0, x1 + 1.0f, height, z1);
+	box(g, x0, 0.0f, z0 - 1.0f, x1, height, z0);
+	box(g, x0, 0.0f, z1, x1, height, z1 + 1.0f);
+}
+
+#define ROOM_X (8000.0f)
+#define ROOM_Y (80.0f)
+#define ROOM_Z (8000.0f)
+
+static void
+place(
+	LfEntity *entity,
+	gfloat    x,
+	gfloat    y,
+	gfloat    z
+){
+	gfloat feet[3];
+
+	feet[0] = x;
+	feet[1] = y;
+	feet[2] = z;
+	lf_entity_set_position(entity, feet);
+}
+
+/* the decals one blow at @enemy (in the room) leaves; their kinds counted */
+static void
+blow_marks(
+	LfSession *session,
+	LfEnemy   *enemy,
+	guint     *out_blood,
+	guint     *out_other
+){
+	g_autoptr(LfDecals) decals = NULL;
+	guint i;
+
+	decals = lf_decals_new(lf_session_get_config(session));
+	lf_decals_attach(decals, session);
+	place(LF_ENTITY(enemy), ROOM_X, ROOM_Y, ROOM_Z);
+	lf_entity_set_max_health(LF_ENTITY(enemy), 500);
+	lf_entity_set_health(LF_ENTITY(enemy), 500);
+	g_assert_cmpint(lf_entity_damage(LF_ENTITY(enemy), 30, LF_DAMAGE_SOURCE_MELEE,
+	                                 LF_ENTITY(lf_session_get_player(session))), ==, 30);
+	*out_blood = 0;
+	*out_other = 0;
+	for (i = 0; i < lf_decals_get_count(decals); i++) {
+		LfDecal decal;
+
+		g_assert_true(lf_decals_get_decal(decals, i, &decal));
+		if (decal.kind == (gint)LF_IMPACT_KIND_BLOOD)
+			(*out_blood)++;
+		else
+			(*out_other)++;
+	}
+	lf_decals_attach(decals, NULL);
+}
+
+/* NoBlood: the bloodless splash's marks, no blood and no blood fall */
+static void
+test_no_blood(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfCollisionGeometry) geometry = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	LfEnemy *goblin;
+	LfEnemy *shade;
+	gfloat origin[3];
+	guint blood;
+	guint other;
+
+	lf_ts_world_setup(&world);
+	dir = loose_pack();
+	session = pack_session(&world, dir);
+	geometry = lf_collision_geometry_new();
+	room(geometry, -8.0f, -8.0f, 8.0f, 8.0f, 4.0f);
+	origin[0] = ROOM_X;
+	origin[1] = ROOM_Y;
+	origin[2] = ROOM_Z;
+	g_assert_cmpuint(lf_collision_world_add_static(lf_world_get_collision(lf_session_get_world(session)),
+	                                               geometry, origin, &error), >, 0);
+	g_assert_no_error(error);
+	g_object_set(lf_session_get_config(session), "video-blood-decals", TRUE, "video-blood-fall", TRUE,
+	             "combat-impact-sprays", FALSE, NULL);
+
+	goblin = spawn_at(session, LF_TEST_PACKS_MONSTER, 1.0f, 0.0f);
+	shade = spawn_at(session, LF_TEST_PACKS_SHADE, -1.0f, 0.0f);
+	blow_marks(session, goblin, &blood, &other);
+	g_assert_cmpuint(blood, >, 0);
+	blow_marks(session, shade, &blood, &other);
+	g_assert_cmpuint(blood, ==, 0);
+	g_assert_cmpuint(other, >, 0);
+
+	g_clear_object(&session);
+	lf_td_rm_rf(dir);
+	lf_ts_world_teardown(&world);
+}
+
+/* the weapons' highest material in @items, -1 for none */
+static gint
+best_weapon(LfItemCollection *items)
+{
+	gint best;
+	guint i;
+
+	best = -1;
+	for (i = 0; i < lf_item_collection_get_count(items); i++) {
+		LfItem *item;
+
+		item = lf_item_collection_get_item(items, i);
+		if (lf_item_is_weapon(item))
+			best = MAX(best, lf_item_get_material(item));
+	}
+	return best;
+}
+
+/* the names of @items, one line */
+static gchar *
+names(LfItemCollection *items)
+{
+	GString *out;
+	guint i;
+
+	out = g_string_new(NULL);
+	for (i = 0; i < lf_item_collection_get_count(items); i++) {
+		g_autofree gchar *name = NULL;
+
+		name = lf_item_get_name(lf_item_collection_get_item(items, i));
+		g_string_append_printf(out, "%s; ", name);
+	}
+	return g_string_free(out, FALSE);
+}
+
+/* EquipmentTable: a class is armed (and its body filled) as the class named */
+static void
+test_equipment_table(void)
+{
+	g_autoptr(LfItemTemplateTable) templates = NULL;
+	g_autoptr(LfLootGenerator) generator = NULL;
+	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfMobileEnemy) sentry = NULL;
+	g_autoptr(LfMobileEnemy) watch = NULL;
+	g_autoptr(LfMobileEnemy) plain = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *root = NULL;
+	gint watch_total;
+	gint plain_total;
+	guint seed;
+
+	templates = lf_ti_template_table();
+	generator = lf_ti_loot_generator(templates);
+	dir = loose_pack();
+	root = g_dir_make_tmp("lf-expansion-root-XXXXXX", &error);
+	g_assert_no_error(error);
+	vfs = lf_vfs_new(root);
+	lf_vfs_add_overlay(vfs, dir, "test");
+	catalog = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_enemy_expansion_load(catalog, vfs, lf_tables_get_default()), ==, 7);
+
+	/* the sentry, the same row as the city watch, and as itself */
+	sentry = lf_mobile_enemy_copy(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_SENTRY));
+	g_free(sentry->loot_table_key);
+	sentry->loot_table_key = g_strdup("");
+	sentry->map_chance = 0;
+	watch = lf_mobile_enemy_copy(sentry);
+	watch->id = 146;
+	watch->equipment_id = 0;
+	plain = lf_mobile_enemy_copy(sentry);
+	plain->equipment_id = 0;
+
+	watch_total = 0;
+	plain_total = 0;
+	for (seed = 1; seed <= 40; seed++) {
+		g_autoptr(LfItemCollection) a = NULL;
+		g_autoptr(LfItemCollection) b = NULL;
+		g_autoptr(LfItemCollection) c = NULL;
+		g_autoptr(LfRandom) ra = NULL;
+		g_autoptr(LfRandom) rb = NULL;
+		g_autoptr(LfRandom) rc = NULL;
+		g_autofree gchar *na = NULL;
+		g_autofree gchar *nb = NULL;
+
+		a = lf_item_collection_new();
+		b = lf_item_collection_new();
+		c = lf_item_collection_new();
+		ra = lf_random_new(seed);
+		rb = lf_random_new(seed);
+		rc = lf_random_new(seed);
+		lf_loot_generator_generate_for_definition(generator, sentry, LF_ENTITY_KIND_CLASS, 30, ra, TRUE,
+		                                          a);
+		lf_loot_generator_generate_for_definition(generator, watch, LF_ENTITY_KIND_CLASS, 30, rb, TRUE, b);
+		lf_loot_generator_generate_for_definition(generator, plain, LF_ENTITY_KIND_CLASS, 30, rc, TRUE, c);
+		/* what the sentry's body holds is the city watch's, item for item */
+		na = names(a);
+		nb = names(b);
+		g_assert_cmpstr(na, ==, nb);
+		g_assert_cmpuint(lf_item_collection_get_count(a), >, 0);
+		/* the city watch's metal is rolled for level 1 */
+		watch_total += MAX(best_weapon(a), 0);
+		plain_total += MAX(best_weapon(c), 0);
+	}
+	/* as itself, a level 30 class finds better metal */
+	g_test_message("weapon materials over 40 rolls: as the city watch %d, as itself %d", watch_total,
+	               plain_total);
+	g_assert_cmpint(watch_total, <, plain_total);
+	lf_td_rm_rf(dir);
+	g_rmdir(root);
+}
+
+/*
+ * talked_down:
+ * Twelve enemies of @mobile_id in a ring round an unarmed speaker of
+ * Orcish (skill 100, Personality 100) in a closed room; how many are
+ * no longer hostile after their first sight of the speaker.
+ */
+static guint
+talked_down(gint mobile_id)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfRandom) random = NULL;
+	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(LfEntityManager) manager = NULL;
+	g_autoptr(LfPlayer) player = NULL;
+	g_autoptr(LfCollisionGeometry) geometry = NULL;
+	g_autoptr(LfCollisionWorld) collision = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) enemies = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *root = NULL;
+	guint calm;
+	guint i;
+
+	config = lf_config_new();
+	hooks = lf_hook_bus_new();
+	random = lf_random_new(77);
+	dir = loose_pack();
+	root = g_dir_make_tmp("lf-expansion-root-XXXXXX", &error);
+	g_assert_no_error(error);
+	vfs = lf_vfs_new(root);
+	lf_vfs_add_overlay(vfs, dir, "test");
+	catalog = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_enemy_expansion_load(catalog, vfs, lf_tables_get_default()), ==, 7);
+	manager = lf_entity_manager_new(config, hooks, NULL, catalog, random);
+
+	/* --- an unarmed speaker of Orcish --- */
+	player = lf_player_new("Speaker", NULL);
+	lf_entity_set_hook_bus(LF_ENTITY(player), hooks);
+	lf_player_set_weapon_ready(player, FALSE);
+	lf_entity_set_skill(LF_ENTITY(player), LF_SKILL_ORCISH, 100);
+	lf_entity_set_permanent_attribute(LF_ENTITY(player), LF_ATTRIBUTE_PERSONALITY, 100);
+	lf_entity_manager_set_player(manager, player);
+	place(LF_ENTITY(player), 0.0f, 0.0f, 0.0f);
+	geometry = lf_collision_geometry_new();
+	room(geometry, -12.0f, -12.0f, 12.0f, 12.0f, 4.0f);
+	collision = lf_collision_world_new();
+	g_assert_true(lf_collision_world_set_static(collision, geometry, &error));
+	g_assert_no_error(error);
+	lf_entity_manager_set_collision_world(manager, collision);
+
+	/* --- the ring, facing in, then a few seconds --- */
+	enemies = g_ptr_array_new();
+	for (i = 0; i < 12; i++) {
+		gfloat feet[3];
+		gfloat angle;
+		LfEnemy *enemy;
+
+		angle = (gfloat)i * 2.0f * (gfloat)G_PI / 12.0f;
+		feet[0] = 4.0f * cosf(angle);
+		feet[1] = 0.0f;
+		feet[2] = 4.0f * sinf(angle);
+		enemy = lf_entity_manager_spawn_enemy(manager, mobile_id, feet, &error);
+		g_assert_no_error(error);
+		g_ptr_array_add(enemies, enemy);
+	}
+	for (i = 0; i < 300; i++)
+		lf_entity_manager_update(manager, 1.0f / 30.0f);
+
+	calm = 0;
+	for (i = 0; i < enemies->len; i++)
+		if (!lf_enemy_is_hostile(LF_ENEMY(g_ptr_array_index(enemies, i))))
+			calm++;
+	g_clear_object(&manager);
+	lf_td_rm_rf(dir);
+	g_rmdir(root);
+	return calm;
+}
+
+/* Language: a speaker of the pack's language talks its enemies down */
+static void
+test_language_pacifies(void)
+{
+	guint goblins;
+	guint shades;
+
+	goblins = talked_down(LF_TEST_PACKS_MONSTER);
+	shades = talked_down(LF_TEST_PACKS_SHADE);
+	g_test_message("pacified: %u of 12 goblins (Orcish), %u of 12 shades (no language)", goblins,
+	               shades);
+	g_assert_cmpuint(goblins, >, 0);
+	g_assert_cmpuint(shades, ==, 0);
+}
+
+static void
+on_session_message(
+	LfSession   *session,
+	const gchar *text,
+	gpointer     user_data
+){
+	(void)session;
+	g_string_append_printf((GString *)user_data, "%s\n", text);
+}
+
+/* steps @session for @seconds */
+static void
+run_for(
+	LfSession *session,
+	gdouble    seconds
+){
+	gdouble t;
+
+	for (t = 0.0; t < seconds; t += 0.1)
+		lf_session_step(session, 0.1);
+}
+
+/* the corpse prefab: up again after its time; a spell's kill stays down */
+static void
+test_corpse_gets_up(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GString) messages = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(LfEnemy) copy = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	LfEnemy *regrower;
+	LfEntity *player;
+
+	lf_ts_world_setup(&world);
+	dir = loose_pack();
+	session = pack_session(&world, dir);
+	player = LF_ENTITY(lf_session_get_player(session));
+	messages = g_string_new(NULL);
+	g_signal_connect(session, "message", G_CALLBACK(on_session_message), messages);
+	g_object_set(lf_session_get_config(session), "debug-god-mode", TRUE, NULL);
+	regrower = spawn_at(session, LF_TEST_PACKS_REGROWER, 2.0f, 0.0f);
+
+	/* --- a blade's kill: down, then up again whole --- */
+	lf_entity_damage(LF_ENTITY(regrower), 10000, LF_DAMAGE_SOURCE_MELEE, player);
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(regrower)));
+	run_for(session, 1.0);
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(regrower)));
+	g_assert_true(lf_mobile_billboard_is_corpse(lf_enemy_get_billboard(regrower)));
+	run_for(session, 2.0);
+	g_assert_false(lf_entity_is_dead(LF_ENTITY(regrower)));
+	g_assert_cmpint(lf_entity_get_health(LF_ENTITY(regrower)), ==,
+	                lf_entity_get_max_health(LF_ENTITY(regrower)));
+	g_assert_false(lf_mobile_billboard_is_corpse(lf_enemy_get_billboard(regrower)));
+	g_assert_null(lf_enemy_get_corpse(regrower));
+	g_assert_nonnull(strstr(messages->str, "Test Regrower rises again"));
+
+	/* --- a spell's kill: burnt, the ash corpse, down for good --- */
+	lf_entity_damage(LF_ENTITY(regrower), 10000, LF_DAMAGE_SOURCE_SPELL, player);
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(regrower)));
+	g_assert_true(lf_enemy_is_burnt(regrower));
+	run_for(session, 4.0);
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(regrower)));
+	g_assert_cmpint(front_record(lf_enemy_get_billboard(regrower), NULL), ==, 18);
+
+	/* --- the burnt flag rides the enemy's record --- */
+	state = lf_entity_save_state(LF_ENTITY(regrower));
+	copy = lf_enemy_new(lf_session_get_enemies(session), LF_TEST_PACKS_REGROWER,
+	                    LF_MOBILE_GENDER_MALE, 1, lf_session_get_random(session), &error);
+	g_assert_no_error(error);
+	g_assert_false(lf_enemy_is_burnt(copy));
+	g_assert_true(lf_entity_restore_state(LF_ENTITY(copy), state, NULL, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_enemy_is_burnt(copy));
+
+	g_clear_object(&session);
+	lf_td_rm_rf(dir);
+	lf_ts_world_teardown(&world);
+}
+
+/* the pack's DisableTrollRespawn = true keeps the corpses down */
+static void
+test_respawn_setting(void)
+{
+	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *root = NULL;
+
+	dir = loose_pack();
+	lf_test_packs_enemy_write_settings(dir, TRUE);
+	root = g_dir_make_tmp("lf-expansion-root-XXXXXX", &error);
+	g_assert_no_error(error);
+	vfs = lf_vfs_new(root);
+	lf_vfs_add_overlay(vfs, dir, "test");
+	catalog = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
+	g_assert_no_error(error);
+	lf_enemy_expansion_load(catalog, vfs, lf_tables_get_default());
+	g_assert_cmpfloat(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_REGROWER)->respawn_seconds, ==, 0.0f);
+	assert_report(catalog, "setting:DisableTrollRespawn", 1, 1);
+	lf_td_rm_rf(dir);
+	g_rmdir(root);
+}
+
+/* broken settings, prefab and spell files: logged and skipped, never fatal */
+static void
+test_malformed_files(void)
+{
+	g_autoptr(LfEnemyCatalog) catalog = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(LfMagic) magic = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *root = NULL;
+	g_autofree gchar *text = NULL;
+	GLogLevelFlags previous;
+	guint handler;
+
+	dir = loose_pack();
+	lf_test_packs_enemy_write_text(dir, "modsettings.json", "{ \"Sections\": [ ");
+	lf_test_packs_enemy_write_text(dir, "1600_19.imported.json", "not json at all");
+	lf_test_packs_enemy_write_text(dir, "SpellRecords.json", "[ { \"index\": 500, ");
+	root = g_dir_make_tmp("lf-expansion-root-XXXXXX", &error);
+	g_assert_no_error(error);
+	vfs = lf_vfs_new(root);
+	lf_vfs_add_overlay(vfs, dir, "test");
+	catalog = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
+	g_assert_no_error(error);
+
+	/* --- the warnings, collected (not fatal) --- */
+	previous = g_log_set_always_fatal(G_LOG_FATAL_MASK);
+	g_log_set_always_fatal(previous & (GLogLevelFlags)~G_LOG_LEVEL_WARNING);
+	captured = g_string_new(NULL);
+	handler = g_log_set_handler("Librefall", G_LOG_LEVEL_WARNING | G_LOG_LEVEL_MESSAGE, on_message, NULL);
+	g_assert_cmpuint(lf_enemy_expansion_load(catalog, vfs, lf_tables_get_default()), ==, 7);
+	config = lf_config_new();
+	magic = lf_magic_new(config, NULL, vfs);
+	g_log_remove_handler("Librefall", handler);
+	g_log_set_always_fatal(previous);
+	text = g_string_free(g_steal_pointer(&captured), FALSE);
+	g_assert_nonnull(strstr(text, "modsettings.json"));
+	g_assert_nonnull(strstr(text, "1600_19.imported.json"));
+	g_assert_nonnull(strstr(text, "its spells are skipped"));
+
+	/* --- nothing of them applied; the rest of the pack is --- */
+	g_assert_cmpfloat(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_REGROWER)->respawn_seconds, ==, 0.0f);
+	g_assert_false(lf_enemy_expansion_get_column_report(catalog, "setting:DisableTrollRespawn", NULL,
+	                                                    NULL));
+	g_assert_cmpuint(lf_effect_registry_get_mod_spell_count(lf_magic_get_registry(magic)), ==, 0);
+	lf_td_rm_rf(dir);
+	g_rmdir(root);
+}
+
 /* the new sources embed no art: no image or bundle bytes */
 static void
 test_no_vendored_art(void)
@@ -695,6 +1658,16 @@ main(
 	g_test_add_func("/enemy-expansion/bundle-pack-draws", test_bundle_pack_draws);
 	g_test_add_func("/enemy-expansion/installed-pack", test_installed_pack);
 	g_test_add_func("/enemy-expansion/unknown-id", test_unknown_id_skipped);
+	g_test_add_func("/enemy-expansion/columns", test_columns);
+	g_test_add_func("/enemy-expansion/spell-records", test_spell_records);
+	g_test_add_func("/enemy-expansion/on-hit", test_on_hit);
+	g_test_add_func("/enemy-expansion/spellbook-casts", test_spellbook_casts);
+	g_test_add_func("/enemy-expansion/no-blood", test_no_blood);
+	g_test_add_func("/enemy-expansion/equipment-table", test_equipment_table);
+	g_test_add_func("/enemy-expansion/language-pacifies", test_language_pacifies);
+	g_test_add_func("/enemy-expansion/corpse-gets-up", test_corpse_gets_up);
+	g_test_add_func("/enemy-expansion/respawn-setting", test_respawn_setting);
+	g_test_add_func("/enemy-expansion/malformed-files", test_malformed_files);
 	g_test_add_func("/enemy-expansion/no-vendored-art", test_no_vendored_art);
 
 	return g_test_run();

@@ -1150,6 +1150,37 @@ monster_rule(gint mobile_id)
 }
 
 /*
+ * on_hit_rule:
+ * The rule of an enemy pack's OnHit code (data/tables/enemy-expansion.yaml
+ * `on-hit`): a row naming a classic `mobile` stands for that monster's
+ * own rule; any other row is the rule itself.  NULL for an unknown code.
+ */
+static GVariant *
+on_hit_rule(gint code)
+{
+	g_autoptr(GVariant) rows = NULL;
+	gsize i;
+
+	rows = lf_tables_lookup(lf_tables_get_default(), "enemy-expansion", "on-hit");
+	if (rows == NULL || !g_variant_is_of_type(rows, G_VARIANT_TYPE("av")))
+		return NULL;
+	for (i = 0; i < g_variant_n_children(rows); i++) {
+		g_autoptr(GVariant) boxed = NULL;
+		g_autoptr(GVariant) row = NULL;
+
+		boxed = g_variant_get_child_value(rows, i);
+		row = g_variant_get_variant(boxed);
+		if (!g_variant_is_of_type(row, G_VARIANT_TYPE_VARDICT) ||
+		    (gint)row_number(row, "code", -1.0) != code)
+			continue;
+		if (row_number(row, "mobile", -1.0) >= 0.0)
+			return monster_rule((gint)row_number(row, "mobile", -1.0));
+		return g_steal_pointer(&row);
+	}
+	return NULL;
+}
+
+/*
  * monster_paralyze:
  * DFU (spiders, scorpions): unless the target already is paralysed, the
  * monster readies the standard paralysis spell for free; its manager
@@ -1172,6 +1203,32 @@ monster_paralyze(
 		        error->message);
 }
 
+/*
+ * monster_ready_spell:
+ * An enemy pack's on-hit spell, readied the way the spiders ready their
+ * paralysis (free, cast at the next tick): unless the target already
+ * carries the effect @unless (NULL: always).
+ */
+static void
+monster_ready_spell(
+	LfEntity    *attacker,
+	LfEntity    *target,
+	gint         spell_id,
+	const gchar *unless
+){
+	g_autoptr(GError) error = NULL;
+
+	if (spell_id < 0)
+		return;
+	if (unless != NULL &&
+	    lf_effect_manager_find_incumbent(lf_entity_get_effects(target), unless) != NULL)
+		return;
+	if (!lf_effect_manager_set_ready_spell_classic(lf_entity_get_effects(attacker), spell_id, TRUE,
+	                                               &error))
+		g_debug("magic: %s cannot ready spell %d: %s", lf_entity_get_name(attacker), spell_id,
+		        error->message);
+}
+
 void
 lf_effects_c_on_monster_hit(
 	LfEntity *attacker,
@@ -1179,6 +1236,7 @@ lf_effects_c_on_monster_hit(
 	gint      damage
 ){
 	g_autoptr(GVariant) rule = NULL;
+	const LfMobileEnemy *definition;
 	const gchar *effect;
 
 	g_return_if_fail(LF_IS_ENTITY(attacker));
@@ -1186,7 +1244,12 @@ lf_effects_c_on_monster_hit(
 
 	if (!LF_IS_ENEMY(attacker) || damage <= 0)
 		return;
-	rule = monster_rule(lf_enemy_get_mobile_id(LF_ENEMY(attacker)));
+	/* an enemy pack's OnHit code replaces the rule of the mobile id */
+	definition = lf_enemy_get_definition(LF_ENEMY(attacker));
+	if (definition != NULL && definition->on_hit > 0)
+		rule = on_hit_rule(definition->on_hit);
+	else
+		rule = monster_rule(lf_enemy_get_mobile_id(LF_ENEMY(attacker)));
 	if (rule == NULL)
 		return;
 	effect = row_string(rule, "effect");
@@ -1196,6 +1259,9 @@ lf_effects_c_on_monster_hit(
 			inflict_from_list(target, row_string(rule, "list"));
 	} else if (g_strcmp0(effect, "paralyze") == 0) {
 		monster_paralyze(attacker, target, (gint)row_number(rule, "spell", 66.0));
+	} else if (g_strcmp0(effect, "spell") == 0) {
+		monster_ready_spell(attacker, target, (gint)row_number(rule, "spell", -1.0),
+		                    row_string(rule, "unless"));
 	} else if (g_strcmp0(effect, "fatigue") == 0) {
 		/* DFU FatigueDamage: 2 fatigue points (x64) per point of damage */
 		lf_entity_set_fatigue(target, lf_entity_get_fatigue(target) - damage * 2 * 64);

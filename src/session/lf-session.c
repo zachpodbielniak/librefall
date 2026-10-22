@@ -770,6 +770,7 @@ on_entity_spawned(
 	LfSession *self;
 	LfEnemy *enemy;
 	gint values[LF_BODY_PART_FEET + 1];
+	gint equipment_id;
 	gint variant;
 	gint level;
 	guint i;
@@ -793,16 +794,18 @@ on_entity_spawned(
 	if (lf_entity_is_dead(LF_ENTITY(enemy)) ||
 	    lf_item_collection_get_count(lf_entity_get_items(LF_ENTITY(enemy))) > 0)
 		return FALSE;
-	variant = lf_loot_generator_get_equipment_variant(self->loot_gen,
-	                                                  lf_enemy_get_mobile_id(enemy),
+	/* an enemy pack's EquipmentTable arms a class as the class it names */
+	equipment_id = lf_enemy_get_definition(enemy) != NULL
+	               ? lf_mobile_enemy_get_equipment_id(lf_enemy_get_definition(enemy))
+	               : lf_enemy_get_mobile_id(enemy);
+	variant = lf_loot_generator_get_equipment_variant(self->loot_gen, equipment_id,
 	                                                  lf_entity_get_kind(LF_ENTITY(enemy)),
 	                                                  self->random);
 	if (variant < 0)
 		return FALSE;
 	level = self->player != NULL ? lf_entity_get_level(LF_ENTITY(self->player)) : 1;
-	lf_loot_generator_assign_enemy_equipment(self->loot_gen, LF_ENTITY(enemy),
-	                                         lf_enemy_get_mobile_id(enemy), level, variant,
-	                                         self->random);
+	lf_loot_generator_assign_enemy_equipment(self->loot_gen, LF_ENTITY(enemy), equipment_id, level,
+	                                         variant, self->random);
 	lf_equip_table_get_armor_values(lf_entity_get_equipment(LF_ENTITY(enemy)), values);
 	for (i = 0; i <= (guint)LF_BODY_PART_FEET; i++) {
 		if (values[i] < lf_entity_get_armor_value(LF_ENTITY(enemy), (LfBodyPart)i))
@@ -2015,6 +2018,9 @@ create_m7(LfSession *self)
 	/* U11.2: elite and champion foes, the plain-foe loot cap, Meaner
 	 * Monsters (saved with each foe in the entities section) */
 	lf_foes_attach(self);
+	/* M23 follow-up: an enemy pack's corpses that get back up (the burnt
+	 * flag rides the enemy records) */
+	lf_enemy_expansion_attach(self);
 	/* U11.4: skills past 100, master perks, the leveling mode,
 	 * specialisations and signature spells (save section "mastery") */
 	lf_mastery_attach(self);

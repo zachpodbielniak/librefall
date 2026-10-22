@@ -937,6 +937,32 @@ lf_mobile_billboard_set_corpse(LfMobileBillboard *self)
 	self->frame = 0;
 }
 
+void
+lf_mobile_billboard_set_corpse_texture(
+	LfMobileBillboard *self,
+	gint               archive,
+	gint               record
+){
+	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
+
+	self->definition->corpse_texture_archive = archive;
+	self->definition->corpse_texture_record = record;
+	self->definition->female_corpse_texture_archive = 0;
+	self->definition->female_corpse_texture_record = 0;
+}
+
+void
+lf_mobile_billboard_stand_up(LfMobileBillboard *self)
+{
+	g_return_if_fail(LF_IS_MOBILE_BILLBOARD(self));
+
+	if (!self->corpse)
+		return;
+	self->corpse = FALSE;
+	if (!lf_mobile_billboard_set_state(self, LF_MOBILE_STATE_IDLE, 0))
+		lf_mobile_billboard_set_state(self, LF_MOBILE_STATE_MOVE, 0);
+}
+
 /*
  * lf_mobile_billboard_draw:
  * One upright, camera-facing quad (libregnum's billboard batch, as the

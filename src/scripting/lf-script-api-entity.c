@@ -728,10 +728,11 @@ host_entity_language(
 	gpointer       user_data,
 	GError       **error
 ){
+	const LfMobileEnemy *definition;
+	LfSession *session;
 	gint64 mobile_id;
 
 	(void)scripting;
-	(void)user_data;
 	if (!lf_script_check_arity("lf.entity.language", n_args, 1, 1, error))
 		return FALSE;
 	if (!lf_script_value_get_int64(&args[0], &mobile_id)) {
@@ -739,9 +740,16 @@ host_entity_language(
 		            "lf.entity.language: argument 1 (mobile id) must be a number");
 		return FALSE;
 	}
+	/* the session's catalog knows a pack's own languages (foes.expansion) */
+	session = LF_IS_SCRIPT_API(user_data)
+	          ? lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.entity.language", NULL)
+	          : NULL;
+	definition = session != NULL && lf_session_get_enemies(session) != NULL
+	             ? lf_enemy_catalog_lookup(lf_session_get_enemies(session), (gint)mobile_id) : NULL;
 	lf_script_return_string(return_value,
-	                        lf_enum_to_nick(LF_TYPE_SKILL,
-	                                        (gint)lf_enemy_ai_get_language_skill((gint)mobile_id)));
+	                        lf_enum_to_nick(LF_TYPE_SKILL, definition != NULL
+	                                        ? (gint)lf_enemy_ai_get_definition_language(definition)
+	                                        : (gint)lf_enemy_ai_get_language_skill((gint)mobile_id)));
 	return TRUE;
 }
 

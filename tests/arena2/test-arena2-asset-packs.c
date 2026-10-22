@@ -694,6 +694,88 @@ check_state(
 	return missing;
 }
 
+/*
+ * The columns past the classic ones, the custom spells and the settings:
+ * every set cell maps to a behaviour librefall applies, every spell a
+ * spellbook or an on-hit code names can be cast (the pack's
+ * SpellRecords.json merged over SPELLS.STD), and the pack's settings are
+ * read.
+ */
+static void
+check_expansion_extras(
+	LfConfig       *config,
+	LfVfs          *vfs,
+	LfEnemyCatalog *catalog
+){
+	static const gchar *const columns[] = {
+		"Group", "Language", "Spellbook", "OnHit", "NoBlood", "EquipmentTable", "corpse-prefab",
+		"setting:DisableTrollRespawn"
+	};
+	g_autoptr(LfMagic) magic = NULL;
+	LfEffectRegistry *registry;
+	const gint *ids;
+	guint n_ids;
+	guint spells;
+	guint castable;
+	guint respawning;
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(columns); i++) {
+		guint set;
+		guint applied;
+
+		g_assert_true(lf_enemy_expansion_get_column_report(catalog, columns[i], &set, &applied));
+		g_test_message("Daggerfall Enemy Expansion: %s set by %u, %u applied", columns[i], set,
+		               applied);
+		g_assert_cmpuint(set, >, 0);
+		g_assert_cmpuint(applied, ==, set);
+	}
+
+	/* --- the custom spells, and every spell the enemies are given --- */
+	magic = lf_magic_new(config, NULL, vfs);
+	registry = lf_magic_get_registry(magic);
+	g_test_message("Daggerfall Enemy Expansion: %u spell records from SpellRecords.json",
+	               lf_effect_registry_get_mod_spell_count(registry));
+	g_assert_cmpuint(lf_effect_registry_get_mod_spell_count(registry), >=, 4);
+	for (i = 500; i < 500 + lf_effect_registry_get_mod_spell_count(registry); i++) {
+		g_autoptr(LfEffectBundleSettings) settings = NULL;
+		g_autoptr(GError) error = NULL;
+
+		settings = lf_effect_registry_classic_spell_settings(registry, (gint)i, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(settings);
+	}
+	ids = lf_enemy_catalog_get_ids(catalog, &n_ids);
+	spells = 0;
+	castable = 0;
+	respawning = 0;
+	for (i = 0; i < n_ids; i++) {
+		const LfMobileEnemy *def;
+		guint k;
+
+		def = lf_enemy_catalog_lookup(catalog, ids[i]);
+		if (def->respawn_seconds > 0.0f) {
+			respawning++;
+			g_assert_cmpint(def->ash_texture_archive, >, 0);
+		}
+		for (k = 0; def->has_spellbook && k < def->n_spellbook; k++) {
+			g_autoptr(LfEffectBundleSettings) settings = NULL;
+			g_autoptr(GError) error = NULL;
+
+			spells++;
+			settings = lf_effect_registry_classic_spell_settings(registry, def->spellbook[k], &error);
+			if (settings != NULL)
+				castable++;
+			else
+				g_test_message("id %d: spell %d: %s", def->id, def->spellbook[k], error->message);
+		}
+	}
+	g_test_message("Daggerfall Enemy Expansion: %u spellbook entries, %u castable; %u enemies "
+	               "whose corpse gets back up", spells, castable, respawning);
+	g_assert_cmpuint(castable, ==, spells);
+	g_assert_cmpuint(respawning, >, 0);
+}
+
 /* Daggerfall Enemy Expansion: every new id resolves every state */
 static void
 test_packs_enemy_expansion(void)
@@ -786,6 +868,7 @@ test_packs_enemy_expansion(void)
 	               missing);
 	g_assert_cmpuint(added, >, 0);
 	g_assert_cmpuint(missing, ==, 0);
+	check_expansion_extras(config, vfs, catalog);
 	lf_dfmod_library_unmount(library, vfs);
 }
 

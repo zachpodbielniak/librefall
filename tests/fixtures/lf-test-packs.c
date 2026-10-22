@@ -24,9 +24,17 @@ static const gchar monsters_csv[] =
 	"LootTableKey,MoveSound,BarkSound,AttackSound,ParrySounds,SeesThroughInvisibility,"
 	"MinMetalToHit,Spellbook,OnHit,NoShadow,GlowColor,NoBlood\n"
 	"256,Test Goblin,Goblin,2,General,Darkness,Orcs,Humanoid,Orcish,1600,1600,1600,20,TRUE,,,,"
-	"\"{0,1,-1,2}\",\"{2,1,-1,0}\",40,,,3,7,11,20,2,200,TRUE,A,204,314,138,TRUE,,Silver,,,,,\n"
+	"\"{0,1,-1,2}\",\"{2,1,-1,0}\",40,,,3,7,11,20,2,200,TRUE,A,204,314,138,TRUE,,Silver,,1,,,\n"
 	"257,Test Wisp,Wisp,9,Spectral,Daylight,Nymphs,,Spriggan,1602,1602,254,47,TRUE,,,,"
-	"\"{0,-1,1}\",,,,,1,10,17,66,4,0,,,65,13,65,,,,,13,TRUE,\"{1.8, 8.8, 8.8, 0.1}\",\n";
+	"\"{0,-1,1}\",,,,,1,10,17,66,4,0,,,65,13,65,,,,,13,TRUE,\"{1.8, 8.8, 8.8, 0.1}\",\n"
+	"258,Test Shade,Goblin,3,General,Skeletal,Undead,Undead,,1600,1600,1600,20,TRUE,,,,"
+	"\"{0,1,-1,2}\",,,,,2,4,30,40,4,100,,,204,314,138,,,,,3,,,TRUE\n"
+	"259,Test Hexer,Goblin,4,General,Darkness,Magic,Elementals,Klingon,1600,1600,1600,20,TRUE,TRUE,"
+	"TRUE,,\"{0,1,-1,2}\",,,,,1,3,20,30,2,100,,,204,314,138,,,,\"500, FireDaedra, Bogus\",10,"
+	",,\n"
+	"260,Test Regrower,Goblin,5,General,Darkness,Orcs,Humanoid,Orcish,1600,1600,1600,19,TRUE,,,,"
+	"\"{0,1,-1,2}\",,,,,2,5,40,50,3,300,,,204,314,138,,,,,77,,,\n"
+	"oops,Not A Row\n";
 
 static const gchar classes_csv[] =
 	"ID,Name,Career,Behaviour,Affinity,Team,Language,MaleTexture,FemaleTexture,"
@@ -38,7 +46,9 @@ static const gchar classes_csv[] =
 	"384,Test Druid,Druid,General,Human,Bears,Streetwise,1509,1509,1509,25,,,TRUE,TRUE,,"
 	"\"{ 0, 1, -1, 2 }\",,,,,TRUE,Mage,U,,,,Class,,Female\n"
 	"387,Test Rider,Druid,General,Human,Criminals,Streetwise,1600,1600,1600,20,,,TRUE,,,"
-	"\"{0,1,-1,2}\",,,,,,Rogue,O,,,,,,\n";
+	"\"{0,1,-1,2}\",,,,,,Rogue,O,,,,,,\n"
+	"388,Test Sentry,Druid,General,Human,CityWatch,Etiquette,1600,1600,1600,20,,,TRUE,,,"
+	"\"{0,1,-1,2}\",,,,,,Guard,,,,,,,Male\n";
 
 static const gchar careers_csv[] =
 	"Name,HitPointsPerLevel,Strength,Intelligence,Willpower,Agility,Endurance,Personality,"
@@ -55,6 +65,40 @@ static const gchar encounters_csv[] =
 	"Name,Table Indices,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20\n"
 	"DefaultCrypt,0,256,256,257,384,256,256,256,256,256,256,256,256,256,256,256,256,256,256,"
 	"256,256\n";
+
+/* SpellRecords.json: the spiders' paralysis 66 (no SPELLS.STD in the
+ * synthetic world), two castable records past it, one whose only effect
+ * is unknown (kept, cannot be cast), an entry that is no object and one
+ * without an index (both skipped) */
+static const gchar spells_json[] =
+	"[\n"
+	"  { \"index\": 66, \"spellName\": \"Test Spider Touch\", \"element\": 4, \"rangeType\": 1, "
+	"\"effects\": [ { \"type\": 0, \"subType\": -1, \"durationBase\": 2, \"durationMod\": 1, "
+	"\"durationPerLevel\": 1, \"chanceBase\": 100, \"chanceMod\": 1, \"chancePerLevel\": 1 } ] },\n"
+	"  { \"index\": 500, \"spellName\": \"!Test Leech\", \"element\": 4, \"rangeType\": 1, "
+	"\"icon\": 8, \"effects\": [ { \"type\": 11, \"subType\": 8, \"magnitudeBaseLow\": 4, "
+	"\"magnitudeBaseHigh\": 4, \"magnitudeLevelBase\": 1, \"magnitudeLevelHigh\": 4, "
+	"\"magnitudePerLevel\": 1 } ] },\n"
+	"  { \"index\": 501, \"spellName\": \"!Test Odd\", \"element\": 4, \"rangeType\": 1, "
+	"\"effects\": [ { \"type\": 99, \"subType\": 3 }, { \"type\": 4, \"subType\": 0, "
+	"\"magnitudeBaseLow\": 1, \"magnitudeBaseHigh\": 2, \"magnitudeLevelBase\": 1, "
+	"\"magnitudeLevelHigh\": 1, \"magnitudePerLevel\": 1 } ] },\n"
+	"  { \"index\": 502, \"spellName\": \"!Test Nothing\", \"element\": 4, \"rangeType\": 1, "
+	"\"effects\": [ { \"type\": 98 } ] },\n"
+	"  \"not a record\",\n"
+	"  { \"spellName\": \"no index\" }\n"
+	"]\n";
+
+/* modsettings.json in Daggerfall Unity's layout; %s is the toggle's value */
+static const gchar settings_json[] =
+	"{ \"Version\": null, \"Sections\": [ { \"Name\": \"Cheat\", \"Keys\": [ "
+	"{ \"Value\": %s, \"Name\": \"DisableTrollRespawn\", \"Description\": \"test\" } ] } ] }\n";
+
+/* the corpse prefab of the regrower (archive 1600 record 19) */
+static const gchar prefab_json[] =
+	"{ \"Components\": [ { \"Archive\": 1600, \"Record\": 19, \"AshArchive\": 1600, "
+	"\"AshRecord\": 18, \"RespawnTime\": 2.0, \"$type\": \"Test.CorpseBillboard\" }, "
+	"{ \"$type\": \"Test.Serializer\" } ], \"Children\": null }\n";
 
 static const gchar sidecar_xml[] =
 	"<?xml version=\"1.0\"?>\n<info>\n\t<scaleX>0.5</scaleX>\n\t<scaleY>0.5</scaleY>\n</info>\n";
@@ -229,6 +273,10 @@ lf_test_packs_enemy_bundle(void)
 	         "assets/game/mods/testenemies/text/DefaultTableReplacement.tdb.csv", encounters_csv);
 	add_text(&b, "1600_0-0", "assets/game/mods/testenemies/textures/test - goblin/1600_0-0.xml",
 	         sidecar_xml);
+	add_text(&b, "SpellRecords", "assets/game/mods/testenemies/SpellRecords.json", spells_json);
+	add_text(&b, "modsettings", "assets/game/mods/testenemies/modsettings.json",
+	         keep(&b, g_strdup_printf(settings_json, "false")));
+	add_text(&b, "1600_19.imported", "assets/game/mods/testenemies/1600_19.imported.json", prefab_json);
 	add_archive(&b, "test - goblin", LF_TEST_PACKS_MONSTER_TEX, FALSE);
 	add_archive(&b, "test - druid", LF_TEST_PACKS_CLASS_TEX, TRUE);
 	return builder_finish(&b);
@@ -305,8 +353,31 @@ lf_test_packs_enemy_write_loose(const gchar *dir)
 	write_text(dir, "Text/ClassicMonsterReplacement.mdb.csv", monster_changes_csv);
 	write_text(dir, "Text/DefaultTableReplacement.tdb.csv", encounters_csv);
 	write_text(dir, "Textures/1600_0-0.xml", sidecar_xml);
+	write_text(dir, "SpellRecords.json", spells_json);
+	lf_test_packs_enemy_write_settings(dir, FALSE);
+	write_text(dir, "1600_19.imported.json", prefab_json);
 	write_archive(dir, LF_TEST_PACKS_MONSTER_TEX, FALSE);
 	write_archive(dir, LF_TEST_PACKS_CLASS_TEX, TRUE);
+}
+
+void
+lf_test_packs_enemy_write_settings(
+	const gchar *dir,
+	gboolean     respawn_off
+){
+	g_autofree gchar *text = NULL;
+
+	text = g_strdup_printf(settings_json, respawn_off ? "true" : "false");
+	write_text(dir, "modsettings.json", text);
+}
+
+void
+lf_test_packs_enemy_write_text(
+	const gchar *dir,
+	const gchar *relative,
+	const gchar *text
+){
+	write_text(dir, relative, text);
 }
 
 GBytes *
