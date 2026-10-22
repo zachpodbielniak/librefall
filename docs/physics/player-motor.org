@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall physics player
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-22T19:00:00-04:00
 #+version: 0.1.0
 
 * Purpose
@@ -65,7 +65,7 @@ Without a collision world the body walks on a flat plane at the height of the la
 | =get_position=, =get_eye_position= | feet; eye = feet + height - 0.09 |
 | =get_velocity= | actual displacement per second of the last step |
 | =translate(offset)= | floating origin: feet, fall start (=AdjustFallStart=) and the flat plane move |
-| =set_noclip= / =get_noclip= | =debug.noclip= seeds it; noclip flies along the yaw and =up= at walk (or run) speed through everything; leaving it in mid air starts a fall |
+| =set_noclip= / =get_noclip= | =debug.noclip= seeds it and the motor follows the option while playing (a script's =lf.config_set("debug.noclip", true)=, the console): it changes at once; noclip flies along the yaw and =up= at walk (or run) speed through everything; leaving it in mid air starts a fall |
 | =get_last_fall_distance= | of the last landing |
 | =get_speed(state)= | the table above for the current Speed attribute |
 
@@ -104,4 +104,4 @@ Riding heights (DFU's =controllerRideHeight=) are not modelled: a rider keeps th
 
 * Tests
 
-=tests/test-physics.c= (=/physics/motor/*=): the speed formulas (drag floor, clamping), walking directions, strafing, diagonals, run and sneak speeds and states, a wall, stairs and a ramp, jumps (0.1 s rule, apex v²/2g, jump/fall states, landing hook), a 10 unit fall with its damage, crouching under a crawl space (eye, speed, refusing to stand, standing up outside), noclip (through walls, falling back after), the flat plane (jump, floating origin, bad input), a moving lift carrying the player, and teleports (no landing on the floor, a fall from the air, a floating origin shift during a fall).  =tests/test-effects-b.c= (=/effects-b/motor=) drives a bound motor through the Jumping, Levitate, Slowfall and Paralyze effects.
+=tests/test-physics.c= (=/physics/motor/*=): the speed formulas (drag floor, clamping), walking directions, strafing, diagonals, run and sneak speeds and states, a wall, stairs and a ramp, jumps (0.1 s rule, apex v²/2g, jump/fall states, landing hook), a 10 unit fall with its damage, crouching under a crawl space (eye, speed, refusing to stand, standing up outside), noclip (through walls, falling back after; =/physics/motor/noclip-option=: the option set while running holds the player where it is put, cleared it falls back), the flat plane (jump, floating origin, bad input), a moving lift carrying the player, and teleports (no landing on the floor, a fall from the air, a floating origin shift during a fall).  =tests/test-effects-b.c= (=/effects-b/motor=) drives a bound motor through the Jumping, Levitate, Slowfall and Paralyze effects.

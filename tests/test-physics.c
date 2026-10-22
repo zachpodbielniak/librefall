@@ -949,6 +949,51 @@ test_motor_noclip(void)
 	g_assert_true(lf_player_motor_is_grounded(motor));
 }
 
+/*
+ * debug.noclip set while the motor runs (a script's lf.config_set, the
+ * console): the motor follows the option at once, hovering where it was
+ * put instead of falling, and falls back to the floor when it is cleared.
+ */
+static void
+test_motor_noclip_option(void)
+{
+	g_autoptr(LfConfig) config = make_config(FALSE);
+	g_autoptr(LfCollisionWorld) world = make_world();
+	g_autoptr(LfPlayerMotor) motor = lf_player_motor_new(config, NULL);
+	gfloat start[3] = { 3, 0, -5 };
+	gfloat high[3] = { 3, 30, -5 };
+	gfloat p[3];
+	LfMotorInput in;
+
+	lf_player_motor_set_collision_world(motor, world);
+	lf_player_motor_set_position(motor, start);
+	settle(motor);
+	g_assert_false(lf_player_motor_get_noclip(motor));
+
+	/* turned on while playing: put 30 units up, it stays there */
+	g_object_set(config, "debug-noclip", TRUE, NULL);
+	g_assert_true(lf_player_motor_get_noclip(motor));
+	g_assert_cmpint(lf_player_motor_get_state(motor), ==, LF_MOTOR_STATE_NOCLIP);
+	lf_player_motor_set_position(motor, high);
+	memset(&in, 0, sizeof(in));
+	run_motor(motor, &in, 120);
+	lf_player_motor_get_position(motor, p);
+	g_assert_cmpfloat_with_epsilon(p[1], 30.0f, 0.001f);
+	g_assert_false(lf_player_motor_is_grounded(motor));
+
+	/* the same value again changes nothing */
+	g_object_set(config, "debug-noclip", TRUE, NULL);
+	g_assert_cmpint(lf_player_motor_get_state(motor), ==, LF_MOTOR_STATE_NOCLIP);
+
+	/* turned off: it falls back to the floor */
+	g_object_set(config, "debug-noclip", FALSE, NULL);
+	g_assert_false(lf_player_motor_get_noclip(motor));
+	run_motor(motor, &in, 240);
+	lf_player_motor_get_position(motor, p);
+	g_assert_cmpfloat_with_epsilon(p[1], 0.0f, 0.02f);
+	g_assert_true(lf_player_motor_is_grounded(motor));
+}
+
 /* Without a collision world the motor walks on a plane at its height. */
 static void
 test_motor_flat_plane(void)
@@ -1405,6 +1450,7 @@ main(
 	g_test_add_func("/physics/motor/fall-damage", test_motor_fall_damage);
 	g_test_add_func("/physics/motor/crouch", test_motor_crouch);
 	g_test_add_func("/physics/motor/noclip", test_motor_noclip);
+	g_test_add_func("/physics/motor/noclip-option", test_motor_noclip_option);
 	g_test_add_func("/physics/motor/flat-plane", test_motor_flat_plane);
 	g_test_add_func("/physics/motor/platform", test_motor_platform);
 	g_test_add_func("/physics/motor/contacts", test_motor_contacts);
