@@ -415,6 +415,33 @@ const LfBuildingKey *
 lf_scene_object_get_building(LfSceneObject *self);
 
 /**
+ * lf_scene_object_set_interior:
+ * @self: an #LfSceneObject
+ * @key: (nullable): the custom interior a static door enters
+ *   (lf_world_enter_custom_interior()), %NULL or empty to remove it
+ *
+ * A door of a building no location of the map owns (World of
+ * Daggerfall's farms and docks: docs/world/wod-locations.org) leads into
+ * a custom interior by its key instead of through the building
+ * directory; activating it enters that interior.
+ */
+void
+lf_scene_object_set_interior(
+	LfSceneObject *self,
+	const gchar   *key
+);
+
+/**
+ * lf_scene_object_get_interior:
+ * @self: an #LfSceneObject
+ *
+ * Returns: (transfer none) (nullable): the custom interior key of a
+ *   static door, or %NULL
+ */
+const gchar *
+lf_scene_object_get_interior(LfSceneObject *self);
+
+/**
  * lf_scene_object_set_static_door:
  * @self: an #LfSceneObject
  * @door: (nullable): the static door record, %NULL to remove it

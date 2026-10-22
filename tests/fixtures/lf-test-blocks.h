@@ -74,6 +74,18 @@ GBytes *
 lf_tb_rmb_interior(gboolean enter_marker);
 
 /*
+ * lf_tb_rmb_interior_exterior:
+ * lf_tb_rmb_interior() with building 1's exterior model @exterior_model
+ * (2000, the door face, makes the tavern enterable from the street; the
+ * pack-gaps unit's World of Daggerfall farms).
+ */
+GBytes *
+lf_tb_rmb_interior_exterior(
+	gboolean enter_marker,
+	guint32  exterior_model
+);
+
+/*
  * LfTbRdbObject:
  * Indices of the objects lf_tb_rdb_actions() writes, in list order (one
  * root, offsets in object order).

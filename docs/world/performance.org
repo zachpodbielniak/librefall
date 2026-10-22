@@ -52,8 +52,9 @@ Stages (CPU milliseconds per frame, and GPU milliseconds from =glQueryCounter= t
 | =look=    | M14 (U14.3) the world look's pass: horizon ring, low-poly trees, grass, shaded sea ([[file:../look/world-look.org][look/world-look.org]]) |
 | =shadows= | M14 (U14.1) the shadow passes before the 3D view ([[file:shadows.org][shadows.org]]) |
 | =mw=      | M14 (U14.4) the Morrowind layer: the player's body, the townspeople's bodies (their poses and draws, inside =actors=) and the first-person arms (inside =ui=) ([[file:../look/morrowind-layer.org][look/morrowind-layer.org]]) |
+| =fx=      | the particle systems of mod prefabs (chimney and camp smoke): stepping the emitters near the eye and drawing them ([[file:../mods/models.org][mods/models.org]], "Particle systems") |
 
-Counters: flats submitted, billboard batch draws, pixel scenes drawn and culled, terrain chunks drawn.  A line:
+Counters: flats submitted, billboard batch draws, pixel scenes drawn and culled, terrain chunks drawn, prefab particles alive in the scenes drawn (=particles=).  A line:
 
 #+begin_example
 perf: frame 1000 fps 220.5 frame-ms 4.54 min 2.72 max 11.63 | cpu update 0.60 stream 0.00 light 0.34 sky 0.27 terrain 0.16 models 0.22 flats 0.16 actors 0.02 ui 0.74 upload 0.00 | gpu update 0.38 ... terrain 1.08 models 0.95 flats 0.83 ... | flats 39801 flat-batches 9 scenes 8 scenes-culled 17 chunks 8

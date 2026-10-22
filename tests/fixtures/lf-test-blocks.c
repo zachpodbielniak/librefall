@@ -181,6 +181,14 @@ write_full_header(
 GBytes *
 lf_tb_rmb_interior(gboolean enter_marker)
 {
+	return lf_tb_rmb_interior_exterior(enter_marker, 1000);
+}
+
+GBytes *
+lf_tb_rmb_interior_exterior(
+	gboolean enter_marker,
+	guint32  exterior_model
+){
 	GByteArray *b;
 	gsize sizes;
 	gsize start;
@@ -227,7 +235,7 @@ lf_tb_rmb_interior(gboolean enter_marker)
 	/* building 1 */
 	start = b->len;
 	write_full_header(b, 1, 0, 0, 0, 0);
-	write_model_full(b, 1000, 0, 0, 0, 0, 0);
+	write_model_full(b, exterior_model, 0, 0, 0, 0, 0);
 
 	write_full_header(b, 4, 7, 1, 1, 1);
 	write_model_full(b, 1000, 0, 100, -40, 200, 0);

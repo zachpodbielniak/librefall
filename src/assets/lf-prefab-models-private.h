@@ -48,9 +48,11 @@ gchar *lf_prefab_models_variant_name(guint32 model_id, LfClimateBase base, LfWor
  * of the prefab root's Unity space, triangles turned round for the
  * mirror), one submesh per material (a Daggerfall texture, the
  * material's own decoded texture, or its colour), the colliders as the
- * mesh's collider (lf_mesh_set_collider()).  @images caches decoded
- * textures by texture key (GrlImage*, owned by the table).  Fails with
- * LF_ERROR_INVALID_DATA when nothing is drawn.
+ * mesh's collider (lf_mesh_set_collider()), its particle systems
+ * (lf_mesh_set_particles()) and CustomDoors (lf_mesh_set_custom_doors()).
+ * @images caches decoded textures by texture key (GrlImage*, owned by
+ * the table).  Fails with LF_ERROR_INVALID_DATA when nothing is drawn:
+ * no triangle and no particle system.
  */
 LfMesh *
 lf_prefab_models_build(
@@ -61,6 +63,9 @@ lf_prefab_models_build(
 	GHashTable     *images,
 	GError        **error
 );
+
+/* whether @prefab shows anything: triangles or particle systems */
+gboolean lf_prefab_models_draws(const LfDfmodPrefab *prefab);
 
 G_END_DECLS
 

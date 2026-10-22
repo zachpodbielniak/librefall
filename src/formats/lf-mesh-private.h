@@ -12,6 +12,7 @@
 
 #include "librefall.h"
 #include "world/lf-mesh-rig-private.h"
+#include "world/lf-particle-fx-private.h"
 
 G_BEGIN_DECLS
 
@@ -159,6 +160,52 @@ lf_mesh_set_rig(
 
 LfMeshRig *
 lf_mesh_get_rig(LfMesh *self);
+
+/*
+ * The pack-gaps unit: what a mod prefab adds besides its triangles.
+ *
+ * Particle systems (#LfParticleFxDef, placed with the mesh by the scenes
+ * that add it; docs/mods/models.org): @defs (LfParticleFxDef*, may be
+ * NULL to clear) is referenced.
+ */
+void
+lf_mesh_set_particles(
+	LfMesh    *self,
+	GPtrArray *defs
+);
+
+/* (transfer none) (nullable): the particle systems */
+GPtrArray *
+lf_mesh_get_particles(LfMesh *self);
+
+/*
+ * LfMeshCustomDoor:
+ * Daggerfall Unity's CustomDoor on a prefab, in the mesh's engine model
+ * space (Unity's (x, y, -z), as the batch places the mesh): the trigger
+ * box's @centre and @size, the door's @normal (CustomDoor.InitDoors():
+ * along the box's thinnest horizontal side, pointing away from the
+ * model's centre), its @type, the classic door it links (@copied, -1
+ * none) and whether the model's classic doors are switched off.
+ */
+typedef struct {
+	LfStaticDoorType type;
+	gint             copied;
+	gboolean         disable_classic;
+	gfloat           centre[3];
+	gfloat           size[3];
+	gfloat           normal[3];
+} LfMeshCustomDoor;
+
+/* @doors (LfMeshCustomDoor, may be NULL to clear) is referenced */
+void
+lf_mesh_set_custom_doors(
+	LfMesh *self,
+	GArray *doors
+);
+
+/* (transfer none) (nullable): the custom doors */
+GArray *
+lf_mesh_get_custom_doors(LfMesh *self);
 
 G_END_DECLS
 

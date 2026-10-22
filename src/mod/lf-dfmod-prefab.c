@@ -21,12 +21,19 @@
  * bundle's type trees and collects what librefall draws: each
  * MeshFilter's Mesh with its MeshRenderer's materials, placed by the
  * product of the Transforms down to it; the MeshCollider and BoxCollider
- * shapes; and the RuntimeMaterials component (a Daggerfall Unity script
- * whose serialized fields name Daggerfall textures per material slot).
- * Other scripts (CustomDoor ...), lights and particle systems are listed
- * as skipped.  The conversion into an LfMesh (Daggerfall units,
- * textures, collision) is the model registry's
- * (assets/lf-model-registry-prefab.c).
+ * shapes (and the SphereCollider and CapsuleCollider ones); the
+ * RuntimeMaterials component (a Daggerfall Unity script whose serialized
+ * fields name Daggerfall textures per material slot); every
+ * ParticleSystem with its renderer's material (lf-dfmod-particles.c reads
+ * the modules); and Daggerfall Unity's CustomDoor components (their
+ * trigger boxes).  Other scripts and lights are listed as skipped.  The
+ * conversion into an LfMesh (Daggerfall units, textures, collision,
+ * particles, doors) is the model registry's (assets/lf-prefab-models.c).
+ *
+ * CustomDoor.cs (TheLacus, Hazelnut; Daggerfall Unity,
+ * Assets/Scripts/Utility/AssetInjection/Components/CustomDoor.cs, MIT):
+ * the trigger collider rule of Awake() (the DoorTrigger field, else the
+ * GameObject's first BoxCollider) is ported here.
  */
 
 #include "librefall.h"
@@ -149,6 +156,18 @@ part_free(gpointer data)
 }
 
 static void
+particles_free(gpointer data)
+{
+	LfDfmodPrefabParticles *p;
+
+	p = (LfDfmodPrefabParticles *)data;
+	lf_particle_fx_params_clear(&p->params);
+	g_clear_pointer(&p->material, lf_dfmod_material_unref);
+	g_free(p->node);
+	g_free(p);
+}
+
+static void
 collider_free(gpointer data)
 {
 	LfDfmodPrefabCollider *c;
@@ -176,6 +195,8 @@ lf_dfmod_prefab_unref(LfDfmodPrefab *prefab)
 	g_free(prefab->source);
 	g_ptr_array_unref(prefab->parts);
 	g_ptr_array_unref(prefab->colliders);
+	g_ptr_array_unref(prefab->particles);
+	g_array_unref(prefab->doors);
 	g_ptr_array_unref(prefab->skipped);
 	g_free(prefab);
 }
@@ -608,6 +629,21 @@ material_cutout(LfUnityValue *v)
 	return lf_unity_value_get_int(v, "m_CustomRenderQueue", -1) >= 2450;
 }
 
+/* whether a material adds rather than blends: the Standard Particles
+ * shader's _Mode 4 (Additive), or a blend that adds the source
+ * (_DstBlend One, as the legacy Additive shaders) */
+static gboolean
+material_additive(LfUnityValue *v)
+{
+	LfUnityValue *f;
+
+	f = map_find(v, "m_SavedProperties/m_Floats", "_Mode");
+	if (f != NULL && f->kind == LF_UNITY_VALUE_FLOAT && fabs(f->f - 4.0) < 0.5)
+		return TRUE;
+	f = map_find(v, "m_SavedProperties/m_Floats", "_DstBlend");
+	return f != NULL && f->kind == LF_UNITY_VALUE_FLOAT && fabs(f->f - 1.0) < 0.5;
+}
+
 /*
  * load_material:
  * The Material @r (cached per bundle object): its name, _MainTex (or
@@ -654,6 +690,13 @@ load_material(
 	m = material_new(name, full_key);
 	(void)named_texture(m->name, &m->named_archive, &m->named_record);
 	m->cutout = material_cutout(v);
+	m->additive = material_additive(v);
+	{
+		LfUnityValue *mode;
+
+		mode = map_find(v, "m_SavedProperties/m_Floats", "_ColorMode");
+		m->color_mode_color = mode != NULL && mode->kind == LF_UNITY_VALUE_FLOAT && fabs(mode->f - 4.0) < 0.5;
+	}
 
 	/* --- colour --- */
 	color = map_find(v, "m_SavedProperties/m_Colors", "_Color");
@@ -661,6 +704,15 @@ load_material(
 		color = map_find(v, "m_SavedProperties/m_Colors", "_BaseColor");
 	if (color != NULL && !read_floats(color, "", RGBA, 4, m->color))
 		m->color[0] = m->color[1] = m->color[2] = m->color[3] = 1.0f;
+	/* the legacy particle shaders' tint (their colour is twice it) */
+	color = map_find(v, "m_SavedProperties/m_Colors", "_TintColor");
+	if (color != NULL && read_floats(color, "", RGBA, 4, m->tint)) {
+		guint c;
+
+		m->has_tint = TRUE;
+		for (c = 0; c < 4; c++)
+			m->tint[c] = CLAMP(m->tint[c] * 2.0f, 0.0f, 1.0f);
+	}
 
 	/* --- the main texture, its scale and offset --- */
 	tex = map_find(v, "m_SavedProperties/m_TexEnvs", "_MainTex");
@@ -768,6 +820,13 @@ typedef struct {
 	LfUnityValue *renderer;     /* owned */
 	Ref           renderer_ref;
 	LfUnityValue *runtime;      /* the RuntimeMaterials component, owned */
+	LfUnityValue *particles;    /* the ParticleSystem, owned */
+	LfUnityValue *particle_renderer; /* its ParticleSystemRenderer, owned */
+	Ref           particle_renderer_ref;
+	GPtrArray    *doors;        /* the CustomDoor components (LfUnityValue*, owned) */
+	GArray       *door_refs;    /* their Refs */
+	Ref           first_box;    /* the GameObject's first BoxCollider */
+	gboolean      has_box;
 } Node;
 
 static void
@@ -775,6 +834,10 @@ node_clear(Node *n)
 {
 	g_clear_pointer(&n->renderer, lf_unity_value_free);
 	g_clear_pointer(&n->runtime, lf_unity_value_free);
+	g_clear_pointer(&n->particles, lf_unity_value_free);
+	g_clear_pointer(&n->particle_renderer, lf_unity_value_free);
+	g_clear_pointer(&n->doors, g_ptr_array_unref);
+	g_clear_pointer(&n->door_refs, g_array_unref);
 }
 
 static gboolean
@@ -798,7 +861,33 @@ add_collider(
 		return;
 	c = g_new0(LfDfmodPrefabCollider, 1);
 	memcpy(c->matrix, matrix, sizeof(c->matrix));
-	if (component->o->class_id == LF_UNITY_CLASS_BOX_COLLIDER) {
+	if (component->o->class_id == LF_UNITY_CLASS_SPHERE_COLLIDER ||
+	    component->o->class_id == LF_UNITY_CLASS_CAPSULE_COLLIDER) {
+		LfUnityValue *r;
+
+		/* m_Radius (and a capsule's m_Height, m_Direction) about m_Center */
+		r = lf_unity_value_get(v, "m_Radius");
+		if (r == NULL || r->kind != LF_UNITY_VALUE_FLOAT || !isfinite(r->f) || r->f <= 0.0 ||
+		    !read_floats(v, "m_Center", XYZ, 3, c->center)) {
+			g_debug("prefab %s: the %s on %s has no radius or centre; skipped", w->prefab->name,
+			        lf_unity_class_name(component->o->class_id), path);
+			g_free(c);
+			return;
+		}
+		c->radius = (gfloat)r->f;
+		if (component->o->class_id == LF_UNITY_CLASS_SPHERE_COLLIDER) {
+			c->kind = LF_DFMOD_COLLIDER_SPHERE;
+		} else {
+			LfUnityValue *h;
+
+			c->kind = LF_DFMOD_COLLIDER_CAPSULE;
+			h = lf_unity_value_get(v, "m_Height");
+			c->height = h != NULL && h->kind == LF_UNITY_VALUE_FLOAT && isfinite(h->f) ? (gfloat)h->f : 0.0f;
+			/* a capsule never shorter than its two caps */
+			c->height = MAX(c->height, 2.0f * c->radius);
+			c->direction = (gint)CLAMP(lf_unity_value_get_int(v, "m_Direction", 1), 0, 2);
+		}
+	} else if (component->o->class_id == LF_UNITY_CLASS_BOX_COLLIDER) {
 		c->kind = LF_DFMOD_COLLIDER_BOX;
 		if (!read_floats(v, "m_Size", XYZ, 3, c->size) ||
 		    !read_floats(v, "m_Center", XYZ, 3, c->center)) {
@@ -880,11 +969,33 @@ read_components(
 				node->renderer_ref = c;
 			}
 			break;
-		case LF_UNITY_CLASS_MESH_COLLIDER:
 		case LF_UNITY_CLASS_BOX_COLLIDER:
+			if (!node->has_box) {
+				node->first_box = c;
+				node->has_box = TRUE;
+			}
 			v = read_ref(&c, &local);
 			if (v != NULL)
 				add_collider(w, &c, v, matrix, path);
+			break;
+		case LF_UNITY_CLASS_MESH_COLLIDER:
+		case LF_UNITY_CLASS_SPHERE_COLLIDER:
+		case LF_UNITY_CLASS_CAPSULE_COLLIDER:
+			v = read_ref(&c, &local);
+			if (v != NULL)
+				add_collider(w, &c, v, matrix, path);
+			break;
+		case LF_UNITY_CLASS_PARTICLE_SYSTEM:
+			v = read_ref(&c, &local);
+			if (v != NULL && node->particles == NULL)
+				node->particles = (LfUnityValue *)g_steal_pointer(&v);
+			break;
+		case LF_UNITY_CLASS_PARTICLE_SYSTEM_RENDERER:
+			v = read_ref(&c, &local);
+			if (v != NULL && node->particle_renderer == NULL) {
+				node->particle_renderer = (LfUnityValue *)g_steal_pointer(&v);
+				node->particle_renderer_ref = c;
+			}
 			break;
 		case LF_UNITY_CLASS_MONO_BEHAVIOUR: {
 			const gchar *script;
@@ -896,6 +1007,17 @@ read_components(
 			if (g_strcmp0(script, "RuntimeMaterials") == 0 && component_enabled(v)) {
 				if (node->runtime == NULL)
 					node->runtime = (LfUnityValue *)g_steal_pointer(&v);
+				break;
+			}
+			if (g_strcmp0(script, "CustomDoor") == 0) {
+				/* DFU reads every CustomDoor of the model, enabled or not
+				 * (GetComponentsInChildren() includes disabled ones) */
+				if (node->doors == NULL) {
+					node->doors = g_ptr_array_new_with_free_func((GDestroyNotify)lf_unity_value_free);
+					node->door_refs = g_array_new(FALSE, FALSE, sizeof(Ref));
+				}
+				g_ptr_array_add(node->doors, g_steal_pointer(&v));
+				g_array_append_val(node->door_refs, c);
 				break;
 			}
 			g_ptr_array_add(w->prefab->skipped,
@@ -1005,6 +1127,93 @@ add_part(
 }
 
 /*
+ * add_particles:
+ * The GameObject's ParticleSystem, drawn through its
+ * ParticleSystemRenderer (Unity draws nothing without an enabled one, nor
+ * with render mode None), with the renderer's first material.
+ */
+static void
+add_particles(
+	Walk         *w,
+	Node         *node,
+	const gfloat *matrix,
+	const gchar  *path
+){
+	LfDfmodPrefabParticles *rec;
+	LfUnityValue *slots;
+
+	if (node->particles == NULL)
+		return;
+	if (node->particle_renderer == NULL || !component_enabled(node->particle_renderer) ||
+	    lf_unity_value_get_int(node->particle_renderer, "m_RenderMode", 0) == 5) {
+		g_debug("prefab %s: the ParticleSystem on %s has no renderer that draws; not drawn",
+		        w->prefab->name, path);
+		return;
+	}
+	rec = g_new0(LfDfmodPrefabParticles, 1);
+	memcpy(rec->matrix, matrix, sizeof(rec->matrix));
+	rec->node = g_strdup(path);
+	lf_dfmod_read_particle_system(node->particles, &rec->params);
+	lf_dfmod_read_particle_renderer(node->particle_renderer, &rec->params);
+	slots = lf_unity_value_get(node->particle_renderer, "m_Materials");
+	if (slots != NULL && slots->kind == LF_UNITY_VALUE_ARRAY && slots->children->len > 0) {
+		Ref r;
+
+		if (resolve(w, &node->particle_renderer_ref, (LfUnityValue *)g_ptr_array_index(slots->children, 0),
+		            &r, "a particle material"))
+			rec->material = load_material(w, &r);
+	}
+	if (rec->params.skipped != NULL)
+		g_debug("prefab %s: the ParticleSystem on %s: %s not simulated", w->prefab->name, path,
+		        rec->params.skipped);
+	g_ptr_array_add(w->prefab->particles, rec);
+}
+
+/*
+ * add_doors:
+ * CustomDoor.Awake(): each door's trigger is its DoorTrigger field, else
+ * the GameObject's first BoxCollider; a door without a box is left out
+ * (DFU would throw).
+ */
+static void
+add_doors(
+	Walk        *w,
+	Node        *node,
+	const gchar *path
+){
+	guint i;
+
+	for (i = 0; node->doors != NULL && i < node->doors->len; i++) {
+		g_autoptr(LfUnityValue) box = NULL;
+		LfUnityValue *door;
+		LfDfmodCustomDoor d;
+		Ref trigger;
+		gboolean found;
+
+		door = (LfUnityValue *)g_ptr_array_index(node->doors, i);
+		found = resolve(w, &g_array_index(node->door_refs, Ref, i),
+		                lf_unity_value_get(door, "DoorTrigger"), &trigger, "a CustomDoor's trigger") &&
+		        trigger.o->class_id == LF_UNITY_CLASS_BOX_COLLIDER;
+		if (!found && node->has_box) {
+			trigger = node->first_box;
+			found = TRUE;
+		}
+		if (found)
+			box = read_ref(&trigger, NULL);
+		memset(&d, 0, sizeof(d));
+		if (box == NULL || !read_floats(box, "m_Center", XYZ, 3, d.center) ||
+		    !read_floats(box, "m_Size", XYZ, 3, d.size)) {
+			g_ptr_array_add(w->prefab->skipped, g_strdup_printf("CustomDoor without a trigger on %s", path));
+			continue;
+		}
+		d.door_type = (gint)lf_unity_value_get_int(door, "DoorType", 1);
+		d.copied = (gint)lf_unity_value_get_int(door, "StaticDoorCopied", -1);
+		d.disable_classic = lf_unity_value_get_int(door, "DisableClassicDoors", 0) != 0;
+		g_array_append_val(w->prefab->doors, d);
+	}
+}
+
+/*
  * walk:
  * The GameObject of Transform @t and its subtree.  @parent is the matrix
  * of the parent into the prefab root's space; the root (@depth 0) keeps
@@ -1108,6 +1317,8 @@ walk(
 		node_clear(&node);
 		return FALSE;
 	}
+	add_particles(w, &node, matrix, path);
+	add_doors(w, &node, path);
 	node_clear(&node);
 
 	/* --- the children --- */
@@ -1187,6 +1398,8 @@ lf_dfmod_load_prefab(
 	                                 lf_dfmod_asset_get_container(asset) : prefab->name);
 	prefab->parts = g_ptr_array_new_with_free_func(part_free);
 	prefab->colliders = g_ptr_array_new_with_free_func(collider_free);
+	prefab->particles = g_ptr_array_new_with_free_func(particles_free);
+	prefab->doors = g_array_new(FALSE, FALSE, sizeof(LfDfmodCustomDoor));
 	prefab->skipped = g_ptr_array_new_with_free_func(g_free);
 
 	/* --- the root GameObject and its Transform --- */
@@ -1221,9 +1434,10 @@ lf_dfmod_load_prefab(
 		return NULL;
 
 	g_debug("prefab %s (%s): %u node(s), %u mesh part(s), %u triangle(s), %u collider(s), "
-	        "%u component(s) skipped, %u reference(s) unresolved", prefab->name, prefab->source,
+	        "%u particle system(s), %u custom door(s), %u component(s) skipped, "
+	        "%u reference(s) unresolved", prefab->name, prefab->source,
 	        prefab->n_nodes, prefab->parts->len, prefab->n_triangles, prefab->colliders->len,
-	        prefab->skipped->len, prefab->unresolved);
+	        prefab->particles->len, prefab->doors->len, prefab->skipped->len, prefab->unresolved);
 	g_hash_table_insert(cache->prefabs, asset, lf_dfmod_prefab_ref(prefab));
 	return (LfDfmodPrefab *)g_steal_pointer(&prefab);
 }

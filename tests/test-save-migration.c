@@ -1159,8 +1159,9 @@ test_upgrade_directory(
 	g_assert_cmpuint(result->to_format, ==, LF_SAVE_FORMAT_VERSION);
 	/* the format step, movement 1 -> 2 (M10), M11's five item steps,
 	 * the foe step (U11.2), the player's skills step (U11.4), the world
-	 * step (U13.4), M21's five item steps (layout 3) */
-	g_assert_cmpuint(result->steps, ==, 16);
+	 * step (U13.4), M21's five item steps (layout 3), the streamed
+	 * enemies and piles (pack gaps: entities 5 -> 6, loot 3 -> 4) */
+	g_assert_cmpuint(result->steps, ==, 18);
 	g_assert_cmpstr(result->backup, ==, backup_path);
 	result = find_result(results, "current");
 	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_CURRENT);
@@ -1376,8 +1377,11 @@ test_describe(
 	/* the format step, movement 1 -> 2 (M10 parkour), M11's item step of
 	 * the five item sections, the entities' foe step (U11.2), the
 	 * player's skills step (U11.4), the world's custom dungeon (U13.4) and
-	 * M21's item layout 3 in the five item sections */
-	g_assert_nonnull(strstr(text, "conversion:  16 steps"));
+	 * M21's item layout 3 in the five item sections, and the pack-gaps
+	 * unit's streamed enemies and piles (entities 5 -> 6, loot 3 -> 4) */
+	g_assert_nonnull(strstr(text, "conversion:  18 steps"));
+	g_assert_nonnull(strstr(text, "section \"entities\" 5 -> 6"));
+	g_assert_nonnull(strstr(text, "section \"loot\" 3 -> 4"));
 	g_assert_nonnull(strstr(text, "section \"player\" 3 -> 4"));
 	g_assert_nonnull(strstr(text, "section \"entities\" 3 -> 4"));
 	g_assert_nonnull(strstr(text, "section \"entities\" 4 -> 5"));
@@ -1699,7 +1703,7 @@ test_v2_foe_states(
 	name = g_strdup(lf_entity_get_name(alive));
 	g_assert_true(lf_save_game_save(f->save, "brood", LF_SAVE_KIND_MANUAL, "Elite", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 5);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 6);
 	path = slot_file(f->dir, "brood");
 	{
 		g_autoptr(GVariant) state = NULL;
@@ -1771,7 +1775,7 @@ test_v2_champion_clocks(
 	lf_enemy_set_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON, 9.25);
 	g_assert_true(lf_save_game_save(f->save, "champion", LF_SAVE_KIND_MANUAL, "Clocks", &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 5);
+	g_assert_cmpuint(lf_save_game_get_section_version(f->save, "entities"), ==, 6);
 	path = slot_file(f->dir, "champion");
 	{
 		g_autoptr(GVariant) state = NULL;
@@ -1787,6 +1791,69 @@ test_v2_champion_clocks(
 	champion = lf_entity_manager_find(lf_session_get_entities(f->session), champion_id);
 	g_assert_nonnull(champion);
 	g_assert_cmpfloat_with_epsilon(lf_enemy_get_power_clock(LF_ENEMY(champion), LF_ENEMY_CLOCK_SUMMON), 9.25, 1e-9);
+}
+
+/*
+ * test_v2_streamed_wild:
+ * The pack-gaps unit: entities 5 -> 6 and loot 3 -> 4.  The champion
+ * fixture (entities 4, loot 1) upgrades through every step to entities 6
+ * and loot 4, each with an empty "wild" (no streamed enemy or pile was
+ * ever saved); a version 5 entities section that already holds "wild"
+ * is refused and the save left as it was.
+ */
+static void
+test_v2_streamed_wild(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) results = NULL;
+	g_autoptr(GPtrArray) again = NULL;
+	g_autofree gchar *original = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *bad_path = NULL;
+	g_autofree gchar *bad_text = NULL;
+	GString *edited;
+	const LfSaveUpgradeResult *result;
+
+	(void)data;
+	original = install_fixture(f->dir, 2, "champion", "wild");
+	path = slot_file(f->dir, "wild");
+	g_assert_true(lf_save_upgrade_directory(f->dir, &results, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(file_section_version(path, "entities"), ==, 6);
+	g_assert_cmpuint(file_section_version(path, "loot"), ==, 4);
+	{
+		g_autoptr(GVariant) entities = read_section(path, "entities");
+		g_autoptr(GVariant) loot = read_section(path, "loot");
+		g_autoptr(GVariant) wild = NULL;
+		g_autoptr(GVariant) piles = NULL;
+
+		wild = g_variant_lookup_value(entities, "wild", G_VARIANT_TYPE_VARDICT);
+		g_assert_nonnull(wild);
+		g_assert_cmpuint(g_variant_n_children(wild), ==, 0);
+		piles = g_variant_lookup_value(loot, "wild", G_VARIANT_TYPE("av"));
+		g_assert_nonnull(piles);
+		g_assert_cmpuint(g_variant_n_children(piles), ==, 0);
+	}
+
+	/* entities 5 holding "wild" already: refused */
+	edited = g_string_new(original);
+	g_assert_cmpuint(g_string_replace(edited, "'entities': uint32 4", "'entities': uint32 5", 1), ==, 1);
+	g_assert_cmpuint(g_string_replace(edited, "      'next-dynamic-id': <uint64 18446462598732840963>",
+		"      'wild': <@a{sv} {}>,\n      'next-dynamic-id': <uint64 18446462598732840963>", 1), ==, 1);
+	bad_path = slot_file(f->dir, "wild-bad");
+	g_assert_true(g_file_set_contents(bad_path, edited->str, -1, &error));
+	g_assert_no_error(error);
+	g_string_free(edited, TRUE);
+	g_assert_false(lf_save_upgrade_directory(f->dir, &again, &error));
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+	result = find_result(again, "wild-bad");
+	g_assert_cmpint(result->status, ==, LF_SAVE_UPGRADE_FAILED);
+	g_assert_nonnull(strstr(result->message, "wild"));
+	bad_text = read_text(bad_path);
+	g_assert_nonnull(strstr(bad_text, "'entities': uint32 5"));
 }
 
 /*
@@ -2064,8 +2131,8 @@ test_v2_item_layout_3(
 		g_assert_null(strstr(text, "'look'"));
 	}
 	g_assert_cmpuint(file_section_version(path, "player"), ==, LF_SAVE_VERSION_PLAYER_M11);
-	g_assert_cmpuint(file_section_version(path, "entities"), ==, 5);
-	g_assert_cmpuint(file_section_version(path, "loot"), ==, 3);
+	g_assert_cmpuint(file_section_version(path, "entities"), ==, 6);
+	g_assert_cmpuint(file_section_version(path, "loot"), ==, 4);
 	g_assert_cmpuint(file_section_version(path, "economy"), ==, 3);
 	g_assert_cmpuint(file_section_version(path, "transport"), ==, 3);
 	g_assert_cmpuint(file_section_version(path, LF_TRANSMOG_SAVE_SECTION), ==, 1);
@@ -2964,6 +3031,7 @@ main(
 	ADD("/save-migration/steeds-cargo", test_steeds_cargo);
 	ADD("/save-migration/v2/foe-states", test_v2_foe_states);
 	ADD("/save-migration/v2/champion-clocks", test_v2_champion_clocks);
+	ADD("/save-migration/v2/streamed-wild", test_v2_streamed_wild);
 	ADD("/save-migration/v2/world-custom-dungeon", test_v2_world_custom_dungeon);
 	ADD("/save-migration/v2/m13-gaps", test_v2_m13_gaps);
 	ADD("/save-migration/v2/world-bosses-lockouts", test_v2_world_bosses_lockouts);

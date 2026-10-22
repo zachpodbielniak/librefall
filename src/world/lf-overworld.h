@@ -816,6 +816,24 @@ lf_overworld_upload(
 );
 
 /**
+ * lf_overworld_draw_particles:
+ * @self: an #LfOverworld
+ * @camera_position: (array fixed-size=3): the camera eye
+ *
+ * The particle systems of mod prefabs in the loaded pixel scenes (the
+ * RMB Resource Pack's chimney smoke, World of Daggerfall's camp smoke;
+ * docs/mods/models.org): steps them by the time since the last draw
+ * (emitters beyond the cull distance from the eye stop and fade) and
+ * draws them, alpha blended without depth writes.  Call inside the 3D
+ * pass after the opaque world and before the translucent passes.
+ */
+void
+lf_overworld_draw_particles(
+	LfOverworld  *self,
+	const gfloat *camera_position
+);
+
+/**
  * lf_overworld_draw:
  * @self: an #LfOverworld
  * @camera_position: (array fixed-size=3): the camera eye

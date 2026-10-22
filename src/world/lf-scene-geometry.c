@@ -17,8 +17,10 @@
 #include "librefall.h"
 #include "world/lf-scene-private.h"
 #include "world/lf-scene-geometry-private.h"
+#include "formats/lf-mesh-private.h"
 
 #include <math.h>
+#include <string.h>
 
 /* MeshReader.LoadVertices door archives */
 #define DOORS_BUILDING          (74)
@@ -83,6 +85,15 @@ lf_scene_geometry_add_static_mesh(
 	if (collide)
 		lf_collision_geometry_append_mesh(lf_scene_get_collision_geometry(scene), mesh,
 		                                  engine, lf_scene_geometry_model_tag(model_id));
+	/* pack gaps: a mod prefab's particle systems stand with it */
+	if (lf_mesh_get_particles(mesh) != NULL) {
+		GPtrArray *defs;
+		guint i;
+
+		defs = lf_mesh_get_particles(mesh);
+		for (i = 0; i < defs->len; i++)
+			(void)lf_scene_add_particles(scene, (LfParticleFxDef *)g_ptr_array_index(defs, i), engine);
+	}
 	/* M13 (U13.9): where the model stands, for the searchables */
 	if (model_id != 0) {
 		gfloat lo[3];
@@ -224,6 +235,62 @@ door_from_face(
 	}
 }
 
+/*
+ * add_custom_door:
+ * CustomDoor.InitDoors() (Daggerfall Unity, MIT; TheLacus, Hazelnut):
+ * one static door of the trigger box (centre,
+ * size and normal in engine model space, lf_mesh_get_custom_doors()); a
+ * building door takes the building's key, a linked one (StaticDoorCopied)
+ * the index of the classic door it copies.
+ */
+static gboolean
+add_custom_door(
+	LfScene                *scene,
+	const LfMeshCustomDoor *custom,
+	const LfTransform      *engine,
+	const gchar            *scope,
+	guint                   record_index,
+	guint32                 offset,
+	const LfBuildingKey    *key,
+	guint                  *door_counter
+){
+	g_autoptr(LfSceneObject) object = NULL;
+	LfSceneObjectStaticDoor door;
+	gfloat box_min[3];
+	gfloat box_max[3];
+	guint k;
+
+	memset(&door, 0, sizeof(door));
+	door.type = custom->type;
+	for (k = 0; k < 3; k++) {
+		gfloat half;
+
+		door.centre[k] = custom->centre[k];
+		/* InitDoorsInterior(): an interior's door faces the other way */
+		door.normal[k] = key != NULL ? custom->normal[k] : -custom->normal[k];
+		door.size[k] = custom->size[k];
+		half = MAX(custom->size[k], LF_SCENE_GEOMETRY_DOOR_TRIGGER_DEPTH) * 0.5f;
+		box_min[k] = custom->centre[k] - half;
+		box_max[k] = custom->centre[k] + half;
+	}
+	object = lf_scene_object_new(LF_SCENE_OBJECT_KIND_STATIC_DOOR, 0,
+	                             lf_scene_object_make_load_id(scope, record_index, offset), engine);
+	lf_scene_object_set_static_door(object, &door);
+	lf_scene_object_set_local_bounds(object, box_min, box_max);
+	if (key != NULL && custom->type == LF_STATIC_DOOR_TYPE_BUILDING) {
+		LfBuildingKey with_index;
+
+		with_index = *key;
+		if (custom->copied >= 0)
+			with_index.door_index = (guint)custom->copied;
+		else
+			with_index.door_index = door_counter != NULL ? (*door_counter)++ : 0;
+		lf_scene_object_set_building(object, &with_index);
+	}
+	lf_scene_add_object(scene, object);
+	return TRUE;
+}
+
 guint
 lf_scene_geometry_add_static_doors(
 	LfScene             *scene,
@@ -235,14 +302,24 @@ lf_scene_geometry_add_static_doors(
 	const LfBuildingKey *key,
 	guint               *door_counter
 ){
+	GArray *custom;
+	gboolean classic;
 	guint added;
 	guint s;
+
+	/* pack gaps: a replacement's CustomDoors (RMBLayout: they come
+	 * besides the classic doors unless one of them switches those off) */
+	custom = lf_mesh_get_custom_doors(mesh);
+	classic = TRUE;
+	for (s = 0; custom != NULL && s < custom->len; s++)
+		if (g_array_index(custom, LfMeshCustomDoor, s).disable_classic)
+			classic = FALSE;
 
 	/* doors are the original model's door faces, even when a mod
 	 * replaced its look (DFU keeps the original's doors too) */
 	mesh = lf_mesh_get_original(mesh);
 	added = 0;
-	for (s = 0; s < lf_mesh_get_submesh_count(mesh); s++) {
+	for (s = 0; classic && s < lf_mesh_get_submesh_count(mesh); s++) {
 		const LfMeshPoint *pts;
 		const guint *faces;
 		LfStaticDoorType type;
@@ -293,5 +370,9 @@ lf_scene_geometry_add_static_doors(
 			added++;
 		}
 	}
+	for (s = 0; custom != NULL && s < custom->len && added < 256; s++)
+		if (add_custom_door(scene, &g_array_index(custom, LfMeshCustomDoor, s), engine, scope,
+		                    record_index, offset_base + added, key, door_counter))
+			added++;
 	return added;
 }

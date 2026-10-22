@@ -238,6 +238,13 @@ lf_wod_placement_free(LfWodPlacement *self);
  * @pixels: map pixels built (with at least one placement)
  * @build_ms: milliseconds spent building them
  * @worst_ms: the longest single pixel's build
+ * @doors: building doors of the farms' and docks' blocks given an
+ *   interior key (lf_scene_object_get_interior())
+ * @road_moved: placements moved off librefall's roads
+ * @road_dropped: placements left out because no nearby spot was off
+ *   the roads
+ * @docks_moved: docks moved to the nearest coast (their ground was too
+ *   high over the sea for a harbour)
  *
  * What lf_wod_locations_instantiate() did; the counts add up over calls.
  */
@@ -251,6 +258,10 @@ typedef struct {
 	guint pixels;
 	gdouble build_ms;
 	gdouble worst_ms;
+	guint doors;
+	guint road_moved;
+	guint road_dropped;
+	guint docks_moved;
 } LfWodStats;
 
 #define LF_TYPE_WOD_LOCATIONS (lf_wod_locations_get_type())
@@ -588,6 +599,65 @@ lf_wod_locations_instantiate(
 	LfClimateSeason  season,
 	const gfloat    *anchor,
 	LfWodStats      *stats
+);
+
+/**
+ * LF_WOD_INTERIOR_PREFIX:
+ *
+ * The custom interior prefix (lf_world_enter_custom_interior()) of the
+ * buildings in World of Daggerfall's farms and docks.
+ */
+#define LF_WOD_INTERIOR_PREFIX "wod"
+
+/**
+ * lf_wod_locations_make_interior_key:
+ * @map_x: the map pixel the block stands in
+ * @map_y: its Y
+ * @placement: the placement's index in the pixel's list
+ * @object: the block's object index in the location prefab (its nesting
+ *   depth in the upper 16 bits)
+ * @block: the RMB block's name (no ':')
+ * @record: the building record
+ *
+ * The custom interior key of a World of Daggerfall building:
+ * "wod:X,Y:P.O:BLOCK:R".  The same pack data gives the same keys, so
+ * saves and scripts can name a building; entering needs only the block
+ * and the record.
+ *
+ * Returns: (transfer full) (nullable): the key, %NULL for a bad block name
+ */
+gchar *
+lf_wod_locations_make_interior_key(
+	gint         map_x,
+	gint         map_y,
+	guint        placement,
+	guint        object,
+	const gchar *block,
+	guint        record
+);
+
+/**
+ * lf_wod_locations_parse_interior_key:
+ * @key: a key of lf_wod_locations_make_interior_key()
+ * @map_x: (out) (optional): the map pixel
+ * @map_y: (out) (optional): its Y
+ * @placement: (out) (optional): the placement index
+ * @object: (out) (optional): the object index
+ * @block: (out) (optional) (transfer full): the block name
+ * @record: (out) (optional): the building record
+ *
+ * Returns: %TRUE when @key is one (a pixel on the map, numbers that
+ *   read, a block name)
+ */
+gboolean
+lf_wod_locations_parse_interior_key(
+	const gchar  *key,
+	gint         *map_x,
+	gint         *map_y,
+	guint        *placement,
+	guint        *object,
+	gchar       **block,
+	guint        *record
 );
 
 /**

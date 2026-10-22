@@ -14,6 +14,10 @@
  * ImportCustomGameobject() and the material swap of FinaliseMaterials().
  * See docs/licenses.org.
  *
+ * CustomDoor.cs (TheLacus, Hazelnut): the door normal and size rule of
+ * InitDoors() (the thinnest side of the trigger box, the normal's sign
+ * the centre's on that axis).
+ *
  * Where we differ (docs/mods/models.org): a prefab with nothing to draw
  * (Beautiful Cities and Beautiful Villages ship such empty placeholders
  * under the names of Rosy's Resources' models) is passed over instead of
@@ -269,7 +273,7 @@ lf_prefab_models_get(
 				g_prefix_error(error, "%s: ", lf_dfmod_get_name(mod));
 				return NULL;
 			}
-			if (prefab->n_triangles == 0) {
+			if (!lf_prefab_models_draws(prefab)) {
 				g_debug("models: prefab %s of %s draws nothing (%u node(s), %u unresolved "
 				        "reference(s)); passed over for model %u", names[k],
 				        lf_dfmod_get_name(mod), prefab->n_nodes, prefab->unresolved, model_id);
@@ -287,9 +291,9 @@ lf_prefab_models_get(
 			for (j = 0; j < prefab->skipped->len; j++)
 				g_debug("models: prefab %s of %s: %s skipped", names[k], lf_dfmod_get_name(mod),
 				        (const gchar *)g_ptr_array_index(prefab->skipped, j));
-			g_debug("models: model %u drawn from prefab %s (%u triangle(s), %u collider(s))",
-			        model_id, prefab->source, lf_mesh_get_triangle_count(mesh),
-			        prefab->colliders->len);
+			g_debug("models: model %u drawn from prefab %s (%u triangle(s), %u collider(s), "
+			        "%u particle system(s))", model_id, prefab->source,
+			        lf_mesh_get_triangle_count(mesh), prefab->colliders->len, prefab->particles->len);
 			g_hash_table_insert(self->meshes, lf_dfmod_asset_ref(asset), lf_mesh_ref(mesh));
 			self->converted++;
 			return mesh;
@@ -362,7 +366,7 @@ lf_prefab_models_get_named(
 			g_prefix_error(error, "%s: ", lf_dfmod_get_name(mod));
 			return NULL;
 		}
-		if (prefab->n_triangles == 0) {
+		if (!lf_prefab_models_draws(prefab)) {
 			g_debug("models: prefab %s of %s draws nothing (%u node(s), %u unresolved "
 			        "reference(s)); passed over", name, lf_dfmod_get_name(mod),
 			        prefab->n_nodes, prefab->unresolved);
@@ -753,6 +757,103 @@ collider_triangle(
 	lf_mesh_add_face(collider, submesh, face, 3);
 }
 
+/* a collider triangle unless it has no area (a pole's, a doubled ring's) */
+static void
+round_triangle(
+	LfMesh       *collider,
+	guint         submesh,
+	const gfloat *matrix,
+	const gfloat *a,
+	const gfloat *b,
+	const gfloat *c
+){
+	gfloat u[3];
+	gfloat v[3];
+	gfloat n[3];
+	guint k;
+
+	for (k = 0; k < 3; k++) {
+		u[k] = b[k] - a[k];
+		v[k] = c[k] - a[k];
+	}
+	n[0] = u[1] * v[2] - u[2] * v[1];
+	n[1] = u[2] * v[0] - u[0] * v[2];
+	n[2] = u[0] * v[1] - u[1] * v[0];
+	if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-14f)
+		return;
+	collider_triangle(collider, submesh, matrix, a, b, c);
+}
+
+/* rings and segments of a sphere's or a capsule's triangles */
+#define ROUND_RINGS    (6)
+#define ROUND_SEGMENTS (10)
+
+/*
+ * round_collider:
+ * A SphereCollider or CapsuleCollider as triangles: a UV sphere of
+ * ROUND_RINGS x ROUND_SEGMENTS (its two halves pulled apart along the
+ * capsule's axis by its straight middle), about its centre, through its
+ * GameObject's matrix.  Unity scales a sphere by the largest axis scale;
+ * the matrix scales it per axis here (an ellipsoid when the node is
+ * scaled unevenly), which only differs for such nodes.
+ */
+static void
+round_collider(
+	LfMesh                      *collider,
+	guint                        submesh,
+	const LfDfmodPrefabCollider *c
+){
+	gfloat ring[ROUND_RINGS + 2][ROUND_SEGMENTS][3];
+	gfloat half;
+	guint axis;
+	guint r;
+	guint s;
+
+	axis = c->kind == LF_DFMOD_COLLIDER_CAPSULE ? (guint)CLAMP(c->direction, 0, 2) : 1;
+	half = c->kind == LF_DFMOD_COLLIDER_CAPSULE ? MAX(c->height * 0.5f - c->radius, 0.0f) : 0.0f;
+
+	/* --- the points: rings from one pole to the other along @axis; the
+	 * equator twice, once with each half, so the capsule's straight
+	 * middle is the band between them (no height for a sphere) --- */
+	for (r = 0; r < ROUND_RINGS + 2; r++) {
+		gfloat theta;
+		gfloat along;
+		gfloat across;
+		gfloat shift;
+		guint step;
+
+		step = r <= ROUND_RINGS / 2 ? r : r - 1;
+		theta = (gfloat)G_PI * (gfloat)step / (gfloat)ROUND_RINGS;
+		along = cosf(theta) * c->radius;
+		across = sinf(theta) * c->radius;
+		shift = r <= ROUND_RINGS / 2 ? half : -half;
+		for (s = 0; s < ROUND_SEGMENTS; s++) {
+			gfloat phi;
+			gfloat p[3];
+
+			phi = 2.0f * (gfloat)G_PI * (gfloat)s / (gfloat)ROUND_SEGMENTS;
+			p[axis] = along + shift;
+			p[(axis + 1) % 3] = cosf(phi) * across;
+			p[(axis + 2) % 3] = sinf(phi) * across;
+			ring[r][s][0] = c->center[0] + p[0];
+			ring[r][s][1] = c->center[1] + p[1];
+			ring[r][s][2] = c->center[2] + p[2];
+		}
+	}
+
+	/* --- quads between neighbouring rings (the poles' and a sphere's
+	 * doubled equator's degenerate triangles add nothing to collide) --- */
+	for (r = 0; r + 1 < ROUND_RINGS + 2; r++) {
+		for (s = 0; s < ROUND_SEGMENTS; s++) {
+			guint t;
+
+			t = (s + 1) % ROUND_SEGMENTS;
+			round_triangle(collider, submesh, c->matrix, ring[r][s], ring[r + 1][s], ring[r + 1][t]);
+			round_triangle(collider, submesh, c->matrix, ring[r][s], ring[r + 1][t], ring[r][t]);
+		}
+	}
+}
+
 /* the colliders as one mesh, NULL when the prefab has none */
 static LfMesh *
 build_collider(
@@ -785,6 +886,8 @@ build_collider(
 					                  &c->mesh->positions[(gsize)sub->indices[t + 1] * 3],
 					                  &c->mesh->positions[(gsize)sub->indices[t + 2] * 3]);
 			}
+		} else if (c->kind == LF_DFMOD_COLLIDER_SPHERE || c->kind == LF_DFMOD_COLLIDER_CAPSULE) {
+			round_collider(collider, submesh, c);
 		} else {
 			/* a BoxCollider: its eight corners, twelve triangles */
 			static const guint quads[6][4] = {
@@ -810,6 +913,159 @@ build_collider(
 	if (lf_mesh_get_triangle_count(collider) == 0)
 		return NULL;
 	return (LfMesh *)g_steal_pointer(&collider);
+}
+
+/*
+ * particle_image:
+ * The texture a particle material draws (decoded once per texture, kept
+ * in @images under @key), or NULL: no texture, or one that does not
+ * decode (logged; the particles draw as soft dots).
+ */
+static GrlImage *
+particle_image(
+	const LfDfmodPrefab   *prefab,
+	const LfDfmodMaterial *m,
+	GHashTable            *images,
+	gchar                **key
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) rgba = NULL;
+	GrlImage *image;
+	guint w;
+	guint h;
+
+	*key = NULL;
+	if (m == NULL || m->texture == NULL)
+		return NULL;
+	*key = g_strdup_printf("%s#tex:%u:%" G_GINT64_FORMAT "#particles", lf_dfmod_get_name(m->texture_mod),
+	                       lf_dfmod_asset_get_file_index(m->texture), lf_dfmod_asset_get_path_id(m->texture));
+	image = (GrlImage *)g_hash_table_lookup(images, *key);
+	if (image != NULL)
+		return image;
+	rgba = lf_dfmod_decode_texture(m->texture_mod, m->texture, &w, &h, &error);
+	if (rgba == NULL || w == 0 || h == 0) {
+		g_debug("models: prefab %s: particle material %s: %s; drawn as dots", prefab->name, m->name,
+		        error != NULL ? error->message : "an empty texture");
+		g_clear_pointer(key, g_free);
+		return NULL;
+	}
+	image = grl_image_new_from_pixels((gint)w, (gint)h, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+	                                  (const guint8 *)g_bytes_get_data(rgba, NULL));
+	if (image == NULL) {
+		g_clear_pointer(key, g_free);
+		return NULL;
+	}
+	g_hash_table_insert(images, g_strdup(*key), image);
+	return image;
+}
+
+/* the prefab's particle systems onto @mesh (lf_mesh_set_particles()) */
+static void
+build_particles(
+	const LfDfmodPrefab *prefab,
+	LfMesh              *mesh,
+	GHashTable          *images
+){
+	g_autoptr(GPtrArray) defs = NULL;
+	guint i;
+
+	if (prefab->particles->len == 0)
+		return;
+	defs = g_ptr_array_new_with_free_func((GDestroyNotify)lf_particle_fx_def_unref);
+	for (i = 0; i < prefab->particles->len; i++) {
+		g_autofree gchar *key = NULL;
+		g_autofree gchar *name = NULL;
+		const LfDfmodPrefabParticles *rec;
+		LfParticleFxParams params;
+		GrlImage *image;
+		guint c;
+
+		rec = (const LfDfmodPrefabParticles *)g_ptr_array_index(prefab->particles, i);
+		/* a copy the definition takes over (its skipped list duplicated) */
+		params = rec->params;
+		params.skipped = g_strdup(rec->params.skipped);
+		image = particle_image(prefab, rec->material, images, &key);
+		if (rec->material != NULL) {
+			/* the material's colour (or a legacy shader's tint) and blend */
+			for (c = 0; c < 4; c++)
+				params.tint[c] = rec->material->has_tint ? rec->material->tint[c] : rec->material->color[c];
+			params.additive = rec->material->additive;
+			params.color_hue = rec->material->color_mode_color;
+		}
+		name = g_strdup_printf("%s/%s", prefab->name, rec->node);
+		g_ptr_array_add(defs, lf_particle_fx_def_new(&params, rec->matrix, image, key, name));
+		lf_particle_fx_params_clear(&params);
+	}
+	lf_mesh_set_particles(mesh, defs);
+}
+
+/*
+ * build_doors:
+ * CustomDoor.InitDoors() for a door of its own: the door faces the
+ * trigger box's thinnest side (X, then Z, then Y, the first strictly
+ * thinnest), its normal's sign that of the box centre on that axis,
+ * and the box made as deep as it is wide on that axis so the hit test
+ * finds it.  Engine model space is Unity's with Z flipped.
+ */
+static void
+build_doors(
+	const LfDfmodPrefab *prefab,
+	LfMesh              *mesh
+){
+	g_autoptr(GArray) doors = NULL;
+	guint i;
+
+	if (prefab->doors->len == 0)
+		return;
+	doors = g_array_new(FALSE, TRUE, sizeof(LfMeshCustomDoor));
+	for (i = 0; i < prefab->doors->len; i++) {
+		const LfDfmodCustomDoor *d;
+		LfMeshCustomDoor door;
+		gfloat size[3];
+		gfloat normal[3] = { 0.0f, 0.0f, 0.0f };
+		guint k;
+
+		d = &g_array_index(prefab->doors, LfDfmodCustomDoor, i);
+		memset(&door, 0, sizeof(door));
+		switch (d->door_type) {
+		case 1:
+			door.type = LF_STATIC_DOOR_TYPE_BUILDING;
+			break;
+		case 2:
+			door.type = LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE;
+			break;
+		case 3:
+			door.type = LF_STATIC_DOOR_TYPE_DUNGEON_EXIT;
+			break;
+		default:
+			g_debug("models: prefab %s: CustomDoor %u of type %d leads nowhere; left out",
+			        prefab->name, i, d->door_type);
+			continue;
+		}
+		for (k = 0; k < 3; k++)
+			size[k] = fabsf(d->size[k]);
+		if (size[0] < size[2] && size[0] < size[1]) {
+			normal[0] = d->center[0] < 0.0f ? -1.0f : 1.0f;
+			size[0] = size[2];
+		} else if (size[2] < size[0] && size[2] < size[1]) {
+			normal[2] = d->center[2] < 0.0f ? -1.0f : 1.0f;
+			size[2] = size[0];
+		} else if (size[1] < size[0] && size[1] < size[2]) {
+			normal[1] = d->center[1] < 0.0f ? -1.0f : 1.0f;
+		}
+		door.copied = d->copied;
+		door.disable_classic = d->disable_classic;
+		door.centre[0] = d->center[0];
+		door.centre[1] = d->center[1];
+		door.centre[2] = -d->center[2];
+		memcpy(door.size, size, sizeof(size));
+		door.normal[0] = normal[0];
+		door.normal[1] = normal[1];
+		door.normal[2] = -normal[2];
+		g_array_append_val(doors, door);
+	}
+	if (doors->len > 0)
+		lf_mesh_set_custom_doors(mesh, doors);
 }
 
 LfMesh *
@@ -857,7 +1113,7 @@ lf_prefab_models_build(
 			add_triangles(mesh, part, &part->mesh->submeshes[s], &t, nmat, mirrored);
 		}
 	}
-	if (lf_mesh_get_triangle_count(mesh) == 0) {
+	if (lf_mesh_get_triangle_count(mesh) == 0 && prefab->particles->len == 0) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "prefab %s (%s) has no drawable triangle", prefab->name, prefab->source);
 		return NULL;
@@ -868,5 +1124,15 @@ lf_prefab_models_build(
 	if (collider != NULL)
 		lf_mesh_set_collider(mesh, collider);
 	lf_mesh_set_replacement(mesh, original, prefab->source, LF_MESH_COLLISION_MODEL);
+	build_particles(prefab, mesh, images);
+	build_doors(prefab, mesh);
 	return (LfMesh *)g_steal_pointer(&mesh);
+}
+
+gboolean
+lf_prefab_models_draws(const LfDfmodPrefab *prefab)
+{
+	g_return_val_if_fail(prefab != NULL, FALSE);
+
+	return prefab->n_triangles > 0 || prefab->particles->len > 0;
 }

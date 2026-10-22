@@ -27,6 +27,8 @@
 #include "world/lf-scene-geometry-private.h"
 #include "world/lf-scene-private.h"
 #include "world/lf-lighting-private.h"
+#include "world/lf-location-builder-private.h"
+#include "world/lf-terrain-rivers-private.h"
 
 #include <json-glib/json-glib.h>
 #include <math.h>
@@ -1399,6 +1401,151 @@ stands(
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* librefall's roads (the pack-gaps unit)                             */
+/* ------------------------------------------------------------------ */
+
+guint8 *
+lf_wod_locations_road_ribbon(
+	LfRoadNetwork *roads,
+	gint           map_x,
+	gint           map_y
+){
+	g_autofree guint8 *ground = NULL;
+	guint8 *tilemap;
+	guint painted;
+
+	if (roads == NULL)
+		return NULL;
+	/* Basic Roads' painter on bare grass: every tile it paves is the
+	 * ribbon, whatever the real ground (a track skips only water, where
+	 * no ground placement stands) */
+	ground = g_malloc((gsize)LF_TERRAIN_TILE_DATA_DIM * LF_TERRAIN_TILE_DATA_DIM);
+	memset(ground, LF_TERRAIN_TILE_GRASS, (gsize)LF_TERRAIN_TILE_DATA_DIM * LF_TERRAIN_TILE_DATA_DIM);
+	tilemap = g_new0(guint8, (gsize)TDIM * TDIM);
+	painted = lf_road_network_paint(roads, map_x, map_y, ground, tilemap, FALSE, 0.0f, 0.0f, 0.0f, 0.0f);
+	if (painted == 0) {
+		g_free(tilemap);
+		return NULL;
+	}
+	return tilemap;
+}
+
+/* whether the box, grown by @margin tiles, touches the ribbon */
+static gboolean
+touches_ribbon(
+	const guint8 *ribbon,
+	gfloat        x0,
+	gfloat        x1,
+	gfloat        y0,
+	gfloat        y1,
+	gint          margin
+){
+	gint ix0;
+	gint ix1;
+	gint iy0;
+	gint iy1;
+	gint x;
+	gint y;
+
+	ix0 = MAX((gint)floorf(x0) - margin, 0);
+	ix1 = MIN((gint)ceilf(x1) + margin, TDIM - 1);
+	iy0 = MAX((gint)floorf(y0) - margin, 0);
+	iy1 = MIN((gint)ceilf(y1) + margin, TDIM - 1);
+	for (y = iy0; y <= iy1; y++)
+		for (x = ix0; x <= ix1; x++)
+			if (ribbon[y * TDIM + x] != 0)
+				return TRUE;
+	return FALSE;
+}
+
+/* the box a placement keeps off the roads: a ground location's
+ * footprint with the margin (a camp is not pitched on the verge), a
+ * rock's footprint (its prefab's width and height too) as it is */
+static gboolean
+placement_on_ribbon(
+	const LfWodPlacement *p,
+	const Prefab         *prefab,
+	const guint8         *ribbon
+){
+	gfloat x0;
+	gfloat x1;
+	gfloat y0;
+	gfloat y1;
+
+	footprint(p, prefab, &x0, &x1, &y0, &y1);
+	return touches_ribbon(ribbon, x0, x1, y0, y1,
+	                      p->kind == LF_WOD_PLACEMENT_GROUND ? LF_WOD_LOCATIONS_ROAD_MARGIN : 0);
+}
+
+/* whether a moved placement still fits its pixel: a ground location
+ * with its flattening band inside, a rock with its centre */
+static gboolean
+fits_pixel(
+	const LfWodPlacement *p,
+	const Prefab         *prefab
+){
+	gfloat x0;
+	gfloat x1;
+	gfloat y0;
+	gfloat y1;
+
+	if (p->kind != LF_WOD_PLACEMENT_GROUND)
+		return p->terrain_x >= 0 && p->terrain_x < TDIM && p->terrain_y >= 0 && p->terrain_y < TDIM;
+	footprint(p, prefab, &x0, &x1, &y0, &y1);
+	return (gint)floorf(x0) - LF_WOD_LOCATIONS_FLATTEN_BAND >= 1 &&
+	       (gint)floorf(y0) - LF_WOD_LOCATIONS_FLATTEN_BAND >= 1 &&
+	       (gint)ceilf(x1) + LF_WOD_LOCATIONS_FLATTEN_BAND <= HDIM - 2 &&
+	       (gint)ceilf(y1) + LF_WOD_LOCATIONS_FLATTEN_BAND <= HDIM - 2;
+}
+
+LfWodRoadFit
+lf_wod_locations_fit_roads(
+	LfWodLocations       *self,
+	const LfWodPlacement *placement,
+	const guint8         *ribbon,
+	const LfTerrainRect  *classic_rect,
+	LfWodPlacement       *out
+){
+	/* east, west, north, south, then the diagonals: a fixed order, so
+	 * every caller finds the same spot */
+	static const gint dirs[8][2] = {
+		{ 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 }
+	};
+	const Prefab *prefab;
+	guint d;
+	guint k;
+
+	g_return_val_if_fail(LF_IS_WOD_LOCATIONS(self), LF_WOD_ROAD_CLEAR);
+	g_return_val_if_fail(placement != NULL, LF_WOD_ROAD_CLEAR);
+	g_return_val_if_fail(out != NULL, LF_WOD_ROAD_CLEAR);
+
+	*out = *placement;
+	if (ribbon == NULL ||
+	    (placement->kind != LF_WOD_PLACEMENT_GROUND && placement->kind != LF_WOD_PLACEMENT_OVERLAPPING))
+		return LF_WOD_ROAD_CLEAR;
+	prefab = find_prefab(self, placement->prefab);
+	if (prefab == NULL || !placement_on_ribbon(placement, prefab, ribbon))
+		return LF_WOD_ROAD_CLEAR;
+
+	/* the nearest spot clear of the ribbon, in whole tiles */
+	for (d = 1; d <= LF_WOD_LOCATIONS_ROAD_SHIFT; d++) {
+		for (k = 0; k < G_N_ELEMENTS(dirs); k++) {
+			LfWodPlacement moved;
+
+			moved = *placement;
+			moved.terrain_x = placement->terrain_x + dirs[k][0] * (gint)d;
+			moved.terrain_y = placement->terrain_y + dirs[k][1] * (gint)d;
+			if (!fits_pixel(&moved, prefab) || !stands(&moved, prefab, classic_rect) ||
+			    placement_on_ribbon(&moved, prefab, ribbon))
+				continue;
+			*out = moved;
+			return LF_WOD_ROAD_MOVED;
+		}
+	}
+	return LF_WOD_ROAD_DROPPED;
+}
+
 /* the sample's classic location rectangle, or NULL */
 static const LfTerrainRect *
 sample_rect(
@@ -1406,6 +1553,233 @@ sample_rect(
 	LfTerrainRect   *rect
 ){
 	return lf_terrain_sample_get_location_rect(sample, rect) ? rect : NULL;
+}
+
+/* metres of the deck under the water a harbour is dug to (normalized) */
+#define HARBOUR_DEPTH (1.0f / LF_TERRAIN_MAX_HEIGHT)
+
+/* whether sample (@x, @y) lies in the classic location's rectangle */
+static gboolean
+in_rect(
+	const LfTerrainRect *rect,
+	gint                 x,
+	gint                 y
+){
+	return rect != NULL && rect->x_max > rect->x_min && (gfloat)x >= rect->x_min && (gfloat)x <= rect->x_max &&
+	       (gfloat)y >= rect->y_min && (gfloat)y <= rect->y_max;
+}
+
+/*
+ * shape_docks:
+ * The pack-gaps unit.  World of Daggerfall's docks need water under
+ * their decks, which the generated relief rarely leaves where the lists
+ * put them (the pack's port map marks the docks' pixels: its terrain
+ * mod shapes them; that shaping is not in the data).  Where the sea is
+ * near (the pixel holds sea and the ground at the dock's centre is less
+ * than LF_WOD_LOCATIONS_HARBOUR_RISE over it) the footprint is dug to
+ * just under the sea's level and the band around it slopes down to it,
+ * a harbour the sea fills; elsewhere (a lake or river dock inland) the
+ * footprint is flattened to its lowest ground, and with river water the
+ * pixel's water is let in over it at that level.  The classic town's
+ * rectangle is left alone.  Returns the docks shaped.
+ */
+/* the band a harbour dug from @centre to the sea slopes over: about one
+ * in two (a sample is 6.4 m) */
+static gint
+harbour_band(gfloat drop)
+{
+	gfloat metres;
+
+	metres = MAX(drop, 0.0f) * LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE;
+	return CLAMP((gint)ceilf(metres / 3.2f), LF_WOD_LOCATIONS_FLATTEN_BAND, LF_WOD_LOCATIONS_HARBOUR_BAND);
+}
+
+/* whether @p's footprint with @band samples around it fits the pixel */
+static gboolean
+band_fits(
+	const LfWodPlacement *p,
+	const Prefab         *prefab,
+	gint                  band
+){
+	gfloat x0;
+	gfloat x1;
+	gfloat y0;
+	gfloat y1;
+
+	footprint(p, prefab, &x0, &x1, &y0, &y1);
+	return (gint)floorf(x0) - band >= 1 && (gint)floorf(y0) - band >= 1 && (gint)ceilf(x1) + band <= HDIM - 2 &&
+	       (gint)ceilf(y1) + band <= HDIM - 2;
+}
+
+/*
+ * find_coast:
+ * The nearest spot (whole tiles within LF_WOD_LOCATIONS_COAST_REACH,
+ * the shortest straight distance, ties to the first scanned south to
+ * north, west to east) where the ground under the dock's centre is
+ * within LF_WOD_LOCATIONS_COAST_RISE of the sea and the harbour fits
+ * the pixel, off the classic town.  @ground is the pixel's heights
+ * before the docks are dug.
+ */
+static gboolean
+find_coast(
+	const LfWodPlacement *p,
+	const Prefab         *prefab,
+	const gfloat         *ground,
+	gfloat                ocean,
+	const LfTerrainRect  *classic_rect,
+	LfWodPlacement       *out
+){
+	const gfloat coast = LF_WOD_LOCATIONS_COAST_RISE / (LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE);
+	gint best;
+	gint dx;
+	gint dy;
+
+	best = G_MAXINT;
+	for (dy = -LF_WOD_LOCATIONS_COAST_REACH; dy <= LF_WOD_LOCATIONS_COAST_REACH; dy++) {
+		for (dx = -LF_WOD_LOCATIONS_COAST_REACH; dx <= LF_WOD_LOCATIONS_COAST_REACH; dx++) {
+			LfWodPlacement moved;
+			gint x;
+			gint y;
+
+			if (dx * dx + dy * dy >= best || (dx == 0 && dy == 0))
+				continue;
+			x = p->terrain_x + dx;
+			y = p->terrain_y + dy;
+			if (x < 0 || y < 0 || x >= HDIM || y >= HDIM)
+				continue;
+			if (ground[y * HDIM + x] - ocean > coast || in_rect(classic_rect, x, y))
+				continue;
+			moved = *p;
+			moved.terrain_x = x;
+			moved.terrain_y = y;
+			if (!band_fits(&moved, prefab, harbour_band(ground[y * HDIM + x] - ocean)))
+				continue;
+			*out = moved;
+			best = dx * dx + dy * dy;
+		}
+	}
+	return best != G_MAXINT;
+}
+
+static guint
+shape_docks(
+	LfWodLocations      *self,
+	guint                start,
+	guint                n,
+	gfloat              *heights,
+	gfloat              *classic,
+	gfloat              *river,
+	const LfTerrainRect *classic_rect,
+	LfTerrainSample     *sample
+){
+	const gfloat ocean = LF_TERRAIN_OCEAN_ELEVATION / LF_TERRAIN_MAX_HEIGHT;
+	const gfloat rise = LF_WOD_LOCATIONS_HARBOUR_RISE / (LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE);
+	gboolean sea;
+	guint shaped;
+	guint i;
+	gint k;
+
+	/* the pixel holds sea (its classic ground at the sea's level) */
+	sea = FALSE;
+	for (k = 0; k < HDIM * HDIM && !sea; k++)
+		sea = (classic != NULL ? classic[k] : heights[k]) <= ocean + 1e-6f;
+
+	shaped = 0;
+	for (i = start; i < start + n; i++) {
+		const LfWodPlacement *p;
+		const Prefab *prefab;
+		LfWodPlacement moved;
+		gboolean harbour;
+		gfloat target;
+		gfloat water;
+		gfloat centre;
+		gint band;
+		gfloat x0;
+		gfloat x1;
+		gfloat y0;
+		gfloat y1;
+		gint ix0;
+		gint ix1;
+		gint iy0;
+		gint iy1;
+		gint x;
+		gint y;
+
+		p = &g_array_index(self->placements, LfWodPlacement, i);
+		if (p->kind != LF_WOD_PLACEMENT_PORT)
+			continue;
+		prefab = find_prefab(self, p->prefab);
+		if (prefab == NULL)
+			continue;
+
+		/* the harbour's level, or the landing's; a harbour's band slopes
+		 * about one in two, within what the pixel holds.  A dock in a
+		 * pixel with sea whose ground is too high moves to the nearest
+		 * coast (recorded for the scene build); else it is a landing */
+		centre = heights[CLAMP(p->terrain_y, 0, HDIM - 1) * HDIM + CLAMP(p->terrain_x, 0, HDIM - 1)];
+		harbour = sea && centre - ocean <= rise && band_fits(p, prefab, harbour_band(centre - ocean));
+		if (sea && !harbour &&
+		    find_coast(p, prefab, classic != NULL ? classic : heights, ocean, classic_rect, &moved)) {
+			if (sample != NULL)
+				lf_terrain_sample_add_dock_move(sample, i - start, moved.terrain_x, moved.terrain_y);
+			p = &moved;
+			centre = heights[p->terrain_y * HDIM + p->terrain_x];
+			harbour = TRUE;
+		}
+		band = harbour ? harbour_band(centre - ocean) : LF_WOD_LOCATIONS_FLATTEN_BAND;
+		footprint(p, prefab, &x0, &x1, &y0, &y1);
+		ix0 = (gint)floorf(x0) - band;
+		ix1 = (gint)ceilf(x1) + band;
+		iy0 = (gint)floorf(y0) - band;
+		iy1 = (gint)ceilf(y1) + band;
+		if (ix0 < 1 || iy0 < 1 || ix1 > HDIM - 2 || iy1 > HDIM - 2)
+			continue;
+		water = NAN;
+		if (harbour) {
+			target = ocean - HARBOUR_DEPTH;
+		} else {
+			target = G_MAXFLOAT;
+			for (y = (gint)ceilf(y0); (gfloat)y <= y1; y++)
+				for (x = (gint)ceilf(x0); (gfloat)x <= x1; x++)
+					target = MIN(target, heights[y * HDIM + x]);
+			if (target == G_MAXFLOAT)
+				target = centre;
+			if (river != NULL) {
+				water = target;
+				target -= HARBOUR_DEPTH;
+			}
+		}
+
+		/* level inside, a smoothstep back over the band */
+		for (y = iy0; y <= iy1; y++) {
+			for (x = ix0; x <= ix1; x++) {
+				gfloat dx;
+				gfloat dy;
+				gfloat d;
+				gfloat w;
+
+				if (in_rect(classic_rect, x, y))
+					continue;
+				dx = MAX(0.0f, MAX(x0 - (gfloat)x, (gfloat)x - x1));
+				dy = MAX(0.0f, MAX(y0 - (gfloat)y, (gfloat)y - y1));
+				d = MAX(dx, dy) / (gfloat)band;
+				if (d >= 1.0f)
+					continue;
+				w = 1.0f - d * d * (3.0f - 2.0f * d);
+				/* a harbour only digs: ground already lower stays */
+				if (!harbour || heights[y * HDIM + x] > target)
+					heights[y * HDIM + x] += (target - heights[y * HDIM + x]) * w;
+				if (classic != NULL && (!harbour || classic[y * HDIM + x] > target))
+					classic[y * HDIM + x] += (target - classic[y * HDIM + x]) * w;
+				/* a pond's water over the dug footprint; the sea fills a
+				 * harbour itself */
+				if (river != NULL)
+					river[y * HDIM + x] = d <= 0.0f ? water : NAN;
+			}
+		}
+		shaped++;
+	}
+	return shaped;
 }
 
 guint
@@ -1416,8 +1790,11 @@ lf_wod_locations_shape_terrain(
 	gfloat              *heights,
 	gfloat              *classic,
 	gfloat              *river,
-	const LfTerrainRect *classic_rect
+	const LfTerrainRect *classic_rect,
+	LfRoadNetwork       *roads,
+	LfTerrainSample     *sample
 ){
+	g_autofree guint8 *ribbon = NULL;
 	guint start;
 	guint n;
 	guint flattened;
@@ -1430,10 +1807,13 @@ lf_wod_locations_shape_terrain(
 	if (!self->sorted || map_x < 0 || map_x >= MAP_WIDTH || map_y < 0 || map_y >= MAP_HEIGHT)
 		return 0;
 	start = pixel_range(self, pixel_key(map_x, map_y), &n);
+	if (n > 0)
+		ribbon = lf_wod_locations_road_ribbon(roads, map_x, map_y);
 	flattened = 0;
 	for (i = start; i < start + n; i++) {
 		const LfWodPlacement *p;
 		const Prefab *prefab;
+		LfWodPlacement fitted;
 		gfloat x0;
 		gfloat x1;
 		gfloat y0;
@@ -1454,6 +1834,10 @@ lf_wod_locations_shape_terrain(
 		prefab = find_prefab(self, p->prefab);
 		if (prefab == NULL || !stands(p, prefab, classic_rect))
 			continue;
+		/* flattened where it stands off librefall's roads (pack gaps) */
+		if (lf_wod_locations_fit_roads(self, p, ribbon, classic_rect, &fitted) == LF_WOD_ROAD_DROPPED)
+			continue;
+		p = &fitted;
 		footprint(p, prefab, &x0, &x1, &y0, &y1);
 
 		/* the band must stay off the pixel's edge samples */
@@ -1501,6 +1885,7 @@ lf_wod_locations_shape_terrain(
 		}
 		flattened++;
 	}
+	flattened += shape_docks(self, start, n, heights, classic, river, classic_rect, sample);
 	return flattened;
 }
 
@@ -1510,6 +1895,7 @@ lf_wod_locations_clearance(
 	LfTerrainSample *sample,
 	guint8          *mask
 ){
+	g_autofree guint8 *ribbon = NULL;
 	LfTerrainRect rect_store;
 	const LfTerrainRect *rect;
 	const LfWodPlacement *list;
@@ -1526,9 +1912,12 @@ lf_wod_locations_clearance(
 	lf_terrain_sample_get_map_pixel(sample, &map_x, &map_y);
 	list = lf_wod_locations_get_placements(self, map_x, map_y, &n);
 	rect = sample_rect(sample, &rect_store);
+	if (n > 0)
+		ribbon = lf_wod_locations_road_ribbon(lf_terrain_sample_get_roads(sample), map_x, map_y);
 	any = FALSE;
 	for (i = 0; i < n; i++) {
 		const Prefab *prefab;
+		LfWodPlacement fitted;
 		gfloat x0;
 		gfloat x1;
 		gfloat y0;
@@ -1541,7 +1930,11 @@ lf_wod_locations_clearance(
 		prefab = find_prefab(self, list[i].prefab);
 		if (prefab == NULL || !stands(&list[i], prefab, rect))
 			continue;
-		footprint(&list[i], prefab, &x0, &x1, &y0, &y1);
+		if (lf_wod_locations_fit_roads(self, &list[i], ribbon, rect, &fitted) == LF_WOD_ROAD_DROPPED)
+			continue;
+		/* a dock moved to the coast keeps its harbour clear there */
+		(void)lf_terrain_sample_get_dock_move(sample, i, &fitted.terrain_x, &fitted.terrain_y);
+		footprint(&fitted, prefab, &x0, &x1, &y0, &y1);
 		for (y = MAX((gint)floorf(y0), 0); y < MIN((gint)ceilf(y1), TDIM); y++) {
 			for (x = MAX((gint)floorf(x0), 0); x < MIN((gint)ceilf(x1), TDIM); x++) {
 				mask[y * TDIM + x] = 1;
@@ -1563,9 +1956,24 @@ lf_wod_locations_get_ground(
 	g_return_val_if_fail(sample != NULL, 0.0f);
 
 	/* docks stand in the water: the sea's surface (TerrainHelper's
-	 * ocean elevation, as the water plane is drawn) */
-	if (placement->kind == LF_WOD_PLACEMENT_PORT)
-		return LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample);
+	 * ocean elevation, as the water plane is drawn) in a harbour, the
+	 * pond's over an inland dock, the ground of a dry landing (the
+	 * terrain was shaped so: shape_docks()) */
+	if (placement->kind == LF_WOD_PLACEMENT_PORT) {
+		const gfloat *river;
+		gfloat scale;
+		gfloat ground;
+
+		scale = lf_terrain_sample_get_terrain_scale(sample);
+		river = lf_terrain_sample_get_river_water(sample);
+		if (river != NULL && placement->terrain_x >= 0 && placement->terrain_x < HDIM &&
+		    placement->terrain_y >= 0 && placement->terrain_y < HDIM &&
+		    isfinite(river[placement->terrain_y * HDIM + placement->terrain_x]))
+			return river[placement->terrain_y * HDIM + placement->terrain_x] * LF_TERRAIN_MAX_HEIGHT * scale;
+		ground = lf_terrain_sample_sample_height(sample, (gfloat)placement->terrain_x / (gfloat)TDIM,
+		                                         (gfloat)placement->terrain_y / (gfloat)TDIM);
+		return MAX(ground, LF_TERRAIN_OCEAN_ELEVATION * scale);
+	}
 	return lf_terrain_sample_sample_height(sample, (gfloat)placement->terrain_x / (gfloat)TDIM,
 	                                       (gfloat)placement->terrain_y / (gfloat)TDIM);
 }
@@ -1583,6 +1991,8 @@ typedef struct {
 	LfWodStats     *stats;
 	const gchar    *scope;
 	guint           placement;   /* index in the pixel, for load ids */
+	gint            map_x;       /* the pixel, for the interior keys */
+	gint            map_y;
 } Build;
 
 /* one log line per missing name (the rest only counted) */
@@ -1751,19 +2161,33 @@ add_editor(
 	return TRUE;
 }
 
-/* an RMB block, decorative (nobody enters a World of Daggerfall farm) */
+/*
+ * add_block:
+ * An RMB block (World of Daggerfall's farms and docks).  Its building
+ * doors lead into the block's interiors as a town's do, through custom
+ * interior keys (lf_wod_locations_make_interior_key(): the pixel, the
+ * placement, the object, the block and the record, so a save or a
+ * script names the same building every time); the editor flats' start
+ * and enter markers stay out (they are a town's, not the pixel's).  A
+ * door of a record without building data leads nowhere.
+ */
 static void
 add_block(
 	Build             *b,
 	const Prefab      *prefab,
 	const LfWodObject *o,
+	guint              object_index,
 	const LfTransform *world
 ){
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfRmbBlock) block = NULL;
+	g_autofree gchar *scope = NULL;
 	const gchar *name;
 	LfBuildOptions options;
 	guint index;
+	guint before;
+	guint n;
+	guint i;
 
 	if (b->blocks == NULL) {
 		report_missing(b, "block", o->name, prefab->name, NULL);
@@ -1784,8 +2208,42 @@ add_block(
 	}
 	options = b->options;
 	options.ground = o->ground_plane;
-	if (!lf_location_builder_add_rmb_at(b->scene, block, world, b->scope, TRUE, &options, &error))
+	before = lf_scene_get_object_count(b->scene);
+	/* the block's load ids are scoped by its placement and object: one
+	 * prefab placed twice in a pixel, or two blocks of one prefab, place
+	 * every block at layout (0, 0), so the prefab's scope alone would give
+	 * their doors the same ids; both indices are stable across loads */
+	scope = g_strdup_printf("%s:%u.%u", b->scope, b->placement, object_index);
+	if (!lf_location_builder_add_rmb_placed(b->scene, block, world, scope, LF_RMB_PLACE_DOORS, &options,
+	                                        &error)) {
 		report_missing(b, "block", o->name, prefab->name, error);
+		return;
+	}
+
+	/* --- the building doors: into the block's interiors --- */
+	n = lf_scene_get_object_count(b->scene);
+	for (i = before; i < n; i++) {
+		g_autofree gchar *key = NULL;
+		const LfBuildingKey *building;
+		LfSceneObject *door;
+
+		door = lf_scene_get_object(b->scene, i);
+		if (lf_scene_object_get_kind(door) != LF_SCENE_OBJECT_KIND_STATIC_DOOR)
+			continue;
+		building = lf_scene_object_get_building(door);
+		if (building == NULL)
+			continue;
+		if (lf_interior_builder_get_building_type(block, building->record) < 0) {
+			lf_scene_object_set_building(door, NULL);
+			continue;
+		}
+		key = lf_wod_locations_make_interior_key(b->map_x, b->map_y, b->placement, object_index,
+		                                         lf_rmb_block_get_name(block) != NULL ?
+		                                         lf_rmb_block_get_name(block) : name,
+		                                         building->record);
+		lf_scene_object_set_interior(door, key);
+		b->stats->doors++;
+	}
 }
 
 /* every object of @prefab under @parent (Unity space, scene frame) */
@@ -1845,7 +2303,9 @@ add_prefab(
 				add_named_prefab(b, prefab, o->name, &world);
 			break;
 		case LF_WOD_OBJECT_BLOCK:
-			add_block(b, prefab, o, &world);
+			/* the object's index in the outermost prefab names the
+			 * block; a nested one adds its depth so keys stay apart */
+			add_block(b, prefab, o, (depth << 16) | i, &world);
 			break;
 		default:
 			placed = FALSE;
@@ -1866,6 +2326,7 @@ lf_wod_locations_instantiate(
 	const gfloat    *anchor,
 	LfWodStats      *stats
 ){
+	g_autofree guint8 *ribbon = NULL;
 	LfTerrainRect rect_store;
 	const LfTerrainRect *rect;
 	const LfWodPlacement *list;
@@ -1897,6 +2358,8 @@ lf_wod_locations_instantiate(
 	b.scene = scene;
 	b.assets = lf_scene_get_assets(scene);
 	b.blocks = blocks;
+	b.map_x = map_x;
+	b.map_y = map_y;
 	b.stats = stats != NULL ? stats : &local;
 	/* the pixel's climate for texture swaps, as its location is built */
 	lf_terrain_sample_get_climate_settings(sample, &climate);
@@ -1906,10 +2369,13 @@ lf_wod_locations_instantiate(
 	                           b.options.climate, b.options.season);
 
 	rect = sample_rect(sample, &rect_store);
+	ribbon = lf_wod_locations_road_ribbon(lf_terrain_sample_get_roads(sample), map_x, map_y);
 	placed = 0;
 	for (i = 0; i < n; i++) {
 		g_autofree gchar *scope = NULL;
 		const Prefab *prefab;
+		LfWodPlacement fitted;
+		LfWodRoadFit fit;
 		LfTransform pixel;
 		LfTransform to_scene;
 		LfTransform world;
@@ -1931,9 +2397,37 @@ lf_wod_locations_instantiate(
 			continue;
 		}
 
+		/* pack gaps: off librefall's roads, or left out (logged once) */
+		fit = lf_wod_locations_fit_roads(self, &list[i], ribbon, rect, &fitted);
+		/* a dock the terrain moved to the coast stands there */
+		if (lf_terrain_sample_get_dock_move(sample, i, &fitted.terrain_x, &fitted.terrain_y))
+			b.stats->docks_moved++;
+		if (fit != LF_WOD_ROAD_CLEAR) {
+			g_autofree gchar *key = NULL;
+
+			if (fit == LF_WOD_ROAD_MOVED)
+				b.stats->road_moved++;
+			else
+				b.stats->road_dropped++;
+			key = g_strdup_printf("road %d,%d %u", map_x, map_y, i);
+			if (!g_hash_table_contains(self->reported, key)) {
+				if (fit == LF_WOD_ROAD_MOVED)
+					g_message("wod-locations: %s at %d,%d tile %d,%d moved to %d,%d off a road",
+					          list[i].prefab, map_x, map_y, list[i].terrain_x, list[i].terrain_y,
+					          fitted.terrain_x, fitted.terrain_y);
+				else
+					g_message("wod-locations: %s at %d,%d tile %d,%d left out: on a road, no clear "
+					          "spot within %d tiles", list[i].prefab, map_x, map_y, list[i].terrain_x,
+					          list[i].terrain_y, LF_WOD_LOCATIONS_ROAD_SHIFT);
+				g_hash_table_add(self->reported, g_steal_pointer(&key));
+			}
+			if (fit == LF_WOD_ROAD_DROPPED)
+				continue;
+		}
+
 		/* the pixel frame, then moved to the scene's anchor (engine Z is
 		 * Unity -Z) */
-		lf_wod_locations_placement_matrix(&list[i], lf_wod_locations_get_ground(self, &list[i], sample),
+		lf_wod_locations_placement_matrix(&fitted, lf_wod_locations_get_ground(self, &fitted, sample),
 		                                  &pixel);
 		shift[0] = -anchor[0];
 		shift[1] = -anchor[1];
@@ -1953,4 +2447,72 @@ lf_wod_locations_instantiate(
 	b.stats->build_ms += ms;
 	b.stats->worst_ms = MAX(b.stats->worst_ms, ms);
 	return placed;
+}
+
+/* --- the pack-gaps unit: the buildings' interior keys --- */
+
+gchar *
+lf_wod_locations_make_interior_key(
+	gint         map_x,
+	gint         map_y,
+	guint        placement,
+	guint        object,
+	const gchar *block,
+	guint        record
+){
+	g_return_val_if_fail(block != NULL && block[0] != '\0', NULL);
+	g_return_val_if_fail(strchr(block, ':') == NULL, NULL);
+
+	return g_strdup_printf("%s:%d,%d:%u.%u:%s:%u", LF_WOD_INTERIOR_PREFIX, map_x, map_y, placement,
+	                       object, block, record);
+}
+
+gboolean
+lf_wod_locations_parse_interior_key(
+	const gchar  *key,
+	gint         *map_x,
+	gint         *map_y,
+	guint        *placement,
+	guint        *object,
+	gchar       **block,
+	guint        *record
+){
+	g_auto(GStrv) parts = NULL;
+	g_auto(GStrv) pixel = NULL;
+	g_auto(GStrv) where = NULL;
+	gint64 x;
+	gint64 y;
+	guint64 p;
+	guint64 o;
+	guint64 r;
+
+	g_return_val_if_fail(key != NULL, FALSE);
+
+	/* "wod:X,Y:P.O:BLOCK:R" */
+	parts = g_strsplit(key, ":", -1);
+	if (g_strv_length(parts) != 5 || strcmp(parts[0], LF_WOD_INTERIOR_PREFIX) != 0 ||
+	    parts[3][0] == '\0')
+		return FALSE;
+	pixel = g_strsplit(parts[1], ",", -1);
+	where = g_strsplit(parts[2], ".", -1);
+	if (g_strv_length(pixel) != 2 || g_strv_length(where) != 2 ||
+	    !g_ascii_string_to_signed(pixel[0], 10, 0, MAP_WIDTH - 1, &x, NULL) ||
+	    !g_ascii_string_to_signed(pixel[1], 10, 0, MAP_HEIGHT - 1, &y, NULL) ||
+	    !g_ascii_string_to_unsigned(where[0], 10, 0, G_MAXUINT, &p, NULL) ||
+	    !g_ascii_string_to_unsigned(where[1], 10, 0, G_MAXUINT, &o, NULL) ||
+	    !g_ascii_string_to_unsigned(parts[4], 10, 0, 0xffff, &r, NULL))
+		return FALSE;
+	if (map_x != NULL)
+		*map_x = (gint)x;
+	if (map_y != NULL)
+		*map_y = (gint)y;
+	if (placement != NULL)
+		*placement = (guint)p;
+	if (object != NULL)
+		*object = (guint)o;
+	if (block != NULL)
+		*block = g_strdup(parts[3]);
+	if (record != NULL)
+		*record = (guint)r;
+	return TRUE;
 }

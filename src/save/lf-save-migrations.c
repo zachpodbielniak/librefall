@@ -1070,6 +1070,63 @@ law_1_to_2(
 	return g_variant_ref_sink(g_variant_dict_end(&dict));
 }
 
+/*
+ * The pack-gaps unit: entities 5 -> 6 and loot 3 -> 4.
+ *
+ * The enemies and treasure piles of the streamed overworld's markers
+ * (World of Daggerfall's camps) are saved from now on: the entity
+ * manager's state gains "wild" (a{sv}: an enemy record per load id, as
+ * "spaces" holds them) and the loot system's "wild" (av: the piles' states).
+ * An older save never had any (a loaded game spawned them afresh): both
+ * steps add the empty collection, and refuse a section that is no
+ * dictionary or already holds one.
+ */
+static GVariant *
+add_empty_wild(
+	GVariant            *state,
+	const GVariantType  *type,
+	GError             **error
+){
+	GVariantDict dict;
+
+	if (!g_variant_is_of_type(state, G_VARIANT_TYPE_VARDICT)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "not an a{sv} (%s)",
+		            g_variant_get_type_string(state));
+		return NULL;
+	}
+	g_variant_dict_init(&dict, state);
+	if (g_variant_dict_contains(&dict, "wild")) {
+		g_variant_dict_clear(&dict);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "an older section already holds \"wild\"");
+		return NULL;
+	}
+	if (g_variant_type_equal(type, G_VARIANT_TYPE_VARDICT))
+		g_variant_dict_insert_value(&dict, "wild", g_variant_new_array(G_VARIANT_TYPE("{sv}"), NULL, 0));
+	else
+		g_variant_dict_insert_value(&dict, "wild", g_variant_new_array(G_VARIANT_TYPE_VARIANT, NULL, 0));
+	return g_variant_ref_sink(g_variant_dict_end(&dict));
+}
+
+static GVariant *
+entities_5_to_6(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	return add_empty_wild(state, G_VARIANT_TYPE_VARDICT, error);
+}
+
+static GVariant *
+loot_3_to_4(
+	GVariant  *state,
+	gpointer   user_data,
+	GError   **error
+){
+	(void)user_data;
+	return add_empty_wild(state, G_VARIANT_TYPE("av"), error);
+}
+
 static const SectionStep section_steps[] = {
 	{ LF_MOVEMENT_SAVE_SECTION, 1, "the motor's parkour state (M10)", movement_1_to_2, "a{sv}" },
 	{ "player", 1, ITEMS_STEP, items_1_to_2, "a{sv}" },
@@ -1119,6 +1176,9 @@ static const SectionStep section_steps[] = {
 	{ LF_STEEDS_SAVE_SECTION, 4, "every steed gains its rarity, common (steeds, gaps G10)", steeds_4_to_5, "a{sv}" },
 	{ LF_ACTIVITIES_SAVE_SECTION, 3, "the games in play: none (activities, gaps G10)", activities_3_to_4, "a{sv}" },
 	{ LF_LAW_SAVE_SECTION, 1, "the fences' stock: empty (law, gaps G10)", law_1_to_2, "a{sv}" },
+	/* the pack-gaps unit: the streamed overworld's enemies and piles */
+	{ "entities", 5, "the streamed pixels' enemies: none saved before (pack gaps)", entities_5_to_6, "a{sv}" },
+	{ "loot", 3, "the streamed pixels' treasure piles: none saved before (pack gaps)", loot_3_to_4, "a{sv}" },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 

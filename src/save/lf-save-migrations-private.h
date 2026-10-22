@@ -39,8 +39,8 @@ G_BEGIN_DECLS
 #define LF_SAVE_VERSION_TIME           (1)
 #define LF_SAVE_VERSION_WORLD          (2)   /* M13: an optional "custom-dungeon" (U13.4) */
 #define LF_SAVE_VERSION_PLAYER         (4)   /* M11: item states at layout 2; 3: skills past 100, gains (U11.4); 4: item states at layout 3 (M21) */
-#define LF_SAVE_VERSION_ENTITIES       (5)   /* M11: item states at layout 2; 3: each foe's "foe" (U11.2); 4: item states at layout 3 (M21); 5: champions' power clocks (G9) */
-#define LF_SAVE_VERSION_LOOT           (3)   /* M11: item states at layout 2; 3: item states at layout 3 (M21) */
+#define LF_SAVE_VERSION_ENTITIES       (6)   /* M11: item states at layout 2; 3: each foe's "foe" (U11.2); 4: item states at layout 3 (M21); 5: champions' power clocks (G9); 6: the streamed pixels' enemies, "wild" (pack gaps) */
+#define LF_SAVE_VERSION_LOOT           (4)   /* M11: item states at layout 2; 3: item states at layout 3 (M21); 4: the streamed pixels' piles, "wild" (pack gaps) */
 #define LF_SAVE_VERSION_ACTIONS        (1)
 #define LF_SAVE_VERSION_HOOKS          (1)
 

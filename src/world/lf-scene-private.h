@@ -11,6 +11,7 @@
 #define LF_SCENE_PRIVATE_H
 
 #include "librefall.h"
+#include "world/lf-particle-fx-private.h"
 
 G_BEGIN_DECLS
 
@@ -153,6 +154,45 @@ lf_scene_draw_windows(
 	LfScene   *self,
 	GrlShader *shader
 );
+
+/*
+ * The pack-gaps unit: the particle systems of mod prefabs
+ * (lf-particle-fx-private.h).  lf_scene_add_particles() places one
+ * definition by @engine (the mesh's placement; lf_scene_geometry_add_static_mesh()
+ * calls it for every particle system of the mesh it adds) and returns
+ * the emitter's index; lf_scene_update() gathers the time and
+ * lf_scene_draw_particles() steps the emitters from @eye (scene space;
+ * those beyond LF_PARTICLE_FX_CULL_DISTANCE stop) and draws them, a pass
+ * after the opaque world (none in a shadow pass).
+ * lf_scene_step_particles() steps without drawing (headless tests).
+ */
+guint
+lf_scene_add_particles(
+	LfScene           *self,
+	LfParticleFxDef   *def,
+	const LfTransform *engine
+);
+
+/* (transfer none) (nullable): the scene's emitters, NULL before the first */
+LfParticleFxSet *
+lf_scene_get_particles(LfScene *self);
+
+void
+lf_scene_step_particles(
+	LfScene      *self,
+	gfloat        delta,
+	const gfloat *eye
+);
+
+void
+lf_scene_draw_particles(
+	LfScene      *self,
+	const gfloat *eye
+);
+
+/* frees the particle renderers' GPU objects while the context exists */
+void
+lf_scene_release_particles_gpu(LfScene *self);
 
 G_END_DECLS
 

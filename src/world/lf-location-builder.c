@@ -27,6 +27,7 @@
 #include "formats/lf-mesh-private.h"
 #include "world/lf-scene-geometry-private.h"
 #include "world/lf-lighting-private.h"
+#include "world/lf-location-builder-private.h"
 
 #include <string.h>
 
@@ -608,7 +609,7 @@ add_rmb(
 	gint                   layout_x,
 	gint                   layout_y,
 	const LfTransform     *placed,
-	gboolean               decorative,
+	guint                  flags,
 	const LfBuildOptions  *options,
 	const gchar           *scope,
 	GError               **error
@@ -643,14 +644,14 @@ add_rmb(
 	ctx.layout_x = layout_x;
 	ctx.layout_y = layout_y;
 	ctx.options = options;
-	ctx.decorative = decorative;
+	ctx.decorative = (flags & LF_RMB_PLACE_DOORS) == 0;
 	(void)lf_rmb_block_get_subrecords(block, &ctx.building_count);
 
 	if (!add_models(scene, block, &ctx, &origin, error))
 		return FALSE;
 	if (!add_props(scene, block, &ctx, &origin, error))
 		return FALSE;
-	if (!add_flats(scene, block, &origin, options, decorative, error))
+	if (!add_flats(scene, block, &origin, options, (flags & LF_RMB_PLACE_MARKERS) == 0, error))
 		return FALSE;
 	if (!add_nature(scene, block, &origin, options, error))
 		return FALSE;
@@ -674,8 +675,8 @@ lf_location_builder_add_rmb(
 	g_return_val_if_fail(block != NULL, FALSE);
 
 	name = lf_rmb_block_get_name(block);
-	return add_rmb(scene, block, layout_x, layout_y, NULL, FALSE, options,
-	               name != NULL ? name : "RMB", error);
+	return add_rmb(scene, block, layout_x, layout_y, NULL, LF_RMB_PLACE_DOORS | LF_RMB_PLACE_MARKERS,
+	               options, name != NULL ? name : "RMB", error);
 }
 
 gboolean
@@ -697,7 +698,30 @@ lf_location_builder_add_rmb_at(
 	name = lf_rmb_block_get_name(block);
 	if (scope == NULL)
 		scope = name != NULL ? name : "RMB";
-	return add_rmb(scene, block, 0, 0, unity_origin, decorative, options, scope, error);
+	return add_rmb(scene, block, 0, 0, unity_origin,
+	               decorative ? 0u : LF_RMB_PLACE_DOORS | LF_RMB_PLACE_MARKERS, options, scope, error);
+}
+
+gboolean
+lf_location_builder_add_rmb_placed(
+	LfScene               *scene,
+	LfRmbBlock            *block,
+	const LfTransform     *unity_origin,
+	const gchar           *scope,
+	guint                  flags,
+	const LfBuildOptions  *options,
+	GError               **error
+){
+	const gchar *name;
+
+	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
+	g_return_val_if_fail(block != NULL, FALSE);
+	g_return_val_if_fail(unity_origin != NULL, FALSE);
+
+	name = lf_rmb_block_get_name(block);
+	if (scope == NULL)
+		scope = name != NULL ? name : "RMB";
+	return add_rmb(scene, block, 0, 0, unity_origin, flags, options, scope, error);
 }
 
 gboolean
@@ -776,7 +800,8 @@ lf_location_builder_build(
 			scope = g_strdup_printf("%u:%u:%s", lf_location_get_region_index(location),
 			                        lf_location_get_location_index(location),
 			                        block_name != NULL ? block_name : "RMB");
-			if (!add_rmb(scene, block, (gint)x, (gint)y, NULL, FALSE, use, scope, error))
+			if (!add_rmb(scene, block, (gint)x, (gint)y, NULL, LF_RMB_PLACE_DOORS | LF_RMB_PLACE_MARKERS,
+			             use, scope, error))
 				return FALSE;
 		}
 	}

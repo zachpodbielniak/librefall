@@ -69,6 +69,8 @@ struct _LfTerrainSample {
 	gfloat           *river_water;   /* gaps G8: water level per height sample, NaN dry; nullable */
 	gint              biome_archive;        /* World of Daggerfall - Biomes' ground set, -1 classic */
 	gint              biome_archive_winter; /* its winter set, -1 classic */
+	LfRoadNetwork    *roads;         /* pack gaps: the network painted into it, nullable */
+	GArray           *dock_moves;    /* pack gaps: gint index, x, y of the docks moved, nullable */
 };
 
 struct _LfTerrainSampler {
@@ -609,7 +611,61 @@ lf_terrain_sample_unref(LfTerrainSample *self)
 	g_free(self->tilemap);
 	g_free(self->river_water);
 	g_clear_pointer(&self->location, lf_location_unref);
+	g_clear_object(&self->roads);
+	g_clear_pointer(&self->dock_moves, g_array_unref);
 	g_free(self);
+}
+
+void
+lf_terrain_sample_add_dock_move(
+	LfTerrainSample *self,
+	guint            index,
+	gint             x,
+	gint             y
+){
+	gint move[3];
+
+	g_return_if_fail(self != NULL);
+
+	if (self->dock_moves == NULL)
+		self->dock_moves = g_array_new(FALSE, FALSE, sizeof(gint));
+	move[0] = (gint)index;
+	move[1] = x;
+	move[2] = y;
+	g_array_append_vals(self->dock_moves, move, 3);
+}
+
+gboolean
+lf_terrain_sample_get_dock_move(
+	LfTerrainSample *self,
+	guint            index,
+	gint            *x,
+	gint            *y
+){
+	guint i;
+
+	g_return_val_if_fail(self != NULL, FALSE);
+
+	for (i = 0; self->dock_moves != NULL && (gsize)i * 3 + 2 < self->dock_moves->len; i++) {
+		const gint *move;
+
+		move = &g_array_index(self->dock_moves, gint, (gsize)i * 3);
+		if (move[0] != (gint)index)
+			continue;
+		if (x != NULL)
+			*x = move[1];
+		if (y != NULL)
+			*y = move[2];
+		return TRUE;
+	}
+	return FALSE;
+}
+
+LfRoadNetwork *
+lf_terrain_sample_get_roads(LfTerrainSample *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->roads;
 }
 
 void
@@ -1616,6 +1672,9 @@ lf_terrain_sampler_sample(
 	 * on the same classic heights (docs/world/wod-terrain.org) */
 	seabed = lf_terrain_sampler_get_seabed(self);
 	roads = lf_terrain_sampler_get_roads(self);
+	/* pack gaps: the sample remembers its roads, so World of Daggerfall's
+	 * placements keep off the same ribbon when the scene is built */
+	sample->roads = roads != NULL ? (LfRoadNetwork *)g_object_ref(roads) : NULL;
 	if (wod_terrain != NULL) {
 		raw = lf_terrain_generate_raw_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
 		sample->heights = g_new(gfloat, N_HEIGHTS);
@@ -1676,7 +1735,7 @@ lf_terrain_sampler_sample(
 	if (wod != NULL)
 		(void)lf_wod_locations_shape_terrain(wod, map_pixel_x, map_pixel_y, sample->heights, classic,
 		                                     sample->river_water,
-		                                     sample->has_rect ? &sample->rect : NULL);
+		                                     sample->has_rect ? &sample->rect : NULL, roads, sample);
 
 	/* gaps G8: a town's flattened ground holds no river water */
 	if (sample->river_water != NULL && sample->location != NULL && sample->has_rect) {

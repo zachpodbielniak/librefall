@@ -68,6 +68,8 @@ One object per door face (=MeshReader.LoadVertices=, =GameObjectHelper.GetStatic
 | Exterior  | =building=           | (layout x, layout y, record, door index), DFU =MakeBuildingKey=; props use record 0 like DFU |
 | Exterior  | =dungeon-entrance=   | none |
 | Interior  | =building= (way out) | none |
+| World of Daggerfall's farms and docks | =building= | (0, 0, record, door index), and the custom interior key =lf_scene_object_get_interior()= the door enters ([[file:wod-locations.org][wod-locations.org]], "Buildings") |
+| A mod prefab's =CustomDoor= | as its =DoorType= | its building's, beside the classic doors ([[file:../mods/models.org][mods/models.org]], "CustomDoor") |
 | Dungeon   | =dungeon-exit=       | none |
 
 The door index counts the building's doors in build order across its models (DFU restarts per submesh; its index is never used to look doors up).  Lookups: =lf_scene_find_closest_static_door(scene, position, type)= (arrival in front of a door, interior exit) and =lf_scene_find_building_door(scene, key, any_door)= (the exterior door of a building, for the return point of =lf_world_enter_building()=).

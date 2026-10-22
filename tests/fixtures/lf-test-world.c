@@ -309,6 +309,15 @@ lf_tl_make_overworld(const gchar *root)
 gchar *
 lf_tl_make_spaces_world(const gchar *root)
 {
+	return lf_tl_make_spaces_world_with(root, NULL, NULL);
+}
+
+gchar *
+lf_tl_make_spaces_world_with(
+	const gchar *root,
+	const gchar *extra_name,
+	GBytes      *extra_block
+){
 	g_autoptr(GBytes) maps_bytes = NULL;
 	g_autoptr(GBytes) blocks = NULL;
 	g_autoptr(LfMapsFile) maps = NULL;
@@ -360,6 +369,11 @@ lf_tl_make_spaces_world(const gchar *root)
 	names = g_ptr_array_new_with_free_func(g_free);
 	records = g_ptr_array_new_with_free_func((GDestroyNotify)g_bytes_unref);
 	collect_blocks(maps, names, records, NULL, TRUE);
+	/* the pack-gaps unit: one more block a test names itself */
+	if (extra_name != NULL && extra_block != NULL) {
+		g_ptr_array_add(names, g_strdup(extra_name));
+		g_ptr_array_add(records, g_bytes_ref(extra_block));
+	}
 	blocks = lf_tw_bsa_names(names->len, (const gchar * const *)names->pdata,
 	                         (GBytes * const *)records->pdata);
 	write_file(arena2, "BLOCKS.BSA", blocks);

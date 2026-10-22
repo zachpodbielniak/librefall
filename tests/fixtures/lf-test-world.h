@@ -129,6 +129,18 @@ lf_tl_make_overworld(const gchar *root);
 gchar *
 lf_tl_make_spaces_world(const gchar *root);
 
+/*
+ * lf_tl_make_spaces_world_with:
+ * lf_tl_make_spaces_world(@root) with one more RMB block in BLOCKS.BSA,
+ * @extra_block named @extra_name (both may be NULL for none).
+ */
+gchar *
+lf_tl_make_spaces_world_with(
+	const gchar *root,
+	const gchar *extra_name,
+	GBytes      *extra_block
+);
+
 G_END_DECLS
 
 #endif /* LF_TEST_WORLD_H */

@@ -1392,6 +1392,85 @@ lf_world_init(LfWorld *self)
 	self->building_type = -1;
 }
 
+/*
+ * wod_building_name:
+ * What the stand-in location of a World of Daggerfall building is
+ * called: its type as the data gives it (the farms' houses are
+ * residences, the docks' ships ships).
+ */
+static gchar *
+wod_building_name(gint type)
+{
+	const gchar *nick;
+	gchar *name;
+
+	if (type == LF_BUILDING_TYPE_SHIP)
+		return g_strdup("Ship");
+	if (type == LF_BUILDING_TYPE_HOUSE_FOR_SALE ||
+	    (type >= LF_BUILDING_TYPE_HOUSE1 && type <= LF_BUILDING_TYPE_HOUSE6))
+		return g_strdup("Residence");
+	nick = type >= 0 ? lf_enum_to_nick(LF_TYPE_BUILDING_TYPE, type) : NULL;
+	if (nick == NULL)
+		return g_strdup("Building");
+	name = g_strdup(nick);
+	g_strdelimit(name, "-", ' ');
+	name[0] = g_ascii_toupper(name[0]);
+	return name;
+}
+
+/*
+ * build_wod_interior:
+ * LfWorldCustomInteriorFunc of the "wod" keys
+ * (lf_wod_locations_make_interior_key()): the key's RMB block from
+ * BLOCKS.BSA and the world-data overrides (World of Daggerfall ships its
+ * farm and dock blocks as overrides), its building record.  Only the key
+ * is needed, so a save made inside loads without the pixel streamed in.
+ */
+static LfRmbBlock *
+build_wod_interior(
+	LfWorld      *world,
+	const gchar  *key,
+	guint        *out_record,
+	gchar       **out_name,
+	GError      **error,
+	gpointer      user_data
+){
+	g_autofree gchar *block_name = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	const gchar *name;
+	guint record;
+	guint index;
+	gint type;
+
+	(void)user_data;
+	if (!lf_wod_locations_parse_interior_key(key, NULL, NULL, NULL, NULL, &block_name, &record)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "\"%s\" is not a World of Daggerfall building", key);
+		return NULL;
+	}
+	name = block_name;
+	if (!lf_blocks_file_find_block(world->blocks, name, &index)) {
+		name = lf_blocks_file_check_name(world->blocks, block_name);
+		if (name == NULL || !lf_blocks_file_find_block(world->blocks, name, &index)) {
+			g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s: no block %s", key, block_name);
+			return NULL;
+		}
+	}
+	block = lf_blocks_file_get_rmb(world->blocks, index, error);
+	if (block == NULL)
+		return NULL;
+	type = lf_interior_builder_get_building_type(block, record);
+	if (type < 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "%s: block %s has no building %u", key,
+		            block_name, record);
+		return NULL;
+	}
+	*out_record = record;
+	if (out_name != NULL)
+		*out_name = wod_building_name(type);
+	return (LfRmbBlock *)g_steal_pointer(&block);
+}
+
 LfWorld *
 lf_world_new(
 	LfConfig     *config,
@@ -1433,6 +1512,8 @@ lf_world_new(
 	                                        G_CALLBACK(on_smaller_dungeons), self);
 	lf_maps_file_set_dungeon_layout_func(maps, world_dungeon_layout, layout_policy_ref(self->layouts),
 	                                     layout_policy_unref);
+	/* pack gaps: World of Daggerfall's farm and dock buildings */
+	lf_world_set_custom_interior_func(self, LF_WOD_INTERIOR_PREFIX, build_wod_interior, NULL, NULL);
 	return self;
 }
 
@@ -2802,8 +2883,40 @@ stand_in_location(
 	location->summary.map_pixel_x = map_x;
 	location->summary.map_pixel_y = map_y;
 	location->summary.location_type = LF_LOCATION_TYPE_HOME_POOR;
+	/* the pixel's climate (a World of Daggerfall farm's interior textures) */
+	if (self->maps != NULL) {
+		gint climate;
+
+		climate = lf_maps_file_get_climate_index(self->maps, map_x, map_y);
+		if (climate >= 0)
+			location->climate = climate;
+	}
 	lf_location_fix_pointers(location);
 	return location;
+}
+
+/*
+ * custom_options:
+ * The build options of a custom interior whose key names a map pixel (a
+ * World of Daggerfall building): that pixel's climate, as a town's
+ * interiors take their location's.  FALSE for the others (they build
+ * with the defaults, as before).
+ */
+static gboolean
+custom_options(
+	LfWorld        *self,
+	const gchar    *key,
+	LfBuildOptions *options
+){
+	g_autoptr(LfLocation) location = NULL;
+	gint map_x;
+	gint map_y;
+
+	if (!lf_wod_locations_parse_interior_key(key, &map_x, &map_y, NULL, NULL, NULL, NULL))
+		return FALSE;
+	location = stand_in_location(self, "", map_x, map_y);
+	build_options(self, location, TRUE, options);
+	return TRUE;
 }
 
 /*
@@ -2825,6 +2938,7 @@ lf_world_enter_custom_interior(
 	g_autofree gchar *name = NULL;
 	CustomInterior *custom;
 	LfBuildingKey building;
+	LfBuildOptions options;
 	LfArrivalPoint eye;
 	const gchar *colon;
 	gfloat door[3];
@@ -2852,7 +2966,8 @@ lf_world_enter_custom_interior(
 	if (block == NULL)
 		return FALSE;
 	scene = lf_scene_new(self->assets, self->hooks);
-	if (!lf_interior_builder_build(scene, block, record, NULL, error))
+	if (!lf_interior_builder_build(scene, block, record,
+	                               custom_options(self, key, &options) ? &options : NULL, error))
 		return FALSE;
 	if (!lf_scene_get_start(scene, eye.position) &&
 	    !lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, 0, eye.position)) {
