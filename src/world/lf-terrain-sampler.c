@@ -20,6 +20,8 @@
 #include "librefall.h"
 #include "world/lf-wod-locations-private.h"
 #include "world/lf-terrain-rivers-private.h"
+#include "world/lf-wod-terrain-private.h"
+#include "world/lf-wod-biomes-private.h"
 
 #include <float.h>
 #include <math.h>
@@ -65,6 +67,8 @@ struct _LfTerrainSample {
 	gint              tile_origin_x;
 	gint              tile_origin_y;
 	gfloat           *river_water;   /* gaps G8: water level per height sample, NaN dry; nullable */
+	gint              biome_archive;        /* World of Daggerfall - Biomes' ground set, -1 classic */
+	gint              biome_archive_winter; /* its winter set, -1 classic */
 };
 
 struct _LfTerrainSampler {
@@ -89,6 +93,10 @@ struct _LfTerrainSampler {
 	/* World of Daggerfall's locations, flattened into the ground (under
 	 * roads_lock; the index itself is read-only) */
 	LfWodLocations *wod;
+	/* World of Daggerfall - Terrain's relief and - Biomes' climate map
+	 * (under roads_lock; both read-only once set) */
+	LfWodTerrain   *wod_terrain;
+	LfWodBiomes    *wod_biomes;
 };
 
 G_DEFINE_BOXED_TYPE(LfTerrainSample, lf_terrain_sample, lf_terrain_sample_ref, lf_terrain_sample_unref)
@@ -578,6 +586,8 @@ sample_new(void)
 	self->world_climate = -1;
 	self->world_politic = -1;
 	self->terrain_scale = LF_TERRAIN_DEFAULT_SCALE;
+	self->biome_archive = -1;
+	self->biome_archive_winter = -1;
 	return self;
 }
 
@@ -867,6 +877,9 @@ lf_terrain_sample_get_ground_archive(
 
 	g_return_val_if_fail(self != NULL, 302);
 
+	/* World of Daggerfall - Biomes' set, when the pixel has one */
+	if (self->biome_archive >= 0)
+		return winter ? self->biome_archive_winter : self->biome_archive;
 	archive = self->climate.ground_archive;
 	if (winter && self->climate.climate_type != LF_CLIMATE_BASE_TYPE_DESERT)
 		archive += 1;
@@ -948,6 +961,8 @@ lf_terrain_sampler_finalize(GObject *object)
 	g_clear_pointer(&self->stream_masks, g_free);
 	g_clear_object(&self->seabed);
 	g_clear_object(&self->wod);
+	g_clear_object(&self->wod_terrain);
+	g_clear_object(&self->wod_biomes);
 	g_mutex_clear(&self->roads_lock);
 	G_OBJECT_CLASS(lf_terrain_sampler_parent_class)->finalize(object);
 }
@@ -1017,6 +1032,58 @@ lf_terrain_sampler_set_wod_locations(
 	g_mutex_lock(&self->roads_lock);
 	old = self->wod;
 	self->wod = locations != NULL ? (LfWodLocations *)g_object_ref(locations) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	if (old != NULL)
+		g_object_unref(old);
+}
+
+void
+lf_terrain_sampler_set_wod_terrain(
+	LfTerrainSampler *self,
+	LfWodTerrain     *terrain
+){
+	LfWodTerrain *old;
+
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+	g_return_if_fail(terrain == NULL || LF_IS_WOD_TERRAIN(terrain));
+
+	/* an incomplete set gives no relief: the classic heights */
+	if (terrain != NULL && !lf_wod_terrain_is_complete(terrain))
+		terrain = NULL;
+	g_mutex_lock(&self->roads_lock);
+	old = self->wod_terrain;
+	self->wod_terrain = terrain != NULL ? (LfWodTerrain *)g_object_ref(terrain) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	if (old != NULL)
+		g_object_unref(old);
+}
+
+LfWodTerrain *
+lf_terrain_sampler_get_wod_terrain(LfTerrainSampler *self)
+{
+	LfWodTerrain *terrain;
+
+	g_return_val_if_fail(LF_IS_TERRAIN_SAMPLER(self), NULL);
+
+	g_mutex_lock(&self->roads_lock);
+	terrain = self->wod_terrain != NULL ? (LfWodTerrain *)g_object_ref(self->wod_terrain) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	return terrain;
+}
+
+void
+lf_terrain_sampler_set_wod_biomes(
+	LfTerrainSampler *self,
+	LfWodBiomes      *biomes
+){
+	LfWodBiomes *old;
+
+	g_return_if_fail(LF_IS_TERRAIN_SAMPLER(self));
+	g_return_if_fail(biomes == NULL || LF_IS_WOD_BIOMES(biomes));
+
+	g_mutex_lock(&self->roads_lock);
+	old = self->wod_biomes;
+	self->wod_biomes = biomes != NULL ? (LfWodBiomes *)g_object_ref(biomes) : NULL;
 	g_mutex_unlock(&self->roads_lock);
 	if (old != NULL)
 		g_object_unref(old);
@@ -1484,6 +1551,8 @@ lf_terrain_sampler_sample(
 	g_autofree gfloat *classic = NULL;
 	g_autoptr(LfSeabed) seabed = NULL;
 	g_autoptr(LfWodLocations) wod = NULL;
+	g_autoptr(LfWodTerrain) wod_terrain = NULL;
+	g_autoptr(LfWodBiomes) wod_biomes = NULL;
 	g_autofree gfloat *raw = NULL;
 	gsize n_tile_data;
 	guint region;
@@ -1507,6 +1576,28 @@ lf_terrain_sampler_sample(
 	sample->world_height = (gint)lf_woods_file_get_height_value(self->woods, map_pixel_x, map_pixel_y);
 	sample->world_climate = lf_maps_file_get_climate_index(self->maps, map_pixel_x, map_pixel_y);
 	sample->world_politic = lf_maps_file_get_politic_index(self->maps, map_pixel_x, map_pixel_y);
+
+	/* World of Daggerfall - Terrain and - Biomes, read once per sample */
+	g_mutex_lock(&self->roads_lock);
+	wod_terrain = self->wod_terrain != NULL ? (LfWodTerrain *)g_object_ref(self->wod_terrain) : NULL;
+	wod_biomes = self->wod_biomes != NULL ? (LfWodBiomes *)g_object_ref(self->wod_biomes) : NULL;
+	g_mutex_unlock(&self->roads_lock);
+	/* the climate map's climate (lf_wod_biomes_apply_climate() normally
+	 * wrote it into CLIMATE.PAK already; this keeps a sampler without
+	 * that start-up step consistent) and its ground set */
+	if (wod_biomes != NULL) {
+		sample->world_climate = lf_wod_biomes_get_climate(wod_biomes, map_pixel_x, map_pixel_y,
+		                                                  sample->world_climate);
+		sample->biome_archive = lf_wod_biomes_get_ground_archive(wod_biomes, map_pixel_x, map_pixel_y,
+		                                                         sample->world_climate, FALSE);
+		sample->biome_archive_winter = lf_wod_biomes_get_ground_archive(wod_biomes, map_pixel_x,
+		                                                                map_pixel_y,
+		                                                                sample->world_climate, TRUE);
+		if (sample->biome_archive < 0 || sample->biome_archive_winter < 0) {
+			sample->biome_archive = -1;
+			sample->biome_archive_winter = -1;
+		}
+	}
 	lf_maps_file_get_world_climate_settings(sample->world_climate, &sample->climate);
 
 	if (lf_maps_file_find_location_at_map_pixel(self->maps, map_pixel_x, map_pixel_y,
@@ -1521,12 +1612,23 @@ lf_terrain_sampler_sample(
 		return NULL;
 	}
 
-	/* DefaultTerrainSampler */
-	sample->heights = lf_terrain_generate_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
-	/* M15 (U15.1): with a seabed the sea's floor keeps its depth */
+	/* DefaultTerrainSampler, or World of Daggerfall - Terrain's relief
+	 * on the same classic heights (docs/world/wod-terrain.org) */
 	seabed = lf_terrain_sampler_get_seabed(self);
-	if (seabed != NULL)
+	roads = lf_terrain_sampler_get_roads(self);
+	if (wod_terrain != NULL) {
 		raw = lf_terrain_generate_raw_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
+		sample->heights = g_new(gfloat, N_HEIGHTS);
+		lf_wod_terrain_shape(wod_terrain, self->maps, roads,
+		                     wod_biomes != NULL ? lf_wod_biomes_get_river_masks(wod_biomes) : NULL,
+		                     map_pixel_x, map_pixel_y,
+		                     sample->terrain_scale, raw, sample->heights);
+	} else {
+		sample->heights = lf_terrain_generate_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
+		/* M15 (U15.1): with a seabed the sea's floor keeps its depth */
+		if (seabed != NULL)
+			raw = lf_terrain_generate_raw_heights(self->woods, map_pixel_x, map_pixel_y, NULL);
+	}
 	sample->tilemap = g_new0(guint8, N_TILES);
 
 	/* M14 (U14.3): landforms.  The classic heights are kept for
@@ -1595,7 +1697,6 @@ lf_terrain_sampler_sample(
 	/* M10 (U10.2): roads and tracks at Basic Roads' seam, after the
 	 * ground is classified and before the marching squares blend it,
 	 * then the heights under the road are smoothed */
-	roads = lf_terrain_sampler_get_roads(self);
 	painted = 0;
 	if (roads != NULL && tile_data != NULL)
 		painted = lf_road_network_paint(roads, map_pixel_x, map_pixel_y, tile_data, sample->tilemap,
@@ -1616,6 +1717,14 @@ lf_terrain_sampler_sample(
 		(void)lf_terrain_streams_paint(stream_masks, map_pixel_x, map_pixel_y, tile_data,
 		                               sample->heights,
 		                               LF_TERRAIN_STREAM_DIP / (LF_TERRAIN_MAX_HEIGHT * sample->terrain_scale),
+		                               sample->location != NULL && sample->has_rect,
+		                               sample->rect.x_min, sample->rect.x_max,
+		                               sample->rect.y_min, sample->rect.y_max);
+	/* World of Daggerfall - Biomes' rivers, painted as the streams are */
+	if (wod_biomes != NULL && tile_data != NULL && lf_wod_biomes_get_river_masks(wod_biomes) != NULL)
+		(void)lf_terrain_streams_paint(lf_wod_biomes_get_river_masks(wod_biomes), map_pixel_x,
+		                               map_pixel_y, tile_data, sample->heights,
+		                               LF_WOD_RIVER_DIP / (LF_TERRAIN_MAX_HEIGHT * sample->terrain_scale),
 		                               sample->location != NULL && sample->has_rect,
 		                               sample->rect.x_min, sample->rect.x_max,
 		                               sample->rect.y_min, sample->rect.y_max);
