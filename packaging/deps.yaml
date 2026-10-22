@@ -96,6 +96,12 @@ groups:
     fedora: "lz4-devel xz-devel"
     arch: "lz4 xz"
     ubuntu: "liblz4-dev liblzma-dev"
+  vorbis-setups:
+    purpose: "Rebuilding the Vorbis setup headers FMOD strips from .dfmod sounds (libvorbis encoder)"
+    kind: optional
+    fedora: "libvorbis-devel"
+    arch: "libvorbis"
+    ubuntu: "libvorbis-dev"
   asset-packs:
     purpose: "Unpacking the asset packs --fetch-assets and --install-asset download (.7z, .zip, .rar)"
     kind: optional

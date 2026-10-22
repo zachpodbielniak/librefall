@@ -480,6 +480,45 @@ lf_fsb5_vorbis_setup_path(
 	gsize         length
 );
 
+/*
+ * lf_vorbis_setup_can_regenerate:
+ * Whether this build has libvorbis (LF_HAS_VORBISENC) to rebuild FMOD's
+ * stripped Vorbis setup headers.
+ */
+gboolean
+lf_vorbis_setup_can_regenerate(void);
+
+/*
+ * lf_vorbis_setup_regenerate:
+ * The Vorbis setup header packet (type byte first, as libvorbis writes
+ * it) whose CRC-32 is @crc: libvorbis' VBR encoder setup for @channels
+ * and @rate at the quality (-0.1 .. 1.0, a hundredth apart) that gives
+ * it.  LF_ERROR_NOT_FOUND when no quality does, LF_ERROR_UNSUPPORTED
+ * without libvorbis (lf-vorbis-setup.c).
+ */
+GBytes *
+lf_vorbis_setup_regenerate(
+	guint32   crc,
+	guint     channels,
+	guint     rate,
+	GError  **error
+);
+
+/*
+ * lf_vorbis_setup_ensure:
+ * TRUE when @path exists, or once the header with @crc is rebuilt
+ * (lf_vorbis_setup_regenerate()) and written there (its directory made);
+ * an existing file is left as it is.
+ */
+gboolean
+lf_vorbis_setup_ensure(
+	const gchar  *path,
+	guint32       crc,
+	guint         channels,
+	guint         rate,
+	GError      **error
+);
+
 /* CRC-32 (IEEE 802.3, reflected, the zlib one) of @data */
 guint32
 lf_crc32(

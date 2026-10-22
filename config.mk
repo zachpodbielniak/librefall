@@ -206,6 +206,16 @@ DEP_CFLAGS += -DLF_HAS_LIBARCHIVE=1 $(shell $(PKG_CONFIG) --cflags libarchive)
 DEP_LIBS += $(shell $(PKG_CONFIG) --libs libarchive)
 endif
 
+# Vorbis AudioClips in .dfmod bundles: FMOD strips their setup header and
+# keeps its CRC-32; libvorbis' encoder rebuilds it (Fedora:
+# libvorbis-devel).  Optional: without it the header has to be placed in
+# dfmod.vorbis-setups by hand.  HAS_VORBISENC=0 builds without it.
+HAS_VORBISENC ?= $(shell $(PKG_CONFIG) --exists vorbisenc vorbis ogg 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_VORBISENC),1)
+DEP_CFLAGS += -DLF_HAS_VORBISENC=1 $(shell $(PKG_CONFIG) --cflags vorbisenc vorbis ogg)
+DEP_LIBS += $(shell $(PKG_CONFIG) --libs vorbisenc vorbis ogg)
+endif
+
 # Gaps (G10, U21.5): photo mode's JPEG and WebP files are encoded with the
 # system's libjpeg (Fedora: libjpeg-turbo-devel) and libwebp (Fedora:
 # libwebp-devel); raylib's vendored build has no JPEG encoder.  Optional:
@@ -365,5 +375,5 @@ show-config:
 	@echo "  BUILD_GIR    = $(BUILD_GIR)"
 	@echo "  ASAN/UBSAN   = $(ASAN)/$(UBSAN)"
 	@echo "  scripting    = lua=$(HAS_LUAJIT) python=$(HAS_PYTHON) gjs=$(HAS_GJS) gi=$(HAS_GI) crispy=$(HAS_CRISPY)"
-	@echo "  dfmod        = lz4=$(HAS_LZ4) lzma=$(HAS_LZMA)"
+	@echo "  dfmod        = lz4=$(HAS_LZ4) lzma=$(HAS_LZMA) vorbisenc=$(HAS_VORBISENC)"
 	@echo "  assets       = libarchive=$(HAS_LIBARCHIVE)"
