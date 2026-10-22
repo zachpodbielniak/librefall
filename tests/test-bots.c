@@ -1135,7 +1135,15 @@ test_player_bot(
 	g_assert_false(lf_actor_closes_in(lf_bot_get_actor(bot)));
 	lf_bot_set_difficulty(bot, LF_BOT_DIFFICULTY_EXPERT);
 	rat = spawn_rat(f, 4.0f, 0.0f);
-	run(f, 60.0);
+	/* a level-1 character misses a rat often and the enhanced AI's rat
+	 * backs off at low health, so how long the kill takes depends on the
+	 * dice: wait for it, within a generous bound, rather than a fixed time */
+	{
+		guint k;
+
+		for (k = 0; k < 30 && !lf_entity_is_dead(LF_ENTITY(rat)); k++)
+			run(f, 10.0);
+	}
 	g_assert_cmpuint(lf_player_actor_get_swings(LF_PLAYER_ACTOR(lf_bot_get_actor(bot))), >, 0);
 	g_assert_true(lf_entity_is_dead(LF_ENTITY(rat)));
 	g_assert_cmpuint(lf_bot_get_kills(bot), >=, 1);

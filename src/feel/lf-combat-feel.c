@@ -2029,12 +2029,13 @@ on_damage(
 		gint64 load_id;
 		LfEntityManager *entities;
 
-		/* who struck: the hook's attacker-load-id (-1 when nobody) */
+		/* who struck: the hook's attacker-load-id, absent when nobody (any
+		 * 64-bit value: run-time ids are negative as a gint64) */
 		attacker = NULL;
-		load_id = lf_hook_event_get_int(event, "attacker-load-id", -1);
+		load_id = lf_hook_event_get_int(event, "attacker-load-id", 0);
 		entities = LF_COMBAT_FEEL(user_data)->session != NULL
 		           ? lf_session_get_entities(LF_COMBAT_FEEL(user_data)->session) : NULL;
-		if (load_id >= 0 && entities != NULL)
+		if (lf_hook_event_has_field(event, "attacker-load-id") && entities != NULL)
 			attacker = lf_entity_manager_find(entities, (guint64)load_id);
 		lf_combat_feel_hit_from(LF_COMBAT_FEEL(user_data), LF_ENTITY(subject), amount, attacker);
 

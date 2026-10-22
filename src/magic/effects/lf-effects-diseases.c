@@ -1290,8 +1290,11 @@ on_damage(
 		return FALSE;
 	amount = lf_hook_event_get_int(event, "amount", 0);
 	source = lf_hook_event_get_string(event, "source");
-	attacker_id = lf_hook_event_get_int(event, "attacker-load-id", -1);
-	if (amount <= 0 || attacker_id < 0 ||
+	/* an absent field means no attacker: the id itself may be any 64-bit
+	 * value (run-time ids start at LF_ENTITY_DYNAMIC_LOAD_ID_BASE and are
+	 * negative as a gint64), so its sign says nothing */
+	attacker_id = lf_hook_event_get_int(event, "attacker-load-id", 0);
+	if (amount <= 0 || !lf_hook_event_has_field(event, "attacker-load-id") ||
 	    (g_strcmp0(source, "melee") != 0 && g_strcmp0(source, "hand-to-hand") != 0))
 		return FALSE;
 	target = LF_IS_ENTITY(lf_hook_event_get_subject(event))

@@ -1562,6 +1562,38 @@ test_attach_hits(void)
 	lf_entity_damage(LF_ENTITY(rat), 1, LF_DAMAGE_SOURCE_HAND_TO_HAND, fx.host);
 	g_assert_true(lf_effects_c_vampire_is_sated(fx.manager));
 
+	/* an enemy with a run-time load id (LF_ENTITY_DYNAMIC_LOAD_ID_BASE and
+	 * up, negative as the hook's gint64) strikes with its own poisoned
+	 * weapon: the hook still finds it and the player is poisoned */
+	{
+		g_autoptr(LfItem) dagger = NULL;
+		g_autoptr(GError) error = NULL;
+		LfItem *held;
+		LfEnemy *thug;
+		guint64 id;
+		gboolean poisoned;
+
+		thug = fx_spawn(&fx, ID_RAT, 1.5f);
+		id = lf_entity_get_load_id(LF_ENTITY(thug));
+		g_assert_cmpuint(id, >, LF_ENTITY_DYNAMIC_LOAD_ID_BASE);
+		g_assert_cmpint((gint64)id, <, 0);
+		dagger = lf_item_new_weapon(lf_session_get_item_templates(fx.session), 0, 0, &error);
+		g_assert_no_error(error);
+		held = lf_item_collection_add(lf_entity_get_items(LF_ENTITY(thug)), dagger);
+		g_assert_cmpint(lf_equip_table_equip(lf_entity_get_equipment(LF_ENTITY(thug)), held, NULL), ==,
+		                LF_EQUIP_SLOT_RIGHT_HAND);
+		poisoned = FALSE;
+		for (i = 0; i < 40 && !poisoned; i++) {
+			lf_item_set_poison(held, LF_POISON_ARSENIC);
+			lf_entity_set_health(fx.host, 500);
+			lf_entity_damage(fx.host, 1, LF_DAMAGE_SOURCE_MELEE, LF_ENTITY(thug));
+			/* the strike always cleans the weapon, landed or resisted */
+			g_assert_cmpint(lf_item_get_poison(held), ==, LF_POISON_NONE);
+			poisoned = lf_effect_manager_count_bundles(fx.manager, LF_BUNDLE_TYPE_POISON) > 0;
+		}
+		g_assert_true(poisoned);
+	}
+
 	/* the fixture's rat career: its bite tires (fatigue rule of nymphs) is
 	 * not a rat's; a rat's bite only risks a disease */
 	fatigue = lf_entity_get_fatigue(fx.host);
