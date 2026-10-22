@@ -105,6 +105,8 @@ The bundle replaces every record (0 .. 55) of four archives Daggerfall's terrain
 | 003 | flat sand, stone paving | the hot desert (desert2, 225) | 003 |
 | 104 | brown-green highland on the mountain layout | the mountain woods (230), outside the map's biomes | 103, the classic snow |
 
+The season rule is the classic one (=lf_terrain_sample_get_ground_archive()=, as =TerrainMaterialProvider= picks it): a set replaces only the summer archive of its pixel; in winter a temperate or mountain set takes the classic snow archive (303, 103), a desert-type set (004, 003: savanna is subtropical, a desert climate) keeps itself, as Daggerfall's deserts never snow; with =weather.snow-cover= the overworld asks for the summer archive all year and the lying-snow overlay does the rest, exactly as for the classic sets.  Rain variants are not used by the terrain, classic or not.  Note that the lying snow is one level for the whole world (=LfAtmosphere=): standing on a snow-free climate (the savanna is subtropical) clears it, and it only returns when it snows again, so a teleport from the savanna into the mountains in winter with =weather.snow-cover= shows bare summer ground.  The same happens from the classic deserts; it is the atmosphere's rule, not the tile sets'.
+
 The first two follow the map.  The last two are ours: the map uses only three colours for four sets, and the hot desert and the mountain woods are the two classic climates that share a set with another (desert / desert2 on 002, mountain / mountain woods on 102), so they are where a fourth and fifth look diversify the bay.  A set no mounted bundle replaces is never drawn (its classic archive is a rain or unused set).
 
 ** Rivers

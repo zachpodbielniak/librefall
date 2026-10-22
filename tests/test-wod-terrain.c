@@ -995,6 +995,36 @@ test_biomes_sampler(
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(plain, FALSE), ==, 302);
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(plain, TRUE), ==, 303);
 	}
+	/* the season rule of the classic sets: a biome set's winter is the
+	 * classic snow set of its climate (the pack replaces the summer set
+	 * only), a desert set has no snow; without the replaced tiles the
+	 * classic set and its variants stay */
+	set_climate(f, 80, 80, LF_CLIMATE_MOUNTAIN_WOODS);
+	set_climate(f, 82, 80, LF_CLIMATE_DESERT2);
+	{
+		g_autoptr(LfTerrainSample) woods = sample_at(sampler, 80, 80);
+		g_autoptr(LfTerrainSample) hot = sample_at(sampler, 82, 80);
+
+		/* 104 and 003 not replaced yet: classic 102 / 103 and 002 */
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, FALSE), ==, 102);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, TRUE), ==, 103);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(hot, FALSE), ==, 2);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(hot, TRUE), ==, 2);
+	}
+	lf_wod_biomes_add_tile(biomes, 104, 1);
+	lf_wod_biomes_add_tile(biomes, 3, 1);
+	{
+		g_autoptr(LfTerrainSample) woods = sample_at(sampler, 80, 80);
+		g_autoptr(LfTerrainSample) hot = sample_at(sampler, 82, 80);
+
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, FALSE), ==, 104);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, TRUE), ==, 103);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(hot, FALSE), ==, 3);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(hot, TRUE), ==, 3);
+	}
+	/* the heath: 304 in summer, the classic snow 303 in winter */
+	g_assert_cmpint(lf_terrain_sample_get_ground_archive(heath, FALSE), ==, 304);
+	g_assert_cmpint(lf_terrain_sample_get_ground_archive(heath, TRUE), ==, 303);
 
 	/* the river: water tiles along the pixel's middle row, lowered */
 	river = sample_at(sampler, 12, 20);
