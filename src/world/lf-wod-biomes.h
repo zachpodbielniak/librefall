@@ -8,10 +8,9 @@
  * "diversifies biomes across the Iliac Bay" with a 1000 x 500 climate
  * map and 224 terrain tiles for four ground archives Daggerfall's
  * terrain never draws (TEXTURE.003, 004, 104 and 304).  The mod has no
- * licence: nothing of its code is read.  What the map's colours mean and
- * where the tile sets go is re-derived from the data (the colours
- * compared with CLIMATE.PAK, World of Daggerfall's bridges, the tiles'
- * look) and the bundle's description.  See docs/world/wod-terrain.org.
+ * licence.  Its scripts (WODTerrainMaterialProvider.cs,
+ * WODClimates.cs, WODBiomes.cs) were read as a behaviour reference
+ * only: nothing was copied.  See docs/world/wod-terrain.org.
  */
 
 #if !defined(LIBREFALL_INSIDE) && !defined(LIBREFALL_COMPILATION)
@@ -32,17 +31,21 @@ G_BEGIN_DECLS
 
 /**
  * LfWodBiome:
- * @LF_WOD_BIOME_NONE: black on the map: the classic climate
- * @LF_WOD_BIOME_SAVANNA: orange (255, 165, 0), drawn over Hammerfell's
- *   subtropical coast: subtropical, on the grassy sand tile set
- *   (TEXTURE.004)
- * @LF_WOD_BIOME_HEATH: aqua (1, 255, 226), drawn over High Rock's western
- *   woodland coast: woodlands, on the brown heath tile set (TEXTURE.304)
+ * @LF_WOD_BIOME_NONE: black on the map: the classic climate and ground
+ * @LF_WOD_BIOME_SAVANNA: orange (255, 165, 0).  Nature archive 501 on
+ *   this pixel becomes 10030 (Maquis).  It does not change the climate
+ *   or the ground set
+ * @LF_WOD_BIOME_HEATH: aqua (1, 255, 226).  Parsed so an unknown colour
+ *   is still rejected.  It selects no climate and no archive.  The nick
+ *   stays "heath"
  * @LF_WOD_BIOME_RIVER: white, one-pixel lines through the Wrothgarian
  *   mountains, the Dragontail foothills and Wayrest's hinterland, where
- *   World of Daggerfall's bridges stand: a river through the pixel
+ *   World of Daggerfall's bridges stand: a river through the pixel.
+ *   The biomes scripts do not define this; it is librefall's river
+ *   network
  *
  * What a pixel of the climate map asks for.  The nicks are stable names.
+ * Ground archives follow the world climate, not these colours.
  */
 typedef enum {
 	LF_WOD_BIOME_NONE,
@@ -67,6 +70,23 @@ GType lf_wod_biome_get_type(void) G_GNUC_CONST;
  * Records of a ground tile archive (Daggerfall's terrain sets).
  */
 #define LF_WOD_BIOMES_TILE_RECORDS (56)
+
+/**
+ * LF_WOD_BIOMES_SUBTROPICAL_NATURE:
+ *
+ * TEXTURE archive of subtropical nature billboards.  On an orange
+ * climate-map pixel this becomes %LF_WOD_BIOMES_MAQUIS_NATURE.
+ */
+#define LF_WOD_BIOMES_SUBTROPICAL_NATURE (501)
+
+/**
+ * LF_WOD_BIOMES_MAQUIS_NATURE:
+ *
+ * TEXTURE archive of the Maquis flora shipped by Daggerfall Expanded
+ * Textures.  A nature billboard whose archive resolved to
+ * %LF_WOD_BIOMES_SUBTROPICAL_NATURE draws this on an orange pixel.
+ */
+#define LF_WOD_BIOMES_MAQUIS_NATURE (10030)
 
 #define LF_TYPE_WOD_BIOMES (lf_wod_biomes_get_type())
 
@@ -186,11 +206,12 @@ lf_wod_biomes_get_tile_count(
  * @map_y: map pixel Y
  * @world_climate: the pixel's CLIMATE.PAK value
  *
- * The climate the map gives the pixel: subtropical for
- * %LF_WOD_BIOME_SAVANNA, woodlands for %LF_WOD_BIOME_HEATH, else
- * @world_climate.  The ocean stays the ocean.
+ * The pixel's own climate.  The climate map does not rewrite it: orange,
+ * aqua, white and black all leave @world_climate as it is, ocean
+ * included.  Kept so a sampler started without the old start-up step
+ * still has one call.
  *
- * Returns: the climate value
+ * Returns: @world_climate
  */
 gint
 lf_wod_biomes_get_climate(
@@ -205,14 +226,11 @@ lf_wod_biomes_get_climate(
  * @self: an #LfWodBiomes
  * @map_x: map pixel X
  * @map_y: map pixel Y
- * @world_climate: the pixel's climate (after lf_wod_biomes_apply_climate())
+ * @world_climate: the pixel's CLIMATE.PAK value
  * @winter: %TRUE in the winter season
  *
- * The ground tile archive the biomes give the pixel, when a mounted
- * bundle replaces it: %LF_WOD_BIOME_SAVANNA 004 all year (a desert set:
- * no snow); %LF_WOD_BIOME_HEATH 304, the classic snow 303 in winter;
- * otherwise the hot desert (225) 003 all year and the mountain woods
- * (230) 104, 103 in winter.
+ * lf_wod_biomes_get_ground_archive_for_region() with a region of -1, so
+ * a mountain is classic (Hammerfell's set needs the pixel's region).
  *
  * Returns: the archive, or -1 for the classic one
  */
@@ -223,6 +241,59 @@ lf_wod_biomes_get_ground_archive(
 	gint         map_y,
 	gint         world_climate,
 	gboolean     winter
+);
+
+/**
+ * lf_wod_biomes_get_ground_archive_for_region:
+ * @self: an #LfWodBiomes
+ * @map_x: map pixel X (unused; the climate decides)
+ * @map_y: map pixel Y (unused)
+ * @world_climate: the pixel's CLIMATE.PAK value
+ * @region_index: the pixel's region (politic minus 128), or -1
+ * @winter: %TRUE in the winter season
+ *
+ * The ground archive for @world_climate when a mounted bundle replaces
+ * its summer tiles: subtropical (229) is 004 all year, desert2 (225) is
+ * 003 all year, haunted woodlands (232) are 304 and the classic snow
+ * 303 in winter, and mountain (226) is 104 (103 in winter) only when
+ * @region_index is one of Alik'r Desert, Dragontail Mountains,
+ * Dak'fron, Lainlyn, Tigonus, Ephesus and Santaki.  Every other
+ * climate, including mountain outside those seven and mountain woods,
+ * is classic.  The climate map's colour does not choose a set.  The
+ * summer archive's tiles must be present, or both seasons stay classic.
+ *
+ * Returns: the archive, or -1 for the classic one
+ */
+gint
+lf_wod_biomes_get_ground_archive_for_region(
+	LfWodBiomes *self,
+	gint         map_x,
+	gint         map_y,
+	gint         world_climate,
+	gint         region_index,
+	gboolean     winter
+);
+
+/**
+ * lf_wod_biomes_swap_nature_archive:
+ * @self: an #LfWodBiomes
+ * @map_x: map pixel X
+ * @map_y: map pixel Y
+ * @archive: the nature archive about to be drawn
+ *
+ * On an orange pixel, %LF_WOD_BIOMES_SUBTROPICAL_NATURE becomes
+ * %LF_WOD_BIOMES_MAQUIS_NATURE.  Every other archive, and 501 off an
+ * orange pixel, is unchanged.  Subtropical nature does not change
+ * archive in winter, so both seasons swap.
+ *
+ * Returns: the archive to draw
+ */
+gint
+lf_wod_biomes_swap_nature_archive(
+	LfWodBiomes *self,
+	gint         map_x,
+	gint         map_y,
+	gint         archive
 );
 
 /**
@@ -251,13 +322,11 @@ lf_wod_biomes_get_river_mask(
  * @self: an #LfWodBiomes
  * @maps: MAPS.BSA with CLIMATE.PAK attached (modified in memory)
  *
- * Writes lf_wod_biomes_get_climate() into the climate of every pixel
- * the map changes, so weather, nature, encounters and everything else
- * that reads the climate agree with the ground.  Run once, after
- * lf_terrain_dilate_coastal_climate() (the map was drawn on the dilated
- * coast).  Does nothing without CLIMATE.PAK.
+ * Does not write CLIMATE.PAK.  The climate map no longer changes a
+ * pixel's climate; start-up still calls this after the coastal dilation
+ * and gets 0.  @maps is checked and left as it was.
  *
- * Returns: the pixels changed
+ * Returns: 0
  */
 guint
 lf_wod_biomes_apply_climate(

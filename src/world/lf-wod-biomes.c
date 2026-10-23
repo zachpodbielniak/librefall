@@ -4,18 +4,14 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Re-derived from the pack's data, not ported (the mod has no licence;
- * its code was not read).  The climate map has four colours; compared
- * with CLIMATE.PAK after Daggerfall Unity's coastal dilation (MIT,
- * TerrainHelper.DilateCoastalClimate, which lf-terrain-sampler.c ports),
- * orange covers subtropical pixels (11 852 of 12 127; the rest mountain
- * and swamp), aqua woodland pixels (all 6 228) and white one-pixel lines
- * through woodland, mountain woods and mountain pixels, where 46 of
- * World of Daggerfall's 67 bridges stand: rivers.  The tile sets replace
- * archives the classic terrain never draws (TEXTURE.003 is the desert's
- * winter slot, which deserts do not use; 004, 104 and 304 are the rain
- * sets).  docs/world/wod-terrain.org gives the evidence and which choices
- * are ours.
+ * The mod has no licence.  WODTerrainMaterialProvider.cs,
+ * WODClimates.cs and WODBiomes.cs (github.com/drcarademono/wod-biomes)
+ * were read as a behaviour reference only: nothing was copied or
+ * translated.  Ground archives follow the world climate (004 subtropical,
+ * 003 desert2, 304/303 haunted woodlands, 104/103 mountain in seven
+ * Hammerfell regions).  The climate map does not rewrite CLIMATE.PAK.
+ * Orange pixels swap nature 501 to 10030.  White stays librefall's river
+ * network; aqua selects nothing.  docs/world/wod-terrain.org.
  */
 
 #include "librefall.h"
@@ -35,6 +31,17 @@
 #define ARCHIVE_HIGHLAND   (104)
 #define ARCHIVE_HEATH      (304)
 #define N_ARCHIVES         (4)
+
+/*
+ * The seven Hammerfell regions, by index (politic - 128): Alik'r Desert,
+ * Dragontail Mountains, Dak'fron, Lainlyn, Tigonus, Ephesus, Santaki.
+ * Duplicated from the private list in lf-dfmod-behaviours.c so that list
+ * stays private.  Sentinel is not one of them.  The script reads the
+ * player's current region for every pixel being promoted; librefall uses
+ * the map pixel's own region, so a mountain across a border keeps the
+ * set of the land it stands on.
+ */
+static const gint HAMMERFELL_REGIONS[] = { 0, 1, 11, 22, 46, 51, 52 };
 
 struct _LfWodBiomes {
 	GObject  parent_instance;
@@ -79,6 +86,47 @@ LfWodBiomes *
 lf_wod_biomes_new(void)
 {
 	return (LfWodBiomes *)g_object_new(LF_TYPE_WOD_BIOMES, NULL);
+}
+
+/* TRUE for the seven Hammerfell region indices */
+static gboolean
+region_is_hammerfell(gint region_index)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(HAMMERFELL_REGIONS); i++)
+		if (region_index == HAMMERFELL_REGIONS[i])
+			return TRUE;
+	return FALSE;
+}
+
+/*
+ * ground_archives:
+ * The summer archive the climate draws, and the classic snow archive
+ * when winter uses a different one (-1: the summer archive all year).
+ * The climate map's colour is not consulted.  A mountain outside the
+ * seven regions, and every climate not listed, stays classic.
+ */
+static void
+ground_archives(
+	gint  world_climate,
+	gint  region_index,
+	gint *summer,
+	gint *snow
+){
+	*summer = -1;
+	*snow = -1;
+	if (world_climate == LF_CLIMATE_SUBTROPICAL) {
+		*summer = ARCHIVE_SAVANNA;
+	} else if (world_climate == LF_CLIMATE_DESERT2) {
+		*summer = ARCHIVE_SAND;
+	} else if (world_climate == LF_CLIMATE_HAUNTED_WOODLANDS) {
+		*summer = ARCHIVE_HEATH;
+		*snow = ARCHIVE_HEATH - 1;
+	} else if (world_climate == LF_CLIMATE_MOUNTAIN && region_is_hammerfell(region_index)) {
+		*summer = ARCHIVE_HIGHLAND;
+		*snow = ARCHIVE_HIGHLAND - 1;
+	}
 }
 
 /* the slot of an archive the pack replaces, or -1 */
@@ -297,19 +345,37 @@ lf_wod_biomes_get_climate(
 	gint         world_climate
 ){
 	g_return_val_if_fail(LF_IS_WOD_BIOMES(self), world_climate);
+	(void)map_x;
+	(void)map_y;
 
-	if (world_climate == LF_CLIMATE_OCEAN || world_climate < 0)
-		return world_climate;
-	switch (lf_wod_biomes_get_biome(self, map_x, map_y)) {
-	case LF_WOD_BIOME_SAVANNA:
-		return LF_CLIMATE_SUBTROPICAL;
-	case LF_WOD_BIOME_HEATH:
-		return LF_CLIMATE_WOODLANDS;
-	case LF_WOD_BIOME_RIVER:
-	case LF_WOD_BIOME_NONE:
-	default:
-		return world_climate;
-	}
+	/* the map does not rewrite CLIMATE.PAK; the pixel keeps its climate */
+	return world_climate;
+}
+
+gint
+lf_wod_biomes_get_ground_archive_for_region(
+	LfWodBiomes *self,
+	gint         map_x,
+	gint         map_y,
+	gint         world_climate,
+	gint         region_index,
+	gboolean     winter
+){
+	gint summer;
+	gint snow;
+
+	g_return_val_if_fail(LF_IS_WOD_BIOMES(self), -1);
+	(void)map_x;
+	(void)map_y;
+
+	ground_archives(world_climate, region_index, &summer, &snow);
+	/* the summer set must be one the bundle replaces; the snow archive
+	 * (103, 303) is classic and is not checked */
+	if (summer < 0 || lf_wod_biomes_get_tile_count(self, summer) == 0)
+		return -1;
+	if (winter && snow >= 0)
+		return snow;
+	return summer;
 }
 
 gint
@@ -320,39 +386,22 @@ lf_wod_biomes_get_ground_archive(
 	gint         world_climate,
 	gboolean     winter
 ){
-	gint archive;
-	gint snow;
+	/* no region: a mountain stays classic */
+	return lf_wod_biomes_get_ground_archive_for_region(self, map_x, map_y, world_climate, -1, winter);
+}
 
-	g_return_val_if_fail(LF_IS_WOD_BIOMES(self), -1);
+gint
+lf_wod_biomes_swap_nature_archive(
+	LfWodBiomes *self,
+	gint         map_x,
+	gint         map_y,
+	gint         archive
+){
+	g_return_val_if_fail(LF_IS_WOD_BIOMES(self), archive);
 
-	/* the set and its winter archive (-1: the set itself all year) */
-	archive = -1;
-	snow = -1;
-	switch (lf_wod_biomes_get_biome(self, map_x, map_y)) {
-	case LF_WOD_BIOME_SAVANNA:
-		archive = ARCHIVE_SAVANNA;
-		break;
-	case LF_WOD_BIOME_HEATH:
-		archive = ARCHIVE_HEATH;
-		snow = ARCHIVE_HEATH - 1;
-		break;
-	case LF_WOD_BIOME_RIVER:
-	case LF_WOD_BIOME_NONE:
-	default:
-		if (world_climate == LF_CLIMATE_DESERT2) {
-			archive = ARCHIVE_SAND;
-		} else if (world_climate == LF_CLIMATE_MOUNTAIN_WOODS) {
-			archive = ARCHIVE_HIGHLAND;
-			snow = ARCHIVE_HIGHLAND - 1;
-		}
-		break;
-	}
-	/* only a set a mounted bundle replaces (the classic archive behind
-	 * it is a rain or unused set) */
-	if (archive < 0 || lf_wod_biomes_get_tile_count(self, archive) == 0)
-		return -1;
-	if (winter && snow >= 0)
-		return snow;
+	if (archive == LF_WOD_BIOMES_SUBTROPICAL_NATURE &&
+	    lf_wod_biomes_get_biome(self, map_x, map_y) == LF_WOD_BIOME_SAVANNA)
+		return LF_WOD_BIOMES_MAQUIS_NATURE;
 	return archive;
 }
 
@@ -381,33 +430,13 @@ lf_wod_biomes_apply_climate(
 	LfWodBiomes *self,
 	LfMapsFile  *maps
 ){
-	LfPakFile *pak;
-	guint changed;
-	gint x;
-	gint y;
-
 	g_return_val_if_fail(LF_IS_WOD_BIOMES(self), 0);
 	g_return_val_if_fail(LF_IS_MAPS_FILE(maps), 0);
 
-	pak = lf_maps_file_get_climate_pak(maps);
-	if (pak == NULL || self->biomes == NULL)
-		return 0;
-	changed = 0;
-	for (y = 0; y < MAP_H; y++) {
-		for (x = 0; x < MAP_W; x++) {
-			gint before;
-			gint after;
-
-			before = lf_maps_file_get_climate_index(maps, x, y);
-			after = lf_wod_biomes_get_climate(self, x, y, before);
-			if (after == before || after < 0 || after > 255)
-				continue;
-			/* MapsFile.GetClimateIndex reads column x + 1 */
-			if (lf_pak_file_set_value(pak, x + 1, y, (guint8)after))
-				changed++;
-		}
-	}
-	return changed;
+	/* the climate map does not rewrite CLIMATE.PAK */
+	(void)self;
+	(void)maps;
+	return 0;
 }
 
 /* "AAA_R-0": a ground tile texture of one of the four archives */

@@ -48,7 +48,8 @@
  *     Bridges lists has water under its deck where the data implies a
  *     river, no ground over its deck's foot, the parts running into a
  *     town left out, the pixel edges its corridor crosses seamless; the climate map's biomes are counted and
- *     rewrite the climate, their ground sets resolve all 224 tiles from
+ *     do not rewrite the climate, their ground sets (subtropical 004, desert2 003, Hammerfell mountain
+ *     104, haunted woodlands 304) resolve all 224 tiles from
  *     the bundle (none missing), and a camp's enemies and treasure spawn
  *     when its pixel streams in and leave when it streams out
  *     (docs/world/wod-terrain.org);
@@ -1778,7 +1779,7 @@ test_packs_wod_terrain(void)
 	lf_terrain_dilate_coastal_climate(maps, 2);
 	changed = lf_wod_biomes_apply_climate(biomes, maps);
 	g_test_message("climate map: %u map pixels change climate", changed);
-	g_assert_cmpuint(changed, >, 0);
+	g_assert_cmpuint(changed, ==, 0);
 
 	classic = lf_terrain_sampler_new(woods, maps, NULL);
 	sampler = lf_terrain_sampler_new(woods, maps, NULL);
@@ -1811,12 +1812,11 @@ test_packs_wod_terrain(void)
 				gint archive;
 
 				climate = lf_maps_file_get_climate_index(maps, x, y);
-				archive = lf_wod_biomes_get_ground_archive(biomes, x, y, climate, FALSE);
+				archive = lf_wod_biomes_get_ground_archive_for_region(biomes, x, y, climate,
+				            lf_maps_file_get_region_for_map_pixel(maps, x, y), FALSE);
 				for (k = 0; k < 4; k++)
 					if (archive == ARCHIVES[k])
 						found[k]++;
-				if (lf_wod_biomes_get_biome(biomes, x, y) == LF_WOD_BIOME_SAVANNA && climate != LF_CLIMATE_OCEAN)
-					g_assert_cmpint(climate, ==, LF_CLIMATE_SUBTROPICAL);
 			}
 		}
 		g_test_message("ground sets: %d pixels on 003, %d on 004, %d on 104, %d on 304", found[0],

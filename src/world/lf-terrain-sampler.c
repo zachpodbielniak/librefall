@@ -70,6 +70,7 @@ struct _LfTerrainSample {
 	gfloat           *river_water;   /* gaps G8: water level per height sample, NaN dry; nullable */
 	gint              biome_archive;        /* World of Daggerfall - Biomes' ground set, -1 classic */
 	gint              biome_archive_winter; /* its winter set, -1 classic */
+	gboolean          maquis;               /* orange pixel: nature 501 becomes 10030 */
 	LfRoadNetwork    *roads;         /* pack gaps: the network painted into it, nullable */
 	GArray           *dock_moves;    /* pack gaps / wod-docks: DockRecord of each dock shaped, nullable */
 };
@@ -606,6 +607,7 @@ sample_new(void)
 	self->terrain_scale = LF_TERRAIN_DEFAULT_SCALE;
 	self->biome_archive = -1;
 	self->biome_archive_winter = -1;
+	self->maquis = FALSE;
 	return self;
 }
 
@@ -1054,10 +1056,17 @@ lf_terrain_sample_get_nature_archive(
 	LfTerrainSample *self,
 	gboolean         winter
 ){
+	gint archive;
+
 	g_return_val_if_fail(self != NULL, 504);
 
-	return lf_climate_get_nature_archive(lf_climate_nature_from_archive(self->climate.nature_archive),
-	                                     winter ? LF_CLIMATE_SEASON_WINTER : LF_CLIMATE_SEASON_SUMMER);
+	archive = lf_climate_get_nature_archive(lf_climate_nature_from_archive(self->climate.nature_archive),
+	                                        winter ? LF_CLIMATE_SEASON_WINTER : LF_CLIMATE_SEASON_SUMMER);
+	/* an orange climate-map pixel: subtropical nature is the Maquis set.
+	 * The flag is the decision; the sample does not keep the biomes. */
+	if (self->maquis && archive == LF_WOD_BIOMES_SUBTROPICAL_NATURE)
+		return LF_WOD_BIOMES_MAQUIS_NATURE;
+	return archive;
 }
 
 void
@@ -1825,17 +1834,25 @@ sample_pixel(
 	wod_terrain = self->wod_terrain != NULL ? (LfWodTerrain *)g_object_ref(self->wod_terrain) : NULL;
 	wod_biomes = self->wod_biomes != NULL ? (LfWodBiomes *)g_object_ref(self->wod_biomes) : NULL;
 	g_mutex_unlock(&self->roads_lock);
-	/* the climate map's climate (lf_wod_biomes_apply_climate() normally
-	 * wrote it into CLIMATE.PAK already; this keeps a sampler without
-	 * that start-up step consistent) and its ground set */
+	/* ground by the pixel's own climate and region.  The climate map
+	 * does not rewrite CLIMATE.PAK.  An orange pixel swaps nature 501. */
+	sample->maquis = FALSE;
 	if (wod_biomes != NULL) {
+		gint pixel_region;
+
+		pixel_region = lf_maps_file_get_region_for_map_pixel(self->maps, map_pixel_x, map_pixel_y);
 		sample->world_climate = lf_wod_biomes_get_climate(wod_biomes, map_pixel_x, map_pixel_y,
 		                                                  sample->world_climate);
-		sample->biome_archive = lf_wod_biomes_get_ground_archive(wod_biomes, map_pixel_x, map_pixel_y,
-		                                                         sample->world_climate, FALSE);
-		sample->biome_archive_winter = lf_wod_biomes_get_ground_archive(wod_biomes, map_pixel_x,
-		                                                                map_pixel_y,
-		                                                                sample->world_climate, TRUE);
+		sample->biome_archive = lf_wod_biomes_get_ground_archive_for_region(wod_biomes, map_pixel_x,
+		                                                                    map_pixel_y,
+		                                                                    sample->world_climate,
+		                                                                    pixel_region, FALSE);
+		sample->biome_archive_winter = lf_wod_biomes_get_ground_archive_for_region(wod_biomes,
+		                                                                           map_pixel_x, map_pixel_y,
+		                                                                           sample->world_climate,
+		                                                                           pixel_region, TRUE);
+		sample->maquis = lf_wod_biomes_get_biome(wod_biomes, map_pixel_x, map_pixel_y) ==
+		                 LF_WOD_BIOME_SAVANNA;
 		if (sample->biome_archive < 0 || sample->biome_archive_winter < 0) {
 			sample->biome_archive = -1;
 			sample->biome_archive_winter = -1;
