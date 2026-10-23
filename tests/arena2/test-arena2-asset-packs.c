@@ -3498,6 +3498,151 @@ test_packs_behaviours(void)
 	lf_dfmod_library_unmount(library, vfs);
 }
 
+/*
+ * dfmod-settings: every installed pack's modsettings read through the
+ * settings API (lf_dfmod_get_settings()), each key one librefall knows
+ * and wires to its consumer; the player's values set in a store, written
+ * to its file and read back by a new store.
+ */
+typedef struct {
+	const gchar      *pack;
+	const gchar      *name;
+	LfModSettingKind  kind;
+	const gchar      *fallback;   /* the pack's default, as text */
+	const gchar      *consumer;
+} KnownSetting;
+
+static const KnownSetting known_settings[] = {
+	{ "det harvestable crops", "Options.GrowDays", LF_MOD_SETTING_KIND_INT, "10", "LfHarvest (live)" },
+	{ "det harvestable crops", "Options.AlwaysSuccesful", LF_MOD_SETTING_KIND_BOOL, "false", "LfHarvest (live)" },
+	{ "det harvestable crops", "Options.NeedReputation", LF_MOD_SETTING_KIND_BOOL, "true", "LfHarvest (live)" },
+	{ "rmb resource pack", "General.CropDensity", LF_MOD_SETTING_KIND_INT, "6",
+	  "crop fields laid after the change" },
+	{ "daggerfall enemy expansion", "Cheat.DisableTrollRespawn", LF_MOD_SETTING_KIND_BOOL, "false",
+	  "corpses that get back up (live)" },
+};
+
+static void
+test_packs_settings(void)
+{
+	g_autoptr(GPtrArray) packs = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfModSettings) store = NULL;
+	g_autoptr(LfModSettings) again = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	GPtrArray *mods;
+	guint with_settings;
+	guint keys;
+	guint i;
+
+	packs = installed_packs();
+	if (packs == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	dir = g_dir_make_tmp("lf-arena2-settings-XXXXXX", &error);
+	g_assert_no_error(error);
+	path = g_build_filename(dir, LF_MOD_SETTINGS_FILE_NAME, NULL);
+	store = lf_mod_settings_new();
+	lf_mod_settings_set_path(store, path);
+
+	/* --- every bundle's keys, each known and of its known type --- */
+	mods = lf_dfmod_library_get_mods(library);
+	with_settings = 0;
+	keys = 0;
+	for (i = 0; i < mods->len; i++) {
+		LfDfmod *mod;
+		GPtrArray *schema;
+		guint k;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		schema = lf_dfmod_get_settings(mod);
+		if (schema->len == 0)
+			continue;
+		with_settings++;
+		lf_dfmod_set_settings_store(mod, store);
+		g_assert_true(lf_mod_settings_has_mod(store, lf_dfmod_get_settings_id(mod)));
+		for (k = 0; k < schema->len; k++) {
+			g_autofree gchar *text = NULL;
+			LfModSetting *setting;
+			guint n;
+			gboolean known;
+
+			setting = (LfModSetting *)g_ptr_array_index(schema, k);
+			text = lf_mod_setting_format_value(setting, lf_mod_setting_get_default(setting));
+			known = FALSE;
+			for (n = 0; n < G_N_ELEMENTS(known_settings); n++) {
+				if (g_ascii_strcasecmp(known_settings[n].pack, lf_dfmod_get_name(mod)) != 0 ||
+				    g_strcmp0(known_settings[n].name, lf_mod_setting_get_name(setting)) != 0)
+					continue;
+				known = TRUE;
+				g_assert_cmpint(lf_mod_setting_get_kind(setting), ==, known_settings[n].kind);
+				g_assert_cmpstr(text, ==, known_settings[n].fallback);
+				g_test_message("%s: %s = %s (%s), read by %s", lf_dfmod_get_name(mod),
+				               lf_mod_setting_get_name(setting), text,
+				               lf_enum_to_nick(LF_TYPE_MOD_SETTING_KIND, (gint)lf_mod_setting_get_kind(setting)),
+				               known_settings[n].consumer);
+			}
+			if (!known)
+				g_test_message("%s: %s = %s: a key librefall does not implement", lf_dfmod_get_name(mod),
+				               lf_mod_setting_get_name(setting), text);
+			g_assert_true(known);
+			keys++;
+		}
+	}
+	g_test_message("%u bundle(s) with settings, %u key(s)", with_settings, keys);
+	g_assert_cmpuint(with_settings, >, 0);
+
+	/* --- the known ones: the API answers the defaults, then the player's
+	 * values, kept in the file and read back --- */
+	for (i = 0; i < G_N_ELEMENTS(known_settings); i++) {
+		g_autofree gchar *id = g_strconcat(LF_DFMOD_SETTINGS_ID_PREFIX, known_settings[i].pack, NULL);
+		g_autoptr(LfDfmod) mod = lf_dfmod_lookup(id);
+		const gchar *dot;
+
+		if (mod == NULL)
+			continue;
+		dot = strchr(known_settings[i].name, '.');
+		if (known_settings[i].kind == LF_MOD_SETTING_KIND_BOOL) {
+			gboolean fallback;
+
+			fallback = g_strcmp0(known_settings[i].fallback, "true") == 0;
+			g_assert_cmpint(lf_dfmod_get_setting_boolean(mod, NULL, dot + 1, !fallback), ==, fallback);
+			g_assert_true(lf_dfmod_set_setting(mod, NULL, dot + 1, g_variant_new_boolean(!fallback), &error));
+		} else {
+			gint64 fallback;
+
+			fallback = g_ascii_strtoll(known_settings[i].fallback, NULL, 10);
+			g_assert_cmpint(lf_dfmod_get_setting_int(mod, NULL, dot + 1, -1), ==, fallback);
+			g_assert_true(lf_dfmod_set_setting(mod, NULL, dot + 1, g_variant_new_int64(fallback - 1), &error));
+		}
+		g_assert_no_error(error);
+	}
+	again = lf_mod_settings_new();
+	lf_mod_settings_set_path(again, path);
+	g_assert_true(lf_mod_settings_load(again, &error));
+	g_assert_no_error(error);
+	for (i = 0; i < G_N_ELEMENTS(known_settings); i++) {
+		g_autofree gchar *id = g_strconcat(LF_DFMOD_SETTINGS_ID_PREFIX, known_settings[i].pack, NULL);
+		g_autoptr(LfDfmod) mod = lf_dfmod_lookup(id);
+		g_autofree gchar *now = NULL;
+
+		if (mod == NULL)
+			continue;
+		lf_dfmod_set_settings_store(mod, again);
+		now = lf_dfmod_get_setting_string(mod, NULL, strchr(known_settings[i].name, '.') + 1);
+		g_assert_cmpstr(now, !=, known_settings[i].fallback);
+		lf_dfmod_set_settings_store(mod, NULL);
+	}
+
+	lf_dfmod_library_unmount(library, vfs);
+	g_unlink(path);
+	g_rmdir(dir);
+}
+
 gint
 main(
 	gint    argc,
@@ -3525,6 +3670,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/arena2/asset-packs/world-data", test_packs_world_data);
+	g_test_add_func("/arena2/asset-packs/settings", test_packs_settings);
 	g_test_add_func("/arena2/asset-packs/daggerfall-city", test_packs_daggerfall_city);
 	g_test_add_func("/arena2/asset-packs/prefabs", test_packs_prefabs);
 	g_test_add_func("/arena2/asset-packs/village", test_packs_village);

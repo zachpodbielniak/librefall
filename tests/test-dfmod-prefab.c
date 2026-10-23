@@ -2187,6 +2187,31 @@ test_winter_only(
 	}
 }
 
+/* the TEXTURE.210 flats a fresh scene of @block has (dfmod-settings) */
+static guint
+count_crops(
+	Fixture              *f,
+	LfRmbBlock           *block,
+	const LfBuildOptions *options
+){
+	g_autoptr(LfScene) scene = NULL;
+	g_autoptr(GError) error = NULL;
+	guint archive;
+	guint crops;
+	guint i;
+
+	scene = lf_scene_new(f->assets, f->hooks);
+	g_assert_true(lf_location_builder_add_rmb(scene, block, 0, 0, options, &error));
+	g_assert_no_error(error);
+	crops = 0;
+	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
+		g_assert_true(lf_scene_get_flat(scene, i, &archive, NULL, NULL));
+		if (archive == 210)
+			crops++;
+	}
+	return crops;
+}
+
 /* the RMB Resource Pack's RMBCropBillboardBatch: a field of crop flats
  * laid on a grid with its noise, the same every build, none beside a
  * model standing in the field; fields with bad fields lay nothing */
@@ -2202,8 +2227,16 @@ test_crop_field(
 	static const gchar BAD_FIELD[] =
 		"{ \"Components\": [ { \"textureArchive\": 210, \"initialTextureRecord\": 1, \"gridDensity\": -1,"
 		" \"$type\": \"RMBCropBillboardBatch\" } ], \"Children\": null }";
+	/* dfmod-settings: the RMB Resource Pack's CropDensity */
+	static const gchar SETTINGS[] =
+		"{ \"Version\": null, \"Sections\": [ { \"Name\": \"General\", \"Keys\": [ { \"Min\": 1, \"Max\": 10,"
+		" \"Value\": 6, \"Name\": \"CropDensity\", \"Description\": \"Sets the density of crops in cropfields\","
+		" \"$type\": \"DaggerfallWorkshop.Game.Utility.ModSupport.ModSettings.SliderIntKey\" } ] } ] }";
 	g_autoptr(GBytes) text = g_bytes_new_static(FIELD, strlen(FIELD));
 	g_autoptr(GBytes) bad_text = g_bytes_new_static(BAD_FIELD, strlen(BAD_FIELD));
+	g_autoptr(GBytes) settings_text = g_bytes_new_static(SETTINGS, strlen(SETTINGS));
+	g_autoptr(LfModSettings) store = NULL;
+	g_autoptr(LfDfmod) mounted = NULL;
 	g_autoptr(GBytes) rmb = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfRmbBlock) block = NULL;
@@ -2230,6 +2263,9 @@ test_crop_field(
 	t = add(&b, LF_TEST_DFMOD_TEXT, "999979.imported");
 	b.a[t].container = "assets/untracked/modbuilder/test/999979.imported.json";
 	b.a[t].data = bad_text;
+	t = add(&b, LF_TEST_DFMOD_TEXT, "modsettings");
+	b.a[t].container = "assets/untracked/modbuilder/test/modsettings.json";
+	b.a[t].data = settings_text;
 
 	/* --- the reader --- */
 	mod = open_bundle(&b, "cropmod");
@@ -2322,6 +2358,26 @@ test_crop_field(
 		/* nothing left queued */
 		g_assert_cmpuint(lf_scene_geometry_lay_crop_fields(crowded), ==, 0);
 	}
+
+	/* --- dfmod-settings: the player's CropDensity scales the grid by
+	 * the square root of value / default (crops per area): 3 of 6 lays
+	 * 2 x 1 crops, 10 lays 5 x 2; the default is the component's grid --- */
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor("dfmod:cropmod"), 1.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor(NULL), 1.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor("dfmod:no-such-pack"), 1.0f, EPS);
+	mounted = lf_dfmod_lookup("dfmod:cropmod");
+	g_assert_nonnull(mounted);
+	store = lf_mod_settings_new();
+	lf_dfmod_set_settings_store(mounted, store);
+	g_assert_true(lf_dfmod_set_setting(mounted, "General", "CropDensity", g_variant_new_int64(3), &error));
+	g_assert_no_error(error);
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor("dfmod:cropmod"), sqrtf(0.5f), EPS);
+	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 2);
+	g_assert_true(lf_dfmod_set_setting(mounted, "General", "CropDensity", g_variant_new_int64(10), &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 10);
+	lf_dfmod_set_settings_store(mounted, NULL);
+	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 8);
 }
 
 gint

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods settings
 #+created: 2026-10-17T20:00:00-04:00
-#+updated: 2026-10-17T20:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.2.0
 
 * Purpose
 
@@ -48,6 +48,10 @@ mods:
 
 Only values that differ from their defaults are written.  Loading checks the whole file before applying anything (a malformed file or a newer =version= is refused and the values stay); a stored value that no longer fits its schema falls back to the default; values of mods the host has not seen (removed, or not installed yet) are kept and written back, and apply when the mod comes back.
 
+* Daggerfall Unity bundles
+
+The same store keeps the settings of the Daggerfall Unity bundles (=.dfmod= mods and asset packs): each bundle's =modsettings= keys register under =dfmod:NAME= as settings named =Section.Key= (=lf_mod_setting_new()=, whose names may be any printable text, not only =[a-z0-9_-]+=), with the bundle's title (=lf_mod_settings_set_title()=, shown by the window and the Mods page).  The mod host's discovery does not unregister them.  See [[file:dfmod.org][dfmod.org]], "Mod settings".
+
 * Notifications
 
 A change that alters a value emits =LfModSettings::changed= (mod, name) and the broadcast hook =mod-setting-changed= (fields =mod=, =name=, =value= as text, =type=).  =lf.mod.on_setting(function)= connects a handler of the calling mod that is called with the setting's name for changes of that mod only.
@@ -72,4 +76,4 @@ See [[file:scripting-api.org][scripting-api.org]] ("lf.mod").  =mod= defaults to
 
 * Tests
 
-=tests/test-mod-settings.c=: a schema of every kind, 22 broken schemas (each a =GError=, nothing registered), values, conversions, refusals and notifications, the file (only changed values, waiting values of unknown mods, a stored value out of range, a malformed file and a newer version refused), the host (a broken schema fails its mod, =lf.mod.*= in a Lua mod, a change from outside reaching =on_setting=), the window (steps, toggles, cycles, reset, close).
+=tests/test-mod-settings.c=: a schema of every kind, 22 broken schemas (each a =GError=, nothing registered), values, conversions, refusals and notifications, the file (only changed values, waiting values of unknown mods, a stored value out of range, a malformed file and a newer version refused), the host (a broken schema fails its mod, =lf.mod.*= in a Lua mod, a change from outside reaching =on_setting=), the window (steps, toggles, cycles, reset, close); dfmod-settings: a bundle's registration outliving the host's discovery, and a bundle's settings in the window (=/mod-settings/window-dfmod=: the slider stepped, the toggle, the choice, each read back through the bundle).  =tests/test-dfmod-settings.c= covers the bundles' settings themselves.

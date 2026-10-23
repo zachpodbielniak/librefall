@@ -106,6 +106,7 @@ refresh(LfUiWindows *w)
 	LfModSettings *store;
 	GPtrArray *schema;
 	MswState *state;
+	const gchar *name;
 	guint pages;
 	guint row;
 
@@ -118,8 +119,12 @@ refresh(LfUiWindows *w)
 	pages = schema != NULL ? MAX(1u, (schema->len + LF_UI_MOD_SETTINGS_WINDOW_ROWS - 1) /
 	                                 LF_UI_MOD_SETTINGS_WINDOW_ROWS) : 1u;
 	state->page = MIN(state->page, pages - 1);
-	title = pages > 1 ? g_strdup_printf(LF_TR("Settings: %s (%u/%u)"), state->mod, state->page + 1, pages)
-	                  : g_strdup_printf("Settings: %s", state->mod);
+	/* dfmod-settings: a bundle shows its title, not its id */
+	name = lf_mod_settings_get_title(store, state->mod);
+	if (name == NULL)
+		name = state->mod;
+	title = pages > 1 ? g_strdup_printf(LF_TR("Settings: %s (%u/%u)"), name, state->page + 1, pages)
+	                  : g_strdup_printf("Settings: %s", name);
 	lf_ui_win_set_text(w, LF_UI_MOD_SETTINGS_WINDOW_NAME LF_N("Title"), title);
 
 	for (row = 0; row < LF_UI_MOD_SETTINGS_WINDOW_ROWS; row++) {

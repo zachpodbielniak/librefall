@@ -1552,10 +1552,71 @@ test_respawn_setting(void)
 	catalog = lf_enemy_catalog_new(lf_tables_get_default(), NULL, NULL, &error);
 	g_assert_no_error(error);
 	lf_enemy_expansion_load(catalog, vfs, lf_tables_get_default());
-	g_assert_cmpfloat(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_REGROWER)->respawn_seconds, ==, 0.0f);
+	/* dfmod-settings: the catalog keeps the pack's time; the setting is
+	 * asked when a corpse would rise (test_respawn_setting_live) */
+	g_assert_cmpfloat_with_epsilon(lf_enemy_catalog_lookup(catalog, LF_TEST_PACKS_REGROWER)->respawn_seconds,
+	                               2.0f, 1e-6);
 	assert_report(catalog, "setting:DisableTrollRespawn", 1, 1);
 	lf_td_rm_rf(dir);
 	g_rmdir(root);
+}
+
+/*
+ * dfmod-settings: the bundle's DisableTrollRespawn as the player sets it
+ * in the settings store applies at once: on, a corpse stays down past its
+ * time; off again, it joins the wait and gets back up.
+ */
+static void
+test_respawn_setting_live(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfModSettings) store = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	LfEnemy *regrower;
+	LfEntity *player;
+
+	lf_ts_world_setup(&world);
+	dir = g_dir_make_tmp("lf-expansion-live-XXXXXX", &error);
+	g_assert_no_error(error);
+	path = write_bundle(dir, "testenemies.dfmod");
+	mod = lf_dfmod_new_from_file(path, &error);
+	g_assert_no_error(error);
+	store = lf_mod_settings_new();
+	lf_dfmod_set_settings_store(mod, store);
+	g_assert_true(lf_mod_settings_has_mod(store, "dfmod:testenemies"));
+	lf_vfs_add_source(world.vfs, LF_VFS_SOURCE(mod), "dfmod:testenemies");
+	g_object_set(world.config, "foes-expansion", TRUE, "foes-expansion-path", "", "debug-seed", 1, NULL);
+	session = open_or_fail(&world, &error);
+	g_assert_no_error(error);
+	options = lf_new_game_options_new_from_config(world.config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	g_object_set(lf_session_get_config(session), "debug-god-mode", TRUE, NULL);
+	player = LF_ENTITY(lf_session_get_player(session));
+	regrower = spawn_at(session, LF_TEST_PACKS_REGROWER, 2.0f, 0.0f);
+
+	/* --- switched on: down past its two seconds --- */
+	g_assert_true(lf_dfmod_set_setting(mod, "Cheat", "DisableTrollRespawn", g_variant_new_boolean(TRUE), &error));
+	g_assert_no_error(error);
+	lf_entity_damage(LF_ENTITY(regrower), 10000, LF_DAMAGE_SOURCE_MELEE, player);
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(regrower)));
+	run_for(session, 4.0);
+	g_assert_true(lf_entity_is_dead(LF_ENTITY(regrower)));
+
+	/* --- switched off again: it waits its time and rises --- */
+	g_assert_true(lf_dfmod_set_setting(mod, "Cheat", "DisableTrollRespawn", g_variant_new_boolean(FALSE), &error));
+	g_assert_no_error(error);
+	run_for(session, 3.0);
+	g_assert_false(lf_entity_is_dead(LF_ENTITY(regrower)));
+
+	g_clear_object(&session);
+	lf_td_rm_rf(dir);
+	lf_ts_world_teardown(&world);
 }
 
 /* broken settings, prefab and spell files: logged and skipped, never fatal */
@@ -1661,6 +1722,7 @@ main(
 	g_test_add_func("/enemy-expansion/language-pacifies", test_language_pacifies);
 	g_test_add_func("/enemy-expansion/corpse-gets-up", test_corpse_gets_up);
 	g_test_add_func("/enemy-expansion/respawn-setting", test_respawn_setting);
+	g_test_add_func("/enemy-expansion/respawn-setting-live", test_respawn_setting_live);
 	g_test_add_func("/enemy-expansion/malformed-files", test_malformed_files);
 	g_test_add_func("/enemy-expansion/no-vendored-art", test_no_vendored_art);
 

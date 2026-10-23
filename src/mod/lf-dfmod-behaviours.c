@@ -867,90 +867,16 @@ lf_dfmod_read_item_templates(
 }
 
 /* ------------------------------------------------------------------ */
-/* mod settings                                                       */
+/* shared with lf-dfmod-settings.c                                    */
 /* ------------------------------------------------------------------ */
 
-/* the "Value" node of key @key of the bundle's modsettings, or NULL */
-static JsonNode *
-setting_value(
-	LfDfmod     *self,
-	const gchar *key
+JsonNode *
+lf_dfmod_parse_json_lenient(
+	const gchar  *data,
+	gsize         size,
+	GError      **error
 ){
-	g_autoptr(GBytes) bytes = NULL;
-	g_autoptr(GError) error = NULL;
-	g_autoptr(JsonNode) root = NULL;
-	LfDfmodAsset *asset;
-	JsonNode *sections;
-	const gchar *data;
-	gsize size;
-	guint i;
-
-	asset = lf_dfmod_find_text(self, "modsettings");
-	if (asset == NULL)
-		return NULL;
-	bytes = lf_dfmod_load_bytes(self, asset, &error);
-	data = bytes != NULL ? (const gchar *)g_bytes_get_data(bytes, &size) : NULL;
-	root = data != NULL ? parse_lenient(data, size, &error) : NULL;
-	if (root == NULL || !JSON_NODE_HOLDS_OBJECT(root))
-		return NULL;
-	sections = json_object_get_member(json_node_get_object(root), "Sections");
-	if (sections == NULL || !JSON_NODE_HOLDS_ARRAY(sections))
-		return NULL;
-	for (i = 0; i < json_array_get_length(json_node_get_array(sections)); i++) {
-		JsonNode *section;
-		JsonNode *keys;
-		guint k;
-
-		section = json_array_get_element(json_node_get_array(sections), i);
-		keys = JSON_NODE_HOLDS_OBJECT(section) ?
-		       json_object_get_member(json_node_get_object(section), "Keys") : NULL;
-		if (keys == NULL || !JSON_NODE_HOLDS_ARRAY(keys))
-			continue;
-		for (k = 0; k < json_array_get_length(json_node_get_array(keys)); k++) {
-			JsonNode *one;
-			JsonObject *o;
-
-			one = json_array_get_element(json_node_get_array(keys), k);
-			if (!JSON_NODE_HOLDS_OBJECT(one))
-				continue;
-			o = json_node_get_object(one);
-			if (g_strcmp0(json_object_get_string_member_with_default(o, "Name", NULL), key) == 0 &&
-			    json_object_get_member(o, "Value") != NULL)
-				return json_node_copy(json_object_get_member(o, "Value"));
-		}
-	}
-	return NULL;
-}
-
-gint
-lf_dfmod_read_setting_int(
-	LfDfmod     *self,
-	const gchar *key,
-	gint         fallback
-){
-	g_autoptr(JsonNode) value = NULL;
-
-	g_return_val_if_fail(LF_IS_DFMOD(self), fallback);
-	value = setting_value(self, key);
-	if (value == NULL || !JSON_NODE_HOLDS_VALUE(value) ||
-	    (json_node_get_value_type(value) != G_TYPE_INT64 && json_node_get_value_type(value) != G_TYPE_DOUBLE))
-		return fallback;
-	return (gint)CLAMP(json_node_get_double(value), (gdouble)G_MININT, (gdouble)G_MAXINT);
-}
-
-gboolean
-lf_dfmod_read_setting_bool(
-	LfDfmod     *self,
-	const gchar *key,
-	gboolean     fallback
-){
-	g_autoptr(JsonNode) value = NULL;
-
-	g_return_val_if_fail(LF_IS_DFMOD(self), fallback);
-	value = setting_value(self, key);
-	if (value == NULL || !JSON_NODE_HOLDS_VALUE(value) || json_node_get_value_type(value) != G_TYPE_BOOLEAN)
-		return fallback;
-	return json_node_get_boolean(value);
+	return parse_lenient(data, size, error);
 }
 
 /* ------------------------------------------------------------------ */

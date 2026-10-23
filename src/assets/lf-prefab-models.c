@@ -1486,6 +1486,19 @@ lf_prefab_models_build(
 		batch.range[0] = prefab->crop_batch->range[0];
 		batch.range[1] = prefab->crop_batch->range[1];
 		batch.overlap = prefab->crop_batch->overlap;
+		/* dfmod-settings: "dfmod:<bundle>/<container>" -> the bundle's
+		 * settings id, whose CropDensity scales the field when laid */
+		batch.settings_mod = NULL;
+		if (prefab->source != NULL && g_str_has_prefix(prefab->source, LF_DFMOD_SETTINGS_ID_PREFIX)) {
+			g_autofree gchar *id = NULL;
+			gchar *slash;
+
+			id = g_strdup(prefab->source);
+			slash = strchr(id + strlen(LF_DFMOD_SETTINGS_ID_PREFIX), '/');
+			if (slash != NULL)
+				*slash = '\0';
+			batch.settings_mod = g_intern_string(id);
+		}
 		lf_mesh_set_crop_batch(mesh, &batch);
 	}
 	return (LfMesh *)g_steal_pointer(&mesh);

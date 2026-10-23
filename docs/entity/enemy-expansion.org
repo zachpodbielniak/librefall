@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall entity m23
 #+created: 2026-10-21T12:00:00-04:00
-#+updated: 2026-10-22T12:00:00-04:00
-#+version: 0.21.1
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.22.0
 
 M23, unit U23.3 ([[file:../design/m23-contract.org][design/m23-contract.org]]), rewritten by the pack-sprites unit.  =foes.expansion= is off in a plain run: the classic catalog and encounter tables stay, and a broken =foes.expansion-path= is not read.  On, the enemies of the player's own enemy pack join the game: they spawn from the encounter tables, draw their own sprite archives in every animation state and view, and fight as monsters or classes by Daggerfall Unity's rules.
 
@@ -70,7 +70,7 @@ All four load and cast (=magic: 4 spell records from mods (SpellRecords.json), 0
 
 * Settings
 
-=modsettings.json= is the pack's Daggerfall Unity settings file (=Sections[].Keys[]=).  Its one key, =DisableTrollRespawn= (a toggle, "Cheat" section), is read with the value the pack ships (=false=: the corpses get back up); a copy of the file on the VFS above the pack's (a loose file in a mod directory) changes it.  Daggerfall Unity keeps a player's changed values in its own settings store, which librefall does not read; no librefall option was added, the pack's default being the intended play.  The key the table names (=mod-settings=) is counted in the report (=setting:DisableTrollRespawn=).
+=modsettings.json= is the pack's Daggerfall Unity settings file (=Sections[].Keys[]=).  Its one key, =DisableTrollRespawn= (a toggle, "Cheat" section, default =false=: the corpses get back up), is player-changeable since the dfmod-settings unit: the Mods page lists the pack and its Settings window toggles it, kept in =mod-settings.yaml= under =dfmod:daggerfall enemy expansion= ([[file:../mods/dfmod.org][mods/dfmod.org]], "Mod settings").  A mounted bundle declaring the key decides, read through =lf_dfmod_get_setting_boolean()= (the player's value, else the bundle's default); only without such a bundle are loose copies of the file on the VFS read (a loose pack at =foes.expansion-path=, the top copy deciding).  The setting is asked each time a corpse would start its wait or get back up, not at load, so a change applies at once: switched on, the dead stay down; switched off again, they join the wait and rise after their time.  The catalog keeps the prefab's =respawn_seconds= either way.  The key the table names (=mod-settings=) is counted in the report (=setting:DisableTrollRespawn=) with its value at load.
 
 * Corpses that get back up
 

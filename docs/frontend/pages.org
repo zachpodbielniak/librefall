@@ -3,15 +3,15 @@
 #+authors: Zach Podbielniak
 #+categories: librefall frontend m8
 #+created: 2026-10-17T21:00:00-04:00
-#+updated: 2026-10-17T21:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.1.1
 
 M8 unit U8.6 (=src/ui/windows/frontend/lf-ui-frontend-windows.{h,c}=, installed by =lf_ui_windows_install()=).  The five pages share one engine and one layout on the classic 320 x 200 panel both skins draw (our own, after U8.5's character windows): =NAME= > =NAMEPanel= with the list on the left (=NAMERow0= .. =13=, a gold header for groups, the value right, the selection on a lighter band, *Up* / *Down*), the selected row's details on the right (=NAMEDetails=), up to three action buttons (=NAMEAction0= .. =2=), the status line (=NAMEStatus=) and *Close*.  A page reads its model whenever it shows and after every action.
 
 | Page | Kind | Rows | Actions |
 |------+------+------+---------|
 | Profiles | =profiles= | every profile, "in use" and "next" (a requested switch) | *Use* (restart into it), *New* (the name box asks), *Delete* (press twice; moved aside) |
-| Mods | =mods= | the mods the game's =LfModHost= discovered, their state ("off next" / "on next" when the next start differs) | *Disable* / *Enable* (=mods.disabled=, saved; the next start), *Settings* |
+| Mods | =mods= | the mods the game's =LfModHost= discovered, their state ("off next" / "on next" when the next start differs); then the Daggerfall Unity bundles with settings (the store's =dfmod:= ids, by title, value =pack=, [[file:../mods/dfmod.org][mods/dfmod.org]] "Mod settings") | *Disable* / *Enable* (=mods.disabled=, saved; the next start; not on a pack), *Settings* |
 | Tutorials | =tutorials= | every tutorial, "seen" or "new" | *Show*, *Reset all*, *Turn on* / *Turn off* (=ui.tutorials=, saved) |
 | Gallery | =gallery= | the profile's screenshots, newest first; the picture above the details (=GalleryWindowImage=, a =file:= source) | *Refresh* |
 | Features | =features= | [[file:features.org][features.org]]'s rows in their groups, "on" / "off" | *Turn on* / *Turn off* (saved) |

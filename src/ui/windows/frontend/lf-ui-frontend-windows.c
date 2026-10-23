@@ -441,7 +441,10 @@ build_mods(
 ){
 	g_autoptr(LfModHost) host = NULL;
 	g_auto(GStrv) ids = NULL;
+	g_auto(GStrv) settings_ids = NULL;
+	LfModSettings *store;
 	LfConfig *config;
+	guint n_packs;
 	guint i;
 
 	host = (LfModHost *)g_weak_ref_get(&state->mod_host);
@@ -484,7 +487,44 @@ build_mods(
 			                                "Enabled: loaded at every start.");
 		}
 	}
-	if (ids == NULL || ids[0] == NULL)
+	/* --- dfmod-settings: the Daggerfall Unity bundles with settings
+	 * (asset packs and .dfmod mods), each with its Settings page --- */
+	n_packs = 0;
+	store = host != NULL ? lf_mod_host_get_settings(host) : NULL;
+	settings_ids = store != NULL ? lf_mod_settings_list_mods(store) : NULL;
+	for (i = 0; settings_ids != NULL && settings_ids[i] != NULL; i++) {
+		const gchar *title;
+		GPtrArray *schema;
+
+		if (!g_str_has_prefix(settings_ids[i], LF_DFMOD_SETTINGS_ID_PREFIX))
+			continue;
+		title = lf_mod_settings_get_title(store, settings_ids[i]);
+		if (title == NULL)
+			title = settings_ids[i] + strlen(LF_DFMOD_SETTINGS_ID_PREFIX);
+		schema = lf_mod_settings_get_schema(store, settings_ids[i]);
+		add_row(pane, settings_ids[i], title, "pack", FALSE);
+		n_packs++;
+		if (pane->selected == NULL)
+			pane->selected = g_strdup(settings_ids[i]);
+		if (g_strcmp0(pane->selected, settings_ids[i]) == 0)
+			pane->details = g_strdup_printf("%s\nType: Daggerfall Unity bundle (%s)\n%u setting(s)\n\n"
+			                                "Settings changes them; they are kept in your "
+			                                "mod-settings.yaml.", title, settings_ids[i],
+			                                schema != NULL ? schema->len : 0);
+	}
+	if (n_packs > 0) {
+		g_free(pane->title);
+		pane->title = g_strdup_printf("Mods (%u) and packs (%u)", ids != NULL ? g_strv_length(ids) : 0,
+		                              n_packs);
+	}
+	if (pane->selected != NULL && g_str_has_prefix(pane->selected, LF_DFMOD_SETTINGS_ID_PREFIX)) {
+		set_label(pane, 0, NULL);
+		set_label(pane, 1, "Settings");
+		set_label(pane, 2, NULL);
+		return;
+	}
+
+	if ((ids == NULL || ids[0] == NULL) && n_packs == 0)
 		pane->details = g_strdup(host == NULL ? "Mods are loaded when librefall starts; this run has none." :
 		                         "No mods are installed. Put a mod's folder into the mods directory "
 		                         "(see docs/mods) and start again.");
@@ -527,6 +567,9 @@ press_mods(
 		return;
 	}
 	if (action != 0)
+		return;
+	/* dfmod-settings: a bundle's row has only its Settings */
+	if (g_str_has_prefix(pane->selected, LF_DFMOD_SETTINGS_ID_PREFIX))
 		return;
 
 	/* --- a built-in mod (U8.7): mods.builtin-enabled, switched now --- */

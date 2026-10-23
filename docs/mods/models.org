@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-22T22:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.2.0
 
 * What it does
 
@@ -155,7 +155,7 @@ A =DisableOutsideWinter= prefab (=lf_mesh_get_winter_only()=) is not merged into
 
 *** Crop fields
 
-An =RMBCropBillboardBatch= prefab draws nothing of its own; its mesh carries the field (=lf_mesh_get_crop_batch()=).  The scene queues it when the model is placed and lays it when the block's models all stand (=lf_scene_geometry_lay_crop_fields()=, after each RMB block and each World of Daggerfall pixel): a crop flat of TEXTURE.=textureArchive= record =initialTextureRecord= every 1 / =gridDensity= metres (4 m) over =rangeX= x =rangeY= metres (Unity's X and Z, the engine's X and -Z) centred on the model, each moved by up to half =noiseAmount= of the spacing either way by a hash of its cell and the field's place (the same field every build), on the model's level, none within =overlapCheckRadius= metres of a compact model already standing (a placement's half extent plus the radius; models of more than =LF_CROP_FIELD_MAX_CLEAR=, 12 m, such as fences, do not clear a circle round their middle).  An 85 x 85 m field is 21 x 21 crops.  The pack's =CropDensity= setting (1 .. 10, default 6, "the density of crops in cropfields") is the mod's own scale of the grid with no stated unit; librefall lays the component's =gridDensity= as it is.  The crops are ordinary flats, harvestable like any other TEXTURE.301 crop.  A field whose fields do not read is logged and laid nowhere.
+An =RMBCropBillboardBatch= prefab draws nothing of its own; its mesh carries the field (=lf_mesh_get_crop_batch()=).  The scene queues it when the model is placed and lays it when the block's models all stand (=lf_scene_geometry_lay_crop_fields()=, after each RMB block and each World of Daggerfall pixel): a crop flat of TEXTURE.=textureArchive= record =initialTextureRecord= every 1 / =gridDensity= metres (4 m) over =rangeX= x =rangeY= metres (Unity's X and Z, the engine's X and -Z) centred on the model, each moved by up to half =noiseAmount= of the spacing either way by a hash of its cell and the field's place (the same field every build), on the model's level, none within =overlapCheckRadius= metres of a compact model already standing (a placement's half extent plus the radius; models of more than =LF_CROP_FIELD_MAX_CLEAR=, 12 m, such as fences, do not clear a circle round their middle).  An 85 x 85 m field is 21 x 21 crops.  The pack's =CropDensity= setting (1 .. 10, default 6, "Sets the density of crops in cropfields") scales the grid since the dfmod-settings unit.  The pack's code is not available; re-derived from the description and the component's fields, the setting is read as the density of crops per area and its default as the component's own grid (the fields as the pack ships them, which every placement's =gridDensity= describes): the grid density is =gridDensity= times the square root of =CropDensity= / 6 (=lf_scene_geometry_crop_density_factor()=, clamped to 0.1 .. 4), so 3 lays about half the crops and 10 about 1.7 times as many.  The prefab's mesh keeps the bundle's settings id (=LfMeshCropBatch.settings_mod=, from the prefab's source) and the factor is read when a field is laid, so the player's value from the settings window applies to every field laid after the change ([[file:dfmod.org][dfmod.org]], "Mod settings").  =/dfmod-prefab/crop-field= checks it: an 8 x 4 m field at 0.5 a metre lays 8 crops at the default, 2 at 3 and 10 at 10.  The crops are ordinary flats, harvestable like any other TEXTURE.301 crop.  A field whose fields do not read is logged and laid nowhere.
 
 ** What is not read
 

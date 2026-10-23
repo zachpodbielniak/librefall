@@ -1005,10 +1005,13 @@ read_corpse_prefab(
 
 /*
  * read_setting:
- * The default value of toggle @key in the packs' settings files (every
- * copy of the table's mod-settings file on the VFS, the top one
+ * The value of toggle @key of the pack's settings.  dfmod-settings: a
+ * mounted bundle that declares the key decides (the top one), through
+ * lf_dfmod_get_setting_boolean(): the player's value from the settings
+ * window first, else the bundle's default.  Without such a bundle, the
+ * loose copies of the table's mod-settings file on the VFS (the top one
  * deciding): Daggerfall Unity's ModSettings layout, Sections[].Keys[]
- * with Name and Value.  Returns FALSE when no file has the key.
+ * with Name and Value.  Returns FALSE when nothing has the key.
  */
 static gboolean
 read_setting(
@@ -1023,8 +1026,33 @@ read_setting(
 	guint p;
 
 	found = FALSE;
+	if (key == NULL)
+		return FALSE;
+
+	/* --- a bundle declaring it: the player's value or its default --- */
+	{
+		g_autoptr(GPtrArray) sources = NULL;
+		guint i;
+
+		sources = lf_vfs_get_sources(vfs);
+		for (i = 0; sources != NULL && i < sources->len; i++) {
+			LfModSetting *setting;
+			GObject *source;
+
+			source = (GObject *)g_ptr_array_index(sources, i);
+			if (!LF_IS_DFMOD(source))
+				continue;
+			setting = lf_dfmod_find_setting(LF_DFMOD(source), NULL, key);
+			if (setting == NULL || lf_mod_setting_get_kind(setting) != LF_MOD_SETTING_KIND_BOOL)
+				continue;
+			*out_value = lf_dfmod_get_setting_boolean(LF_DFMOD(source), NULL, key, FALSE);
+			return TRUE;
+		}
+	}
+
+	/* --- loose files --- */
 	file = lf_tables_lookup_string(tables, LF_ENEMY_EXPANSION_TABLE, "mod-settings/file");
-	if (file == NULL || key == NULL)
+	if (file == NULL)
 		return FALSE;
 	paths = lf_vfs_find_override_all(vfs, file, NULL);
 	for (p = 0; paths != NULL && p < paths->len; p++) {
@@ -1093,7 +1121,6 @@ add_new_enemies(
 	GPtrArray      *sheets,
 	GHashTable     *careers,
 	gboolean        classes,
-	gboolean        respawn_off,
 	GHashTable     *skipped,
 	Counts         *counts
 ){
@@ -1148,13 +1175,11 @@ add_new_enemies(
 			 * added only) --- */
 			read_extras(sheet, r, def, tables, report);
 
-			/* --- a corpse that gets back up, unless the pack's
-			 * setting keeps it down --- */
-			if (read_corpse_prefab(vfs, tables, def)) {
+			/* --- a corpse that gets back up; dfmod-settings: the
+			 * pack's DisableTrollRespawn is asked when it would rise
+			 * (respawn_disabled()), so the player's change applies live --- */
+			if (read_corpse_prefab(vfs, tables, def))
 				report_column(report, "corpse-prefab", TRUE);
-				if (respawn_off)
-					def->respawn_seconds = 0.0f;
-			}
 
 			text = sheet_field(sheet, r, "Career", &field);
 			career = career_for(careers, text[0] != '\0' ? text : name, name);
@@ -1485,8 +1510,8 @@ lf_enemy_expansion_load(
 		report_column(report_of(catalog), column, TRUE);
 		g_debug("enemy expansion: %s = %s", setting, respawn_off ? "true" : "false");
 	}
-	add_new_enemies(catalog, tables, vfs, monsters, careers, FALSE, respawn_off, skipped, &counts);
-	add_new_enemies(catalog, tables, vfs, classes, careers, TRUE, respawn_off, skipped, &counts);
+	add_new_enemies(catalog, tables, vfs, monsters, careers, FALSE, skipped, &counts);
+	add_new_enemies(catalog, tables, vfs, classes, careers, TRUE, skipped, &counts);
 	change_classic(catalog, vfs, monster_changes, &counts);
 	change_classic(catalog, vfs, class_changes, &counts);
 	replace_encounters(catalog, encounters, &counts);
@@ -1618,6 +1643,31 @@ respawning(gpointer entity)
 }
 
 /*
+ * respawn_disabled:
+ * dfmod-settings: the pack's DisableTrollRespawn as it is now (the
+ * player's value in the settings window, else the pack's default), read
+ * through the session's VFS each time a corpse would wait or rise.
+ */
+static gboolean
+respawn_disabled(Respawns *self)
+{
+	g_autofree gchar *key = NULL;
+	LfAssets *assets;
+	LfTables *tables;
+	gboolean off;
+
+	if (self->session == NULL)
+		return FALSE;
+	assets = lf_session_get_assets(self->session);
+	tables = lf_session_get_tables(self->session);
+	if (assets == NULL || tables == NULL)
+		return FALSE;
+	key = lf_tables_lookup_string(tables, LF_ENEMY_EXPANSION_TABLE, "mod-settings/corpse-respawn-off");
+	off = FALSE;
+	return read_setting(lf_assets_get_vfs(assets), tables, key, &off) && off;
+}
+
+/*
  * on_damage_applied:
  * A spell's killing blow burns the corpse down for good: the pack's own
  * setting says the corpses are kept down only by magic ("No Magic
@@ -1707,8 +1757,10 @@ look_over(
 	Respawns        *self,
 	LfEntityManager *entities
 ){
+	gint disabled;
 	guint i;
 
+	disabled = -1;   /* asked once, at the first corpse that would wait */
 	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
 		LfEnemy *enemy;
 		gdouble seconds;
@@ -1721,6 +1773,11 @@ look_over(
 			show_ash(enemy);
 			continue;
 		}
+		/* dfmod-settings: DisableTrollRespawn keeps it down while on */
+		if (disabled < 0)
+			disabled = respawn_disabled(self) ? 1 : 0;
+		if (disabled > 0)
+			continue;
 		load_id = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
 		seconds = (gdouble)lf_enemy_get_definition(enemy)->respawn_seconds;
 		if (!g_hash_table_contains(self->waiting, &load_id))
@@ -1771,6 +1828,10 @@ on_post_update(
 			g_hash_table_iter_remove(&iter);
 		}
 	}
+	/* dfmod-settings: switched on during the wait, nobody rises (look_over()
+	 * puts them back in the wait when it is switched off again) */
+	if (due->len > 0 && respawn_disabled(self))
+		g_array_set_size(due, 0);
 	for (i = 0; i < due->len; i++) {
 		LfEntity *entity;
 

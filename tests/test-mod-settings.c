@@ -17,6 +17,7 @@
 
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-session.h"
+#include "fixtures/lf-test-dfmod.h"
 
 /* writes @text to @dir/@name */
 static gchar *
@@ -386,6 +387,29 @@ test_persistence(void)
 
 /* --- the mod host: bad schemas fail the mod, lf.mod.* in a Lua mod --- */
 
+/* dfmod-settings: a bundle @name whose modsettings is @text */
+static LfDfmod *
+settings_bundle(
+	const gchar *name,
+	const gchar *text
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	LfTestDfmodAsset asset;
+	LfDfmod *mod;
+
+	memset(&asset, 0, sizeof(asset));
+	asset.kind = LF_TEST_DFMOD_TEXT;
+	asset.name = "modsettings";
+	asset.container = "assets/game/mods/test/modsettings.json";
+	asset.data = g_bytes_new_static(text, strlen(text));
+	bytes = lf_test_dfmod_build(NULL, &asset, 1);
+	g_bytes_unref(asset.data);
+	mod = lf_dfmod_new_from_bytes(bytes, name, &error);
+	g_assert_no_error(error);
+	return mod;
+}
+
 /* a Lua number, integer or floating */
 static gint
 value_number(const GValue *value)
@@ -421,6 +445,7 @@ write_mod(
 static void
 test_host(void)
 {
+	g_autoptr(LfDfmod) bundle = NULL;
 	g_autoptr(LfConfig) config = NULL;
 	g_autoptr(LfHookBus) hooks = NULL;
 	g_autoptr(LfModHost) host = NULL;
@@ -468,8 +493,13 @@ test_host(void)
 	host = lf_mod_host_new(config, hooks, NULL);
 	store = lf_mod_host_get_settings(host);
 	g_assert_nonnull(store);
+	/* dfmod-settings: a bundle's registration outlives the discovery */
+	bundle = settings_bundle("hostmod", "{ \"Sections\": [ { \"Name\": \"S\", \"Keys\": ["
+	                         " { \"Value\": true, \"Name\": \"On\" } ] } ] }");
+	lf_dfmod_set_settings_store(bundle, store);
 	g_assert_cmpuint(lf_mod_host_discover(host, &error), ==, 2);
 	g_assert_no_error(error);
+	g_assert_true(lf_mod_settings_has_mod(store, "dfmod:hostmod"));
 	/* the schemas were checked at discovery: the broken mod failed */
 	g_assert_true(lf_mod_settings_has_mod(store, "settings-mod"));
 	g_assert_false(lf_mod_settings_has_mod(store, "broken-settings"));
@@ -620,6 +650,68 @@ test_window(void)
 	lf_ts_world_teardown(&world);
 }
 
+/*
+ * dfmod-settings: a Daggerfall Unity bundle's settings in the same
+ * window: the slider steps within its range and the bundle reads the
+ * player's value at once, the toggle toggles, the choice cycles.
+ */
+static void
+test_window_dfmod(void)
+{
+	static const gchar SETTINGS[] =
+		"{ \"Sections\": [ { \"Name\": \"Options\", \"Keys\": ["
+		" { \"Min\": 1, \"Max\": 10, \"Value\": 6, \"Name\": \"Density\", \"Description\": \"How many\","
+		"   \"$type\": \"DaggerfallWorkshop.Game.Utility.ModSupport.ModSettings.SliderIntKey\" },"
+		" { \"Value\": false, \"Name\": \"Cheat\","
+		"   \"$type\": \"DaggerfallWorkshop.Game.Utility.ModSupport.ModSettings.ToggleKey\" },"
+		" { \"Options\": [ \"Low\", \"High\" ], \"Value\": 0, \"Name\": \"Quality\","
+		"   \"$type\": \"DaggerfallWorkshop.Game.Utility.ModSupport.ModSettings.MultipleChoiceKey\" } ] } ] }";
+	g_autoptr(LfUiManager) ui = NULL;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(LfModSettings) store = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *row = NULL;
+	LfTsWorld world;
+
+	lf_ts_world_setup(&world);
+	lf_tm_add_m3_data(world.arena2);
+	session = lf_ts_world_new_session(&world);
+	options = lf_new_game_options_new_from_config(world.config);
+	g_assert_true(lf_new_game_start(session, options, &error));
+	g_assert_no_error(error);
+	ui = lf_ui_manager_new(world.config, world.hooks);
+	g_assert_true(lf_ui_hud_create(ui, session, &error));
+	g_assert_true(lf_ui_windows_install(ui, session, &error));
+	g_assert_no_error(error);
+	lf_ui_manager_layout(ui, 320, 200);
+
+	mod = settings_bundle("windowmod", SETTINGS);
+	store = lf_mod_settings_new();
+	lf_dfmod_set_settings_store(mod, store);
+	lf_ui_mod_settings_window_set_store(ui, store);
+
+	g_assert_true(lf_ui_mod_settings_window_open(ui, "dfmod:windowmod"));
+	row = lf_ui_mod_settings_window_get_row(ui, 0);
+	g_assert_cmpstr(row, ==, "Density (1-10): 6");
+	g_clear_pointer(&row, g_free);
+	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row0More"));
+	g_assert_cmpint(lf_dfmod_get_setting_int(mod, "Options", "Density", 0), ==, 7);
+	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row1Value"));
+	g_assert_true(lf_dfmod_get_setting_boolean(mod, "Options", "Cheat", FALSE));
+	g_assert_true(lf_ui_mod_settings_window_click(ui, "Row2Value"));
+	g_assert_cmpint(lf_dfmod_get_setting_int(mod, "Options", "Quality", -1), ==, 1);
+	row = lf_ui_mod_settings_window_get_row(ui, 2);
+	g_assert_cmpstr(row, ==, "Quality: High");
+	g_clear_pointer(&row, g_free);
+	g_assert_true(lf_ui_mod_settings_window_click(ui, "Close"));
+
+	g_clear_object(&ui);
+	g_clear_object(&session);
+	lf_ts_world_teardown(&world);
+}
+
 gint
 main(
 	gint    argc,
@@ -633,5 +725,6 @@ main(
 	g_test_add_func("/mod-settings/persistence", test_persistence);
 	g_test_add_func("/mod-settings/host", test_host);
 	g_test_add_func("/mod-settings/window", test_window);
+	g_test_add_func("/mod-settings/window-dfmod", test_window_dfmod);
 	return g_test_run();
 }

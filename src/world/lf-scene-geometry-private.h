@@ -137,6 +137,15 @@ lf_scene_geometry_add_static_doors(
 guint
 lf_scene_geometry_lay_crop_fields(LfScene *scene);
 
+/*
+ * lf_scene_geometry_crop_density_factor:
+ * dfmod-settings: the factor the CropDensity setting of the bundle
+ * @settings_mod ("dfmod:NAME", nullable) puts on a crop field's grid
+ * density: sqrt(value / default), 1 without the bundle or the key.
+ */
+gfloat
+lf_scene_geometry_crop_density_factor(const gchar *settings_mod);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_GEOMETRY_PRIVATE_H */
