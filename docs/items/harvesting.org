@@ -1,14 +1,14 @@
 #+title: Harvesting crops
-#+description: The crops DET Harvestable Crops names give an ingredient when the player activates them in season, then grow back; the save section "harvest" (pack-behaviours)
+#+description: The crops DET Harvestable Crops names give an ingredient when the player activates them in season (Medical and Luck), then grow back; the pack's messages, theft of a farm's crops, the winter plant, the seasonal crops, Info mode; the save section "harvest" (pack-behaviours, crops-parity)
 #+authors: Zach Podbielniak
 #+categories: librefall items mods
 #+created: 2026-10-22T22:00:00-04:00
-#+updated: 2026-10-23T01:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-23T03:00:00-04:00
+#+version: 0.2.0
 
 * What it does
 
-With DET Harvestable Crops installed ([[file:../assets/fetching.org][assets/fetching.org]]), the crop flats in fields and gardens can be picked.  The player activates a crop (the activate key, aiming at it, within =LF_HARVEST_REACH=, 3.2 m, classic's reach): in season the crop's ingredient goes into the pack ("You pick Twigs."), and the crop is gone until it grows back; out of season nothing comes of it ("Nothing is ready to pick at this time of year."); a crop already picked says when it grows back ("This has been picked; it grows back in 7 days.").  A crop that is not one of the pack's is left to the rest of the activation (doors, searchables), as before.
+With DET Harvestable Crops installed ([[file:../assets/fetching.org][assets/fetching.org]]), the crop flats in fields and gardens can be picked.  The player activates a crop (the activate key, aiming at it, within =LF_HARVEST_REACH=, 3.2 m, classic's reach): in season the crop's ingredient goes into the pack (the pack's own =SuccessOnce= message naming it), and the crop is gone until it grows back; out of season nothing comes of it ("Nothing is ready to pick at this time of year."); a crop already picked says when it grows back ("This has been picked; it grows back in 7 days.").  A crop that is not one of the pack's is left to the rest of the activation (doors, searchables), as before.  Since the crops-parity unit the harvest does everything the framework the pack adapts does (TheLacus' Harvestable Crops, Nexus Mods page 41; DET Harvestable Crops, page 882): the roll takes Luck with the skill ("The roll"), the pack's own messages are shown ("Messages"), a farm's crop is refused or stolen ("Theft"), the classic crops become small snowy plants in winter and DET's own crops change with the seasons ("Seasons"), and Info mode names a crop's ingredient ("Info mode").
 
 Nothing is harvestable without the pack: the crops are named by its data, never by librefall.  =LfHarvest= (=src/items/lf-harvest.h=) is attached to every session and idles while no mounted bundle names a crop.
 
@@ -32,13 +32,63 @@ The crops stand wherever the data places those flats: Daggerfall's own blocks (f
 
 =lf_harvest_flat()=, in this order:
 
-1. *Picked* and not grown back: refused, with the days left.
-2. *Out of season* (=lf_world_time_get_season()= not among =validSeasons=): refused.
-3. *A farm's crop*: with the pack's =NeedReputation= setting (its default, true) a crop in a location's pixel belongs to its farm or town, and a player the region thinks ill of (=lf_crime_system_get_legal_reputation()= below 0) is refused ("The farmer does not want you here.").
-4. *The roll*: the pack's description ties the harvest to skill without naming one; librefall rolls the player's Medical skill (Daggerfall's knowledge of plants and their uses): a success at 50 % plus half the skill (50 % untrained, 100 % at 100), more of it with skill (one more at 50 and at 100); with the pack's =AlwaysSuccesful= setting every pick succeeds.  A failed roll finds nothing of value, and the crop is spent all the same.
-5. *The ingredient*: the template of the =IngredientGroup='s plant ingredient whose FALL.EXE name matches Daggerfall Unity's name with the underscores as spaces ("Green_berries" is "Green berries"), built with =lf_item_new()= and put in the pack.
+1. *Info mode* (the activation's =info= mode) names the crop and takes nothing ("Info mode" below); a classic crop drawn as its winter plant is no crop to the other modes ("Seasons").
+2. *Picked* and not grown back: refused, with the days left.
+3. *Out of season* (=lf_world_time_get_season()= not among =validSeasons=): refused.
+4. *A farm's crop*: with the pack's =NeedReputation= setting (its default, true) a crop a location owns (its own map pixel's location, =lf_maps_file_find_location_at_map_pixel()=; inside, the world's location) belongs to its farm or town, and while the region thinks ill of the player (=lf_crime_system_get_legal_reputation()= below 0) the harvest is not legal: refused, or stolen in steal mode ("Theft").  A crop of the wilds (no location in its pixel) is anyone's.
+5. *The roll*: the Medical skill and Luck ("The roll").  A failed roll finds nothing of value (the pack's =Failure=), and the crop is spent all the same.
+6. *The ingredient*: the template of the =IngredientGroup='s plant ingredient whose FALL.EXE name matches Daggerfall Unity's name with the underscores as spaces ("Green_berries" is "Green berries"), built with =lf_item_new()= and put in the pack, the amount rolled as its stack (the pack's =SuccessOnce= for one, =SuccessAmount= for more).
 
-When the crop names a =CustomIngredient= that is registered (below), that is what goes into the pack ("You pick Grain."); otherwise the =IngredientGroup='s Daggerfall ingredient.
+When the crop names a =CustomIngredient= that is registered (below), that is what goes into the pack (Grain); otherwise the =IngredientGroup='s Daggerfall ingredient.
+
+=lf_harvest_flat()= is =lf_harvest_flat_full()= in grab mode; the activate hook's handler passes the activation's mode (the event's ="mode"= nick) to =lf_harvest_activate_full()=, so talk and grab harvest, Info names, steal steals.
+
+* The roll
+
+The published descriptions say what the roll depends on and no more: Harvestable Crops "makes crops lootable with a chance based on harvest ability and luck", and the pack's =AlwaysSuccesful= setting reads "Base harvesting is always succesful and not affected by skill."  The source is not available, so the numbers are librefall's own, chosen to keep Daggerfall's way with Luck (a small push either side of 50, as Daggerfall Unity's formulas give it) and the skill as the main part:
+
+| | Formula | Untrained, Luck 50 | Untrained, Luck 100 | Untrained, Luck 1 | Skill 100, Luck 50 |
+|-+---------+--------------------+---------------------+-------------------+--------------------|
+| chance (=lf_harvest_success_chance()=) | 50 + skill / 2 + (Luck - 50) / 5, within 0 .. 100 | 50 % | 60 % | 41 % | 100 % |
+| amount (=lf_harvest_amount()=) | 1 + skill / 50; a d100 at or under Luck - 50 adds one (Luck above 50), a d100 at or under 50 - Luck takes one away (Luck below 50, never under one) | 1 | 1, half the time 2 | 1 | 3 |
+
+The skill is Medical (Daggerfall's knowledge of plants and their uses; the description names "harvest ability", which Daggerfall has no skill of), the live value with its modifiers; Luck is the live attribute.  With =AlwaysSuccesful= the chance is not rolled (every pick succeeds, as the setting says "base harvesting"); the amount is still rolled by skill and Luck, the "base" being the success.  =/harvest/luck= checks the table and that, untrained, Luck 100 harvests more often and more than Luck 1 over 40 crops.
+
+* Messages
+
+DET Harvestable Crops' bundle carries a text database (the =textdatabase= text asset, Daggerfall Unity's mod text table: a =schema: *key, $text= header and one =Key, "text"= row a line).  Its five keys are read from the first bundle naming crops (=lf_dfmod_read_text()=, with the settings) and shown with ={0}= replaced by the ingredient's name and ={1}= by the amount; a bundle without the table, or without a key, gets librefall's own words:
+
+| Key | When | librefall's words without it |
+|-----+------+------------------------------|
+| =SuccessOnce= | one ingredient picked | "You pick {0}." |
+| =SuccessAmount= | more than one | "You pick {0} ({1})." |
+| =Failure= | the roll failed, or no ingredient template | "You find nothing of value." |
+| =LowReputation= | a farm's crop refused ("Theft") | "The farmer does not want you here." |
+| =TheftDetected= | a farm's crop stolen and seen | "The farmer saw you take the crops!" |
+
+The pack's words are read from the player's bundle at run time; nothing of them is in librefall ([[file:../licenses.org][licenses.org]]).  The other messages (growing back, out of season, Info mode's) are librefall's own: the pack has no key for them.
+
+* Theft
+
+Harvestable Crops' changelog: "Crops now can only be harvested legally if you have a positive reputation in the region where the farm is located."  The pack's =NeedReputation= setting: "Positive reputation is needed to have permission to harvest farm owned crops."  Its text database has both =LowReputation= (the farmer turning the player away) and =TheftDetected= (the farmer seeing the player steal).  Harvesting legally needs the region's goodwill, so without it the harvest is illegal, not impossible; the one refusal and the one theft fit Daggerfall's own split between taking and stealing, the activation mode:
+
+- *grab or talk mode* (asking, in effect): the farmer turns the player away: =LowReputation=, =LF_HARVEST_OUTCOME_FORBIDDEN=, nothing picked;
+- *steal mode*: the crop is taken as any harvest (the roll, the ingredient, the crop picked), then the theft is rolled as Daggerfall Unity rolls private-property theft (=lf_crime_system_attempt_theft()='s rule, =FormulaHelper.CalculateShopliftingChance=): the Pickpocket skill is tallied and =lf_crime_shoplifting_chance()= rolled with a farm's quality 1 and the amount taken as weight and count (5 .. 95 %, 100 - Pickpocket + 1 + amount); seen, the pack's =TheftDetected= is shown and a witnessed =LF_CRIME_THEFT= committed (=lf_crime_system_commit()=: the region's legal reputation drops, the guards come in a town), =LF_HARVEST_OUTCOME_CAUGHT=.  The crop is the player's either way, as with a shop's goods taken in steal mode.  A failed roll seen is a theft too.
+- *in good standing* (legal reputation 0 or above), with =NeedReputation= off, or for a crop of the wilds, every mode harvests legally, steal mode included.
+
+* Info mode
+
+Harvestable Crops' changelog: "Added Info mode showing name of harvestable ingredient."  In the activation's Info mode (=LF_ACTIVATION_MODE_INFO=) a crop says what it gives and its state (=lf_harvest_describe_flat()=), and nothing is taken, =LF_HARVEST_OUTCOME_DESCRIBED=:
+
+| State | Text |
+|-------+------|
+| ready | "Grain: ready to harvest." |
+| a farm's crop the region forbids | "Grain: ready to harvest, but the farmer does not want you here." |
+| out of season | "Red berries: out of season." |
+| picked | "Grain: picked; grows back in 3 days." |
+| a classic crop in winter | "Clover: nothing to harvest in winter." |
+
+The name is the ingredient's template name: the pack's own item when registered, else the Daggerfall plant ingredient.  Info mode reaches a crop as far as the activation ray (=LF_ACTIVATION_RAY_DISTANCE=, as Daggerfall's Info mode describes at any distance); picking stays within =LF_HARVEST_REACH= (3.2 m) in every other mode, the original's fix "crops could be harvestable from an excessive distance" kept (=/harvest/give-refuse-regrow= and =/harvest/info= check a crop 9 m and 12 m off is not picked).
 
 * Custom ingredients (pack-close)
 
@@ -52,11 +102,47 @@ DET Harvestable Crops ships its own items in =ItemTemplates.json= (Daggerfall Un
 
 * The picked look and growing back
 
-What a picked crop looks like in the original: Harvestable Crops' published description (TheLacus, Nexus Mods page 41, its feature list: "Harvested crops are persistent; they grow again after a certain amount of days (customizable from settings)"; its first release on the Daggerfall Workshop forums, Real Grass 2 thread: the mod stores "a list of harvested crops and the time of harvest") says the picked crop is gone and grows again; DET Harvestable Crops' setting says the same in other words ("Harvested crops are unlootable for this number of days"), and its description (Nexus page 882) mentions no picked picture.  Neither pack nor the game has one: TEXTURE.301's 24 records are all growing plants (sheaves, corn, sunflowers, vines, cabbages, flowers, berries), DET ships frame 0 of each 10035 record only, and no bundle holds another record or prefab for a picked crop.  So librefall keeps what the original does: a picked crop is hidden (=lf_scene_set_flat_visible()=), keeping its index, until it grows back.  (The original's description also says it removes the classic crops in winter; that is not a picked look and is not done.)
+What a picked crop looks like in the original: Harvestable Crops' published description (TheLacus, Nexus Mods page 41, its feature list: "Harvested crops are persistent; they grow again after a certain amount of days (customizable from settings)"; its first release on the Daggerfall Workshop forums, Real Grass 2 thread: the mod stores "a list of harvested crops and the time of harvest") says the picked crop is gone and grows again; DET Harvestable Crops' setting says the same in other words ("Harvested crops are unlootable for this number of days"), and its description (Nexus page 882) mentions no picked picture.  Neither pack nor the game has one: TEXTURE.301's 24 records are all growing plants (sheaves, corn, sunflowers, vines, cabbages, flowers, berries), Daggerfall Expanded Textures' 10035 .. 10038 records are DET's crops growing through the seasons ("Seasons"), and no bundle holds another record or prefab for a picked crop.  So librefall keeps what the original does: a picked crop is hidden (=lf_scene_set_flat_visible()=), keeping its index, until it grows back, in winter too (the plant was pulled; it is not a winter plant until it grows back).
 
 It grows back after the pack's =GrowDays= setting (10 days, "Harvested crops are unlootable for this number of days") of game time, read from the bundle's =modsettings= with the other two settings (=lf_dfmod_read_setting_int()=, =lf_dfmod_read_setting_bool()=); =LF_HARVEST_GROW_DAYS= (10) when the bundle has none.  =lf_harvest_update()= (every =post-update=) shows the crops whose time came and forgets them; the pixels that stream in (=LfOverworld::pixel-loaded=) and an interior or dungeon scene entered hide the crops picked there.
 
 A crop is keyed by its space and its scene position to the centimetre: =exterior:X,Y|301.0@x,y,z= in a streamed map pixel (its scene's frame is the pixel's location anchor, the same every game), =lf_world_get_space_key()= elsewhere (=lf_harvest_flat_key()=).
+
+* Seasons
+
+** The classic crops in winter
+
+Harvestable Crops' description: "This mod also removes crops during winter, which would otherwise be shown in all seasons"; its changelog: "Replaced crops in winter season with a small snowy plant."  Daggerfall draws its crop flats (TEXTURE.301) the year round, snow or not.  With the pack installed, librefall draws every crop flat of TEXTURE.301 the pack names as a small snowy plant while the calendar says winter (Evening Star, Morning Star, Sun's Dawn), and as the crop again when winter ends:
+
+- *The plant*: TEXTURE.505 record 26 (=LF_HARVEST_WINTER_ARCHIVE=, =LF_HARVEST_WINTER_RECORD=), from Daggerfall's own "Snow woodland" nature set, the winter set of the temperate woodland whose fields the crops stand in: a small snow-laden fern-like plant of 43 x 26 texels (1.60 x 0.98 m with its record scale), lower than a man and a crop's width.  Chosen by looking at all 32 records of the set on real data: the others are trees, rocks, bushes larger than a crop (record 1, 57 x 42) or a tuft too small to read (record 22, 18 x 9).  =/arena2/asset-packs/behaviours= asserts the record exists in the user's data at that size.
+- *Where*: in a map pixel whose climate snows (its CLIMATE.PAK value not one of Daggerfall Unity's snow-free climates, =lf_weather_is_snow_free_climate()=: the deserts, the rainforest, the subtropical lands keep their crops in winter, out of season all the same; an unknown climate counts as snowy).  Never in an interior or a dungeon.
+- *What it is*: scenery.  It is no crop to grab, talk or steal (=lf_harvest_is_winter_plant()=; the ray passes over it, =LF_HARVEST_OUTCOME_NOT_A_CROP=, the activation goes on to whatever else is there); Info mode says nothing grows there in winter.  It keeps the crop's flat (=lf_scene_get_flat()= still names TEXTURE.301 and its record), so a pick's key and the save are unaffected.
+- *How*: the scene's seasonal looks (=lf_scene_set_flat_seasonal_look()=, =src/world/lf-scene-private.h=): a flat drawn with another texture in a season, its size, frames and placement scale taken from that texture, its own archive and record kept.  The harvest gives each classic crop of a scene its winter look once (=dress_scene()=): when the pixel streams in (=LfOverworld::pixel-loaded=, before it is drawn: a pixel loading in winter shows the plant at once), when the overworld or the crops read change (the scenes standing are dressed again).  The scene's season is the calendar's, set every frame by the overworld and the world (=lf_scene_set_season()=), and the look changes at once when it turns, so a pixel streamed in when winter comes or goes changes with it.
+
+** DET's crops through the year
+
+DET Harvestable Crops' description: Ninelan's crops "grow and change over all four seasons".  Daggerfall Expanded Textures ships archive 10035 (the crops Beautiful Cities' and Beautiful Villages' temple gardens place: =TEMPAAE0.RMB=, =TEMPASD0.RMB=, =TEMPASF0.RMB=, 60 flats in =TEMPASD0=) and the same twelve records, same sizes, in three more archives.  What each archive is was read from the pictures (all 48 looked at) and checked against the crops' =validSeasons=: 10035 sprouts and seedlings, 10036 leaves and flowers (the poppies, summer crops, in bloom), 10037 ripe fruit and seed heads (the tomato plant, a fall crop, with its fruit; the grapes ripe), 10038 the same under snow.  So:
+
+| Season | Archive drawn |
+|--------+---------------|
+| spring | 10035 (the flat's own) |
+| summer | 10036 |
+| fall | 10037 |
+| winter | 10038 |
+
+The scene gives every flat of archive 10035 these looks as it is added (=add_seasonal_crop()= in =src/world/lf-scene.c=), each only where a mounted pack provides that archive's record (a missing one draws the flat's own), so it follows the calendar like the classic crops' winter look.  It needs only Daggerfall Expanded Textures (not DET Harvestable Crops), as the art is that pack's.  =/harvest/seasons= checks it with a synthetic bundle; =/arena2/asset-packs/behaviours= checks every record of 10035 .. 10038 is in the installed pack and that =TEMPASD0.RMB='s 60 crops draw 10035 + season in each of the four seasons.
+
+* Checking it in the window
+
+=tests/window/pack-crops.lua= photographs a crop of Daggerfall's fields in the new game's winter and again at Midyear.  The packs load from =assets.dir=, which =make test-window='s fresh XDG directories hide, so under =make test-window= it logs that it was skipped and quits 0; run it by hand:
+
+#+begin_src sh
+tests/window/run-window.sh /tmp/shots auto 400 "--new-game --quick-start" tests/window/pack-crops.lua -- \
+	"$PWD/build/release/librefall" --no-yaml-config --no-c-config --seed 1 --no-sound \
+	--assets-dir ~/.local/share/librefall/assets --saves-dir "$(mktemp -d)"
+#+end_src
+
+=01-winter-crops.png= shows the snow-laden plant on the snow, =02-summer-crops.png= the crop on its farmland tile.
 
 * Save
 
@@ -64,10 +150,11 @@ Section =harvest=, version 1 (=LF_SAVE_VERSION_HARVEST=, [[file:../save/conversi
 
 * Licences
 
-DET Harvestable Crops (TheLacus, Ninelan and carademono) and the Harvestable Crops mod it needs ship compiled code (=det harvestable crops.dll=) and no licence librefall could confirm; neither is read or run.  The behaviour is re-derived from the pack's data (the fields above, its mod settings and their descriptions, its text database's message keys) and the published description of Harvestable Crops; the messages are librefall's own words ([[file:../licenses.org][licenses.org]]).
+DET Harvestable Crops (TheLacus, Ninelan and carademono) and the Harvestable Crops mod it needs ship compiled code (=det harvestable crops.dll=) and no licence librefall could confirm; neither is read or run.  The behaviour is re-derived from the pack's data (the fields above, its mod settings and their descriptions, its text database), the published descriptions of both mods and Harvestable Crops' changelog; the roll's numbers, the theft rule and the winter plant are librefall's own choices, argued above.  The pack's messages are read from the player's bundle when it runs and never copied into librefall; without them librefall's own words are shown ([[file:../licenses.org][licenses.org]]).
 
 * Tests
 
-- =tests/test-harvest.c=: a synthetic bundle with two crops (summer and fall; spring) and a broken one, and mod settings (=GrowDays= 3, =AlwaysSuccesful=); a session outside the fixture's town with crop flats laid in the player's pixel.  =/harvest/crops= (the crops and settings read, the broken one skipped), =/harvest/give-refuse-regrow= (the ray picks the crop in front within reach, the ingredient in the pack, the crop hidden, "grows back in 3 days", a spring crop refused in summer, a flat that is no crop and a crop out of reach left alone, three days on shown and picked again, nothing in winter), =/harvest/save-load= (the pick round-trips a save; a malformed section is refused with nothing changed; a save without the section has nothing picked), =/harvest/custom-ingredients= (pack-close: the pack's Grain and Tomato registered with their numbers and pictures, its pitchfork and a broken entry not, an index taken refused; the crop gives Grain; a Grain's state loads as Grain with the pack, through a save game too, and as its base Twigs without it, logged).
+- =tests/test-harvest.c=: a synthetic bundle with two crops (summer and fall; spring), a classic crop (=301_5=, a synthetic TEXTURE.301 and TEXTURE.505 written for it) and a broken one, mod settings (=GrowDays= 3, =AlwaysSuccesful=; a strict variant with =AlwaysSuccesful= off and =NeedReputation= on), a text database in Daggerfall Unity's layout with our own wording, and the records 10035, 10036 and 10038 of a seasonal crop; a session outside the fixture's town with crop flats laid in the player's pixel.  =/harvest/crops= (the crops and settings read, the broken one skipped), =/harvest/give-refuse-regrow= (the ray picks the crop in front within reach, the ingredient in the pack, the crop hidden, "grows back in 3 days", a spring crop refused in summer, a flat that is no crop and a crop out of reach left alone, three days on shown and picked again, nothing in winter), =/harvest/save-load= (the pick round-trips a save; a malformed section is refused with nothing changed; a save without the section has nothing picked), =/harvest/custom-ingredients= (pack-close: the pack's Grain and Tomato registered with their numbers and pictures, its pitchfork and a broken entry not, an index taken refused; the crop gives Grain; a Grain's state loads as Grain with the pack, through a save game too, and as its base Twigs without it, logged).  crops-parity: =/harvest/texts= and =/harvest/texts-fallback= (the bundle's messages, librefall's words without the table; the reader's quoted rows, trailing comma, doubled quote, unknown key), =/harvest/luck= (the formulas' table; Luck 100 against Luck 1 over 40 untrained rolls each), =/harvest/theft= (in good standing picked; in ill repute refused with =LowReputation= and the crop left, Info mode warning, steal mode through the ray taking it, a master pickpocket unseen, an unskilled one seen: =TheftDetected=, =LF_CRIME_THEFT= recorded, the crops kept; a crop of the wilds anyone's), =/harvest/info= (the ingredient named in season, out of season 12 m off, which a hand does not reach, picked; nothing taken), =/harvest/winter= (summer the crop, the calendar turned to winter: the snowy plant, the flat still TEXTURE.301, no crop to the ray or =lf_harvest_flat()=, Info mode's text; spring the crop, harvested; a pixel loading in winter shows the plant at once), =/harvest/seasons= (10035's summer and winter records drawn, its own in spring and in the fall it has no record for; the streamed scene by the calendar).
 - =tests/test-dfmod-prefab.c= =/dfmod-prefab/crop-field=: the crop field's grid, noise and overlap.
-- =tests/arena2/test-arena2-asset-packs.c= =/arena2/asset-packs/behaviours= (=make test-arena2=): the 36 crops read, the crop flats standing in Daggerfall and Arkbridge, a Beautiful Villages farm's field laid.
+- =tests/arena2/test-arena2-asset-packs.c= =/arena2/asset-packs/behaviours= (=make test-arena2=): the 36 crops read, the crop flats standing in Daggerfall and Arkbridge, a Beautiful Villages farm's field laid; crops-parity: the winter plant's record (43 x 26), the pack's five messages read with their placeholders, the 48 records of 10035 .. 10038, Daggerfall's 1085 and Arkbridge's 23 classic crops drawn as the winter plant in winter only, =TEMPASD0.RMB='s 60 seasonal crops drawn by the season.
+- =tests/window/pack-crops.lua=: the winter plant and the summer crop in the window ("Checking it in the window").

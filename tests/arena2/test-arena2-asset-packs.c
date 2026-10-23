@@ -73,7 +73,13 @@
  *     Daggerfall's and Arkbridge's fields, the winter smoke off in summer
  *     and on in winter, the villages' trees snowy in winter, a Beautiful
  *     Villages farm's field laid; every wet cell of every bridge's and
- *     dock's pixel a water volume (but a cliff's face).
+ *     dock's pixel a water volume (but a cliff's face);
+ *   - the crops-parity unit: the winter plant (TEXTURE.505 record 26)
+ *     in the user's data, small; DET Harvestable Crops' text database
+ *     read; Daggerfall Expanded Textures' seasonal records of every
+ *     crop of archive 10035 (10036 .. 10038), and the seasonal crops in
+ *     Daggerfall's and Arkbridge's gardens drawn by the season; the
+ *     classic crops of a town drawn as the winter plant in winter.
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -3290,6 +3296,53 @@ test_packs_behaviours(void)
 			               lf_model_registry_get_swapped_count(lf_assets_get_model_registry(assets)));
 			if (g_hash_table_size(crops) > 0)
 				g_assert_cmpuint(count_crop_flats(summer, crops), >, 0);
+			/* crops-parity: DET's seasonal crops drawn by the season, the
+			 * classic crops as the winter plant in winter */
+			{
+				static const LfWorldSeason seasons[] = { LF_WORLD_SEASON_SPRING, LF_WORLD_SEASON_SUMMER,
+				                                         LF_WORLD_SEASON_FALL, LF_WORLD_SEASON_WINTER };
+				static const guint grown[] = { 10035, 10036, 10037, 10038 };
+				guint seasonal;
+				guint classic;
+				guint s;
+				guint f;
+
+				classic = 0;
+				for (f = 0; f < lf_scene_get_flat_count(summer); f++) {
+					guint fa;
+
+					if (lf_scene_get_flat(summer, f, &fa, NULL, NULL) && fa == LF_HARVEST_CLASSIC_ARCHIVE) {
+						lf_scene_set_flat_seasonal_look(summer, f, LF_WORLD_SEASON_WINTER,
+						                                LF_HARVEST_WINTER_ARCHIVE, LF_HARVEST_WINTER_RECORD);
+						classic++;
+					}
+				}
+				seasonal = count_archive_flats(summer, 10035);
+				for (s = 0; s < G_N_ELEMENTS(seasons); s++) {
+					lf_scene_set_season(summer, seasons[s]);
+					for (f = 0; f < lf_scene_get_flat_count(summer); f++) {
+						guint fa;
+						guint fr;
+						guint la;
+						guint lr;
+
+						g_assert_true(lf_scene_get_flat(summer, f, &fa, &fr, NULL));
+						g_assert_true(lf_scene_get_flat_look(summer, f, &la, &lr));
+						if (fa == 10035 && pack_present("expanded-textures")) {
+							g_assert_cmpuint(la, ==, grown[s]);
+							g_assert_cmpuint(lr, ==, fr);
+						} else if (fa == LF_HARVEST_CLASSIC_ARCHIVE) {
+							g_assert_cmpuint(la, ==, seasons[s] == LF_WORLD_SEASON_WINTER ?
+							                 LF_HARVEST_WINTER_ARCHIVE : LF_HARVEST_CLASSIC_ARCHIVE);
+						} else {
+							g_assert_cmpuint(la, ==, fa);
+						}
+					}
+				}
+				lf_scene_set_season(summer, LF_WORLD_SEASON_SUMMER);
+				g_test_message("%s: %u seasonal crop flat(s) of 10035 and %u classic crop(s) follow the seasons",
+				               towns[t], seasonal, classic);
+			}
 			/* the classic trees go snowy in winter, as every nature flat does */
 			g_assert_cmpuint(count_archive_flats(winter, 504), ==, 0);
 			g_assert_cmpuint(count_archive_flats(winter, 505), ==, count_archive_flats(summer, 504));
@@ -3308,6 +3361,64 @@ test_packs_behaviours(void)
 			for (k = 0; k < lf_particle_fx_set_get_emitter_count(fx); k++)
 				g_assert_true(lf_particle_fx_set_get_emitter_on(fx, k));
 		}
+	}
+
+	/* --- crops-parity: the winter plant, the pack's messages, DET's
+	 * seasonal crops --- */
+	{
+		guint tw;
+		guint th;
+		gfloat bw;
+		gfloat bh;
+
+		/* the small snowy plant classic crops turn to in winter */
+		g_assert_true(lf_assets_get_texture_size(assets, LF_HARVEST_WINTER_ARCHIVE, LF_HARVEST_WINTER_RECORD,
+		                                         &tw, &th, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_assets_get_billboard_size(assets, LF_HARVEST_WINTER_ARCHIVE, LF_HARVEST_WINTER_RECORD,
+		                                           &bw, &bh, &error));
+		g_assert_no_error(error);
+		g_test_message("winter plant TEXTURE.%d record %d: %ux%u texels, %.2f x %.2f m", LF_HARVEST_WINTER_ARCHIVE,
+		               LF_HARVEST_WINTER_RECORD, tw, th, bw, bh);
+		g_assert_cmpuint(tw, ==, 43);
+		g_assert_cmpuint(th, ==, 26);
+		/* small: lower than a man */
+		g_assert_cmpfloat(bh, <, 1.5f);
+	}
+	if (pack_present("det-harvestable-crops")) {
+		static const gchar *const keys[] = { "SuccessOnce", "SuccessAmount", "Failure", "LowReputation",
+		                                     "TheftDetected" };
+		guint found;
+		guint k;
+
+		found = 0;
+		for (i = 0; i < mods->len; i++) {
+			for (k = 0; k < G_N_ELEMENTS(keys); k++) {
+				g_autofree gchar *text = lf_dfmod_read_text((LfDfmod *)g_ptr_array_index(mods, i), keys[k]);
+
+				if (text == NULL)
+					continue;
+				found++;
+				/* the placeholders the harvest fills */
+				if (k == 0)
+					g_assert_nonnull(strstr(text, "{0}"));
+				if (k == 1)
+					g_assert_true(strstr(text, "{0}") != NULL && strstr(text, "{1}") != NULL);
+			}
+		}
+		g_test_message("DET Harvestable Crops' text database: %u of %u message(s)", found,
+		               (guint)G_N_ELEMENTS(keys));
+		g_assert_cmpuint(found, ==, G_N_ELEMENTS(keys));
+	}
+	if (pack_present("expanded-textures")) {
+		guint r;
+		guint a;
+
+		/* every crop record of 10035 has its three grown records */
+		for (r = 0; r < 12; r++)
+			for (a = 10035; a <= 10038; a++)
+				g_assert_cmpuint(lf_assets_get_flat_frame_count(assets, a, r), >=, 1);
+		g_test_message("DET seasonal crops: 10035 .. 10038 records 0 .. 11 all present");
 	}
 
 	/* --- a Beautiful Villages farm: its crop field laid --- */
@@ -3332,6 +3443,54 @@ test_packs_behaviours(void)
 		               count_archive_flats(scene, 301) - before, count_crop_flats(scene, crops));
 		g_assert_cmpuint(count_archive_flats(scene, 301), >, before + 100);
 		g_assert_cmpuint(count_crop_flats(scene, crops), >, 100);
+	}
+
+	/* --- crops-parity: a Beautiful Villages temple's garden: DET's
+	 * seasonal crops (archive 10035) drawn by the season --- */
+	if (pack_present("beautiful-villages") && pack_present("expanded-textures")) {
+		static const LfWorldSeason seasons[] = { LF_WORLD_SEASON_SPRING, LF_WORLD_SEASON_SUMMER,
+		                                         LF_WORLD_SEASON_FALL, LF_WORLD_SEASON_WINTER };
+		g_autoptr(LfRmbBlock) block = NULL;
+		g_autoptr(LfScene) scene = NULL;
+		LfBuildOptions options;
+		guint index;
+		guint n;
+		guint s;
+
+		g_assert_true(lf_blocks_file_find_block(blocks, "TEMPASD0.RMB", &index));
+		block = lf_blocks_file_get_rmb(blocks, index, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(block);
+		lf_build_options_init(&options);
+		scene = lf_scene_new(assets, hooks);
+		g_assert_true(lf_location_builder_add_rmb(scene, block, 0, 0, &options, &error));
+		g_assert_no_error(error);
+		n = count_archive_flats(scene, 10035);
+		g_test_message("TEMPASD0.RMB (Beautiful Villages): %u seasonal crop flat(s) of 10035, %u harvestable", n,
+		               count_crop_flats(scene, crops));
+		g_assert_cmpuint(n, >, 0);
+		for (s = 0; s < G_N_ELEMENTS(seasons); s++) {
+			guint f;
+			guint drawn;
+
+			lf_scene_set_season(scene, seasons[s]);
+			drawn = 0;
+			for (f = 0; f < lf_scene_get_flat_count(scene); f++) {
+				guint fa;
+				guint fr;
+				guint la;
+				guint lr;
+
+				g_assert_true(lf_scene_get_flat(scene, f, &fa, &fr, NULL));
+				if (fa != 10035)
+					continue;
+				g_assert_true(lf_scene_get_flat_look(scene, f, &la, &lr));
+				g_assert_cmpuint(la, ==, 10035u + s);
+				g_assert_cmpuint(lr, ==, fr);
+				drawn++;
+			}
+			g_assert_cmpuint(drawn, ==, n);
+		}
 	}
 
 	lf_blocks_file_set_world_data(blocks, NULL);

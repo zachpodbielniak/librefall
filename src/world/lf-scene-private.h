@@ -261,6 +261,60 @@ lf_scene_set_season(
 	LfWorldSeason  season
 );
 
+/*
+ * crops-parity: a flat's look.  lf_scene_set_flat_look() draws flat
+ * @index with the texture @archive / @record (its size, frames and, for
+ * a centred placement, its centre kept; the placement's scale applied)
+ * while lf_scene_get_flat() still names the flat's own archive and
+ * record, so whoever keys flats by them (the harvest, the saves) is
+ * unaffected; the flat's own archive and record restore it.  A flat a
+ * mod's model replaces draws the billboard while it has another look.
+ * Returns FALSE (nothing changed) when no installed pack or ARENA2
+ * provides that texture.  lf_scene_get_flat_look() gives the texture
+ * drawn.
+ */
+gboolean
+lf_scene_set_flat_look(
+	LfScene *self,
+	guint    index,
+	guint    archive,
+	guint    record
+);
+
+gboolean
+lf_scene_get_flat_look(
+	LfScene *self,
+	guint    index,
+	guint   *archive,
+	guint   *record
+);
+
+/*
+ * crops-parity: seasonal looks.  lf_scene_set_flat_seasonal_look()
+ * draws flat @index with @archive / @record while the scene's season
+ * (lf_scene_set_season()) is @season, its own look in the seasons not
+ * set; the look changes at once when the season turns, and at once for
+ * the current season.  A season's look no pack provides falls back to
+ * the flat's own.  lf_scene_clear_flat_seasonal_look() forgets every
+ * season's look of the flat.  The scene itself gives the flats of DET's
+ * seasonal crop archive 10035 the grown records the packs ship (10036
+ * summer, 10037 fall, 10038 winter; docs/items/harvesting.org).
+ */
+void
+lf_scene_set_flat_seasonal_look(
+	LfScene       *self,
+	guint          index,
+	LfWorldSeason  season,
+	guint          archive,
+	guint          record
+);
+
+void
+lf_scene_clear_flat_seasonal_look(
+	LfScene *self,
+	guint    index
+);
+
 LfWorldSeason
 lf_scene_get_season(LfScene *self);
 

@@ -432,6 +432,21 @@ lf_dfmod_read_setting_bool(
 	gboolean     fallback
 );
 
+/*
+ * lf_dfmod_read_text:
+ * crops-parity: the text of @key in @self's text database (the
+ * "textdatabase" text asset, Daggerfall Unity's mod text table: a
+ * "schema: *key, $text" header, then one `Key, "text"` row a line),
+ * newly allocated; NULL when the bundle has no such table or key.  The
+ * text is returned as written ("{0} acquired!": the caller fills the
+ * placeholders).
+ */
+gchar *
+lf_dfmod_read_text(
+	LfDfmod     *self,
+	const gchar *key
+);
+
 /* the text asset of @self named @name exactly (any case), or NULL */
 LfDfmodAsset *lf_dfmod_find_text(LfDfmod *self, const gchar *name);
 
