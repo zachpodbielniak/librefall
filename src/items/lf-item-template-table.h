@@ -200,6 +200,38 @@ lf_item_template_table_add_custom_items(
 );
 
 /**
+ * lf_item_template_table_add_mod_item:
+ * @self: an #LfItemTemplateTable
+ * @id: the template's id ("det harvestable crops:759": the bundle and its
+ *   index), what lf_item_template_table_find_custom() finds it by
+ * @base: the classic template it is used as (its group, group index,
+ *   equip rules and, for ingredients, its alchemy)
+ * @numbers: the mod's template: its index (a free one past FALL.EXE's),
+ *   name, weight, price, hit points, enchantment points, rarity, the
+ *   ingredient flag and its world and inventory pictures (the pack's own
+ *   archive, e.g. 10021); the other fields are ignored
+ * @error: return location for a #GError
+ *
+ * pack-close: a template a mounted mod's ItemTemplates.json defines (DET
+ * Harvestable Crops' Cherries .. Tomato), registered as a custom template
+ * of @base while the pack is installed (lf_item_template_table_is_custom(),
+ * lf_item_template_table_get_base()).  A save holding such an item
+ * without the pack loads it as @base (lf_item_new_from_state()).  The
+ * same id and index again is a no-op.
+ *
+ * Returns: %TRUE when registered; %FALSE with %LF_ERROR_INVALID_DATA for
+ *   an index taken or bad numbers, %LF_ERROR_NOT_FOUND for a missing base
+ */
+gboolean
+lf_item_template_table_add_mod_item(
+	LfItemTemplateTable   *self,
+	const gchar           *id,
+	gint                   base,
+	const LfItemTemplate  *numbers,
+	GError               **error
+);
+
+/**
  * lf_item_template_table_is_custom:
  * @self: an #LfItemTemplateTable
  * @template_index: a template index

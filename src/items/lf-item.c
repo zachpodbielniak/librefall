@@ -1284,6 +1284,31 @@ lf_item_new_from_state(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "item state: bad weight");
 		return NULL;
 	}
+	/* pack-close: a mod's template (DET Harvestable Crops' Cherries ..)
+	 * whose pack is not installed now: the item is its base, the classic
+	 * template at its group index, with the base's own numbers and
+	 * picture (docs/items/harvesting.org, "Custom ingredients") */
+	if (template_index >= LF_ITEMS_FILE_ITEM_COUNT &&
+	    lf_item_template_table_get_group(templates, template_index, NULL) == LF_ITEM_GROUP_NONE &&
+	    lf_item_template_table_lookup(templates, (LfItemGroup)group, group_index) >= 0) {
+		const LfItemTemplate *base;
+		gint was;
+
+		was = template_index;
+		template_index = lf_item_template_table_lookup(templates, (LfItemGroup)group, group_index);
+		base = lf_item_template_table_get_template(templates, template_index);
+		g_message("item state: template %d is not registered (its pack is not installed); the item "
+		          "loads as its base, template %d (%s)", was, template_index,
+		          base != NULL && base->name != NULL ? base->name : "?");
+		if (base != NULL) {
+			value = base->base_price;
+			weight = base->base_weight;
+			archive = base->player_texture_archive;
+			record = base->player_texture_record;
+			max_condition = MAX(max_condition, 0);
+			condition = MIN(condition, max_condition);
+		}
+	}
 	/* M11 (U11.3): a custom template stands at its base's group index */
 	if ((lf_item_template_table_lookup(templates, (LfItemGroup)group, group_index) != template_index &&
 	     !(lf_item_template_table_is_custom(templates, template_index) &&

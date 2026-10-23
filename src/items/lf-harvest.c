@@ -20,6 +20,7 @@
 #include "librefall.h"
 #include "mod/lf-dfmod-private.h"
 #include "save/lf-save-migrations-private.h"
+#include "items/lf-items-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -46,6 +47,7 @@ struct _LfHarvest {
 	GArray      *crops;         /* LfDfmodCrop */
 	GHashTable  *by_flat;       /* (archive << 16 | record) -> index + 1 */
 	gint         grow_days;
+	guint        n_items;       /* pack-close: the packs' items registered */
 	gboolean     always;        /* AlwaysSuccesful */
 	gboolean     reputation;    /* NeedReputation */
 	/* the crops picked: space -> (flat key -> guint64 game second it grows back) */
@@ -78,6 +80,92 @@ flat_code(
 	return (archive << 16) | (record & 0xffffu);
 }
 
+static gint ingredient_index(LfItemTemplateTable *templates, LfItemGroup group, const gchar *name);
+
+/*
+ * register_mod_items:
+ * pack-close: every ItemTemplates entry of the mounted bundles that is an
+ * ingredient becomes a custom template of the session's item templates
+ * (lf_item_template_table_add_mod_item()), its base the Daggerfall
+ * ingredient a crop naming it as its CustomIngredient gives (that crop's
+ * IngredientGroup's), else the first PlantIngredients1 template (Twigs).
+ * The pack's own numbers and pictures; an entry that cannot be
+ * registered (an index taken, no base) is logged and left out.
+ */
+static void
+register_mod_items(
+	LfHarvest *self,
+	GPtrArray *sources
+){
+	LfItemTemplateTable *templates;
+	guint i;
+
+	templates = self->session != NULL ? lf_session_get_item_templates(self->session) : NULL;
+	if (templates == NULL || sources == NULL)
+		return;
+	for (i = 0; i < sources->len; i++) {
+		g_autoptr(GArray) items = NULL;
+		GObject *source;
+		guint k;
+
+		source = (GObject *)g_ptr_array_index(sources, i);
+		if (!LF_IS_DFMOD(source))
+			continue;
+		items = g_array_new(FALSE, TRUE, sizeof(LfDfmodItemTemplate));
+		g_array_set_clear_func(items, (GDestroyNotify)lf_dfmod_item_template_clear);
+		(void)lf_dfmod_read_item_templates(LF_DFMOD(source), items);
+		for (k = 0; k < items->len; k++) {
+			const LfDfmodItemTemplate *t = &g_array_index(items, LfDfmodItemTemplate, k);
+			g_autoptr(GError) error = NULL;
+			g_autofree gchar *id = NULL;
+			LfItemTemplate numbers;
+			gint base;
+			guint c;
+
+			if (!t->ingredient) {
+				g_debug("harvest: %s: item %d (%s) is no ingredient; not registered",
+				        lf_dfmod_get_name(LF_DFMOD(source)), t->index, t->name);
+				continue;
+			}
+			/* the base: the ingredient of the crop naming it */
+			base = -1;
+			for (c = 0; c < self->crops->len && base < 0; c++) {
+				const LfDfmodCrop *crop = &g_array_index(self->crops, LfDfmodCrop, c);
+				gint gi;
+
+				if (crop->custom != t->index)
+					continue;
+				gi = ingredient_index(templates, (LfItemGroup)crop->group,
+				                      crop->ingredient[crop->group == LF_ITEM_GROUP_PLANT_INGREDIENTS1 ? 0 : 1]);
+				if (gi >= 0)
+					base = lf_item_template_table_lookup(templates, (LfItemGroup)crop->group, gi);
+			}
+			if (base < 0)
+				base = lf_item_template_table_lookup(templates, LF_ITEM_GROUP_PLANT_INGREDIENTS1, 0);
+			memset(&numbers, 0, sizeof(numbers));
+			numbers.index = t->index;
+			numbers.name = t->name;
+			numbers.base_weight = t->weight;
+			numbers.base_price = t->price;
+			numbers.hit_points = t->hit_points;
+			numbers.enchantment_points = t->enchantment;
+			numbers.rarity = (guint8)t->rarity;
+			numbers.is_ingredient = TRUE;
+			numbers.world_texture_archive = t->world_archive;
+			numbers.world_texture_record = t->world_record;
+			numbers.player_texture_archive = t->player_archive;
+			numbers.player_texture_record = t->player_record;
+			id = g_strdup_printf("%s:%d", lf_dfmod_get_name(LF_DFMOD(source)), t->index);
+			if (!lf_item_template_table_add_mod_item(templates, id, base, &numbers, &error))
+				g_message("harvest: %s", error->message);
+			else
+				self->n_items++;
+		}
+	}
+	if (self->n_items > 0)
+		g_debug("harvest: %u item(s) of the packs registered", self->n_items);
+}
+
 /* reads the crop kinds of every mounted bundle, the one that wins first */
 static void
 ensure_crops(LfHarvest *self)
@@ -95,6 +183,7 @@ ensure_crops(LfHarvest *self)
 	self->grow_days = LF_HARVEST_GROW_DAYS;
 	self->always = FALSE;
 	self->reputation = TRUE;
+	self->n_items = 0;
 	assets = self->session != NULL ? lf_session_get_assets(self->session) : NULL;
 	if (assets == NULL)
 		return;
@@ -129,6 +218,9 @@ ensure_crops(LfHarvest *self)
 			self->reputation = lf_dfmod_read_setting_bool(LF_DFMOD(source), "NeedReputation", TRUE);
 		}
 	}
+	/* pack-close: the bundles' own items (DET Harvestable Crops' custom
+	 * ingredients), registered while their pack is installed */
+	register_mod_items(self, sources);
 	if (self->crops->len > 0)
 		g_debug("harvest: %u crop kind(s), grow back in %d day(s)%s%s", g_hash_table_size(self->by_flat),
 		        self->grow_days, self->always ? ", always successful" : "",
@@ -357,6 +449,14 @@ lf_harvest_get_crop_count(LfHarvest *self)
 	return g_hash_table_size(self->by_flat);
 }
 
+guint
+lf_harvest_get_item_count(LfHarvest *self)
+{
+	g_return_val_if_fail(LF_IS_HARVEST(self), 0);
+	ensure_crops(self);
+	return self->n_items;
+}
+
 void
 lf_harvest_reload_crops(LfHarvest *self)
 {
@@ -544,9 +644,9 @@ lf_harvest_flat(
 		return LF_HARVEST_OUTCOME_NOTHING;
 	}
 
-	/* --- the ingredient: the IngredientGroup's Daggerfall plant
-	 * ingredient (the mod's own CustomIngredient templates are not
-	 * librefall's; docs/items/harvesting.org) --- */
+	/* --- the ingredient: the pack's own (CustomIngredient) when it is
+	 * registered, else the IngredientGroup's Daggerfall plant ingredient
+	 * (docs/items/harvesting.org) --- */
 	templates = self->session != NULL ? lf_session_get_item_templates(self->session) : NULL;
 	group_index = templates != NULL ?
 	              ingredient_index(templates, (LfItemGroup)crop->group,
@@ -563,7 +663,12 @@ lf_harvest_flat(
 		g_autoptr(GError) error = NULL;
 		g_autofree gchar *name = NULL;
 
-		item = lf_item_new(templates, (LfItemGroup)crop->group, group_index, &error);
+		/* pack-close: the pack's own ingredient when it names one and it is
+		 * registered (lf_item_template_table_add_mod_item()) */
+		if (crop->custom > 0 && lf_item_template_table_is_custom(templates, crop->custom))
+			item = lf_item_new_custom(templates, crop->custom, 0, FALSE, &error);
+		else
+			item = lf_item_new(templates, (LfItemGroup)crop->group, group_index, &error);
 		if (item == NULL) {
 			g_message("harvest: %u.%u: %s", archive, record, error->message);
 			message(self, "You find nothing of value.");
@@ -1067,6 +1172,9 @@ lf_harvest_attach(LfSession *session)
 		lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, self->owner, on_post_update, self, NULL, 0);
 		lf_hook_bus_connect_full(self->hooks, LF_HOOK_NEW_GAME, self->owner, on_new_game, self, NULL, 0);
 	}
+	/* pack-close: the crops and the packs' items now, so a save holding
+	 * one of their items loads it as itself */
+	ensure_crops(self);
 	save = lf_session_get_save_game(session);
 	if (save != NULL)
 		lf_save_game_register_section(save, LF_HARVEST_SAVE_SECTION, LF_SAVE_VERSION_HARVEST,
