@@ -1420,6 +1420,27 @@ lf_lighting_get_ambient(
 	memcpy(rgb, self->ambient, sizeof(self->ambient));
 }
 
+void
+lf_lighting_get_unlit_tint(
+	LfLighting *self,
+	gfloat     *rgb
+){
+	gfloat ambient[3];
+	guint k;
+
+	g_return_if_fail(LF_IS_LIGHTING(self));
+	g_return_if_fail(rgb != NULL);
+
+	lf_lighting_get_ambient(self, ambient);
+	if (!self->fog.enabled) {
+		memcpy(rgb, ambient, sizeof(ambient));
+		return;
+	}
+	/* a quarter of the fog colour: smoke sits in the haze, not under it */
+	for (k = 0; k < 3; k++)
+		rgb[k] = 0.75f * ambient[k] + 0.25f * self->fog.rgb[k];
+}
+
 gboolean
 lf_lighting_get_sun(
 	LfLighting *self,

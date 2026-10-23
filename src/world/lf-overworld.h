@@ -857,6 +857,20 @@ lf_overworld_draw_particles(
 );
 
 /**
+ * lf_overworld_set_particle_light:
+ * @self: an #LfOverworld
+ * @rgb: (array fixed-size=3): linear colour, as lf_lighting_get_unlit_tint()
+ *
+ * Tints the pack smoke of every loaded pixel scene.  Call before
+ * lf_overworld_draw_particles().  Scenes start full bright.
+ */
+void
+lf_overworld_set_particle_light(
+	LfOverworld  *self,
+	const gfloat *rgb
+);
+
+/**
  * lf_overworld_draw:
  * @self: an #LfOverworld
  * @camera_position: (array fixed-size=3): the camera eye

@@ -1226,6 +1226,42 @@ start_pending_quests(LfSession *self)
 }
 
 /*
+ * Fixed Desert Architecture ships THIEBL00.RMB_bubissidata for
+ * Bubissidata (location 20-2, Sentinel).  A new game clears variants
+ * first, and a load applies the save first, so this runs at the end of
+ * both hooks and wins while the bundle is mounted.  Absent, a saved
+ * choice is left as the save has it.
+ */
+static void
+select_fixed_desert_architecture(LfSession *self)
+{
+	g_autoptr(GPtrArray) sources = NULL;
+	LfWorldData *world_data;
+	gboolean mounted;
+	guint i;
+
+	if (self->vfs == NULL)
+		return;
+	sources = lf_vfs_get_sources(self->vfs);
+	mounted = FALSE;
+	for (i = 0; sources != NULL && i < sources->len; i++) {
+		GObject *source;
+
+		source = (GObject *)g_ptr_array_index(sources, i);
+		if (LF_IS_DFMOD(source) && lf_dfmod_is_fixed_desert_architecture(LF_DFMOD(source))) {
+			mounted = TRUE;
+			break;
+		}
+	}
+	if (!mounted)
+		return;
+	world_data = lf_world_data_get_for_vfs(self->vfs);
+	if (world_data == NULL)
+		return;
+	(void)lf_world_data_select_variant(world_data, "THIEBL00.RMB.json@20-2", "_bubissidata");
+}
+
+/*
  * on_new_game:
  * A new game: fresh towns and law, an empty automap, then the start
  * quests.  Runs early so later handlers see the quests running.
@@ -1265,6 +1301,7 @@ on_new_game(
 	if (self->main_quest != NULL)
 		lf_main_quest_reset(self->main_quest);
 	start_pending_quests(self);
+	select_fixed_desert_architecture(self);
 	return FALSE;
 }
 
@@ -1286,6 +1323,7 @@ on_loaded(
 		lf_curses_session_reset(self->curses, TRUE);
 	if (self->cinematics != NULL)
 		lf_cinematics_clear(self->cinematics);
+	select_fixed_desert_architecture(self);
 	return FALSE;
 }
 

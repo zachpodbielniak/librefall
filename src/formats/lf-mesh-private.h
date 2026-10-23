@@ -284,13 +284,15 @@ gboolean lf_mesh_get_winter_only(LfMesh *self);
  * LfMeshCropBatch:
  * pack-behaviours: a field of crop billboards a mod prefab lays (the RMB
  * Resource Pack's RMBCropBillboardBatch): TEXTURE.@archive record
- * @record in a grid of @density points a metre over @range metres
- * (engine model X and -Z, centred on the model's origin), each moved by
- * up to @noise of the spacing, none within @overlap metres of a model
+ * @record (the component's own; a scene with a climate draws that
+ * climate's TEXTURE.301 records instead) on a grid of spacing
+ * 1 / (@density * CropDensity * 0.1) metres over @range metres (engine
+ * model X and -Z, from -(int)range/2 to +(int)range/2), each moved by
+ * ±@noise metres, none within @overlap metres of a compact model
  * standing in the field (lf_scene_geometry_add_static_mesh()).
  * @settings_mod is the settings id of the bundle the prefab came from
- * ("dfmod:NAME", interned, nullable): its CropDensity setting scales the
- * field when it is laid (dfmod-settings).
+ * ("dfmod:NAME", interned, nullable): its CropDensity (default 6) is
+ * read when the field is laid (dfmod-settings).
  */
 typedef struct {
 	guint        archive;

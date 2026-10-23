@@ -38,11 +38,11 @@ The store is separate from the client so everything on disk is testable without 
 | =fixed-desert-architecture= | Fixed Desert Architecture | 333 | starts "Fixed Desert Architecture", not Android | | needed by the city and village packs |
 | =expanded-textures= | Daggerfall Expanded Textures | 307 | starts "DET - Standard release" | | needed by World of Daggerfall and the city and village packs |
 | =det-harvestable-crops= | DET Harvestable Crops | 882 | starts "DET Harvestable Crops", not Android | | needed by the city and village packs |
-| =rosys-resources= | Rosy's Resources | 1053 | starts "Rosy's Resources (Linux)" (page 1053 is the Interior Enrichment Project; only this file) | | needed by Beautiful Cities |
-| =new-paintings= | New Paintings | 417 | starts "New Paintings", not the HD pack | | needed by Beautiful Cities |
+| =rosys-resources= | Rosy's Resources | 1053 | starts "Rosy's Resources (Linux)" (page 1053 is the Interior Enrichment Project; only this file) | | needed by Beautiful Villages and Beautiful Cities |
+| =new-paintings= | New Paintings | 417 | starts "New Paintings", not the HD pack | | needed by Beautiful Villages and Beautiful Cities |
 | =windmills= | Windmills of Daggerfall | 33 | contains "(Windows)(Linux)(Mac)" | | =world-pack.windmills= |
-| =world-of-daggerfall= | World of Daggerfall | 249 | starts "World of Daggerfall", not Android or OSX | =expanded-textures= | =world-pack.world-of-daggerfall= |
-| =beautiful-villages= | Beautiful Villages of Daggerfall | 566 | starts "Beautiful Villages of Daggerfall", not Android | =expanded-textures=, =fixed-desert-architecture=, =rmb-resource-pack=, =windmills=, =det-harvestable-crops= | =world-pack.beautiful-villages= |
+| =beautiful-villages= | Beautiful Villages of Daggerfall | 566 | starts "Beautiful Villages of Daggerfall", not Android | =expanded-textures=, =fixed-desert-architecture=, =rmb-resource-pack=, =windmills=, =det-harvestable-crops=, =rosys-resources=, =new-paintings= | =world-pack.beautiful-villages= |
+| =world-of-daggerfall= | World of Daggerfall | 249 | starts "World of Daggerfall", not Android or OSX | =expanded-textures=, =rmb-resource-pack=, =beautiful-villages=, =fixed-desert-architecture= | =world-pack.world-of-daggerfall= |
 | =beautiful-cities= | Beautiful Cities of Daggerfall | 720 | starts "Beautiful Cities of Daggerfall", not Android | =rmb-resource-pack=, =windmills=, =fixed-desert-architecture=, =expanded-textures=, =det-harvestable-crops=, =rosys-resources=, =new-paintings= | =world-pack.beautiful-cities= |
 | =fishguard= | Village of Fishguard | 584 | starts "Village of Fishguard (Vanilla)" | | =world-pack.fishguard= |
 | =enemy-expansion= | Daggerfall Enemy Expansion | 372 | starts "Daggerfall Enemy Expansion", not Android, not "Sans Spiders" | | =foes.expansion= |
@@ -186,8 +186,8 @@ Every component of every installed pack's prefabs is now acted on (=/arena2/asse
 
 | Pack | Status |
 |------+--------|
-| =rmb-resource-pack= | works fully: its models, chimney smoke (the winter smoke =52991= in winter only: a prefab component, not a setting, so there is nothing to toggle), the climate and season materials of its rocks and mounds, its crop fields, whose =CropDensity= setting the player changes in the Mods page's settings window ([[file:../mods/dfmod.org][mods/dfmod.org]], "Mod settings") |
-| =fixed-desert-architecture= | works fully |
+| =rmb-resource-pack= | works fully: its models, chimney smoke (winter only, and never in desert, desert2 or subtropical; tinted by ambient and fog), the climate fallback, Balfiera and the seven Hammerfell regions, its crop fields as scenery quads (not harvestable) on the published spacing, whose =CropDensity= setting the player changes in the Mods page's settings window ([[file:../mods/models.org][mods/models.org]], [[file:../mods/dfmod.org][mods/dfmod.org]]) |
+| =fixed-desert-architecture= | works fully: its blocks, and =THIEBL00.RMB= at Bubissidata (location 20-2) uses the =_bubissidata= variant on a new game and on a load while the bundle is mounted |
 | =expanded-textures= | works fully; one slot of its own data (=10000_64-0=, banner 45181's Bhoriane entry) names a material the pack does not ship, and keeps the prefab's own material there |
 | =det-harvestable-crops= | works fully: the 36 crops are harvestable in season (the Medical skill and Luck rolled, =AlwaysSuccesful= honoured) and grow back after =GrowDays=; its eleven custom ingredients (Cherries .. Tomato) are given; its own messages (=textdatabase=) are shown; a farm's crop needs the region's goodwill (=NeedReputation=): refused (=LowReputation=) or stolen in steal mode, a theft when seen (=TheftDetected=); the classic crops are small snowy plants in winter; Info mode names a crop's ingredient; with =expanded-textures= its own crops (archive 10035) change with the four seasons; its three settings are changed in the Mods page's settings window and apply at once ([[file:../items/harvesting.org][items/harvesting.org]]) |
 | =rosys-resources= | works fully |

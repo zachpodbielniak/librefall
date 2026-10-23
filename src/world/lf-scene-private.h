@@ -244,9 +244,12 @@ lf_scene_set_hour(
  * lf_scene_add_particles() (@emitter, -1 none); lf_scene_geometry_add_static_mesh()
  * calls it for a winter-only mesh.  They show while the scene's season
  * (lf_scene_set_season(), summer until set; the overworld and #LfWorld
- * set the calendar's season every frame, as the hour) is winter: the
- * model is hidden and the emitter switched off otherwise, at once when
- * the calendar turns.  Such a model never collides.
+ * set the calendar's season every frame, as the hour) is winter and the
+ * scene's RMB climate snows (lf_scene_set_rmb_climate(), -1 until set,
+ * which follows the calendar): desert, desert2 and subtropical never
+ * show them.  The model is hidden and the emitter switched off
+ * otherwise, at once when the calendar or the climate changes.  Such a
+ * model never collides.
  */
 void
 lf_scene_add_winter_only(
@@ -260,6 +263,29 @@ lf_scene_set_season(
 	LfScene       *self,
 	LfWorldSeason  season
 );
+
+/*
+ * lf_scene_set_rmb_climate / lf_scene_get_rmb_climate:
+ * The CLIMATE.PAK value of the map pixel this exterior scene was built
+ * for (223 .. 232), or -1 when nobody has said (an interior, a scene
+ * built before its pixel was known).  Winter-only props follow it
+ * (lf_dfmod_rmb_climate_snows()): -1 shows them in calendar winter.
+ * Crop fields laid afterwards read it for their texture records.
+ */
+void lf_scene_set_rmb_climate(LfScene *self, gint world_climate);
+gint lf_scene_get_rmb_climate(LfScene *self);
+
+/*
+ * lf_scene_set_flat_scenery / lf_scene_flat_is_scenery:
+ * An RMB crop-field quad (lf_scene_geometry_lay_crop_fields()).  It is
+ * drawn like any flat and is not a harvestable crop, even when its
+ * archive and record are ones DET Harvestable Crops names.
+ */
+void     lf_scene_set_flat_scenery(LfScene *self, guint index, gboolean scenery);
+gboolean lf_scene_flat_is_scenery(LfScene *self, guint index);
+
+/* the daylight and fog tint on this scene's pack smoke (1, 1, 1 until set) */
+void lf_scene_set_particle_light(LfScene *self, const gfloat *rgb);
 
 /*
  * crops-parity: a flat's look.  lf_scene_set_flat_look() draws flat

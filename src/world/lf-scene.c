@@ -28,6 +28,7 @@
 #include "world/lf-lighting-private.h"
 #include "world/lf-mesh-rig-private.h"
 #include "formats/lf-mesh-private.h"
+#include "mod/lf-dfmod-private.h"
 #include "util/lf-perf-private.h"
 
 #include <libregnum.h>
@@ -65,6 +66,7 @@ typedef struct {
 	gfloat scale;           /* the placement's own scale (add_flat()) */
 	gboolean centered;      /* placed by its centre (add_flat()) */
 	gint   seasonal;        /* index in the scene's seasonal looks, or -1 */
+	gboolean scenery;       /* an RMB crop-field quad: not a harvestable crop */
 } Flat;
 
 /*
@@ -150,6 +152,7 @@ struct _LfScene {
 	gint               hour;              /* the hour the spinners turn by (lf_scene_set_hour()) */
 	/* pack-behaviours: what exists in winter only (DisableOutsideWinter) */
 	LfWorldSeason      season;            /* lf_scene_set_season(); summer until set */
+	gint               rmb_climate;       /* CLIMATE.PAK, or -1: winter-only follows the calendar */
 	GArray            *winter_fx;         /* guint: emitters of winter-only prefabs */
 	GArray            *winter_props;      /* guint: models of winter-only prefabs */
 	GArray            *crop_fields;       /* CropField: queued, not laid yet */
@@ -335,6 +338,7 @@ lf_scene_init(LfScene *self)
 	g_array_set_clear_func(self->spinners, spinner_clear);
 	self->hour = 12;
 	self->season = LF_WORLD_SEASON_SUMMER;
+	self->rmb_climate = -1;
 	self->winter_fx = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->winter_props = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->crop_fields = g_array_new(FALSE, FALSE, sizeof(CropField));
@@ -478,6 +482,7 @@ add_flat(
 	flat.scale = scale;
 	flat.centered = centered;
 	flat.seasonal = -1;
+	flat.scenery = FALSE;
 	flat.frames = MAX(lf_assets_get_flat_frame_count(self->assets, archive, record), 1u);
 	flat.frame = 0;
 	flat.visible = TRUE;
@@ -2059,6 +2064,18 @@ lf_scene_step_particles(
 }
 
 void
+lf_scene_set_particle_light(
+	LfScene      *self,
+	const gfloat *rgb
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(rgb != NULL);
+
+	if (self->fx != NULL)
+		lf_particle_fx_set_set_light(self->fx, rgb);
+}
+
+void
 lf_scene_draw_particles(
 	LfScene      *self,
 	const gfloat *eye
@@ -2366,28 +2383,50 @@ add_seasonal_crop(
 /* pack-behaviours: winter only                                       */
 /* ------------------------------------------------------------------ */
 
+/* calendar winter, and a climate that snows (unset climate: the calendar) */
+static gboolean
+winter_props_shown(const LfScene *self)
+{
+	if (self->season != LF_WORLD_SEASON_WINTER)
+		return FALSE;
+	return lf_dfmod_rmb_climate_snows(self->rmb_climate);
+}
+
+static void
+apply_winter_only(LfScene *self)
+{
+	gboolean show;
+	guint i;
+
+	show = winter_props_shown(self);
+	for (i = 0; i < self->winter_props->len; i++)
+		lf_scene_set_model_visible(self, g_array_index(self->winter_props, guint, i), show);
+	for (i = 0; self->fx != NULL && i < self->winter_fx->len; i++)
+		lf_particle_fx_set_set_emitter_on(self->fx, g_array_index(self->winter_fx, guint, i), show);
+}
+
 void
 lf_scene_add_winter_only(
 	LfScene *self,
 	gint     prop,
 	gint     emitter
 ){
-	gboolean winter;
+	gboolean show;
 
 	g_return_if_fail(LF_IS_SCENE(self));
 
-	winter = self->season == LF_WORLD_SEASON_WINTER;
+	show = winter_props_shown(self);
 	if (prop >= 0 && (guint)prop < self->props->len) {
 		guint i = (guint)prop;
 
 		g_array_append_val(self->winter_props, i);
-		lf_scene_set_model_visible(self, i, winter);
+		lf_scene_set_model_visible(self, i, show);
 	}
 	if (emitter >= 0 && self->fx != NULL) {
 		guint i = (guint)emitter;
 
 		g_array_append_val(self->winter_fx, i);
-		lf_particle_fx_set_set_emitter_on(self->fx, i, winter);
+		lf_particle_fx_set_set_emitter_on(self->fx, i, show);
 	}
 }
 
@@ -2396,27 +2435,65 @@ lf_scene_set_season(
 	LfScene       *self,
 	LfWorldSeason  season
 ){
-	gboolean was;
-	gboolean winter;
-	guint i;
-
 	g_return_if_fail(LF_IS_SCENE(self));
 
 	if (season == self->season)
 		return;
-	was = self->season == LF_WORLD_SEASON_WINTER;
-	winter = season == LF_WORLD_SEASON_WINTER;
 	self->season = season;
 	/* crops-parity: the seasonal looks follow every season */
 	apply_seasonal_looks(self);
-	if (was == winter)
+	/* winter-only props follow the calendar and the RMB climate */
+	apply_winter_only(self);
+}
+
+void
+lf_scene_set_rmb_climate(
+	LfScene *self,
+	gint     world_climate
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+
+	if (self->rmb_climate == world_climate)
 		return;
-	/* the calendar turned into or out of winter: what exists in winter
-	 * only appears or goes, at once */
-	for (i = 0; i < self->winter_props->len; i++)
-		lf_scene_set_model_visible(self, g_array_index(self->winter_props, guint, i), winter);
-	for (i = 0; self->fx != NULL && i < self->winter_fx->len; i++)
-		lf_particle_fx_set_set_emitter_on(self->fx, g_array_index(self->winter_fx, guint, i), winter);
+	self->rmb_climate = world_climate;
+	apply_winter_only(self);
+}
+
+gint
+lf_scene_get_rmb_climate(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), -1);
+	return self->rmb_climate;
+}
+
+void
+lf_scene_set_flat_scenery(
+	LfScene  *self,
+	guint     index,
+	gboolean  scenery
+){
+	Flat *flat;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+
+	flat = &g_array_index(self->flats, Flat, index);
+	flat->scenery = scenery;
+}
+
+gboolean
+lf_scene_flat_is_scenery(
+	LfScene *self,
+	guint    index
+){
+	Flat *flat;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (index >= self->flats->len)
+		return FALSE;
+	flat = &g_array_index(self->flats, Flat, index);
+	return flat->scenery;
 }
 
 void

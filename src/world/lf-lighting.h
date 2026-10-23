@@ -108,6 +108,23 @@ lf_lighting_get_sun(
 );
 
 /**
+ * lf_lighting_get_unlit_tint:
+ * @self: an #LfLighting
+ * @rgb: (out caller-allocates) (array fixed-size=3): linear colour 0 .. 1
+ *
+ * The tint for pack smoke that is not a light of its own.  It is the
+ * ambient (already lerped with the daylight).  When fog is on, a quarter
+ * of that tint is the fog colour, so smoke fades into the haze instead
+ * of staying full bright at night.  The mix is librefall's; the packs
+ * say the smoke is affected by nearby light and do not name a ratio.
+ */
+void
+lf_lighting_get_unlit_tint(
+	LfLighting *self,
+	gfloat     *rgb
+);
+
+/**
  * lf_lighting_get_torch:
  * @self: an #LfLighting
  * @position: (out caller-allocates) (array fixed-size=3): engine position

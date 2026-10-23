@@ -6,11 +6,12 @@
  *
  * pack-behaviours.  Daggerfall Unity's mod builder moves a mod's own
  * components out of a prefab into the text asset "<prefab>.imported"
- * (lf-dfmod-prefab.c reads the types).  The ones the installed packs
- * ship are compiled code librefall never runs or reads; what they do is
- * re-derived from the data they carry and the data beside them
- * (docs/mods/models.org, "Behaviours"; the licence verdicts are in
- * docs/licenses.org):
+ * (lf-dfmod-prefab.c reads the types).  The RMB Resource Pack and World
+ * of Daggerfall scripts on GitHub have no licence.  They were read as a
+ * behaviour reference only: nothing was copied (docs/licenses.org).
+ * What a component does is re-derived from that behaviour and from the
+ * data the player's own bundle carries (docs/mods/models.org,
+ * "Behaviours"):
  *
  * - a material swap (RMBRocksMaterials, WODRocksMaterials,
  *   DETCustomRuntimeMaterials, DETCustomRegionMaterials): no fields; the
@@ -36,7 +37,14 @@
 /* the climate keys of a swap document, by CLIMATE.PAK value - 223 */
 static const gchar *const climate_keys[LF_DFMOD_SWAP_CLIMATES] = {
 	"ocean", "desert", "desert2", "mountain", "rainforest", "swamp", "subtropical",
-	"mountainWoods", "woodlands", "hauntedWoodlands", "mountainHammerfell"
+	"mountainWoods", "woodlands", "hauntedWoodlands", "mountainHammerfell",
+	"mountainBalfiera"
+};
+
+/* Mountain climate only, and only these regions (the packs' own list). */
+static const gchar *const HAMMERFELL_REGIONS[] = {
+	"Alik'r Desert", "Dragontail Mountains", "Dak'fron", "Lainlyn",
+	"Tigonus", "Ephesus", "Santaki"
 };
 
 /* ------------------------------------------------------------------ */
@@ -435,21 +443,173 @@ lf_dfmod_material_swap_parse(
 	return (LfDfmodMaterialSwap *)g_steal_pointer(&swap);
 }
 
+static const gchar *
+behaviour_class(const gchar *type)
+{
+	const gchar *dot;
+
+	if (type == NULL)
+		return "";
+	dot = strrchr(type, '.');
+	return dot != NULL ? dot + 1 : type;
+}
+
+static gboolean
+is_class(
+	const LfDfmodMaterialSwap *swap,
+	const gchar               *name
+){
+	return g_strcmp0(behaviour_class(swap->behaviour), name) == 0;
+}
+
+static gboolean
+is_rmb_swap(const LfDfmodMaterialSwap *swap)
+{
+	return is_class(swap, "RMBRocksMaterials") || is_class(swap, "WODRocksMaterials");
+}
+
+/* DETCustomRuntimeMaterials and DETCustomRuntimeMaterialsMod */
+static gboolean
+is_det_runtime(const LfDfmodMaterialSwap *swap)
+{
+	return g_str_has_prefix(behaviour_class(swap->behaviour), "DETCustomRuntimeMaterials");
+}
+
+static gboolean
+region_is(
+	const gchar *region_name,
+	const gchar *want
+){
+	return region_name != NULL && g_ascii_strcasecmp(region_name, want) == 0;
+}
+
+static gboolean
+region_is_hammerfell(const gchar *region_name)
+{
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(HAMMERFELL_REGIONS); i++)
+		if (region_is(region_name, HAMMERFELL_REGIONS[i]))
+			return TRUE;
+	return FALSE;
+}
+
+static const LfDfmodSwapSet *
+climate_at(
+	const LfDfmodMaterialSwap *swap,
+	gint                       climate
+){
+	if (climate < 223 || climate > 232)
+		return NULL;
+	return &swap->climates[climate - 223];
+}
+
+/* an entry the fallback may choose: it has summer slots */
+static gboolean
+set_has_default(const LfDfmodSwapSet *set)
+{
+	return set != NULL && set->normal != NULL && set->normal->len > 0;
+}
+
+/* mountainBalfiera / mountainHammerfell: either season has a slot */
+static gboolean
+set_has_any(const LfDfmodSwapSet *set)
+{
+	return (set->normal != NULL && set->normal->len > 0) ||
+	       (set->winter != NULL && set->winter->len > 0);
+}
+
+static const GArray *
+season_slots(
+	const LfDfmodSwapSet *set,
+	gboolean              winter
+){
+	const GArray *slots;
+
+	if (set == NULL)
+		return NULL;
+	slots = winter ? set->winter : set->normal;
+	if (slots == NULL || slots->len == 0)
+		return NULL;
+	return slots;
+}
+
+/*
+ * The climate whose defaultMaterials an RMB or WoD document uses.
+ * One step of fallback, then stop.  -1 keeps the prefab's materials.
+ * The ocean key is never returned.
+ */
+static gint
+rmb_resolve(
+	const LfDfmodMaterialSwap *swap,
+	gint                       climate
+){
+	const LfDfmodSwapSet *set;
+	gint chosen;
+
+	if (climate < 223 || climate > 232)
+		chosen = 231;
+	else if (climate == 223) {
+		set = climate_at(swap, 232);
+		chosen = set_has_default(set) ? 232 : 231;
+	} else
+		chosen = climate;
+
+	if (set_has_default(climate_at(swap, chosen)))
+		return chosen;
+
+	switch (chosen) {
+	case 225: chosen = 224; break;   /* desert2 -> desert */
+	case 228: chosen = 227; break;   /* swamp -> rainforest */
+	case 229: chosen = 224; break;   /* subtropical -> desert */
+	case 230: chosen = 226; break;   /* mountainWoods -> mountain */
+	case 232: chosen = 231; break;   /* hauntedWoodlands -> woodlands */
+	default:
+		return -1;
+	}
+	if (set_has_default(climate_at(swap, chosen)))
+		return chosen;
+	return -1;
+}
+
+/* Mountain climate: Balfiera, then Hammerfell when the biomes bundle is mounted. */
+static const LfDfmodSwapSet *
+mountain_set(
+	const LfDfmodMaterialSwap *swap,
+	const LfDfmodSwapSet      *mountain,
+	const gchar               *region_name,
+	gboolean                   biomes_mounted
+){
+	const LfDfmodSwapSet *balfiera;
+	const LfDfmodSwapSet *hammerfell;
+
+	balfiera = &swap->climates[LF_DFMOD_SWAP_BALFIERA];
+	hammerfell = &swap->climates[LF_DFMOD_SWAP_HAMMERFELL];
+	if (region_is(region_name, "Isle of Balfiera") && set_has_any(balfiera))
+		return balfiera;
+	if (biomes_mounted && region_is_hammerfell(region_name) && set_has_any(hammerfell))
+		return hammerfell;
+	if (!biomes_mounted && region_is_hammerfell(region_name) && set_has_any(balfiera))
+		return balfiera;
+	return mountain;
+}
+
 const GArray *
 lf_dfmod_material_swap_pick(
 	const LfDfmodMaterialSwap *swap,
 	gint                       world_climate,
 	const gchar               *region_name,
-	gboolean                   hammerfell,
+	gboolean                   biomes_mounted,
 	gboolean                   winter
 ){
 	const LfDfmodSwapSet *set;
+	gint resolved;
 	guint i;
 
 	g_return_val_if_fail(swap != NULL, NULL);
 
-	set = NULL;
 	if (swap->kind == LF_DFMOD_SWAP_BY_REGION) {
+		set = NULL;
 		for (i = 0; region_name != NULL && swap->regions != NULL && i < swap->regions->len; i++) {
 			const LfDfmodSwapRegion *r;
 
@@ -459,16 +619,47 @@ lf_dfmod_material_swap_pick(
 				break;
 			}
 		}
-	} else if (world_climate >= 223 && world_climate <= 232) {
-		set = &swap->climates[world_climate - 223];
-		/* a mountain in Hammerfell has an entry of its own in the RMB
-		 * Resource Pack's documents (sandier rock) */
-		if (hammerfell && world_climate == 226 && swap->climates[LF_DFMOD_SWAP_HAMMERFELL].present)
-			set = &swap->climates[LF_DFMOD_SWAP_HAMMERFELL];
+		return season_slots(set, winter);
 	}
+
+	if (is_rmb_swap(swap)) {
+		gboolean snows;
+
+		resolved = rmb_resolve(swap, world_climate);
+		set = resolved >= 0 ? climate_at(swap, resolved) : NULL;
+		/*
+		 * Hammerfell and Balfiera apply to the Mountain climate even
+		 * when that climate's own defaultMaterials is empty.  They do
+		 * not apply to a mountainWoods that fell back onto mountain.
+		 */
+		if (world_climate == 226)
+			set = mountain_set(swap, set, region_name, biomes_mounted);
+		else if (set == NULL)
+			return NULL;
+		snows = world_climate != 224 && world_climate != 225 && world_climate != 229;
+		return season_slots(set, winter && snows);
+	}
+
+	if (is_det_runtime(swap) && world_climate == 223) {
+		/* DET in an ocean climate uses haunted woodlands, not the ocean key */
+		if (set_has_default(climate_at(swap, 232)))
+			world_climate = 232;
+		else
+			world_climate = 231;
+	}
+	set = climate_at(swap, world_climate);
 	if (set == NULL || !set->present)
 		return NULL;
-	return winter ? set->winter : set->normal;
+	return season_slots(set, winter);
+}
+
+gboolean
+lf_dfmod_rmb_climate_snows(gint world_climate)
+{
+	/* unset follows the calendar; the three hot climates never snow */
+	if (world_climate < 0)
+		return TRUE;
+	return world_climate != 224 && world_climate != 225 && world_climate != 229;
 }
 
 gboolean

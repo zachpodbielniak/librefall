@@ -3095,6 +3095,9 @@ build_town(
 	lf_model_registry_set_location(lf_assets_get_model_registry(assets), TRUE, climate.world_climate,
 	                               (gint)lf_location_get_region_index(location), season == LF_WORLD_SEASON_WINTER);
 	scene = lf_scene_new(assets, hooks);
+	/* crop fields and winter smoke read the climate while the block is built */
+	lf_scene_set_rmb_climate(scene, climate.world_climate);
+	lf_scene_set_season(scene, season);
 	g_assert_true(lf_location_builder_build(scene, blocks, location, &options, &error));
 	g_assert_no_error(error);
 	return scene;
@@ -3115,6 +3118,7 @@ count_crop_flats(
 		guint record;
 
 		if (lf_scene_get_flat(scene, i, &archive, &record, NULL) &&
+		    !lf_scene_flat_is_scenery(scene, i) &&
 		    g_hash_table_contains(crops, GUINT_TO_POINTER((archive << 16) | record)))
 			n++;
 	}
@@ -3337,10 +3341,23 @@ test_packs_behaviours(void)
 	g_test_message("material swaps: %u entr(ies), %u slot(s) (%u by region): %u a mod material, %u a Daggerfall "
 	               "texture, %u named nowhere", swap_entries, swap_slots, regions_slots, named_slots, df_slots,
 	               g_hash_table_size(unresolved));
-	for (i = 0; i < LF_DFMOD_SWAP_CLIMATES; i++)
+	for (i = 0; i < LF_DFMOD_SWAP_CLIMATES; i++) {
+		guint climate;
+		const gchar *note;
+
+		if (i == LF_DFMOD_SWAP_HAMMERFELL) {
+			climate = 226;
+			note = " (Hammerfell mountains)";
+		} else if (i == LF_DFMOD_SWAP_BALFIERA) {
+			climate = 226;
+			note = " (Isle of Balfiera)";
+		} else {
+			climate = 223u + i;
+			note = "";
+		}
 		g_test_message("winter slots differing from the summer ones, CLIMATE.PAK %u%s: %u",
-		               i == LF_DFMOD_SWAP_HAMMERFELL ? 226u : 223u + i,
-		               i == LF_DFMOD_SWAP_HAMMERFELL ? " (Hammerfell mountains)" : "", swapped_slots[i]);
+		               climate, note, swapped_slots[i]);
+	}
 	g_hash_table_iter_init(&iter, unresolved);
 	while (g_hash_table_iter_next(&iter, &key, &value))
 		g_test_message("swap texture no bundle ships: %s (%u slot(s)): the prefab's own material is drawn",
@@ -3394,6 +3411,26 @@ test_packs_behaviours(void)
 	g_assert_cmpuint(g_hash_table_size(unresolved), <=, 1);
 
 	registry = lf_world_data_get_for_vfs(vfs);
+	if (pack_present("fixed-desert-architecture")) {
+		g_autofree gchar *variant = NULL;
+		gboolean found;
+
+		found = FALSE;
+		for (i = 0; i < mods->len; i++)
+			found = found || lf_dfmod_is_fixed_desert_architecture((LfDfmod *)g_ptr_array_index(mods, i));
+		g_assert_true(found);
+		g_assert_true(lf_world_data_select_variant(registry, "THIEBL00.RMB.json@20-2", "_bubissidata"));
+		variant = lf_world_data_get_variant(registry, "THIEBL00.RMB.json@20-2");
+		g_assert_cmpstr(variant, ==, "_bubissidata");
+	}
+	if (pack_present("world-of-daggerfall")) {
+		gboolean found;
+
+		found = FALSE;
+		for (i = 0; i < mods->len; i++)
+			found = found || lf_dfmod_is_wod_biomes((LfDfmod *)g_ptr_array_index(mods, i));
+		g_assert_true(found);
+	}
 	blocks_path = lf_fs_find_child_ci(arena2, "BLOCKS.BSA");
 	maps_path = lf_fs_find_child_ci(arena2, "MAPS.BSA");
 	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
@@ -3454,11 +3491,16 @@ test_packs_behaviours(void)
 				guint classic;
 				guint s;
 				guint f;
+				gboolean snow_picture;
 
+				/* RMB crop fields already wear 511/22; do not dress them as DET plants */
+				snow_picture = lf_assets_get_flat_frame_count(assets, 511, 22) > 0;
 				classic = 0;
 				for (f = 0; f < lf_scene_get_flat_count(summer); f++) {
 					guint fa;
 
+					if (lf_scene_flat_is_scenery(summer, f))
+						continue;
 					if (lf_scene_get_flat(summer, f, &fa, NULL, NULL) && fa == LF_HARVEST_CLASSIC_ARCHIVE) {
 						lf_scene_set_flat_seasonal_look(summer, f, LF_WORLD_SEASON_WINTER,
 						                                LF_HARVEST_WINTER_ARCHIVE, LF_HARVEST_WINTER_RECORD);
@@ -3476,7 +3518,16 @@ test_packs_behaviours(void)
 
 						g_assert_true(lf_scene_get_flat(summer, f, &fa, &fr, NULL));
 						g_assert_true(lf_scene_get_flat_look(summer, f, &la, &lr));
-						if (fa == 10035 && pack_present("expanded-textures")) {
+						if (lf_scene_flat_is_scenery(summer, f)) {
+							if (seasons[s] == LF_WORLD_SEASON_WINTER && snow_picture &&
+							    lf_dfmod_rmb_climate_snows(lf_scene_get_rmb_climate(summer))) {
+								g_assert_cmpuint(la, ==, 511);
+								g_assert_cmpuint(lr, ==, 22);
+							} else {
+								g_assert_cmpuint(la, ==, fa);
+								g_assert_cmpuint(lr, ==, fr);
+							}
+						} else if (fa == 10035 && pack_present("expanded-textures")) {
 							g_assert_cmpuint(la, ==, grown[s]);
 							g_assert_cmpuint(lr, ==, fr);
 						} else if (fa == LF_HARVEST_CLASSIC_ARCHIVE) {
@@ -3576,6 +3627,10 @@ test_packs_behaviours(void)
 		LfBuildOptions options;
 		guint before;
 		guint index;
+		guint scenery;
+		guint matching;
+		guint f;
+		gboolean snow_picture;
 
 		g_assert_true(lf_blocks_file_find_block(blocks, "FARMAA10.RMB", &index));
 		block = lf_blocks_file_get_rmb(blocks, index, &error);
@@ -3584,13 +3639,48 @@ test_packs_behaviours(void)
 		lf_build_options_init(&options);
 		lf_model_registry_set_location(lf_assets_get_model_registry(assets), TRUE, 231, -1, FALSE);
 		scene = lf_scene_new(assets, hooks);
+		lf_scene_set_rmb_climate(scene, 231);
+		lf_scene_set_season(scene, LF_WORLD_SEASON_SUMMER);
 		before = count_archive_flats(scene, 301);
 		g_assert_true(lf_location_builder_add_rmb(scene, block, 0, 0, &options, &error));
 		g_assert_no_error(error);
-		g_test_message("FARMAA10.RMB (Beautiful Villages): %u crop flat(s) of TEXTURE.301 laid, %u harvestable",
-		               count_archive_flats(scene, 301) - before, count_crop_flats(scene, crops));
+		scenery = 0;
+		matching = 0;
+		for (f = 0; f < lf_scene_get_flat_count(scene); f++) {
+			guint archive;
+			guint record;
+
+			if (!lf_scene_get_flat(scene, f, &archive, &record, NULL))
+				continue;
+			if (!g_hash_table_contains(crops, GUINT_TO_POINTER((archive << 16) | record)))
+				continue;
+			matching++;
+			if (lf_scene_flat_is_scenery(scene, f))
+				scenery++;
+		}
+		g_test_message("FARMAA10.RMB (Beautiful Villages): %u crop flat(s) of TEXTURE.301 laid, %u scenery, %u harvestable",
+		               count_archive_flats(scene, 301) - before, scenery, count_crop_flats(scene, crops));
 		g_assert_cmpuint(count_archive_flats(scene, 301), >, before + 100);
-		g_assert_cmpuint(count_crop_flats(scene, crops), >, 100);
+		g_assert_cmpuint(scenery, >, 100);
+		g_assert_cmpuint(count_crop_flats(scene, crops), ==, matching - scenery);
+		snow_picture = lf_assets_get_flat_frame_count(assets, 511, 22) > 0;
+		if (snow_picture) {
+			gboolean found;
+
+			lf_scene_set_season(scene, LF_WORLD_SEASON_WINTER);
+			found = FALSE;
+			for (f = 0; f < lf_scene_get_flat_count(scene); f++) {
+				guint la;
+				guint lr;
+
+				if (!lf_scene_flat_is_scenery(scene, f))
+					continue;
+				g_assert_true(lf_scene_get_flat_look(scene, f, &la, &lr));
+				if (la == 511 && lr == 22)
+					found = TRUE;
+			}
+			g_assert_true(found);
+		}
 	}
 
 	/* --- crops-parity: a Beautiful Villages temple's garden: DET's

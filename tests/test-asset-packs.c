@@ -254,8 +254,20 @@ test_catalog_resolve(void)
 
 	world = lf_asset_catalog_resolve(catalog, "world-of-daggerfall,expanded-textures", &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(world->len, ==, 2);
-	g_assert_cmpint(index_of(world, "expanded-textures"), ==, 0);
+	/*
+	 * World of Daggerfall requires the villages pack, and that pack
+	 * requires Rosy's Resources, New Paintings, the windmills, the
+	 * harvestable crops and Fixed Desert Architecture.  Catalogue
+	 * order puts every requirement first, so expanded textures is
+	 * third.
+	 */
+	g_assert_cmpuint(world->len, ==, 9);
+	g_assert_cmpint(index_of(world, "rmb-resource-pack"), ==, 0);
+	g_assert_cmpint(index_of(world, "expanded-textures"), ==, 2);
+	g_assert_cmpint(index_of(world, "rosys-resources"), <, index_of(world, "beautiful-villages"));
+	g_assert_cmpint(index_of(world, "new-paintings"), <, index_of(world, "beautiful-villages"));
+	g_assert_cmpint(index_of(world, "beautiful-villages"), <, index_of(world, "world-of-daggerfall"));
+	g_assert_cmpint(index_of(world, "beautiful-cities"), ==, -1);
 
 	all = lf_asset_catalog_resolve(catalog, "all", &error);
 	g_assert_no_error(error);

@@ -18,6 +18,7 @@
 #include "world/lf-scene-private.h"
 #include "world/lf-scene-geometry-private.h"
 #include "formats/lf-mesh-private.h"
+#include "mod/lf-dfmod-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -66,30 +67,23 @@ lf_scene_geometry_door_type(
 	}
 }
 
+/* a field cannot walk forever if a setting makes the spacing tiny */
+#define LF_CROP_FIELD_MAX_STEPS (256)
+
+/* the winter picture of an RMB crop field (not DET's snowy plant) */
+#define LF_CROP_WINTER_ARCHIVE (511u)
+#define LF_CROP_WINTER_RECORD  (22u)
+
 /*
- * lay_crop_field:
- * pack-behaviours: the RMB Resource Pack's RMBCropBillboardBatch.  The
- * field is @batch->range metres (engine model X and -Z, Unity's X and Z)
- * centred on the model's origin, a crop every 1 / density metres, each
- * moved by up to half the noise of a spacing either way by a hash of its
- * cell (the same field every build), on the model's level; a crop within
- * the overlap radius of a model the builder already placed (a farmhouse,
- * a well) is left out.  The billboards are ordinary scene flats, so the
- * harvest reads them like any crop (docs/items/harvesting.org).
- */
-/*
- * crop_density_factor:
- * dfmod-settings: the RMB Resource Pack's CropDensity ("Sets the density
- * of crops in cropfields", a slider of 1 .. 10, default 6) of the bundle
- * the field came from, as a factor on the component's own gridDensity:
- * the setting is read as crops per area, so at the default the field is
- * the component's grid exactly and at 3 it has half the crops (the
- * spacing times the square root of 2).  The player's value from the
- * settings window applies to every field laid after the change.  1
- * without the bundle or the key.
+ * crop_density:
+ * The RMB Resource Pack's CropDensity ("Sets the density of crops in
+ * cropfields", 1 .. 10, published default 6).  No bundle and no key
+ * both use 6: that is the value the pack ships, not a factor of 1.
+ * The player's value from the settings window applies to every field
+ * laid after the change.
  */
 gfloat
-lf_scene_geometry_crop_density_factor(const gchar *settings_mod)
+lf_scene_geometry_crop_density(const gchar *settings_mod)
 {
 	g_autoptr(LfDfmod) pack = NULL;
 	LfModSetting *setting;
@@ -97,22 +91,102 @@ lf_scene_geometry_crop_density_factor(const gchar *settings_mod)
 	gdouble value;
 	gdouble base;
 
-	if (settings_mod == NULL)
-		return 1.0f;
-	pack = lf_dfmod_lookup(settings_mod);
-	setting = pack != NULL ? lf_dfmod_find_setting(pack, NULL, "CropDensity") : NULL;
-	if (setting == NULL || (lf_mod_setting_get_kind(setting) != LF_MOD_SETTING_KIND_INT &&
-	                        lf_mod_setting_get_kind(setting) != LF_MOD_SETTING_KIND_FLOAT))
-		return 1.0f;
-	fallback = lf_mod_setting_get_default(setting);
-	base = g_variant_is_of_type(fallback, G_VARIANT_TYPE_INT64) ? (gdouble)g_variant_get_int64(fallback)
-	                                                           : g_variant_get_double(fallback);
-	value = lf_dfmod_get_setting_double(pack, NULL, "CropDensity", base);
-	if (!(base > 0.0) || !(value > 0.0))
-		return 1.0f;
-	return (gfloat)CLAMP(sqrt(value / base), 0.1, 4.0);
+	value = 6.0;
+	if (settings_mod != NULL) {
+		pack = lf_dfmod_lookup(settings_mod);
+		setting = pack != NULL ? lf_dfmod_find_setting(pack, NULL, "CropDensity") : NULL;
+		if (setting != NULL &&
+		    (lf_mod_setting_get_kind(setting) == LF_MOD_SETTING_KIND_INT ||
+		     lf_mod_setting_get_kind(setting) == LF_MOD_SETTING_KIND_FLOAT)) {
+			fallback = lf_mod_setting_get_default(setting);
+			if (g_variant_is_of_type(fallback, G_VARIANT_TYPE_INT64))
+				base = (gdouble)g_variant_get_int64(fallback);
+			else if (g_variant_is_of_type(fallback, G_VARIANT_TYPE_DOUBLE))
+				base = g_variant_get_double(fallback);
+			else
+				base = 6.0;
+			value = lf_dfmod_get_setting_double(pack, NULL, "CropDensity", base);
+		}
+	}
+	if (!(value > 0.0))
+		value = 6.0;
+	return (gfloat)CLAMP(value, 1.0, 10.0);
 }
 
+/*
+ * The climate's records in TEXTURE.301.  initialTextureRecord 0 draws
+ * the pair; any other value draws only the second, except desert and
+ * desert2 which have one record.  Winter (not desert, desert2 or
+ * subtropical) draws 511/22 on top.  FALSE when the scene has no
+ * climate: the caller keeps the component's own texture.
+ */
+gboolean
+lf_scene_geometry_crop_records(
+	gint      climate,
+	guint     initial_record,
+	guint    *archive,
+	guint    *records,
+	guint    *n_records,
+	gboolean *winter_plant
+){
+	gboolean pair;
+
+	g_return_val_if_fail(archive != NULL, FALSE);
+	g_return_val_if_fail(records != NULL, FALSE);
+	g_return_val_if_fail(n_records != NULL, FALSE);
+
+	if (climate < 223 || climate > 232)
+		return FALSE;
+	*archive = 301;
+	if (winter_plant != NULL)
+		*winter_plant = climate != 224 && climate != 225 && climate != 229;
+	pair = initial_record == 0;
+	switch (climate) {
+	case 226: /* mountain */
+		records[0] = pair ? 0u : 1u;
+		records[1] = 1;
+		*n_records = pair ? 2u : 1u;
+		break;
+	case 224: /* desert */
+		records[0] = 2;
+		*n_records = 1;
+		break;
+	case 225: /* desert2 */
+		records[0] = 20;
+		*n_records = 1;
+		break;
+	case 229: /* subtropical */
+		records[0] = pair ? 3u : 4u;
+		records[1] = 4;
+		*n_records = pair ? 2u : 1u;
+		break;
+	case 227: /* rainforest */
+	case 228: /* swamp */
+		records[0] = pair ? 7u : 8u;
+		records[1] = 8;
+		*n_records = pair ? 2u : 1u;
+		break;
+	default: /* temperate: woodlands, ocean, haunted, mountain woods */
+		records[0] = pair ? 19u : 21u;
+		records[1] = 21;
+		*n_records = pair ? 2u : 1u;
+		break;
+	}
+	return TRUE;
+}
+
+/*
+ * lay_crop_field:
+ * The RMB Resource Pack's RMBCropBillboardBatch.  Spacing is
+ * 1 / (gridDensity * CropDensity * 0.1).  The grid runs from
+ * -(int)range/2 to +(int)range/2 inclusive, stepping by that spacing.
+ * Noise is ±noiseAmount metres (a stable hash; the pack's random is
+ * global and is not reproduced).  A crop within the overlap radius of
+ * a compact model already placed is left out.  The quads are scenery:
+ * they are not harvestable.  With a climate set, the texture is the
+ * climate's TEXTURE.301 record, and winter (outside the hot climates)
+ * draws 511/22.
+ */
 static guint
 lay_crop_field(
 	LfScene               *scene,
@@ -121,19 +195,38 @@ lay_crop_field(
 ){
 	gfloat density;
 	gfloat spacing;
-	gint n[2];
+	gfloat half[2];
+	gfloat x;
+	gfloat z;
 	guint placed;
 	guint left_out;
 	guint32 salt;
-	gint i;
-	gint j;
 	guint k;
+	gint sx;
+	gint sz;
+	guint archive;
+	guint records[2];
+	guint n_records;
+	gboolean winter_plant;
+	gint climate;
 
-	/* dfmod-settings: the player's CropDensity scales the grid */
-	density = batch->density * lf_scene_geometry_crop_density_factor(batch->settings_mod);
-	spacing = 1.0f / density;
-	n[0] = MAX((gint)floorf(batch->range[0] * density), 1);
-	n[1] = MAX((gint)floorf(batch->range[1] * density), 1);
+	density = lf_scene_geometry_crop_density(batch->settings_mod);
+	if (!(batch->density > 0.0f))
+		return 0;
+	spacing = 1.0f / (batch->density * density * 0.1f);
+	if (!(spacing > 1e-4f))
+		return 0;
+	half[0] = (gfloat)((gint)batch->range[0] / 2);
+	half[1] = (gfloat)((gint)batch->range[1] / 2);
+	climate = lf_scene_get_rmb_climate(scene);
+	winter_plant = FALSE;
+	if (!lf_scene_geometry_crop_records(climate, batch->record, &archive, records, &n_records,
+	                                    &winter_plant)) {
+		archive = batch->archive;
+		records[0] = batch->record;
+		n_records = 1;
+		winter_plant = FALSE;
+	}
 	/* the field's salt: where it stands, to the centimetre */
 	salt = 2166136261u;
 	for (k = 0; k < 3; k++) {
@@ -142,8 +235,12 @@ lay_crop_field(
 	}
 	placed = 0;
 	left_out = 0;
-	for (j = 0; j < n[1]; j++) {
-		for (i = 0; i < n[0]; i++) {
+	sx = 0;
+	x = -half[0];
+	while (x <= half[0] + 1e-3f && sx < LF_CROP_FIELD_MAX_STEPS) {
+		sz = 0;
+		z = -half[1];
+		while (z <= half[1] + 1e-3f && sz < LF_CROP_FIELD_MAX_STEPS) {
 			g_autoptr(GError) error = NULL;
 			gfloat local[3];
 			gfloat at[3];
@@ -151,18 +248,20 @@ lay_crop_field(
 			gfloat jx;
 			gfloat jz;
 			guint p;
+			guint rec;
+			guint index;
 			gboolean clear;
 
-			/* two jitters from a hash of the cell */
-			h = salt ^ ((guint32)i * 73856093u) ^ ((guint32)j * 19349663u);
+			/* ±noiseAmount metres, from a hash of the cell */
+			h = salt ^ ((guint32)sx * 73856093u) ^ ((guint32)sz * 19349663u);
 			h ^= h >> 13;
 			h *= 0x5bd1e995u;
 			h ^= h >> 15;
-			jx = ((gfloat)(h & 0xffffu) / 65535.0f - 0.5f) * batch->noise * spacing;
-			jz = ((gfloat)(h >> 16) / 65535.0f - 0.5f) * batch->noise * spacing;
-			local[0] = ((gfloat)i + 0.5f) * spacing - 0.5f * (gfloat)n[0] * spacing + jx;
+			jx = ((gfloat)(h & 0xffffu) / 65535.0f * 2.0f - 1.0f) * batch->noise;
+			jz = ((gfloat)((h >> 16) & 0xffffu) / 65535.0f * 2.0f - 1.0f) * batch->noise;
+			local[0] = x + jx;
 			local[1] = 0.0f;
-			local[2] = -(((gfloat)j + 0.5f) * spacing - 0.5f * (gfloat)n[1] * spacing + jz);
+			local[2] = -(z + jz);
 			lf_transform_apply(engine, local, at);
 
 			/* the overlap check against the models already standing */
@@ -184,18 +283,30 @@ lay_crop_field(
 			}
 			if (!clear) {
 				left_out++;
-				continue;
+			} else {
+				/* one record, or a stable pick among the climate's pair */
+				rec = records[n_records <= 1 ? 0 : (h % n_records)];
+				index = lf_scene_get_flat_count(scene);
+				if (!lf_scene_add_flat(scene, archive, rec, at, &error)) {
+					g_debug("crop field: TEXTURE.%03u %u: %s; the field stops", archive, rec,
+					        error->message);
+					return placed;
+				}
+				/* a plain quad: the harvest does not pick it */
+				lf_scene_set_flat_scenery(scene, index, TRUE);
+				if (winter_plant)
+					lf_scene_set_flat_seasonal_look(scene, index, LF_WORLD_SEASON_WINTER,
+					                                LF_CROP_WINTER_ARCHIVE, LF_CROP_WINTER_RECORD);
+				placed++;
 			}
-			if (!lf_scene_add_flat(scene, batch->archive, batch->record, at, &error)) {
-				g_debug("crop field: TEXTURE.%03u %u: %s; the field stops", batch->archive, batch->record,
-				        error->message);
-				return placed;
-			}
-			placed++;
+			z += spacing;
+			sz++;
 		}
+		x += spacing;
+		sx++;
 	}
-	g_debug("crop field: %u crop(s) of TEXTURE.%03u %u laid, %u left out beside models", placed,
-	        batch->archive, batch->record, left_out);
+	g_debug("crop field: %u crop(s) of TEXTURE.%03u laid, %u left out beside models", placed,
+	        archive, left_out);
 	return placed;
 }
 
