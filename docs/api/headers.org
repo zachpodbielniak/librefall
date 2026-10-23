@@ -251,6 +251,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | Header | Documented in |
 |--------+---------------|
 | =items/lf-chalk.h= | [[file:../items/chalk.org][items/chalk.org]] |
+| =items/lf-harvest.h= | [[file:../items/harvesting.org][items/harvesting.org]] |
 | =items/lf-thief-gear.h= | [[file:../items/thief-gear.org][items/thief-gear.org]] |
 | =items/lf-container.h= | [[file:../items/containers.org][items/containers.org]] |
 | =items/lf-enchant.h= | [[file:../items/magic.org][items/magic.org]] |

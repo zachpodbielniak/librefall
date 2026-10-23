@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall items m3
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-22T22:00:00-04:00
 #+version: 0.1.0
 
 Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw()= / =lf_loot_system_release_gpu()=) and runs in the hermetic tests (=tests/test-items.c=).  Item names, weights, prices, condition and textures come from the user's FALL.EXE (=LfItemsFile=, U3.1); the numbers no Daggerfall file holds in a readable form live in =data/tables/item-groups.yaml= and =data/tables/loot.yaml= (=LfTables=, U3.2).
@@ -23,6 +23,7 @@ Everything under =src/items/= is headless (GPU-free except =lf_loot_system_draw(
 - [[file:magic.org][magic.org]] (M5, U5.5): enchantments in play (=lf-enchant.h=: payloads, held effects, strikes, magic rounds, rerolls, wear, the item maker), MAGIC.DEF magic items and artifacts (=lf-magic-items.h=), potions (=lf-potion.h=: recipes, drinking, brewing), magic loot, the inventory's use mode
 - [[file:chalk.org][chalk.org]] (M23, U23.4): =items.chalk=, a piece of chalk from a general store, dungeon-floor marks that follow a slope, and those marks on the 3D automap (=lf-chalk.h=)
 - [[file:thief-gear.org][thief-gear.org]] (M23, U23.5): five tools a fence sells when =rules.skulduggery= is on (=lf-thief-gear.h=; the rolls are in [[file:../crime/skulduggery.org][crime/skulduggery.org]])
+- [[file:harvesting.org][harvesting.org]] (pack-behaviours): the crops DET Harvestable Crops names give an ingredient in season and grow back; the save section =harvest= (=lf-harvest.h=)
 
 Hooks: =item-picked-up= and =inventory-changed= ([[file:../hooks/reference.org][hooks/reference.org]]).  Script API: =lf.items.*= ([[file:../mods/scripting-api.org][mods/scripting-api.org]]).  Ported code: [[file:../licenses.org][licenses.org]].
 

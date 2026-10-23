@@ -833,6 +833,7 @@
 #include "audio/lf-drafty-doors.h"
 #include "game/lf-seat.h"
 #include "items/lf-chalk.h"
+#include "items/lf-harvest.h"
 
 /* M23 (U23.5): bards, thief tools, little events, the city sheet */
 #include "society/lf-bards.h"

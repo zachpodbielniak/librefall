@@ -2064,6 +2064,9 @@ create_m7(LfSession *self)
 	lf_drafty_doors_attach(self);
 	lf_seat_attach(self);
 	lf_chalk_attach(self);
+	/* pack-behaviours: harvestable crops (save section "harvest"; idle
+	 * without a pack naming crops) */
+	lf_harvest_attach(self);
 	/* M23 (U23.5): singers, outdoor events, the city sheet, thief tools.
 	 * None of these adds a save section. */
 	lf_bards_attach(self);
@@ -2457,6 +2460,9 @@ run_tick_body(
 		                                  overworld != NULL && ground == LF_SCENE_OBJECT_LOAD_ID_NONE &&
 		                                  lf_overworld_get_tile_at(overworld, feet[0], feet[2], &record) &&
 		                                  record == 0);
+		/* pack-behaviours: rivers and ponds are water volumes to dive in */
+		if (self->movement != NULL)
+			lf_movement_lay_inland_water(self->movement, overworld);
 	}
 
 	/* --- doors, platforms and their collision --- */

@@ -1,0 +1,63 @@
+#+title: Harvesting crops
+#+description: The crops DET Harvestable Crops names give an ingredient when the player activates them in season, then grow back; the save section "harvest" (pack-behaviours)
+#+authors: Zach Podbielniak
+#+categories: librefall items mods
+#+created: 2026-10-22T22:00:00-04:00
+#+updated: 2026-10-22T22:00:00-04:00
+#+version: 0.1.0
+
+* What it does
+
+With DET Harvestable Crops installed ([[file:../assets/fetching.org][assets/fetching.org]]), the crop flats in fields and gardens can be picked.  The player activates a crop (the activate key, aiming at it, within =LF_HARVEST_REACH=, 3.2 m, classic's reach): in season the crop's ingredient goes into the pack ("You pick Twigs."), and the crop is gone until it grows back; out of season nothing comes of it ("Nothing is ready to pick at this time of year."); a crop already picked says when it grows back ("This has been picked; it grows back in 7 days.").  A crop that is not one of the pack's is left to the rest of the activation (doors, searchables), as before.
+
+Nothing is harvestable without the pack: the crops are named by its data, never by librefall.  =LfHarvest= (=src/items/lf-harvest.h=) is attached to every session and idles while no mounted bundle names a crop.
+
+* Where the crops come from
+
+DET Harvestable Crops ships a billboard prefab per crop flat ("=<archive>_<record>=": TEXTURE.301 records 0 .. 23, Daggerfall's "Crops", and DET's own archive 10035 records 0 .. 11) whose =DETHarvestableCrop= component the mod builder moved into =<archive>_<record>.imported= ([[file:../mods/models.org][mods/models.org]], "Behaviours").  Its fields are the whole of what librefall reads:
+
+| Field | Example | Use |
+|-------+---------+-----|
+| =Archive=, =Record= | 10035, 0 | the crop flat |
+| =validSeasons= | ="Fall"=, ="Summer,Fall"=, ="Spring,Summer,Fall"= | the seasons it yields in (Daggerfall's: Morning Star .. Sun's Dawn winter, First Seed .. Second Seed spring, Midyear .. Last Seed summer, Hearthfire .. Sun's Dusk fall) |
+| =IngredientGroup= | ="PlantIngredients1"= | which of the next two the crop gives |
+| =PlantIngredients1=, =PlantIngredients2= | ="Green_berries"=, ="White_poppy"= | Daggerfall Unity's names of the plant ingredients of each group |
+| =CustomIngredient= | 759 | the mod's own item template (see below) |
+
+=lf_dfmod_read_crops()= (=src/mod/lf-dfmod-behaviours.c=) reads them from every mounted bundle (the first bundle naming a flat wins it); a component whose seasons or ingredient do not read is logged and skipped.  The installed pack has 36 (24 of TEXTURE.301, 12 of 10035).
+
+The crops stand wherever the data places those flats: Daggerfall's own blocks (farm and town gardens of TEXTURE.301), Beautiful Cities' and Beautiful Villages' blocks (TEXTURE.301 and 10035), and the crop fields of the RMB Resource Pack's =RMBCropBillboardBatch= (its four field prefabs 53211 .. 53214, placed by Beautiful Villages' farm blocks: a grid of TEXTURE.301 record 0, [[file:../mods/models.org][mods/models.org]]).  Every such flat is an ordinary scene flat, so a city's thousands cost nothing until the player activates: the ray then looks at the crop flats of the active space only, a cheap distance test first.
+
+* The harvest
+
+=lf_harvest_flat()=, in this order:
+
+1. *Picked* and not grown back: refused, with the days left.
+2. *Out of season* (=lf_world_time_get_season()= not among =validSeasons=): refused.
+3. *A farm's crop*: with the pack's =NeedReputation= setting (its default, true) a crop in a location's pixel belongs to its farm or town, and a player the region thinks ill of (=lf_crime_system_get_legal_reputation()= below 0) is refused ("The farmer does not want you here.").
+4. *The roll*: the pack's description ties the harvest to skill without naming one; librefall rolls the player's Medical skill (Daggerfall's knowledge of plants and their uses): a success at 50 % plus half the skill (50 % untrained, 100 % at 100), more of it with skill (one more at 50 and at 100); with the pack's =AlwaysSuccesful= setting every pick succeeds.  A failed roll finds nothing of value, and the crop is spent all the same.
+5. *The ingredient*: the template of the =IngredientGroup='s plant ingredient whose FALL.EXE name matches Daggerfall Unity's name with the underscores as spaces ("Green_berries" is "Green berries"), built with =lf_item_new()= and put in the pack.
+
+The crop's =CustomIngredient= (750 .. 760 in the pack: Cherries, Pear, Plum, Peach, Olives, Red grapes, White grapes, Cabbage head, Bundle of wheat, Grain, Tomato, from its =ItemTemplates.json=) names an item template of the mod's own.  librefall has no such template (its own custom templates, [[file:custom-items.org][custom-items.org]], are fixed rows of librefall's table), and registering the pack's would make items that exist only while the pack is installed (a save holding one would not load without it) with no alchemy of their own; the crop gives its =IngredientGroup='s Daggerfall ingredient instead (Twigs for the grain and the cabbage, the grapes' Twigs, ...).
+
+* The picked look and growing back
+
+Neither the pack nor the game has a picture of a picked crop: TEXTURE.301's 24 records are all growing plants (sheaves, corn, sunflowers, vines, cabbages, flowers, berries) and DET ships frame 0 of each 10035 record only.  A picked crop is therefore hidden (=lf_scene_set_flat_visible()=), keeping its index, until it grows back.
+
+It grows back after the pack's =GrowDays= setting (10 days, "Harvested crops are unlootable for this number of days") of game time, read from the bundle's =modsettings= with the other two settings (=lf_dfmod_read_setting_int()=, =lf_dfmod_read_setting_bool()=); =LF_HARVEST_GROW_DAYS= (10) when the bundle has none.  =lf_harvest_update()= (every =post-update=) shows the crops whose time came and forgets them; the pixels that stream in (=LfOverworld::pixel-loaded=) and an interior or dungeon scene entered hide the crops picked there.
+
+A crop is keyed by its space and its scene position to the centimetre: =exterior:X,Y|301.0@x,y,z= in a streamed map pixel (its scene's frame is the pixel's location anchor, the same every game), =lf_world_get_space_key()= elsewhere (=lf_harvest_flat_key()=).
+
+* Save
+
+Section =harvest=, version 1 (=LF_SAVE_VERSION_HARVEST=, [[file:../save/conversion.org][save/conversion.org]]): an =a{sv}= with =picked= =a(st)=, each picked crop's key and the game second it grows back.  The section is validated whole before anything changes (a key without its space is refused, =LF_ERROR_INVALID_DATA=).  A save without it has nothing picked; a new game forgets every pick.  No step converts anything: the section is new.
+
+* Licences
+
+DET Harvestable Crops (TheLacus, Ninelan and carademono) and the Harvestable Crops mod it needs ship compiled code (=det harvestable crops.dll=) and no licence librefall could confirm; neither is read or run.  The behaviour is re-derived from the pack's data (the fields above, its mod settings and their descriptions, its text database's message keys) and the published description of Harvestable Crops; the messages are librefall's own words ([[file:../licenses.org][licenses.org]]).
+
+* Tests
+
+- =tests/test-harvest.c=: a synthetic bundle with two crops (summer and fall; spring) and a broken one, and mod settings (=GrowDays= 3, =AlwaysSuccesful=); a session outside the fixture's town with crop flats laid in the player's pixel.  =/harvest/crops= (the crops and settings read, the broken one skipped), =/harvest/give-refuse-regrow= (the ray picks the crop in front within reach, the ingredient in the pack, the crop hidden, "grows back in 3 days", a spring crop refused in summer, a flat that is no crop and a crop out of reach left alone, three days on shown and picked again, nothing in winter), =/harvest/save-load= (the pick round-trips a save; a malformed section is refused with nothing changed; a save without the section has nothing picked).
+- =tests/test-dfmod-prefab.c= =/dfmod-prefab/crop-field=: the crop field's grid, noise and overlap.
+- =tests/arena2/test-arena2-asset-packs.c= =/arena2/asset-packs/behaviours= (=make test-arena2=): the 36 crops read, the crop flats standing in Daggerfall and Arkbridge, a Beautiful Villages farm's field laid.
