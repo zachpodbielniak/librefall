@@ -655,6 +655,91 @@ lf_mod_settings_parse_schema(
 	return (GPtrArray *)g_steal_pointer(&settings);
 }
 
+/* a name of a setting not declared in mod.yaml (a .dfmod's "Section.Key"):
+ * any printable text up to 128 bytes */
+static gboolean
+valid_loose_name(const gchar *name)
+{
+	const gchar *p;
+
+	if (name == NULL || *name == '\0' || strlen(name) > 128 || !g_utf8_validate(name, -1, NULL))
+		return FALSE;
+	for (p = name; *p != '\0'; p++) {
+		if ((guchar)*p < 0x20 || *p == 0x7f)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+LfModSetting *
+lf_mod_setting_new(
+	const gchar         *name,
+	LfModSettingKind     kind,
+	const gchar         *label,
+	const gchar         *description,
+	GVariant            *default_value,
+	gdouble              minimum,
+	gdouble              maximum,
+	const gchar * const *choices,
+	GError             **error
+){
+	g_autoptr(LfModSetting) setting = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) local = NULL;
+	g_autoptr(GVariant) owned = NULL;
+
+	g_return_val_if_fail(default_value != NULL, NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	/* a floating default is consumed on every path, the refusals included */
+	owned = g_variant_ref_sink(default_value);
+
+	/* --- the name, the kind and the range --- */
+	if (!valid_loose_name(name)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "a setting name must be 1 .. 128 bytes of printable text");
+		return NULL;
+	}
+	if ((gint)kind < (gint)LF_MOD_SETTING_KIND_BOOL || (gint)kind > (gint)LF_MOD_SETTING_KIND_ENUM) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "setting '%s': unknown type %d", name,
+		            (gint)kind);
+		return NULL;
+	}
+	if (isnan(minimum) || isnan(maximum) || minimum > maximum) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "setting '%s': 'min' is above 'max'", name);
+		return NULL;
+	}
+	if (kind == LF_MOD_SETTING_KIND_ENUM && (choices == NULL || choices[0] == NULL)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "setting '%s': an enum needs choices", name);
+		return NULL;
+	}
+
+	setting = g_new0(LfModSetting, 1);
+	setting->ref_count = 1;
+	setting->name = g_strdup(name);
+	setting->kind = kind;
+	setting->label = g_strdup(label != NULL ? label : name);
+	setting->description = g_strdup(description);
+	setting->minimum = -G_MAXDOUBLE;
+	setting->maximum = G_MAXDOUBLE;
+	if (kind == LF_MOD_SETTING_KIND_INT || kind == LF_MOD_SETTING_KIND_FLOAT) {
+		setting->minimum = minimum;
+		setting->maximum = maximum;
+		setting->has_range = minimum > -G_MAXDOUBLE || maximum < G_MAXDOUBLE;
+	}
+	if (kind == LF_MOD_SETTING_KIND_ENUM)
+		setting->choices = g_strdupv((gchar **)choices);
+
+	/* --- the default must fit like any value --- */
+	value = lf_mod_setting_check_value(setting, default_value, &local);
+	if (value == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "default of %s", local->message);
+		return NULL;
+	}
+	setting->default_value = g_steal_pointer(&value);
+	return (LfModSetting *)g_steal_pointer(&setting);
+}
+
 /* =========================================================================
  * LfModSettings
  * ========================================================================= */
@@ -670,6 +755,7 @@ struct _LfModSettings {
 
 	GHashTable *mods;     /* mod id -> ModEntry */
 	GHashTable *pending;  /* mod id -> (name -> text): values without a schema */
+	GHashTable *titles;   /* mod id -> title shown by the settings window */
 	LfHookBus  *hooks;    /* owned, nullable */
 	gchar      *path;     /* nullable */
 };
@@ -708,6 +794,7 @@ lf_mod_settings_finalize(GObject *object)
 	self = LF_MOD_SETTINGS(object);
 	g_hash_table_unref(self->mods);
 	g_hash_table_unref(self->pending);
+	g_hash_table_unref(self->titles);
 	g_clear_object(&self->hooks);
 	g_free(self->path);
 	G_OBJECT_CLASS(lf_mod_settings_parent_class)->finalize(object);
@@ -736,6 +823,7 @@ lf_mod_settings_init(LfModSettings *self)
 	self->mods = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, mod_entry_free);
 	self->pending = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 	                                      (GDestroyNotify)g_hash_table_unref);
+	self->titles = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 }
 
 LfModSettings *
@@ -833,7 +921,7 @@ lf_mod_settings_register_mod(
 
 			value = lf_mod_setting_parse_value(setting, text, &error);
 			if (value == NULL)
-				g_debug("mod settings: %s: stored %s; using the default", mod_id, error->message);
+				g_message("mod settings: %s: stored %s; using the default", mod_id, error->message);
 		}
 		if (value == NULL)
 			value = g_variant_ref(setting->default_value);
@@ -1056,6 +1144,32 @@ lf_mod_settings_get_text(
 	if (setting == NULL || value == NULL)
 		return NULL;
 	return lf_mod_setting_format_value(setting, value);
+}
+
+void
+lf_mod_settings_set_title(
+	LfModSettings *self,
+	const gchar   *mod_id,
+	const gchar   *title
+){
+	g_return_if_fail(LF_IS_MOD_SETTINGS(self));
+	g_return_if_fail(mod_id != NULL);
+
+	if (title == NULL)
+		g_hash_table_remove(self->titles, mod_id);
+	else
+		g_hash_table_replace(self->titles, g_strdup(mod_id), g_strdup(title));
+}
+
+const gchar *
+lf_mod_settings_get_title(
+	LfModSettings *self,
+	const gchar   *mod_id
+){
+	g_return_val_if_fail(LF_IS_MOD_SETTINGS(self), NULL);
+	g_return_val_if_fail(mod_id != NULL, NULL);
+
+	return (const gchar *)g_hash_table_lookup(self->titles, mod_id);
 }
 
 /* stores an already checked value; notifies when it changed */
@@ -1328,7 +1442,7 @@ lf_mod_settings_load(
 
 				value = lf_mod_setting_parse_value(setting, value_text, &bad);
 				if (value == NULL)
-					g_debug("mod settings: %s: stored %s; using the default",
+					g_message("mod settings: %s: stored %s; using the default",
 					        (const gchar *)key, bad->message);
 			}
 			store_value(self, (const gchar *)key, entry, setting,

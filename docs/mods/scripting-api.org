@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods scripting
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-21T23:45:00-04:00
-#+version: 0.3.5
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.3.6
 
 =LfScriptApi= (=src/scripting/lf-script-api.h=) publishes librefall to one =LrgScripting= context.  The mod host installs one per script mod, owned by the mod id, before the entry point runs.  Host code can do the same for its own contexts:
 
@@ -872,7 +872,7 @@ The session's =LfBigContent=: the character's sigils and Firmament stars, super 
 
 ** lf.mod (=src/scripting/lf-script-api-mod.c=, M8 U8.7; [[file:settings.org][settings.org]])
 
-A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling mod.  Scripts not loaded by the mod host have no settings store and raise =LF_ERROR_UNSUPPORTED=.
+A mod's own settings (declared in its =mod.yaml=); =mod= defaults to the calling mod.  A Daggerfall Unity bundle's settings are reached with its settings id as =mod= and =Section.Key= as the name (=lf.mod.setting("Options.GrowDays", "dfmod:det harvestable crops")=, [[file:dfmod.org][dfmod.org]], "Mod settings").  Scripts not loaded by the mod host have no settings store and raise =LF_ERROR_UNSUPPORTED=.
 
 | Function | Returns | Notes |
 |----------+---------+-------|

@@ -288,14 +288,18 @@ gboolean lf_mesh_get_winter_only(LfMesh *self);
  * (engine model X and -Z, centred on the model's origin), each moved by
  * up to @noise of the spacing, none within @overlap metres of a model
  * standing in the field (lf_scene_geometry_add_static_mesh()).
+ * @settings_mod is the settings id of the bundle the prefab came from
+ * ("dfmod:NAME", interned, nullable): its CropDensity setting scales the
+ * field when it is laid (dfmod-settings).
  */
 typedef struct {
-	guint  archive;
-	guint  record;
-	gfloat density;
-	gfloat noise;
-	gfloat range[2];
-	gfloat overlap;
+	guint        archive;
+	guint        record;
+	gfloat       density;
+	gfloat       noise;
+	gfloat       range[2];
+	gfloat       overlap;
+	const gchar *settings_mod;
 } LfMeshCropBatch;
 
 /* @batch is copied (NULL clears) */

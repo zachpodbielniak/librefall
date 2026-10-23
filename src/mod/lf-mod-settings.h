@@ -230,6 +230,39 @@ lf_mod_setting_format_value(
 	GVariant     *value
 );
 
+/**
+ * lf_mod_setting_new:
+ * @name: the setting's name: printable text of 1 .. 128 bytes (looser
+ *   than mod.yaml's `[a-z0-9_-]+`: a .dfmod's "Section.Key")
+ * @kind: its type
+ * @label: (nullable): the label shown to the player, @name without one
+ * @description: (nullable): its description
+ * @default_value: the default (converted as lf_mod_setting_check_value()); a floating reference is consumed
+ * @minimum: the lowest value of an int or float, -G_MAXDOUBLE for none
+ * @maximum: the highest value of an int or float, G_MAXDOUBLE for none
+ * @choices: (array zero-terminated=1) (nullable): an enum's choices
+ * @error: return location for a #GError
+ *
+ * Builds a setting outside a manifest (the settings of a Daggerfall
+ * Unity bundle, lf_dfmod_get_settings()).  The default must fit the
+ * kind, the range and the choices.
+ *
+ * Returns: (transfer full) (nullable): the setting, %NULL with
+ *   %LF_ERROR_INVALID_DATA
+ */
+LfModSetting *
+lf_mod_setting_new(
+	const gchar         *name,
+	LfModSettingKind     kind,
+	const gchar         *label,
+	const gchar         *description,
+	GVariant            *default_value,
+	gdouble              minimum,
+	gdouble              maximum,
+	const gchar * const *choices,
+	GError             **error
+);
+
 #define LF_TYPE_MOD_SETTINGS (lf_mod_settings_get_type())
 
 G_DECLARE_FINAL_TYPE(LfModSettings, lf_mod_settings, LF, MOD_SETTINGS, GObject)
@@ -508,6 +541,33 @@ lf_mod_settings_reset(
 	LfModSettings *self,
 	const gchar   *mod_id,
 	const gchar   *name
+);
+
+/**
+ * lf_mod_settings_set_title:
+ * @self: an #LfModSettings
+ * @mod_id: a mod
+ * @title: (nullable): the name the settings window and the mods page
+ *   show for it (a .dfmod's title), %NULL for the id
+ */
+void
+lf_mod_settings_set_title(
+	LfModSettings *self,
+	const gchar   *mod_id,
+	const gchar   *title
+);
+
+/**
+ * lf_mod_settings_get_title:
+ * @self: an #LfModSettings
+ * @mod_id: a mod
+ *
+ * Returns: (transfer none) (nullable): the title set for @mod_id
+ */
+const gchar *
+lf_mod_settings_get_title(
+	LfModSettings *self,
+	const gchar   *mod_id
 );
 
 /**

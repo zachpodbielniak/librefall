@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets packs nexus
 #+created: 2026-10-21T18:00:00-04:00
-#+updated: 2026-10-23T03:00:00-04:00
-#+version: 0.16.4
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.17.0
 
 * Overview
 
@@ -156,7 +156,7 @@ libarchive is optional at build time (=LF_HAS_LIBARCHIVE=, pkg-config =libarchiv
 
 * What loads from where
 
-Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4) directory levels, in name order, never through a symbolic link, and always after the player's explicit settings, so an explicit path still wins.  The loaders assume the Daggerfall Unity layouts these packs are published in and look for them anywhere in the pack.  The two sprite packs were inspected with the installed copies (pack sprites unit): Reanimated Animals 1.0 is one =.dfmod= of 82 animal frames for all twelve =TEXTURE.201= records, more frames each than the game has, and every one animates; Daggerfall Enemy Expansion 1.3.4 is one =.dfmod= of 6917 sprite frames in 50 custom archives and six CSV definition files, and all 50 new enemies load and draw, none left out; every cell of its six extra columns (=Group=, =Language=, =Spellbook=, =OnHit=, =NoBlood=, =EquipmentTable=) is applied, its four custom spells (=SpellRecords.json=) load and cast, its corpse prefab makes the troll's corpse get back up and its =modsettings.json= default is read (only the two Vorbis clips stay unplayed) ([[file:../look/animal-frames.org][look/animal-frames.org]], [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]).
+Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4) directory levels, in name order, never through a symbolic link, and always after the player's explicit settings, so an explicit path still wins.  The loaders assume the Daggerfall Unity layouts these packs are published in and look for them anywhere in the pack.  The two sprite packs were inspected with the installed copies (pack sprites unit): Reanimated Animals 1.0 is one =.dfmod= of 82 animal frames for all twelve =TEXTURE.201= records, more frames each than the game has, and every one animates; Daggerfall Enemy Expansion 1.3.4 is one =.dfmod= of 6917 sprite frames in 50 custom archives and six CSV definition files, and all 50 new enemies load and draw, none left out; every cell of its six extra columns (=Group=, =Language=, =Spellbook=, =OnHit=, =NoBlood=, =EquipmentTable=) is applied, its four custom spells (=SpellRecords.json=) load and cast, its corpse prefab makes the troll's corpse get back up and its =modsettings.json= setting is read (player-changeable since the dfmod-settings unit) (only the two Vorbis clips stay unplayed) ([[file:../look/animal-frames.org][look/animal-frames.org]], [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]).
 
 | What | Where in a pack | Loaded by | Order |
 |------+-----------------+-----------+-------|
@@ -186,10 +186,10 @@ Every component of every installed pack's prefabs is now acted on (=/arena2/asse
 
 | Pack | Status |
 |------+--------|
-| =rmb-resource-pack= | works fully: its models, chimney smoke (the winter smoke =52991= in winter only), the climate and season materials of its rocks and mounds, its crop fields |
+| =rmb-resource-pack= | works fully: its models, chimney smoke (the winter smoke =52991= in winter only: a prefab component, not a setting, so there is nothing to toggle), the climate and season materials of its rocks and mounds, its crop fields, whose =CropDensity= setting the player changes in the Mods page's settings window ([[file:../mods/dfmod.org][mods/dfmod.org]], "Mod settings") |
 | =fixed-desert-architecture= | works fully |
 | =expanded-textures= | works fully; one slot of its own data (=10000_64-0=, banner 45181's Bhoriane entry) names a material the pack does not ship, and keeps the prefab's own material there |
-| =det-harvestable-crops= | works fully: the 36 crops are harvestable in season (the Medical skill and Luck rolled, =AlwaysSuccesful= honoured) and grow back after =GrowDays=; its eleven custom ingredients (Cherries .. Tomato) are given; its own messages (=textdatabase=) are shown; a farm's crop needs the region's goodwill (=NeedReputation=): refused (=LowReputation=) or stolen in steal mode, a theft when seen (=TheftDetected=); the classic crops are small snowy plants in winter; Info mode names a crop's ingredient; with =expanded-textures= its own crops (archive 10035) change with the four seasons ([[file:../items/harvesting.org][items/harvesting.org]]) |
+| =det-harvestable-crops= | works fully: the 36 crops are harvestable in season (the Medical skill and Luck rolled, =AlwaysSuccesful= honoured) and grow back after =GrowDays=; its eleven custom ingredients (Cherries .. Tomato) are given; its own messages (=textdatabase=) are shown; a farm's crop needs the region's goodwill (=NeedReputation=): refused (=LowReputation=) or stolen in steal mode, a theft when seen (=TheftDetected=); the classic crops are small snowy plants in winter; Info mode names a crop's ingredient; with =expanded-textures= its own crops (archive 10035) change with the four seasons; its three settings are changed in the Mods page's settings window and apply at once ([[file:../items/harvesting.org][items/harvesting.org]]) |
 | =rosys-resources= | works fully |
 | =new-paintings= | works fully |
 | =windmills= | works fully (the sails, shaft and roller turn) |
@@ -197,7 +197,7 @@ Every component of every installed pack's prefabs is now acted on (=/arena2/asse
 | =beautiful-villages= | works fully: blocks and locations, their crop fields, trees and grass that go snowy in winter |
 | =beautiful-cities= | works fully |
 | =fishguard= | works fully |
-| =enemy-expansion= | works; a player's own changed values of its settings and Roleplay & Realism's per-class kits are not applied ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
+| =enemy-expansion= | works; its =DisableTrollRespawn= setting is changed in the Mods page's settings window and applies at once; Roleplay & Realism's per-class kits are not applied ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
 | =reanimated-animals= | works fully |
 | =fixed-dungeon-exteriors= | works fully |
 

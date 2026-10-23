@@ -77,12 +77,49 @@ lf_scene_geometry_door_type(
  * a well) is left out.  The billboards are ordinary scene flats, so the
  * harvest reads them like any crop (docs/items/harvesting.org).
  */
+/*
+ * crop_density_factor:
+ * dfmod-settings: the RMB Resource Pack's CropDensity ("Sets the density
+ * of crops in cropfields", a slider of 1 .. 10, default 6) of the bundle
+ * the field came from, as a factor on the component's own gridDensity:
+ * the setting is read as crops per area, so at the default the field is
+ * the component's grid exactly and at 3 it has half the crops (the
+ * spacing times the square root of 2).  The player's value from the
+ * settings window applies to every field laid after the change.  1
+ * without the bundle or the key.
+ */
+gfloat
+lf_scene_geometry_crop_density_factor(const gchar *settings_mod)
+{
+	g_autoptr(LfDfmod) pack = NULL;
+	LfModSetting *setting;
+	GVariant *fallback;
+	gdouble value;
+	gdouble base;
+
+	if (settings_mod == NULL)
+		return 1.0f;
+	pack = lf_dfmod_lookup(settings_mod);
+	setting = pack != NULL ? lf_dfmod_find_setting(pack, NULL, "CropDensity") : NULL;
+	if (setting == NULL || (lf_mod_setting_get_kind(setting) != LF_MOD_SETTING_KIND_INT &&
+	                        lf_mod_setting_get_kind(setting) != LF_MOD_SETTING_KIND_FLOAT))
+		return 1.0f;
+	fallback = lf_mod_setting_get_default(setting);
+	base = g_variant_is_of_type(fallback, G_VARIANT_TYPE_INT64) ? (gdouble)g_variant_get_int64(fallback)
+	                                                           : g_variant_get_double(fallback);
+	value = lf_dfmod_get_setting_double(pack, NULL, "CropDensity", base);
+	if (!(base > 0.0) || !(value > 0.0))
+		return 1.0f;
+	return (gfloat)CLAMP(sqrt(value / base), 0.1, 4.0);
+}
+
 static guint
 lay_crop_field(
 	LfScene               *scene,
 	const LfMeshCropBatch *batch,
 	const LfTransform     *engine
 ){
+	gfloat density;
 	gfloat spacing;
 	gint n[2];
 	guint placed;
@@ -92,9 +129,11 @@ lay_crop_field(
 	gint j;
 	guint k;
 
-	spacing = 1.0f / batch->density;
-	n[0] = MAX((gint)floorf(batch->range[0] * batch->density), 1);
-	n[1] = MAX((gint)floorf(batch->range[1] * batch->density), 1);
+	/* dfmod-settings: the player's CropDensity scales the grid */
+	density = batch->density * lf_scene_geometry_crop_density_factor(batch->settings_mod);
+	spacing = 1.0f / density;
+	n[0] = MAX((gint)floorf(batch->range[0] * density), 1);
+	n[1] = MAX((gint)floorf(batch->range[1] * density), 1);
 	/* the field's salt: where it stands, to the centimetre */
 	salt = 2166136261u;
 	for (k = 0; k < 3; k++) {

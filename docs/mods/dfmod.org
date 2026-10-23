@@ -3,10 +3,10 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-22T02:00:00-04:00
-#+version: 0.1.0
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.2.0
 
-Status: implemented (M9, U9.2; prefabs since v0.18.x).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-prefab.c= (prefabs), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/test-dfmod-prefab.c=, =tests/arena2/test-arena2-dfmod.c=, =tests/arena2/test-arena2-asset-packs.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
+Status: implemented (M9, U9.2; prefabs since v0.18.x).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-prefab.c= (prefabs), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/mod/lf-dfmod-settings.c= (the bundles' mod settings), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/test-dfmod-prefab.c=, =tests/test-dfmod-settings.c=, =tests/arena2/test-arena2-dfmod.c=, =tests/arena2/test-arena2-asset-packs.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
 
 * Goal
 
@@ -72,6 +72,75 @@ Each bundle caches into =$XDG_CACHE_HOME/librefall/dfmod/<name>-<size>-<mtime>/=
 - =LfDfmodAsset= (boxed) and =LfDfmodAssetKind= (=texture=, =audio=, =text=, =manifest=, =script=, =other=).
 - =LfDfmodLibrary= (=mod/lf-dfmod-library.h=, final): =add_directory()=, =set_disabled()=, =configure()=, =find_dfu_mods_dir()=, =autodetect()=, =discover()=, =get_mods()=, =get_failures()=, =get_skipped()=, =mount()=, =unmount()=.
 - =LfVfsSource= (=vfs/lf-vfs-source.h=, interface) and =lf_vfs_add_source()=.
+- The bundle's mod settings (=mod/lf-dfmod-settings.h=, "Mod settings" below): =lf_dfmod_get_settings_id()=, =lf_dfmod_get_settings()=, =lf_dfmod_find_setting()=, =lf_dfmod_get_setting()= and its typed forms =lf_dfmod_get_setting_boolean()= / =_int()= / =_double()= / =_string()=, =lf_dfmod_set_setting()=, =lf_dfmod_set_settings_store()= / =get_settings_store()=, =lf_dfmod_set_default_settings_store()= / =get_default_settings_store()=, =lf_dfmod_lookup()=, the =setting-changed= signal.
+
+* Mod settings
+
+A Daggerfall Unity mod declares its settings in a =modsettings= text asset (Daggerfall Unity's ModSettings document, =Assets/Game/Addons/ModSupport/ModSettings=, MIT): a =Sections= array of ={ Name, Description, IsAdvanced, Keys }=, each key ={ Name, Description, Value, $type }= plus its type's own members.  In Daggerfall Unity the player changes them in the mod's settings window and they persist per user; librefall does the same through the store, the file and the window mod.yaml settings use ([[file:settings.org][settings.org]]).
+
+** Reading the document
+
+=lf_dfmod_get_settings()= reads the document once (leniently: a comma before a closing bracket is accepted) into =LfModSetting= records (=lf_mod_setting_new()=), one per key, named =Section.Key= (=Options.GrowDays=; a section without a name gives the key alone), labelled with the key (a slider's range after it: =GrowDays (1-90)=) and described with its =Description=.  The key types map onto =LfModSettingKind=:
+
+| =$type= | Kind | Notes |
+|---------+------+-------|
+| =ToggleKey= | =bool= | |
+| =SliderIntKey= | =int= | =Min= .. =Max= is the range; a =Value= outside it is clamped (logged), as the slider would show it |
+| =SliderFloatKey= | =float= | the same |
+| =MultipleChoiceKey= | =enum= | the =Options= are the choices; Daggerfall Unity stores the index, so =lf_dfmod_get_setting_int()= gives the index and =_string()= the choice |
+| =TextKey= | =string= | |
+| =ColorKey= | =string= | =#RRGGBBAA= (from ={ r, g, b, a }= or a hex text) |
+| =TupleIntKey=, =TupleFloatKey= | =string= | =first, second= (from ={ First, Second }= or ={ Item1, Item2 }=) |
+| none | by its value | a boolean is a toggle, an integer an int, a number a float, a text a string (hand-written files and librefall's tests) |
+
+A key of another type, a value that does not fit its type, a key without a name and a second key of the same name are logged (=dfmod settings: NAME: KEY left out (WHY)=) and left out; a document that does not read gives no settings.  Nothing fails the bundle.
+
+** The player's values
+
+Every bundle with settings registers them under its settings id, =dfmod:= and the bundle's name (=dfmod:det harvestable crops=), in an =LfModSettings= store (=lf_dfmod_set_settings_store()=), with the bundle's title for the window.  The mod host's store is the default one (=lf_dfmod_set_default_settings_store()=, set by the first =LfModHost=): every bundle open then and every one opened later registers in it, so the values live in the account's =mod-settings.yaml= next to the mod.yaml settings:
+
+#+begin_src yaml
+version: 1
+mods:
+  dfmod:det harvestable crops:
+    Options.GrowDays: "20"
+  dfmod:daggerfall enemy expansion:
+    Cheat.DisableTrollRespawn: "true"
+#+end_src
+
+Only values that differ from the bundle's defaults are written; values of a bundle that is not installed now are kept and apply when it is again.  When the store reads the file, a value that does not fit its key (a wrong type, out of range, not one of the choices) is logged (=mod settings: ID: stored ...; using the default=) and the bundle's default is used.  Two bundles of the same name (the enemy expansion mounts its pack itself) share one registration; the last one closed unregisters it.  The mod host's discovery leaves =dfmod:= registrations alone.
+
+=lf_dfmod_get_setting()= (and its typed forms) is the one way to read a setting: the player's value from the bundle's store, else the bundle's default.  A =section= of =NULL= matches the key in any section.  =lf_dfmod_set_setting()= changes it (checked against the key's type, range and choices) and the store writes its file.  Each change of one of the bundle's settings in its store (the window, =lf_dfmod_set_setting()=, a script's =lf.mod.set_setting()=, a reset or a file load) emits =LfDfmod::setting-changed= (section, key), and the store's =changed= signal and =mod-setting-changed= hook fire with the settings id as the mod.  A consumer that only kept an id finds the bundle with =lf_dfmod_lookup()=.
+
+Daggerfall Unity's own per-user file (=modsettings.json= in the mod's configuration directory under Unity's persistent data path) is not read: it lives in Unity's per-user data, not in the install =dfmod.dfu-path= names.
+
+** Where they are used
+
+| Pack | Key | Default | Read by | Applies |
+|------+-----+---------+---------+---------|
+| DET Harvestable Crops | =Options.GrowDays= (1 .. 90) | 10 | =LfHarvest=: days a harvested crop stays bare ([[file:../items/harvesting.org][items/harvesting.org]]) | at once, for the next harvest |
+| DET Harvestable Crops | =Options.AlwaysSuccesful= | false | =LfHarvest=: the skill roll | at once |
+| DET Harvestable Crops | =Options.NeedReputation= | true | =LfHarvest=: farm crops need the region's goodwill | at once |
+| RMB Resource Pack | =General.CropDensity= (1 .. 10) | 6 | the crop fields (=RMBCropBillboardBatch=, [[file:models.org][models.org]]) | every field laid after the change (blocks streamed in next) |
+| Daggerfall Enemy Expansion | =Cheat.DisableTrollRespawn= | false | corpses that get back up ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) | at once: asked each time a corpse would wait or rise |
+
+These are every key of the installed packs (=/arena2/asset-packs/settings= fails on a key not in its table).  The RMB Resource Pack's winter-only chimney smoke is a component of its prefab (=DisableOutsideWinter=), not a setting, so it has nothing to change.
+
+** In the game
+
+The Mods page lists every bundle with settings after the librefall mods, by its title with the value =pack=; its Settings button opens the same settings window (title, typed controls: a toggle flips, a choice cycles, "-" and "+" step a slider within its range, a text is typed; the clicked row's description below).  Scripts use the =lf.mod.*= functions with the settings id as the mod: =lf.mod.setting("Options.GrowDays", "dfmod:det harvestable crops")=, =lf.mod.set_setting(...)=, =lf.mod.settings("dfmod:...")=, =lf.mod.open_settings("dfmod:...")= ([[file:scripting-api.org][scripting-api.org]]).  No config key was added.  =tests/window/dfmod-settings.lua= shows the window for the first installed pack with settings ([[file:../manual/mods.org][manual/mods.org]]); like =pack-crops.lua= it is skipped under =make test-window= (no packs in its fresh XDG directories), so run it by hand:
+
+#+begin_src sh
+tests/window/run-window.sh /tmp/shots auto 240 "--new-game --quick-start" tests/window/dfmod-settings.lua -- \
+	"$PWD/build/release/librefall" --no-yaml-config --no-c-config --seed 1 --no-sound \
+	--assets-dir ~/.local/share/librefall/assets --saves-dir "$(mktemp -d)"
+#+end_src
+
+** Tests
+
+- =tests/test-dfmod-settings.c=: a synthetic bundle with every key type, a key without =$type=, a slider past its =Max=, a toggle with a number and an unknown type: the defaults and kinds (the two bad keys left out, the slider clamped), a bundle without settings, the player's values (set, refused, the signal, written, read back by a new store and a reopened bundle, reset), a hand-edited file with values that do not fit (ignored), the default store and =lf_dfmod_lookup()= (two bundles of one name), =lf_mod_setting_new()=.
+- =tests/test-harvest.c= =/harvest/settings-live=, =tests/test-enemy-expansion.c= =/enemy-expansion/respawn-setting-live=, =tests/test-dfmod-prefab.c= =/dfmod-prefab/crop-field= (=CropDensity=), =tests/test-mod-settings.c= =/mod-settings/host= and =/mod-settings/window-dfmod=: the consumers and the window.
+- =tests/arena2/test-arena2-asset-packs.c= =/arena2/asset-packs/settings= (=make test-arena2=): every installed pack's keys through the API, each one of the table above with its type and default, the player's values written and read back.
 
 * Joining the loose-file layer (U9.1)
 

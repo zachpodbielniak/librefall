@@ -15,6 +15,8 @@
 #define LF_DFMOD_PRIVATE_H
 
 #include "librefall.h"
+
+#include <json-glib/json-glib.h>
 #include "formats/lf-unity-private.h"
 #include "world/lf-particle-fx-private.h"
 
@@ -412,25 +414,20 @@ lf_dfmod_read_item_templates(
 );
 
 /*
- * lf_dfmod_read_setting_int:
- * A mod setting's default (the "Value" of key @key in the bundle's
- * "modsettings" text asset, any section); @fallback when the bundle has
- * no such key or it does not read.
+ * lf_dfmod_parse_json_lenient:
+ * A JSON document of a bundle read leniently (a comma before a closing
+ * bracket, as Unity's serializers write it); NULL with @error.
  */
-gint
-lf_dfmod_read_setting_int(
-	LfDfmod     *self,
-	const gchar *key,
-	gint         fallback
-);
+JsonNode *lf_dfmod_parse_json_lenient(const gchar *data, gsize size, GError **error);
 
-/* as lf_dfmod_read_setting_int() for a ToggleKey */
-gboolean
-lf_dfmod_read_setting_bool(
-	LfDfmod     *self,
-	const gchar *key,
-	gboolean     fallback
-);
+/*
+ * lf_dfmod_settings_class_init / lf_dfmod_settings_opened:
+ * lf-dfmod-settings.c's part of LfDfmod: the "setting-changed" signal,
+ * and a newly opened bundle joining the registry (and the default
+ * settings store).
+ */
+void lf_dfmod_settings_class_init(GObjectClass *klass);
+void lf_dfmod_settings_opened(LfDfmod *self);
 
 /*
  * lf_dfmod_read_text:

@@ -85,6 +85,8 @@ struct _LfHarvest {
 	guint        n_items;       /* pack-close: the packs' items registered */
 	gboolean     always;        /* AlwaysSuccesful */
 	gboolean     reputation;    /* NeedReputation */
+	LfDfmod     *settings_pack; /* dfmod-settings: the bundle the three come from, owned */
+	gulong       settings_id;   /* ... its setting-changed handler */
 	gchar       *texts[TEXT_COUNT]; /* crops-parity: the pack's messages, NULL: librefall's */
 	guint        dress_serial;  /* crops-parity: bumped when the crops are read again */
 	guint        dressed_serial; /* the serial the active space's scenes were dressed for */
@@ -204,6 +206,61 @@ register_mod_items(
 		g_debug("harvest: %u item(s) of the packs registered", self->n_items);
 }
 
+/*
+ * read_settings:
+ * dfmod-settings: the pack's GrowDays, AlwaysSuccesful and
+ * NeedReputation, the player's values first (lf_dfmod_get_setting_*()),
+ * else the bundle's defaults; librefall's own defaults without a pack.
+ */
+static void
+read_settings(LfHarvest *self)
+{
+	LfDfmod *pack;
+
+	pack = self->settings_pack;
+	self->grow_days = pack == NULL ? LF_HARVEST_GROW_DAYS
+	                  : (gint)CLAMP(lf_dfmod_get_setting_int(pack, "Options", "GrowDays", LF_HARVEST_GROW_DAYS),
+	                                1, 365);
+	self->always = pack != NULL && lf_dfmod_get_setting_boolean(pack, "Options", "AlwaysSuccesful", FALSE);
+	self->reputation = pack == NULL || lf_dfmod_get_setting_boolean(pack, "Options", "NeedReputation", TRUE);
+}
+
+/* dfmod-settings: the player changed one of them; it applies at once */
+static void
+on_pack_setting_changed(
+	LfDfmod     *pack,
+	const gchar *section,
+	const gchar *key,
+	gpointer     user_data
+){
+	LfHarvest *self;
+
+	(void)pack;
+	(void)section;
+	self = LF_HARVEST(user_data);
+	read_settings(self);
+	g_debug("harvest: %s changed: grow back in %d day(s)%s%s", key, self->grow_days,
+	        self->always ? ", always successful" : "", self->reputation ? ", farm crops need reputation" : "");
+}
+
+/* the bundle the settings come from (NULL: none) */
+static void
+set_settings_pack(
+	LfHarvest *self,
+	LfDfmod   *pack
+){
+	if (self->settings_pack == pack)
+		return;
+	if (self->settings_pack != NULL) {
+		g_clear_signal_handler(&self->settings_id, self->settings_pack);
+		g_clear_object(&self->settings_pack);
+	}
+	if (pack != NULL) {
+		self->settings_pack = (LfDfmod *)g_object_ref(pack);
+		self->settings_id = g_signal_connect(pack, "setting-changed", G_CALLBACK(on_pack_setting_changed), self);
+	}
+}
+
 /* reads the crop kinds of every mounted bundle, the one that wins first */
 static void
 ensure_crops(LfHarvest *self)
@@ -218,9 +275,8 @@ ensure_crops(LfHarvest *self)
 	self->loaded = TRUE;
 	g_array_set_size(self->crops, 0);
 	g_hash_table_remove_all(self->by_flat);
-	self->grow_days = LF_HARVEST_GROW_DAYS;
-	self->always = FALSE;
-	self->reputation = TRUE;
+	set_settings_pack(self, NULL);
+	read_settings(self);
 	self->n_items = 0;
 	self->dress_serial++;
 	for (i = 0; i < TEXT_COUNT; i++)
@@ -253,10 +309,9 @@ ensure_crops(LfHarvest *self)
 		/* the settings of the first bundle with crops */
 		if (self->crops->len > before && !settings_read) {
 			settings_read = TRUE;
-			self->grow_days = CLAMP(lf_dfmod_read_setting_int(LF_DFMOD(source), "GrowDays",
-			                                                   LF_HARVEST_GROW_DAYS), 1, 365);
-			self->always = lf_dfmod_read_setting_bool(LF_DFMOD(source), "AlwaysSuccesful", FALSE);
-			self->reputation = lf_dfmod_read_setting_bool(LF_DFMOD(source), "NeedReputation", TRUE);
+			/* dfmod-settings: the player's values, live */
+			set_settings_pack(self, LF_DFMOD(source));
+			read_settings(self);
 			/* crops-parity: the pack's own messages */
 			for (k = 0; k < TEXT_COUNT; k++)
 				self->texts[k] = lf_dfmod_read_text(LF_DFMOD(source), harvest_texts[k].key);
@@ -1563,6 +1618,7 @@ lf_harvest_dispose(GObject *object)
 	if (self->hooks != NULL && self->owner != NULL)
 		lf_hook_bus_disconnect_owner(self->hooks, self->owner);
 	g_clear_object(&self->hooks);
+	set_settings_pack(self, NULL);
 	if (self->overworld != NULL) {
 		g_signal_handler_disconnect(self->overworld, self->pixel_id);
 		g_object_remove_weak_pointer(G_OBJECT(self->overworld), (gpointer *)&self->overworld);

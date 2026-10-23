@@ -212,6 +212,8 @@ static void
 lf_dfmod_class_init(LfDfmodClass *klass)
 {
 	G_OBJECT_CLASS(klass)->finalize = lf_dfmod_finalize;
+	/* dfmod-settings: LfDfmod::setting-changed */
+	lf_dfmod_settings_class_init(G_OBJECT_CLASS(klass));
 }
 
 static void
@@ -1101,6 +1103,8 @@ open_bundle(
 		catalogue_file(self, i);
 	if (self->title == NULL)
 		self->title = g_strdup(self->name);
+	/* dfmod-settings: the registry and the player's settings store */
+	lf_dfmod_settings_opened(self);
 	return (LfDfmod *)g_steal_pointer(&self);
 }
 

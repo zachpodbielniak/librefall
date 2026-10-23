@@ -575,6 +575,7 @@
 #include "formats/lf-unity-bundle.h"
 #include "vfs/lf-vfs-source.h"
 #include "mod/lf-dfmod.h"
+#include "mod/lf-dfmod-settings.h"
 #include "mod/lf-dfmod-library.h"
 
 /* asset packs: the catalogue, the installed packs, the Nexus Mods client */

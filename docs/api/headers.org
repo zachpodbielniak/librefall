@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall api
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-21T18:00:00-04:00
-#+version: 0.1.1
+#+updated: 2026-10-23T05:00:00-04:00
+#+version: 0.1.2
 
 Every header under =src/= that is not =*-private.h= is public: installed under =include/librefall/=, included by =src/librefall.h=, scanned into =Librefall-1.gir=.  Its gtk-doc comments are the API reference; the page beside it explains the design, the rules it ports and its tests.  =tests/test-m7-docs.c= fails when a public header is neither listed here nor named by any page under =docs/=, and when a link here points nowhere, so a new header comes with its documentation.
 
@@ -336,6 +336,7 @@ Paths are relative to =src/=.  =lf-version.h= is generated from =lf-version.h.in
 | =mod/lf-mod-settings.h= | [[file:../mods/settings.org][mods/settings.org]] |
 | =mod/lf-dfmod.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
 | =mod/lf-dfmod-library.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
+| =mod/lf-dfmod-settings.h= | [[file:../mods/dfmod.org][mods/dfmod.org]] |
 
 * =src/mw/=
 

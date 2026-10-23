@@ -383,6 +383,47 @@ test_crops(
 	g_assert_cmpuint(lf_harvest_count_crops(f->harvest, f->scene), >=, 1);
 }
 
+/*
+ * dfmod-settings: the player's values of the pack's settings (a store
+ * attached to the bundle) replace the defaults at once: GrowDays,
+ * AlwaysSuccesful; a value outside GrowDays' 1 .. 90 is refused and
+ * changes nothing.
+ */
+static void
+test_settings_live(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfModSettings) store = NULL;
+	g_autoptr(LfDfmod) pack = NULL;
+	g_autoptr(GError) error = NULL;
+
+	(void)data;
+	g_assert_cmpuint(lf_harvest_get_crop_count(f->harvest), ==, 3);
+	g_assert_cmpint(lf_harvest_get_grow_days(f->harvest), ==, 3);
+	pack = lf_dfmod_lookup("dfmod:cropmod");
+	g_assert_nonnull(pack);
+	store = lf_mod_settings_new();
+	lf_dfmod_set_settings_store(pack, store);
+
+	g_assert_true(lf_mod_settings_set_text(store, "dfmod:cropmod", "Options.GrowDays", "12", &error));
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_harvest_get_grow_days(f->harvest), ==, 12);
+	g_assert_false(lf_dfmod_set_setting(pack, "Options", "GrowDays", g_variant_new_int64(500), &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_cmpint(lf_harvest_get_grow_days(f->harvest), ==, 12);
+	g_assert_true(lf_dfmod_get_setting_boolean(pack, "Options", "AlwaysSuccesful", FALSE));
+	g_assert_true(lf_dfmod_set_setting(pack, "Options", "AlwaysSuccesful", g_variant_new_boolean(FALSE), &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_dfmod_get_setting_boolean(pack, "Options", "AlwaysSuccesful", TRUE));
+
+	/* back to the defaults: the pack's own values again */
+	lf_mod_settings_reset(store, "dfmod:cropmod", NULL);
+	g_assert_cmpint(lf_harvest_get_grow_days(f->harvest), ==, 3);
+	lf_dfmod_set_settings_store(pack, NULL);
+}
+
 /* give, hide, refuse while growing, grow back; out of season; no crop */
 static void
 test_give_refuse_regrow(
@@ -1027,6 +1068,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add("/harvest/crops", Fixture, NULL, fixture_setup, test_crops, fixture_teardown);
+	g_test_add("/harvest/settings-live", Fixture, NULL, fixture_setup, test_settings_live, fixture_teardown);
 	g_test_add("/harvest/give-refuse-regrow", Fixture, NULL, fixture_setup, test_give_refuse_regrow,
 	           fixture_teardown);
 	g_test_add("/harvest/save-load", Fixture, NULL, fixture_setup, test_save_load, fixture_teardown);

@@ -481,9 +481,12 @@ register_settings(LfModHost *self)
 	g_auto(GStrv) previous = NULL;
 	guint i;
 
-	/* mods gone since the last discovery lose their schema (values stay) */
+	/* mods gone since the last discovery lose their schema (values stay);
+	 * dfmod-settings: the Daggerfall Unity bundles' are theirs to keep */
 	previous = lf_mod_settings_list_mods(self->settings);
 	for (i = 0; previous[i] != NULL; i++) {
+		if (g_str_has_prefix(previous[i], LF_DFMOD_SETTINGS_ID_PREFIX))
+			continue;
 		if (lrg_mod_manager_get_mod(self->manager, previous[i]) == NULL)
 			lf_mod_settings_unregister_mod(self->settings, previous[i]);
 	}
@@ -596,6 +599,10 @@ lf_mod_host_new(
 		if (!lf_mod_settings_load(self->settings, &error))
 			g_warning("mod settings: %s (the defaults are used)", error->message);
 	}
+	/* dfmod-settings: the Daggerfall Unity bundles' settings live in the
+	 * same store (file and window), unless an earlier host has it */
+	if (lf_dfmod_get_default_settings_store() == NULL)
+		lf_dfmod_set_default_settings_store(self->settings);
 	return self;
 }
 
