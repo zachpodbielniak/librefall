@@ -197,6 +197,8 @@ typedef struct {
 	gfloat          *river_y;     /* gaps G8: river water, engine Y per height sample in draw
 	                               * order (rows southward), NaN dry; NULL without */
 	guint8          *river_cells; /* TDIM x TDIM wet cells, same order */
+	gfloat          *volume_y;    /* pack-close: each cell's water volume surface (shore
+	                               * cells included), NaN none; NULL without */
 	guint8          *volume_cells; /* pack-behaviours: the wet cells that are water volumes
 	                                * (not a cliff's face), same order; NULL without */
 } LookPixel;
@@ -593,6 +595,7 @@ look_pixel_free(gpointer data)
 	g_free(pixel->river_y);
 	g_free(pixel->river_cells);
 	g_free(pixel->volume_cells);
+	g_free(pixel->volume_y);
 	g_free(pixel);
 }
 
@@ -847,8 +850,12 @@ lf_world_look_pixel_loaded(
 	(void)lf_world_look_raised_water(sample, &pixel->river_y, &pixel->river_cells);
 	/* pack-behaviours: which wet cells are water volumes */
 	g_clear_pointer(&pixel->volume_cells, g_free);
-	if (pixel->river_cells != NULL)
+	g_clear_pointer(&pixel->volume_y, g_free);
+	if (pixel->river_cells != NULL) {
 		pixel->volume_cells = lf_world_look_volume_cells(sample, pixel->river_y, pixel->river_cells);
+		pixel->volume_y = lf_world_look_volume_levels(sample, pixel->river_y, pixel->river_cells,
+		                                              pixel->river_cells);
+	}
 	self->serial++;
 }
 
@@ -901,6 +908,117 @@ lf_world_look_volume_cells(
 			 * be water */
 			if (n > 0 && level / (gfloat)n - lowest <= LF_INLAND_WATER_MAX_DEPTH)
 				out[(gsize)k * TDIM + c] = 1;
+		}
+	}
+	return out;
+}
+
+gfloat *
+lf_world_look_volume_levels(
+	LfTerrainSample *sample,
+	const gfloat    *river_y,
+	const guint8    *cells,
+	const guint8    *grow
+){
+	g_autofree gfloat *wet = NULL;
+	g_autofree gfloat *lowest = NULL;
+
+	const gfloat *heights;
+	gfloat *out;
+	gfloat scale;
+	gsize i;
+	gint k;
+	gint c;
+
+	g_return_val_if_fail(sample != NULL, NULL);
+	if (river_y == NULL || cells == NULL)
+		return NULL;
+	heights = lf_terrain_sample_get_heights(sample, NULL);
+	if (heights == NULL)
+		return NULL;
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+
+	/* --- every cell's lowest corner ground --- */
+	lowest = g_new(gfloat, N_TILES);
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gfloat low;
+			gint corner;
+
+			low = G_MAXFLOAT;
+			for (corner = 0; corner < 4; corner++)
+				low = MIN(low, heights[(gsize)(HDIM_LOOK - 1 - (k + corner / 2)) * HDIM_LOOK +
+				                       (gsize)(c + corner % 2)] * scale);
+			lowest[(gsize)k * TDIM + c] = low;
+		}
+	}
+
+	/* --- the wet cells at the surface drawn there (not a cliff's face) --- */
+	wet = g_new(gfloat, N_TILES);
+	for (i = 0; i < N_TILES; i++)
+		wet[i] = NAN;
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gfloat sum;
+			gint n;
+			gint corner;
+
+			if (cells[(gsize)k * TDIM + c] == 0)
+				continue;
+			sum = 0.0f;
+			n = 0;
+			for (corner = 0; corner < 4; corner++) {
+				gfloat v = river_y[(gsize)(k + corner / 2) * HDIM_LOOK + (gsize)(c + corner % 2)];
+
+				if (!isnan(v)) {
+					sum += v;
+					n++;
+				}
+			}
+			if (n > 0 && sum / (gfloat)n - lowest[(gsize)k * TDIM + c] <= LF_INLAND_WATER_MAX_DEPTH)
+				wet[(gsize)k * TDIM + c] = sum / (gfloat)n + RIVER_LIFT;
+		}
+	}
+
+	/* --- pack-close: the shore cells the water reaches into: a dry cell
+	 * beside wet ones whose ground dips under their water.  Without them
+	 * the volume ended at the wet cells' edge and, under water, the air
+	 * over the drowned part of the bank showed the shore above the water
+	 * through a hard-edged gap in the surface --- */
+	out = g_new(gfloat, N_TILES);
+	memcpy(out, wet, N_TILES * sizeof(gfloat));
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gfloat level;
+			gint a;
+			gint b;
+
+			if (cells[(gsize)k * TDIM + c] != 0)
+				continue;
+			level = -G_MAXFLOAT;
+			for (a = -1; a <= 1; a++) {
+				for (b = -1; b <= 1; b++) {
+					gint nk = k + a;
+					gint nc = c + b;
+					gfloat v;
+
+					if (nk < 0 || nk >= TDIM || nc < 0 || nc >= TDIM || grow == NULL ||
+					    grow[(gsize)nk * TDIM + nc] == 0)
+						continue;
+					v = wet[(gsize)nk * TDIM + nc];
+					if (!isnan(v))
+						level = MAX(level, v);
+				}
+			}
+			if (level == -G_MAXFLOAT)
+				continue;
+			/* the drowned foot of a bank (or a cell of the valley below
+			 * the water the paint left dry): its ground dips under the
+			 * water, by no more than a river bed's depth (a slope that
+			 * falls away below a raised tile holds none) */
+			if (lowest[(gsize)k * TDIM + c] < level - RIVER_LIFT &&
+			    level - lowest[(gsize)k * TDIM + c] <= LF_INLAND_SHORE_DEPTH)
+				out[(gsize)k * TDIM + c] = level;
 		}
 	}
 	return out;
@@ -1616,7 +1734,7 @@ lf_world_look_fill_inland_water(
 		gint k;
 		gint c;
 
-		if (pixel->river_y == NULL || pixel->volume_cells == NULL)
+		if (pixel->volume_y == NULL)
 			continue;
 		/* the pixel's cells, draw order: column c east from its west
 		 * edge, row k south from its north edge (engine -Z is north) */
@@ -1641,27 +1759,11 @@ lf_world_look_fill_inland_water(
 
 				wet = FALSE;
 				y = 0.0f;
-				if (c <= c1 && pixel->volume_cells[(gsize)k * TDIM + c] != 0) {
-					gfloat sum;
-					gint n;
-					gint corner;
-
-					/* the cell's surface: its corners' level, as drawn */
-					sum = 0.0f;
-					n = 0;
-					for (corner = 0; corner < 4; corner++) {
-						gfloat v;
-
-						v = pixel->river_y[(gsize)(k + corner / 2) * HDIM_LOOK + (gsize)(c + corner % 2)];
-						if (!isnan(v)) {
-							sum += v;
-							n++;
-						}
-					}
-					if (n > 0) {
-						wet = TRUE;
-						y = sum / (gfloat)n + RIVER_LIFT;
-					}
+				/* the cell's surface: its corners' level as drawn, a shore
+				 * cell its wet neighbours' (lf_world_look_volume_levels()) */
+				if (c <= c1 && !isnan(pixel->volume_y[(gsize)k * TDIM + c])) {
+					wet = TRUE;
+					y = pixel->volume_y[(gsize)k * TDIM + c];
 				}
 				if (run_start >= 0 && (!wet || fabsf(y - run_y) > 0.005f)) {
 					lf_water_add_region(water,
@@ -1681,6 +1783,103 @@ lf_world_look_fill_inland_water(
 		}
 	}
 	return added;
+}
+
+/*
+ * eye_under_inland:
+ * pack-close: whether @eye (draw space) is under the inland water drawn
+ * over it: the wet cell of the river and raised water under its X/Z
+ * (lf_world_look_river_water() / _raised_water()), its corners' mean
+ * level and the drawn lift above the eye.
+ */
+static gboolean
+eye_under_inland(
+	LfWorldLook   *self,
+	const gdouble *origin,
+	const gfloat  *eye
+){
+	LookPixel *pixel;
+	gdouble ax;
+	gdouble az;
+	gfloat sum;
+	gint px;
+	gint py;
+	gint c;
+	gint k;
+	gint n;
+	gint corner;
+
+	ax = (gdouble)eye[0] + origin[0];
+	az = (gdouble)eye[2] + origin[2];
+	px = (gint)floor(ax / (gdouble)LF_TERRAIN_SIZE);
+	py = (gint)floor(az / (gdouble)LF_TERRAIN_SIZE);
+	pixel = (LookPixel *)g_hash_table_lookup(self->pixels, pixel_key(px, py));
+	if (pixel == NULL || pixel->river_y == NULL || pixel->river_cells == NULL)
+		return FALSE;
+	c = CLAMP((gint)floor((ax - (gdouble)px * LF_TERRAIN_SIZE) / LF_TERRAIN_TILE_SIZE), 0, TDIM - 1);
+	k = CLAMP((gint)floor((az - (gdouble)py * LF_TERRAIN_SIZE) / LF_TERRAIN_TILE_SIZE), 0, TDIM - 1);
+	if (pixel->river_cells[(gsize)k * TDIM + c] == 0)
+		return FALSE;
+	sum = 0.0f;
+	n = 0;
+	for (corner = 0; corner < 4; corner++) {
+		gfloat v = pixel->river_y[(gsize)(k + corner / 2) * HDIM_LOOK + (gsize)(c + corner % 2)];
+
+		if (!isnan(v)) {
+			sum += v;
+			n++;
+		}
+	}
+	return n > 0 && (gdouble)eye[1] + origin[1] < (gdouble)(sum / (gfloat)n + RIVER_LIFT);
+}
+
+/*
+ * shore_cells:
+ * pack-close: the cells of @pixel to draw the river water over: its wet
+ * cells and the shore cells its volume reaches into
+ * (lf_world_look_volume_levels()); a shore cell's corners that have no
+ * river level take its volume's (draw space, into @lifted).  NULL when
+ * the pixel has no shore cells (draw its wet cells).
+ */
+static guint8 *
+shore_cells(
+	LookPixel     *pixel,
+	gfloat        *lifted,
+	const gdouble *origin
+){
+	guint8 *cells;
+	gboolean any;
+	gint k;
+	gint c;
+
+	if (pixel->volume_y == NULL || pixel->river_cells == NULL)
+		return NULL;
+	cells = (guint8 *)g_memdup2(pixel->river_cells, N_TILES);
+	any = FALSE;
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gfloat level;
+			gint corner;
+
+			level = pixel->volume_y[(gsize)k * TDIM + c];
+			if (cells[(gsize)k * TDIM + c] != 0 || isnan(level))
+				continue;
+			cells[(gsize)k * TDIM + c] = 1;
+			any = TRUE;
+			for (corner = 0; corner < 4; corner++) {
+				gsize at = (gsize)(k + corner / 2) * HDIM_LOOK + (gsize)(c + corner % 2);
+
+				if (isnan(pixel->river_y[at]))
+					lifted[at] = MAX(lifted[at] + (gfloat)origin[1] < -999.0f ? -G_MAXFLOAT : lifted[at],
+					                 level - (gfloat)origin[1]);
+			}
+		}
+	}
+	if (!any) {
+		g_free(cells);
+		return NULL;
+	}
+	return cells;
 }
 
 /*
@@ -1714,6 +1913,7 @@ draw_rivers(
 		while (g_hash_table_iter_next(&iter, NULL, &value)) {
 			LookPixel *pixel = (LookPixel *)value;
 			g_autofree gfloat *lifted = NULL;
+			g_autofree guint8 *shore = NULL;
 			g_autoptr(GError) error = NULL;
 			gfloat x0;
 			gfloat z0;
@@ -1727,9 +1927,14 @@ draw_rivers(
 			for (i = 0; i < (gsize)HDIM_LOOK * HDIM_LOOK; i++)
 				lifted[i] = isnan(pixel->river_y[i]) ? (gfloat)(-1000.0 - origin[1]) :
 				            pixel->river_y[i] + RIVER_LIFT - (gfloat)origin[1];
+			/* pack-close: the shore cells the volume reaches into are
+			 * drawn too, their outer corners at their volume's level, so
+			 * the surface seen from under the water meets the bank */
+			shore = shore_cells(pixel, lifted, origin);
 			if (!lrg_water_surface_add_heightfield(self->rivers, x0, z0, x0 + (gfloat)LF_TERRAIN_SIZE,
 			                                       z0 + (gfloat)LF_TERRAIN_SIZE, TDIM, TDIM, lifted,
-			                                       pixel->river_cells, NULL, NULL, &error))
+			                                       shore != NULL ? shore : pixel->river_cells, NULL, NULL,
+			                                       &error))
 				g_warning("world look: river water (%d, %d): %s", pixel->x, pixel->y,
 				          error->message);
 		}
@@ -1740,7 +1945,16 @@ draw_rivers(
 	if (lrg_water_surface_get_patch_count(self->rivers) == 0)
 		return;
 	water_frame(self, self->rivers);
-	(void)lrg_water_surface_capture_scene(self->rivers);
+	/* pack-close: seen from under it, the surface takes no copy of the
+	 * frame: its reflection and refraction sample the screen as a viewer
+	 * above would see it, which from below drew pieces of the shore and
+	 * the sky (cut at the screen's edges of the reflected points: the
+	 * seam of a dive) through the underwater tint; without the copy it
+	 * blends its own colour, as the sea's does from below */
+	if (eye_under_inland(self, origin, eye))
+		lrg_water_surface_drop_scene(self->rivers);
+	else
+		(void)lrg_water_surface_capture_scene(self->rivers);
 	lrg_water_surface_draw(self->rivers, eye, (gfloat)fmod(self->time, 3600.0));
 }
 
@@ -1776,7 +1990,12 @@ draw_water(
 	water_frame(self, self->water_far);
 	/* the frame so far, for the near water's reflection and refraction
 	 * (without a copy it blends instead); the far patches always blend */
-	(void)lrg_water_surface_capture_scene(self->water_near);
+	/* pack-close: from under the sea, no copy either (draw_rivers()) */
+	if ((gdouble)eye[1] + origin[1] <
+	    (gdouble)(LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sampler_get_terrain_scale(lf_overworld_get_sampler(overworld))))
+		lrg_water_surface_drop_scene(self->water_near);
+	else
+		(void)lrg_water_surface_capture_scene(self->water_near);
 	lrg_water_surface_draw(self->water_near, eye, (gfloat)fmod(self->time, 3600.0));
 	lrg_water_surface_draw(self->water_far, eye, (gfloat)fmod(self->time, 3600.0));
 }

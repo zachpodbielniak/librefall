@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall physics water dungeons
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T00:00:00-04:00
+#+updated: 2026-10-23T01:00:00-04:00
 #+version: 0.1.0
 
 * Classic water is a level
@@ -45,7 +45,7 @@ Outside there is no classic water level; with =sea.deep-water= (M15) the sea lay
 
 * Inland water outside (pack-behaviours)
 
-Outside, the rivers, ponds and raised water tiles of the streamed world are water volumes too: =lf_movement_lay_inland_water()= keeps the wet cells round the player as regions of level =LF_WATER_INLAND_LEVEL= in the movement's =LfWater= (=lf_water_remove_level()= / =lf_water_count_level()= tell them from a dungeon's and the sea's), so swimming, diving, breath and the underwater tint work there as in a dungeon.  Where the water is too shallow to swim the classic water tile's wading stays.  See [[file:../world/wod-terrain.org][world/wod-terrain.org]], "Water volumes".  The renderer below draws dungeon water only; the inland surfaces are the world look's.
+Outside, the rivers, ponds and raised water tiles of the streamed world are water volumes too: =lf_movement_lay_inland_water()= keeps the wet cells round the player as regions of level =LF_WATER_INLAND_LEVEL= in the movement's =LfWater= (=lf_water_remove_level()= / =lf_water_count_level()= tell them from a dungeon's and the sea's), so swimming, diving, breath and the underwater tint work there as in a dungeon.  Where the water is too shallow to swim the classic water tile's wading stays.  See [[file:../world/wod-terrain.org][world/wod-terrain.org]], "Water volumes".  The renderer below draws them too (pack-close): with =video.water= =classic= as one heightfield on the terrain cells, every corner at the mean level of the wet cells round it, so cells of different levels meet in a slope instead of a step (from under the water the shore showed through the open steps); with =shader= it leaves them to the world look's river water.
 
 * Rendering
 

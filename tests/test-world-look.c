@@ -900,12 +900,17 @@ test_inland_water_volumes(void)
 			g_assert_cmpfloat(bounds[1], >=, (gfloat)fy * LF_TERRAIN_SIZE - 1e-2f);
 			g_assert_cmpfloat(bounds[3], <=, (gfloat)(fy + 1) * LF_TERRAIN_SIZE + 1e-2f);
 			g_assert_cmpfloat_with_epsilon(bounds[3] - bounds[1], LF_TERRAIN_TILE_SIZE, 1e-2f);
-			/* the first cell of the run: its corners' ground under the water */
+			/* the first cell of the run: ground under the water (all of a
+			 * wet cell's corners; the lowest of a shore cell's, pack-close) */
 			c = (gint)lroundf((bounds[0] - (gfloat)fx * LF_TERRAIN_SIZE) / LF_TERRAIN_TILE_SIZE);
 			k = (gint)lroundf((bounds[1] - (gfloat)fy * LF_TERRAIN_SIZE) / LF_TERRAIN_TILE_SIZE);
-			for (corner = 0; corner < 4; corner++)
-				g_assert_cmpfloat(heights[(gsize)(HDIM - 1 - (k + corner / 2)) * HDIM + c + corner % 2] * scale,
-				                  <, surface);
+			{
+				gfloat low = G_MAXFLOAT;
+
+				for (corner = 0; corner < 4; corner++)
+					low = MIN(low, heights[(gsize)(HDIM - 1 - (k + corner / 2)) * HDIM + c + corner % 2] * scale);
+				g_assert_cmpfloat(low, <, surface);
+			}
 			/* the water at the cell's middle is this region's */
 			probe[0] = bounds[0] + 0.5f * LF_TERRAIN_TILE_SIZE;
 			probe[1] = 0.0f;
@@ -916,6 +921,105 @@ test_inland_water_volumes(void)
 		}
 	}
 	g_assert_cmpuint(probes, ==, regions);
+	/* pack-close: the volume reaches into the shore: dry cells beside wet
+	 * ones whose ground dips under their water, at their level */
+	{
+		g_autofree gfloat *wy = NULL;
+		g_autofree guint8 *cells = NULL;
+		g_autofree gfloat *levels = NULL;
+		const gfloat *heights;
+		gfloat scale;
+		guint shore;
+		guint wet_cells;
+		gint k;
+		gint c;
+
+		(void)lf_world_look_river_water(found, &wy, &cells);
+		(void)lf_world_look_raised_water(found, &wy, &cells);
+		/* a stream's raised tiles reach into their banks only within a
+		 * river bed's depth */
+		levels = lf_world_look_volume_levels(found, wy, cells, cells);
+		g_assert_nonnull(levels);
+		heights = lf_terrain_sample_get_heights(found, NULL);
+		scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(found);
+		shore = 0;
+		wet_cells = 0;
+		for (k = 0; k < LF_TERRAIN_TILEMAP_DIM; k++) {
+			for (c = 0; c < LF_TERRAIN_TILEMAP_DIM; c++) {
+				gfloat level = levels[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c];
+				gfloat low;
+				gint corner;
+
+				if (cells[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c] != 0) {
+					wet_cells++;
+					continue;
+				}
+				if (isnan(level))
+					continue;
+				shore++;
+				low = G_MAXFLOAT;
+				for (corner = 0; corner < 4; corner++)
+					low = MIN(low, heights[(gsize)(HDIM - 1 - (k + corner / 2)) * HDIM + c + corner % 2] * scale);
+				g_assert_cmpfloat(low, <, level);
+				g_assert_cmpfloat(level - low, <=, LF_INLAND_SHORE_DEPTH);
+			}
+		}
+		g_test_message("inland water: a stream's %u wet cell(s), %u shore cell(s)", wet_cells, shore);
+		g_assert_cmpuint(regions, >, 0);
+	}
+
+	/* a river's water reaches into its banks: dry cells beside the
+	 * channel whose ground dips under its water, at its level */
+	{
+		gint px;
+		gint py;
+		guint shore;
+
+		shore = 0;
+		for (py = WILD_Y - 3; py <= WILD_Y + 3 && shore == 0; py++) {
+			for (px = WILD_X - 3; px <= WILD_X + 3 && shore == 0; px++) {
+				g_autoptr(LfTerrainSampler) sampler = lf_terrain_sampler_new(w.woods, w.maps, w.blocks);
+				g_autoptr(LfTerrainSample) river = NULL;
+				g_autoptr(GError) error = NULL;
+				g_autofree gfloat *ry = NULL;
+				g_autofree guint8 *rcells = NULL;
+				g_autofree guint8 *channel = NULL;
+				g_autofree gfloat *levels = NULL;
+				const gfloat *heights;
+				gfloat scale;
+				gint k;
+				gint c;
+
+				lf_terrain_sampler_set_river_depth(sampler, 8.0);
+				river = lf_terrain_sampler_sample(sampler, px, py, &error);
+				g_assert_no_error(error);
+				if (lf_world_look_river_water(river, &ry, &rcells) == 0)
+					continue;
+				channel = (guint8 *)g_memdup2(rcells, (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+				levels = lf_world_look_volume_levels(river, ry, rcells, channel);
+				heights = lf_terrain_sample_get_heights(river, NULL);
+				scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(river);
+				for (k = 0; k < LF_TERRAIN_TILEMAP_DIM; k++) {
+					for (c = 0; c < LF_TERRAIN_TILEMAP_DIM; c++) {
+						gfloat level = levels[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c];
+						gfloat low;
+						gint corner;
+
+						if (rcells[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c] != 0 || isnan(level))
+							continue;
+						shore++;
+						low = G_MAXFLOAT;
+						for (corner = 0; corner < 4; corner++)
+							low = MIN(low, heights[(gsize)(HDIM - 1 - (k + corner / 2)) * HDIM + c + corner % 2] *
+							               scale);
+						g_assert_cmpfloat(low, <, level);
+					}
+				}
+				g_test_message("inland water: a river at (%d, %d), %u bank cell(s) in the volume", px, py, shore);
+			}
+		}
+		g_assert_cmpuint(shore, >, 0);
+	}
 	/* removed by level */
 	g_assert_cmpuint(lf_water_remove_level(water, LF_WATER_INLAND_LEVEL), ==, regions);
 	g_assert_cmpuint(lf_water_get_region_count(water), ==, 0);

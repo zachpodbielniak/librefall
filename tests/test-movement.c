@@ -1446,6 +1446,44 @@ test_renderer_build(void)
 	g_assert_cmpfloat(lf_water_renderer_get_underwater_alpha(renderer, NULL, eye), ==, 0.0f);
 }
 
+/* pack-close: inland water regions (rows of terrain cells of one level)
+ * are built as one heightfield: the shared corners of cells of different
+ * levels meet at their mean (no open step between them), the outer
+ * corners stay at their cell's level, the dungeon's regions stay quads */
+static void
+test_renderer_inland(void)
+{
+	g_autoptr(LfWaterRenderer) renderer = lf_water_renderer_new();
+	g_autoptr(LfWater) water = lf_water_new();
+	g_autoptr(GError) error = NULL;
+	const gfloat t = LF_TERRAIN_TILE_SIZE;
+	gfloat y;
+
+	/* a row of two cells at 2.0 m, the next row one cell at 1.0 m */
+	lf_water_add_region(water, 0.0f, 0.0f, 2.0f * t, t, 2.0f, LF_WATER_INLAND_LEVEL);
+	lf_water_add_region(water, 0.0f, t, t, 2.0f * t, 1.0f, LF_WATER_INLAND_LEVEL);
+	/* a dungeon pool far off */
+	lf_water_add_region(water, 100.0f, 100.0f, 110.0f, 110.0f, 5.0f, LF_WATER_LEVEL_NONE);
+	g_assert_true(lf_water_renderer_build(renderer, water, 302, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_water_renderer_get_inland_cell_count(renderer), ==, 3);
+	g_assert_cmpuint(lf_water_renderer_get_quad_count(renderer), ==, 3 + 1);
+	/* outer corners at their level */
+	g_assert_true(lf_water_renderer_get_inland_corner(renderer, 0.0f, 0.0f, &y));
+	g_assert_cmpfloat_with_epsilon(y, 2.0f, 1e-5f);
+	g_assert_true(lf_water_renderer_get_inland_corner(renderer, 0.0f, 2.0f * t, &y));
+	g_assert_cmpfloat_with_epsilon(y, 1.0f, 1e-5f);
+	/* the shared edge: one height for both rows, between their levels */
+	g_assert_true(lf_water_renderer_get_inland_corner(renderer, 0.0f, t, &y));
+	g_assert_cmpfloat_with_epsilon(y, 1.5f, 1e-5f);
+	g_assert_true(lf_water_renderer_get_inland_corner(renderer, t, t, &y));
+	g_assert_cmpfloat_with_epsilon(y, (2.0f + 2.0f + 1.0f) / 3.0f, 1e-5f);
+	g_assert_false(lf_water_renderer_get_inland_corner(renderer, 5.0f * t, 5.0f * t, &y));
+	/* without inland water: none */
+	g_assert_true(lf_water_renderer_build(renderer, NULL, 302, &error));
+	g_assert_cmpuint(lf_water_renderer_get_inland_cell_count(renderer), ==, 0);
+}
+
 /* ========================================================================== */
 /*                         The session's movement rules                       */
 /* ========================================================================== */
@@ -1803,6 +1841,7 @@ main(
 	g_test_add_func("/movement/save-restore", test_save_restore);
 	g_test_add_func("/movement/renderer/build", test_renderer_build);
 	g_test_add_func("/movement/session/drowning", test_session_drowning);
+	g_test_add_func("/movement/water-renderer/inland", test_renderer_inland);
 	g_test_add_func("/movement/session/inland-dive", test_session_inland_dive);
 	g_test_add_func("/movement/session/water-breathing", test_session_water_breathing);
 	g_test_add_func("/movement/session/climb-and-save", test_session_climb_and_save);
