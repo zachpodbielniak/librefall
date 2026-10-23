@@ -12,6 +12,7 @@
 
 #include "librefall.h"
 #include "world/lf-particle-fx-private.h"
+#include "formats/lf-mesh-private.h"
 
 G_BEGIN_DECLS
 
@@ -193,6 +194,47 @@ lf_scene_draw_particles(
 /* frees the particle renderers' GPU objects while the context exists */
 void
 lf_scene_release_particles_gpu(LfScene *self);
+
+/*
+ * pack-finish: the turning parts of mod prefabs (a windmill's sails,
+ * docs/mods/models.org "Spinning parts").  lf_scene_add_spinner() places
+ * one (#LfMeshSpinner, referenced) with its owner's placement @engine
+ * (lf_scene_geometry_add_static_mesh() calls it for every spinner of the
+ * mesh it adds) and returns its index (G_MAXUINT when its textures do
+ * not resolve; logged).  lf_scene_update() turns them while their clock
+ * allows at the scene's hour (lf_scene_set_hour(), 0-23, noon until
+ * set); the angle is the time turned times the speed, so it is the same
+ * at any frame rate.  They draw with the models (and in shadow passes),
+ * their pose kept within LF_SCENE_SPINNER_CULL_DISTANCE metres of the
+ * eye and frozen farther out.  They never collide.
+ * lf_scene_get_spinner() gives a spinner, its angle in degrees [0, 360)
+ * and its current pose (each nullable), NULL past the end.
+ */
+#define LF_SCENE_SPINNER_CULL_DISTANCE (600.0f)
+
+guint
+lf_scene_add_spinner(
+	LfScene           *self,
+	LfMeshSpinner     *spinner,
+	const LfTransform *engine
+);
+
+guint
+lf_scene_get_spinner_count(LfScene *self);
+
+LfMeshSpinner *
+lf_scene_get_spinner(
+	LfScene     *self,
+	guint        index,
+	gdouble     *out_degrees,
+	LfTransform *out_pose
+);
+
+void
+lf_scene_set_hour(
+	LfScene *self,
+	gint     hour
+);
 
 G_END_DECLS
 

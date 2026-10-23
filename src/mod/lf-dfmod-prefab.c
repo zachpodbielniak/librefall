@@ -30,6 +30,13 @@
  * conversion into an LfMesh (Daggerfall units, textures, collision,
  * particles, doors) is the model registry's (assets/lf-prefab-models.c).
  *
+ * pack-finish: the components Daggerfall Unity's mod builder moves out of
+ * a prefab into the text asset "<prefab>.imported" (JSON, children by
+ * name; its layout read from the installed bundles, no code copied) are
+ * listed, and the spin behaviours among them (Windmills of Daggerfall's,
+ * re-derived from their names and meshes: docs/mods/models.org,
+ * "Spinning parts") mark the parts and colliders they turn.
+ *
  * CustomDoor.cs (TheLacus, Hazelnut; Daggerfall Unity,
  * Assets/Scripts/Utility/AssetInjection/Components/CustomDoor.cs, MIT):
  * the trigger collider rule of Awake() (the DoorTrigger field, else the
@@ -39,6 +46,7 @@
 #include "librefall.h"
 #include "mod/lf-dfmod-private.h"
 
+#include <json-glib/json-glib.h>
 #include <math.h>
 #include <string.h>
 
@@ -152,6 +160,7 @@ part_free(gpointer data)
 	lf_unity_mesh_unref(p->mesh);
 	g_ptr_array_unref(p->materials);
 	g_free(p->node);
+	g_free(p->spin_node);
 	g_free(p);
 }
 
@@ -198,6 +207,7 @@ lf_dfmod_prefab_unref(LfDfmodPrefab *prefab)
 	g_ptr_array_unref(prefab->particles);
 	g_array_unref(prefab->doors);
 	g_ptr_array_unref(prefab->skipped);
+	g_ptr_array_unref(prefab->imported);
 	g_free(prefab);
 }
 
@@ -433,7 +443,16 @@ typedef struct {
 	GPtrArray     *mods;
 	LfDfmodPrefab *prefab;
 	GHashTable    *visited;   /* "mod:file:path" of the Transforms walked */
+	GHashTable    *imported;  /* node path below the root ("" the root, "Blade",
+	                           * "A/B") -> GPtrArray of "$type" names; nullable */
 } Walk;
+
+/* the spinning GameObject a part or collider turns with (nearest first) */
+typedef struct {
+	const LfDfmodSpinBehaviour *behaviour;   /* NULL: still */
+	const gchar                *path;
+	const gfloat               *matrix;
+} Spin;
 
 static gchar *
 ref_key(const Ref *r)
@@ -810,6 +829,174 @@ script_name(
 }
 
 /* ------------------------------------------------------------------ */
+/* imported components (pack-finish)                                  */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The spin behaviours librefall knows.  Windmills of Daggerfall ships
+ * them as compiled code with no licence, never read: what they do is
+ * re-derived from their names and the meshes they sit on
+ * (docs/mods/models.org, "Spinning parts").  The components serialize
+ * no field, so nothing in the data gives a speed or a direction.
+ *
+ * - Spin_Up: the sails of the farm windmill (41600, 41620: Blade) and the
+ *   main shaft inside the mill (41601: Plank_Gear).  The models were made
+ *   with Z up (Blender's "up" stays the GameObject's local Z through the
+ *   import), and both meshes say so: the Blade is a disc of 34 x 34 x 3
+ *   Unity units, thinnest along local Z (the hub, level, facing the
+ *   wind), the Plank_Gear a beam 22.5 long along local Z (upright in the
+ *   mill).  12 turns a minute, a working windmill's pace, all day.
+ * - Spin_Desert: the desert windmill's sails (41600_Desert: 41623), a
+ *   mesh round about its local Y (30 x 30 across X and Z), which stands
+ *   upright: the vertical-axis windmill of hot countries.  The same pace.
+ * - SpinTime_Roller: the mill's roller (Mill, 41601: Roller) and the
+ *   desert sails as a model of their own (41623), every one round about
+ *   local X.  "Time": the mill grinds by day, from
+ *   LF_DFMOD_SPIN_WORK_START to LF_DFMOD_SPIN_WORK_END o'clock, at half
+ *   the sails' pace, and stands still at night.
+ */
+static const LfDfmodSpinBehaviour SPIN_BEHAVIOURS[] = {
+	{ "Spin_Up",         2, 12.0f, LF_DFMOD_SPIN_CLOCK_ALWAYS },
+	{ "Spin_Desert",     1, 12.0f, LF_DFMOD_SPIN_CLOCK_ALWAYS },
+	{ "SpinTime_Roller", 0,  6.0f, LF_DFMOD_SPIN_CLOCK_WORKDAY }
+};
+
+const LfDfmodSpinBehaviour *
+lf_dfmod_spin_behaviour(const gchar *type)
+{
+	const gchar *dot;
+	guint i;
+
+	if (type == NULL)
+		return NULL;
+	/* a namespaced type ("Windmills.Spin_Up") names the same class */
+	dot = strrchr(type, '.');
+	if (dot != NULL)
+		type = dot + 1;
+	for (i = 0; i < G_N_ELEMENTS(SPIN_BEHAVIOURS); i++)
+		if (g_strcmp0(type, SPIN_BEHAVIOURS[i].behaviour) == 0)
+			return &SPIN_BEHAVIOURS[i];
+	return NULL;
+}
+
+/*
+ * imported_node:
+ * One level of an .imported document: { "Components": [ { "$type": T,
+ * ... } ] or null, "Children": { name: level } or null }, as Daggerfall
+ * Unity's ImportedComponentAttribute writes it (children by GameObject
+ * name).  Every component's type goes into @out under @path; FALSE for
+ * a level that is not an object or nests deeper than MAX_DEPTH.
+ */
+static gboolean
+imported_node(
+	JsonNode    *node,
+	const gchar *path,
+	guint        depth,
+	GHashTable  *out
+){
+	JsonObject *obj;
+	JsonNode *components;
+	JsonNode *children;
+
+	if (depth > MAX_DEPTH || node == NULL || !JSON_NODE_HOLDS_OBJECT(node))
+		return FALSE;
+	obj = json_node_get_object(node);
+
+	/* --- this GameObject's components --- */
+	components = json_object_get_member(obj, "Components");
+	if (components != NULL && JSON_NODE_HOLDS_ARRAY(components)) {
+		JsonArray *list;
+		guint i;
+
+		list = json_node_get_array(components);
+		for (i = 0; i < json_array_get_length(list); i++) {
+			JsonNode *c;
+			const gchar *type;
+			GPtrArray *types;
+
+			c = json_array_get_element(list, i);
+			if (!JSON_NODE_HOLDS_OBJECT(c))
+				return FALSE;
+			type = json_object_get_string_member_with_default(json_node_get_object(c), "$type", NULL);
+			if (type == NULL)
+				continue;
+			types = (GPtrArray *)g_hash_table_lookup(out, path);
+			if (types == NULL) {
+				types = g_ptr_array_new_with_free_func(g_free);
+				g_hash_table_insert(out, g_strdup(path), types);
+			}
+			g_ptr_array_add(types, g_strdup(type));
+		}
+	} else if (components != NULL && !JSON_NODE_HOLDS_NULL(components)) {
+		return FALSE;
+	}
+
+	/* --- its children, by name --- */
+	children = json_object_get_member(obj, "Children");
+	if (children != NULL && JSON_NODE_HOLDS_OBJECT(children)) {
+		JsonObjectIter iter;
+		const gchar *name;
+		JsonNode *child;
+
+		json_object_iter_init(&iter, json_node_get_object(children));
+		while (json_object_iter_next(&iter, &name, &child)) {
+			g_autofree gchar *sub = NULL;
+
+			sub = path[0] == '\0' ? g_strdup(name) : g_strdup_printf("%s/%s", path, name);
+			if (!imported_node(child, sub, depth + 1, out))
+				return FALSE;
+		}
+	} else if (children != NULL && !JSON_NODE_HOLDS_NULL(children)) {
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * read_imported:
+ * The components of @prefab's "<name>.imported" text asset in @self, by
+ * node path below the root; NULL when the bundle has none.  A document
+ * that does not parse is logged, counted unresolved and gives NULL.
+ */
+static GHashTable *
+read_imported(
+	LfDfmod       *self,
+	LfDfmodPrefab *prefab
+){
+	g_autoptr(JsonParser) parser = NULL;
+	g_autoptr(GHashTable) out = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *name = NULL;
+	LfDfmodAsset *asset;
+	const gchar *data;
+	gsize size;
+
+	name = g_strdup_printf("%s.imported", prefab->name);
+	asset = lf_dfmod_find_asset_by_name(self, name);
+	if (asset == NULL || lf_dfmod_asset_get_kind(asset) != LF_DFMOD_ASSET_TEXT)
+		return NULL;
+	bytes = lf_dfmod_load_bytes(self, asset, &error);
+	if (bytes == NULL) {
+		prefab->unresolved++;
+		g_debug("prefab %s: %s does not read: %s", prefab->name, name, error->message);
+		return NULL;
+	}
+	data = (const gchar *)g_bytes_get_data(bytes, &size);
+	parser = json_parser_new();
+	out = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_ptr_array_unref);
+	if (data == NULL || size > (gsize)G_MAXSSIZE ||
+	    !json_parser_load_from_data(parser, data, (gssize)size, &error) ||
+	    !imported_node(json_parser_get_root(parser), "", 0, out)) {
+		prefab->unresolved++;
+		g_debug("prefab %s: %s is not an imported-components document%s%s", prefab->name, name,
+		        error != NULL ? ": " : "", error != NULL ? error->message : "");
+		return NULL;
+	}
+	return (GHashTable *)g_steal_pointer(&out);
+}
+
+/* ------------------------------------------------------------------ */
 /* the hierarchy                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -1049,6 +1236,7 @@ add_part(
 	Node          *node,
 	const gfloat  *matrix,
 	const gchar   *path,
+	const Spin    *spin,
 	GError       **error
 ){
 	LfDfmodPrefabPart *part;
@@ -1069,6 +1257,11 @@ add_part(
 	part->mesh = mesh;
 	part->node = g_strdup(path);
 	part->materials = g_ptr_array_new_with_free_func((GDestroyNotify)lf_dfmod_material_unref);
+	if (spin->behaviour != NULL) {
+		part->spin = spin->behaviour;
+		part->spin_node = g_strdup(spin->path);
+		memcpy(part->spin_matrix, spin->matrix, sizeof(part->spin_matrix));
+	}
 
 	/* --- the renderer's material slots --- */
 	slots = lf_unity_value_get(node->renderer, "m_Materials");
@@ -1226,6 +1419,8 @@ walk(
 	const Ref     *t,
 	const gfloat  *parent,
 	const gchar   *parent_path,
+	const gchar   *parent_rel,
+	const Spin    *parent_spin,
 	guint          depth,
 	GError       **error
 ){
@@ -1234,7 +1429,11 @@ walk(
 	g_autofree gchar *key = NULL;
 	g_autofree gchar *name = NULL;
 	g_autofree gchar *path = NULL;
+	g_autofree gchar *rel = NULL;
 	LfUnityValue *children;
+	GPtrArray *types;
+	Spin spin;
+	guint first_collider;
 	gfloat pos[3] = { 0.0f, 0.0f, 0.0f };
 	gfloat rot[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 	gfloat scale[3] = { 1.0f, 1.0f, 1.0f };
@@ -1287,6 +1486,10 @@ walk(
 	name = lf_unity_value_dup_string(gv, "m_Name");
 	path = depth == 0 ? g_strdup(name != NULL ? name : "") :
 	       g_strdup_printf("%s/%s", parent_path, name != NULL ? name : "");
+	/* the path below the root, as the .imported document keys it */
+	rel = depth == 0 ? g_strdup("") :
+	      depth == 1 ? g_strdup(name != NULL ? name : "") :
+	      g_strdup_printf("%s/%s", parent_rel, name != NULL ? name : "");
 	if (lf_unity_value_get_int(gv, "m_IsActive", 1) == 0)
 		return TRUE;
 	w->prefab->n_nodes++;
@@ -1310,13 +1513,36 @@ walk(
 	}
 	mat_mul(parent, local, matrix);
 
+	/* --- pack-finish: its imported components; a spin behaviour turns
+	 * it and everything below (the nearest spinning GameObject wins) --- */
+	spin = *parent_spin;
+	types = w->imported != NULL ? (GPtrArray *)g_hash_table_lookup(w->imported, rel) : NULL;
+	for (i = 0; types != NULL && i < types->len; i++) {
+		const gchar *type;
+		const LfDfmodSpinBehaviour *b;
+
+		type = (const gchar *)g_ptr_array_index(types, i);
+		g_ptr_array_add(w->prefab->imported, g_strdup_printf("%s on %s", type, path));
+		b = lf_dfmod_spin_behaviour(type);
+		if (b != NULL && (spin.behaviour == NULL || spin.path != path)) {
+			spin.behaviour = b;
+			spin.path = path;
+			spin.matrix = matrix;
+			w->prefab->n_spinning++;
+		}
+	}
+
 	/* --- components: mesh, renderer, colliders, scripts --- */
 	memset(&node, 0, sizeof(node));
+	first_collider = w->prefab->colliders->len;
 	if (!read_components(w, &go, gv, matrix, path, &node, error) ||
-	    !add_part(w, &node, matrix, path, error)) {
+	    !add_part(w, &node, matrix, path, &spin, error)) {
 		node_clear(&node);
 		return FALSE;
 	}
+	/* a spinning GameObject's colliders do not stand still with the rest */
+	for (i = first_collider; spin.behaviour != NULL && i < w->prefab->colliders->len; i++)
+		((LfDfmodPrefabCollider *)g_ptr_array_index(w->prefab->colliders, i))->spins = TRUE;
 	add_particles(w, &node, matrix, path);
 	add_doors(w, &node, path);
 	node_clear(&node);
@@ -1330,7 +1556,7 @@ walk(
 		if (!resolve(w, t, (LfUnityValue *)g_ptr_array_index(children->children, i), &child,
 		             "a child Transform"))
 			continue;
-		if (!walk(w, &child, matrix, path, depth + 1, error))
+		if (!walk(w, &child, matrix, path, rel, &spin, depth + 1, error))
 			return FALSE;
 	}
 	return TRUE;
@@ -1374,7 +1600,9 @@ lf_dfmod_load_prefab(
 	g_autoptr(LfDfmodPrefab) prefab = NULL;
 	g_autoptr(LfUnityValue) go = NULL;
 	g_autoptr(GHashTable) visited = NULL;
+	g_autoptr(GHashTable) imported = NULL;
 	PrefabCache *cache;
+	Spin still;
 	LfDfmodPrefab *cached;
 	gfloat identity[16];
 	Walk w;
@@ -1401,6 +1629,7 @@ lf_dfmod_load_prefab(
 	prefab->particles = g_ptr_array_new_with_free_func(particles_free);
 	prefab->doors = g_array_new(FALSE, FALSE, sizeof(LfDfmodCustomDoor));
 	prefab->skipped = g_ptr_array_new_with_free_func(g_free);
+	prefab->imported = g_ptr_array_new_with_free_func(g_free);
 
 	/* --- the root GameObject and its Transform --- */
 	root.mod = self;
@@ -1424,20 +1653,25 @@ lf_dfmod_load_prefab(
 	w.mods = mods;
 	w.prefab = prefab;
 	w.visited = visited;
+	/* pack-finish: the components the mod builder moved out of the prefab */
+	imported = read_imported(self, prefab);
+	w.imported = imported;
 	if (!find_transform(&w, &root, go, &transform)) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "prefab %s has no Transform",
 		            prefab->name);
 		return NULL;
 	}
 	mat_identity(identity);
-	if (!walk(&w, &transform, identity, "", 0, error))
+	memset(&still, 0, sizeof(still));
+	if (!walk(&w, &transform, identity, "", "", &still, 0, error))
 		return NULL;
 
 	g_debug("prefab %s (%s): %u node(s), %u mesh part(s), %u triangle(s), %u collider(s), "
 	        "%u particle system(s), %u custom door(s), %u component(s) skipped, "
-	        "%u reference(s) unresolved", prefab->name, prefab->source,
-	        prefab->n_nodes, prefab->parts->len, prefab->n_triangles, prefab->colliders->len,
-	        prefab->particles->len, prefab->doors->len, prefab->skipped->len, prefab->unresolved);
+	        "%u imported component(s), %u spinning, %u reference(s) unresolved", prefab->name,
+	        prefab->source, prefab->n_nodes, prefab->parts->len, prefab->n_triangles,
+	        prefab->colliders->len, prefab->particles->len, prefab->doors->len,
+	        prefab->skipped->len, prefab->imported->len, prefab->n_spinning, prefab->unresolved);
 	g_hash_table_insert(cache->prefabs, asset, lf_dfmod_prefab_ref(prefab));
 	return (LfDfmodPrefab *)g_steal_pointer(&prefab);
 }

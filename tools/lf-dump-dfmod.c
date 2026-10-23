@@ -131,6 +131,39 @@ print_prefab(
 			g_print("        bounds (%.1f %.1f %.1f)-(%.1f %.1f %.1f) Daggerfall units\n",
 			        lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
 		}
+		/* pack-finish: a spinning part, its axis and pivot in Daggerfall
+		 * units, and its mesh's own extents (the axis' disc is thinnest
+		 * along it, or round about it) */
+		if (part->spin != NULL) {
+			const gfloat *s;
+			gfloat ax[3];
+			gfloat len;
+			gfloat lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
+			gfloat hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+			guint v;
+			guint a;
+
+			s = part->spin_matrix;
+			ax[0] = s[part->spin->axis * 4 + 0];
+			ax[1] = -s[part->spin->axis * 4 + 1];
+			ax[2] = s[part->spin->axis * 4 + 2];
+			len = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+			if (len > 0.0f)
+				for (a = 0; a < 3; a++)
+					ax[a] /= len;
+			for (v = 0; v < part->mesh->n_vertices; v++)
+				for (a = 0; a < 3; a++) {
+					lo[a] = MIN(lo[a], part->mesh->positions[v * 3 + a]);
+					hi[a] = MAX(hi[a], part->mesh->positions[v * 3 + a]);
+				}
+			g_print("        spins: %s with %s, %g turns a minute%s, about local %c = (%.3f %.3f %.3f) "
+			        "through (%.1f %.1f %.1f) Daggerfall units\n", part->spin->behaviour, part->spin_node,
+			        part->spin->rpm, part->spin->clock == LF_DFMOD_SPIN_CLOCK_WORKDAY ? " by day" : "",
+			        "XYZ"[part->spin->axis], ax[0], ax[1], ax[2], s[12] * 40.0f, -s[13] * 40.0f,
+			        s[14] * 40.0f);
+			g_print("        mesh extents (%.3f %.3f %.3f)-(%.3f %.3f %.3f) Unity units\n", lo[0], lo[1], lo[2],
+			        hi[0], hi[1], hi[2]);
+		}
 		for (k = 0; k < part->materials->len; k++) {
 			LfDfmodMaterial *m;
 
@@ -158,8 +191,11 @@ print_prefab(
 			g_print("      collider capsule radius %.3g height %.3g axis %c\n", c->radius, c->height,
 			        "XYZ"[CLAMP(c->direction, 0, 2)]);
 		else
-			g_print("      collider mesh %s (%u triangles)\n", c->mesh->name, c->mesh->n_triangles);
+			g_print("      collider mesh %s (%u triangles)%s\n", c->mesh->name, c->mesh->n_triangles,
+			        c->spins ? ", spins (not static)" : "");
 	}
+	for (i = 0; i < prefab->imported->len; i++)
+		g_print("      imported %s\n", (const gchar *)g_ptr_array_index(prefab->imported, i));
 	/* pack gaps: the particle systems and CustomDoors */
 	for (i = 0; i < prefab->particles->len; i++) {
 		LfDfmodPrefabParticles *p;

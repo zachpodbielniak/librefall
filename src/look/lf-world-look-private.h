@@ -63,8 +63,14 @@ lf_world_look_river_water(
  * gaps G8: adds to a pixel's river water (lf_world_look_river_water()'s
  * arrays, created when NULL) the water tiles that lie more than 25 cm
  * above the sea: a harbour in a town's flattened ground, a stream's tiles
- * on a hillside.  Their water lies on the tile's own ground; a vertex a
- * river already set keeps the river's level.  Returns the cells added.
+ * on a hillside, World of Daggerfall's rivers in their carved beds.
+ * pack-finish: each vertex of their water stands 5 cm over the highest
+ * ground of the raised cells it touches, so no cell's ground reaches its
+ * water whichever diagonal splits it (one level surface across a river,
+ * stepping down along it); a vertex a river already set keeps the
+ * river's level, and a water tile touching a river or pond level below
+ * its ground is that water's shore and gets none (one surface).
+ * Returns the cells added.
  */
 guint
 lf_world_look_raised_water(

@@ -116,7 +116,23 @@ struct _LfScene {
 	GArray            *placements;        /* Placement (U13.9) */
 	LfParticleFxSet   *fx;                /* particle systems of mod prefabs, nullable */
 	gfloat             fx_pending;        /* seconds the particles have not stepped yet */
+	GArray            *spinners;          /* Spinner (pack-finish) */
+	gint               hour;              /* the hour the spinners turn by (lf_scene_set_hour()) */
 };
+
+/*
+ * Spinner (pack-finish):
+ * A turning part of a placed mod prefab (lf_mesh_get_spinners()): drawn
+ * on its own with @base (the owner's placement) and its turn, the angle
+ * a function of @turned alone so it is the same for any frame rate.
+ */
+typedef struct {
+	LfMeshSpinner *spinner;   /* referenced */
+	LfTransform    base;      /* the owner's placement, engine space */
+	gfloat         centre[3]; /* the pivot in scene space, for the cull */
+	gdouble        turned;    /* seconds it has turned */
+	LfTransform    pose;      /* the transform it was last drawn with */
+} Spinner;
 
 /* one static model as a builder placed it (M13, U13.9) */
 typedef struct {
@@ -160,6 +176,15 @@ lf_scene_light_free(LfSceneLight *self)
 G_DEFINE_BOXED_TYPE(LfSceneLight, lf_scene_light, lf_scene_light_copy, lf_scene_light_free)
 
 G_DEFINE_FINAL_TYPE(LfScene, lf_scene, G_TYPE_OBJECT)
+
+static void
+spinner_clear(gpointer data)
+{
+	Spinner *sp;
+
+	sp = (Spinner *)data;
+	g_clear_pointer(&sp->spinner, lf_mesh_spinner_unref);
+}
 
 static void
 model_prop_clear(gpointer data)
@@ -218,6 +243,7 @@ lf_scene_finalize(GObject *object)
 	g_array_unref(self->props);
 	g_hash_table_unref(self->prop_batches);
 	g_array_unref(self->placements);
+	g_array_unref(self->spinners);
 	lf_particle_fx_set_free(self->fx);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
@@ -259,6 +285,9 @@ lf_scene_init(LfScene *self)
 	g_array_set_clear_func(self->props, model_prop_clear);
 	self->prop_batches = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
 	                                           g_object_unref);
+	self->spinners = g_array_new(FALSE, TRUE, sizeof(Spinner));
+	g_array_set_clear_func(self->spinners, spinner_clear);
+	self->hour = 12;
 }
 
 LfScene *
@@ -1021,6 +1050,15 @@ lf_scene_update(
 	if (self->fx != NULL && isfinite(delta) && delta > 0.0f)
 		self->fx_pending = MIN(self->fx_pending + delta, 1.0f);
 
+	/* pack-finish: the spinners turn while their clock allows */
+	for (i = 0; isfinite(delta) && delta > 0.0f && i < self->spinners->len; i++) {
+		Spinner *sp;
+
+		sp = &g_array_index(self->spinners, Spinner, i);
+		if (lf_mesh_spinner_turns_at(sp->spinner, self->hour))
+			sp->turned += delta;
+	}
+
 	/* gaps G8: the moving glTF props keep their own clocks */
 	for (i = 0; i < self->props->len; i++) {
 		ModelProp *prop;
@@ -1169,6 +1207,110 @@ draw_props(LfScene *self)
 	}
 }
 
+/* the uploaded batch drawing @mesh as a prop, or NULL */
+static LfModelBatch *
+uploaded_prop_batch(
+	LfScene *self,
+	LfMesh  *mesh
+){
+	LfModelBatch *batch;
+
+	batch = (LfModelBatch *)g_hash_table_lookup(self->prop_batches, mesh);
+	if (batch == NULL ||
+	    !lrg_static_batch_is_uploaded((LrgStaticBatch *)lf_model_batch_get_static_batch(batch)))
+		return NULL;
+	return batch;
+}
+
+/*
+ * spinner_pose:
+ * @base x T(pivot) x R(axis, angle) x T(-pivot): the part turned about
+ * its axis through its pivot (both in the owner's engine model space),
+ * then placed with the owner.
+ */
+static void
+spinner_pose(
+	const Spinner *sp,
+	LfTransform   *out
+){
+	const LfMeshSpinner *s;
+	LfTransform turn;
+	gdouble angle;
+	gfloat c;
+	gfloat n;
+	gfloat t;
+	gfloat x;
+	gfloat y;
+	gfloat z;
+	guint k;
+
+	s = sp->spinner;
+	angle = fmod(sp->turned * (gdouble)s->rpm / 60.0, 1.0) * 2.0 * G_PI;
+	c = (gfloat)cos(angle);
+	n = (gfloat)sin(angle);
+	t = 1.0f - c;
+	x = s->axis[0];
+	y = s->axis[1];
+	z = s->axis[2];
+	/* Rodrigues' rotation, column-major */
+	lf_transform_identity(&turn);
+	turn.m[0] = t * x * x + c;
+	turn.m[1] = t * x * y + n * z;
+	turn.m[2] = t * x * z - n * y;
+	turn.m[4] = t * x * y - n * z;
+	turn.m[5] = t * y * y + c;
+	turn.m[6] = t * y * z + n * x;
+	turn.m[8] = t * x * z + n * y;
+	turn.m[9] = t * y * z - n * x;
+	turn.m[10] = t * z * z + c;
+	/* about the pivot: p - R p */
+	for (k = 0; k < 3; k++)
+		turn.m[12 + k] = s->pivot[k] - (turn.m[k] * s->pivot[0] + turn.m[4 + k] * s->pivot[1] +
+		                                 turn.m[8 + k] * s->pivot[2]);
+	lf_transform_multiply(&sp->base, &turn, out);
+}
+
+/*
+ * draw_spinners:
+ * pack-finish: every spinner under its turn.  Within
+ * LF_SCENE_SPINNER_CULL_DISTANCE of @eye (scene space; NULL in a shadow
+ * pass) the pose follows the clock; farther out the part is drawn at
+ * the pose it last had, a few pixels that need no new matrix.
+ */
+static void
+draw_spinners(
+	LfScene      *self,
+	const gfloat *eye
+){
+	guint i;
+
+	for (i = 0; i < self->spinners->len; i++) {
+		Spinner *sp;
+		LfModelBatch *batch;
+
+		sp = &g_array_index(self->spinners, Spinner, i);
+		batch = uploaded_prop_batch(self, sp->spinner->mesh);
+		if (batch == NULL)
+			continue;
+		if (eye != NULL) {
+			gfloat dx;
+			gfloat dy;
+			gfloat dz;
+
+			dx = sp->centre[0] - eye[0];
+			dy = sp->centre[1] - eye[1];
+			dz = sp->centre[2] - eye[2];
+			if (dx * dx + dy * dy + dz * dz <=
+			    LF_SCENE_SPINNER_CULL_DISTANCE * LF_SCENE_SPINNER_CULL_DISTANCE)
+				spinner_pose(sp, &sp->pose);
+		}
+		grl_rlgl_push_matrix();
+		grl_rlgl_mult_matrixf(sp->pose.m);
+		lf_model_batch_draw(batch, LRG_STATIC_BATCH_ALL_LAYERS);
+		grl_rlgl_pop_matrix();
+	}
+}
+
 static void
 draw_objects(LfScene *self)
 {
@@ -1240,6 +1382,7 @@ lf_scene_draw(
 		lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
 		draw_objects(self);
 		draw_props(self);
+		draw_spinners(self, NULL);
 		renderer = lf_lighting_get_pass_renderer();
 		if (renderer != NULL && lf_lighting_get_billboard_shadows()) {
 			gint mode;
@@ -1261,6 +1404,7 @@ lf_scene_draw(
 	lf_model_batch_draw(self->models, LRG_STATIC_BATCH_ALL_LAYERS);
 	draw_objects(self);
 	draw_props(self);
+	draw_spinners(self, camera_position);
 	lf_perf_end(LF_PERF_MODELS);
 	lf_perf_begin(LF_PERF_FLATS);
 	lf_perf_count(LF_PERF_COUNT_FLATS, lrg_billboard_batch_get_count(self->billboards));
@@ -1861,4 +2005,83 @@ lf_scene_release_particles_gpu(LfScene *self)
 {
 	g_return_if_fail(LF_IS_SCENE(self));
 	lf_particle_fx_set_release_gpu(self->fx);
+}
+
+/* --- pack-finish: the spinning parts of mod prefabs --- */
+
+guint
+lf_scene_add_spinner(
+	LfScene           *self,
+	LfMeshSpinner     *spinner,
+	const LfTransform *engine
+){
+	LfModelBatch *batch;
+	Spinner sp;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), G_MAXUINT);
+	g_return_val_if_fail(spinner != NULL, G_MAXUINT);
+	g_return_val_if_fail(engine != NULL, G_MAXUINT);
+
+	/* its batch, shared by every placement of the same part */
+	batch = (LfModelBatch *)g_hash_table_lookup(self->prop_batches, spinner->mesh);
+	if (batch == NULL) {
+		g_autoptr(GError) error = NULL;
+
+		batch = lf_model_batch_new(self->assets);
+		lf_model_batch_copy_texture_settings(batch, self->models);
+		if (!lf_model_batch_add_mesh(batch, spinner->mesh, NULL, 0, &error)) {
+			g_warning("scene: spinner %s: %s", spinner->name, error->message);
+			g_object_unref(batch);
+			return G_MAXUINT;
+		}
+		g_hash_table_insert(self->prop_batches, spinner->mesh, batch);
+		if (self->uploaded)
+			upload_object_model(0, batch);
+	}
+
+	memset(&sp, 0, sizeof(sp));
+	sp.spinner = lf_mesh_spinner_ref(spinner);
+	sp.base = *engine;
+	lf_transform_apply(engine, spinner->pivot, sp.centre);
+	spinner_pose(&sp, &sp.pose);
+	g_array_append_val(self->spinners, sp);
+	self->content_serial++;
+	return self->spinners->len - 1;
+}
+
+guint
+lf_scene_get_spinner_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+	return self->spinners->len;
+}
+
+LfMeshSpinner *
+lf_scene_get_spinner(
+	LfScene     *self,
+	guint        index,
+	gdouble     *out_degrees,
+	LfTransform *out_pose
+){
+	Spinner *sp;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), NULL);
+
+	if (index >= self->spinners->len)
+		return NULL;
+	sp = &g_array_index(self->spinners, Spinner, index);
+	if (out_degrees != NULL)
+		*out_degrees = fmod(sp->turned * (gdouble)sp->spinner->rpm / 60.0, 1.0) * 360.0;
+	if (out_pose != NULL)
+		spinner_pose(sp, out_pose);
+	return sp->spinner;
+}
+
+void
+lf_scene_set_hour(
+	LfScene *self,
+	gint     hour
+){
+	g_return_if_fail(LF_IS_SCENE(self));
+	self->hour = hour;
 }

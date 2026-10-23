@@ -723,7 +723,10 @@ test_streams_build(void)
 
 /* gaps G8: water tiles above the sea are drawn on their ground: a stream
  * painted over a hillside (travel.streams) gives raised water cells at
- * the tiles' own height; the sea's tiles do not */
+ * the tiles' own height; the sea's tiles do not.  pack-finish: each
+ * vertex stands 5 cm over the highest ground of the raised cells around
+ * it, so no corner of a wet cell is above its water (along either
+ * diagonal), and a vertex a river set keeps its level */
 static void
 test_raised_water(void)
 {
@@ -748,6 +751,7 @@ test_raised_water(void)
 			g_autofree guint8 *cells = NULL;
 			const gfloat *heights;
 			gfloat scale;
+			gint corner;
 			gint k;
 			gint c;
 
@@ -763,12 +767,43 @@ test_raised_water(void)
 				for (c = 0; c < LF_TERRAIN_TILEMAP_DIM; c++) {
 					if (cells[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c] == 0)
 						continue;
-					/* the water lies on the tile's own ground, above the sea */
-					g_assert_cmpfloat_with_epsilon(wy[(gsize)k * HDIM + c],
-					                               heights[(gsize)(HDIM - 1 - k) * HDIM + c] * scale,
-					                               1e-3f);
-					g_assert_cmpfloat(wy[(gsize)k * HDIM + c], >,
-					                  LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample));
+					/* the water over every corner's ground, above the sea */
+					for (corner = 0; corner < 4; corner++) {
+						gint ck = k + corner / 2;
+						gint cc = c + corner % 2;
+						gint ok;
+						gint oc;
+						gfloat highest;
+
+						g_assert_cmpfloat(wy[(gsize)ck * HDIM + cc], >,
+						                  LF_TERRAIN_OCEAN_ELEVATION *
+						                  lf_terrain_sample_get_terrain_scale(sample));
+						/* no ground of the cell above any of its water */
+						for (ok = 0; ok < 2; ok++)
+							for (oc = 0; oc < 2; oc++)
+								g_assert_cmpfloat(heights[(gsize)(HDIM - 1 - (k + ok)) * HDIM + c + oc] *
+								                  scale + 0.049f, <=, wy[(gsize)ck * HDIM + cc]);
+						/* and the vertex no higher than the highest ground of
+						 * the wet cells around it, 5 cm over */
+						highest = -G_MAXFLOAT;
+						for (ok = ck - 1; ok <= ck; ok++)
+							for (oc = cc - 1; oc <= cc; oc++) {
+								gint a;
+								gint b2;
+
+								if (ok < 0 || oc < 0 || ok >= LF_TERRAIN_TILEMAP_DIM ||
+								    oc >= LF_TERRAIN_TILEMAP_DIM ||
+								    cells[(gsize)ok * LF_TERRAIN_TILEMAP_DIM + oc] == 0)
+									continue;
+								for (a = 0; a < 2; a++)
+									for (b2 = 0; b2 < 2; b2++)
+										highest = MAX(highest,
+										              heights[(gsize)(HDIM - 1 - (ok + a)) * HDIM +
+										                      oc + b2] * scale);
+							}
+						g_assert_cmpfloat_with_epsilon(wy[(gsize)ck * HDIM + cc], highest + 0.05f,
+						                               1e-3f);
+					}
 				}
 			}
 		}

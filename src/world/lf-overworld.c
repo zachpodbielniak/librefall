@@ -1389,8 +1389,12 @@ lf_overworld_update(
 		PixelRecord *rec;
 
 		rec = (PixelRecord *)value;
-		if (rec->scene != NULL)
+		if (rec->scene != NULL) {
+			/* pack-finish: a mill turns by the clock's hour */
+			if (self->clock != NULL)
+				lf_scene_set_hour(rec->scene, lf_world_time_get_hour(self->clock));
 			lf_scene_update(rec->scene, (gfloat)delta);
+		}
 	}
 
 	/* 6. floating origin */

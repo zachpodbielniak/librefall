@@ -17,7 +17,10 @@
  * texture); 16- and 32-bit index buffers; colliders; a texture reference
  * that does not resolve (logged, drawn untextured); the climate names
  * and the bundles' precedence; and malformed objects (GError, the
- * original drawn instead, no crash).  No Unity or Daggerfall data.
+ * original drawn instead, no crash); (pack-finish) the spin behaviours
+ * of a prefab's .imported components: the parts they turn, their axis,
+ * pivot, pace and clock, placed and turned in a scene, a broken document
+ * ignored.  No Unity or Daggerfall data.
  */
 
 #include <librefall.h>
@@ -1426,6 +1429,302 @@ test_custom_door(
 	g_assert_nonnull(lf_scene_find_building_door(f->scene, &wanted, FALSE));
 }
 
+/* ------------------------------------------------------------------ */
+/* pack-finish: spinning parts                                        */
+/* ------------------------------------------------------------------ */
+
+/* the .imported document of the spin prefabs: the Blade turns about its
+ * local Z (Spin_Up), the Roller by day about its local X
+ * (SpinTime_Roller), a script librefall does not know is only listed */
+static const gchar SPIN_IMPORTED[] =
+	"{ \"Components\": [ { \"$type\": \"Other.Script\", \"Speed\": 3 } ],\n"
+	"  \"Children\": {\n"
+	"    \"Blade\": { \"Components\": [ { \"$type\": \"Spin_Up\" } ], \"Children\": null },\n"
+	"    \"Roller\": { \"Components\": [ { \"$type\": \"Windmills.SpinTime_Roller\" } ], \"Children\": null }\n"
+	"  } }";
+
+/*
+ * spin_bundle:
+ * Prefab @name: a still root (the cross, its MeshCollider) with a
+ * "Blade" 2 m up turned 90 degrees about Y (the cross, its MeshCollider,
+ * and a "Tip" child 1 m along its local X with a triangle), and a
+ * "Roller" 3 m east (a triangle); @imported is its .imported text (NULL:
+ * none).  Returns the text's bytes (the bundle borrows them; the caller
+ * drops them after building), NULL without one.
+ */
+static GBytes *
+spin_bundle(
+	Bundle      *b,
+	const gchar *name,
+	const gchar *imported
+){
+	static const gfloat up2[3] = { 0.0f, 2.0f, 0.0f };
+	static const gfloat x1[3] = { 1.0f, 0.0f, 0.0f };
+	static const gfloat x3[3] = { 3.0f, 0.0f, 0.0f };
+	static const gfloat turn[4] = { 0.0f, 0.70710678f, 0.0f, 0.70710678f };
+	guint cross;
+	guint tri;
+	guint grey;
+	guint root;
+	guint t_root;
+	guint blade;
+	guint t_blade;
+	guint tip;
+	guint roller;
+	guint r;
+	guint mc;
+
+	memset(b, 0, sizeof(*b));
+	cross = mesh(b, "cross", CROSS_POS, CROSS_NRM, CROSS_UV, 8, CROSS_IDX, CROSS_ONE, 1, FALSE);
+	tri = mesh(b, "tri", TRI_POS, NULL, NULL, 3, TRI_IDX, TRI_ONE, 1, FALSE);
+	grey = material(b, "grey", 0, 0.5f, 0.5f, 0.5f);
+	root = node_new(b, name, -1, NULL, NULL, NULL, &t_root);
+	r = draw(b, root, cross);
+	renderer_material(b, r, LF_TEST_DFMOD_REF(grey));
+	mc = component(b, root, LF_TEST_DFMOD_MESH_COLLIDER);
+	b->a[mc].refs[0] = LF_TEST_DFMOD_REF(cross);
+	blade = node_new(b, "Blade", (gint)t_root, up2, turn, NULL, &t_blade);
+	r = draw(b, blade, cross);
+	renderer_material(b, r, LF_TEST_DFMOD_REF(grey));
+	mc = component(b, blade, LF_TEST_DFMOD_MESH_COLLIDER);
+	b->a[mc].refs[0] = LF_TEST_DFMOD_REF(cross);
+	tip = node_new(b, "Tip", (gint)t_blade, x1, NULL, NULL, NULL);
+	r = draw(b, tip, tri);
+	renderer_material(b, r, LF_TEST_DFMOD_REF(grey));
+	roller = node_new(b, "Roller", (gint)t_root, x3, NULL, NULL, NULL);
+	r = draw(b, roller, tri);
+	renderer_material(b, r, LF_TEST_DFMOD_REF(grey));
+	if (imported != NULL) {
+		g_autofree gchar *text = NULL;
+		g_autofree gchar *container = NULL;
+		guint t;
+
+		text = g_strdup_printf("%s.imported", name);
+		container = g_strdup_printf("assets/untracked/modbuilder/test/%s.imported.json", name);
+		t = add(b, LF_TEST_DFMOD_TEXT, g_intern_string(text));
+		b->a[t].container = g_intern_string(container);
+		b->a[t].data = g_bytes_new_static(imported, strlen(imported));
+		return b->a[t].data;
+	}
+	return NULL;
+}
+
+/* the spinner of @m whose name ends in @node */
+static LfMeshSpinner *
+find_spinner(
+	LfMesh      *m,
+	const gchar *node
+){
+	GPtrArray *spinners;
+	guint i;
+
+	spinners = lf_mesh_get_spinners(m);
+	g_assert_nonnull(spinners);
+	for (i = 0; i < spinners->len; i++) {
+		LfMeshSpinner *s;
+
+		s = (LfMeshSpinner *)g_ptr_array_index(spinners, i);
+		if (g_str_has_suffix(s->name, node))
+			return s;
+	}
+	g_assert_not_reached();
+	return NULL;
+}
+
+/* Windmills of Daggerfall's spin behaviours: the parts they turn leave
+ * the still mesh and its collision, turn about their GameObject's local
+ * axis through its origin at the documented pace, the Roller by day only,
+ * the same at any step size */
+static void
+test_spin(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GBytes) rmb = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	g_autoptr(LfScene) other = NULL;
+	g_autoptr(GBytes) text = NULL;
+	LfMeshSpinner *blade;
+	LfMeshSpinner *roller;
+	LfBuildOptions options;
+	LfTransform pose;
+	gdouble degrees;
+	gdouble degrees_b;
+	guint spinning_parts;
+	guint spinning_colliders;
+	guint blade_index;
+	guint roller_index;
+	guint collide;
+	guint i;
+	LfMesh *m;
+	Bundle b;
+
+	(void)data;
+	text = spin_bundle(&b, "999997", SPIN_IMPORTED);
+
+	/* --- the reader: three imported components, two spinning nodes --- */
+	mod = open_bundle(&b, "spinmod");
+	prefab = load(mod, "999997", &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(prefab->imported->len, ==, 3);
+	g_assert_cmpuint(prefab->n_spinning, ==, 2);
+	g_assert_cmpuint(prefab->unresolved, ==, 0);
+	g_assert_cmpuint(prefab->parts->len, ==, 4);
+	spinning_parts = 0;
+	for (i = 0; i < prefab->parts->len; i++) {
+		const LfDfmodPrefabPart *part;
+
+		part = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, i);
+		if (part->spin == NULL) {
+			g_assert_cmpstr(part->node, ==, "999997");
+			continue;
+		}
+		spinning_parts++;
+		/* the Tip turns with the Blade, its nearest spinning GameObject */
+		if (g_str_has_suffix(part->node, "Tip") || g_str_has_suffix(part->node, "Blade"))
+			g_assert_cmpstr(part->spin_node, ==, "999997/Blade");
+		else
+			g_assert_cmpstr(part->spin_node, ==, "999997/Roller");
+	}
+	g_assert_cmpuint(spinning_parts, ==, 3);
+	spinning_colliders = 0;
+	for (i = 0; i < prefab->colliders->len; i++)
+		if (((const LfDfmodPrefabCollider *)g_ptr_array_index(prefab->colliders, i))->spins)
+			spinning_colliders++;
+	g_assert_cmpuint(prefab->colliders->len, ==, 2);
+	g_assert_cmpuint(spinning_colliders, ==, 1);
+	g_assert_null(lf_dfmod_spin_behaviour("Other.Script"));
+	g_assert_nonnull(lf_dfmod_spin_behaviour("Spin_Desert"));
+
+	/* --- the model: the still cross; the Blade (cross + tip) and the Roller on their own --- */
+	mount(f, &b, "spinmod");
+	m = lf_assets_get_mesh(f->assets, 999997, &error);
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_mesh_get_triangle_count(m), ==, 4);
+	g_assert_cmpuint(lf_mesh_get_spinners(m)->len, ==, 2);
+	/* the still collision is the root's MeshCollider alone */
+	g_assert_cmpuint(lf_mesh_get_triangle_count(lf_mesh_get_collision_mesh(m)), ==, 4);
+	blade = find_spinner(m, "Blade");
+	roller = find_spinner(m, "Roller");
+	g_assert_cmpuint(lf_mesh_get_triangle_count(blade->mesh), ==, 5);
+	g_assert_cmpuint(lf_mesh_get_triangle_count(roller->mesh), ==, 1);
+	/* the Blade's origin 2 m up; its local Z turned 90 degrees about Y is
+	 * Unity +X, engine +X; the Roller's local X is Unity +X, engine +X,
+	 * through (3, 0, 0) */
+	g_assert_cmpfloat_with_epsilon(blade->pivot[0], 0.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->pivot[1], 2.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->pivot[2], 0.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->axis[0], 1.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->axis[1], 0.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->axis[2], 0.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->rpm, 12.0f, EPS);
+	g_assert_cmpint(blade->clock, ==, LF_MESH_SPINNER_ALWAYS);
+	g_assert_cmpfloat_with_epsilon(roller->pivot[0], 3.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(roller->axis[0], 1.0f, EPS);
+	g_assert_cmpint(roller->clock, ==, LF_MESH_SPINNER_WORKDAY);
+	g_assert_true(lf_mesh_spinner_turns_at(roller, LF_DFMOD_SPIN_WORK_START));
+	g_assert_false(lf_mesh_spinner_turns_at(roller, LF_DFMOD_SPIN_WORK_END));
+	g_assert_false(lf_mesh_spinner_turns_at(roller, 2));
+	g_assert_true(lf_mesh_spinner_turns_at(blade, 2));
+
+	/* --- placed by a block: the spinners stand with it, never collide --- */
+	rmb = lf_tb_rmb(999997, 0, 0, 0);
+	block = lf_rmb_block_new_from_bytes(rmb, "TESTSPIN.RMB", &error);
+	g_assert_no_error(error);
+	lf_build_options_init(&options);
+	g_assert_true(lf_location_builder_add_rmb(f->scene, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_scene_get_spinner_count(f->scene), ==, 2);
+	collide = lf_collision_geometry_get_triangle_count(lf_scene_get_collision_geometry(f->scene));
+	blade_index = lf_scene_get_spinner(f->scene, 0, NULL, NULL) == blade ? 0 : 1;
+	roller_index = 1 - blade_index;
+	g_assert_true(lf_scene_get_spinner(f->scene, roller_index, NULL, NULL) == roller);
+
+	/* at noon both turn: 2.5 s at 12 turns a minute is half a turn, at 6 a quarter */
+	lf_scene_update(f->scene, 2.5f);
+	(void)lf_scene_get_spinner(f->scene, blade_index, &degrees, &pose);
+	g_assert_cmpfloat_with_epsilon(degrees, 180.0, 1e-3);
+	(void)lf_scene_get_spinner(f->scene, roller_index, &degrees, NULL);
+	g_assert_cmpfloat_with_epsilon(degrees, 90.0, 1e-3);
+	{
+		gfloat at[3];
+		gfloat probe[3];
+		gfloat turned[3];
+
+		/* the pivot stays where the placement puts it; a point 1 m above
+		 * it (engine) turns half a turn about +X to 1 m below */
+		lf_transform_apply(&pose, blade->pivot, at);
+		probe[0] = blade->pivot[0];
+		probe[1] = blade->pivot[1] + 1.0f;
+		probe[2] = blade->pivot[2];
+		lf_transform_apply(&pose, probe, turned);
+		g_assert_cmpfloat_with_epsilon(turned[0] - at[0], 0.0f, EPS);
+		g_assert_cmpfloat_with_epsilon(fabsf(turned[1] - at[1]) + fabsf(turned[2] - at[2]), 1.0f, EPS);
+	}
+
+	/* at night the Roller stands, the sails go on */
+	lf_scene_set_hour(f->scene, 23);
+	lf_scene_update(f->scene, 1.25f);
+	(void)lf_scene_get_spinner(f->scene, blade_index, &degrees, NULL);
+	g_assert_cmpfloat_with_epsilon(degrees, 270.0, 1e-3);
+	(void)lf_scene_get_spinner(f->scene, roller_index, &degrees, NULL);
+	g_assert_cmpfloat_with_epsilon(degrees, 90.0, 1e-3);
+
+	/* the same turn in many small steps as in one */
+	other = lf_scene_new(f->assets, f->hooks);
+	g_assert_true(lf_location_builder_add_rmb(other, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+	for (i = 0; i < 225; i++)
+		lf_scene_update(other, 1.0f / 60.0f);
+	(void)lf_scene_get_spinner(other, blade_index, &degrees_b, NULL);
+	(void)lf_scene_get_spinner(f->scene, blade_index, &degrees, NULL);
+	g_assert_cmpfloat_with_epsilon(degrees_b, 270.0, 1e-2);
+	/* turning moved no collision */
+	g_assert_cmpuint(lf_collision_geometry_get_triangle_count(lf_scene_get_collision_geometry(f->scene)),
+	                 ==, collide);
+}
+
+/* an .imported document that is not one: logged and counted, the prefab
+ * still reads and nothing spins; no document at all is the same, silently */
+static void
+test_spin_malformed(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const gchar *const BAD[] = {
+		"{ \"Components\": [ { \"$type\": \"Spin_Up\" } ], \"Children\": { \"Blade\": ",
+		"[ 1, 2, 3 ]",
+		"{ \"Components\": 7 }",
+		"{ \"Children\": { \"Blade\": { \"Components\": [ 5 ] } } }"
+	};
+	guint k;
+
+	(void)f;
+	(void)data;
+	for (k = 0; k <= G_N_ELEMENTS(BAD); k++) {
+		g_autoptr(LfDfmod) mod = NULL;
+		g_autoptr(LfDfmodPrefab) prefab = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GBytes) text = NULL;
+		Bundle b;
+		guint i;
+
+		text = spin_bundle(&b, "999996", k < G_N_ELEMENTS(BAD) ? BAD[k] : NULL);
+		mod = open_bundle(&b, "badspin");
+		prefab = load(mod, "999996", &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(prefab);
+		g_assert_cmpuint(prefab->n_spinning, ==, 0);
+		g_assert_cmpuint(prefab->imported->len, ==, 0);
+		g_assert_cmpuint(prefab->unresolved, ==, k < G_N_ELEMENTS(BAD) ? 1 : 0);
+		for (i = 0; i < prefab->parts->len; i++)
+			g_assert_null(((const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, i))->spin);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -1456,6 +1755,9 @@ main(
 	g_test_add("/dfmod-prefab/round-colliders", Fixture, NULL, fixture_setup, test_round_colliders,
 	           fixture_teardown);
 	g_test_add("/dfmod-prefab/custom-door", Fixture, NULL, fixture_setup, test_custom_door,
+	           fixture_teardown);
+	g_test_add("/dfmod-prefab/spin", Fixture, NULL, fixture_setup, test_spin, fixture_teardown);
+	g_test_add("/dfmod-prefab/spin-malformed", Fixture, NULL, fixture_setup, test_spin_malformed,
 	           fixture_teardown);
 	return g_test_run();
 }

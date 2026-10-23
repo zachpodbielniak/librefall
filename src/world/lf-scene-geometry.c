@@ -94,6 +94,15 @@ lf_scene_geometry_add_static_mesh(
 		for (i = 0; i < defs->len; i++)
 			(void)lf_scene_add_particles(scene, (LfParticleFxDef *)g_ptr_array_index(defs, i), engine);
 	}
+	/* pack-finish: a mod prefab's turning parts stand with it */
+	if (lf_mesh_get_spinners(mesh) != NULL) {
+		GPtrArray *spinners;
+		guint i;
+
+		spinners = lf_mesh_get_spinners(mesh);
+		for (i = 0; i < spinners->len; i++)
+			(void)lf_scene_add_spinner(scene, (LfMeshSpinner *)g_ptr_array_index(spinners, i), engine);
+	}
 	/* M13 (U13.9): where the model stands, for the searchables */
 	if (model_id != 0) {
 		gfloat lo[3];
