@@ -2621,6 +2621,14 @@ dig(
 			pre = *h;
 			ring = win.dist[wy * win.w + wx];
 			levee = FALSE;
+			/* a pond dug earlier (or a river) already has this sample
+			 * under higher water.  A later pond's band must not lower
+			 * the ground part way and rewrite that water down onto it:
+			 * the two basins overlap, and the higher water keeps the
+			 * sample.  A harbour still digs (the sea replaces a pond). */
+			if (plan->kind == LF_WOD_DOCK_POND && *river != NULL && isfinite((*river)[at_k]) &&
+			    (*river)[at_k] > plan->level && pre <= (*river)[at_k])
+				continue;
 			if (plan->kind == LF_WOD_DOCK_POND && ring > 0 && pre < plan->level) {
 				gfloat bank;
 				gfloat t;

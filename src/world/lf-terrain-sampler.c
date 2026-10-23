@@ -1855,8 +1855,9 @@ sample_pixel(
 		return NULL;
 	}
 
-	/* DefaultTerrainSampler, or World of Daggerfall - Terrain's relief
-	 * on the same classic heights (docs/world/wod-terrain.org) */
+	/* DefaultTerrainSampler, or World of Daggerfall - Terrain's heights
+	 * (the deriv map's blue channel; the classic heights stay on the
+	 * shore).  docs/world/wod-terrain.org */
 	seabed = lf_terrain_sampler_get_seabed(self);
 	roads = lf_terrain_sampler_get_roads(self);
 	/* pack gaps: the sample remembers its roads, so World of Daggerfall's

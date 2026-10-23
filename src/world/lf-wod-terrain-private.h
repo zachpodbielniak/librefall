@@ -23,17 +23,18 @@ G_BEGIN_DECLS
 /*
  * lf_wod_terrain_shape:
  * @self: a complete relief
- * @maps: MAPS.BSA with CLIMATE.PAK (the climate picks the generators)
- * @roads: (nullable): the road network, whose roads and tracks the relief
- *   is held back from
+ * @maps: MAPS.BSA (locations in range are flattened)
+ * @roads: (nullable): the road network; the added noise is held back
+ *   along its roads and tracks
  * @rivers: (nullable): World of Daggerfall's river network
  *   (lf_wod_rivers_new(): the climate map's rivers, smoothed and routed
- *   under the bridges), whose courses and bridges keep a valley
+ *   under the bridges); the added noise is held back along them
  * @map_x, @map_y: the map pixel
- * @terrain_scale: the sampler's height scale (metres to height units)
+ * @terrain_scale: the sampler's height scale (visual metres per height
+ *   unit)
  * @raw: LF_TERRAIN_HEIGHTMAP_DIM squared classic heights before the ocean
- *   clamp and the normalization (lf_terrain_generate_raw_heights()), rows
- *   north; read only
+ *   clamp and the normalization (lf_terrain_generate_raw_heights()).
+ *   Row 0 is the south edge, and y grows north.  Read only
  * @heights: (out) the same count of normalized heights, the ocean clamp
  *   and the 0 .. 1 range applied as lf_terrain_generate_heights() does
  *

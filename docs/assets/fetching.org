@@ -193,7 +193,7 @@ Every component of every installed pack's prefabs is now acted on (=/arena2/asse
 | =rosys-resources= | works fully for its activations (beds 41000 .. 41002 and 42069 .. 42086 open rest; 41120 plays Organ and shows "You play a tune."; 69471 and 69472 teleport to the nearest interior 199.13 / 199.14).  Limits that cannot be closed: flowerpots and chimneys are not toggled, because entering a building replaces the exterior scene; TEXTURE.000_78A (86 slots) and TEXTURE.000_78B (8) stay untextured, because those materials have no _MainTex ([[file:../interact/rosy.org][interact/rosy.org]]) |
 | =new-paintings= | works fully |
 | =windmills= | works fully (the sails, shaft and roller turn) |
-| =world-of-daggerfall= (with its Terrain and Biomes bundles) | works: locations, docks, bridges, camps, relief, biomes, rivers and ponds as water volumes; the relief's composition and scale are librefall's own reading of the mod's generators ([[file:../world/wod-terrain.org][world/wod-terrain.org]], "What is not done") |
+| =world-of-daggerfall= (with its Terrain and Biomes bundles) | terrain heights work as published (deriv blue, the three added terms, the road smoother, the port map, the location fade), soft-capped under 1924 m, with the classic shore kept where the land weight is 0.  Biomes are still librefall's earlier reading: the climate rewrite and the invented heath set are not the pack's ([[file:../world/wod-terrain.org][world/wod-terrain.org]]) |
 | =beautiful-villages= | works fully: blocks and locations, their crop fields, trees and grass that go snowy in winter |
 | =beautiful-cities= | works fully |
 | =fishguard= | works fully |

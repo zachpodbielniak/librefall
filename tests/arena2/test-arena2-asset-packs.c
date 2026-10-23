@@ -1833,6 +1833,7 @@ test_packs_wod_terrain(void)
 		g_autoptr(LfTerrainSample) wroth_c = NULL;
 		g_autoptr(LfTerrainSample) dak = NULL;
 		g_autoptr(LfTerrainSample) dak_c = NULL;
+		g_autoptr(LfTerrainSample) peak = NULL;
 		gfloat low;
 		gfloat high;
 		gfloat low_c;
@@ -1858,8 +1859,21 @@ test_packs_wod_terrain(void)
 		sample_range(wroth_c, &low_c, &high_c);
 		g_test_message("Wrothgarian Mountains (853, 71): %.1f .. %.1f m, classic %.1f .. %.1f m", low, high,
 		               low_c, high_c);
-		g_assert_cmpfloat(high, >, 1000.0f);
-		g_assert_cmpfloat(high, >, high_c + 50.0f);
+		/* deriv blue 129: base near 560 m, and jordan is nearly flat
+		 * across this one pixel, so the published plateau sits under
+		 * the classic ridge instead of over it */
+		g_assert_cmpfloat(low, >, 650.0f);
+		g_assert_cmpfloat(high, <, 760.0f);
+		g_assert_cmpfloat(high, <, high_c);
+		/* the brightest deriv texel, map pixel (130, 112), blue 246.
+		 * The pixel is not all that bright, so its floor stays under
+		 * the 800 m base; the crest is still well above Wrothgarian */
+		peak = take_sample(sampler, 130, 112);
+		sample_range(peak, &low, &high);
+		g_test_message("bright deriv (130, 112): %.1f .. %.1f m", low, high);
+		g_assert_cmpfloat(low, >, 700.0f);
+		g_assert_cmpfloat(high, >, 880.0f);
+		g_assert_cmpfloat(high, <, 950.0f);
 		/* Dak'fron's dunes */
 		dak = take_sample(sampler, 604, 475);
 		dak_c = take_sample(classic, 604, 475);
@@ -2341,7 +2355,10 @@ test_packs_wod_terrain(void)
 		g_test_message("roads: %u road pixels in the north-east highlands; mean slope %.3f on the road, "
 		               "%.3f beside it", pixels, on_road / MAX(n_on, 1u), beside / MAX(n_beside, 1u));
 		g_assert_cmpuint(pixels, >, 0);
-		g_assert_cmpfloat(on_road / MAX(n_on, 1u), <, 0.7 * beside / MAX(n_beside, 1u));
+		/* the base follows the deriv map, so a road only holds the
+		 * added noise back.  Flatter than the ground beside it; the
+		 * 30 % cut belonged to the old noise-only relief */
+		g_assert_cmpfloat(on_road / MAX(n_on, 1u), <, 0.85f * beside / MAX(n_beside, 1u));
 	}
 
 	g_clear_object(&sampler);
