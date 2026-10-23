@@ -354,6 +354,45 @@ place_flat(
 }
 
 /*
+ * nature_archive_of:
+ * The location's nature archive, with an orange climate-map pixel's
+ * subtropical set swapped to the Maquis archive.  @biomes NULL, or a
+ * map pixel the wrappers do not have (-1), leaves the archive as the
+ * climate named it.
+ */
+static guint
+nature_archive_of(
+	const LfBuildOptions *options,
+	LfWodBiomes          *biomes,
+	gint                  map_x,
+	gint                  map_y
+){
+	gint archive;
+
+	archive = lf_climate_get_nature_archive(options->nature, options->season);
+	if (biomes == NULL)
+		return (guint)archive;
+	return (guint)lf_wod_biomes_swap_nature_archive(biomes, map_x, map_y, archive);
+}
+
+/*
+ * swapped_archive:
+ * A block-named archive after its winter variant, then the orange swap
+ * when that result is subtropical nature.
+ */
+static guint
+swapped_archive(
+	guint        archive,
+	LfWodBiomes *biomes,
+	gint         map_x,
+	gint         map_y
+){
+	if (biomes == NULL)
+		return archive;
+	return (guint)lf_wod_biomes_swap_nature_archive(biomes, map_x, map_y, (gint)archive);
+}
+
+/*
  * block_flat_archive:
  * pack-behaviours: a block-level flat of a nature set (a tree a block
  * places itself, as Beautiful Villages' blocks place TEXTURE.504's) takes
@@ -383,6 +422,9 @@ add_flats(
 	const LfTransform     *origin,
 	const LfBuildOptions  *options,
 	gboolean               decorative,
+	LfWodBiomes           *biomes,
+	gint                   map_x,
+	gint                   map_y,
 	GError               **error
 ){
 	const LfRmbFlatRecord *flats;
@@ -393,7 +435,7 @@ add_flats(
 	guint i;
 	guint s;
 
-	nature_archive = (guint)lf_climate_get_nature_archive(options->nature, options->season);
+	nature_archive = nature_archive_of(options, biomes, map_x, map_y);
 
 	/* block-level flats, lights included (DFU adds lights as flats too) */
 	flats = lf_rmb_block_get_misc_flats(block, &n_flats);
@@ -424,7 +466,8 @@ add_flats(
 			continue;
 		}
 
-		if (!place_flat(scene, block_flat_archive(flats[i].texture_archive, options),
+		if (!place_flat(scene, swapped_archive(block_flat_archive(flats[i].texture_archive, options),
+		                                     biomes, map_x, map_y),
 		                (guint)flats[i].texture_record, pos, error))
 			return FALSE;
 	}
@@ -469,6 +512,9 @@ add_nature(
 	LfRmbBlock            *block,
 	const LfTransform     *origin,
 	const LfBuildOptions  *options,
+	LfWodBiomes           *biomes,
+	gint                   map_x,
+	gint                   map_y,
 	GError               **error
 ){
 	const LfRmbGroundScenery *scenery;
@@ -477,7 +523,7 @@ add_nature(
 	guint x;
 	guint y;
 
-	nature_archive = (guint)lf_climate_get_nature_archive(options->nature, options->season);
+	nature_archive = nature_archive_of(options, biomes, map_x, map_y);
 	scenery = lf_rmb_block_get_ground_scenery(block, &n);
 	if (n < LF_RMB_TILES_PER_BLOCK * LF_RMB_TILES_PER_BLOCK)
 		return TRUE;
@@ -635,6 +681,9 @@ add_rmb(
 	guint                  flags,
 	const LfBuildOptions  *options,
 	const gchar           *scope,
+	LfWodBiomes           *biomes,
+	gint                   map_x,
+	gint                   map_y,
 	GError               **error
 ){
 	LfBuildOptions defaults;
@@ -674,9 +723,10 @@ add_rmb(
 		return FALSE;
 	if (!add_props(scene, block, &ctx, &origin, error))
 		return FALSE;
-	if (!add_flats(scene, block, &origin, options, (flags & LF_RMB_PLACE_MARKERS) == 0, error))
+	if (!add_flats(scene, block, &origin, options, (flags & LF_RMB_PLACE_MARKERS) == 0,
+	               biomes, map_x, map_y, error))
 		return FALSE;
-	if (!add_nature(scene, block, &origin, options, error))
+	if (!add_nature(scene, block, &origin, options, biomes, map_x, map_y, error))
 		return FALSE;
 	if (options->ground && !add_ground(scene, block, &origin, options, error))
 		return FALSE;
@@ -701,7 +751,7 @@ lf_location_builder_add_rmb(
 
 	name = lf_rmb_block_get_name(block);
 	return add_rmb(scene, block, layout_x, layout_y, NULL, LF_RMB_PLACE_DOORS | LF_RMB_PLACE_MARKERS,
-	               options, name != NULL ? name : "RMB", error);
+	               options, name != NULL ? name : "RMB", NULL, -1, -1, error);
 }
 
 gboolean
@@ -724,7 +774,8 @@ lf_location_builder_add_rmb_at(
 	if (scope == NULL)
 		scope = name != NULL ? name : "RMB";
 	return add_rmb(scene, block, 0, 0, unity_origin,
-	               decorative ? 0u : LF_RMB_PLACE_DOORS | LF_RMB_PLACE_MARKERS, options, scope, error);
+	               decorative ? 0u : LF_RMB_PLACE_DOORS | LF_RMB_PLACE_MARKERS, options, scope,
+	               NULL, -1, -1, error);
 }
 
 gboolean
@@ -746,7 +797,7 @@ lf_location_builder_add_rmb_placed(
 	name = lf_rmb_block_get_name(block);
 	if (scope == NULL)
 		scope = name != NULL ? name : "RMB";
-	return add_rmb(scene, block, 0, 0, unity_origin, flags, options, scope, error);
+	return add_rmb(scene, block, 0, 0, unity_origin, flags, options, scope, NULL, -1, -1, error);
 }
 
 gboolean
@@ -764,6 +815,12 @@ lf_location_builder_build(
 	gfloat centre[3];
 	guint starts_before;
 	LfBuildOptions scoped;
+	LfAssets *assets;
+	LfVfs *vfs;
+	LfWodBiomes *biomes;
+	const LfLocationSummary *summary;
+	gint map_x;
+	gint map_y;
 
 	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
 	g_return_val_if_fail(LF_IS_BLOCKS_FILE(blocks), FALSE);
@@ -785,6 +842,15 @@ lf_location_builder_build(
 		            "%s has no exterior blocks", lf_location_get_name(location));
 		return FALSE;
 	}
+
+	/* orange pixels swap a location's 501 nature, including RMB flats.
+	 * The public single-block adds pass no pixel and do not swap. */
+	assets = lf_scene_get_assets(scene);
+	vfs = assets != NULL ? lf_assets_get_vfs(assets) : NULL;
+	biomes = vfs != NULL ? lf_wod_biomes_get_for_vfs(vfs) : NULL;
+	summary = lf_location_get_summary(location);
+	map_x = summary != NULL ? summary->map_pixel_x : -1;
+	map_y = summary != NULL ? summary->map_pixel_y : -1;
 
 	for (y = 0; y < height; y++) {
 		for (x = 0; x < width; x++) {
@@ -826,7 +892,7 @@ lf_location_builder_build(
 			                        lf_location_get_location_index(location),
 			                        block_name != NULL ? block_name : "RMB");
 			if (!add_rmb(scene, block, (gint)x, (gint)y, NULL, LF_RMB_PLACE_DOORS | LF_RMB_PLACE_MARKERS,
-			             use, scope, error))
+			             use, scope, biomes, map_x, map_y, error))
 				return FALSE;
 		}
 	}

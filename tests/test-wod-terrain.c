@@ -1122,16 +1122,17 @@ test_biomes(
 	g_assert_cmpint(lf_wod_biomes_get_biome(biomes, 12, 20), ==, LF_WOD_BIOME_RIVER);
 	g_assert_cmpint(lf_wod_biomes_get_biome(biomes, -1, 20), ==, LF_WOD_BIOME_NONE);
 
-	/* the climates the map gives */
+	/* the map does not rewrite a climate, orange and aqua included */
 	g_assert_cmpint(lf_wod_biomes_get_climate(biomes, 41, 41, LF_CLIMATE_MOUNTAIN), ==,
-	                LF_CLIMATE_SUBTROPICAL);
+	                LF_CLIMATE_MOUNTAIN);
 	g_assert_cmpint(lf_wod_biomes_get_climate(biomes, 61, 41, LF_CLIMATE_HAUNTED_WOODLANDS), ==,
-	                LF_CLIMATE_WOODLANDS);
+	                LF_CLIMATE_HAUNTED_WOODLANDS);
 	g_assert_cmpint(lf_wod_biomes_get_climate(biomes, 61, 41, LF_CLIMATE_OCEAN), ==, LF_CLIMATE_OCEAN);
 	g_assert_cmpint(lf_wod_biomes_get_climate(biomes, 12, 20, LF_CLIMATE_MOUNTAIN), ==,
 	                LF_CLIMATE_MOUNTAIN);
 
-	/* the ground sets: only where a bundle replaces the archive */
+	/* the ground sets follow the climate, and only where a bundle replaces
+	 * the summer archive.  Orange and aqua select nothing. */
 	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 41, 41, LF_CLIMATE_SUBTROPICAL, FALSE), ==, -1);
 	lf_wod_biomes_add_tile(biomes, 4, 0);
 	lf_wod_biomes_add_tile(biomes, 4, 0);
@@ -1143,17 +1144,44 @@ test_biomes(
 	g_assert_cmpuint(lf_wod_biomes_get_tile_count(biomes, 4), ==, 1);
 	g_assert_cmpuint(lf_wod_biomes_get_tile_count(biomes, 304), ==, 1);
 	g_assert_cmpuint(lf_wod_biomes_get_tile_count(biomes, 302), ==, 0);
-	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 41, 41, LF_CLIMATE_SUBTROPICAL, FALSE), ==, 4);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 0, 0, LF_CLIMATE_SUBTROPICAL, FALSE), ==, 4);
 	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 41, 41, LF_CLIMATE_SUBTROPICAL, TRUE), ==, 4);
-	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 61, 41, LF_CLIMATE_WOODLANDS, FALSE), ==, 304);
-	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 61, 41, LF_CLIMATE_WOODLANDS, TRUE), ==, 303);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 41, 41, LF_CLIMATE_WOODLANDS, FALSE), ==, -1);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 61, 41, LF_CLIMATE_WOODLANDS, FALSE), ==, -1);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 61, 41, LF_CLIMATE_HAUNTED_WOODLANDS, FALSE),
+	                ==, 304);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 61, 41, LF_CLIMATE_HAUNTED_WOODLANDS, TRUE),
+	                ==, 303);
 	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_DESERT2, FALSE), ==, 3);
 	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_DESERT2, TRUE), ==, 3);
 	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_MOUNTAIN_WOODS, FALSE),
-	                ==, 104);
-	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_MOUNTAIN_WOODS, TRUE),
-	                ==, 103);
+	                ==, -1);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_MOUNTAIN, FALSE), ==, -1);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_DESERT, FALSE), ==, -1);
+	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_RAINFOREST, TRUE), ==, -1);
 	g_assert_cmpint(lf_wod_biomes_get_ground_archive(biomes, 500, 250, LF_CLIMATE_WOODLANDS, FALSE), ==, -1);
+	{
+		static const gint hammerfell[] = { 0, 1, 11, 22, 46, 51, 52 };
+		static const gint other[] = { -1, 2, 9, 17, 20 };
+		guint i;
+
+		for (i = 0; i < G_N_ELEMENTS(hammerfell); i++) {
+			g_assert_cmpint(lf_wod_biomes_get_ground_archive_for_region(biomes, 0, 0,
+			                LF_CLIMATE_MOUNTAIN, hammerfell[i], FALSE), ==, 104);
+			g_assert_cmpint(lf_wod_biomes_get_ground_archive_for_region(biomes, 0, 0,
+			                LF_CLIMATE_MOUNTAIN, hammerfell[i], TRUE), ==, 103);
+		}
+		for (i = 0; i < G_N_ELEMENTS(other); i++)
+			g_assert_cmpint(lf_wod_biomes_get_ground_archive_for_region(biomes, 0, 0,
+			                LF_CLIMATE_MOUNTAIN, other[i], FALSE), ==, -1);
+	}
+
+	/* orange swaps 501 to the Maquis archive; nothing else */
+	g_assert_cmpint(lf_wod_biomes_swap_nature_archive(biomes, 41, 41,
+	                LF_WOD_BIOMES_SUBTROPICAL_NATURE), ==, LF_WOD_BIOMES_MAQUIS_NATURE);
+	g_assert_cmpint(lf_wod_biomes_swap_nature_archive(biomes, 50, 50,
+	                LF_WOD_BIOMES_SUBTROPICAL_NATURE), ==, LF_WOD_BIOMES_SUBTROPICAL_NATURE);
+	g_assert_cmpint(lf_wod_biomes_swap_nature_archive(biomes, 41, 41, 504), ==, 504);
 
 	/* the river's compass bits: along the row, the turn north, the lone
 	 * diagonal step, symmetric */
@@ -1168,14 +1196,11 @@ test_biomes(
 	g_assert_cmpuint(lf_wod_biomes_get_river_mask(biomes, 300, 300), ==, 0);
 	g_assert_nonnull(lf_wod_biomes_get_river_masks(biomes));
 
-	/* the climate override in CLIMATE.PAK: 16 savanna pixels from
-	 * woodlands, the heath already woodlands */
-	g_assert_cmpuint(lf_wod_biomes_apply_climate(biomes, f->maps), ==, 16);
-	g_assert_cmpint(lf_maps_file_get_climate_index(f->maps, 41, 41), ==, LF_CLIMATE_SUBTROPICAL);
+	/* CLIMATE.PAK is not rewritten */
+	g_assert_cmpuint(lf_wod_biomes_apply_climate(biomes, f->maps), ==, 0);
+	g_assert_cmpint(lf_maps_file_get_climate_index(f->maps, 41, 41), ==, LF_CLIMATE_WOODLANDS);
 	g_assert_cmpint(lf_maps_file_get_climate_index(f->maps, 61, 41), ==, LF_CLIMATE_WOODLANDS);
 	g_assert_cmpint(lf_maps_file_get_climate_index(f->maps, 50, 50), ==, LF_CLIMATE_WOODLANDS);
-	/* once */
-	g_assert_cmpuint(lf_wod_biomes_apply_climate(biomes, f->maps), ==, 0);
 }
 
 static void
@@ -1209,34 +1234,51 @@ test_biomes_sampler(
 	classic = lf_terrain_sampler_new(f->woods, f->maps, f->blocks);
 	lf_terrain_sampler_set_wod_biomes(sampler, biomes);
 
-	/* the climate map's climate and ground set, without CLIMATE.PAK's
-	 * start-up rewrite */
+	/* an orange pixel keeps its climate.  Subtropical there is archive 4
+	 * and nature 10030; a black subtropical pixel keeps nature 501. */
+	set_climate(f, 41, 41, LF_CLIMATE_SUBTROPICAL);
+	set_climate(f, 50, 50, LF_CLIMATE_SUBTROPICAL);
 	savanna = sample_at(sampler, 41, 41);
 	g_assert_cmpint(lf_terrain_sample_get_world_climate(savanna), ==, LF_CLIMATE_SUBTROPICAL);
 	lf_terrain_sample_get_climate_settings(savanna, &settings);
-	g_assert_cmpint(settings.nature_archive, ==, 501);
+	g_assert_cmpint(settings.nature_archive, ==, LF_WOD_BIOMES_SUBTROPICAL_NATURE);
+	g_assert_cmpint(lf_terrain_sample_get_nature_archive(savanna, FALSE), ==, LF_WOD_BIOMES_MAQUIS_NATURE);
+	g_assert_cmpint(lf_terrain_sample_get_nature_archive(savanna, TRUE), ==, LF_WOD_BIOMES_MAQUIS_NATURE);
 	g_assert_cmpint(lf_terrain_sample_get_ground_archive(savanna, FALSE), ==, 4);
 	g_assert_cmpint(lf_terrain_sample_get_ground_archive(savanna, TRUE), ==, 4);
-	heath = sample_at(sampler, 61, 41);
-	g_assert_cmpint(lf_terrain_sample_get_ground_archive(heath, FALSE), ==, 304);
-	g_assert_cmpint(lf_terrain_sample_get_ground_archive(heath, TRUE), ==, 303);
 	{
 		g_autoptr(LfTerrainSample) plain = sample_at(sampler, 50, 50);
 
-		g_assert_cmpint(lf_terrain_sample_get_ground_archive(plain, FALSE), ==, 302);
-		g_assert_cmpint(lf_terrain_sample_get_ground_archive(plain, TRUE), ==, 303);
+		g_assert_cmpint(lf_terrain_sample_get_world_climate(plain), ==, LF_CLIMATE_SUBTROPICAL);
+		g_assert_cmpint(lf_terrain_sample_get_nature_archive(plain, FALSE), ==,
+		                LF_WOD_BIOMES_SUBTROPICAL_NATURE);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(plain, FALSE), ==, 4);
 	}
-	/* the season rule of the classic sets: a biome set's winter is the
-	 * classic snow set of its climate (the pack replaces the summer set
-	 * only), a desert set has no snow; without the replaced tiles the
-	 * classic set and its variants stay */
+	{
+		g_autoptr(LfTerrainSample) black = sample_at(sampler, 51, 51);
+
+		g_assert_cmpint(lf_terrain_sample_get_world_climate(black), ==, LF_CLIMATE_WOODLANDS);
+		g_assert_cmpint(lf_terrain_sample_get_nature_archive(black, FALSE), ==, 504);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(black, FALSE), ==, 302);
+	}
+	/* aqua selects no set; haunted woodlands do, mountain woods do not */
+	heath = sample_at(sampler, 61, 41);
+	g_assert_cmpint(lf_terrain_sample_get_ground_archive(heath, FALSE), ==, 302);
+	set_climate(f, 61, 41, LF_CLIMATE_HAUNTED_WOODLANDS);
+	{
+		g_autoptr(LfTerrainSample) haunted = sample_at(sampler, 61, 41);
+
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(haunted, FALSE), ==, 304);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(haunted, TRUE), ==, 303);
+	}
+	/* without the replaced tiles the classic set stays; desert2 then
+	 * takes 003, mountain woods never take 104 */
 	set_climate(f, 80, 80, LF_CLIMATE_MOUNTAIN_WOODS);
 	set_climate(f, 82, 80, LF_CLIMATE_DESERT2);
 	{
 		g_autoptr(LfTerrainSample) woods = sample_at(sampler, 80, 80);
 		g_autoptr(LfTerrainSample) hot = sample_at(sampler, 82, 80);
 
-		/* 104 and 003 not replaced yet: classic 102 / 103 and 002 */
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, FALSE), ==, 102);
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, TRUE), ==, 103);
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(hot, FALSE), ==, 2);
@@ -1248,14 +1290,25 @@ test_biomes_sampler(
 		g_autoptr(LfTerrainSample) woods = sample_at(sampler, 80, 80);
 		g_autoptr(LfTerrainSample) hot = sample_at(sampler, 82, 80);
 
-		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, FALSE), ==, 104);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, FALSE), ==, 102);
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(woods, TRUE), ==, 103);
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(hot, FALSE), ==, 3);
 		g_assert_cmpint(lf_terrain_sample_get_ground_archive(hot, TRUE), ==, 3);
 	}
-	/* the heath: 304 in summer, the classic snow 303 in winter */
-	g_assert_cmpint(lf_terrain_sample_get_ground_archive(heath, FALSE), ==, 304);
-	g_assert_cmpint(lf_terrain_sample_get_ground_archive(heath, TRUE), ==, 303);
+	/* the pixel's own region: (100, 200) is Alik'r, (99, 200) is not */
+	g_assert_cmpint(lf_maps_file_get_region_for_map_pixel(f->maps, 100, 200), ==, 0);
+	g_assert_cmpint(lf_maps_file_get_region_for_map_pixel(f->maps, 99, 200), ==, 2);
+	set_climate(f, 100, 200, LF_CLIMATE_MOUNTAIN);
+	set_climate(f, 99, 200, LF_CLIMATE_MOUNTAIN);
+	{
+		g_autoptr(LfTerrainSample) alikr = sample_at(sampler, 100, 200);
+		g_autoptr(LfTerrainSample) glen = sample_at(sampler, 99, 200);
+
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(alikr, FALSE), ==, 104);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(alikr, TRUE), ==, 103);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(glen, FALSE), ==, 102);
+		g_assert_cmpint(lf_terrain_sample_get_ground_archive(glen, TRUE), ==, 103);
+	}
 
 	/* the river: water tiles along the pixel's middle row, lowered */
 	river = sample_at(sampler, 12, 20);
@@ -1278,19 +1331,49 @@ test_biomes_sampler(
 		                               lf_terrain_sample_get_height(east, 0, i), 1e-6);
 }
 
-/* the biomes pack, the climate map and tiles; a DET stand-in when @det */
+/* climate_map() plus one extra orange pixel, or the map as it is at -1 */
+static GBytes *
+climate_map_orange(
+	gint     extra_x,
+	gint     extra_y,
+	gboolean bad_colour
+){
+	g_autoptr(GBytes) base = NULL;
+	guint8 *copy;
+	gsize n;
+	const guint8 *src;
+
+	base = climate_map(bad_colour);
+	src = (const guint8 *)g_bytes_get_data(base, &n);
+	copy = (guint8 *)g_memdup2(src, n);
+	if (extra_x >= 0 && extra_y >= 0 && extra_x < LF_MAP_PIXEL_WIDTH && extra_y < LF_MAP_PIXEL_HEIGHT) {
+		guint8 *p;
+
+		p = copy + ((gsize)extra_y * LF_MAP_PIXEL_WIDTH + (gsize)extra_x) * 4;
+		p[0] = 255;
+		p[1] = 165;
+		p[2] = 0;
+		p[3] = 255;
+	}
+	return g_bytes_new_take(copy, n);
+}
+
+/* the biomes pack, the climate map and tiles; a DET stand-in when @det.
+ * @extra_x, @extra_y (-1 to skip) is painted orange on top of the map. */
 static void
 mount_biomes(
 	Fixture  *f,
 	gboolean  det,
-	gboolean  bad_map
+	gboolean  bad_map,
+	gint      extra_x,
+	gint      extra_y
 ){
 	g_autoptr(GBytes) map = NULL;
 	g_autoptr(GBytes) tile = NULL;
 	Bundle b;
 
 	bundle_init(&b);
-	map = climate_map(bad_map);
+	map = climate_map_orange(extra_x, extra_y, bad_map);
 	tile = solid_map(8, 8, 10, 200, 30);
 	add_texture(&b, "climate_map", "assets/game/mods/wod-biomes/climate_map.png", LF_MAP_PIXEL_WIDTH,
 	            LF_MAP_PIXEL_HEIGHT, map);
@@ -1304,6 +1387,8 @@ mount_biomes(
 		bundle_init(&b);
 		flat = solid_map(4, 4, 1, 2, 3);
 		add_texture(&b, "10002_0-0", "assets/game/mods/det/textures/10002_0-0.png", 4, 4, flat);
+		/* Maquis flora, the record the synthetic castle's one nature flat uses */
+		add_texture(&b, "10030_1-0", "assets/game/mods/det/textures/10030_1-0.png", 4, 4, flat);
 		mount(f, &b, "daggerfall expanded textures");
 	}
 }
@@ -1321,14 +1406,15 @@ test_biomes_vfs(
 	g_assert_null(lf_wod_biomes_get_for_vfs(f->vfs));
 	g_assert_cmpuint(lf_wod_biomes_apply_for_vfs(f->vfs, f->maps), ==, 0);
 
-	mount_biomes(f, TRUE, FALSE);
+	mount_biomes(f, TRUE, FALSE, -1, -1);
 	biomes = lf_wod_biomes_get_for_vfs(f->vfs);
 	g_assert_nonnull(biomes);
 	g_assert_true(lf_wod_biomes_get_for_vfs(f->vfs) == biomes);
 	g_assert_cmpuint(lf_wod_biomes_get_tile_count(biomes, 304), ==, 1);
 	g_assert_cmpuint(lf_wod_biomes_get_tile_count(biomes, 4), ==, 1);
 	g_assert_cmpuint(lf_wod_biomes_get_biome_count(biomes, LF_WOD_BIOME_RIVER), ==, 8);
-	g_assert_cmpuint(lf_wod_biomes_apply_for_vfs(f->vfs, f->maps), ==, 16);
+	g_assert_cmpuint(lf_wod_biomes_apply_for_vfs(f->vfs, f->maps), ==, 0);
+	g_assert_cmpint(lf_maps_file_get_climate_index(f->maps, 41, 41), ==, LF_CLIMATE_WOODLANDS);
 
 	/* the replacement tile is what the terrain draws for TEXTURE.304 */
 	image = lf_assets_load_texture_image(f->assets, 304, 1, 0, FALSE, &error);
@@ -1352,7 +1438,7 @@ test_biomes_vfs_refused(
 ){
 	(void)data;
 	/* without Daggerfall Expanded Textures the pack does not apply */
-	mount_biomes(f, FALSE, FALSE);
+	mount_biomes(f, FALSE, FALSE, -1, -1);
 	g_assert_null(lf_wod_biomes_get_for_vfs(f->vfs));
 	g_assert_cmpuint(lf_wod_biomes_apply_for_vfs(f->vfs, f->maps), ==, 0);
 	g_assert_cmpint(lf_maps_file_get_climate_index(f->maps, 41, 41), ==, LF_CLIMATE_WOODLANDS);
@@ -1368,10 +1454,102 @@ test_biomes_vfs_malformed(
 
 	(void)data;
 	/* a climate map with a colour the pack never uses: logged, classic */
-	mount_biomes(f, TRUE, TRUE);
+	mount_biomes(f, TRUE, TRUE, -1, -1);
 	g_assert_null(lf_wod_biomes_get_for_vfs(f->vfs));
 	overworld = lf_overworld_new(f->config, f->hooks, f->assets, f->woods, f->maps, f->blocks);
 	g_assert_true(lf_overworld_start_at_map_pixel(overworld, 41, 41, start, NULL));
+}
+
+static guint
+count_archive(
+	LfScene *scene,
+	guint    archive
+){
+	guint n;
+	guint i;
+	guint found;
+
+	n = lf_scene_get_flat_count(scene);
+	found = 0;
+	for (i = 0; i < n; i++) {
+		guint got;
+
+		if (lf_scene_get_flat(scene, i, &got, NULL, NULL) && got == archive)
+			found++;
+	}
+	return found;
+}
+
+/* a whole location on an orange pixel swaps 501; a lone block does not */
+static void
+test_biomes_maquis(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(LfScene) swapped = NULL;
+	g_autoptr(LfScene) classic = NULL;
+	g_autoptr(LfScene) single = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(GError) error = NULL;
+	const LfLocationSummary *summary;
+	const gchar * const *names;
+	LfBuildOptions options;
+	guint n_names;
+	guint index;
+
+	(void)data;
+	location = lf_maps_file_get_location(f->maps, 2, 0, &error);
+	g_assert_no_error(error);
+	summary = lf_location_get_summary(location);
+	g_assert_nonnull(summary);
+
+	mount_biomes(f, TRUE, FALSE, summary->map_pixel_x, summary->map_pixel_y);
+	g_assert_cmpint(lf_wod_biomes_get_biome(lf_wod_biomes_get_for_vfs(f->vfs), summary->map_pixel_x,
+	                                        summary->map_pixel_y), ==, LF_WOD_BIOME_SAVANNA);
+
+	lf_build_options_init(&options);
+	options.nature = LF_CLIMATE_NATURE_SUB_TROPICAL;
+	options.ground = FALSE;
+	swapped = lf_scene_new(f->assets, f->hooks);
+	g_assert_true(lf_location_builder_build(swapped, f->blocks, location, &options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(count_archive(swapped, LF_WOD_BIOMES_MAQUIS_NATURE), ==, 1);
+	g_assert_cmpuint(count_archive(swapped, LF_WOD_BIOMES_SUBTROPICAL_NATURE), ==, 0);
+
+	options.nature = LF_CLIMATE_NATURE_TEMPERATE_WOODLAND;
+	classic = lf_scene_new(f->assets, f->hooks);
+	g_assert_true(lf_location_builder_build(classic, f->blocks, location, &options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(count_archive(classic, 504), ==, 1);
+	g_assert_cmpuint(count_archive(classic, LF_WOD_BIOMES_MAQUIS_NATURE), ==, 0);
+
+	names = lf_location_get_block_names(location, &n_names);
+	g_assert_cmpuint(n_names, >=, 1);
+	g_assert_true(lf_blocks_file_find_block(f->blocks, names[0], &index));
+	block = lf_blocks_file_get_rmb(f->blocks, index, &error);
+	g_assert_no_error(error);
+	/* the synthetic install's TEXTURE.501 is an empty placeholder; the
+	 * temperate nature file is a real archive, so the lone block can draw 501 */
+	{
+		g_autofree gchar *src = NULL;
+		g_autofree gchar *dst = NULL;
+		g_autofree gchar *bytes = NULL;
+		gsize n;
+
+		src = g_build_filename(f->arena2, "TEXTURE.504", NULL);
+		dst = g_build_filename(f->arena2, "TEXTURE.501", NULL);
+		g_assert_true(g_file_get_contents(src, &bytes, &n, &error));
+		g_assert_no_error(error);
+		g_assert_true(g_file_set_contents(dst, bytes, (gssize)n, &error));
+		g_assert_no_error(error);
+	}
+	options.nature = LF_CLIMATE_NATURE_SUB_TROPICAL;
+	single = lf_scene_new(f->assets, f->hooks);
+	g_assert_true(lf_location_builder_add_rmb(single, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(count_archive(single, LF_WOD_BIOMES_SUBTROPICAL_NATURE), ==, 1);
+	g_assert_cmpuint(count_archive(single, LF_WOD_BIOMES_MAQUIS_NATURE), ==, 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1752,6 +1930,7 @@ main(
 	           fixture_teardown);
 	g_test_add("/wod-biomes/vfs/malformed", Fixture, NULL, fixture_setup, test_biomes_vfs_malformed,
 	           fixture_teardown);
+	g_test_add("/wod-biomes/maquis", Fixture, NULL, fixture_setup, test_biomes_maquis, fixture_teardown);
 	g_test_add("/wod-spawns/stream", Fixture, NULL, fixture_setup, test_spawns, fixture_teardown);
 	return g_test_run();
 }

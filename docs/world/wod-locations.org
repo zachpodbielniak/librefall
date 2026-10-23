@@ -270,7 +270,7 @@ Over the whole map with the installed packs (=/arena2/asset-packs/wod-roads=, th
 
 * What is not done
 
-- *Climate materials.*  113 of the pack's Unity prefabs have a JSON list of Daggerfall textures per climate and season, applied by World of Daggerfall's own script; most entries name archives 2000 .. 2005 that only the Wilderness Overhaul pack (not installed, not fetched) provides.  The prefabs draw with the materials they were built with (the pack's own rock and mountain atlases).
+- *Climate materials.*  The 113 prefab JSON lists are applied as material swaps ([[file:../mods/models.org][mods/models.org]], "Material swaps"): the climate fallback, =mountainBalfiera=, and Hammerfell's seven regions while the Biomes bundle is mounted.  Archives 2000 .. 2005 exist as named materials in the installed bundle.  A slot whose image the bundles do not ship (=10000_64-0=, banner 45181's Bhoriane entry) keeps the prefab's own material.
 - *Iceberg rocks.*  =extraData='s ="meta": {"type": "iceberg", "target": N}= on 83 rock pieces is not understood from the data alone; those pieces are placed like any other.
 - *=climate= and =altitude= columns* are recorded and not used (above).
 - *The pack's own harbours.*  World of Daggerfall - Terrain digs its harbours and lakes in ways the data does not say (the port map's red spots); librefall's docks stand on water of their own making ("Docks on the water", above): most docks at a town above the sea stand on a pond beside it, not on the sea, and a town at the coast is not lowered to meet its dock.  How Location Loader fits a dock to a town of any size is not in the data either; librefall moves a dock out of its town the way it faces.
