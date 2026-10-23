@@ -119,21 +119,39 @@ typedef enum {
 #define LF_DFMOD_SPIN_WORK_END   (20)
 
 /*
+ * Unity AudioSource defaults the windmill components leave in place:
+ * 1 m min, 500 m max, rolloff 1 (inverse distance, the curve libregnum
+ * documents as resembling Unity's logarithmic rolloff).
+ */
+#define LF_DFMOD_SPIN_SOUND_MIN      (1.0f)
+#define LF_DFMOD_SPIN_SOUND_MAX      (500.0f)
+#define LF_DFMOD_SPIN_SOUND_ROLLOFF  (1.0f)
+
+/* DAGGER.SND index of ArenaFireDaemon (Daggerfall Unity's SoundClips, MIT) */
+#define LF_DFMOD_SPIN_SOUND_CLIP     (11)
+
+/*
  * LfDfmodSpinBehaviour:
  * A component a prefab's .imported text asset names that turns its
  * GameObject (Windmills of Daggerfall's Spin_Up, Spin_Desert and
- * SpinTime_Roller).  The components carry no fields, so the axis, the
- * speed and the clock are librefall's reading of the names and the
- * meshes (docs/mods/models.org): @axis is the GameObject's local axis
- * (0 X, 1 Y, 2 Z, Unity space) the part turns about through its origin,
- * @rpm the turns a minute (the sign the direction, right-handed about
- * the axis in Daggerfall model space).
+ * SpinTime_Roller).  The components carry no fields.  The axis, the
+ * speed, the clock and the clip are the behaviour of the pack's
+ * unlicensed DLL, read as a behaviour reference and not copied
+ * (docs/mods/models.org, "Spinning parts").  @axis is 0 X, 1 Y, 2 Z.
+ * When @world is set it is a Unity world axis (Transform.Rotate
+ * Space.World) and does not follow the GameObject's local matrix;
+ * otherwise it is the GameObject's local axis.  @rpm is turns a minute,
+ * right-handed about that axis after it is mapped into engine space
+ * (the sign is the direction).  @sound_clip is a DAGGER.SND index looped
+ * at the pivot, or -1.
  */
 typedef struct {
 	const gchar      *behaviour;
 	gint              axis;
 	gfloat            rpm;
 	LfDfmodSpinClock  clock;
+	gboolean          world;
+	gint              sound_clip;
 } LfDfmodSpinBehaviour;
 
 /* the spin behaviour named @type ("$type" of an imported component), or NULL */

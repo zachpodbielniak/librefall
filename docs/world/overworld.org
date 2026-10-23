@@ -91,7 +91,7 @@ The terrain lives at absolute coordinates (chunk =(x, y)= covers =[x * 819.2, (x
 map pixel origin (from the plan, current) + anchor
 #+end_example
 
-(=lf_overworld_get_pixel_scene_origin()=), and drawing pushes that translation on rlgl's matrix stack (raylib's =DrawMesh= and libregnum's billboard batch both apply it), passing the camera eye minus the translation for billboard facing.  A rebase therefore moves nothing; it changes the plan's origin, which every derived position follows.
+(=lf_overworld_get_pixel_scene_origin()=), and drawing pushes that translation on rlgl's matrix stack (raylib's =DrawMesh= and libregnum's billboard batch both apply it), passing the camera eye minus the translation for billboard facing.  A rebase therefore moves nothing; it changes the plan's origin, which every derived position follows.  The windmill loop walks the loaded pixels (=lf_overworld_list_pixels()=) and adds that origin to each spinner's scene-local pivot, so the voice sits where the sails are drawn.
 
 Consequences:
 - =lf_scene_get_flat()= / =lf_scene_get_marker()= on a pixel scene return anchor-relative positions; add the scene origin for engine positions.

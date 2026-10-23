@@ -34,7 +34,7 @@
  * a prefab into the text asset "<prefab>.imported" (JSON, children by
  * name; its layout read from the installed bundles, no code copied) are
  * listed, and the spin behaviours among them (Windmills of Daggerfall's,
- * re-derived from their names and meshes: docs/mods/models.org,
+ * read as a behaviour reference and not copied: docs/mods/models.org,
  * "Spinning parts") mark the parts and colliders they turn.
  *
  * CustomDoor.cs (TheLacus, Hazelnut; Daggerfall Unity,
@@ -918,31 +918,29 @@ script_name(
 
 /*
  * The spin behaviours librefall knows.  Windmills of Daggerfall ships
- * them as compiled code with no licence, never read: what they do is
- * re-derived from their names and the meshes they sit on
- * (docs/mods/models.org, "Spinning parts").  The components serialize
- * no field, so nothing in the data gives a speed or a direction.
+ * them as a compiled DLL with no licence.  The DLL was read as a
+ * behaviour reference only: nothing from it is copied (docs/licenses.org,
+ * docs/mods/models.org "Spinning parts").  Each Update calls
+ * Transform.Rotate in world space.  Spin_Up and Spin_Desert also start
+ * one looping AudioSource on clip 11 (ArenaFireDaemon, loop on awake,
+ * spatial blend 1).  The roller does not.  There is no workday gate.
  *
- * - Spin_Up: the sails of the farm windmill (41600, 41620: Blade) and the
- *   main shaft inside the mill (41601: Plank_Gear).  The models were made
- *   with Z up (Blender's "up" stays the GameObject's local Z through the
- *   import), and both meshes say so: the Blade is a disc of 34 x 34 x 3
- *   Unity units, thinnest along local Z (the hub, level, facing the
- *   wind), the Plank_Gear a beam 22.5 long along local Z (upright in the
- *   mill).  12 turns a minute, a working windmill's pace, all day.
- * - Spin_Desert: the desert windmill's sails (41600_Desert: 41623), a
- *   mesh round about its local Y (30 x 30 across X and Z), which stands
- *   upright: the vertical-axis windmill of hot countries.  The same pace.
- * - SpinTime_Roller: the mill's roller (Mill, 41601: Roller) and the
- *   desert sails as a model of their own (41623), every one round about
- *   local X.  "Time": the mill grinds by day, from
- *   LF_DFMOD_SPIN_WORK_START to LF_DFMOD_SPIN_WORK_END o'clock, at half
- *   the sails' pace, and stands still at night.
+ * Degrees a second, Unity world axes, positive in Unity's sense.  The
+ * map into engine space keeps that sign as a right-handed rpm
+ * (rpm = degrees/s / 6): Unity +Z lands on engine -Z, so Spin_Up's
+ * -13 deg/s about Unity +Z is -13/6 rpm about engine -Z.
+ *
+ * - Spin_Up: -13 deg/s about world Z.  On 41600 and 41620 Blade, and on
+ *   41601 Plank_Gear.  The gear's own shaft is not world Z; the
+ *   component turns it about world Z anyway.
+ * - Spin_Desert: +15 deg/s about world Y.  On 41600_Desert's sails.
+ * - SpinTime_Roller: +13 deg/s about world X.  On the roller, Mill and
+ *   41623.  No clip.
  */
 static const LfDfmodSpinBehaviour SPIN_BEHAVIOURS[] = {
-	{ "Spin_Up",         2, 12.0f, LF_DFMOD_SPIN_CLOCK_ALWAYS },
-	{ "Spin_Desert",     1, 12.0f, LF_DFMOD_SPIN_CLOCK_ALWAYS },
-	{ "SpinTime_Roller", 0,  6.0f, LF_DFMOD_SPIN_CLOCK_WORKDAY }
+	{ "Spin_Up",         2, -13.0f / 6.0f, LF_DFMOD_SPIN_CLOCK_ALWAYS, TRUE, LF_DFMOD_SPIN_SOUND_CLIP },
+	{ "Spin_Desert",     1,  15.0f / 6.0f, LF_DFMOD_SPIN_CLOCK_ALWAYS, TRUE, LF_DFMOD_SPIN_SOUND_CLIP },
+	{ "SpinTime_Roller", 0,  13.0f / 6.0f, LF_DFMOD_SPIN_CLOCK_ALWAYS, TRUE, -1 }
 };
 
 const LfDfmodSpinBehaviour *

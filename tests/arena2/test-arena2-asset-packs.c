@@ -2657,14 +2657,20 @@ test_packs_prefab_components(void)
 			spinning += prefab->n_spinning;
 			for (c = 0; c < prefab->parts->len; c++) {
 				const LfDfmodPrefabPart *part;
+				gchar clip_note[32];
 				guint s;
 
 				part = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, c);
+				clip_note[0] = '\0';
+				if (part->spin != NULL && part->spin->sound_clip >= 0)
+					g_snprintf(clip_note, sizeof(clip_note), ", clip %d", part->spin->sound_clip);
 				if (part->spin != NULL)
-					g_test_message("spins: %s on %s (%s), about local %c, %g turns a minute%s",
+					g_test_message("spins: %s on %s (%s), about %s %c, %g turns a minute%s%s",
 					               part->spin->behaviour, part->node, lf_dfmod_get_name(mod),
+					               part->spin->world ? "world" : "local",
 					               "XYZ"[part->spin->axis], part->spin->rpm,
-					               part->spin->clock == LF_DFMOD_SPIN_CLOCK_WORKDAY ? " by day" : "");
+					               part->spin->clock == LF_DFMOD_SPIN_CLOCK_WORKDAY ? " by day" : "",
+					               clip_note);
 				for (s = 0; s < part->materials->len; s++) {
 					const LfDfmodMaterial *m;
 
@@ -2750,7 +2756,12 @@ test_packs_prefab_components(void)
 		g_assert_nonnull(lf_mesh_get_spinners(m));
 		g_assert_cmpuint(lf_mesh_get_spinners(m)->len, ==, 1);
 		sails = (const LfMeshSpinner *)g_ptr_array_index(lf_mesh_get_spinners(m), 0);
+		g_assert_true(sails->world_axis);
+		g_assert_cmpfloat(fabsf(sails->axis[0]), <, 0.01f);
 		g_assert_cmpfloat(fabsf(sails->axis[1]), <, 0.01f);
+		g_assert_cmpfloat(fabsf(sails->axis[2]), >, 0.99f);
+		g_assert_cmpfloat(fabsf(sails->rpm - (-13.0f / 6.0f)), <, 0.01f);
+		g_assert_cmpint(sails->sound_clip, ==, 11);
 		g_assert_cmpuint(lf_mesh_get_triangle_count(sails->mesh), >, 0);
 		g_assert_cmpuint(lf_mesh_get_triangle_count(lf_mesh_get_collision_mesh(m)), ==, 332);
 		g_test_message("windmill 41600: %u still triangle(s), sails %u triangle(s) about (%.2f %.2f %.2f) "

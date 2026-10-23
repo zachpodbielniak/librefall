@@ -50,7 +50,24 @@ struct _LfSfx {
 
 	gfloat           listener_position[3];
 	gfloat           listener_forward[3];
+
+	/* windmill loops: one voice per stable key, restarted when it ends */
+	GPtrArray       *loops;       /* SfxLoop*, owned */
 };
+
+/* one emitter held across frames (Windmills of Daggerfall's looping sources) */
+typedef struct {
+	guint64  key;
+	gint     clip;
+	guint    voice;
+	gfloat   position[3];
+	gfloat   min_distance;
+	gfloat   max_distance;
+	gfloat   rolloff;
+	gfloat   volume;
+	gboolean touched;
+	gboolean started;     /* flat path: played once, not stacked each frame */
+} SfxLoop;
 
 enum {
 	SIGNAL_PLAYED,
@@ -78,6 +95,22 @@ lf_sfx_dispose(GObject *object)
 
 	self = LF_SFX(object);
 	detach(self);
+	if (self->loops != NULL && self->manager != NULL) {
+		guint i;
+
+		for (i = 0; i < self->loops->len; i++) {
+			SfxLoop *loop;
+
+			loop = (SfxLoop *)g_ptr_array_index(self->loops, i);
+#ifdef LRG_AUDIO_HAS_POSITIONAL
+			if (loop->voice != 0)
+				lrg_audio_manager_stop_voice(self->manager, loop->voice);
+#else
+			(void)loop;
+#endif
+		}
+	}
+	g_clear_pointer(&self->loops, g_ptr_array_unref);
 	if (self->manager != NULL) {
 #ifdef LRG_AUDIO_HAS_POSITIONAL
 		lrg_audio_manager_stop_all_voices(self->manager);
@@ -107,6 +140,7 @@ static void
 lf_sfx_init(LfSfx *self)
 {
 	self->failed = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->loops = g_ptr_array_new_with_free_func(g_free);
 	self->listener_forward[2] = 1.0f;
 }
 
@@ -614,6 +648,268 @@ lf_sfx_play_bytes(
 	return TRUE;
 }
 
+/* the loop held under @key, or NULL */
+static SfxLoop *
+find_loop(
+	LfSfx   *self,
+	guint64  key
+){
+	guint i;
+
+	for (i = 0; i < self->loops->len; i++) {
+		SfxLoop *loop;
+
+		loop = (SfxLoop *)g_ptr_array_index(self->loops, i);
+		if (loop->key == key)
+			return loop;
+	}
+	return NULL;
+}
+
+#ifdef LRG_AUDIO_HAS_POSITIONAL
+/*
+ * start_loop_voice:
+ * One new voice of @loop's clip on its own curve.  A finished voice is
+ * released first (lrg_audio_manager_update), so the restart does not
+ * pile a dead alias on the live one.  FALSE when the clip will not load
+ * or the device starts nothing; a silent configured volume is not a
+ * failure (the request stays, and a later frame can start it).
+ */
+static gboolean
+start_loop_voice(
+	LfSfx   *self,
+	SfxLoop *loop
+){
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *muffled_name = NULL;
+	LrgAudioAttenuation attenuation;
+	const gchar *played;
+	gfloat level;
+	gfloat gain;
+	gfloat pan;
+	guint walls;
+	guint voice;
+	gboolean positional;
+
+	name = g_strdup_printf("%d", loop->clip);
+	if (!ensure_clip(self, loop->clip, name))
+		return FALSE;
+
+	level = CLAMP(loop->volume, 0.0f, 1.0f) * configured_volume(self);
+	if (level <= 0.0f)
+		return TRUE;
+
+	attenuation.min_distance = loop->min_distance;
+	attenuation.max_distance = loop->max_distance;
+	attenuation.rolloff = loop->rolloff;
+	attenuation.spatial_blend = 1.0f;
+	positional = positional_enabled(self);
+
+	/* the same wall copy a one-shot uses; a mill behind a wall starts muffled */
+	played = name;
+	walls = positional ? walls_between(self, loop->position) : 0;
+	if (walls > 0) {
+		muffled_name = g_strdup_printf("%s~m%u", name, walls);
+		if (ensure_muffled(self, loop->clip, walls, muffled_name)) {
+			played = muffled_name;
+			level *= walls == 1 ? LF_SFX_MUFFLE_ONE_WALL_GAIN : LF_SFX_MUFFLE_TWO_WALLS_GAIN;
+		}
+	}
+
+	if (loop->voice != 0)
+		lf_sfx_update(self);
+	voice = lrg_audio_manager_play_sound_at(self->manager, LF_SFX_BANK, played,
+	                                        positional ? loop->position : NULL, level,
+	                                        &attenuation);
+	if (voice == 0)
+		return FALSE;
+	loop->voice = voice;
+	gain = 1.0f;
+	pan = 0.0f;
+	if (positional)
+		lrg_audio_compute_spatial(self->listener_position, self->listener_forward, NULL,
+		                          loop->position, &attenuation, &gain, &pan);
+	g_signal_emit(self, signals[SIGNAL_PLAYED], 0, loop->clip, voice, level * gain, pan);
+	return TRUE;
+}
+#endif
+
+void
+lf_sfx_loops_begin(LfSfx *self)
+{
+	guint i;
+
+	g_return_if_fail(LF_IS_SFX(self));
+
+	for (i = 0; i < self->loops->len; i++)
+		((SfxLoop *)g_ptr_array_index(self->loops, i))->touched = FALSE;
+}
+
+/*
+ * lf_sfx_loop_at:
+ * Finds or creates the loop for @key, marks it wanted this frame and
+ * keeps its voice going.  With positional audio a finished voice is
+ * started again.  Without it (or with audio.positional-sfx off) the
+ * clip is started once: graylib cannot loop, and stacking a new flat
+ * copy every frame would pile the sound up.  No device: remembered.
+ */
+gboolean
+lf_sfx_loop_at(
+	LfSfx        *self,
+	guint64       key,
+	gint          clip,
+	const gfloat *position,
+	gfloat        min_distance,
+	gfloat        max_distance,
+	gfloat        rolloff,
+	gfloat        volume
+){
+	SfxLoop *loop;
+	gboolean fresh;
+
+	g_return_val_if_fail(LF_IS_SFX(self), FALSE);
+	g_return_val_if_fail(position != NULL, FALSE);
+
+	if (clip < 0)
+		return FALSE;
+
+	loop = find_loop(self, key);
+	fresh = loop == NULL;
+	if (fresh) {
+		loop = g_new0(SfxLoop, 1);
+		loop->key = key;
+		g_ptr_array_add(self->loops, loop);
+	}
+	if (loop->clip != clip && (loop->voice != 0 || loop->started)) {
+#ifdef LRG_AUDIO_HAS_POSITIONAL
+		if (self->manager != NULL && loop->voice != 0)
+			lrg_audio_manager_stop_voice(self->manager, loop->voice);
+#endif
+		loop->voice = 0;
+		loop->started = FALSE;
+	}
+	loop->clip = clip;
+	loop->position[0] = position[0];
+	loop->position[1] = position[1];
+	loop->position[2] = position[2];
+	loop->min_distance = min_distance;
+	loop->max_distance = max_distance;
+	loop->rolloff = rolloff;
+	loop->volume = volume;
+	loop->touched = TRUE;
+
+	if (!self->device || self->manager == NULL || self->bank == NULL)
+		return TRUE;
+
+#ifdef LRG_AUDIO_HAS_POSITIONAL
+	if (loop->voice != 0 && lrg_audio_manager_is_voice_playing(self->manager, loop->voice)) {
+		if (positional_enabled(self))
+			lrg_audio_manager_set_voice_position(self->manager, loop->voice, loop->position);
+		return TRUE;
+	}
+	/* flat: one start, then leave it; a restart every frame would stack */
+	if (!positional_enabled(self) && loop->voice != 0)
+		return TRUE;
+	if (!start_loop_voice(self, loop)) {
+		if (fresh)
+			g_ptr_array_remove(self->loops, loop);
+		return FALSE;
+	}
+	return TRUE;
+#else
+	{
+		g_autofree gchar *name = NULL;
+		GrlSound *sound;
+		gfloat effective;
+
+		if (loop->started)
+			return TRUE;
+		name = g_strdup_printf("%d", clip);
+		if (!ensure_clip(self, clip, name)) {
+			if (fresh)
+				g_ptr_array_remove(self->loops, loop);
+			return FALSE;
+		}
+		effective = CLAMP(volume, 0.0f, 1.0f) * configured_volume(self);
+		if (effective <= 0.0f)
+			return TRUE;
+		sound = lrg_sound_bank_get(self->bank, name);
+		if (sound == NULL) {
+			if (fresh)
+				g_ptr_array_remove(self->loops, loop);
+			return FALSE;
+		}
+		grl_sound_set_volume(sound, effective);
+		grl_sound_set_pan(sound, 0.0f);
+		if (!lrg_audio_manager_play_sound_multi(self->manager, LF_SFX_BANK, name)) {
+			if (fresh)
+				g_ptr_array_remove(self->loops, loop);
+			return FALSE;
+		}
+		loop->started = TRUE;
+		g_signal_emit(self, signals[SIGNAL_PLAYED], 0, clip, 0, effective, 0.0f);
+		return TRUE;
+	}
+#endif
+}
+
+void
+lf_sfx_loops_end(LfSfx *self)
+{
+	gint i;
+
+	g_return_if_fail(LF_IS_SFX(self));
+
+	for (i = (gint)self->loops->len - 1; i >= 0; i--) {
+		SfxLoop *loop;
+
+		loop = (SfxLoop *)g_ptr_array_index(self->loops, (guint)i);
+		if (loop->touched)
+			continue;
+#ifdef LRG_AUDIO_HAS_POSITIONAL
+		if (self->manager != NULL && loop->voice != 0)
+			lrg_audio_manager_stop_voice(self->manager, loop->voice);
+#endif
+		g_ptr_array_remove_index(self->loops, (guint)i);
+	}
+}
+
+gboolean
+lf_sfx_get_loop(
+	LfSfx   *self,
+	guint64  key,
+	gint    *out_clip,
+	gfloat  *out_position,
+	gfloat  *out_min,
+	gfloat  *out_max,
+	gfloat  *out_rolloff,
+	guint   *out_voice
+){
+	SfxLoop *loop;
+
+	g_return_val_if_fail(LF_IS_SFX(self), FALSE);
+
+	loop = find_loop(self, key);
+	if (loop == NULL)
+		return FALSE;
+	if (out_clip != NULL)
+		*out_clip = loop->clip;
+	if (out_position != NULL) {
+		out_position[0] = loop->position[0];
+		out_position[1] = loop->position[1];
+		out_position[2] = loop->position[2];
+	}
+	if (out_min != NULL)
+		*out_min = loop->min_distance;
+	if (out_max != NULL)
+		*out_max = loop->max_distance;
+	if (out_rolloff != NULL)
+		*out_rolloff = loop->rolloff;
+	if (out_voice != NULL)
+		*out_voice = loop->voice;
+	return TRUE;
+}
+
 /* frees finished voices and re-spatialises the rest */
 void
 lf_sfx_update(LfSfx *self)
@@ -639,8 +935,20 @@ lf_sfx_get_voice_count(LfSfx *self)
 void
 lf_sfx_stop_all(LfSfx *self)
 {
+	guint i;
+
 	g_return_if_fail(LF_IS_SFX(self));
 
+	/* the voices are about to die; the records stay until loops_end */
+	if (self->loops != NULL) {
+		for (i = 0; i < self->loops->len; i++) {
+			SfxLoop *loop;
+
+			loop = (SfxLoop *)g_ptr_array_index(self->loops, i);
+			loop->voice = 0;
+			loop->started = FALSE;
+		}
+	}
 	if (self->manager == NULL)
 		return;
 #ifdef LRG_AUDIO_HAS_POSITIONAL

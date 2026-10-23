@@ -140,27 +140,40 @@ print_prefab(
 			gfloat len;
 			gfloat lo[3] = { G_MAXFLOAT, G_MAXFLOAT, G_MAXFLOAT };
 			gfloat hi[3] = { -G_MAXFLOAT, -G_MAXFLOAT, -G_MAXFLOAT };
+			gchar clip_note[32];
 			guint v;
 			guint a;
 
 			s = part->spin_matrix;
-			ax[0] = s[part->spin->axis * 4 + 0];
-			ax[1] = -s[part->spin->axis * 4 + 1];
-			ax[2] = s[part->spin->axis * 4 + 2];
-			len = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
-			if (len > 0.0f)
-				for (a = 0; a < 3; a++)
-					ax[a] /= len;
+			if (part->spin->sound_clip >= 0)
+				g_snprintf(clip_note, sizeof(clip_note), ", clip %d", part->spin->sound_clip);
+			else
+				clip_note[0] = '\0';
+			/* a world axis is the Unity basis, not this matrix's column */
+			if (part->spin->world) {
+				ax[0] = 0.0f;
+				ax[1] = 0.0f;
+				ax[2] = 0.0f;
+				ax[part->spin->axis] = 1.0f;
+			} else {
+				ax[0] = s[part->spin->axis * 4 + 0];
+				ax[1] = -s[part->spin->axis * 4 + 1];
+				ax[2] = s[part->spin->axis * 4 + 2];
+				len = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+				if (len > 0.0f)
+					for (a = 0; a < 3; a++)
+						ax[a] /= len;
+			}
 			for (v = 0; v < part->mesh->n_vertices; v++)
 				for (a = 0; a < 3; a++) {
 					lo[a] = MIN(lo[a], part->mesh->positions[v * 3 + a]);
 					hi[a] = MAX(hi[a], part->mesh->positions[v * 3 + a]);
 				}
-			g_print("        spins: %s with %s, %g turns a minute%s, about local %c = (%.3f %.3f %.3f) "
+			g_print("        spins: %s with %s, %g turns a minute%s, about %s %c = (%.3f %.3f %.3f)%s "
 			        "through (%.1f %.1f %.1f) Daggerfall units\n", part->spin->behaviour, part->spin_node,
 			        part->spin->rpm, part->spin->clock == LF_DFMOD_SPIN_CLOCK_WORKDAY ? " by day" : "",
-			        "XYZ"[part->spin->axis], ax[0], ax[1], ax[2], s[12] * 40.0f, -s[13] * 40.0f,
-			        s[14] * 40.0f);
+			        part->spin->world ? "world" : "local", "XYZ"[part->spin->axis], ax[0], ax[1], ax[2],
+			        clip_note, s[12] * 40.0f, -s[13] * 40.0f, s[14] * 40.0f);
 			g_print("        mesh extents (%.3f %.3f %.3f)-(%.3f %.3f %.3f) Unity units\n", lo[0], lo[1], lo[2],
 			        hi[0], hi[1], hi[2]);
 		}

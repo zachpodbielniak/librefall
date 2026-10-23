@@ -45,6 +45,10 @@
 #define LF_GAME_FAR_CLIP   (2000.0f)
 #define LF_GAME_NEAR_CLIP  (0.05f)
 
+/* windmill loop keys: bits 60-61 the space, 32-47 x+8192, 16-31 y+8192, 0-15 index+1 */
+#define LF_GAME_SPIN_SPACE_EXTERIOR (1u)
+#define LF_GAME_SPIN_SPACE_WORLD    (2u)
+
 G_DEFINE_FINAL_TYPE(LfGame, lf_game, G_TYPE_OBJECT)
 G_DEFINE_FINAL_TYPE(LfGameWindow, lf_game_window, LRG_TYPE_GAME_3D_TEMPLATE)
 G_DEFINE_FINAL_TYPE(LfLoadingState, lf_loading_state, LRG_TYPE_GAME_STATE)
@@ -305,6 +309,105 @@ game_actions(LfGame *game)
 	}
 }
 
+/* stable across frames; a counter would reshuffle when the pixel hash does */
+static guint64
+spin_sound_key(
+	guint space,
+	gint  x,
+	gint  y,
+	guint index
+){
+	return ((guint64)(space & 3u) << 60) |
+	       ((guint64)((guint)(x + 8192) & 0xffffu) << 32) |
+	       ((guint64)((guint)(y + 8192) & 0xffffu) << 16) |
+	       (guint64)((index + 1u) & 0xffffu);
+}
+
+/* one scene's looping spinners, positions shifted by @origin (0 inside) */
+static void
+sustain_scene_spinners(
+	LfGame       *game,
+	LfScene      *scene,
+	guint         space,
+	gint          x,
+	gint          y,
+	const gfloat *origin
+){
+	guint n;
+	guint i;
+
+	if (scene == NULL || origin == NULL)
+		return;
+	n = lf_scene_get_spinner_count(scene);
+	for (i = 0; i < n; i++) {
+		gint clip;
+		gfloat pos[3];
+		gfloat mn;
+		gfloat mx;
+		gfloat roll;
+		guint k;
+
+		if (!lf_scene_get_spinner_sound(scene, i, &clip, pos, &mn, &mx, &roll))
+			continue;
+		for (k = 0; k < 3; k++)
+			pos[k] += origin[k];
+		(void)lf_sfx_loop_at(game->sfx, spin_sound_key(space, x, y, i), clip, pos,
+		                     mn, mx, roll, 1.0f);
+	}
+}
+
+/*
+ * sustain_spinner_sounds:
+ * Windmills of Daggerfall: each spinning part that named a clip keeps one
+ * voice.  A session's game->scene is the empty features scene; the mills
+ * stand in the loaded exterior pixel scenes (local positions plus the
+ * pixel origin) or in the interior world scene.  lf_sfx_update() has
+ * already run, so a voice that finished is free to start again.
+ */
+static void
+sustain_spinner_sounds(LfGame *game)
+{
+	LfWorld *world;
+	LfSpace space;
+	gfloat origin[3];
+
+	if (game->sfx == NULL)
+		return;
+	origin[0] = 0.0f;
+	origin[1] = 0.0f;
+	origin[2] = 0.0f;
+	lf_sfx_loops_begin(game->sfx);
+	world = game->session != NULL ? lf_session_get_world(game->session) : NULL;
+	space = world != NULL ? lf_world_get_space(world) : LF_SPACE_NONE;
+	if (space == LF_SPACE_EXTERIOR && world != NULL &&
+	    lf_world_get_overworld(world) != NULL) {
+		LfOverworld *overworld;
+		g_autoptr(GArray) pixels = NULL;
+		guint i;
+
+		overworld = lf_world_get_overworld(world);
+		pixels = lf_overworld_list_pixels(overworld);
+		for (i = 0; i < pixels->len; i++) {
+			const LfMapPixel *pixel;
+			LfScene *scene;
+			gfloat pixel_origin[3];
+
+			pixel = &g_array_index(pixels, LfMapPixel, i);
+			scene = lf_overworld_get_pixel_scene(overworld, pixel->x, pixel->y);
+			if (scene == NULL ||
+			    !lf_overworld_get_pixel_scene_origin(overworld, pixel->x, pixel->y,
+			                                        pixel_origin))
+				continue;
+			sustain_scene_spinners(game, scene, LF_GAME_SPIN_SPACE_EXTERIOR,
+			                       pixel->x, pixel->y, pixel_origin);
+		}
+	} else if (world != NULL) {
+		sustain_scene_spinners(game, lf_world_get_scene(world),
+		                       LF_GAME_SPIN_SPACE_WORLD, 0, 0, origin);
+	}
+	lf_sfx_loops_end(game->sfx);
+}
+
 /*
  * present_m3:
  * Per presented frame after the session stepped: the weapon view
@@ -362,6 +465,7 @@ present_m3(
 			lf_sfx_set_listener(game->sfx, eye, forward);
 		}
 		lf_sfx_update(game->sfx);
+		sustain_spinner_sounds(game);
 	}
 }
 

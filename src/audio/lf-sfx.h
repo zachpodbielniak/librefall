@@ -62,7 +62,8 @@ G_DECLARE_FINAL_TYPE(LfSfx, lf_sfx, LF, SFX, GObject)
  * use (lf_sound_library_get_wav()) into a libregnum sound bank; each
  * request is its own voice, so a clip overlaps itself.  Sounds use a
  * linear rolloff (Daggerfall Unity's `EnemySounds.LinearRolloff`).
- * Without an audio device every call is a no-op.
+ * Without an audio device every play is a no-op.  A loop requested with
+ * lf_sfx_loop_at() is still remembered, so lf_sfx_get_loop() answers it.
  *
  * Signals: #LfSfx::played (clip int, voice uint, volume float, pan
  * float) after a clip started.
@@ -270,6 +271,83 @@ lf_sfx_update(LfSfx *self);
  */
 void
 lf_sfx_stop_all(LfSfx *self);
+
+/**
+ * lf_sfx_loops_begin:
+ * @self: an #LfSfx
+ *
+ * Starts one frame's loop pass.  Every emitter that should keep sounding
+ * calls lf_sfx_loop_at() before lf_sfx_loops_end(), which stops the rest.
+ */
+void
+lf_sfx_loops_begin(LfSfx *self);
+
+/**
+ * lf_sfx_loop_at:
+ * @self: an #LfSfx
+ * @key: a stable id for this emitter; the same key next frame keeps the voice
+ * @clip: a clip index
+ * @position: (array fixed-size=3): where it sounds
+ * @min_distance: full volume inside this many metres
+ * @max_distance: silent beyond this many metres
+ * @rolloff: 0 linear, 1 the inverse-distance curve
+ * @volume: 0..1 before the configured volumes
+ *
+ * Holds one voice for @key.  graylib's sounds have no loop flag, so a
+ * voice that has finished is started again on the next call (one frame
+ * of silence between them).  The curve is the one given here, not
+ * %LF_SFX_MAX_DISTANCE.  Without a device the request is remembered and
+ * no voice starts.  Call lf_sfx_update() first in a frame so a finished
+ * voice is freed before this restarts it.
+ *
+ * Returns: %TRUE when the loop is held
+ */
+gboolean
+lf_sfx_loop_at(
+	LfSfx        *self,
+	guint64       key,
+	gint          clip,
+	const gfloat *position,
+	gfloat        min_distance,
+	gfloat        max_distance,
+	gfloat        rolloff,
+	gfloat        volume
+);
+
+/**
+ * lf_sfx_loops_end:
+ * @self: an #LfSfx
+ *
+ * Stops every loop not touched since lf_sfx_loops_begin().
+ */
+void
+lf_sfx_loops_end(LfSfx *self);
+
+/**
+ * lf_sfx_get_loop:
+ * @self: an #LfSfx
+ * @key: the id passed to lf_sfx_loop_at()
+ * @out_clip: (out) (optional): the clip
+ * @out_position: (out caller-allocates) (array fixed-size=3) (optional):
+ *   where it sounds
+ * @out_min: (out) (optional): the minimum distance
+ * @out_max: (out) (optional): the maximum distance
+ * @out_rolloff: (out) (optional): the rolloff
+ * @out_voice: (out) (optional): the voice id, 0 without a device
+ *
+ * Returns: %TRUE when that loop is held
+ */
+gboolean
+lf_sfx_get_loop(
+	LfSfx   *self,
+	guint64  key,
+	gint    *out_clip,
+	gfloat  *out_position,
+	gfloat  *out_min,
+	gfloat  *out_max,
+	gfloat  *out_rolloff,
+	guint   *out_voice
+);
 
 G_END_DECLS
 
