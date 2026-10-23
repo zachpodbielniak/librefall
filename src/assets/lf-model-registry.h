@@ -343,6 +343,42 @@ lf_model_registry_set_climate(
 );
 
 /**
+ * lf_model_registry_set_location:
+ * @self: an #LfModelRegistry
+ * @known: whether the other arguments apply; %FALSE draws every mod
+ *   prefab with its own materials
+ * @world_climate: the CLIMATE.PAK value where the next models stand
+ *   (223 ocean .. 232 haunted woodlands)
+ * @region: the region index there, -1 when unknown
+ * @winter: whether it is winter (the calendar season)
+ *
+ * pack-behaviours: where the models built next stand, for the material
+ * swaps of mod prefabs (the RMB Resource Pack's RMBRocksMaterials, World
+ * of Daggerfall's WODRocksMaterials, Daggerfall Expanded Textures'
+ * DETCustomRuntimeMaterials and DETCustomRegionMaterials; see
+ * docs/mods/models.org, "Behaviours").  The builders set it from the
+ * location or map pixel before building (#LfWorld and #LfOverworld do).
+ */
+void
+lf_model_registry_set_location(
+	LfModelRegistry *self,
+	gboolean         known,
+	gint             world_climate,
+	gint             region,
+	gboolean         winter
+);
+
+/**
+ * lf_model_registry_get_swapped_count:
+ * @self: an #LfModelRegistry
+ *
+ * Returns: how many prefab meshes were built with swapped materials
+ *   since the last lf_model_registry_clear_cache()
+ */
+guint
+lf_model_registry_get_swapped_count(LfModelRegistry *self);
+
+/**
  * lf_model_registry_get_prefab_count:
  * @self: an #LfModelRegistry
  *

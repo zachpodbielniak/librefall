@@ -236,6 +236,48 @@ lf_scene_set_hour(
 	gint     hour
 );
 
+/*
+ * pack-behaviours: what exists in winter only (the RMB Resource Pack's
+ * DisableOutsideWinter, lf_mesh_get_winter_only(); docs/mods/models.org
+ * "Behaviours").  lf_scene_add_winter_only() registers a model placed
+ * with lf_scene_add_model_mesh() (@prop, -1 none) and an emitter of
+ * lf_scene_add_particles() (@emitter, -1 none); lf_scene_geometry_add_static_mesh()
+ * calls it for a winter-only mesh.  They show while the scene's season
+ * (lf_scene_set_season(), summer until set; the overworld and #LfWorld
+ * set the calendar's season every frame, as the hour) is winter: the
+ * model is hidden and the emitter switched off otherwise, at once when
+ * the calendar turns.  Such a model never collides.
+ */
+void
+lf_scene_add_winter_only(
+	LfScene *self,
+	gint     prop,
+	gint     emitter
+);
+
+void
+lf_scene_set_season(
+	LfScene       *self,
+	LfWorldSeason  season
+);
+
+LfWorldSeason
+lf_scene_get_season(LfScene *self);
+
+/*
+ * pack-behaviours: crop fields queued by lf_scene_geometry_add_static_mesh()
+ * until lf_scene_geometry_lay_crop_fields() lays them (FIFO).
+ */
+void     lf_scene_add_crop_field(LfScene *self, const LfMeshCropBatch *batch, const LfTransform *engine);
+gboolean lf_scene_take_crop_field(LfScene *self, LfMeshCropBatch *batch, LfTransform *engine);
+
+/* whether model @index (lf_scene_add_model_mesh()) draws */
+gboolean lf_scene_get_model_visible(LfScene *self, guint index);
+
+/* the models and emitters registered with lf_scene_add_winter_only() */
+guint
+lf_scene_get_winter_only_count(LfScene *self);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_PRIVATE_H */

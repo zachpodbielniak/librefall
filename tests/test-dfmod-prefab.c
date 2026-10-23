@@ -35,6 +35,7 @@
 #include "formats/lf-mesh-private.h"
 #include "world/lf-scene-private.h"
 #include "world/lf-particle-fx-private.h"
+#include "world/lf-scene-geometry-private.h"
 
 #define EPS (1e-3f)
 
@@ -1725,6 +1726,604 @@ test_spin_malformed(
 	}
 }
 
+
+/* ------------------------------------------------------------------ */
+/* pack-behaviours: material swaps, winter only, crop fields           */
+/* ------------------------------------------------------------------ */
+
+/* a material swap document as the RMB Resource Pack writes them (with a
+ * trailing comma and a leading zero, as Daggerfall Expanded Textures'
+ * have): woodlands 302 / 303, a Hammerfell mountain of its own, a desert
+ * entry naming a mod material, an empty ocean */
+static const gchar SWAP_DOC[] =
+	"{ \"ocean\": {},\n"
+	"  \"desert\": { \"defaultMaterials\": [ { \"archive\": 2000, \"record\": 1, \"frame\": 0 } ],\n"
+	"              \"winterMaterials\": [ { \"archive\": 2000, \"record\": 1, \"frame\": 0 }, ] },\n"
+	"  \"mountain\": { \"defaultMaterials\": [ { \"archive\": 102, \"record\": 02, \"frame\": 0 } ],\n"
+	"                \"winterMaterials\": [ { \"archive\": 103, \"record\": 2, \"frame\": 0 } ] },\n"
+	"  \"mountainHammerfell\": { \"defaultMaterials\": [ { \"archive\": 104, \"record\": 2, \"frame\": 0 } ],\n"
+	"                          \"winterMaterials\": [ { \"archive\": 103, \"record\": 2, \"frame\": 0 } ] },\n"
+	"  \"woodlands\": { \"defaultMaterials\": [ { \"archive\": 302, \"record\": 2, \"frame\": 0 } ],\n"
+	"                 \"winterMaterials\": [ { \"archive\": 303, \"record\": 2, \"frame\": 0 } ] } }";
+
+/* by region (Daggerfall Expanded Textures' DETCustomRegionMaterials) */
+static const gchar SWAP_REGIONS[] =
+	"{ \"regions\": [ { \"regionName\": \"Daggerfall\",\n"
+	"    \"defaultMaterials\": [ { \"archive\": 302, \"record\": 3, \"frame\": 0 }, { \"archive\": 302, \"record\": 4, \"frame\": 0 } ],\n"
+	"    \"winterMaterials\": [ { \"archive\": 303, \"record\": 3, \"frame\": 0 } ] } ] }";
+
+static const GArray *
+pick(
+	const LfDfmodMaterialSwap *swap,
+	gint                       climate,
+	const gchar               *region,
+	gboolean                   hammerfell,
+	gboolean                   winter
+){
+	return lf_dfmod_material_swap_pick(swap, climate, region, hammerfell, winter);
+}
+
+static gint
+slot_archive(
+	const GArray *slots,
+	guint         i
+){
+	g_assert_nonnull(slots);
+	g_assert_cmpuint(i, <, slots->len);
+	return g_array_index(slots, LfDfmodSwapTexture, i).archive;
+}
+
+/* the documents read, leniently; each place and season picks its slots;
+ * malformed documents are refused with LF_ERROR_INVALID_DATA */
+static void
+test_swap_documents(void)
+{
+	static const gchar *const BAD[] = {
+		"[ 1, 2 ]",
+		"{ \"woodlands\": 5 }",
+		"{ \"woodlands\": { \"defaultMaterials\": [ { \"record\": 2 } ] } }",
+		"{ \"woodlands\": { \"defaultMaterials\": [ { \"archive\": -3, \"record\": 2 } ] } }",
+		"{ \"woodlands\": { \"defaultMaterials\": { \"archive\": 302 } } }",
+		"{ \"regions\": 7 }",
+		"{ \"regions\": [ { \"defaultMaterials\": [] } ] }",
+		"{ \"woodlands\": ",
+		"{ \"woodlands\": { \"defaultMaterials\": [ {\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},"
+		"{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},"
+		"{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},"
+		"{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},"
+		"{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},"
+		"{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1} ] } }"
+	};
+	g_autoptr(LfDfmodMaterialSwap) swap = NULL;
+	g_autoptr(LfDfmodMaterialSwap) regions = NULL;
+	g_autoptr(GError) error = NULL;
+	guint k;
+
+	swap = lf_dfmod_material_swap_parse("RMBRocksMaterials", SWAP_DOC, strlen(SWAP_DOC), &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(swap);
+	g_assert_cmpint(swap->kind, ==, LF_DFMOD_SWAP_BY_CLIMATE);
+	/* woodlands (231): summer 302, winter 303 */
+	g_assert_cmpint(slot_archive(pick(swap, 231, NULL, FALSE, FALSE), 0), ==, 302);
+	g_assert_cmpint(slot_archive(pick(swap, 231, NULL, FALSE, TRUE), 0), ==, 303);
+	/* the leading zero read as meant */
+	g_assert_cmpint(g_array_index(pick(swap, 226, NULL, FALSE, FALSE), LfDfmodSwapTexture, 0).record, ==, 2);
+	/* a mountain in Hammerfell: its own entry; elsewhere the mountain's */
+	g_assert_cmpint(slot_archive(pick(swap, 226, NULL, TRUE, FALSE), 0), ==, 104);
+	g_assert_cmpint(slot_archive(pick(swap, 226, NULL, FALSE, FALSE), 0), ==, 102);
+	/* the desert's winter after a trailing comma */
+	g_assert_cmpuint(pick(swap, 224, NULL, FALSE, TRUE)->len, ==, 1);
+	/* an empty entry, a climate the document lacks, no climate: the prefab's own */
+	g_assert_null(pick(swap, 223, NULL, FALSE, FALSE));
+	g_assert_null(pick(swap, 232, NULL, FALSE, FALSE));
+	g_assert_null(pick(swap, -1, NULL, FALSE, FALSE));
+	g_assert_true(lf_dfmod_is_swap_behaviour("RMBRocksMaterials.RMBRocksMaterials"));
+	g_assert_true(lf_dfmod_is_swap_behaviour("WODRocksMaterials.WODRocksMaterials"));
+	g_assert_true(lf_dfmod_is_swap_behaviour("DETCustomRuntimeMaterials.DETCustomRuntimeMaterialsMod"));
+	g_assert_true(lf_dfmod_is_swap_behaviour("DETCustomRegionMaterials.DETCustomRegionMaterials"));
+	g_assert_false(lf_dfmod_is_swap_behaviour("Spin_Up"));
+
+	regions = lf_dfmod_material_swap_parse("DETCustomRegionMaterials", SWAP_REGIONS, strlen(SWAP_REGIONS),
+	                                       &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(regions->kind, ==, LF_DFMOD_SWAP_BY_REGION);
+	g_assert_cmpuint(pick(regions, 231, "daggerfall", FALSE, FALSE)->len, ==, 2);
+	g_assert_cmpint(g_array_index(pick(regions, 231, "Daggerfall", FALSE, TRUE), LfDfmodSwapTexture, 0).record,
+	                ==, 3);
+	g_assert_null(pick(regions, 231, "Wayrest", FALSE, FALSE));
+	g_assert_null(pick(regions, 231, NULL, FALSE, FALSE));
+
+	for (k = 0; k < G_N_ELEMENTS(BAD); k++) {
+		g_autoptr(LfDfmodMaterialSwap) bad = NULL;
+		g_autoptr(GError) bad_error = NULL;
+
+		bad = lf_dfmod_material_swap_parse("RMBRocksMaterials", BAD[k], strlen(BAD[k]), &bad_error);
+		g_assert_null(bad);
+		g_assert_nonnull(bad_error);
+	}
+}
+
+/* a prefab @name with one triangle drawn with a material "Grass_2-0"
+ * (a colour, no texture) and, when @behaviour is given, an .imported
+ * document naming it on the root and a text asset @name holding @doc;
+ * a mod material "2000_1-0" with its own 2 x 2 texture */
+static void
+swap_bundle(
+	Bundle      *b,
+	const gchar *name,
+	const gchar *behaviour,
+	const gchar *doc,
+	GBytes      *pixels
+){
+	g_autofree gchar *imported = NULL;
+	g_autofree gchar *imported_name = NULL;
+	g_autofree gchar *doc_container = NULL;
+	guint grass;
+	guint go;
+	guint r;
+	guint t;
+	guint tex;
+
+	memset(b, 0, sizeof(*b));
+	grass = material(b, "Grass_2-0", 0, 0.4f, 0.8f, 0.4f);
+	go = node_new(b, name, -1, NULL, NULL, NULL, NULL);
+	r = draw(b, go, mesh(b, "tri", TRI_POS, NULL, NULL, 3, TRI_IDX, TRI_ONE, 1, FALSE));
+	renderer_material(b, r, LF_TEST_DFMOD_REF(grass));
+	tex = add(b, LF_TEST_DFMOD_TEXTURE, "rock_2000_1");
+	b->a[tex].format = 4;
+	b->a[tex].width = 2;
+	b->a[tex].height = 2;
+	b->a[tex].data = pixels;
+	(void)material(b, "2000_1-0", LF_TEST_DFMOD_REF(tex), 1.0f, 1.0f, 1.0f);
+	if (behaviour == NULL)
+		return;
+	imported = g_strdup_printf("{ \"Components\": [ { \"$type\": \"%s\" } ], \"Children\": null }", behaviour);
+	imported_name = g_strdup_printf("%s.imported", name);
+	t = add(b, LF_TEST_DFMOD_TEXT, g_intern_string(imported_name));
+	b->a[t].container = g_intern_string("assets/untracked/modbuilder/test/swap.imported.json");
+	b->a[t].data = g_bytes_new(imported, strlen(imported));
+	if (doc != NULL) {
+		doc_container = g_strdup_printf("assets/untracked/modbuilder/test/%s.json", name);
+		t = add(b, LF_TEST_DFMOD_TEXT, g_intern_string(name));
+		b->a[t].container = g_intern_string(doc_container);
+		b->a[t].data = g_bytes_new_static(doc, strlen(doc));
+	}
+}
+
+/* releases what swap_bundle() made */
+static void
+swap_bundle_clear(Bundle *b)
+{
+	guint i;
+
+	for (i = 0; i < b->n; i++)
+		if (b->a[i].kind == LF_TEST_DFMOD_TEXT && b->a[i].data != NULL)
+			g_bytes_unref(b->a[i].data);
+}
+
+/* the submesh @m draws: its Daggerfall texture and whether it is fixed,
+ * or an own image (archive LF_MESH_NO_TEXTURE) */
+static void
+submesh_of(
+	LfMesh   *m,
+	guint    *archive,
+	gboolean *fixed,
+	gboolean *image
+){
+	const gchar *key;
+	gboolean cutout;
+	guint record;
+
+	g_assert_cmpuint(lf_mesh_get_submesh_count(m), ==, 1);
+	lf_mesh_get_submesh_texture(m, 0, archive, &record);
+	*fixed = lf_mesh_get_submesh_fixed(m, 0);
+	*image = lf_mesh_get_submesh_image(m, 0, &key, &cutout) != NULL;
+}
+
+/* RMBRocksMaterials: the prefab's material follows where it stands and
+ * the season (its document's Daggerfall texture, a mod material by that
+ * name, or its own), each mesh cached per place, the texture drawn as
+ * named whatever the batch's climate; a document that does not read
+ * keeps the prefab's own material */
+static void
+test_swap_prefab(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const guint8 px[16] = { 90, 90, 90, 255,  90, 90, 90, 255,  90, 90, 90, 255,  90, 90, 90, 255 };
+	g_autoptr(GBytes) pixels = g_bytes_new_static(px, sizeof(px));
+	g_autoptr(GBytes) winter_ground = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	g_autoptr(LfModelBatch) batch = NULL;
+	g_autofree gchar *path = NULL;
+	LfModelRegistry *registry;
+	LfMesh *summer;
+	LfMesh *winter;
+	LfMesh *desert;
+	LfMesh *ocean;
+	gboolean fixed;
+	gboolean image;
+	guint archive;
+	guint drawn;
+	guint i;
+	Bundle b;
+	Bundle bad;
+
+	(void)data;
+	/* the synthetic data has the temperate ground; winter's too */
+	winter_ground = lf_td_texture_archive(56, 4, 4);
+	path = g_build_filename(f->arena2, "TEXTURE.303", NULL);
+	g_assert_true(g_file_set_contents(path, g_bytes_get_data(winter_ground, NULL),
+	                                  (gssize)g_bytes_get_size(winter_ground), NULL));
+
+	/* --- the reader: the behaviour and its document --- */
+	swap_bundle(&b, "999990", "RMBRocksMaterials.RMBRocksMaterials", SWAP_DOC, pixels);
+	mod = open_bundle(&b, "swapmod");
+	prefab = load(mod, "999990", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(prefab->swap);
+	g_assert_cmpuint(prefab->n_behaviours, ==, 1);
+	g_assert_cmpuint(prefab->unresolved, ==, 0);
+	g_assert_true(lf_dfmod_has_material_swap(mod, "999990"));
+
+	/* --- the model, by place and season --- */
+	mount(f, &b, "swapmod");
+	registry = lf_assets_get_model_registry(f->assets);
+	lf_model_registry_set_location(registry, TRUE, 231, -1, FALSE);
+	summer = lf_assets_get_mesh(f->assets, 999990, &error);
+	g_assert_no_error(error);
+	submesh_of(summer, &archive, &fixed, &image);
+	g_assert_cmpuint(archive, ==, 302);
+	g_assert_true(fixed);
+	lf_model_registry_set_location(registry, TRUE, 231, -1, TRUE);
+	winter = lf_assets_get_mesh(f->assets, 999990, &error);
+	g_assert_no_error(error);
+	g_assert_true(winter != summer);
+	submesh_of(winter, &archive, &fixed, &image);
+	g_assert_cmpuint(archive, ==, 303);
+	/* the desert: the mod's material "2000_1-0" and its own image */
+	lf_model_registry_set_location(registry, TRUE, 224, -1, FALSE);
+	desert = lf_assets_get_mesh(f->assets, 999990, &error);
+	g_assert_no_error(error);
+	submesh_of(desert, &archive, &fixed, &image);
+	g_assert_true(image);
+	/* the ocean's empty entry: the placeholder "Grass_2-0" is the ground
+	 * set's grass, swapped by the batch like the terrain (not fixed) */
+	lf_model_registry_set_location(registry, TRUE, 223, -1, FALSE);
+	ocean = lf_assets_get_mesh(f->assets, 999990, &error);
+	g_assert_no_error(error);
+	submesh_of(ocean, &archive, &fixed, &image);
+	g_assert_false(image);
+	g_assert_false(fixed);
+	g_assert_cmpuint(archive, ==, 302);
+	g_assert_cmpuint(lf_model_registry_get_swapped_count(registry), ==, 3);
+	/* the summer mesh comes back from the cache */
+	lf_model_registry_set_location(registry, TRUE, 231, -1, FALSE);
+	g_assert_true(lf_assets_get_mesh(f->assets, 999990, &error) == summer);
+
+	/* a winter batch draws the summer mesh's 302 as named (no +1) and a
+	 * classic model's ground the climate's way */
+	batch = lf_model_batch_new(f->assets);
+	lf_model_batch_set_climate(batch, TRUE, LF_CLIMATE_BASE_TEMPERATE, LF_CLIMATE_SEASON_WINTER);
+	g_assert_true(lf_model_batch_add_mesh(batch, summer, NULL, 0, &error));
+	g_assert_no_error(error);
+	drawn = 0;
+	for (i = 0; i < lf_model_batch_get_material_count(batch); i++)
+		if (lf_model_batch_get_material_texture(batch, i, &archive, NULL))
+			drawn = archive;
+	g_assert_cmpuint(drawn, ==, 302);
+	/* the ocean's placeholder grass goes the climate's way: snow in winter */
+	g_clear_object(&batch);
+	batch = lf_model_batch_new(f->assets);
+	lf_model_batch_set_climate(batch, TRUE, LF_CLIMATE_BASE_TEMPERATE, LF_CLIMATE_SEASON_WINTER);
+	g_assert_true(lf_model_batch_add_mesh(batch, ocean, NULL, 0, &error));
+	g_assert_no_error(error);
+	drawn = 0;
+	for (i = 0; i < lf_model_batch_get_material_count(batch); i++)
+		if (lf_model_batch_get_material_texture(batch, i, &archive, NULL))
+			drawn = archive;
+	g_assert_cmpuint(drawn, ==, 303);
+
+	/* --- a document that does not read: logged, the prefab's own --- */
+	{
+		g_autoptr(LfDfmod) badmod = NULL;
+		g_autoptr(LfDfmodPrefab) badprefab = NULL;
+
+		swap_bundle(&bad, "999989", "WODRocksMaterials.WODRocksMaterials", "{ \"woodlands\": 7 }", pixels);
+		badmod = open_bundle(&bad, "badswap");
+		badprefab = load(badmod, "999989", &error);
+		g_assert_no_error(error);
+		g_assert_null(badprefab->swap);
+		g_assert_cmpuint(badprefab->unresolved, ==, 1);
+		swap_bundle_clear(&bad);
+		/* a behaviour without its document: the same */
+		swap_bundle(&bad, "999988", "DETCustomRuntimeMaterials.DETCustomRuntimeMaterialsMod", NULL, pixels);
+		g_clear_pointer(&badprefab, lf_dfmod_prefab_unref);
+		g_clear_object(&badmod);
+		badmod = open_bundle(&bad, "nodoc");
+		badprefab = load(badmod, "999988", &error);
+		g_assert_no_error(error);
+		g_assert_null(badprefab->swap);
+		g_assert_cmpuint(badprefab->unresolved, ==, 1);
+		g_assert_false(lf_dfmod_has_material_swap(badmod, "999988"));
+		swap_bundle_clear(&bad);
+	}
+	swap_bundle_clear(&b);
+}
+
+/* the RMB Resource Pack's winter smoke (DisableOutsideWinter): placed by
+ * a block, its emitter runs in winter only and follows the calendar as
+ * it turns; a winter-only prefab with triangles is a model of its own,
+ * hidden out of winter and never colliding */
+static void
+test_winter_only(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const guint8 px[16] = { 255, 255, 255, 255,  255, 255, 255, 128,
+	                               255, 255, 255, 128,  255, 255, 255, 0 };
+	static const gchar WINTER[] =
+		"{ \"Components\": [ { \"$type\": \"DisableOutsideWinter.DisableOutsideWinterMod\" } ], "
+		"\"Children\": null }";
+	g_autoptr(GBytes) pixels = g_bytes_new_static(px, sizeof(px));
+	g_autoptr(GBytes) text = g_bytes_new_static(WINTER, strlen(WINTER));
+	g_autoptr(GBytes) text2 = g_bytes_new_static(WINTER, strlen(WINTER));
+	g_autoptr(GBytes) rmb = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	g_autoptr(LfScene) other = NULL;
+	LfParticleFxSet *fx;
+	LfBuildOptions options;
+	guint t;
+	guint go;
+	guint r;
+	guint grey;
+	gfloat eye[3];
+	LfMesh *m;
+	Bundle b;
+
+	(void)data;
+	memset(&b, 0, sizeof(b));
+	(void)smoke_prefab(&b, "999985", &SMOKE, pixels, NULL);
+	t = add(&b, LF_TEST_DFMOD_TEXT, "999985.imported");
+	b.a[t].container = "assets/untracked/modbuilder/test/999985.imported.json";
+	b.a[t].data = text;
+	/* a winter-only prefab that draws: a triangle */
+	grey = material(&b, "grey", 0, 0.5f, 0.5f, 0.5f);
+	go = node_new(&b, "999984", -1, NULL, NULL, NULL, NULL);
+	r = draw(&b, go, mesh(&b, "tri", TRI_POS, NULL, NULL, 3, TRI_IDX, TRI_ONE, 1, FALSE));
+	renderer_material(&b, r, LF_TEST_DFMOD_REF(grey));
+	t = add(&b, LF_TEST_DFMOD_TEXT, "999984.imported");
+	b.a[t].container = "assets/untracked/modbuilder/test/999984.imported.json";
+	b.a[t].data = text2;
+	/* the same triangle without the behaviour */
+	go = node_new(&b, "999983", -1, NULL, NULL, NULL, NULL);
+	r = draw(&b, go, mesh(&b, "tri", TRI_POS, NULL, NULL, 3, TRI_IDX, TRI_ONE, 1, FALSE));
+	renderer_material(&b, r, LF_TEST_DFMOD_REF(grey));
+
+	/* --- the reader --- */
+	mod = open_bundle(&b, "wintermod");
+	prefab = load(mod, "999985", &error);
+	g_assert_no_error(error);
+	g_assert_true(prefab->winter_only);
+	g_assert_cmpuint(prefab->n_behaviours, ==, 1);
+
+	/* --- placed by a block in summer: there, but off --- */
+	mount(f, &b, "wintermod");
+	m = lf_assets_get_mesh(f->assets, 999985, &error);
+	g_assert_no_error(error);
+	g_assert_true(lf_mesh_get_winter_only(m));
+	rmb = lf_tb_rmb(999985, 0, 0, 0);
+	block = lf_rmb_block_new_from_bytes(rmb, "TESTWNTR.RMB", &error);
+	g_assert_no_error(error);
+	lf_build_options_init(&options);
+	g_assert_true(lf_location_builder_add_rmb(f->scene, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+	fx = lf_scene_get_particles(f->scene);
+	g_assert_nonnull(fx);
+	g_assert_cmpuint(lf_particle_fx_set_get_emitter_count(fx), ==, 1);
+	g_assert_cmpuint(lf_scene_get_winter_only_count(f->scene), ==, 1);
+	g_assert_false(lf_particle_fx_set_get_emitter_on(fx, 0));
+	(void)lf_particle_fx_set_get_emitter(fx, 0, eye, NULL);
+	lf_scene_step_particles(f->scene, 3.0f, eye);
+	g_assert_cmpuint(lf_particle_fx_set_get_particle_count(fx), ==, 0);
+
+	/* --- the calendar turns to winter: it smokes --- */
+	lf_scene_set_season(f->scene, LF_WORLD_SEASON_WINTER);
+	g_assert_true(lf_particle_fx_set_get_emitter_on(fx, 0));
+	lf_scene_step_particles(f->scene, 3.0f, eye);
+	g_assert_cmpuint(lf_particle_fx_set_get_particle_count(fx), >, 0);
+	g_assert_cmpuint(lf_particle_fx_set_get_active_emitter_count(fx), ==, 1);
+
+	/* --- and to spring: off at once, its smoke gone with its lifetime --- */
+	lf_scene_set_season(f->scene, LF_WORLD_SEASON_SPRING);
+	g_assert_false(lf_particle_fx_set_get_emitter_on(fx, 0));
+	lf_scene_step_particles(f->scene, 0.1f, eye);
+	g_assert_cmpuint(lf_particle_fx_set_get_active_emitter_count(fx), ==, 0);
+	lf_scene_step_particles(f->scene, 3.0f, eye);
+	g_assert_cmpuint(lf_particle_fx_set_get_particle_count(fx), ==, 0);
+
+	/* --- a winter-only model: hidden in summer, shown in winter, no
+	 * collision (the same triangle without the behaviour collides) --- */
+	{
+		g_autoptr(LfScene) still = NULL;
+		g_autoptr(GBytes) rmb_still = NULL;
+		g_autoptr(GBytes) rmb_winter = NULL;
+		g_autoptr(LfRmbBlock) block_still = NULL;
+		g_autoptr(LfRmbBlock) block_winter = NULL;
+		guint with_still;
+		guint with_winter;
+
+		other = lf_scene_new(f->assets, f->hooks);
+		still = lf_scene_new(f->assets, f->hooks);
+		rmb_winter = lf_tb_rmb(999984, 0, 0, 0);
+		rmb_still = lf_tb_rmb(999983, 0, 0, 0);
+		block_winter = lf_rmb_block_new_from_bytes(rmb_winter, "TESTWNT2.RMB", &error);
+		g_assert_no_error(error);
+		block_still = lf_rmb_block_new_from_bytes(rmb_still, "TESTWNT3.RMB", &error);
+		g_assert_no_error(error);
+		g_assert_true(lf_location_builder_add_rmb(other, block_winter, 0, 0, &options, &error));
+		g_assert_no_error(error);
+		g_assert_true(lf_location_builder_add_rmb(still, block_still, 0, 0, &options, &error));
+		g_assert_no_error(error);
+		with_winter = lf_collision_geometry_get_triangle_count(lf_scene_get_collision_geometry(other));
+		with_still = lf_collision_geometry_get_triangle_count(lf_scene_get_collision_geometry(still));
+		g_assert_cmpuint(with_winter + 1, ==, with_still);
+		g_assert_cmpuint(lf_model_batch_get_triangle_count(lf_scene_get_models(other)) + 1, ==,
+		                 lf_model_batch_get_triangle_count(lf_scene_get_models(still)));
+		g_assert_cmpuint(lf_scene_get_model_count(other), ==, 1);
+		g_assert_cmpuint(lf_scene_get_winter_only_count(other), ==, 1);
+		g_assert_false(lf_scene_get_model_visible(other, 0));
+		lf_scene_set_season(other, LF_WORLD_SEASON_WINTER);
+		g_assert_true(lf_scene_get_model_visible(other, 0));
+		lf_scene_set_season(other, LF_WORLD_SEASON_FALL);
+		g_assert_false(lf_scene_get_model_visible(other, 0));
+		g_assert_cmpuint(lf_collision_geometry_get_triangle_count(lf_scene_get_collision_geometry(other)), ==,
+		                 with_winter);
+	}
+}
+
+/* the RMB Resource Pack's RMBCropBillboardBatch: a field of crop flats
+ * laid on a grid with its noise, the same every build, none beside a
+ * model standing in the field; fields with bad fields lay nothing */
+static void
+test_crop_field(
+	Fixture       *f,
+	gconstpointer  data
+){
+	static const gchar FIELD[] =
+		"{ \"Components\": [ { \"textureArchive\": 210, \"initialTextureRecord\": 1, \"gridDensity\": 0.5,"
+		" \"noiseAmount\": 0.5, \"rangeX\": 8, \"rangeY\": 4, \"overlapCheckRadius\": 1.0,"
+		" \"$type\": \"RMBCropBillboardBatch\" } ], \"Children\": null }";
+	static const gchar BAD_FIELD[] =
+		"{ \"Components\": [ { \"textureArchive\": 210, \"initialTextureRecord\": 1, \"gridDensity\": -1,"
+		" \"$type\": \"RMBCropBillboardBatch\" } ], \"Children\": null }";
+	g_autoptr(GBytes) text = g_bytes_new_static(FIELD, strlen(FIELD));
+	g_autoptr(GBytes) bad_text = g_bytes_new_static(BAD_FIELD, strlen(BAD_FIELD));
+	g_autoptr(GBytes) rmb = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfRmbBlock) block = NULL;
+	g_autoptr(LfDfmod) mod = NULL;
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	g_autoptr(LfDfmodPrefab) bad = NULL;
+	g_autoptr(LfScene) again = NULL;
+	g_autoptr(LfScene) crowded = NULL;
+	LfBuildOptions options;
+	guint flats;
+	guint crops;
+	guint i;
+	guint t;
+	LfMesh *m;
+	Bundle b;
+
+	(void)data;
+	memset(&b, 0, sizeof(b));
+	(void)node_new(&b, "999980", -1, NULL, NULL, NULL, NULL);
+	t = add(&b, LF_TEST_DFMOD_TEXT, "999980.imported");
+	b.a[t].container = "assets/untracked/modbuilder/test/999980.imported.json";
+	b.a[t].data = text;
+	(void)node_new(&b, "999979", -1, NULL, NULL, NULL, NULL);
+	t = add(&b, LF_TEST_DFMOD_TEXT, "999979.imported");
+	b.a[t].container = "assets/untracked/modbuilder/test/999979.imported.json";
+	b.a[t].data = bad_text;
+
+	/* --- the reader --- */
+	mod = open_bundle(&b, "cropmod");
+	prefab = load(mod, "999980", &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(prefab->crop_batch);
+	g_assert_cmpint(prefab->crop_batch->archive, ==, 210);
+	g_assert_cmpint(prefab->crop_batch->record, ==, 1);
+	g_assert_cmpfloat_with_epsilon(prefab->crop_batch->range[0], 8.0f, EPS);
+	g_assert_true(lf_prefab_models_draws(prefab));
+	bad = load(mod, "999979", &error);
+	g_assert_no_error(error);
+	g_assert_null(bad->crop_batch);
+	g_assert_cmpuint(bad->unresolved, ==, 1);
+	g_assert_false(lf_prefab_models_draws(bad));
+
+	/* --- a block places it: 8 m x 4 m at a crop every 2 m, 4 x 2 crops,
+	 * and the block's own flat (TEXTURE.210 record 1 as well) --- */
+	mount(f, &b, "cropmod");
+	m = lf_assets_get_mesh(f->assets, 999980, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(lf_mesh_get_crop_batch(m));
+	rmb = lf_tb_rmb(999980, 0, 0, 0);
+	block = lf_rmb_block_new_from_bytes(rmb, "TESTCROP.RMB", &error);
+	g_assert_no_error(error);
+	lf_build_options_init(&options);
+	g_assert_true(lf_location_builder_add_rmb(f->scene, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+	flats = lf_scene_get_flat_count(f->scene);
+	/* the crops stand apart from each other (the block also has its
+	 * nature cell and a flat of TEXTURE.210 record 1 of its own) */
+	crops = 0;
+	for (i = 0; i < flats; i++) {
+		guint archive;
+		guint record;
+		gfloat at[3];
+		guint k;
+
+		g_assert_true(lf_scene_get_flat(f->scene, i, &archive, &record, at));
+		if (archive != 210)
+			continue;
+		g_assert_cmpuint(record, ==, 1);
+		crops++;
+		for (k = i + 1; k < flats; k++) {
+			gfloat other[3];
+			guint other_archive;
+
+			g_assert_true(lf_scene_get_flat(f->scene, k, &other_archive, NULL, other));
+			if (other_archive != 210)
+				continue;
+			g_assert_cmpfloat((at[0] - other[0]) * (at[0] - other[0]) + (at[2] - other[2]) * (at[2] - other[2]),
+			                  >, 0.25f);
+		}
+	}
+	crops--;   /* the block's own flat */
+	g_assert_cmpuint(crops, ==, 8);
+
+	/* --- the same field every build --- */
+	again = lf_scene_new(f->assets, f->hooks);
+	g_assert_true(lf_location_builder_add_rmb(again, block, 0, 0, &options, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_scene_get_flat_count(again), ==, flats);
+	for (i = 0; i < flats; i++) {
+		gfloat a[3];
+		gfloat c[3];
+
+		g_assert_true(lf_scene_get_flat(f->scene, i, NULL, NULL, a));
+		g_assert_true(lf_scene_get_flat(again, i, NULL, NULL, c));
+		g_assert_cmpfloat_with_epsilon(a[0], c[0], 1e-4f);
+		g_assert_cmpfloat_with_epsilon(a[2], c[2], 1e-4f);
+	}
+
+	/* --- a model standing in the field clears the crops round it --- */
+	crowded = lf_scene_new(f->assets, f->hooks);
+	{
+		gfloat centre[3];
+		guint32 id;
+		guint p;
+
+		/* a well-sized model where the field's own placement stands */
+		for (p = 0; lf_scene_get_placement(f->scene, p, &id, centre, NULL); p++)
+			if (id == 999980)
+				break;
+		g_assert_cmpuint(id, ==, 999980);
+		lf_scene_add_placement(crowded, 1000, centre, 1.0f);
+		g_assert_true(lf_location_builder_add_rmb(crowded, block, 0, 0, &options, &error));
+		g_assert_no_error(error);
+		g_assert_cmpuint(lf_scene_get_flat_count(crowded), <, flats);
+		g_assert_cmpuint(lf_scene_get_flat_count(crowded), >, 1);
+		/* nothing left queued */
+		g_assert_cmpuint(lf_scene_geometry_lay_crop_fields(crowded), ==, 0);
+	}
+}
+
 gint
 main(
 	gint    argc,
@@ -1757,6 +2356,10 @@ main(
 	g_test_add("/dfmod-prefab/custom-door", Fixture, NULL, fixture_setup, test_custom_door,
 	           fixture_teardown);
 	g_test_add("/dfmod-prefab/spin", Fixture, NULL, fixture_setup, test_spin, fixture_teardown);
+	g_test_add_func("/dfmod-prefab/swap-documents", test_swap_documents);
+	g_test_add("/dfmod-prefab/swap-prefab", Fixture, NULL, fixture_setup, test_swap_prefab, fixture_teardown);
+	g_test_add("/dfmod-prefab/winter-only", Fixture, NULL, fixture_setup, test_winter_only, fixture_teardown);
+	g_test_add("/dfmod-prefab/crop-field", Fixture, NULL, fixture_setup, test_crop_field, fixture_teardown);
 	g_test_add("/dfmod-prefab/spin-malformed", Fixture, NULL, fixture_setup, test_spin_malformed,
 	           fixture_teardown);
 	return g_test_run();

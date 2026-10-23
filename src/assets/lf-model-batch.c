@@ -360,7 +360,9 @@ lf_model_batch_add_mesh(
 			material = image_material_for(self, material_key, image, cutout, mesh, s);
 		} else {
 			lf_assets_get_texture_size(self->assets, archive, record, &w, &h, NULL);
-			material = material_for(self, drawn_archive(self, archive, record), record, self->tinted);
+			/* pack-behaviours: a mod's material swap names its variant itself */
+			material = material_for(self, lf_mesh_get_submesh_fixed(mesh, s) ? archive :
+			                        drawn_archive(self, archive, record), record, self->tinted);
 		}
 		pts = lf_mesh_get_submesh_points(mesh, s, &n_points);
 		indices = lf_mesh_triangulate_submesh(mesh, s, &n_indices);

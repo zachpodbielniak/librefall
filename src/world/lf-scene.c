@@ -118,7 +118,18 @@ struct _LfScene {
 	gfloat             fx_pending;        /* seconds the particles have not stepped yet */
 	GArray            *spinners;          /* Spinner (pack-finish) */
 	gint               hour;              /* the hour the spinners turn by (lf_scene_set_hour()) */
+	/* pack-behaviours: what exists in winter only (DisableOutsideWinter) */
+	LfWorldSeason      season;            /* lf_scene_set_season(); summer until set */
+	GArray            *winter_fx;         /* guint: emitters of winter-only prefabs */
+	GArray            *winter_props;      /* guint: models of winter-only prefabs */
+	GArray            *crop_fields;       /* CropField: queued, not laid yet */
 };
+
+/* pack-behaviours: a crop field waiting for its block's models */
+typedef struct {
+	LfMeshCropBatch batch;
+	LfTransform     engine;
+} CropField;
 
 /*
  * Spinner (pack-finish):
@@ -244,6 +255,9 @@ lf_scene_finalize(GObject *object)
 	g_hash_table_unref(self->prop_batches);
 	g_array_unref(self->placements);
 	g_array_unref(self->spinners);
+	g_array_unref(self->winter_fx);
+	g_array_unref(self->winter_props);
+	g_array_unref(self->crop_fields);
 	lf_particle_fx_set_free(self->fx);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
@@ -288,6 +302,10 @@ lf_scene_init(LfScene *self)
 	self->spinners = g_array_new(FALSE, TRUE, sizeof(Spinner));
 	g_array_set_clear_func(self->spinners, spinner_clear);
 	self->hour = 12;
+	self->season = LF_WORLD_SEASON_SUMMER;
+	self->winter_fx = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->winter_props = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->crop_fields = g_array_new(FALSE, FALSE, sizeof(CropField));
 }
 
 LfScene *
@@ -1851,6 +1869,17 @@ lf_scene_set_model_visible(
 }
 
 gboolean
+lf_scene_get_model_visible(
+	LfScene *self,
+	guint    index
+){
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+	if (index >= self->props->len)
+		return FALSE;
+	return g_array_index(self->props, ModelProp, index).visible;
+}
+
+gboolean
 lf_scene_set_model_transform(
 	LfScene            *self,
 	guint               index,
@@ -2075,6 +2104,108 @@ lf_scene_get_spinner(
 	if (out_pose != NULL)
 		spinner_pose(sp, out_pose);
 	return sp->spinner;
+}
+
+/* ------------------------------------------------------------------ */
+/* pack-behaviours: winter only                                       */
+/* ------------------------------------------------------------------ */
+
+void
+lf_scene_add_winter_only(
+	LfScene *self,
+	gint     prop,
+	gint     emitter
+){
+	gboolean winter;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+
+	winter = self->season == LF_WORLD_SEASON_WINTER;
+	if (prop >= 0 && (guint)prop < self->props->len) {
+		guint i = (guint)prop;
+
+		g_array_append_val(self->winter_props, i);
+		lf_scene_set_model_visible(self, i, winter);
+	}
+	if (emitter >= 0 && self->fx != NULL) {
+		guint i = (guint)emitter;
+
+		g_array_append_val(self->winter_fx, i);
+		lf_particle_fx_set_set_emitter_on(self->fx, i, winter);
+	}
+}
+
+void
+lf_scene_set_season(
+	LfScene       *self,
+	LfWorldSeason  season
+){
+	gboolean was;
+	gboolean winter;
+	guint i;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+
+	was = self->season == LF_WORLD_SEASON_WINTER;
+	winter = season == LF_WORLD_SEASON_WINTER;
+	self->season = season;
+	if (was == winter)
+		return;
+	/* the calendar turned into or out of winter: what exists in winter
+	 * only appears or goes, at once */
+	for (i = 0; i < self->winter_props->len; i++)
+		lf_scene_set_model_visible(self, g_array_index(self->winter_props, guint, i), winter);
+	for (i = 0; self->fx != NULL && i < self->winter_fx->len; i++)
+		lf_particle_fx_set_set_emitter_on(self->fx, g_array_index(self->winter_fx, guint, i), winter);
+}
+
+void
+lf_scene_add_crop_field(
+	LfScene               *self,
+	const LfMeshCropBatch *batch,
+	const LfTransform     *engine
+){
+	CropField field;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(batch != NULL && engine != NULL);
+
+	field.batch = *batch;
+	field.engine = *engine;
+	g_array_append_val(self->crop_fields, field);
+}
+
+gboolean
+lf_scene_take_crop_field(
+	LfScene         *self,
+	LfMeshCropBatch *batch,
+	LfTransform     *engine
+){
+	CropField *field;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (self->crop_fields->len == 0)
+		return FALSE;
+	field = &g_array_index(self->crop_fields, CropField, 0);
+	*batch = field->batch;
+	*engine = field->engine;
+	g_array_remove_index(self->crop_fields, 0);
+	return TRUE;
+}
+
+LfWorldSeason
+lf_scene_get_season(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), LF_WORLD_SEASON_SUMMER);
+	return self->season;
+}
+
+guint
+lf_scene_get_winter_only_count(LfScene *self)
+{
+	g_return_val_if_fail(LF_IS_SCENE(self), 0);
+	return self->winter_props->len + self->winter_fx->len;
 }
 
 void

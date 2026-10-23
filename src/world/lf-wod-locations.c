@@ -3557,6 +3557,8 @@ lf_wod_locations_instantiate(
 		b.stats->locations++;
 		placed++;
 	}
+	/* pack-behaviours: crop fields of the prefabs placed */
+	(void)lf_scene_geometry_lay_crop_fields(scene);
 	ms = (gdouble)(g_get_monotonic_time() - start) / 1000.0;
 	b.stats->pixels++;
 	b.stats->build_ms += ms;

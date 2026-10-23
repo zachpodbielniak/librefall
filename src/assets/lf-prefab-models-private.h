@@ -27,6 +27,19 @@ void            lf_prefab_models_free(LfPrefabModels *self);
 void     lf_prefab_models_set_climate(LfPrefabModels *self, gboolean known, LfClimateBase base,
                                       LfWorldSeason season);
 gchar   *lf_prefab_models_dup_climate_key(LfPrefabModels *self, guint32 model_id);
+
+/*
+ * pack-behaviours: where the models built next stand (CLIMATE.PAK value,
+ * region index, winter), for the material swaps of mod prefabs
+ * (docs/mods/models.org "Behaviours"); unknown keeps every prefab's own
+ * materials.  lf_prefab_models_pick_swap() gives the textures a swap
+ * document names there (NULL: the prefab's own).
+ */
+void          lf_prefab_models_set_location(LfPrefabModels *self, gboolean known, gint world_climate,
+                                            gint region, gboolean winter);
+const GArray *lf_prefab_models_pick_swap(LfPrefabModels *self, const LfDfmodMaterialSwap *swap);
+/* meshes built with swapped materials since the last clear */
+guint         lf_prefab_models_get_swapped_count(LfPrefabModels *self);
 LfMesh  *lf_prefab_models_get(LfPrefabModels *self, guint32 model_id, LfMesh *original,
                               GError **error);
 LfMesh  *lf_prefab_models_get_named(LfPrefabModels *self, const gchar *name, GError **error);
@@ -51,8 +64,12 @@ gchar *lf_prefab_models_variant_name(guint32 model_id, LfClimateBase base, LfWor
  * mesh's collider (lf_mesh_set_collider()), its particle systems
  * (lf_mesh_set_particles()) and CustomDoors (lf_mesh_set_custom_doors()).
  * @images caches decoded textures by texture key (GrlImage*, owned by
- * the table).  Fails with LF_ERROR_INVALID_DATA when nothing is drawn:
- * no triangle and no particle system.
+ * the table).  @swap (LfDfmodSwapTexture, nullable; pack-behaviours)
+ * replaces material slot i with Daggerfall texture i (a material of that
+ * name in @mods, the mounted bundles, first); the prefab's
+ * winter-only flag and crop field go onto the mesh.  Fails with
+ * LF_ERROR_INVALID_DATA when nothing is drawn: no triangle, no particle
+ * system and no crop field.
  */
 LfMesh *
 lf_prefab_models_build(
@@ -61,6 +78,8 @@ lf_prefab_models_build(
 	guint32         object_id,
 	LfMesh         *original,
 	GHashTable     *images,
+	const GArray   *swap,
+	GPtrArray      *mods,
 	GError        **error
 );
 

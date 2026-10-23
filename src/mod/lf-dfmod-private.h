@@ -74,6 +74,7 @@ typedef struct {
 	gint          df_archive;    /* -1 unless drawn with a Daggerfall texture */
 	gint          df_record;
 	gboolean      df_climate;    /* RuntimeMaterial.ApplyClimate */
+	gboolean      df_fixed;      /* pack-behaviours: @df_archive as given, no climate swap */
 	gint          named_archive; /* -1 unless named like a Daggerfall texture */
 	gint          named_record;
 	gchar        *missing;       /* why the texture reference did not resolve, nullable */
@@ -86,6 +87,17 @@ typedef struct {
 
 LfDfmodMaterial *lf_dfmod_material_ref(LfDfmodMaterial *material);
 void             lf_dfmod_material_unref(LfDfmodMaterial *material);
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfDfmodMaterial, lf_dfmod_material_unref)
+
+/*
+ * lf_dfmod_find_named_material:
+ * pack-behaviours: the Material asset named @name ("10000_51-0", any
+ * case) of the first bundle of @mods that has one, read as a prefab's
+ * material (its _MainTex, colour and cutout); Daggerfall Unity's
+ * TextureReplacement.TryImportMaterial() for a Daggerfall texture a mod
+ * ships as a material.  NULL when none has it.
+ */
+LfDfmodMaterial *lf_dfmod_find_named_material(GPtrArray *mods, const gchar *name);
 
 /*
  * LfDfmodSpinClock:
@@ -207,6 +219,186 @@ typedef struct {
 	gfloat   size[3];
 } LfDfmodCustomDoor;
 
+/* ------------------------------------------------------------------ */
+/* pack-behaviours: the behaviour components the packs ship            */
+/* (lf-dfmod-behaviours.c, docs/mods/models.org "Behaviours")          */
+/* ------------------------------------------------------------------ */
+
+/*
+ * LfDfmodSwapTexture:
+ * One material slot of a material swap document: a Daggerfall texture
+ * (archive, record; @frame is read but every installed document says 0).
+ */
+typedef struct {
+	gint archive;
+	gint record;
+	gint frame;
+} LfDfmodSwapTexture;
+
+/*
+ * LfDfmodSwapSet:
+ * The textures of one climate or region: @normal (defaultMaterials) out
+ * of winter, @winter (winterMaterials) in it, slot by slot; @present is
+ * FALSE for an empty entry ("ocean": {}), which keeps the prefab's own
+ * materials.
+ */
+typedef struct {
+	gboolean  present;
+	GArray   *normal;   /* LfDfmodSwapTexture */
+	GArray   *winter;   /* LfDfmodSwapTexture */
+} LfDfmodSwapSet;
+
+/* the climate entries of a document: CLIMATE.PAK 223 (ocean) .. 232
+ * (haunted woodlands) at index value - 223, then "mountainHammerfell" */
+#define LF_DFMOD_SWAP_CLIMATES    (11)
+#define LF_DFMOD_SWAP_HAMMERFELL  (10)
+
+typedef enum {
+	LF_DFMOD_SWAP_BY_CLIMATE,
+	LF_DFMOD_SWAP_BY_REGION
+} LfDfmodSwapKind;
+
+typedef struct {
+	gchar          *name;     /* the region name as the document spells it */
+	LfDfmodSwapSet  set;
+} LfDfmodSwapRegion;
+
+/*
+ * LfDfmodMaterialSwap:
+ * A material swap document: the text asset named like the prefab that
+ * the RMB Resource Pack's RMBRocksMaterials, World of Daggerfall's
+ * WODRocksMaterials and Daggerfall Expanded Textures'
+ * DETCustomRuntimeMaterials (by climate) or DETCustomRegionMaterials
+ * (by region, "regions": [...]) components stand for.  Reference counted,
+ * immutable once read.
+ */
+typedef struct {
+	gint             ref_count;
+	LfDfmodSwapKind  kind;
+	gchar           *behaviour;   /* the component's "$type" */
+	LfDfmodSwapSet   climates[LF_DFMOD_SWAP_CLIMATES];
+	GPtrArray       *regions;     /* LfDfmodSwapRegion*, by region kind */
+} LfDfmodMaterialSwap;
+
+LfDfmodMaterialSwap *lf_dfmod_material_swap_ref(LfDfmodMaterialSwap *swap);
+void                 lf_dfmod_material_swap_unref(LfDfmodMaterialSwap *swap);
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfDfmodMaterialSwap, lf_dfmod_material_swap_unref)
+
+/*
+ * lf_dfmod_material_swap_parse:
+ * Reads a material swap document (JSON as Daggerfall Unity's mods write
+ * it, read leniently: a comma before a closing bracket and integers with
+ * leading zeros, both in the installed packs, are taken as meant).
+ * Fails with LF_ERROR_INVALID_DATA for anything else that does not read
+ * (not an object, a slot that is no {archive, record}, a negative
+ * archive, more than 16 slots).
+ */
+LfDfmodMaterialSwap *
+lf_dfmod_material_swap_parse(
+	const gchar  *behaviour,
+	const gchar  *data,
+	gsize         size,
+	GError      **error
+);
+
+/*
+ * lf_dfmod_material_swap_pick:
+ * The textures @swap gives a placement: by climate, the entry of
+ * @world_climate (CLIMATE.PAK, 223 .. 232; "mountainHammerfell" for a
+ * mountain in a Hammerfell region, @hammerfell, when the document has
+ * it); by region, the entry named @region_name (any case).  @winter
+ * picks winterMaterials.  NULL (keep the prefab's own materials) for an
+ * unknown climate or region, or an empty entry.
+ */
+const GArray *
+lf_dfmod_material_swap_pick(
+	const LfDfmodMaterialSwap *swap,
+	gint                       world_climate,
+	const gchar               *region_name,
+	gboolean                   hammerfell,
+	gboolean                   winter
+);
+
+/* whether @type ("$type" of an imported component) names a material
+ * swap behaviour (RMBRocksMaterials, WODRocksMaterials,
+ * DETCustomRuntimeMaterials, DETCustomRegionMaterials) */
+gboolean lf_dfmod_is_swap_behaviour(const gchar *type);
+
+/*
+ * LfDfmodCropBatch:
+ * The RMB Resource Pack's RMBCropBillboardBatch: a field of crop
+ * billboards of TEXTURE.@archive record @record laid in a grid over
+ * @range (Unity units, metres; X and Z, centred on the prefab) with
+ * @density points a metre, each moved by up to @noise of the spacing,
+ * none within @overlap metres of a model standing in the field.
+ */
+typedef struct {
+	gint   archive;
+	gint   record;
+	gfloat density;
+	gfloat noise;
+	gfloat range[2];
+	gfloat overlap;
+} LfDfmodCropBatch;
+
+/*
+ * LfDfmodCrop:
+ * DET Harvestable Crops' DETHarvestableCrop on the billboard prefab
+ * "<archive>_<record>": the crop flat, the seasons it yields in
+ * (@seasons, a bit per LfWorldSeason), the ingredient group
+ * (@group: LF_ITEM_GROUP_PLANT_INGREDIENTS1 or 2) with the ingredient of
+ * each group (Daggerfall Unity's enum names, "Green_berries") and the
+ * mod's own template index (@custom, 0 for none).
+ */
+typedef struct {
+	gint    archive;
+	gint    record;
+	guint   seasons;
+	gint    group;
+	gchar  *ingredient[2];
+	gint    custom;
+} LfDfmodCrop;
+
+void lf_dfmod_crop_clear(LfDfmodCrop *crop);
+
+/*
+ * lf_dfmod_read_crops:
+ * Every DETHarvestableCrop of @self's "<archive>_<record>.imported" text
+ * assets, appended to @out (LfDfmodCrop, its clear func set by the
+ * caller).  A document that does not read, or a crop whose fields do
+ * not (no season, an unknown group), is logged and skipped; returns how
+ * many were skipped.
+ */
+guint
+lf_dfmod_read_crops(
+	LfDfmod *self,
+	GArray  *out
+);
+
+/*
+ * lf_dfmod_read_setting_int:
+ * A mod setting's default (the "Value" of key @key in the bundle's
+ * "modsettings" text asset, any section); @fallback when the bundle has
+ * no such key or it does not read.
+ */
+gint
+lf_dfmod_read_setting_int(
+	LfDfmod     *self,
+	const gchar *key,
+	gint         fallback
+);
+
+/* as lf_dfmod_read_setting_int() for a ToggleKey */
+gboolean
+lf_dfmod_read_setting_bool(
+	LfDfmod     *self,
+	const gchar *key,
+	gboolean     fallback
+);
+
+/* the text asset of @self named @name exactly (any case), or NULL */
+LfDfmodAsset *lf_dfmod_find_text(LfDfmod *self, const gchar *name);
+
 /*
  * LfDfmodPrefab:
  * A prefab read from its bundle: the drawn parts, the colliders, and
@@ -226,6 +418,11 @@ typedef struct {
 	GPtrArray *imported;    /* gchar*: every component of the prefab's .imported text asset,
 	                         * "Spin_Up on 41600/Blade" (pack-finish) */
 	guint      n_spinning;  /* GameObjects a spin behaviour turns */
+	/* pack-behaviours: the root's behaviour components (lf-dfmod-behaviours.c) */
+	LfDfmodMaterialSwap *swap;       /* a material swap document, nullable */
+	gboolean             winter_only; /* DisableOutsideWinter */
+	LfDfmodCropBatch    *crop_batch; /* RMBCropBillboardBatch, nullable */
+	guint                n_behaviours; /* imported components acted on */
 	guint      n_nodes;     /* active GameObjects walked */
 	guint      unresolved;  /* references that named nothing loadable */
 	guint      n_triangles; /* drawn (submeshes with a material), over every part */
@@ -285,6 +482,24 @@ lf_dfmod_read_particle_renderer(
 	LfUnityValue       *renderer,
 	LfParticleFxParams *params
 );
+
+/*
+ * lf_dfmod_read_behaviours:
+ * pack-behaviours: the root components of @prefab's "<name>.imported"
+ * document that librefall acts on: a material swap (its document, the
+ * text asset "<name>" of @self), DisableOutsideWinter, RMBCropBillboardBatch.
+ * A swap document that does not read is logged and counted unresolved;
+ * the prefab keeps its own materials.  lf_dfmod_load_prefab() calls it.
+ */
+void
+lf_dfmod_read_behaviours(
+	LfDfmod       *self,
+	LfDfmodPrefab *prefab
+);
+
+/* whether the text assets "<id>" and "<id>.imported" of @self stand for a
+ * material swap of prefab "<id>" (cheap: a name lookup, nothing parsed) */
+gboolean lf_dfmod_has_material_swap(LfDfmod *self, const gchar *prefab_name);
 
 /* whether @self has a climate or season prefab ("<id>_Desert" ...) for @model_id */
 gboolean lf_dfmod_has_prefab_variant(LfDfmod *self, guint32 model_id);

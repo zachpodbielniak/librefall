@@ -1157,6 +1157,25 @@ lf_model_registry_set_climate(
 	lf_prefab_models_set_climate(self->prefabs, known, base, season);
 }
 
+void
+lf_model_registry_set_location(
+	LfModelRegistry *self,
+	gboolean         known,
+	gint             world_climate,
+	gint             region,
+	gboolean         winter
+){
+	g_return_if_fail(LF_IS_MODEL_REGISTRY(self));
+	lf_prefab_models_set_location(self->prefabs, known, world_climate, region, winter);
+}
+
+guint
+lf_model_registry_get_swapped_count(LfModelRegistry *self)
+{
+	g_return_val_if_fail(LF_IS_MODEL_REGISTRY(self), 0);
+	return lf_prefab_models_get_swapped_count(self->prefabs);
+}
+
 gchar *
 lf_model_registry_dup_climate_key(
 	LfModelRegistry *self,
