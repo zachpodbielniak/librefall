@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall licensing
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-22T02:00:00-04:00
+#+updated: 2026-10-22T22:00:00-04:00
 #+version: 0.2.1
 
 * librefall
@@ -402,6 +402,18 @@ Airships, Drafty Secret Doors, Sit and Loiter and Piece of Chalk of M23 (U23.4: 
 Bards and Balladeers, Skulduggery, Random Little Quests and Black Horse Courier of M23 (U23.5: =src/society/lf-bards.c=, =src/items/lf-thief-gear.c=, =src/quest/lf-little-events.c=, =src/quest/lf-courier.c=) re-derive the described behaviour.  No licence page of those mods was read for this unit.  No code, number, mesh, sample or text of them is used.  Pay, weights, jobs, events and the sheet are librefall's own.  The song a performance plays is the game's own unused =D1.HMI=.  Nothing of theirs is shipped ([[file:society/bards.org][society/bards.org]], [[file:crime/skulduggery.org][crime/skulduggery.org]], [[file:items/thief-gear.org][items/thief-gear.org]], [[file:quests/little-events.org][quests/little-events.org]], [[file:quests/courier.org][quests/courier.org]]).
 
 ** Downloaded asset packs
+
+The pack-behaviours unit acts on the remaining imported components of the installed packs (=src/mod/lf-dfmod-behaviours.c=, =src/items/lf-harvest.c=, [[file:mods/models.org][mods/models.org]] "Behaviours", [[file:items/harvesting.org][items/harvesting.org]]).  Verdicts, one per mod, made from what the installed bundles carry (their manifests name no licence) without visiting the mods' pages:
+
+| Mod | Its code | Verdict | What librefall uses |
+|-----+----------+---------+---------------------|
+| RMB Resource Pack (=RMBRocksMaterials=, =RMBCropBillboardBatch=, =DisableOutsideWinter=) | compiled, in the bundle | no licence confirmed: not read, not decompiled | the material documents and the components' fields from the player's bundle; the behaviour re-derived from them and the names |
+| World of Daggerfall (=WODRocksMaterials=) | compiled | no licence confirmed: not read | its material documents and materials, from the player's bundle |
+| Daggerfall Expanded Textures (=DETCustomRuntimeMaterials=, =DETCustomRegionMaterials=) | compiled | no licence confirmed: not read | its material documents and materials, from the player's bundle |
+| DET Harvestable Crops and the Harvestable Crops mod it needs (TheLacus) | compiled (=det harvestable crops.dll=) | no licence confirmed: not read, not decompiled, not ported | the =DETHarvestableCrop= fields, the mod settings and their descriptions, the text database's message keys (its words are not used); the harvest re-derived from them and the mod's published description |
+| Daggerfall Unity (MIT) | | ported where noted | =TextureReplacement='s order (a mod material named =<archive>_<record>-<frame>= before the texture), read as a rule; no code copied |
+
+The material swaps' choice of entry (the world climate, Hammerfell's mountains by the region's race, the region by name, the calendar's winter), the crop field's grid, noise and overlap, the harvest's Medical roll, the hidden picked crop and the inland water volumes are librefall's own readings, every one and its evidence in those pages.  Nothing of the packs is in the repository; the tests read the player's installed bundles or synthetic ones.
 
 =--fetch-assets= and =--install-asset= ([[file:assets/fetching.org][assets/fetching.org]], =src/assets/=, =data/tables/asset-packs.yaml=) download the community packs of the M23 features (World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard and the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals, Fixed Dungeon Exteriors) from their authors' Nexus Mods pages, on the player's behalf, with the player's own account and API key, into the player's own =assets.dir=.  Nothing of them is in librefall's repository or packages: the catalogue holds page numbers, pack names and the names of the files to pick, and is librefall's own (AGPL-3.0-or-later).  librefall never redistributes a pack, never mirrors one and never sends one anywhere; the download is the one the player would make by hand, and each pack stays under its author's terms.  The Nexus Mods API is used as documented for applications (=apikey=, =Application-Name=, =Application-Version=); download links are asked for only as the API allows (premium accounts, or the key of the site's own nxm:// link).
 
