@@ -207,8 +207,10 @@ lf_scene_release_particles_gpu(LfScene *self);
  * at any frame rate.  They draw with the models (and in shadow passes),
  * their pose kept within LF_SCENE_SPINNER_CULL_DISTANCE metres of the
  * eye and frozen farther out.  They never collide.
- * lf_scene_get_spinner() gives a spinner, its angle in degrees [0, 360)
+ * lf_scene_get_spinner() gives a spinner, its signed angle in degrees
  * and its current pose (each nullable), NULL past the end.
+ * lf_scene_get_spinner_sound() is the looping clip at the pivot in
+ * scene space, FALSE when that part is silent.
  */
 #define LF_SCENE_SPINNER_CULL_DISTANCE (600.0f)
 
@@ -228,6 +230,18 @@ lf_scene_get_spinner(
 	guint        index,
 	gdouble     *out_degrees,
 	LfTransform *out_pose
+);
+
+/* the looping clip of spinner @index, at its pivot in scene space */
+gboolean
+lf_scene_get_spinner_sound(
+	LfScene *self,
+	guint    index,
+	gint    *out_clip,
+	gfloat  *out_position,
+	gfloat  *out_min,
+	gfloat  *out_max,
+	gfloat  *out_rolloff
 );
 
 void

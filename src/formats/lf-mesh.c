@@ -751,6 +751,7 @@ lf_mesh_spinner_new(
 	s->mesh = lf_mesh_ref(mesh);
 	s->axis[1] = 1.0f;
 	s->clock = LF_MESH_SPINNER_ALWAYS;
+	s->sound_clip = -1;
 	s->name = g_strdup(name != NULL ? name : "");
 	return s;
 }

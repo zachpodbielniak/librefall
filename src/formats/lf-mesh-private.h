@@ -225,10 +225,15 @@ typedef enum {
  * docs/mods/models.org "Spinning parts"), kept out of its owner's
  * triangles.  @mesh is in the owner's Daggerfall model space (placed
  * with the owner's transform); it turns about @axis (unit) through
- * @pivot, both in the owner's engine model space, @rpm turns a minute
- * (right-handed about @axis; the sign is the direction) while @clock
- * allows.  @name is "<prefab>/<node>" for logs.  Reference counted
- * through lf_mesh_spinner_ref() / unref().
+ * @pivot.  @rpm is turns a minute (right-handed about @axis; the sign
+ * is the direction) while @clock allows.  When @world_axis is set,
+ * @axis is a scene axis and the turn is applied outside the owner's
+ * placement; otherwise @axis and @pivot are both in the owner's engine
+ * model space and the turn is multiplied by that placement.  @pivot is
+ * always in the owner's engine model space.  @sound_clip is a
+ * DAGGER.SND index looped at the pivot, or -1; the distances are that
+ * emitter's attenuation when a clip is set.  @name is "<prefab>/<node>"
+ * for logs.  Reference counted through lf_mesh_spinner_ref() / unref().
  */
 typedef struct {
 	gint                ref_count;
@@ -239,10 +244,15 @@ typedef struct {
 	LfMeshSpinnerClock  clock;
 	gint                work_start;
 	gint                work_end;
+	gboolean            world_axis;
+	gint                sound_clip;
+	gfloat              sound_min;
+	gfloat              sound_max;
+	gfloat              sound_rolloff;
 	gchar              *name;
 } LfMeshSpinner;
 
-/* a new spinner holding a reference to @mesh, the rest zeroed (axis +Y, always) */
+/* a new spinner holding a reference to @mesh (axis +Y, always, no clip) */
 LfMeshSpinner *lf_mesh_spinner_new(LfMesh *mesh, const gchar *name);
 LfMeshSpinner *lf_mesh_spinner_ref(LfMeshSpinner *spinner);
 void           lf_mesh_spinner_unref(LfMeshSpinner *spinner);

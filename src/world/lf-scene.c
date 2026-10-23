@@ -1299,10 +1299,52 @@ uploaded_prop_batch(
 }
 
 /*
+ * rotate_about:
+ * Rodrigues' rotation about @axis through @pivot, column-major, into
+ * @turn.  Positive @angle is right-handed about @axis.
+ */
+static void
+rotate_about(
+	LfTransform  *turn,
+	const gfloat *axis,
+	const gfloat *pivot,
+	gdouble       angle
+){
+	gfloat c;
+	gfloat n;
+	gfloat t;
+	gfloat x;
+	gfloat y;
+	gfloat z;
+	guint k;
+
+	c = (gfloat)cos(angle);
+	n = (gfloat)sin(angle);
+	t = 1.0f - c;
+	x = axis[0];
+	y = axis[1];
+	z = axis[2];
+	lf_transform_identity(turn);
+	turn->m[0] = t * x * x + c;
+	turn->m[1] = t * x * y + n * z;
+	turn->m[2] = t * x * z - n * y;
+	turn->m[4] = t * x * y - n * z;
+	turn->m[5] = t * y * y + c;
+	turn->m[6] = t * y * z + n * x;
+	turn->m[8] = t * x * z + n * y;
+	turn->m[9] = t * y * z - n * x;
+	turn->m[10] = t * z * z + c;
+	/* about the pivot: p - R p */
+	for (k = 0; k < 3; k++)
+		turn->m[12 + k] = pivot[k] - (turn->m[k] * pivot[0] + turn->m[4 + k] * pivot[1] +
+		                               turn->m[8 + k] * pivot[2]);
+}
+
+/*
  * spinner_pose:
- * @base x T(pivot) x R(axis, angle) x T(-pivot): the part turned about
- * its axis through its pivot (both in the owner's engine model space),
- * then placed with the owner.
+ * A local axis: @base x R(axis, pivot) in the owner's model space.
+ * A world axis (Transform.Rotate Space.World): R(scene axis, scene
+ * pivot) x @base, so the building's yaw does not take the axis with it.
  */
 static void
 spinner_pose(
@@ -1312,38 +1354,18 @@ spinner_pose(
 	const LfMeshSpinner *s;
 	LfTransform turn;
 	gdouble angle;
-	gfloat c;
-	gfloat n;
-	gfloat t;
-	gfloat x;
-	gfloat y;
-	gfloat z;
-	guint k;
+	gfloat pivot[3];
 
 	s = sp->spinner;
 	angle = fmod(sp->turned * (gdouble)s->rpm / 60.0, 1.0) * 2.0 * G_PI;
-	c = (gfloat)cos(angle);
-	n = (gfloat)sin(angle);
-	t = 1.0f - c;
-	x = s->axis[0];
-	y = s->axis[1];
-	z = s->axis[2];
-	/* Rodrigues' rotation, column-major */
-	lf_transform_identity(&turn);
-	turn.m[0] = t * x * x + c;
-	turn.m[1] = t * x * y + n * z;
-	turn.m[2] = t * x * z - n * y;
-	turn.m[4] = t * x * y - n * z;
-	turn.m[5] = t * y * y + c;
-	turn.m[6] = t * y * z + n * x;
-	turn.m[8] = t * x * z + n * y;
-	turn.m[9] = t * y * z - n * x;
-	turn.m[10] = t * z * z + c;
-	/* about the pivot: p - R p */
-	for (k = 0; k < 3; k++)
-		turn.m[12 + k] = s->pivot[k] - (turn.m[k] * s->pivot[0] + turn.m[4 + k] * s->pivot[1] +
-		                                 turn.m[8 + k] * s->pivot[2]);
-	lf_transform_multiply(&sp->base, &turn, out);
+	if (s->world_axis) {
+		lf_transform_apply(&sp->base, s->pivot, pivot);
+		rotate_about(&turn, s->axis, pivot, angle);
+		lf_transform_multiply(&turn, &sp->base, out);
+	} else {
+		rotate_about(&turn, s->axis, s->pivot, angle);
+		lf_transform_multiply(&sp->base, &turn, out);
+	}
 }
 
 /*
@@ -2174,6 +2196,41 @@ lf_scene_get_spinner(
 	if (out_pose != NULL)
 		spinner_pose(sp, out_pose);
 	return sp->spinner;
+}
+
+gboolean
+lf_scene_get_spinner_sound(
+	LfScene *self,
+	guint    index,
+	gint    *out_clip,
+	gfloat  *out_position,
+	gfloat  *out_min,
+	gfloat  *out_max,
+	gfloat  *out_rolloff
+){
+	Spinner *sp;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (index >= self->spinners->len)
+		return FALSE;
+	sp = &g_array_index(self->spinners, Spinner, index);
+	if (sp->spinner->sound_clip < 0)
+		return FALSE;
+	if (out_clip != NULL)
+		*out_clip = sp->spinner->sound_clip;
+	if (out_position != NULL) {
+		out_position[0] = sp->centre[0];
+		out_position[1] = sp->centre[1];
+		out_position[2] = sp->centre[2];
+	}
+	if (out_min != NULL)
+		*out_min = sp->spinner->sound_min;
+	if (out_max != NULL)
+		*out_max = sp->spinner->sound_max;
+	if (out_rolloff != NULL)
+		*out_rolloff = sp->spinner->sound_rolloff;
+	return TRUE;
 }
 
 /* ------------------------------------------------------------------ */

@@ -570,6 +570,13 @@ test_sfx_headless(void)
 	gfloat source[3];
 	gfloat volume;
 	gfloat pan;
+	gint clip;
+	gfloat held[3];
+	gfloat mn;
+	gfloat mx;
+	gfloat roll;
+	guint voice;
+	gfloat loop_pos[3];
 
 	events_setup(&f, 0);
 	g_clear_object(&f.events);
@@ -636,6 +643,26 @@ test_sfx_headless(void)
 	g_assert_false(lf_sfx_play(sfx, -1, source, 1.0f));
 	lf_sfx_update(sfx);
 	lf_sfx_stop_all(sfx);
+
+	/* a loop is remembered with no voice, and a frame that does not
+	 * touch it drops it */
+	loop_pos[0] = 4.0f;
+	loop_pos[1] = 2.0f;
+	loop_pos[2] = 1.0f;
+	lf_sfx_loops_begin(sfx);
+	g_assert_true(lf_sfx_loop_at(sfx, 42, 11, loop_pos, 1.0f, 500.0f, 1.0f, 1.0f));
+	g_assert_true(lf_sfx_get_loop(sfx, 42, &clip, held, &mn, &mx, &roll, &voice));
+	g_assert_cmpint(clip, ==, 11);
+	g_assert_cmpfloat(held[0], ==, 4.0f);
+	g_assert_cmpfloat(held[1], ==, 2.0f);
+	g_assert_cmpfloat(held[2], ==, 1.0f);
+	g_assert_cmpfloat(mn, ==, 1.0f);
+	g_assert_cmpfloat(mx, ==, 500.0f);
+	g_assert_cmpfloat(roll, ==, 1.0f);
+	g_assert_cmpuint(voice, ==, 0);
+	lf_sfx_loops_begin(sfx);
+	lf_sfx_loops_end(sfx);
+	g_assert_false(lf_sfx_get_loop(sfx, 42, NULL, NULL, NULL, NULL, NULL, NULL));
 
 	/* attaching makes the events translator; requests reach the sfx */
 	lf_sfx_attach_session(sfx, f.session);

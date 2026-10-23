@@ -18,9 +18,9 @@
  * that does not resolve (logged, drawn untextured); the climate names
  * and the bundles' precedence; and malformed objects (GError, the
  * original drawn instead, no crash); (pack-finish) the spin behaviours
- * of a prefab's .imported components: the parts they turn, their axis,
- * pivot, pace and clock, placed and turned in a scene, a broken document
- * ignored.  No Unity or Daggerfall data.
+ * of a prefab's .imported components: the parts they turn, their world
+ * axis, pivot, pace, clip and clock, placed and turned in a scene, a
+ * broken document ignored.  No Unity or Daggerfall data.
  */
 
 #include <librefall.h>
@@ -1434,9 +1434,9 @@ test_custom_door(
 /* pack-finish: spinning parts                                        */
 /* ------------------------------------------------------------------ */
 
-/* the .imported document of the spin prefabs: the Blade turns about its
- * local Z (Spin_Up), the Roller by day about its local X
- * (SpinTime_Roller), a script librefall does not know is only listed */
+/* the .imported document of the spin prefabs: the Blade is Spin_Up
+ * (world Z, clip 11), the Roller is SpinTime_Roller (world X, silent),
+ * a script librefall does not know is only listed */
 static const gchar SPIN_IMPORTED[] =
 	"{ \"Components\": [ { \"$type\": \"Other.Script\", \"Speed\": 3 } ],\n"
 	"  \"Children\": {\n"
@@ -1533,9 +1533,10 @@ find_spinner(
 }
 
 /* Windmills of Daggerfall's spin behaviours: the parts they turn leave
- * the still mesh and its collision, turn about their GameObject's local
- * axis through its origin at the documented pace, the Roller by day only,
- * the same at any step size */
+ * the still mesh and its collision, turn about the behaviour's world
+ * axis through the GameObject's origin at the pack's pace, all day,
+ * the same at any step size.  The Blade loops clip 11; the Roller does
+ * not. */
 static void
 test_spin(
 	Fixture       *f,
@@ -1598,7 +1599,16 @@ test_spin(
 	g_assert_cmpuint(prefab->colliders->len, ==, 2);
 	g_assert_cmpuint(spinning_colliders, ==, 1);
 	g_assert_null(lf_dfmod_spin_behaviour("Other.Script"));
-	g_assert_nonnull(lf_dfmod_spin_behaviour("Spin_Desert"));
+	{
+		const LfDfmodSpinBehaviour *desert;
+
+		desert = lf_dfmod_spin_behaviour("Spin_Desert");
+		g_assert_nonnull(desert);
+		g_assert_cmpfloat_with_epsilon(desert->rpm, 15.0f / 6.0f, EPS);
+		g_assert_true(desert->world);
+		g_assert_cmpint(desert->clock, ==, LF_DFMOD_SPIN_CLOCK_ALWAYS);
+		g_assert_cmpint(desert->sound_clip, ==, LF_DFMOD_SPIN_SOUND_CLIP);
+	}
 
 	/* --- the model: the still cross; the Blade (cross + tip) and the Roller on their own --- */
 	mount(f, &b, "spinmod");
@@ -1612,23 +1622,32 @@ test_spin(
 	roller = find_spinner(m, "Roller");
 	g_assert_cmpuint(lf_mesh_get_triangle_count(blade->mesh), ==, 5);
 	g_assert_cmpuint(lf_mesh_get_triangle_count(roller->mesh), ==, 1);
-	/* the Blade's origin 2 m up; its local Z turned 90 degrees about Y is
-	 * Unity +X, engine +X; the Roller's local X is Unity +X, engine +X,
-	 * through (3, 0, 0) */
+	/* the Blade's origin 2 m up.  Spin_Up is world Z, which the yaw of
+	 * the GameObject does not move: engine (0, 0, -1), -13/6 turns a
+	 * minute, clip 11.  The Roller's world X is engine +X through
+	 * (3, 0, 0), silent, and it turns at night too. */
 	g_assert_cmpfloat_with_epsilon(blade->pivot[0], 0.0f, EPS);
 	g_assert_cmpfloat_with_epsilon(blade->pivot[1], 2.0f, EPS);
 	g_assert_cmpfloat_with_epsilon(blade->pivot[2], 0.0f, EPS);
-	g_assert_cmpfloat_with_epsilon(blade->axis[0], 1.0f, EPS);
+	g_assert_true(blade->world_axis);
+	g_assert_cmpfloat_with_epsilon(blade->axis[0], 0.0f, EPS);
 	g_assert_cmpfloat_with_epsilon(blade->axis[1], 0.0f, EPS);
-	g_assert_cmpfloat_with_epsilon(blade->axis[2], 0.0f, EPS);
-	g_assert_cmpfloat_with_epsilon(blade->rpm, 12.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->axis[2], -1.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->rpm, -13.0f / 6.0f, EPS);
 	g_assert_cmpint(blade->clock, ==, LF_MESH_SPINNER_ALWAYS);
+	g_assert_cmpint(blade->sound_clip, ==, LF_DFMOD_SPIN_SOUND_CLIP);
+	g_assert_cmpfloat_with_epsilon(blade->sound_min, LF_DFMOD_SPIN_SOUND_MIN, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->sound_max, LF_DFMOD_SPIN_SOUND_MAX, EPS);
+	g_assert_cmpfloat_with_epsilon(blade->sound_rolloff, LF_DFMOD_SPIN_SOUND_ROLLOFF, EPS);
 	g_assert_cmpfloat_with_epsilon(roller->pivot[0], 3.0f, EPS);
+	g_assert_true(roller->world_axis);
 	g_assert_cmpfloat_with_epsilon(roller->axis[0], 1.0f, EPS);
-	g_assert_cmpint(roller->clock, ==, LF_MESH_SPINNER_WORKDAY);
-	g_assert_true(lf_mesh_spinner_turns_at(roller, LF_DFMOD_SPIN_WORK_START));
-	g_assert_false(lf_mesh_spinner_turns_at(roller, LF_DFMOD_SPIN_WORK_END));
-	g_assert_false(lf_mesh_spinner_turns_at(roller, 2));
+	g_assert_cmpfloat_with_epsilon(roller->axis[1], 0.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(roller->axis[2], 0.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(roller->rpm, 13.0f / 6.0f, EPS);
+	g_assert_cmpint(roller->clock, ==, LF_MESH_SPINNER_ALWAYS);
+	g_assert_cmpint(roller->sound_clip, ==, -1);
+	g_assert_true(lf_mesh_spinner_turns_at(roller, 23));
 	g_assert_true(lf_mesh_spinner_turns_at(blade, 2));
 
 	/* --- placed by a block: the spinners stand with it, never collide --- */
@@ -1643,36 +1662,55 @@ test_spin(
 	blade_index = lf_scene_get_spinner(f->scene, 0, NULL, NULL) == blade ? 0 : 1;
 	roller_index = 1 - blade_index;
 	g_assert_true(lf_scene_get_spinner(f->scene, roller_index, NULL, NULL) == roller);
+	{
+		gint clip;
+		gfloat at[3];
+		gfloat mn;
+		gfloat mx;
+		gfloat roll;
 
-	/* at noon both turn: 2.5 s at 12 turns a minute is half a turn, at 6 a quarter */
+		g_assert_true(lf_scene_get_spinner_sound(f->scene, blade_index, &clip, at, &mn, &mx, &roll));
+		g_assert_cmpint(clip, ==, LF_DFMOD_SPIN_SOUND_CLIP);
+		g_assert_cmpfloat_with_epsilon(mn, LF_DFMOD_SPIN_SOUND_MIN, EPS);
+		g_assert_cmpfloat_with_epsilon(mx, LF_DFMOD_SPIN_SOUND_MAX, EPS);
+		g_assert_cmpfloat_with_epsilon(roll, LF_DFMOD_SPIN_SOUND_ROLLOFF, EPS);
+		g_assert_false(lf_scene_get_spinner_sound(f->scene, roller_index, NULL, NULL, NULL, NULL,
+		                                         NULL));
+	}
+
+	/* 2.5 s at -13/6 and +13/6 turns a minute is -32.5 and +32.5 degrees */
 	lf_scene_update(f->scene, 2.5f);
 	(void)lf_scene_get_spinner(f->scene, blade_index, &degrees, &pose);
-	g_assert_cmpfloat_with_epsilon(degrees, 180.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon(degrees, -32.5, 1e-3);
 	(void)lf_scene_get_spinner(f->scene, roller_index, &degrees, NULL);
-	g_assert_cmpfloat_with_epsilon(degrees, 90.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon(degrees, 32.5, 1e-3);
 	{
 		gfloat at[3];
 		gfloat probe[3];
 		gfloat turned[3];
+		gfloat s;
+		gfloat c;
 
-		/* the pivot stays where the placement puts it; a point 1 m above
-		 * it (engine) turns half a turn about +X to 1 m below */
+		/* -32.5 deg about engine (0, 0, -1) sends +Y to (-sin, cos, 0) */
 		lf_transform_apply(&pose, blade->pivot, at);
 		probe[0] = blade->pivot[0];
 		probe[1] = blade->pivot[1] + 1.0f;
 		probe[2] = blade->pivot[2];
 		lf_transform_apply(&pose, probe, turned);
-		g_assert_cmpfloat_with_epsilon(turned[0] - at[0], 0.0f, EPS);
-		g_assert_cmpfloat_with_epsilon(fabsf(turned[1] - at[1]) + fabsf(turned[2] - at[2]), 1.0f, EPS);
+		s = sinf(32.5f * (gfloat)G_PI / 180.0f);
+		c = cosf(32.5f * (gfloat)G_PI / 180.0f);
+		g_assert_cmpfloat_with_epsilon(turned[0] - at[0], -s, 1e-3);
+		g_assert_cmpfloat_with_epsilon(turned[1] - at[1], c, 1e-3);
+		g_assert_cmpfloat_with_epsilon(turned[2] - at[2], 0.0f, 1e-3);
 	}
 
-	/* at night the Roller stands, the sails go on */
+	/* the roller keeps turning at night: another 1.25 s is +/-48.75 deg */
 	lf_scene_set_hour(f->scene, 23);
 	lf_scene_update(f->scene, 1.25f);
 	(void)lf_scene_get_spinner(f->scene, blade_index, &degrees, NULL);
-	g_assert_cmpfloat_with_epsilon(degrees, 270.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon(degrees, -48.75, 1e-3);
 	(void)lf_scene_get_spinner(f->scene, roller_index, &degrees, NULL);
-	g_assert_cmpfloat_with_epsilon(degrees, 90.0, 1e-3);
+	g_assert_cmpfloat_with_epsilon(degrees, 48.75, 1e-3);
 
 	/* the same turn in many small steps as in one */
 	other = lf_scene_new(f->assets, f->hooks);
@@ -1682,7 +1720,8 @@ test_spin(
 		lf_scene_update(other, 1.0f / 60.0f);
 	(void)lf_scene_get_spinner(other, blade_index, &degrees_b, NULL);
 	(void)lf_scene_get_spinner(f->scene, blade_index, &degrees, NULL);
-	g_assert_cmpfloat_with_epsilon(degrees_b, 270.0, 1e-2);
+	g_assert_cmpfloat_with_epsilon(degrees_b, -48.75, 1e-2);
+	g_assert_cmpfloat_with_epsilon(degrees, -48.75, 1e-2);
 	/* turning moved no collision */
 	g_assert_cmpuint(lf_collision_geometry_get_triangle_count(lf_scene_get_collision_geometry(f->scene)),
 	                 ==, collide);

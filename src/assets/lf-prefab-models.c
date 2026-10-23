@@ -1361,10 +1361,10 @@ add_part(
 /*
  * build_spinners:
  * pack-finish: the parts a spin behaviour turns, one LfMesh per spinning
- * GameObject (in the owner's Daggerfall model space), with the axis and
- * pivot from that GameObject's matrix (its local axis through its
- * origin) taken into the engine's model space, as the batch places the
- * owner.  Returns the spinners (NULL: none).
+ * GameObject (in the owner's Daggerfall model space).  The pivot is the
+ * GameObject's origin in the engine's model space.  A world axis is the
+ * Unity basis mapped the same way (it does not follow the matrix); a
+ * local axis is that column.  Returns the spinners (NULL: none).
  */
 static GPtrArray *
 build_spinners(
@@ -1415,8 +1415,11 @@ build_spinners(
 			continue;
 		lf_mesh_set_replacement(mesh, NULL, prefab->source, LF_MESH_COLLISION_MODEL);
 
-		/* the GameObject's origin and local axis: Unity root space ->
-		 * Daggerfall units -> engine model space */
+		/* the GameObject's origin, and the spin axis: a world axis is
+		 * the Unity basis (it does not follow this matrix); a local
+		 * axis is that column.  Unity root space -> Daggerfall units
+		 * -> engine model space.  (ux, uy, uz) becomes engine
+		 * (ux, uy, -uz). */
 		name = g_strdup_printf("%s/%s", prefab->name, part->spin_node);
 		spinner = lf_mesh_spinner_new(mesh, name);
 		sm = part->spin_matrix;
@@ -1424,9 +1427,20 @@ build_spinners(
 		df[1] = -sm[13] * DF_PER_UNITY;
 		df[2] = sm[14] * DF_PER_UNITY;
 		lf_coords_df_to_engine(df, spinner->pivot);
-		dir[0] = sm[part->spin->axis * 4 + 0];
-		dir[1] = -sm[part->spin->axis * 4 + 1];
-		dir[2] = sm[part->spin->axis * 4 + 2];
+		if (part->spin->world && part->spin->axis >= 0 && part->spin->axis < 3) {
+			gfloat u[3];
+
+			memset(u, 0, sizeof(u));
+			u[part->spin->axis] = 1.0f;
+			dir[0] = u[0];
+			dir[1] = -u[1];
+			dir[2] = u[2];
+			spinner->world_axis = TRUE;
+		} else {
+			dir[0] = sm[part->spin->axis * 4 + 0];
+			dir[1] = -sm[part->spin->axis * 4 + 1];
+			dir[2] = sm[part->spin->axis * 4 + 2];
+		}
 		lf_coords_df_normal_to_engine(dir, spinner->axis);
 		if (spinner->axis[0] == 0.0f && spinner->axis[1] == 0.0f && spinner->axis[2] == 0.0f)
 			spinner->axis[1] = 1.0f;   /* a zero-scaled GameObject: about up */
@@ -1435,6 +1449,12 @@ build_spinners(
 		                                                                   : LF_MESH_SPINNER_ALWAYS;
 		spinner->work_start = LF_DFMOD_SPIN_WORK_START;
 		spinner->work_end = LF_DFMOD_SPIN_WORK_END;
+		spinner->sound_clip = part->spin->sound_clip;
+		if (part->spin->sound_clip >= 0) {
+			spinner->sound_min = LF_DFMOD_SPIN_SOUND_MIN;
+			spinner->sound_max = LF_DFMOD_SPIN_SOUND_MAX;
+			spinner->sound_rolloff = LF_DFMOD_SPIN_SOUND_ROLLOFF;
+		}
 		if (spinners == NULL)
 			spinners = g_ptr_array_new_with_free_func((GDestroyNotify)lf_mesh_spinner_unref);
 		g_ptr_array_add(spinners, spinner);
