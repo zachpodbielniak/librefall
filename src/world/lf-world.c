@@ -1179,6 +1179,11 @@ build_options(
 	 * calendar season, interiors included (MeshReplacement.MakeModelKey) */
 	lf_model_registry_set_climate(lf_assets_get_model_registry(self->assets), TRUE,
 	                              options->climate, lf_world_time_get_season(self->clock));
+	/* pack-behaviours: the material swaps of mod prefabs follow the
+	 * location's climate and region and the calendar's winter */
+	lf_model_registry_set_location(lf_assets_get_model_registry(self->assets), TRUE, climate.world_climate,
+	                               (gint)lf_location_get_region_index(location),
+	                               lf_world_time_get_season(self->clock) == LF_WORLD_SEASON_WINTER);
 	options->building_tint = self->building_tint;
 	options->building_tint_data = self->building_tint_data;
 }
@@ -2216,8 +2221,11 @@ lf_world_update(
 	case LF_SPACE_DUNGEON:
 	case LF_SPACE_INTERIOR:
 		/* pack-finish: a mill's roller turns by the clock's hour */
-		if (self->clock != NULL)
+		if (self->clock != NULL) {
 			lf_scene_set_hour(self->scene, lf_world_time_get_hour(self->clock));
+			/* pack-behaviours: what exists in winter only follows the calendar */
+			lf_scene_set_season(self->scene, lf_world_time_get_season(self->clock));
+		}
 		lf_scene_update(self->scene, (gfloat)MAX(delta, 0.0));
 		break;
 	case LF_SPACE_NONE:

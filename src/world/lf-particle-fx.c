@@ -385,6 +385,7 @@ struct _LfFxEmitter {
 	gfloat                    clock;       /* seconds of simulation since it started */
 	gfloat                    fade;        /* 1 near, 0 at the cull distance */
 	gboolean                  near;        /* inside the cull distance at the last step */
+	gboolean                  off;         /* pack-behaviours: switched off (out of its season) */
 };
 
 #define LF_TYPE_FX_EMITTER (lf_fx_emitter_get_type())
@@ -1009,10 +1010,13 @@ cull_emitters(
 		} else {
 			d = 0.0f;
 		}
-		e->near = d <= cull;
-		/* the last fifth fades (smoothstep), so nothing pops at the edge */
+		e->near = d <= cull && !e->off;
+		/* the last fifth fades (smoothstep), so nothing pops at the edge;
+		 * an emitter switched off shows none of its particles at once */
 		edge = cull * 0.8f;
-		if (d <= edge) {
+		if (e->off) {
+			e->fade = 0.0f;
+		} else if (d <= edge) {
 			e->fade = 1.0f;
 		} else if (d >= cull) {
 			e->fade = 0.0f;
@@ -1241,6 +1245,29 @@ lf_particle_fx_set_get_emitter(
 		}
 	}
 	return TRUE;
+}
+
+void
+lf_particle_fx_set_set_emitter_on(
+	LfParticleFxSet *self,
+	guint            index,
+	gboolean         on
+){
+	g_return_if_fail(self != NULL);
+	if (index >= self->emitters->len)
+		return;
+	((LfFxEmitter *)g_ptr_array_index(self->emitters, index))->off = !on;
+}
+
+gboolean
+lf_particle_fx_set_get_emitter_on(
+	LfParticleFxSet *self,
+	guint            index
+){
+	g_return_val_if_fail(self != NULL, FALSE);
+	if (index >= self->emitters->len)
+		return FALSE;
+	return !((LfFxEmitter *)g_ptr_array_index(self->emitters, index))->off;
 }
 
 void

@@ -294,6 +294,15 @@ lf_particle_fx_set_get_emitter(
 );
 
 /*
+ * lf_particle_fx_set_set_emitter_on:
+ * pack-behaviours: switches emitter @index off (it stops emitting and its
+ * live particles stop drawing at once, as past the cull distance) or on
+ * again (DisableOutsideWinter's smoke out of winter).  Emitters start on.
+ */
+void     lf_particle_fx_set_set_emitter_on(LfParticleFxSet *self, guint index, gboolean on);
+gboolean lf_particle_fx_set_get_emitter_on(LfParticleFxSet *self, guint index);
+
+/*
  * lf_particle_fx_set_foreach:
  * Calls @func with every live particle (headless checks: positions,
  * sizes, colours).

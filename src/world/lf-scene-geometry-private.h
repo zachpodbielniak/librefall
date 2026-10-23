@@ -118,6 +118,25 @@ lf_scene_geometry_add_static_doors(
 	guint               *door_counter
 );
 
+/*
+ * LF_CROP_FIELD_MAX_CLEAR:
+ * pack-behaviours: models wider than this (metres of half extent: fences,
+ * walls) do not clear crops round their middle in a crop field's overlap
+ * check.
+ */
+#define LF_CROP_FIELD_MAX_CLEAR (12.0f)
+
+/*
+ * lf_scene_geometry_lay_crop_fields:
+ * pack-behaviours: lays the crop fields lf_scene_geometry_add_static_mesh()
+ * queued (lf_mesh_get_crop_batch(), the RMB Resource Pack's
+ * RMBCropBillboardBatch) as scene flats; the location builder calls it
+ * after each block, World of Daggerfall's placements after a pixel.
+ * Returns the crops laid.
+ */
+guint
+lf_scene_geometry_lay_crop_fields(LfScene *scene);
+
 G_END_DECLS
 
 #endif /* LF_SCENE_GEOMETRY_PRIVATE_H */

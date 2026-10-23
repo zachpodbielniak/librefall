@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world packs
 #+created: 2026-10-22T06:00:00-04:00
-#+updated: 2026-10-22T06:00:00-04:00
+#+updated: 2026-10-22T22:00:00-04:00
 #+version: 0.20.0
 
 * Overview
@@ -119,6 +119,16 @@ The sampler paints it with the streams' rule (=lf_wod_rivers_paint()=, as =lf_te
 
 The water over the bed is the world look's raised water ([[file:../look/world-look.org][look/world-look.org]], "Raised water"): one level surface across the channel, 5 cm over the highest ground of each cell's corners, stepping down along the river.  Draped on each corner's own ground (before pack-finish) it was split along the other diagonal from the terrain and the carved bed pierced it in angular light and dark triangles (the bridge crossing at (104, 69)).
 
+** Water volumes
+
+Since the pack-behaviours unit the rivers and ponds (and every raised water tile: a harbour in a town's flattened ground, a stream's tiles) are water volumes like the sea's and a dungeon's, not only a surface: the player swims in them, dives below the surface (crouch sinks, as everywhere), sees the underwater tint and fog, runs out of breath under water and drowns as at sea, and rises to the surface again.  Before, the only water outside was the classic water tile (=lf_player_motor_set_on_water_tile()=, PlayerMotor's exterior water): the body walked it sunk at the swim speed and could not go under.
+
+- =lf_world_look_fill_inland_water()= turns the wet cells the world look draws (=lf_world_look_river_water()= and =lf_world_look_raised_water()=, the same arrays the river water is drawn from) into =LfWater= regions: each cell's square at its surface (the mean of its corners' levels and the drawn =RIVER_LIFT=), a row's cells of one level merged into one region.  A wet cell whose lowest corner's ground lies more than =LF_INLAND_WATER_MAX_DEPTH= (12 m) under its water is a cliff's face under a raised tile (a harbour's edge over the shore below) and gets no volume (=lf_world_look_volume_cells()=), or the air beside the cliff would be water; the tile's wading stays there.  Every cell is a whole tile of its pixel, so neighbouring pixels' regions meet edge to edge; the levels at a shared edge are the same on both sides wherever the rivers and docks were made seamless (their basins and corridors, the wod-docks and wod-bridges units).
+- =lf_overworld_fill_inland_water()= does it for the loaded pixels around an engine position; =lf_movement_lay_inland_water()= keeps a square of =LF_MOVEMENT_INLAND_RADIUS= (32 m) round the player laid in the movement's water as regions of level =LF_WATER_INLAND_LEVEL=, laid again after =LF_MOVEMENT_INLAND_STEP= (10 m) of walking, when pixels stream and when anything cleared them (a space change, a floating origin shift, the sea's surface); =LfSession= calls it every step outside and it takes them away inside.  The motor, the breath and the underwater view read the movement's water as they read a dungeon's ([[file:../physics/water.org][physics/water.org]]).
+- Where a volume is deep enough to swim (the capsule's centre 0.30 m under the surface) the swimming motor takes over from the tile's; shallower water stays the tile's wading.  World of Daggerfall's carved river beds (=LF_WOD_RIVER_DIP=, 2.5 m) and the docks' basins are deep enough to go under; a stream's or a harbour's raised tiles mostly stand a few centimetres over their ground (wading).
+
+Checked by =/world-look/inland-water-volumes= (a stream on a synthetic hillside: every region a whole cell over its ground, the water at each cell's middle its region's, none straddling the pixel edge), =/movement/session/inland-dive= (dive, breath, surface in an inland region) and, with the installed packs, =/arena2/asset-packs/wod-terrain= (every wet cell of every bridge's and dock's pixel under a region's surface but the cliff faces, those, the deepest and the cells 2 m deep or more counted).
+
 ** Daggerfall Expanded Textures
 
 The biomes apply only when a mounted bundle's title or file name folds to "daggerfall expanded textures" (the manifest's dependency); otherwise one message says so and the classic climates stay.
@@ -165,5 +175,6 @@ Measured on 2026-10-22 against v0.20.0, the same installed packs, on the shared 
 * What is not done
 
 - *The mod's own numbers.*  Without its shaders the composition of the generators, the weights, the units and the scale of =maxHeight= are ours (above); the relief has the character the ini describes, not the mod's exact shapes.
+- *Water volumes far off.*  The inland volumes are laid round the player only (32 m); the sea keeps its own deep-water surface ([[file:../sea/seabed.org][sea/seabed.org]]), and enemies keep their own water level (=lf_enemy_ai_set_water_level()=).
 - *Rivers' look.*  The climate map's lines are smoothed into curves (the wod-bridges unit), but the rivers are narrow streams (1.2 tiles), not carved river channels, and do not widen downstream; a 2 x 2 block of white pixels becomes a small loop.
 - *The deriv map's roads.*  Basic Roads' network as the mod drew it is only seen through the slope map (its roads get no relief); librefall's own generated roads (=travel.roads=) are a different network and are held level separately.

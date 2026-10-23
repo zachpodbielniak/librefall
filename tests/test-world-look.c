@@ -812,6 +812,148 @@ test_raised_water(void)
 	world_close(&w);
 }
 
+
+/* pack-behaviours: the raised water of a stream on a hillside becomes
+ * water volumes (lf_world_look_fill_inland_water()): every wet cell's
+ * area is water at the level drawn there (its corners' mean and the
+ * drawn lift), above its ground, a row's cells of one level merged; the
+ * regions stay inside the pixel, meet its neighbour's edge to edge, and
+ * nothing is wet where the pixel has no water */
+static void
+test_inland_water_volumes(void)
+{
+	World w;
+	g_autoptr(LfConfig) config = lf_config_new();
+	g_autoptr(LfWorldLook) look = NULL;
+	g_autoptr(LfWater) water = NULL;
+	g_autoptr(LfTerrainSample) found = NULL;
+	const gdouble origin[3] = { 0.0, 0.0, 0.0 };
+	gint fx;
+	gint fy;
+	gint x;
+	gint y;
+	guint regions;
+	guint i;
+	guint probes;
+
+	world_open(&w, FALSE);
+	for (y = 0; y < LF_TL_WOODS_HEIGHT; y++)
+		for (x = 0; x < LF_TL_WOODS_WIDTH; x++)
+			lf_woods_file_set_height_value(w.woods, x, y,
+			                               (guint8)(x > 20 && y > 30 && y < 120 ? (x - 20) * 2 : 0));
+	/* the first pixel of the band with raised water */
+	fx = -1;
+	fy = -1;
+	for (y = 31; y < 119 && found == NULL; y++) {
+		for (x = 30; x < 100 && found == NULL; x++) {
+			g_autoptr(LfTerrainSampler) sampler = lf_terrain_sampler_new(w.woods, w.maps, w.blocks);
+			g_autoptr(LfTerrainSample) sample = NULL;
+			g_autoptr(GError) error = NULL;
+			g_autofree gfloat *wy = NULL;
+			g_autofree guint8 *cells = NULL;
+
+			lf_terrain_sampler_set_streams(sampler, TRUE);
+			sample = lf_terrain_sampler_sample(sampler, x, y, &error);
+			g_assert_no_error(error);
+			if (lf_world_look_raised_water(sample, &wy, &cells) > 0) {
+				found = (LfTerrainSample *)g_steal_pointer(&sample);
+				fx = x;
+				fy = y;
+			}
+		}
+	}
+	g_assert_nonnull(found);
+
+	look = lf_world_look_new(config);
+	lf_world_look_pixel_loaded(look, fx, fy, found);
+	water = lf_water_new();
+	/* nothing outside the pixel */
+	g_assert_cmpuint(lf_world_look_fill_inland_water(look, water, origin, 0.0, 0.0, 10.0, 10.0,
+	                                                 LF_WATER_INLAND_LEVEL), ==, 0);
+	regions = lf_world_look_fill_inland_water(look, water, origin, (gdouble)fx * LF_TERRAIN_SIZE,
+	                                          (gdouble)fy * LF_TERRAIN_SIZE, (gdouble)(fx + 1) * LF_TERRAIN_SIZE,
+	                                          (gdouble)(fy + 1) * LF_TERRAIN_SIZE, LF_WATER_INLAND_LEVEL);
+	g_assert_cmpuint(regions, >, 0);
+	g_assert_cmpuint(lf_water_count_level(water, LF_WATER_INLAND_LEVEL), ==, regions);
+	probes = 0;
+	{
+		const gfloat *heights;
+		gfloat scale;
+
+		heights = lf_terrain_sample_get_heights(found, NULL);
+		scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(found);
+		for (i = 0; i < lf_water_get_region_count(water); i++) {
+			gfloat bounds[4];
+			gfloat surface;
+			gfloat probe[3];
+			gfloat got;
+			gint level;
+			gint c;
+			gint k;
+			gint corner;
+
+			g_assert_true(lf_water_get_region(water, i, bounds, &surface, &level));
+			g_assert_cmpint(level, ==, LF_WATER_INLAND_LEVEL);
+			/* inside the pixel, whole cells */
+			g_assert_cmpfloat(bounds[0], >=, (gfloat)fx * LF_TERRAIN_SIZE - 1e-2f);
+			g_assert_cmpfloat(bounds[2], <=, (gfloat)(fx + 1) * LF_TERRAIN_SIZE + 1e-2f);
+			g_assert_cmpfloat(bounds[1], >=, (gfloat)fy * LF_TERRAIN_SIZE - 1e-2f);
+			g_assert_cmpfloat(bounds[3], <=, (gfloat)(fy + 1) * LF_TERRAIN_SIZE + 1e-2f);
+			g_assert_cmpfloat_with_epsilon(bounds[3] - bounds[1], LF_TERRAIN_TILE_SIZE, 1e-2f);
+			/* the first cell of the run: its corners' ground under the water */
+			c = (gint)lroundf((bounds[0] - (gfloat)fx * LF_TERRAIN_SIZE) / LF_TERRAIN_TILE_SIZE);
+			k = (gint)lroundf((bounds[1] - (gfloat)fy * LF_TERRAIN_SIZE) / LF_TERRAIN_TILE_SIZE);
+			for (corner = 0; corner < 4; corner++)
+				g_assert_cmpfloat(heights[(gsize)(HDIM - 1 - (k + corner / 2)) * HDIM + c + corner % 2] * scale,
+				                  <, surface);
+			/* the water at the cell's middle is this region's */
+			probe[0] = bounds[0] + 0.5f * LF_TERRAIN_TILE_SIZE;
+			probe[1] = 0.0f;
+			probe[2] = bounds[1] + 0.5f * LF_TERRAIN_TILE_SIZE;
+			g_assert_true(lf_water_get_surface(water, probe, &got));
+			g_assert_cmpfloat(got, >=, surface - 1e-4f);
+			probes++;
+		}
+	}
+	g_assert_cmpuint(probes, ==, regions);
+	/* removed by level */
+	g_assert_cmpuint(lf_water_remove_level(water, LF_WATER_INLAND_LEVEL), ==, regions);
+	g_assert_cmpuint(lf_water_get_region_count(water), ==, 0);
+
+	/* the neighbour to the east, sampled too: regions meeting the shared
+	 * edge end and start exactly on it */
+	{
+		g_autoptr(LfTerrainSampler) sampler = lf_terrain_sampler_new(w.woods, w.maps, w.blocks);
+		g_autoptr(LfTerrainSample) east = NULL;
+		g_autoptr(GError) error = NULL;
+		gfloat edge;
+		guint touching;
+
+		lf_terrain_sampler_set_streams(sampler, TRUE);
+		east = lf_terrain_sampler_sample(sampler, fx + 1, fy, &error);
+		g_assert_no_error(error);
+		lf_world_look_pixel_loaded(look, fx + 1, fy, east);
+		(void)lf_world_look_fill_inland_water(look, water, origin, (gdouble)fx * LF_TERRAIN_SIZE,
+		                                      (gdouble)fy * LF_TERRAIN_SIZE,
+		                                      (gdouble)(fx + 2) * LF_TERRAIN_SIZE - 1.0,
+		                                      (gdouble)(fy + 1) * LF_TERRAIN_SIZE - 1.0, LF_WATER_INLAND_LEVEL);
+		edge = (gfloat)(fx + 1) * LF_TERRAIN_SIZE;
+		touching = 0;
+		for (i = 0; i < lf_water_get_region_count(water); i++) {
+			gfloat bounds[4];
+
+			g_assert_true(lf_water_get_region(water, i, bounds, NULL, NULL));
+			/* no region straddles the edge; those at it end or start on it */
+			g_assert_false(bounds[0] < edge - 1e-2f && bounds[2] > edge + 1e-2f);
+			if (fabsf(bounds[0] - edge) < 1e-2f || fabsf(bounds[2] - edge) < 1e-2f)
+				touching++;
+		}
+		g_test_message("inland water: %u region(s) in pixel (%d, %d), %u at its east edge", regions, fx, fy,
+		               touching);
+	}
+	world_close(&w);
+}
+
 int
 main(
 	int    argc,
@@ -833,6 +975,7 @@ main(
 	g_test_add_func("/world-look/river-water", test_river_water);
 	g_test_add_func("/world-look/streams-build", test_streams_build);
 	g_test_add_func("/world-look/raised-water", test_raised_water);
+	g_test_add_func("/world-look/inland-water-volumes", test_inland_water_volumes);
 
 	return g_test_run();
 }

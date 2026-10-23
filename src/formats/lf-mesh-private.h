@@ -262,6 +262,46 @@ lf_mesh_set_spinners(
 GPtrArray *
 lf_mesh_get_spinners(LfMesh *self);
 
+/*
+ * pack-behaviours: a mod prefab that exists in winter only (the RMB
+ * Resource Pack's DisableOutsideWinter): the scenes that place it draw
+ * it, and run its particle systems, while their season is winter
+ * (lf_scene_set_season(); docs/mods/models.org "Behaviours").
+ */
+void     lf_mesh_set_winter_only(LfMesh *self, gboolean winter_only);
+
+/*
+ * pack-behaviours: a submesh drawing Daggerfall texture @archive /
+ * @record exactly, with no climate or season swap in the batch (a mod's
+ * material swap names the variant itself), apart from the swapped ones
+ * of the same texture.
+ */
+guint    lf_mesh_submesh_for_fixed_texture(LfMesh *self, guint archive, guint record);
+gboolean lf_mesh_get_submesh_fixed(LfMesh *self, guint submesh);
+gboolean lf_mesh_get_winter_only(LfMesh *self);
+
+/*
+ * LfMeshCropBatch:
+ * pack-behaviours: a field of crop billboards a mod prefab lays (the RMB
+ * Resource Pack's RMBCropBillboardBatch): TEXTURE.@archive record
+ * @record in a grid of @density points a metre over @range metres
+ * (engine model X and -Z, centred on the model's origin), each moved by
+ * up to @noise of the spacing, none within @overlap metres of a model
+ * standing in the field (lf_scene_geometry_add_static_mesh()).
+ */
+typedef struct {
+	guint  archive;
+	guint  record;
+	gfloat density;
+	gfloat noise;
+	gfloat range[2];
+	gfloat overlap;
+} LfMeshCropBatch;
+
+/* @batch is copied (NULL clears) */
+void                   lf_mesh_set_crop_batch(LfMesh *self, const LfMeshCropBatch *batch);
+const LfMeshCropBatch *lf_mesh_get_crop_batch(LfMesh *self);
+
 G_END_DECLS
 
 #endif /* LF_MESH_PRIVATE_H */

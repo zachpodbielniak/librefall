@@ -197,6 +197,8 @@ typedef struct {
 	gfloat          *river_y;     /* gaps G8: river water, engine Y per height sample in draw
 	                               * order (rows southward), NaN dry; NULL without */
 	guint8          *river_cells; /* TDIM x TDIM wet cells, same order */
+	guint8          *volume_cells; /* pack-behaviours: the wet cells that are water volumes
+	                                * (not a cliff's face), same order; NULL without */
 } LookPixel;
 
 struct _LfWorldLook {
@@ -590,6 +592,7 @@ look_pixel_free(gpointer data)
 	g_free(pixel->shore);
 	g_free(pixel->river_y);
 	g_free(pixel->river_cells);
+	g_free(pixel->volume_cells);
 	g_free(pixel);
 }
 
@@ -842,7 +845,65 @@ lf_world_look_pixel_loaded(
 	/* and the water tiles that lie above the sea: a harbour in a town's
 	 * flattened ground, a stream's tiles on a hillside */
 	(void)lf_world_look_raised_water(sample, &pixel->river_y, &pixel->river_cells);
+	/* pack-behaviours: which wet cells are water volumes */
+	g_clear_pointer(&pixel->volume_cells, g_free);
+	if (pixel->river_cells != NULL)
+		pixel->volume_cells = lf_world_look_volume_cells(sample, pixel->river_y, pixel->river_cells);
 	self->serial++;
+}
+
+guint8 *
+lf_world_look_volume_cells(
+	LfTerrainSample *sample,
+	const gfloat    *river_y,
+	const guint8    *cells
+){
+	const gfloat *heights;
+	guint8 *out;
+	gfloat scale;
+	gint k;
+	gint c;
+
+	g_return_val_if_fail(sample != NULL, NULL);
+	if (river_y == NULL || cells == NULL)
+		return NULL;
+	heights = lf_terrain_sample_get_heights(sample, NULL);
+	if (heights == NULL)
+		return NULL;
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	out = g_new0(guint8, N_TILES);
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			gfloat lowest;
+			gfloat level;
+			gint n;
+			gint corner;
+
+			if (cells[(gsize)k * TDIM + c] == 0)
+				continue;
+			lowest = G_MAXFLOAT;
+			level = 0.0f;
+			n = 0;
+			for (corner = 0; corner < 4; corner++) {
+				gint ck = k + corner / 2;
+				gint cc = c + corner % 2;
+				gfloat v = river_y[(gsize)ck * HDIM_LOOK + cc];
+
+				lowest = MIN(lowest, heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale);
+				if (!isnan(v)) {
+					level += v;
+					n++;
+				}
+			}
+			/* a wet cell whose ground falls away far below its water is a
+			 * cliff's face under a raised tile (a harbour's edge over the
+			 * shore below): no volume, or the air beside the cliff would
+			 * be water */
+			if (n > 0 && level / (gfloat)n - lowest <= LF_INLAND_WATER_MAX_DEPTH)
+				out[(gsize)k * TDIM + c] = 1;
+		}
+	}
+	return out;
 }
 
 void
@@ -1518,6 +1579,105 @@ lf_world_look_raised_water(
 				continue;
 			(*inout_cells)[(gsize)k * TDIM + c] = 1;
 			added++;
+		}
+	}
+	return added;
+}
+
+guint
+lf_world_look_fill_inland_water(
+	LfWorldLook   *self,
+	LfWater       *water,
+	const gdouble *origin,
+	gdouble        ax0,
+	gdouble        az0,
+	gdouble        ax1,
+	gdouble        az1,
+	gint           level
+){
+	GHashTableIter iter;
+	gpointer value;
+	guint added;
+
+	g_return_val_if_fail(LF_IS_WORLD_LOOK(self), 0);
+	g_return_val_if_fail(LF_IS_WATER(water), 0);
+	g_return_val_if_fail(origin != NULL, 0);
+
+	added = 0;
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		LookPixel *pixel = (LookPixel *)value;
+		gdouble px0;
+		gdouble pz0;
+		gint c0;
+		gint c1;
+		gint k0;
+		gint k1;
+		gint k;
+		gint c;
+
+		if (pixel->river_y == NULL || pixel->volume_cells == NULL)
+			continue;
+		/* the pixel's cells, draw order: column c east from its west
+		 * edge, row k south from its north edge (engine -Z is north) */
+		px0 = (gdouble)pixel->x * LF_TERRAIN_SIZE;
+		pz0 = (gdouble)pixel->y * LF_TERRAIN_SIZE;
+		if (px0 > ax1 || px0 + LF_TERRAIN_SIZE < ax0 || pz0 > az1 || pz0 + LF_TERRAIN_SIZE < az0)
+			continue;
+		c0 = CLAMP((gint)floor((ax0 - px0) / LF_TERRAIN_TILE_SIZE), 0, TDIM - 1);
+		c1 = CLAMP((gint)floor((ax1 - px0) / LF_TERRAIN_TILE_SIZE), 0, TDIM - 1);
+		k0 = CLAMP((gint)floor((az0 - pz0) / LF_TERRAIN_TILE_SIZE), 0, TDIM - 1);
+		k1 = CLAMP((gint)floor((az1 - pz0) / LF_TERRAIN_TILE_SIZE), 0, TDIM - 1);
+		for (k = k0; k <= k1; k++) {
+			gint run_start;
+			gfloat run_y;
+
+			/* a row's wet cells, a run of one level as one region */
+			run_start = -1;
+			run_y = 0.0f;
+			for (c = c0; c <= c1 + 1; c++) {
+				gfloat y;
+				gboolean wet;
+
+				wet = FALSE;
+				y = 0.0f;
+				if (c <= c1 && pixel->volume_cells[(gsize)k * TDIM + c] != 0) {
+					gfloat sum;
+					gint n;
+					gint corner;
+
+					/* the cell's surface: its corners' level, as drawn */
+					sum = 0.0f;
+					n = 0;
+					for (corner = 0; corner < 4; corner++) {
+						gfloat v;
+
+						v = pixel->river_y[(gsize)(k + corner / 2) * HDIM_LOOK + (gsize)(c + corner % 2)];
+						if (!isnan(v)) {
+							sum += v;
+							n++;
+						}
+					}
+					if (n > 0) {
+						wet = TRUE;
+						y = sum / (gfloat)n + RIVER_LIFT;
+					}
+				}
+				if (run_start >= 0 && (!wet || fabsf(y - run_y) > 0.005f)) {
+					lf_water_add_region(water,
+					                    (gfloat)(px0 + (gdouble)run_start * LF_TERRAIN_TILE_SIZE - origin[0]),
+					                    (gfloat)(pz0 + (gdouble)k * LF_TERRAIN_TILE_SIZE - origin[2]),
+					                    (gfloat)(px0 + (gdouble)c * LF_TERRAIN_TILE_SIZE - origin[0]),
+					                    (gfloat)(pz0 + (gdouble)(k + 1) * LF_TERRAIN_TILE_SIZE - origin[2]),
+					                    (gfloat)((gdouble)run_y - origin[1]), level);
+					added++;
+					run_start = -1;
+				}
+				if (wet && run_start < 0) {
+					run_start = c;
+					run_y = y;
+				}
+			}
 		}
 	}
 	return added;

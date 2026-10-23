@@ -353,6 +353,29 @@ place_flat(
 	return lf_scene_add_flat(scene, archive, record, engine, error);
 }
 
+/*
+ * block_flat_archive:
+ * pack-behaviours: a block-level flat of a nature set (a tree a block
+ * places itself, as Beautiful Villages' blocks place TEXTURE.504's) takes
+ * its set's winter variant in winter, as every other nature flat does;
+ * the set itself stays the one the block names.  Anything else, and a
+ * winter archive placed as such, is drawn as placed.
+ */
+static guint
+block_flat_archive(
+	gint                  archive,
+	const LfBuildOptions *options
+){
+	LfClimateNature nature;
+
+	if (archive < LF_CLIMATE_ARCHIVE_NATURE_FIRST || archive > LF_CLIMATE_ARCHIVE_NATURE_LAST)
+		return (guint)archive;
+	nature = lf_climate_nature_from_archive(archive);
+	if (lf_climate_get_nature_archive(nature, LF_CLIMATE_SEASON_SUMMER) != archive)
+		return (guint)archive;
+	return (guint)lf_climate_get_nature_archive(nature, options->season);
+}
+
 static gboolean
 add_flats(
 	LfScene               *scene,
@@ -401,7 +424,7 @@ add_flats(
 			continue;
 		}
 
-		if (!place_flat(scene, (guint)flats[i].texture_archive,
+		if (!place_flat(scene, block_flat_archive(flats[i].texture_archive, options),
 		                (guint)flats[i].texture_record, pos, error))
 			return FALSE;
 	}
@@ -657,6 +680,8 @@ add_rmb(
 		return FALSE;
 	if (options->ground && !add_ground(scene, block, &origin, options, error))
 		return FALSE;
+	/* pack-behaviours: the block's crop fields, once its models stand */
+	(void)lf_scene_geometry_lay_crop_fields(scene);
 	return TRUE;
 }
 

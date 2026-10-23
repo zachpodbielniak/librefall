@@ -208,6 +208,8 @@ lf_dfmod_prefab_unref(LfDfmodPrefab *prefab)
 	g_array_unref(prefab->doors);
 	g_ptr_array_unref(prefab->skipped);
 	g_ptr_array_unref(prefab->imported);
+	g_clear_pointer(&prefab->swap, lf_dfmod_material_swap_unref);
+	g_free(prefab->crop_batch);
 	g_free(prefab);
 }
 
@@ -779,6 +781,88 @@ load_material(
 
 	g_hash_table_insert(cache->materials, g_steal_pointer(&key), lf_dfmod_material_ref(m));
 	return m;
+}
+
+/* the material assets of a bundle by name (lower case), made once */
+static GQuark
+materials_quark(void)
+{
+	return g_quark_from_static_string("lf-dfmod-named-materials");
+}
+
+static LfDfmodAsset *
+find_material_asset(
+	LfDfmod     *self,
+	const gchar *name
+){
+	g_autofree gchar *key = NULL;
+	GHashTable *table;
+
+	table = (GHashTable *)g_object_get_qdata(G_OBJECT(self), materials_quark());
+	if (table == NULL) {
+		GPtrArray *assets;
+		guint i;
+
+		table = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)lf_dfmod_asset_unref);
+		assets = lf_dfmod_get_assets(self);
+		for (i = 0; assets != NULL && i < assets->len; i++) {
+			LfDfmodAsset *asset;
+			gchar *lower;
+
+			asset = (LfDfmodAsset *)g_ptr_array_index(assets, i);
+			if (lf_dfmod_asset_get_kind(asset) != LF_DFMOD_ASSET_MATERIAL ||
+			    lf_dfmod_asset_get_name(asset) == NULL)
+				continue;
+			lower = g_ascii_strdown(lf_dfmod_asset_get_name(asset), -1);
+			if (g_hash_table_contains(table, lower)) {
+				g_free(lower);
+				continue;
+			}
+			g_hash_table_insert(table, lower, lf_dfmod_asset_ref(asset));
+		}
+		g_object_set_qdata_full(G_OBJECT(self), materials_quark(), table, (GDestroyNotify)g_hash_table_unref);
+	}
+	key = g_ascii_strdown(name, -1);
+	return (LfDfmodAsset *)g_hash_table_lookup(table, key);
+}
+
+LfDfmodMaterial *
+lf_dfmod_find_named_material(
+	GPtrArray   *mods,
+	const gchar *name
+){
+	guint i;
+
+	g_return_val_if_fail(mods != NULL, NULL);
+	g_return_val_if_fail(name != NULL, NULL);
+
+	for (i = 0; i < mods->len; i++) {
+		LfDfmodPrefab context;
+		LfDfmodAsset *asset;
+		LfDfmod *mod;
+		Walk w;
+		Ref r;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		asset = find_material_asset(mod, name);
+		if (asset == NULL)
+			continue;
+		r.mod = mod;
+		r.file = lf_dfmod_asset_get_file_index(asset);
+		r.f = lf_dfmod_get_file(mod, r.file);
+		r.o = r.f != NULL ? lf_unity_asset_file_find_object(r.f, lf_dfmod_asset_get_path_id(asset)) : NULL;
+		if (r.o == NULL)
+			continue;
+		/* load_material() logs and counts against a prefab: a stand-in */
+		memset(&context, 0, sizeof(context));
+		context.name = (gchar *)name;
+		memset(&w, 0, sizeof(w));
+		w.self = mod;
+		w.mods = mods;
+		w.prefab = &context;
+		return load_material(&w, &r);
+	}
+	return NULL;
 }
 
 /* a RuntimeMaterials entry as a material drawing a Daggerfall texture */
@@ -1665,6 +1749,9 @@ lf_dfmod_load_prefab(
 	memset(&still, 0, sizeof(still));
 	if (!walk(&w, &transform, identity, "", "", &still, 0, error))
 		return NULL;
+	/* pack-behaviours: the root's material swap, season and crop field */
+	if (imported != NULL)
+		lf_dfmod_read_behaviours(self, prefab);
 
 	g_debug("prefab %s (%s): %u node(s), %u mesh part(s), %u triangle(s), %u collider(s), "
 	        "%u particle system(s), %u custom door(s), %u component(s) skipped, "

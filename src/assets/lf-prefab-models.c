@@ -66,6 +66,13 @@ struct _LfPrefabModels {
 	guint          converted;
 	GPtrArray     *mods;         /* the mounted bundles, top first (mounted_mods()) */
 	guint          mods_overlays; /* the VFS's overlay count when @mods was listed */
+	/* pack-behaviours: where the next models stand, for material swaps */
+	gboolean       location_known;
+	gint           world_climate; /* CLIMATE.PAK 223 .. 232, -1 unknown */
+	gint           region;        /* region index, -1 unknown */
+	gboolean       winter;
+	GHashTable    *swapped;      /* "<asset>|<swap key>" -> LfMesh* of a swapping prefab */
+	guint          n_swapped;    /* meshes built with swapped materials */
 };
 
 static void
@@ -88,6 +95,9 @@ lf_prefab_models_new(LfAssets *assets)
 	self->empties = g_hash_table_new_full(g_direct_hash, g_direct_equal,
 	                                      (GDestroyNotify)lf_dfmod_asset_unref,
 	                                      (GDestroyNotify)lf_mesh_unref);
+	self->swapped = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)lf_mesh_unref);
+	self->world_climate = -1;
+	self->region = -1;
 	return self;
 }
 
@@ -99,6 +109,7 @@ lf_prefab_models_free(LfPrefabModels *self)
 	g_hash_table_unref(self->meshes);
 	g_hash_table_unref(self->images);
 	g_hash_table_unref(self->empties);
+	g_hash_table_unref(self->swapped);
 	g_clear_pointer(&self->mods, g_ptr_array_unref);
 	g_free(self);
 }
@@ -133,9 +144,66 @@ lf_prefab_models_clear(LfPrefabModels *self)
 	g_hash_table_remove_all(self->meshes);
 	g_hash_table_remove_all(self->images);
 	g_hash_table_remove_all(self->empties);
+	g_hash_table_remove_all(self->swapped);
 	g_clear_pointer(&self->mods, g_ptr_array_unref);
 	self->converted = 0;
 	self->converted_empty = 0;
+	self->n_swapped = 0;
+}
+
+void
+lf_prefab_models_set_location(
+	LfPrefabModels *self,
+	gboolean        known,
+	gint            world_climate,
+	gint            region,
+	gboolean        winter
+){
+	self->location_known = known;
+	self->world_climate = known ? world_climate : -1;
+	self->region = known ? region : -1;
+	self->winter = known && winter;
+}
+
+guint
+lf_prefab_models_get_swapped_count(LfPrefabModels *self)
+{
+	return self->n_swapped;
+}
+
+/*
+ * swap_key:
+ * What a material swap of @swap depends on where the models stand now:
+ * the climate (and Hammerfell) and the season for a climate document,
+ * the region and the season for a region document.  The textures a
+ * placement draws are those of lf_prefab_models_pick_swap().
+ */
+static gchar *
+swap_key(
+	LfPrefabModels            *self,
+	const LfDfmodMaterialSwap *swap
+){
+	if (swap->kind == LF_DFMOD_SWAP_BY_REGION)
+		return g_strdup_printf("r%d:w%d", self->region, self->winter ? 1 : 0);
+	return g_strdup_printf("c%d:h%d:w%d", self->world_climate,
+	                       self->region >= 0 && lf_maps_file_get_region_race((guint)self->region) == 1 ? 1 : 0,
+	                       self->winter ? 1 : 0);
+}
+
+const GArray *
+lf_prefab_models_pick_swap(
+	LfPrefabModels            *self,
+	const LfDfmodMaterialSwap *swap
+){
+	const gchar *region_name;
+	gboolean hammerfell;
+
+	if (swap == NULL || !self->location_known)
+		return NULL;
+	region_name = self->region >= 0 ? lf_maps_file_get_region_name((guint)self->region) : NULL;
+	/* Daggerfall's Redguard regions are Hammerfell's (the region race) */
+	hammerfell = self->region >= 0 && lf_maps_file_get_region_race((guint)self->region) == 1;
+	return lf_dfmod_material_swap_pick(swap, self->world_climate, region_name, hammerfell, self->winter);
 }
 
 /* ------------------------------------------------------------------ */
@@ -200,6 +268,7 @@ lf_prefab_models_dup_climate_key(
 	guint32         model_id
 ){
 	g_autoptr(GPtrArray) mods = NULL;
+	g_autofree gchar *name = NULL;
 	guint i;
 
 	mods = mounted_mods(self);
@@ -210,7 +279,75 @@ lf_prefab_models_dup_climate_key(
 			return lf_prefab_models_variant_name(model_id, self->climate, self->season);
 		}
 	}
+	/* pack-behaviours: a prefab whose materials follow the climate, the
+	 * region and the season (its document beside it) is cached per place
+	 * and season; the bundle that has the prefab first decides */
+	name = g_strdup_printf("%u", model_id);
+	for (i = 0; i < mods->len; i++) {
+		LfDfmod *mod;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		if (lf_dfmod_find_prefab(mod, name) == NULL)
+			continue;
+		if (!lf_dfmod_has_material_swap(mod, name))
+			return NULL;
+		return g_strdup_printf("%u/swap:c%d:r%d:w%d", model_id, self->world_climate, self->region,
+		                       self->winter ? 1 : 0);
+	}
 	return NULL;
+}
+
+/*
+ * swapped_mesh:
+ * pack-behaviours: when @asset is a prefab with a material swap
+ * document, its mesh for where the models stand now (the textures
+ * lf_prefab_models_pick_swap() gives, the prefab's own where none),
+ * built once per document entry and cached by it.  NULL without @error
+ * for a prefab without a swap (the caller converts it as before).
+ */
+static LfMesh *
+swapped_mesh(
+	LfPrefabModels  *self,
+	LfDfmod         *mod,
+	LfDfmodAsset    *asset,
+	GPtrArray       *mods,
+	guint32          model_id,
+	LfMesh          *original,
+	GError         **error
+){
+	g_autoptr(LfDfmodPrefab) prefab = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *where = NULL;
+	const GArray *textures;
+	LfMesh *mesh;
+
+	if (!lf_dfmod_has_material_swap(mod, lf_dfmod_asset_get_name(asset)))
+		return NULL;
+	prefab = lf_dfmod_load_prefab(mod, asset, mods, error);
+	if (prefab == NULL) {
+		g_prefix_error(error, "%s: ", lf_dfmod_get_name(mod));
+		return NULL;
+	}
+	if (prefab->swap == NULL || !lf_prefab_models_draws(prefab))
+		return NULL;
+	where = swap_key(self, prefab->swap);
+	key = g_strdup_printf("%p|%u|%s", (gpointer)asset, model_id, where);
+	mesh = (LfMesh *)g_hash_table_lookup(self->swapped, key);
+	if (mesh != NULL)
+		return lf_mesh_ref(mesh);
+	textures = lf_prefab_models_pick_swap(self, prefab->swap);
+	mesh = lf_prefab_models_build(self->assets, prefab, model_id, original, self->images, textures, mods,
+	                              error);
+	if (mesh == NULL)
+		return NULL;
+	g_debug("models: prefab %s of %s drawn for %s with %s materials (%s)", prefab->name,
+	        lf_dfmod_get_name(mod), where, textures != NULL ? "swapped" : "its own",
+	        prefab->swap->behaviour);
+	g_hash_table_insert(self->swapped, g_steal_pointer(&key), lf_mesh_ref(mesh));
+	self->converted++;
+	if (textures != NULL)
+		self->n_swapped++;
+	return mesh;
 }
 
 LfMesh *
@@ -270,6 +407,13 @@ lf_prefab_models_get(
 				continue;
 			}
 
+			/* pack-behaviours: a swapping prefab's mesh for this place */
+			mesh = swapped_mesh(self, mod, asset, mods, model_id, original, error);
+			if (mesh != NULL)
+				return mesh;
+			if (error != NULL && *error != NULL)
+				return NULL;
+
 			prefab = lf_dfmod_load_prefab(mod, asset, mods, error);
 			if (prefab == NULL) {
 				g_prefix_error(error, "%s: ", lf_dfmod_get_name(mod));
@@ -287,7 +431,7 @@ lf_prefab_models_get(
 				continue;
 			}
 			mesh = lf_prefab_models_build(self->assets, prefab, model_id, original, self->images,
-			                              error);
+			                              NULL, NULL, error);
 			if (mesh == NULL)
 				return NULL;
 			for (j = 0; j < prefab->skipped->len; j++)
@@ -363,6 +507,12 @@ lf_prefab_models_get_named(
 				return lf_mesh_ref((LfMesh *)cached);
 			continue;
 		}
+		/* pack-behaviours: a swapping prefab's mesh for this place */
+		mesh = swapped_mesh(self, mod, asset, mods, 0, NULL, error);
+		if (mesh != NULL)
+			return mesh;
+		if (error != NULL && *error != NULL)
+			return NULL;
 		prefab = lf_dfmod_load_prefab(mod, asset, mods, error);
 		if (prefab == NULL) {
 			g_prefix_error(error, "%s: ", lf_dfmod_get_name(mod));
@@ -375,7 +525,7 @@ lf_prefab_models_get_named(
 			g_hash_table_insert(self->meshes, lf_dfmod_asset_ref(asset), NULL);
 			continue;
 		}
-		mesh = lf_prefab_models_build(self->assets, prefab, 0, NULL, self->images, error);
+		mesh = lf_prefab_models_build(self->assets, prefab, 0, NULL, self->images, NULL, NULL, error);
 		if (mesh == NULL)
 			return NULL;
 		for (j = 0; j < prefab->skipped->len; j++)
@@ -540,7 +690,8 @@ resolve_target(
 			t->df = TRUE;
 			t->width = (gfloat)w;
 			t->height = (gfloat)h;
-			t->submesh = lf_mesh_submesh_for_texture(mesh, archive, record);
+			t->submesh = m->df_fixed ? lf_mesh_submesh_for_fixed_texture(mesh, archive, record) :
+			             lf_mesh_submesh_for_texture(mesh, archive, record);
 			memset(t->color, 0xff, sizeof(t->color));
 			return;
 		}
@@ -1075,16 +1226,58 @@ build_doors(
 }
 
 /* the triangles of @part's submeshes that have a material into @mesh */
+/* the temperate ground set (TEXTURE.302): the batch's climate swap
+ * draws the location's own set and its winter or rain variant */
+#define GROUND_TEMPERATE (302)
+
+/*
+ * ground_placeholder:
+ * pack-behaviours: the RMB Resource Pack's rock and mound prefabs draw
+ * materials named after the ground tiles' records, "Dirt_1-0",
+ * "Grass_2-0", "Stone_3-0" (the terrain's record 1 dirt, 2 grass, 3
+ * stone, as their documents' entries say: woodlands' Grass_2-0 is
+ * TEXTURE.302 record 2).  TRUE with the record for such a name.
+ */
+static gboolean
+ground_placeholder(
+	const gchar *name,
+	guint       *out_record
+){
+	static const gchar *const prefixes[] = { "Water_", "Dirt_", "Grass_", "Stone_" };
+	guint i;
+
+	if (name == NULL)
+		return FALSE;
+	for (i = 0; i < G_N_ELEMENTS(prefixes); i++) {
+		const gchar *rest;
+		gchar *end;
+		guint64 record;
+
+		if (!g_str_has_prefix(name, prefixes[i]))
+			continue;
+		rest = name + strlen(prefixes[i]);
+		record = g_ascii_strtoull(rest, &end, 10);
+		if (end == rest || *end != '-' || record != i)
+			return FALSE;
+		*out_record = (guint)record;
+		return TRUE;
+	}
+	return FALSE;
+}
+
 static void
 add_part(
 	LfAssets                *assets,
 	LfMesh                  *mesh,
 	LfDfmodPrefab           *prefab,
 	const LfDfmodPrefabPart *part,
-	GHashTable              *images
+	GHashTable              *images,
+	const GArray            *swap,
+	GPtrArray               *mods
 ){
 	gfloat nmat[9];
 	gboolean mirrored;
+	guint record;
 	guint s;
 
 	mirrored = normal_matrix(part->matrix, nmat) < 0.0f;
@@ -1103,7 +1296,49 @@ add_part(
 			        prefab->name, part->node, s);
 			continue;
 		}
-		resolve_target(assets, mesh, prefab, m, images, &t);
+		/* pack-behaviours: slot s of a material swap draws its Daggerfall
+		 * texture (climate swaps and texture packs apply in the batch);
+		 * the rest of the material (cutout, colour) stays the slot's */
+		if (swap != NULL && s < swap->len) {
+			const LfDfmodSwapTexture *st;
+			g_autoptr(LfDfmodMaterial) named = NULL;
+			g_autofree gchar *name = NULL;
+			LfDfmodMaterial swapped;
+
+			/* TextureReplacement: a mod's material "<archive>_<record>-<frame>"
+			 * first (Daggerfall Expanded Textures' 10000 and World of
+			 * Daggerfall's 2000 .. 2005 are only that), else the Daggerfall
+			 * texture as named, no climate swap on top */
+			st = &g_array_index(swap, LfDfmodSwapTexture, s);
+			name = g_strdup_printf("%d_%d-%d", st->archive, st->record, st->frame);
+			named = mods != NULL ? lf_dfmod_find_named_material(mods, name) : NULL;
+			if (named != NULL && named->texture != NULL) {
+				swapped = *named;
+				swapped.cutout = swapped.cutout || m->cutout;
+			} else {
+				swapped = *m;
+				swapped.df_archive = st->archive;
+				swapped.df_record = st->record;
+				swapped.df_fixed = TRUE;
+				swapped.named_archive = -1;
+			}
+			resolve_target(assets, mesh, prefab, &swapped, images, &t);
+		} else if (prefab->swap != NULL && ground_placeholder(m->name, &record)) {
+			LfDfmodMaterial ground;
+
+			/* a swapping prefab's placeholder ("Grass_2-0") where its
+			 * document names nothing (an empty entry, an unknown place):
+			 * the ground set's record of that name, which the batch swaps
+			 * for the climate and the season as it swaps the terrain */
+			ground = *m;
+			ground.df_archive = GROUND_TEMPERATE;
+			ground.df_record = (gint)record;
+			ground.df_fixed = FALSE;
+			ground.named_archive = -1;
+			resolve_target(assets, mesh, prefab, &ground, images, &t);
+		} else {
+			resolve_target(assets, mesh, prefab, m, images, &t);
+		}
 		add_triangles(mesh, part, &part->mesh->submeshes[s], &t, nmat, mirrored);
 	}
 }
@@ -1121,7 +1356,9 @@ build_spinners(
 	LfAssets      *assets,
 	LfDfmodPrefab *prefab,
 	guint32        object_id,
-	GHashTable    *images
+	GHashTable    *images,
+	const GArray  *swap,
+	GPtrArray     *mods
 ){
 	g_autoptr(GPtrArray) spinners = NULL;
 	guint p;
@@ -1157,7 +1394,7 @@ build_spinners(
 
 			other = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, q);
 			if (other->spin != NULL && g_strcmp0(other->spin_node, part->spin_node) == 0)
-				add_part(assets, mesh, prefab, other, images);
+				add_part(assets, mesh, prefab, other, images, swap, mods);
 		}
 		if (lf_mesh_get_triangle_count(mesh) == 0)
 			continue;
@@ -1197,6 +1434,8 @@ lf_prefab_models_build(
 	guint32         object_id,
 	LfMesh         *original,
 	GHashTable     *images,
+	const GArray   *swap,
+	GPtrArray      *mods,
 	GError        **error
 ){
 	g_autoptr(LfMesh) mesh = NULL;
@@ -1215,10 +1454,11 @@ lf_prefab_models_build(
 
 		part = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, p);
 		if (part->spin == NULL)
-			add_part(assets, mesh, prefab, part, images);
+			add_part(assets, mesh, prefab, part, images, swap, mods);
 	}
-	spinners = build_spinners(assets, prefab, object_id, images);
-	if (lf_mesh_get_triangle_count(mesh) == 0 && prefab->particles->len == 0 && spinners == NULL) {
+	spinners = build_spinners(assets, prefab, object_id, images, swap, mods);
+	if (lf_mesh_get_triangle_count(mesh) == 0 && prefab->particles->len == 0 && spinners == NULL &&
+	    prefab->crop_batch == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "prefab %s (%s) has no drawable triangle", prefab->name, prefab->source);
 		return NULL;
@@ -1233,6 +1473,21 @@ lf_prefab_models_build(
 	build_doors(prefab, mesh);
 	if (spinners != NULL)
 		lf_mesh_set_spinners(mesh, spinners);
+	/* pack-behaviours: winter only (DisableOutsideWinter); a crop field
+	 * (RMBCropBillboardBatch: Unity's X and Z are the engine's X and -Z) */
+	lf_mesh_set_winter_only(mesh, prefab->winter_only);
+	if (prefab->crop_batch != NULL) {
+		LfMeshCropBatch batch;
+
+		batch.archive = (guint)prefab->crop_batch->archive;
+		batch.record = (guint)prefab->crop_batch->record;
+		batch.density = prefab->crop_batch->density;
+		batch.noise = prefab->crop_batch->noise;
+		batch.range[0] = prefab->crop_batch->range[0];
+		batch.range[1] = prefab->crop_batch->range[1];
+		batch.overlap = prefab->crop_batch->overlap;
+		lf_mesh_set_crop_batch(mesh, &batch);
+	}
 	return (LfMesh *)g_steal_pointer(&mesh);
 }
 
@@ -1241,5 +1496,6 @@ lf_prefab_models_draws(const LfDfmodPrefab *prefab)
 {
 	g_return_val_if_fail(prefab != NULL, FALSE);
 
-	return prefab->n_triangles > 0 || prefab->particles->len > 0;
+	/* pack-behaviours: a crop field draws its billboards */
+	return prefab->n_triangles > 0 || prefab->particles->len > 0 || prefab->crop_batch != NULL;
 }

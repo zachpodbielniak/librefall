@@ -450,6 +450,72 @@ lf_world_look_pixel_loaded(
 );
 
 /**
+ * LF_INLAND_WATER_MAX_DEPTH:
+ *
+ * pack-behaviours: a wet cell whose lowest ground lies more than this
+ * many metres under its water is a cliff's face under a raised tile, not
+ * a water volume (lf_world_look_volume_cells()).
+ */
+#define LF_INLAND_WATER_MAX_DEPTH (12.0f)
+
+/**
+ * lf_world_look_volume_cells:
+ * @sample: a terrain sample
+ * @river_y: (array): the levels of lf_world_look_river_water() and
+ *   lf_world_look_raised_water() (height samples, draw order)
+ * @cells: (array): their wet cells
+ *
+ * pack-behaviours: the wet cells that are water volumes: all but those
+ * whose lowest corner's ground lies more than %LF_INLAND_WATER_MAX_DEPTH
+ * under their water.
+ *
+ * Returns: (transfer full) (nullable): %LF_TERRAIN_TILEMAP_DIM squared
+ *   bytes, 1 for a volume, in the order of @cells; %NULL without data
+ */
+guint8 *
+lf_world_look_volume_cells(
+	LfTerrainSample *sample,
+	const gfloat    *river_y,
+	const guint8    *cells
+);
+
+/**
+ * lf_world_look_fill_inland_water:
+ * @self: an #LfWorldLook
+ * @water: the water to add to
+ * @origin: (array fixed-size=3): the engine origin's absolute position
+ *   (lf_streaming_plan_get_absolute_origin())
+ * @ax0: smallest absolute X of the area
+ * @az0: smallest absolute Z
+ * @ax1: largest absolute X
+ * @az1: largest absolute Z
+ * @level: the level the regions carry (%LF_WATER_INLAND_LEVEL)
+ *
+ * pack-behaviours: the water volumes of the streamed pixels' inland
+ * water in the area: every wet cell of the river and raised water
+ * (World of Daggerfall's rivers and ponds, a harbour's or a stream's
+ * tiles above the sea; lf_world_look_river_water(),
+ * lf_world_look_raised_water(); a cliff's face excepted,
+ * lf_world_look_volume_cells()) becomes a region of @water at the
+ * surface drawn there (its corners' level and the drawn lift), a row's
+ * cells of one level merged.  Neighbouring pixels' cells meet edge to
+ * edge.  See docs/world/wod-terrain.org, "Water volumes".
+ *
+ * Returns: the regions added
+ */
+guint
+lf_world_look_fill_inland_water(
+	LfWorldLook   *self,
+	LfWater       *water,
+	const gdouble *origin,
+	gdouble        ax0,
+	gdouble        az0,
+	gdouble        ax1,
+	gdouble        az1,
+	gint           level
+);
+
+/**
  * lf_world_look_pixel_unloaded:
  * @self: an #LfWorldLook
  * @map_pixel_x: the pixel

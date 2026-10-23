@@ -66,6 +66,113 @@ lf_scene_geometry_door_type(
 	}
 }
 
+/*
+ * lay_crop_field:
+ * pack-behaviours: the RMB Resource Pack's RMBCropBillboardBatch.  The
+ * field is @batch->range metres (engine model X and -Z, Unity's X and Z)
+ * centred on the model's origin, a crop every 1 / density metres, each
+ * moved by up to half the noise of a spacing either way by a hash of its
+ * cell (the same field every build), on the model's level; a crop within
+ * the overlap radius of a model the builder already placed (a farmhouse,
+ * a well) is left out.  The billboards are ordinary scene flats, so the
+ * harvest reads them like any crop (docs/items/harvesting.org).
+ */
+static guint
+lay_crop_field(
+	LfScene               *scene,
+	const LfMeshCropBatch *batch,
+	const LfTransform     *engine
+){
+	gfloat spacing;
+	gint n[2];
+	guint placed;
+	guint left_out;
+	guint32 salt;
+	gint i;
+	gint j;
+	guint k;
+
+	spacing = 1.0f / batch->density;
+	n[0] = MAX((gint)floorf(batch->range[0] * batch->density), 1);
+	n[1] = MAX((gint)floorf(batch->range[1] * batch->density), 1);
+	/* the field's salt: where it stands, to the centimetre */
+	salt = 2166136261u;
+	for (k = 0; k < 3; k++) {
+		salt ^= (guint32)lrintf(engine->m[12 + k] * 100.0f);
+		salt *= 16777619u;
+	}
+	placed = 0;
+	left_out = 0;
+	for (j = 0; j < n[1]; j++) {
+		for (i = 0; i < n[0]; i++) {
+			g_autoptr(GError) error = NULL;
+			gfloat local[3];
+			gfloat at[3];
+			guint32 h;
+			gfloat jx;
+			gfloat jz;
+			guint p;
+			gboolean clear;
+
+			/* two jitters from a hash of the cell */
+			h = salt ^ ((guint32)i * 73856093u) ^ ((guint32)j * 19349663u);
+			h ^= h >> 13;
+			h *= 0x5bd1e995u;
+			h ^= h >> 15;
+			jx = ((gfloat)(h & 0xffffu) / 65535.0f - 0.5f) * batch->noise * spacing;
+			jz = ((gfloat)(h >> 16) / 65535.0f - 0.5f) * batch->noise * spacing;
+			local[0] = ((gfloat)i + 0.5f) * spacing - 0.5f * (gfloat)n[0] * spacing + jx;
+			local[1] = 0.0f;
+			local[2] = -(((gfloat)j + 0.5f) * spacing - 0.5f * (gfloat)n[1] * spacing + jz);
+			lf_transform_apply(engine, local, at);
+
+			/* the overlap check against the models already standing */
+			clear = TRUE;
+			for (p = 0; batch->overlap > 0.0f && p < lf_scene_get_placement_count(scene) && clear; p++) {
+				gfloat centre[3];
+				gfloat radius;
+				gfloat dx;
+				gfloat dz;
+
+				/* long models (fences, walls) do not clear a circle round
+				 * their middle: only compact ones (a house, a well) count */
+				if (!lf_scene_get_placement(scene, p, NULL, centre, &radius) ||
+				    radius > LF_CROP_FIELD_MAX_CLEAR || radius < 0.01f)
+					continue;   /* (a model drawing nothing: the field itself) */
+				dx = centre[0] - at[0];
+				dz = centre[2] - at[2];
+				clear = dx * dx + dz * dz > (radius + batch->overlap) * (radius + batch->overlap);
+			}
+			if (!clear) {
+				left_out++;
+				continue;
+			}
+			if (!lf_scene_add_flat(scene, batch->archive, batch->record, at, &error)) {
+				g_debug("crop field: TEXTURE.%03u %u: %s; the field stops", batch->archive, batch->record,
+				        error->message);
+				return placed;
+			}
+			placed++;
+		}
+	}
+	g_debug("crop field: %u crop(s) of TEXTURE.%03u %u laid, %u left out beside models", placed,
+	        batch->archive, batch->record, left_out);
+	return placed;
+}
+
+guint
+lf_scene_geometry_lay_crop_fields(LfScene *scene)
+{
+	LfMeshCropBatch batch;
+	LfTransform engine;
+	guint placed;
+
+	placed = 0;
+	while (lf_scene_take_crop_field(scene, &batch, &engine))
+		placed += lay_crop_field(scene, &batch, &engine);
+	return placed;
+}
+
 gboolean
 lf_scene_geometry_add_static_mesh(
 	LfScene            *scene,
@@ -76,24 +183,50 @@ lf_scene_geometry_add_static_mesh(
 	GError            **error
 ){
 	g_autoptr(GrlMatrix) matrix = NULL;
+	gboolean winter_only;
 
-	/* the batch validates textures first and adds nothing on failure;
-	 * collision is appended only after it succeeded */
-	matrix = lf_transform_to_grl(engine);
-	if (!lf_model_batch_add_mesh(lf_scene_get_models(scene), mesh, matrix, 0, error))
-		return FALSE;
-	if (collide)
-		lf_collision_geometry_append_mesh(lf_scene_get_collision_geometry(scene), mesh,
-		                                  engine, lf_scene_geometry_model_tag(model_id));
+	/* pack-behaviours: a prefab that exists in winter only is a model of
+	 * its own (hidden out of winter, never colliding) with switchable
+	 * particle systems, not part of the static batch */
+	winter_only = lf_mesh_get_winter_only(mesh);
+	if (winter_only) {
+		if (lf_mesh_get_triangle_count(mesh) > 0) {
+			gint prop;
+
+			prop = lf_scene_add_model_mesh(scene, mesh, engine, FALSE, error);
+			if (prop < 0)
+				return FALSE;
+			lf_scene_add_winter_only(scene, prop, -1);
+		}
+	} else {
+		/* the batch validates textures first and adds nothing on failure;
+		 * collision is appended only after it succeeded */
+		matrix = lf_transform_to_grl(engine);
+		if (!lf_model_batch_add_mesh(lf_scene_get_models(scene), mesh, matrix, 0, error))
+			return FALSE;
+		if (collide)
+			lf_collision_geometry_append_mesh(lf_scene_get_collision_geometry(scene), mesh,
+			                                  engine, lf_scene_geometry_model_tag(model_id));
+	}
 	/* pack gaps: a mod prefab's particle systems stand with it */
 	if (lf_mesh_get_particles(mesh) != NULL) {
 		GPtrArray *defs;
 		guint i;
 
 		defs = lf_mesh_get_particles(mesh);
-		for (i = 0; i < defs->len; i++)
-			(void)lf_scene_add_particles(scene, (LfParticleFxDef *)g_ptr_array_index(defs, i), engine);
+		for (i = 0; i < defs->len; i++) {
+			guint emitter;
+
+			emitter = lf_scene_add_particles(scene, (LfParticleFxDef *)g_ptr_array_index(defs, i), engine);
+			if (winter_only)
+				lf_scene_add_winter_only(scene, -1, (gint)emitter);
+		}
 	}
+	/* pack-behaviours: a crop field lays its billboards once the block's
+	 * models stand (lf_scene_geometry_lay_crop_fields()), so its overlap
+	 * check sees them all */
+	if (lf_mesh_get_crop_batch(mesh) != NULL)
+		lf_scene_add_crop_field(scene, lf_mesh_get_crop_batch(mesh), engine);
 	/* pack-finish: a mod prefab's turning parts stand with it */
 	if (lf_mesh_get_spinners(mesh) != NULL) {
 		GPtrArray *spinners;

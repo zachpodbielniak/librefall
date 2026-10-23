@@ -65,7 +65,15 @@
  *     Daggerfall's seven spinning GameObjects found, no prefab material
  *     drawn white for a texture that does not resolve; the water drawn
  *     over every bridge's and dock's pixel one surface with no ground
- *     above it.
+ *     above it;
+ *   - the pack-behaviours unit: every behaviour component acted on (the
+ *     material swaps with every texture they name resolving but the one
+ *     the pack lacks, the winter smoke, the crop fields, the 36 crops,
+ *     the troll corpse), the grass mound's winter snow, the crops in
+ *     Daggerfall's and Arkbridge's fields, the winter smoke off in summer
+ *     and on in winter, the villages' trees snowy in winter, a Beautiful
+ *     Villages farm's field laid; every wet cell of every bridge's and
+ *     dock's pixel a water volume (but a cliff's face).
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -436,7 +444,9 @@ test_packs_daggerfall_city(void)
 	g_assert_cmpuint(skipped_models, ==, 0);
 	g_assert_cmpuint(lf_model_registry_get_prefab_count(lf_assets_get_model_registry(assets)), >, 0);
 
-	/* pack gaps: the RMB Resource Pack's chimney smoke over the roofs */
+	/* pack gaps: the RMB Resource Pack's chimney smoke over the roofs;
+	 * pack-behaviours: its 52991, DisableOutsideWinter, smokes in winter
+	 * only (none of it in the summer this city was built for) */
 	if (pack_present("rmb-resource-pack")) {
 		LfParticleFxSet *fx;
 		gfloat eye[3];
@@ -447,6 +457,13 @@ test_packs_daggerfall_city(void)
 		g_assert_nonnull(fx);
 		g_assert_true(lf_particle_fx_set_get_emitter(fx, 0, eye, NULL));
 		eye[1] += 2.0f;
+		for (s = 0; s < 60; s++)
+			lf_scene_step_particles(scene, 1.0f / 60.0f, eye);
+		g_test_message("Daggerfall in summer: %u winter-only object(s), %u particles",
+		               lf_scene_get_winter_only_count(scene), lf_particle_fx_set_get_particle_count(fx));
+		if (lf_scene_get_winter_only_count(scene) == lf_particle_fx_set_get_emitter_count(fx))
+			g_assert_cmpuint(lf_particle_fx_set_get_particle_count(fx), ==, 0);
+		lf_scene_set_season(scene, LF_WORLD_SEASON_WINTER);
 		start = g_get_monotonic_time();
 		for (s = 0; s < 180; s++)
 			lf_scene_step_particles(scene, 1.0f / 60.0f, eye);
@@ -1375,6 +1392,13 @@ typedef struct {
 	guint  shore;
 	guint  bad;
 	gfloat worst;    /* the most ground over water in a raised cell, metres */
+	/* pack-behaviours: the water volumes (lf_world_look_fill_inland_water()) */
+	guint  regions;  /* regions laid over the samples */
+	guint  covered;  /* wet cells whose middle is under a region's surface */
+	guint  missing;  /* wet cells without one */
+	guint  cliffs;   /* wet cells over a cliff's face (no volume by design) */
+	guint  divable;  /* wet cells 2 m deep or more at their lowest corner */
+	gfloat deepest;  /* metres */
 } WaterCheck;
 
 static void
@@ -1391,6 +1415,64 @@ water_check(
 	gint c;
 
 	check->samples++;
+	/* pack-behaviours: the sample's water volumes, every wet cell covered */
+	{
+		g_autoptr(LfConfig) config = lf_config_new();
+		g_autoptr(LfWorldLook) look = lf_world_look_new(config);
+		g_autoptr(LfWater) water = lf_water_new();
+		g_autofree gfloat *vy = NULL;
+		g_autofree guint8 *vcells = NULL;
+		g_autofree guint8 *volumes = NULL;
+		const gdouble origin[3] = { 0.0, 0.0, 0.0 };
+		const gfloat *h;
+		gfloat vscale;
+		gint mx;
+		gint my;
+		gint vk;
+		gint vc;
+
+		lf_terrain_sample_get_map_pixel(sample, &mx, &my);
+		lf_world_look_pixel_loaded(look, mx, my, sample);
+		check->regions += lf_world_look_fill_inland_water(look, water, origin, (gdouble)mx * LF_TERRAIN_SIZE,
+		                                                  (gdouble)my * LF_TERRAIN_SIZE,
+		                                                  (gdouble)(mx + 1) * LF_TERRAIN_SIZE - 0.01,
+		                                                  (gdouble)(my + 1) * LF_TERRAIN_SIZE - 0.01,
+		                                                  LF_WATER_INLAND_LEVEL);
+		(void)lf_world_look_river_water(sample, &vy, &vcells);
+		(void)lf_world_look_raised_water(sample, &vy, &vcells);
+		volumes = lf_world_look_volume_cells(sample, vy, vcells);
+		h = lf_terrain_sample_get_heights(sample, NULL);
+		vscale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+		for (vk = 0; vcells != NULL && vk < LF_TERRAIN_TILEMAP_DIM; vk++) {
+			for (vc = 0; vc < LF_TERRAIN_TILEMAP_DIM; vc++) {
+				gfloat probe[3];
+				gfloat surface;
+				gfloat lowest;
+				gint corner;
+
+				if (vcells[(gsize)vk * LF_TERRAIN_TILEMAP_DIM + vc] == 0)
+					continue;
+				probe[0] = (gfloat)((gdouble)mx * LF_TERRAIN_SIZE + ((gdouble)vc + 0.5) * LF_TERRAIN_TILE_SIZE);
+				probe[1] = 0.0f;
+				probe[2] = (gfloat)((gdouble)my * LF_TERRAIN_SIZE + ((gdouble)vk + 0.5) * LF_TERRAIN_TILE_SIZE);
+				if (!lf_water_get_surface(water, probe, &surface)) {
+					if (volumes != NULL && volumes[(gsize)vk * LF_TERRAIN_TILEMAP_DIM + vc] == 0)
+						check->cliffs++;
+					else
+						check->missing++;
+					continue;
+				}
+				check->covered++;
+				lowest = G_MAXFLOAT;
+				for (corner = 0; corner < 4; corner++)
+					lowest = MIN(lowest, h[(gsize)(LF_TERRAIN_HEIGHTMAP_DIM - 1 - (vk + corner / 2)) *
+					                      LF_TERRAIN_HEIGHTMAP_DIM + vc + corner % 2] * vscale);
+				if (surface - lowest >= 2.0f)
+					check->divable++;
+				check->deepest = MAX(check->deepest, surface - lowest);
+			}
+		}
+	}
 	(void)lf_world_look_river_water(sample, &wy, &cells);
 	if (cells != NULL)
 		river = g_memdup2(cells, (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
@@ -1862,6 +1944,12 @@ test_packs_wod_terrain(void)
 		               "water (worst %.3f m); %u pond cell(s), %u of them shore", dock_water.samples,
 		               dock_water.raised, dock_water.bad, dock_water.worst, dock_water.river, dock_water.shore);
 		g_assert_cmpuint(dock_water.bad, ==, 0);
+		/* pack-behaviours: every wet cell of the docks' pixels is a water volume */
+		g_test_message("dock water volumes: %u region(s), %u wet cell(s) covered, %u not, %u over a cliff's face, "
+		               "%u 2 m deep or more (deepest %.1f m)", dock_water.regions, dock_water.covered,
+		               dock_water.missing, dock_water.cliffs, dock_water.divable, dock_water.deepest);
+		g_assert_cmpuint(dock_water.missing, ==, 0);
+		g_assert_cmpuint(dock_water.covered, >, 0);
 		g_assert_cmpuint(docks, >, 0);
 		g_assert_cmpuint(buried, ==, 0);
 		g_assert_cmpuint(dry_docks, ==, 0);
@@ -2041,6 +2129,12 @@ test_packs_wod_terrain(void)
 			               bridge_water.river, bridge_water.shore);
 			g_assert_cmpuint(bridge_water.raised, >, 0);
 			g_assert_cmpuint(bridge_water.bad, ==, 0);
+			/* pack-behaviours: every wet cell of the bridges' pixels is a water volume */
+			g_test_message("bridge water volumes: %u region(s), %u wet cell(s) covered, %u not, %u over a cliff's "
+			               "face, %u 2 m deep or more (deepest %.1f m)", bridge_water.regions, bridge_water.covered,
+			               bridge_water.missing, bridge_water.cliffs, bridge_water.divable, bridge_water.deepest);
+			g_assert_cmpuint(bridge_water.missing, ==, 0);
+			g_assert_cmpuint(bridge_water.covered, >, 0);
 			g_assert_cmpuint(dry_bridges, ==, 0);
 			g_assert_cmpuint(buried_bridges, ==, 0);
 			g_assert_cmpuint(watered, ==, lf_wod_rivers_get_bridge_count(rivers) - kinds[LF_WOD_BRIDGE_DRY]);
@@ -2813,6 +2907,405 @@ test_packs_wod_roads(void)
 	lf_dfmod_library_unmount(library, vfs);
 }
 
+
+/* ------------------------------------------------------------------ */
+/* pack-behaviours                                                    */
+/* ------------------------------------------------------------------ */
+
+/* builds the town @name of @maps for @season into a new scene, the
+ * prefab models' place set as LfWorld sets it (transfer full) */
+static LfScene *
+build_town(
+	LfAssets        *assets,
+	LfHookBus       *hooks,
+	LfBlocksFile    *blocks,
+	LfMapsFile      *maps,
+	const gchar     *name,
+	LfWorldSeason    season
+){
+	g_autoptr(LfLocation) location = NULL;
+	g_autoptr(GError) error = NULL;
+	LfClimateSettings climate;
+	LfBuildOptions options;
+	LfScene *scene;
+	guint r;
+	guint l;
+
+	g_assert_true(lf_maps_file_find_location(maps, NULL, name, &r, &l, &error));
+	location = lf_maps_file_get_location(maps, r, l, &error);
+	g_assert_no_error(error);
+	lf_location_get_climate_settings(location, &climate);
+	lf_build_options_from_climate(&options, &climate, season == LF_WORLD_SEASON_WINTER ?
+	                              LF_CLIMATE_SEASON_WINTER : LF_CLIMATE_SEASON_SUMMER);
+	lf_model_registry_set_climate(lf_assets_get_model_registry(assets), TRUE, options.climate, season);
+	lf_model_registry_set_location(lf_assets_get_model_registry(assets), TRUE, climate.world_climate,
+	                               (gint)lf_location_get_region_index(location), season == LF_WORLD_SEASON_WINTER);
+	scene = lf_scene_new(assets, hooks);
+	g_assert_true(lf_location_builder_build(scene, blocks, location, &options, &error));
+	g_assert_no_error(error);
+	return scene;
+}
+
+/* the crop flats of @scene (@crops: (archive << 16 | record) set) */
+static guint
+count_crop_flats(
+	LfScene    *scene,
+	GHashTable *crops
+){
+	guint n;
+	guint i;
+
+	n = 0;
+	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
+		guint archive;
+		guint record;
+
+		if (lf_scene_get_flat(scene, i, &archive, &record, NULL) &&
+		    g_hash_table_contains(crops, GUINT_TO_POINTER((archive << 16) | record)))
+			n++;
+	}
+	return n;
+}
+
+/* the flats of TEXTURE.@archive in @scene */
+static guint
+count_archive_flats(
+	LfScene *scene,
+	guint    archive
+){
+	guint n;
+	guint i;
+
+	n = 0;
+	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
+		guint a;
+
+		if (lf_scene_get_flat(scene, i, &a, NULL, NULL) && a == archive)
+			n++;
+	}
+	return n;
+}
+
+/* the textures the grass mound 52025 draws where the registry stands */
+static guint
+mound_archive(
+	LfAssets *assets,
+	gboolean *fixed
+){
+	g_autoptr(GError) error = NULL;
+	LfMesh *m;
+	guint archive;
+	guint record;
+
+	m = lf_assets_get_mesh(assets, 52025, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(m);
+	g_assert_cmpuint(lf_mesh_get_submesh_count(m), >=, 1);
+	lf_mesh_get_submesh_texture(m, 0, &archive, &record);
+	*fixed = lf_mesh_get_submesh_fixed(m, 0);
+	return archive;
+}
+
+/*
+ * test_packs_behaviours:
+ * Every behaviour component of the installed packs is acted on: the
+ * material swaps' documents read and every texture they name resolves
+ * (a mod material of that name, or a Daggerfall texture; the one slot
+ * Daggerfall Expanded Textures names without shipping it is counted),
+ * DisableOutsideWinter, RMBCropBillboardBatch, DETHarvestableCrop, the
+ * spin behaviours and the troll corpse's components (the enemy
+ * expansion's).  The grass mound swaps its texture for winter, the
+ * crops stand in Daggerfall's and Arkbridge's fields, the winter smoke
+ * smokes in winter only, the trees of a village go snowy in winter.
+ */
+static void
+test_packs_behaviours(void)
+{
+	g_autoptr(GPtrArray) packs = NULL;
+	g_autoptr(LfVfs) vfs = NULL;
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfHookBus) hooks = NULL;
+	g_autoptr(LfAssets) assets = NULL;
+	g_autoptr(GHashTable) imported = NULL;
+	g_autoptr(GHashTable) handled = NULL;
+	g_autoptr(GHashTable) unresolved = NULL;
+	g_autoptr(GHashTable) crops = NULL;
+	g_autoptr(GArray) crop_list = NULL;
+	g_autoptr(LfBlocksFile) blocks = NULL;
+	g_autoptr(LfMapsFile) maps = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *blocks_path = NULL;
+	g_autofree gchar *maps_path = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	GPtrArray *mods;
+	LfWorldData *registry;
+	guint swapped_slots[LF_DFMOD_SWAP_CLIMATES];
+	guint swap_entries;
+	guint swap_slots;
+	guint named_slots;
+	guint df_slots;
+	guint regions_slots;
+	guint not_handled;
+	guint i;
+
+	packs = installed_packs();
+	if (packs == NULL)
+		return;
+	vfs = lf_vfs_new(arena2);
+	library = mount_packs(vfs);
+	mods = lf_dfmod_library_get_mods(library);
+	hooks = lf_hook_bus_new();
+	assets = lf_assets_new(vfs, hooks);
+	imported = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	handled = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	unresolved = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	memset(swapped_slots, 0, sizeof(swapped_slots));
+	swap_entries = swap_slots = named_slots = df_slots = regions_slots = 0;
+
+	/* --- every prefab: its imported components and what was made of them --- */
+	for (i = 0; i < mods->len; i++) {
+		LfDfmod *mod;
+		GPtrArray *list;
+		guint k;
+
+		mod = (LfDfmod *)g_ptr_array_index(mods, i);
+		list = lf_dfmod_get_assets(mod);
+		for (k = 0; k < list->len; k++) {
+			g_autoptr(LfDfmodPrefab) prefab = NULL;
+			LfDfmodAsset *a;
+			guint c;
+
+			a = (LfDfmodAsset *)g_ptr_array_index(list, k);
+			if (lf_dfmod_asset_get_kind(a) != LF_DFMOD_ASSET_PREFAB)
+				continue;
+			prefab = lf_dfmod_load_prefab(mod, a, mods, &error);
+			g_assert_no_error(error);
+			for (c = 0; c < prefab->imported->len; c++) {
+				g_auto(GStrv) words = NULL;
+				const gchar *type;
+				gboolean done;
+
+				words = g_strsplit((const gchar *)g_ptr_array_index(prefab->imported, c), " on ", 2);
+				type = words[0];
+				tally(imported, type, 1);
+				done = (lf_dfmod_is_swap_behaviour(type) && prefab->swap != NULL) ||
+				       (g_str_has_suffix(type, "DisableOutsideWinterMod") && prefab->winter_only) ||
+				       (g_strcmp0(type, "RMBCropBillboardBatch") == 0 && prefab->crop_batch != NULL) ||
+				       lf_dfmod_spin_behaviour(type) != NULL ||
+				       /* the billboard prefabs' crops: the harvest reads them (below) */
+				       g_str_has_suffix(type, "DETHarvestableCrop") ||
+				       /* the troll corpse: the enemy expansion's (/enemy-expansion) */
+				       strstr(type, "BestiaryTrollCorpse") != NULL;
+				if (done)
+					tally(handled, type, 1);
+			}
+			if (prefab->swap == NULL)
+				continue;
+
+			/* --- every texture the swap names, by climate and season --- */
+			{
+				guint e;
+				guint n_sets;
+
+				n_sets = prefab->swap->kind == LF_DFMOD_SWAP_BY_REGION ? prefab->swap->regions->len
+				                                                       : LF_DFMOD_SWAP_CLIMATES;
+				for (e = 0; e < n_sets; e++) {
+					const LfDfmodSwapSet *set;
+					guint w;
+
+					set = prefab->swap->kind == LF_DFMOD_SWAP_BY_REGION ?
+					      &((const LfDfmodSwapRegion *)g_ptr_array_index(prefab->swap->regions, e))->set :
+					      &prefab->swap->climates[e];
+					if (!set->present)
+						continue;
+					swap_entries++;
+					for (w = 0; w < 2; w++) {
+						const GArray *t;
+						guint j;
+
+						t = w == 0 ? set->normal : set->winter;
+						for (j = 0; j < t->len; j++) {
+							const LfDfmodSwapTexture *x;
+							g_autoptr(LfDfmodMaterial) named = NULL;
+							g_autofree gchar *name = NULL;
+							guint tw;
+							guint th;
+
+							x = &g_array_index(t, LfDfmodSwapTexture, j);
+							swap_slots++;
+							if (prefab->swap->kind == LF_DFMOD_SWAP_BY_REGION)
+								regions_slots++;
+							/* the winter slot differs from the summer one */
+							if (w == 1 && prefab->swap->kind == LF_DFMOD_SWAP_BY_CLIMATE &&
+							    j < set->normal->len &&
+							    (g_array_index(set->normal, LfDfmodSwapTexture, j).archive != x->archive ||
+							     g_array_index(set->normal, LfDfmodSwapTexture, j).record != x->record))
+								swapped_slots[e]++;
+							name = g_strdup_printf("%d_%d-%d", x->archive, x->record, x->frame);
+							named = lf_dfmod_find_named_material(mods, name);
+							if (named != NULL && named->texture != NULL)
+								named_slots++;
+							else if (lf_assets_get_texture_size(assets, (guint)x->archive, (guint)x->record, &tw,
+							                                    &th, NULL))
+								df_slots++;
+							else
+								tally(unresolved, name, 1);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/* --- the billboard prefabs' crops --- */
+	crop_list = g_array_new(FALSE, TRUE, sizeof(LfDfmodCrop));
+	g_array_set_clear_func(crop_list, (GDestroyNotify)lf_dfmod_crop_clear);
+	for (i = 0; i < mods->len; i++)
+		g_assert_cmpuint(lf_dfmod_read_crops((LfDfmod *)g_ptr_array_index(mods, i), crop_list), ==, 0);
+	crops = g_hash_table_new(g_direct_hash, g_direct_equal);
+	for (i = 0; i < crop_list->len; i++) {
+		const LfDfmodCrop *c = &g_array_index(crop_list, LfDfmodCrop, i);
+
+		g_hash_table_add(crops, GUINT_TO_POINTER(((guint)c->archive << 16) | (guint)c->record));
+	}
+
+	/* --- the report: every behaviour acted on --- */
+	not_handled = 0;
+	g_hash_table_iter_init(&iter, imported);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		guint done = GPOINTER_TO_UINT(g_hash_table_lookup(handled, key));
+
+		g_test_message("behaviour %s: %u, %u acted on", (const gchar *)key, GPOINTER_TO_UINT(value), done);
+		not_handled += GPOINTER_TO_UINT(value) - done;
+	}
+	g_test_message("material swaps: %u entr(ies), %u slot(s) (%u by region): %u a mod material, %u a Daggerfall "
+	               "texture, %u named nowhere", swap_entries, swap_slots, regions_slots, named_slots, df_slots,
+	               g_hash_table_size(unresolved));
+	for (i = 0; i < LF_DFMOD_SWAP_CLIMATES; i++)
+		g_test_message("winter slots differing from the summer ones, CLIMATE.PAK %u%s: %u",
+		               i == LF_DFMOD_SWAP_HAMMERFELL ? 226u : 223u + i,
+		               i == LF_DFMOD_SWAP_HAMMERFELL ? " (Hammerfell mountains)" : "", swapped_slots[i]);
+	g_hash_table_iter_init(&iter, unresolved);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_test_message("swap texture no bundle ships: %s (%u slot(s)): the prefab's own material is drawn",
+		               (const gchar *)key, GPOINTER_TO_UINT(value));
+	g_test_message("harvestable crops: %u kind(s)", g_hash_table_size(crops));
+	g_assert_cmpuint(not_handled, ==, 0);
+	if (pack_present("rmb-resource-pack")) {
+		g_assert_cmpuint(GPOINTER_TO_UINT(g_hash_table_lookup(handled, "RMBRocksMaterials.RMBRocksMaterials")), ==,
+		                 1027);
+		g_assert_cmpuint(GPOINTER_TO_UINT(g_hash_table_lookup(handled, "RMBCropBillboardBatch")), ==, 4);
+		g_assert_cmpuint(GPOINTER_TO_UINT(g_hash_table_lookup(handled,
+		                                                      "DisableOutsideWinter.DisableOutsideWinterMod")),
+		                 ==, 1);
+	}
+	if (pack_present("det-harvestable-crops"))
+		g_assert_cmpuint(g_hash_table_size(crops), ==, 36);
+	/* only Daggerfall Expanded Textures' 10000_64 (45181's Bhoriane entry) */
+	g_assert_cmpuint(g_hash_table_size(unresolved), <=, 1);
+
+	registry = lf_world_data_get_for_vfs(vfs);
+	blocks_path = lf_fs_find_child_ci(arena2, "BLOCKS.BSA");
+	maps_path = lf_fs_find_child_ci(arena2, "MAPS.BSA");
+	blocks = lf_blocks_file_new_from_file(blocks_path, &error);
+	g_assert_no_error(error);
+	maps = lf_maps_file_new_from_file(maps_path, &error);
+	g_assert_no_error(error);
+	lf_blocks_file_set_world_data(blocks, registry);
+	lf_maps_file_set_world_data(maps, registry);
+
+	/* --- the grass mound: woodlands' grass, its winter snow --- */
+	if (pack_present("rmb-resource-pack")) {
+		LfModelRegistry *models;
+		gboolean fixed;
+
+		models = lf_assets_get_model_registry(assets);
+		lf_model_registry_set_location(models, TRUE, 231, -1, FALSE);
+		g_assert_cmpuint(mound_archive(assets, &fixed), ==, 302);
+		g_assert_true(fixed);
+		lf_model_registry_set_location(models, TRUE, 231, -1, TRUE);
+		g_assert_cmpuint(mound_archive(assets, &fixed), ==, 303);
+		lf_model_registry_set_location(models, TRUE, 226, -1, FALSE);
+		g_assert_cmpuint(mound_archive(assets, &fixed), ==, 102);
+		lf_model_registry_set_location(models, TRUE, 226, -1, TRUE);
+		g_assert_cmpuint(mound_archive(assets, &fixed), ==, 103);
+		g_test_message("grass mound 52025: woodlands 302 / winter 303, mountain 102 / winter 103");
+	}
+
+	/* --- Daggerfall and Arkbridge: crops, winter smoke, trees in winter --- */
+	{
+		static const gchar *const towns[] = { "Daggerfall", "Arkbridge" };
+		guint t;
+
+		for (t = 0; t < G_N_ELEMENTS(towns); t++) {
+			g_autoptr(LfScene) summer = NULL;
+			g_autoptr(LfScene) winter = NULL;
+			LfParticleFxSet *fx;
+			guint smoke_on;
+			guint k;
+
+			summer = build_town(assets, hooks, blocks, maps, towns[t], LF_WORLD_SEASON_SUMMER);
+			winter = build_town(assets, hooks, blocks, maps, towns[t], LF_WORLD_SEASON_WINTER);
+			g_test_message("%s: %u crop flat(s) (%u of TEXTURE.301), %u winter-only object(s); nature: "
+			               "summer 504 %u / 505 %u, winter 504 %u / 505 %u; swapped prefab meshes so far %u",
+			               towns[t], count_crop_flats(summer, crops), count_archive_flats(summer, 301),
+			               lf_scene_get_winter_only_count(summer), count_archive_flats(summer, 504),
+			               count_archive_flats(summer, 505), count_archive_flats(winter, 504),
+			               count_archive_flats(winter, 505),
+			               lf_model_registry_get_swapped_count(lf_assets_get_model_registry(assets)));
+			if (g_hash_table_size(crops) > 0)
+				g_assert_cmpuint(count_crop_flats(summer, crops), >, 0);
+			/* the classic trees go snowy in winter, as every nature flat does */
+			g_assert_cmpuint(count_archive_flats(winter, 504), ==, 0);
+			g_assert_cmpuint(count_archive_flats(winter, 505), ==, count_archive_flats(summer, 504));
+			/* the winter smoke: off in summer, on in winter */
+			fx = lf_scene_get_particles(summer);
+			if (fx == NULL || lf_scene_get_winter_only_count(summer) == 0)
+				continue;
+			smoke_on = 0;
+			lf_scene_set_season(summer, LF_WORLD_SEASON_SUMMER);
+			for (k = 0; k < lf_particle_fx_set_get_emitter_count(fx); k++)
+				smoke_on += lf_particle_fx_set_get_emitter_on(fx, k) ? 0 : 1;
+			g_test_message("%s: %u emitter(s), %u off in summer", towns[t], lf_particle_fx_set_get_emitter_count(fx),
+			               smoke_on);
+			g_assert_cmpuint(smoke_on, ==, lf_scene_get_winter_only_count(summer));
+			lf_scene_set_season(summer, LF_WORLD_SEASON_WINTER);
+			for (k = 0; k < lf_particle_fx_set_get_emitter_count(fx); k++)
+				g_assert_true(lf_particle_fx_set_get_emitter_on(fx, k));
+		}
+	}
+
+	/* --- a Beautiful Villages farm: its crop field laid --- */
+	if (pack_present("beautiful-villages") && pack_present("rmb-resource-pack")) {
+		g_autoptr(LfRmbBlock) block = NULL;
+		g_autoptr(LfScene) scene = NULL;
+		LfBuildOptions options;
+		guint before;
+		guint index;
+
+		g_assert_true(lf_blocks_file_find_block(blocks, "FARMAA10.RMB", &index));
+		block = lf_blocks_file_get_rmb(blocks, index, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(block);
+		lf_build_options_init(&options);
+		lf_model_registry_set_location(lf_assets_get_model_registry(assets), TRUE, 231, -1, FALSE);
+		scene = lf_scene_new(assets, hooks);
+		before = count_archive_flats(scene, 301);
+		g_assert_true(lf_location_builder_add_rmb(scene, block, 0, 0, &options, &error));
+		g_assert_no_error(error);
+		g_test_message("FARMAA10.RMB (Beautiful Villages): %u crop flat(s) of TEXTURE.301 laid, %u harvestable",
+		               count_archive_flats(scene, 301) - before, count_crop_flats(scene, crops));
+		g_assert_cmpuint(count_archive_flats(scene, 301), >, before + 100);
+		g_assert_cmpuint(count_crop_flats(scene, crops), >, 100);
+	}
+
+	lf_blocks_file_set_world_data(blocks, NULL);
+	lf_maps_file_set_world_data(maps, NULL);
+	lf_dfmod_library_unmount(library, vfs);
+}
+
 gint
 main(
 	gint    argc,
@@ -2849,6 +3342,7 @@ main(
 	g_test_add_func("/arena2/asset-packs/wod-terrain", test_packs_wod_terrain);
 	g_test_add_func("/arena2/asset-packs/wod-spawns", test_packs_wod_spawns);
 	g_test_add_func("/arena2/asset-packs/prefab-components", test_packs_prefab_components);
+	g_test_add_func("/arena2/asset-packs/behaviours", test_packs_behaviours);
 	g_test_add_func("/arena2/asset-packs/wod-buildings", test_packs_wod_buildings);
 	g_test_add_func("/arena2/asset-packs/wod-roads", test_packs_wod_roads);
 	return g_test_run();

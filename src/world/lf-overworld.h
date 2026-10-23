@@ -743,6 +743,29 @@ lf_overworld_get_tile_at(
 );
 
 /**
+ * lf_overworld_fill_inland_water:
+ * @self: an #LfOverworld
+ * @water: the water to add to
+ * @centre: (array fixed-size=3): an engine position (X and Z are read)
+ * @radius: half the side of the square around @centre (metres)
+ * @level: the level the regions carry (%LF_WATER_INLAND_LEVEL)
+ *
+ * pack-behaviours: the water volumes of the loaded pixels' inland water
+ * (World of Daggerfall's rivers and ponds, raised harbour and stream
+ * water) around @centre, in engine space (lf_world_look_fill_inland_water()).
+ *
+ * Returns: the regions added
+ */
+guint
+lf_overworld_fill_inland_water(
+	LfOverworld  *self,
+	LfWater      *water,
+	const gfloat *centre,
+	gfloat        radius,
+	gint          level
+);
+
+/**
  * lf_overworld_ground_func: (skip)
  * @x: engine X
  * @z: engine Z

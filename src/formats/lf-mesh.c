@@ -24,6 +24,7 @@ typedef struct {
 	GArray   *colors;    /* guint8 x 4 per point (glTF COLOR_0, G8), nullable: white */
 	gboolean  emits;     /* an own emission colour (glTF emissiveFactor, G8) */
 	gfloat    emission[3];
+	gboolean  fixed;     /* pack-behaviours: drawn as given, no climate swap */
 } Submesh;
 
 struct _LfMesh {
@@ -42,6 +43,8 @@ struct _LfMesh {
 	GPtrArray       *particles;  /* LfParticleFxDef*, a prefab's particle systems, nullable */
 	GArray          *doors;      /* LfMeshCustomDoor, a prefab's CustomDoors, nullable */
 	GPtrArray       *spinners;   /* LfMeshSpinner*, a prefab's turning parts, nullable */
+	gboolean         winter_only; /* pack-behaviours: DisableOutsideWinter */
+	LfMeshCropBatch *crop_batch; /* pack-behaviours: a field of crop billboards, nullable */
 };
 
 G_DEFINE_BOXED_TYPE(LfMesh, lf_mesh, lf_mesh_ref, lf_mesh_unref)
@@ -105,6 +108,7 @@ lf_mesh_unref(LfMesh *self)
 	g_clear_pointer(&self->particles, g_ptr_array_unref);
 	g_clear_pointer(&self->doors, g_array_unref);
 	g_clear_pointer(&self->spinners, g_ptr_array_unref);
+	g_free(self->crop_batch);
 	g_free(self->source);
 	g_free(self);
 }
@@ -122,7 +126,7 @@ lf_mesh_submesh_for_texture(
 		Submesh *existing;
 
 		existing = &g_array_index(self->submeshes, Submesh, i);
-		if (existing->image == NULL &&
+		if (existing->image == NULL && !existing->fixed &&
 		    existing->archive == archive && existing->record == record)
 			return i;
 	}
@@ -135,6 +139,46 @@ lf_mesh_submesh_for_texture(
 	memset(s.color, 0xff, sizeof(s.color));
 	g_array_append_val(self->submeshes, s);
 	return self->submeshes->len - 1;
+}
+
+guint
+lf_mesh_submesh_for_fixed_texture(
+	LfMesh *self,
+	guint   archive,
+	guint   record
+){
+	Submesh s;
+	guint i;
+
+	g_return_val_if_fail(self != NULL, 0);
+	for (i = 0; i < self->submeshes->len; i++) {
+		Submesh *existing;
+
+		existing = &g_array_index(self->submeshes, Submesh, i);
+		if (existing->image == NULL && existing->fixed &&
+		    existing->archive == archive && existing->record == record)
+			return i;
+	}
+	memset(&s, 0, sizeof(s));
+	s.archive = archive;
+	s.record = record;
+	s.fixed = TRUE;
+	s.points = g_array_new(FALSE, FALSE, sizeof(LfMeshPoint));
+	s.faces = g_array_new(FALSE, FALSE, sizeof(guint));
+	memset(s.color, 0xff, sizeof(s.color));
+	g_array_append_val(self->submeshes, s);
+	return self->submeshes->len - 1;
+}
+
+gboolean
+lf_mesh_get_submesh_fixed(
+	LfMesh *self,
+	guint   submesh
+){
+	g_return_val_if_fail(self != NULL, FALSE);
+	if (submesh >= self->submeshes->len)
+		return FALSE;
+	return g_array_index(self->submeshes, Submesh, submesh).fixed;
 }
 
 guint
@@ -763,4 +807,38 @@ lf_mesh_get_spinners(LfMesh *self)
 	g_return_val_if_fail(self != NULL, NULL);
 
 	return self->spinners;
+}
+
+void
+lf_mesh_set_winter_only(
+	LfMesh   *self,
+	gboolean  winter_only
+){
+	g_return_if_fail(self != NULL);
+	self->winter_only = winter_only ? TRUE : FALSE;
+}
+
+gboolean
+lf_mesh_get_winter_only(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, FALSE);
+	return self->winter_only;
+}
+
+void
+lf_mesh_set_crop_batch(
+	LfMesh                *self,
+	const LfMeshCropBatch *batch
+){
+	g_return_if_fail(self != NULL);
+	g_clear_pointer(&self->crop_batch, g_free);
+	if (batch != NULL)
+		self->crop_batch = (LfMeshCropBatch *)g_memdup2(batch, sizeof(*batch));
+}
+
+const LfMeshCropBatch *
+lf_mesh_get_crop_batch(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+	return self->crop_batch;
 }

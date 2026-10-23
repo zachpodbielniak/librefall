@@ -1621,6 +1621,77 @@ test_session_drowning(void)
 	sess_close(&t);
 }
 
+
+/* pack-behaviours: a pond's water volume (the level the streamed inland
+ * water carries, lf_movement_lay_inland_water()) is water like the sea's
+ * and a dungeon's: the player swims, dives below its surface (crouch),
+ * runs out of breath under it, rises to the surface again and breathes;
+ * the regions go with their level and nothing else */
+static void
+test_session_inland_dive(void)
+{
+	Sess t;
+	LfPlayerMotor *motor;
+	LfMotorInput in;
+	gfloat feet[3];
+	gfloat surface;
+	gfloat p[3];
+	gint peak;
+
+	sess_open(&t);
+	motor = lf_session_get_player_motor(t.session);
+	lf_player_motor_get_position(motor, feet);
+	/* a pond 3 m deep around the player's head, and the sea's own water elsewhere */
+	surface = feet[1] + 3.0f;
+	lf_water_add_region(lf_movement_get_water(t.movement), feet[0] - 6.0f, feet[2] - 6.0f, feet[0] + 6.0f,
+	                    feet[2] + 6.0f, surface, LF_WATER_INLAND_LEVEL);
+	lf_water_add_region(lf_movement_get_water(t.movement), feet[0] + 100.0f, feet[2] + 100.0f, feet[0] + 200.0f,
+	                    feet[2] + 200.0f, surface, LF_WATER_LEVEL_NONE);
+
+	/* --- in it: swimming --- */
+	sess_run(&t, 0.2);
+	g_assert_cmpint(lf_player_motor_get_mode(motor), ==, LF_MOTOR_MODE_SWIM);
+	g_assert_cmpint(lf_player_motor_get_water_depth(motor), >=, LF_WATER_DEPTH_SWIMMING);
+
+	/* --- dive: below the surface, breath runs out --- */
+	memset(&in, 0, sizeof(in));
+	in.crouch = TRUE;
+	lf_session_set_player_input(t.session, &in);
+	sess_run(&t, 1.5);
+	lf_player_motor_get_position(motor, p);
+	g_assert_cmpfloat(p[1] + lf_player_motor_get_height(motor), <, surface);
+	g_assert_cmpint(lf_player_motor_get_water_depth(motor), ==, LF_WATER_DEPTH_SUBMERGED);
+	peak = lf_movement_get_breath(t.movement);
+	g_assert_cmpint(peak, >, 0);
+	in.crouch = FALSE;
+	lf_session_set_player_input(t.session, &in);
+	sess_run(&t, 3.2);
+	g_assert_cmpint(lf_movement_get_breath(t.movement), <, peak);
+	g_assert_cmpint(lf_player_motor_get_water_depth(motor), ==, LF_WATER_DEPTH_SUBMERGED);
+
+	/* --- up to the surface: the head out, breathing again --- */
+	in.up = 1.0f;
+	lf_session_set_player_input(t.session, &in);
+	sess_run(&t, 4.0);
+	in.up = 0.0f;
+	lf_session_set_player_input(t.session, &in);
+	lf_player_motor_get_position(motor, p);
+	g_assert_cmpfloat_with_epsilon(p[1] + 0.5f * lf_player_motor_get_height(motor) + LF_WATER_SURFACE_OFFSET,
+	                               surface, 0.1f);
+	g_assert_cmpint(lf_player_motor_get_water_depth(motor), ==, LF_WATER_DEPTH_SWIMMING);
+	sess_run(&t, 0.5);
+	g_assert_cmpint(lf_movement_get_breath(t.movement), ==, 0);
+	g_assert_false(lf_session_is_player_dead(t.session));
+
+	/* --- outside the streamed world nothing was laid, so nothing is taken;
+	 * the pond goes by its level, the sea's water stays --- */
+	lf_movement_lay_inland_water(t.movement, NULL);
+	g_assert_cmpuint(lf_water_count_level(lf_movement_get_water(t.movement), LF_WATER_INLAND_LEVEL), ==, 1);
+	g_assert_cmpuint(lf_water_remove_level(lf_movement_get_water(t.movement), LF_WATER_INLAND_LEVEL), ==, 1);
+	g_assert_cmpuint(lf_water_get_region_count(lf_movement_get_water(t.movement)), ==, 1);
+	sess_close(&t);
+}
+
 /* Water Breathing: no breath is used */
 static void
 test_session_water_breathing(void)
@@ -1732,6 +1803,7 @@ main(
 	g_test_add_func("/movement/save-restore", test_save_restore);
 	g_test_add_func("/movement/renderer/build", test_renderer_build);
 	g_test_add_func("/movement/session/drowning", test_session_drowning);
+	g_test_add_func("/movement/session/inland-dive", test_session_inland_dive);
 	g_test_add_func("/movement/session/water-breathing", test_session_water_breathing);
 	g_test_add_func("/movement/session/climb-and-save", test_session_climb_and_save);
 	return g_test_run();

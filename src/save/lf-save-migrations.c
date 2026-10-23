@@ -101,6 +101,7 @@ static const BuiltinVersion builtin_versions[] = {
 	{ "farms", LF_SAVE_VERSION_FARMS },
 	{ "airship", LF_SAVE_VERSION_AIRSHIP },
 	{ "chalk", LF_SAVE_VERSION_CHALK },
+	{ "harvest", LF_SAVE_VERSION_HARVEST },
 };
 
 guint

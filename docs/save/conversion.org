@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall save
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-17T12:00:00-04:00
+#+updated: 2026-10-22T22:00:00-04:00
 #+version: 0.1.0
 
 * Overview
@@ -80,6 +80,7 @@ librefall has no users to stay compatible with, so save layouts may change freel
 | =farms= | 1 | new in M23 U23.3 (farms a raid destroyed: =a{sv}= with =destroyed= =as=, =region:x:y=; [[file:../living/farm-raids.org][living/farm-raids.org]]); a save without it has no farm shut, and =living= stays at version 2 |
 | =airship= | 1 | new in M23 U23.4 (the owned airship: =owned= bool, =city= string, =map-x= and =map-y= ints, =hold= the container state; [[file:../travel/airships.org][travel/airships.org]]); a save without it owns no airship; aboard, a charter and a flight are not stored; =transport= and =sea= are not bumped |
 | =chalk= | 1 | new in M23 U23.4 (marks per interior: =spaces= =a{sv}= of =av= of =x= =y= =z= =nx= =ny= =nz= doubles and =icon= int; [[file:../items/chalk.org][items/chalk.org]]); a save without it has no marks |
+| =harvest= | 1 | new in the pack-behaviours unit (the crops picked: =picked= =a(st)=, each crop's key, =<space>\vert{}<archive>.<record>@x,y,z= in centimetres, and the game second it grows back; [[file:../items/harvesting.org][items/harvesting.org]]); a save without it has nothing picked; no other section changed, so no step converts anything |
 
 M23 U23.5 does not add a section and does not bump =guilds=.  The same variant gains an optional =bards-rank= int, written only when the rank is at least 0.  A save with no key, and a new game, is not a member.  There is no conversion step ([[file:../society/bards.org][society/bards.org]]).
 | =captain= | 1 | new in M15 U15.3 (contracts, letters of marque, charts known, wrecks searched and holes dived, the holds' trade goods, the markets' pressure, the cabins' lockers, the islands visited, the cabin and the drowned dungeon the player is in; [[file:../sea/captain.org][sea/captain.org]]); a save without it starts with none |
