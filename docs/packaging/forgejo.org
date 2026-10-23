@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-23T16:00:00-04:00
 #+version: 0.1.0
 
 Both run on the =linux-amd64= runners in =git.podbielniak.com/zachpodbielniak/build-container:44= (privileged, so podman works inside), like gst's and immutablue's, and fetch the submodules recursively over HTTPS (the SSH URLs of =.gitmodules= rewritten with =url.insteadOf=).
@@ -21,11 +21,11 @@ There is no game data on the runners, so the real-data targets (=test-arena2=, =
 
 1. checkout, submodules, podman, rsync, jq;
 2. the tag must equal =v= + =config.mk='s version, or the release stops;
-3. =make appimage= (the pinned and checksummed appimagetool and runtime) and =make test-appimage=;
+3. =make appimage= (the pinned and checksummed appimagetool and runtime; compiler temps on the source volume and an executable tmpfs on =/tmp=, see [[file:appimage.org][appimage.org]]) and =make test-appimage=;
 4. the Forgejo release of the tag (created when missing, through the API with =FORGEJO_TOKEN=) gets =librefall-VERSION-x86_64.AppImage= and its =.sha256=;
 5. =podman login quay.io= (=QUAY_USER=, =QUAY_TOKEN=, three tries with backoff), =make build-container=, =make push-container=: =quay.io/zachpodbielniak/librefall[-server]:VERSION= and =:VERSION-fedora44=.
 
-There is no "latest" or nightly build: every published file and image is a tagged version.
+There is no "latest" or nightly build: every published file and image is a tagged version.  The job checks out that tag, so a packaging fix applies only to tags that contain it.  Job 6157 built =v0.24.6= and died when gcc could not create a file in =/tmp= inside the AppImage container.
 
 | Secret | Used for |
 |--------+----------|

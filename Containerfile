@@ -44,8 +44,13 @@ RUN /opt/librefall-packaging/install-deps.sh --yes --distro fedora --groups "${B
 COPY . /src
 WORKDIR /src
 
-# the build: libregnum (submodule), liblibrefall, the binaries, the GIR
-RUN make -j"${JOBS}" all PREFIX=/usr LIBDIR=/usr/lib64
+# Compiler temps stay on the source tree.  gcc aborts when /tmp is missing
+# (mkstemps ENOENT).  Release job 6157 hit that in the AppImage container;
+# this stage compiles the same way.
+RUN mkdir -p /src/build/tmp \
+	&& chmod 1777 /src/build/tmp \
+	&& TMPDIR=/src/build/tmp TMP=/src/build/tmp TEMP=/src/build/tmp \
+		make -j"${JOBS}" all PREFIX=/usr LIBDIR=/usr/lib64
 
 # the game's install: librefall and libregnum
 RUN make install PREFIX=/usr LIBDIR=/usr/lib64 DESTDIR=/stage/game \

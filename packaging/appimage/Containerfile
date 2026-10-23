@@ -25,3 +25,8 @@ RUN apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build
+
+# The Ubuntu base already has /tmp.  Keep a real 1777 directory in the
+# image for a run that does not use `make appimage`'s tmpfs.  That mount
+# is what keeps the directory from disappearing while gcc is compiling.
+RUN mkdir -p /tmp /var/tmp && chmod 1777 /tmp /var/tmp
