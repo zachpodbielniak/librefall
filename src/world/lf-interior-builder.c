@@ -45,6 +45,10 @@
 #define EDITOR_TREASURE         (19)
 #define EDITOR_LADDER_BOTTOM    (21)
 #define EDITOR_LADDER_TOP       (22)
+/* Rosy's Resources: prison and prison-exit flats.  Not a Daggerfall
+ * Unity marker name; the pack compares archive 199 records 13 and 14. */
+#define EDITOR_PRISON           (13)
+#define EDITOR_PRISON_EXIT      (14)
 
 /* load id offsets of interior static doors: flagged so they never meet
  * a door record position (action doors use those, as DFU) */
@@ -545,6 +549,12 @@ add_flats(
 				break;
 			case EDITOR_LADDER_TOP:
 				lf_scene_add_marker(scene, LF_SCENE_MARKER_LADDER_TOP, centre);
+				break;
+			case EDITOR_PRISON:
+				lf_scene_add_marker(scene, LF_SCENE_MARKER_PRISON, centre);
+				break;
+			case EDITOR_PRISON_EXIT:
+				lf_scene_add_marker(scene, LF_SCENE_MARKER_PRISON_EXIT, centre);
 				break;
 			default:
 				break;

@@ -1265,6 +1265,17 @@ lf_dfmod_is_wod_biomes(LfDfmod *self)
 	return text_is(self->title, "World of Daggerfall - Biomes");
 }
 
+gboolean
+lf_dfmod_is_rosy(LfDfmod *self)
+{
+	g_return_val_if_fail(LF_IS_DFMOD(self), FALSE);
+
+	if (text_is(self->title, "DIEP - Rosy's Resources"))
+		return TRUE;
+	return text_is(self->name, "rosys-resources") ||
+	       text_is(self->name, "diep - rosy's resources");
+}
+
 const gchar *
 lf_dfmod_get_dfu_version(LfDfmod *self)
 {

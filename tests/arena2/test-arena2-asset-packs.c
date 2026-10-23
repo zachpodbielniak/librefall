@@ -3431,6 +3431,50 @@ test_packs_behaviours(void)
 			found = found || lf_dfmod_is_wod_biomes((LfDfmod *)g_ptr_array_index(mods, i));
 		g_assert_true(found);
 	}
+	if (pack_present("rosys-resources")) {
+		gboolean found;
+		LfDfmodAsset *organ_asset;
+		g_autoptr(GBytes) organ = NULL;
+		g_autoptr(GError) organ_error = NULL;
+		const guint8 *audio;
+		gsize audio_n;
+		guint asset_index;
+
+		found = FALSE;
+		organ_asset = NULL;
+		for (i = 0; i < mods->len && organ_asset == NULL; i++) {
+			LfDfmod *mod;
+			GPtrArray *assets;
+
+			mod = (LfDfmod *)g_ptr_array_index(mods, i);
+			if (!lf_dfmod_is_rosy(mod))
+				continue;
+			found = TRUE;
+			assets = lf_dfmod_get_assets(mod);
+			for (asset_index = 0; asset_index < assets->len; asset_index++) {
+				LfDfmodAsset *asset;
+
+				asset = (LfDfmodAsset *)g_ptr_array_index(assets, asset_index);
+				if (lf_dfmod_asset_get_kind(asset) != LF_DFMOD_ASSET_AUDIO)
+					continue;
+				if (g_ascii_strcasecmp(lf_dfmod_asset_get_name(asset), "Organ") != 0)
+					continue;
+				organ_asset = asset;
+				organ = lf_dfmod_load_bytes(mod, asset, &organ_error);
+				break;
+			}
+		}
+		g_assert_true(found);
+		g_assert_nonnull(organ_asset);
+		if (organ == NULL) {
+			g_assert_error(organ_error, LF_ERROR, LF_ERROR_NOT_FOUND);
+			g_test_message("Organ clip has no vorbis setup header; the bytes are not asserted");
+		} else {
+			audio = (const guint8 *)g_bytes_get_data(organ, &audio_n);
+			g_assert_cmpuint(audio_n, >=, 4);
+			g_assert_true(memcmp(audio, "RIFF", 4) == 0 || memcmp(audio, "OggS", 4) == 0);
+		}
+	}
 	blocks_path = lf_fs_find_child_ci(arena2, "BLOCKS.BSA");
 	maps_path = lf_fs_find_child_ci(arena2, "MAPS.BSA");
 	blocks = lf_blocks_file_new_from_file(blocks_path, &error);

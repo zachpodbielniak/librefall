@@ -543,6 +543,77 @@ lf_sfx_play(
 	return TRUE;
 }
 
+/*
+ * lf_sfx_play_bytes:
+ * A clip the library does not have (Rosy's organ).  Flat: the pack
+ * plays it on an AudioSource with no position.  The bank keeps @name,
+ * so a second tune does not decode again.
+ */
+gboolean
+lf_sfx_play_bytes(
+	LfSfx       *self,
+	const gchar *name,
+	const gchar *file_type,
+	GBytes      *bytes,
+	gfloat       volume
+){
+	const guint8 *data;
+	gsize size;
+	g_autoptr(GError) error = NULL;
+	gfloat effective;
+	gfloat pan;
+	guint voice;
+
+	g_return_val_if_fail(LF_IS_SFX(self), FALSE);
+	g_return_val_if_fail(name != NULL && file_type != NULL && bytes != NULL, FALSE);
+
+	if (!self->device || self->bank == NULL || self->manager == NULL)
+		return FALSE;
+
+	voice = 0;
+	if (lrg_sound_bank_get(self->bank, name) == NULL) {
+		data = (const guint8 *)g_bytes_get_data(bytes, &size);
+		if (!lrg_sound_bank_load_from_memory(self->bank, name, file_type, data, size, &error)) {
+			g_debug("sfx: %s did not load: %s", name,
+			        error != NULL ? error->message : "no samples");
+			return FALSE;
+		}
+	}
+
+	effective = lf_sfx_compute(self, NULL, volume, &pan);
+	if (effective <= 0.0f)
+		return FALSE;
+
+#ifdef LRG_AUDIO_HAS_POSITIONAL
+	{
+		LrgAudioAttenuation attenuation;
+		gfloat level;
+
+		sfx_attenuation(&attenuation);
+		level = CLAMP(volume, 0.0f, 1.0f) * configured_volume(self);
+		voice = lrg_audio_manager_play_sound_at(self->manager, LF_SFX_BANK, name, NULL, level,
+		                                        &attenuation);
+		if (voice == 0)
+			return FALSE;
+	}
+#else
+	{
+		GrlSound *sound;
+
+		sound = lrg_sound_bank_get(self->bank, name);
+		if (sound == NULL)
+			return FALSE;
+		grl_sound_set_volume(sound, effective);
+		grl_sound_set_pan(sound, 0.0f);
+		if (!lrg_audio_manager_play_sound_multi(self->manager, LF_SFX_BANK, name))
+			return FALSE;
+	}
+#endif
+
+	g_signal_emit(self, signals[SIGNAL_PLAYED], 0, -1, voice, effective, pan);
+	return TRUE;
+}
+
 /* frees finished voices and re-spatialises the rest */
 void
 lf_sfx_update(LfSfx *self)

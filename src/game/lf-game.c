@@ -1957,14 +1957,25 @@ lf_game_window_pre_update_body(
 			set_capture(self, FALSE);
 	}
 	/* M23 (U23.4): chalk is unbound and runs with or without the windows.
-	 * Sitting with rest.sit-menu opens the rest window once. */
+	 * Sitting with rest.sit-menu, or one of Rosy's beds, opens the rest
+	 * window once.  The organ clip is played flat when a device is open. */
 	if (game->session != NULL) {
+		g_autoptr(GBytes) organ = NULL;
+		g_autofree gchar *organ_type = NULL;
+		gfloat organ_volume;
+
 		if (lf_input_was_pressed(game->input, "chalk-place"))
 			lf_chalk_place(game->session, NULL);
 		if (lf_input_was_pressed(game->input, "chalk-remove"))
 			lf_chalk_remove(game->session);
-		if (game->ui != NULL && lf_seat_take_rest_menu(game->session))
+		if (game->ui != NULL &&
+		    (lf_seat_take_rest_menu(game->session) ||
+		     lf_rosy_take_rest_window(game->session)))
 			lf_ui_windows_handle_action(game->ui, "rest");
+		organ_volume = 0.0f;
+		if (lf_rosy_take_organ(game->session, &organ, &organ_type, &organ_volume) &&
+		    game->sfx != NULL)
+			(void)lf_sfx_play_bytes(game->sfx, "rosy-organ", organ_type, organ, organ_volume);
 	}
 	/* M10 (U10.2): the autopilot's and the travel view's keys; the
 	 * view lets the mouse go and takes its clicks */

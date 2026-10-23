@@ -2107,6 +2107,9 @@ create_m7(LfSession *self)
 	lf_drafty_doors_attach(self);
 	lf_seat_attach(self);
 	lf_chalk_attach(self);
+	/* Rosy's Resources: beds, the organ and the prison portals (idle
+	 * until that bundle is mounted; nothing saved) */
+	lf_rosy_attach(self);
 	/* pack-behaviours: harvestable crops (save section "harvest"; idle
 	 * without a pack naming crops) */
 	lf_harvest_attach(self);

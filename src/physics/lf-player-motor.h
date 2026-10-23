@@ -539,6 +539,16 @@ lf_player_motor_set_on_water_tile(
 );
 
 /**
+ * lf_player_motor_get_on_water_tile:
+ * @self: an #LfPlayerMotor
+ *
+ * Returns: %TRUE when lf_player_motor_set_on_water_tile() last said the
+ *   player stands on an exterior water tile
+ */
+gboolean
+lf_player_motor_get_on_water_tile(LfPlayerMotor *self);
+
+/**
  * lf_player_motor_get_water_depth:
  * @self: an #LfPlayerMotor
  *
