@@ -107,6 +107,8 @@ Positions are =(x, -y, z) * s= and flats stand on that point (DFU adds half the 
 | 199.19         | =Treasure=    | not drawn; =LF_SCENE_MARKER_TREASURE=                                     |
 | 199.21         | =LadderBottom=| not drawn; =LF_SCENE_MARKER_LADDER_BOTTOM=                                |
 | 199.22         | =LadderTop=   | not drawn; =LF_SCENE_MARKER_LADDER_TOP=                                   |
+| 199.13         | (Rosy prison) | not drawn; =LF_SCENE_MARKER_PRISON= at the billboard centre               |
+| 199.14         | (Rosy exit)   | not drawn; =LF_SCENE_MARKER_PRISON_EXIT= at the billboard centre          |
 | other 199.x    | (listed)      | not drawn, no marker                                                      |
 | 210.x (lights) |               | drawn, plus =LF_SCENE_MARKER_LIGHT= at centre + DFU's per-record offset   |
 | anything else  |               | drawn                                                                     |

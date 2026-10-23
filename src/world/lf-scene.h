@@ -43,6 +43,10 @@ G_BEGIN_DECLS
  * @LF_SCENE_MARKER_SPAWN: an interior spawn or waypoint (RMB section 3)
  * @LF_SCENE_MARKER_BULLETIN_BOARD: the centre of a town's bulletin board
  *   model (%LF_SCENE_BULLETIN_BOARD_MODEL_ID; M8)
+ * @LF_SCENE_MARKER_PRISON: an interior prison marker (editor flat 199.13;
+ *   Rosy's Resources)
+ * @LF_SCENE_MARKER_PRISON_EXIT: an interior prison exit (editor flat
+ *   199.14; Rosy's Resources)
  *
  * Kinds of positions a builder records besides geometry.  The interior
  * kinds mirror Daggerfall Unity's DaggerfallInterior marker list, action
@@ -59,7 +63,9 @@ typedef enum {
 	LF_SCENE_MARKER_LADDER_TOP,
 	LF_SCENE_MARKER_DOOR,
 	LF_SCENE_MARKER_SPAWN,
-	LF_SCENE_MARKER_BULLETIN_BOARD
+	LF_SCENE_MARKER_BULLETIN_BOARD,
+	LF_SCENE_MARKER_PRISON,
+	LF_SCENE_MARKER_PRISON_EXIT
 } LfSceneMarker;
 
 /**

@@ -1483,6 +1483,14 @@ lf_player_motor_set_on_water_tile(
 	self->on_water_tile = on_water != FALSE;
 }
 
+gboolean
+lf_player_motor_get_on_water_tile(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+
+	return self->on_water_tile;
+}
+
 LfWaterDepth
 lf_player_motor_get_water_depth(LfPlayerMotor *self)
 {

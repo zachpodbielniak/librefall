@@ -326,6 +326,18 @@ gboolean lf_dfmod_is_fixed_desert_architecture(LfDfmod *self);
 gboolean lf_dfmod_is_wod_biomes(LfDfmod *self);
 
 /**
+ * lf_dfmod_is_rosy:
+ * @self: a #LfDfmod
+ *
+ * Whether @self is DIEP - Rosy's Resources: its title, or the bundle
+ * name the asset store mounts (`rosys-resources` or
+ * `diep - rosy's resources`).
+ *
+ * Returns: %TRUE when it is that pack
+ */
+gboolean lf_dfmod_is_rosy(LfDfmod *self);
+
+/**
  * lf_dfmod_get_dfu_version:
  * @self: an #LfDfmod
  *

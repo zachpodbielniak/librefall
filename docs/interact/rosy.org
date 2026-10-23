@@ -1,0 +1,41 @@
+#+title: Rosy's Resources
+#+description: LfRosy: the pack's beds, organ and prison portals, and the two limits that stay
+#+authors: Zach Podbielniak
+#+categories: librefall interact
+#+created: 2026-10-23T11:00:00-04:00
+#+updated: 2026-10-23T11:00:00-04:00
+#+version: 0.1.0
+
+* Overview
+
+DIEP - Rosy's Resources adds activations to models it places in towns and interiors.  =LfRosy= (=src/interact/lf-rosy.c=, attached with the session) handles them when that bundle is mounted.  The pack's DLL has no licence.  It was read as a behaviour reference only; nothing was copied ([[file:../licenses.org][licenses.org]]).
+
+The activations are registered at 3.2 m, which is =LF_ACTIVATION_DEFAULT_DISTANCE=.  The =activate= hook runs at priority 60, after the economy's shelves (priority 50), so a shop shelf is not taken for a bed.  A click counts when it hit static geometry, names no action object (=load-id= -1), is within that reach, and lands on a recorded placement of one of the model ids below.  The smallest placement radius wins.
+
+* Beds
+
+Models 41000, 41001, 41002 and 42069 .. 42086 open the rest window.
+
+- An enemy within =LF_REST_ENEMY_RANGE= posts "Enemies are nearby; you cannot rest." and does not open the window.  The pack also alerts the enemy; librefall has no separate alert, and the line is that alert.
+- Standing on an exterior water tile, swimming (=LF_WATER_DEPTH_SWIMMING=), or not grounded posts "You cannot rest now."  Water walking is not a special case: a character on a water tile or in swimming depth cannot rest from these beds.
+- Otherwise the game opens the rest window on the next frame, the same window a sit opens.  A rented room, a curse, a crime and the other checks inside =lf_rest_start()= are that window's own note when the rest is confirmed.  The pack shows its prevented-rest text before the window; those TEXT.RSC records were not transcribed.  A vampire who has not fed is refused by =lf_rest_start()=, which is the pack's racial rest check.
+
+* Organ
+
+Model 41120 loads the mounted bundle's AudioClip named Organ.  The bytes are sniffed (RIFF is =.wav=, OggS is =.ogg=, anything else =.mp3=) and played flat at 0.5 times the configured sound volume (=audio.sfx-volume= times =audio.master-volume=).  The line "You play a tune." stays for five seconds.  With =--no-sound= the line still shows and the device is not opened.  A bundle with no Organ clip, or a Vorbis bank whose setup header cannot be rebuilt, consumes the click and shows nothing.
+
+* Prison portals
+
+Model 69471 moves the player to the nearest =LF_SCENE_MARKER_PRISON= (editor flat 199.13).  Model 69472 uses =LF_SCENE_MARKER_PRISON_EXIT= (199.14).  The interior builder records both at the billboard centre and does not draw them ([[file:../world/interiors.org][interiors.org]]).  The search starts at the player's feet, in three dimensions, with no extra radius.  The feet are placed on the marker and the fall is cleared; there is no extra offset.  The marker is the billboard centre, so the feet stand at that centre.
+
+Outside a building the click is consumed and no line is shown.  Inside, with no marker of that kind, the line is "No nearby prison marker found." or "No nearby prison exit marker found."  Classic blocks usually have neither flat, so the line is the ordinary result.  The portal models are the pack's prefabs; the markers are the editor flats, which the prefabs do not contain.
+
+* What is not done
+
+Flower pots and chimneys.  The pack toggles the renderer and the collider of models 45084, 45086, 45116, 45117, 45120, 45122, 45076, 45077, 41116 and 41117 when the player walks between interior and exterior: off in an interior, on outside.  librefall builds a new interior scene and drops the exterior, so those objects are not there to toggle.  The same transition also nudges child positions, scale and a rotation, and can move the player to the enter marker; those correct a kept-loaded exterior and are not applied.
+
+TEXTURE.000_78A and TEXTURE.000_78B.  In the installed bundle, material TEXTURE.000_78A is used untextured in 86 slots and TEXTURE.000_78B in 8.  Neither material has a =_MainTex=.  Material TEXTURE.000_78 (108 slots) does, and names =13-0=.  A Texture2D also named TEXTURE.000_78 is a separate asset and is not referenced by 78A or 78B.  The empty slots are how the bundle was published, so they stay untextured.
+
+* Tests
+
+=tests/test-rosy.c= (=/rosy/=): the bundle is recognised by title or by file-stem name; a bed opens the rest window once, a second bed does it again; water refuses; past 3.2 m and an unmounted bundle do nothing; the organ queues a RIFF clip at volume 0.5 with the five-second line, and a bundle without the clip stays quiet; in a dungeon (a scene that is not a building) a prison portal does not move the player or post a line; inside with no marker posts the line; the nearer of two markers wins, and the exit portal uses the exit marker.  =make test-arena2= loads the installed Organ clip when the pack is present (a missing Vorbis setup header is reported and not failed).

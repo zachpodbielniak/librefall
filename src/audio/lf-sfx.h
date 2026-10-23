@@ -231,6 +231,30 @@ lf_sfx_play(
 );
 
 /**
+ * lf_sfx_play_bytes:
+ * @self: an #LfSfx
+ * @name: the bank key (kept; a second call with the same name does not
+ *   reload)
+ * @file_type: ".wav", ".ogg" or ".mp3"
+ * @bytes: the file bytes
+ * @volume: 0..1 before the configured volumes
+ *
+ * Plays a clip that is not in the sound library, flat (not positional).
+ * %FALSE when no device is open, or the bytes do not load.  The
+ * "played" signal carries clip -1.
+ *
+ * Returns: %TRUE when a voice started
+ */
+gboolean
+lf_sfx_play_bytes(
+	LfSfx       *self,
+	const gchar *name,
+	const gchar *file_type,
+	GBytes      *bytes,
+	gfloat       volume
+);
+
+/**
  * lf_sfx_update:
  * @self: an #LfSfx
  *

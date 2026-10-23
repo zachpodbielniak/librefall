@@ -470,6 +470,7 @@
 #include "explore/lf-dungeon-sense.h"
 #include "ui/windows/explore/lf-ui-explore.h"
 #include "interact/lf-bulletin-board.h"
+#include "interact/lf-rosy.h"
 #include "audio/lf-animal-sounds.h"
 /* M11 (U11.1): gear tiers */
 #include "gear/lf-gear-table.h"
