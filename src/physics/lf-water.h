@@ -176,6 +176,44 @@ void
 lf_water_clear(LfWater *self);
 
 /**
+ * LF_WATER_INLAND_LEVEL:
+ *
+ * pack-behaviours: the level the regions of streamed inland water carry
+ * (World of Daggerfall's rivers and ponds, the raised water of harbours
+ * and streams; lf_movement_lay_inland_water()), so they can be told from
+ * a dungeon's and the sea's.
+ */
+#define LF_WATER_INLAND_LEVEL (-777777)
+
+/**
+ * lf_water_remove_level:
+ * @self: an #LfWater
+ * @level: a level (as given to lf_water_add_region())
+ *
+ * Removes every region of @level.
+ *
+ * Returns: the regions removed
+ */
+guint
+lf_water_remove_level(
+	LfWater *self,
+	gint     level
+);
+
+/**
+ * lf_water_count_level:
+ * @self: an #LfWater
+ * @level: a level
+ *
+ * Returns: the regions of @level
+ */
+guint
+lf_water_count_level(
+	LfWater *self,
+	gint     level
+);
+
+/**
  * lf_water_get_region_count:
  * @self: an #LfWater
  *

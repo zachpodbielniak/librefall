@@ -1633,7 +1633,7 @@ Created by the M6 contract as thin wrappers over the M6 C API ([[file:../design/
 
 | Function | Returns |
 |----------+---------|
-| =water_surface(x, z)= | the engine Y of the water over x, z, or =nil= |
+| =water_surface(x, z)= | the engine Y of the water over x, z, or =nil=: a dungeon's, else the player's water (the sea's surface, the rivers' and ponds' volumes laid round the player) |
 
 *** lf.special (=src/scripting/lf-script-api-special.c=, special lane)
 

@@ -166,6 +166,43 @@ void
 lf_movement_refresh_water(LfMovement *self);
 
 /**
+ * LF_MOVEMENT_INLAND_RADIUS:
+ *
+ * pack-behaviours: how far round the player (metres, half a square's
+ * side) the streamed inland water becomes water volumes.
+ */
+#define LF_MOVEMENT_INLAND_RADIUS (32.0f)
+
+/**
+ * LF_MOVEMENT_INLAND_STEP:
+ *
+ * pack-behaviours: how far the player walks before the inland water is
+ * laid again round them.
+ */
+#define LF_MOVEMENT_INLAND_STEP (10.0f)
+
+/**
+ * lf_movement_lay_inland_water:
+ * @self: an #LfMovement
+ * @overworld: (nullable): the streamed world the player is in, %NULL
+ *   in a dungeon or an interior
+ *
+ * pack-behaviours: the rivers, ponds and raised harbour and stream water
+ * of the streamed world are water volumes like a dungeon's and the sea's
+ * (lf_overworld_fill_inland_water() within %LF_MOVEMENT_INLAND_RADIUS,
+ * regions of level %LF_WATER_INLAND_LEVEL), so the player dives below
+ * their surface, sees the underwater view and runs out of breath there
+ * as at sea.  Laid again after %LF_MOVEMENT_INLAND_STEP metres, when
+ * pixels stream or when the water was cleared; #LfSession calls it every
+ * step.  See docs/world/wod-terrain.org, "Water volumes".
+ */
+void
+lf_movement_lay_inland_water(
+	LfMovement  *self,
+	LfOverworld *overworld
+);
+
+/**
  * lf_movement_get_water:
  * @self: an #LfMovement
  *

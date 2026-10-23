@@ -84,6 +84,11 @@ struct _LfMovement {
 	gint           breath_tally;   /* PlayerEntity.breathUpdateTally */
 	gint64         last_minute;    /* classic minute of the last fatigue loss */
 	gboolean       afloat_warned;  /* displayAfloatMessage */
+	/* pack-behaviours: the inland water laid around the player */
+	gboolean       inland_laid;
+	gfloat         inland_centre[3];
+	guint          inland_pixels;  /* the overworld's loaded pixels when laid */
+	guint          inland_regions; /* the regions laid */
 };
 
 G_DEFINE_FINAL_TYPE(LfMovement, lf_movement, G_TYPE_OBJECT)
@@ -691,6 +696,47 @@ on_origin_shifted(
 	(void)y;
 	(void)z;
 	lf_movement_refresh_water(LF_MOVEMENT(user_data));
+}
+
+void
+lf_movement_lay_inland_water(
+	LfMovement  *self,
+	LfOverworld *overworld
+){
+	gfloat feet[3];
+	gfloat dx;
+	gfloat dz;
+	guint loaded;
+
+	g_return_if_fail(LF_IS_MOVEMENT(self));
+
+	/* outside the streamed world: none */
+	if (overworld == NULL || self->motor == NULL) {
+		if (self->inland_laid) {
+			(void)lf_water_remove_level(self->water, LF_WATER_INLAND_LEVEL);
+			self->inland_laid = FALSE;
+		}
+		return;
+	}
+	lf_player_motor_get_position(self->motor, feet);
+	loaded = lf_overworld_get_loaded_count(overworld);
+	dx = feet[0] - self->inland_centre[0];
+	dz = feet[2] - self->inland_centre[2];
+	/* laid again when the player walked away from where it was laid,
+	 * pixels streamed, or something cleared it (a space change, a
+	 * floating origin shift, the sea's surface) */
+	if (self->inland_laid && dx * dx + dz * dz < LF_MOVEMENT_INLAND_STEP * LF_MOVEMENT_INLAND_STEP &&
+	    loaded == self->inland_pixels &&
+	    lf_water_count_level(self->water, LF_WATER_INLAND_LEVEL) == self->inland_regions)
+		return;
+	(void)lf_water_remove_level(self->water, LF_WATER_INLAND_LEVEL);
+	self->inland_regions = lf_overworld_fill_inland_water(overworld, self->water, feet, LF_MOVEMENT_INLAND_RADIUS,
+	                                                      LF_WATER_INLAND_LEVEL);
+	self->inland_laid = TRUE;
+	self->inland_pixels = loaded;
+	memcpy(self->inland_centre, feet, sizeof(feet));
+	if (self->motor != NULL)
+		lf_player_motor_set_water(self->motor, self->water);
 }
 
 LfWater *

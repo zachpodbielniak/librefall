@@ -581,6 +581,31 @@ set_chunk(
 }
 
 /*
+ * set_models_location:
+ * pack-behaviours: the material swaps of mod prefabs follow the map
+ * pixel's climate and region and the calendar's winter
+ * (lf_model_registry_set_location()), for the location and World of
+ * Daggerfall's placements built into it.
+ */
+static void
+set_models_location(
+	LfOverworld     *self,
+	LfTerrainSample *sample
+){
+	gint politic;
+	gint region;
+
+	politic = lf_terrain_sample_get_world_politic(sample);
+	region = politic >= 128 ? politic - 128 : -1;
+	if (lf_terrain_sample_get_location(sample) != NULL)
+		region = (gint)lf_location_get_region_index(lf_terrain_sample_get_location(sample));
+	lf_model_registry_set_location(lf_assets_get_model_registry(self->assets),
+	                               lf_terrain_sample_get_world_climate(sample) >= 0,
+	                               lf_terrain_sample_get_world_climate(sample), region,
+	                               lf_world_time_get_season(self->clock) == LF_WORLD_SEASON_WINTER);
+}
+
+/*
  * build_location:
  * Builds the pixel's location (without the flat ground plane: the
  * terrain carries the location's ground tiles) into a fresh scene, so
@@ -601,6 +626,7 @@ build_location(
 	lf_build_options_from_climate(&options, &settings,
 	                              lf_world_time_get_climate_season(self->clock));
 	options.ground = FALSE;
+	set_models_location(self, sample);
 	options.building_tint = self->building_tint;
 	options.building_tint_data = self->building_tint_data;
 	lf_build_options_apply_exteriors(&options, self->config, self->from_ship);
@@ -796,6 +822,7 @@ load_pixel_from(
 	/* World of Daggerfall's locations go into the pixel's scene, so its
 	 * collision chunk carries them and they leave with the pixel */
 	if (self->wod != NULL) {
+		set_models_location(self, sample);
 		rec->wod = lf_wod_locations_instantiate(self->wod, rec->scene, sample, self->blocks,
 		                                        lf_world_time_get_climate_season(self->clock),
 		                                        rec->anchor, &self->wod_stats);
@@ -1391,8 +1418,11 @@ lf_overworld_update(
 		rec = (PixelRecord *)value;
 		if (rec->scene != NULL) {
 			/* pack-finish: a mill turns by the clock's hour */
-			if (self->clock != NULL)
+			if (self->clock != NULL) {
 				lf_scene_set_hour(rec->scene, lf_world_time_get_hour(self->clock));
+				/* pack-behaviours: what exists in winter only follows the calendar */
+				lf_scene_set_season(rec->scene, lf_world_time_get_season(self->clock));
+			}
 			lf_scene_update(rec->scene, (gfloat)delta);
 		}
 	}
@@ -1730,6 +1760,31 @@ lf_overworld_get_ground_height(
 	if (out_height != NULL)
 		*out_height = (gfloat)((gdouble)height - origin[1]);
 	return TRUE;
+}
+
+guint
+lf_overworld_fill_inland_water(
+	LfOverworld  *self,
+	LfWater      *water,
+	const gfloat *centre,
+	gfloat        radius,
+	gint          level
+){
+	gdouble origin[3];
+	gdouble ax;
+	gdouble az;
+
+	g_return_val_if_fail(LF_IS_OVERWORLD(self), 0);
+	g_return_val_if_fail(LF_IS_WATER(water), 0);
+	g_return_val_if_fail(centre != NULL, 0);
+
+	if (self->look == NULL || !isfinite(centre[0]) || !isfinite(centre[2]) || !(radius > 0.0f))
+		return 0;
+	lf_streaming_plan_get_absolute_origin(self->plan, origin);
+	ax = (gdouble)centre[0] + origin[0];
+	az = (gdouble)centre[2] + origin[2];
+	return lf_world_look_fill_inland_water(self->look, water, origin, ax - radius, az - radius, ax + radius,
+	                                       az + radius, level);
 }
 
 gboolean

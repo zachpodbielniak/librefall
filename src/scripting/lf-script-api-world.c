@@ -1184,8 +1184,21 @@ host_world_water_surface(
 	position[0] = (gfloat)x;
 	position[1] = 0.0f;
 	position[2] = (gfloat)z;
-	if (collision != NULL && lf_collision_world_get_water_surface(collision, position, &surface))
+	if (collision != NULL && lf_collision_world_get_water_surface(collision, position, &surface)) {
 		lf_script_return_double(return_value, (gdouble)surface);
+		return TRUE;
+	}
+	/* pack-behaviours: else the player's water (the sea's surface and the
+	 * inland volumes laid round the player, lf_movement_lay_inland_water()) */
+	{
+		LfSession *session;
+		LfMovement *movement;
+
+		session = lf_script_api_require_session(LF_SCRIPT_API(user_data), "lf.world.water_surface", NULL);
+		movement = session != NULL ? lf_session_get_movement(session) : NULL;
+		if (movement != NULL && lf_water_get_surface(lf_movement_get_water(movement), position, &surface))
+			lf_script_return_double(return_value, (gdouble)surface);
+	}
 	return TRUE;
 }
 

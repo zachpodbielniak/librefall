@@ -213,6 +213,43 @@ lf_water_clear(LfWater *self)
 }
 
 guint
+lf_water_remove_level(
+	LfWater *self,
+	gint     level
+){
+	guint removed;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WATER(self), 0);
+
+	removed = 0;
+	for (i = self->regions->len; i > 0; i--) {
+		if (g_array_index(self->regions, Region, i - 1).level == level) {
+			g_array_remove_index(self->regions, i - 1);
+			removed++;
+		}
+	}
+	return removed;
+}
+
+guint
+lf_water_count_level(
+	LfWater *self,
+	gint     level
+){
+	guint n;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_WATER(self), 0);
+
+	n = 0;
+	for (i = 0; i < self->regions->len; i++)
+		if (g_array_index(self->regions, Region, i).level == level)
+			n++;
+	return n;
+}
+
+guint
 lf_water_get_region_count(LfWater *self)
 {
 	g_return_val_if_fail(LF_IS_WATER(self), 0);
