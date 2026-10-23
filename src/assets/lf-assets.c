@@ -1066,6 +1066,104 @@ lf_assets_get_material_map(
 	return texture;
 }
 
+/*
+ * lf_assets_load_sprite_glow:
+ * Daggerfall Unity lights a sprite with an `_Emission` map normally and
+ * adds the map on top (TextureReplacement's mobile billboard material:
+ * the emission keyword on, EmissionColor white, the map per record and
+ * frame).  The billboard batch has no emission slot, so the map becomes
+ * an unlit layer drawn over the lit sprite: colour the map's colour
+ * divided by its brightest channel, alpha that channel (0 where the map
+ * is transparent, as the pack's maps are outside the sprite).  Blended
+ * over the lit sprite this gives map + lit x (1 - alpha): the map's
+ * light added where it is bright, the lit sprite where it is black.
+ */
+GrlImage *
+lf_assets_load_sprite_glow(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	GError   **error
+){
+	g_autofree gchar *path = NULL;
+	g_autoptr(GrlImage) map = NULL;
+	const gchar *owner;
+	const guint8 *src;
+	guint8 *rgba;
+	GrlImage *image;
+	gsize size;
+	gsize n;
+	gsize i;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	owner = NULL;
+	path = lf_dfu_find_texture(self->vfs, archive, record, frame, LF_DFU_TEXTURE_MAP_EMISSION, &owner);
+	if (path == NULL)
+		return NULL;
+	map = lf_assets_load_replacement_png(path, owner, error);
+	if (map == NULL)
+		return NULL;
+	n = (gsize)grl_image_get_width(map) * (gsize)grl_image_get_height(map);
+	size = 0;
+	src = grl_image_get_pixels(map, &size);
+	if (src == NULL || size < n * 4) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: no RGBA pixels", path);
+		return NULL;
+	}
+	rgba = (guint8 *)g_malloc(n * 4);
+	for (i = 0; i < n; i++) {
+		guint peak;
+		guint c;
+
+		peak = 0;
+		if (src[i * 4 + 3] > 0)
+			peak = MAX(src[i * 4 + 0], MAX(src[i * 4 + 1], src[i * 4 + 2]));
+		for (c = 0; c < 3; c++)
+			rgba[i * 4 + c] = peak > 0 ? (guint8)MIN(255u, (src[i * 4 + c] * 255u + peak / 2u) / peak) : 0;
+		rgba[i * 4 + 3] = (guint8)peak;
+	}
+	image = grl_image_new_from_pixels(grl_image_get_width(map), grl_image_get_height(map),
+	                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, rgba);
+	g_free(rgba);
+	return image;
+}
+
+GrlTexture *
+lf_assets_get_sprite_glow(
+	LfAssets *self,
+	guint     archive,
+	guint     record,
+	guint     frame
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	GrlTexture *texture;
+	guint64 key;
+	guint64 *stored_key;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
+
+	/* a miss is cached too: most sprites have no map */
+	key = ((guint64)(LF_DFU_TEXTURE_MAP_EMISSION + 1) << 56) | TEXTURE_KEY(archive, record, frame, FALSE);
+	if (g_hash_table_lookup_extended(self->textures, &key, NULL, (gpointer *)&texture))
+		return texture;
+	image = lf_assets_load_sprite_glow(self, archive, record, frame, &error);
+	if (image == NULL && error != NULL)
+		g_warning("replacements: %s; the sprite is drawn without its glow", error->message);
+	texture = image != NULL ? grl_texture_new_from_image(image) : NULL;
+	if (texture != NULL) {
+		grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_POINT);
+		grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_CLAMP);
+		lrg_texture_set_sampling(texture, (LrgTextureSampling)self->sampling);
+	}
+	stored_key = g_new(guint64, 1);
+	*stored_key = key;
+	g_hash_table_insert(self->textures, stored_key, texture);
+	return texture;
+}
+
 LfArch3dFile *
 lf_assets_get_arch3d(
 	LfAssets  *self,

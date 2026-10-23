@@ -184,7 +184,9 @@ lf_casting_distance_to_entity(
 /*
  * lf_casting_candidates:
  * Every living entity a spell of @session can reach: the entity
- * manager's entities and the player (who is not in the manager).
+ * manager's entities and the player (who is not in the manager), and
+ * the dead whose bodies spells still strike (lf_entity_get_corpse_health(),
+ * foes.expansion).
  * Transfer container; the entities are referenced.
  */
 GPtrArray *

@@ -592,7 +592,8 @@ lf_entity_set_hook_bus(
  * "source" (nick), "target-load-id", "target-kind", "attacker-load-id"
  * (when there is one) and the target as subject; reads "amount" back
  * (clamped to 0 ..), applies it, fires #LfEntity::damaged, and kills the
- * entity at 0 health.  A dead entity takes no damage.  `debug.god-mode`
+ * entity at 0 health.  A dead entity takes no damage, except spell
+ * damage on its corpse health (lf_entity_set_corpse_health()).  `debug.god-mode`
  * makes the player's hits apply 0 (#LfPlayer).
  *
  * Returns: the damage applied
@@ -711,6 +712,34 @@ lf_entity_revive(
 	LfEntity *self,
 	gint      health
 );
+
+/**
+ * lf_entity_set_corpse_health:
+ * @self: an #LfEntity
+ * @health: hit points of its body once dead (0: none)
+ *
+ * A dead entity whose body can still be struck (foes.expansion: a corpse
+ * that gets back up, docs/entity/enemy-expansion.org): spells reach it
+ * (lf_casting_candidates()) and lf_entity_damage() lowers this pool
+ * with spell damage (%LF_DAMAGE_SOURCE_SPELL) instead of the health,
+ * without the damage hooks; any other source does nothing, weapons
+ * never strike the dead.  lf_entity_revive() clears it.
+ */
+void
+lf_entity_set_corpse_health(
+	LfEntity *self,
+	gint      health
+);
+
+/**
+ * lf_entity_get_corpse_health:
+ * @self: an #LfEntity
+ *
+ * Returns: the hit points left to its dead body (0 while alive, or when
+ *   its body cannot be struck)
+ */
+gint
+lf_entity_get_corpse_health(LfEntity *self);
 
 /**
  * lf_entity_set_max_magicka:

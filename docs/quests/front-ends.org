@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall quests formats
 #+created: 2026-10-16T00:00:00-04:00
-#+updated: 2026-10-16T22:00:00-04:00
+#+updated: 2026-10-23T12:00:00-04:00
 #+version: 0.2.0
 
 * Classic front end (=lf-quest-qbn.c=)
@@ -52,7 +52,7 @@ A port of Daggerfall Unity's parser (=Questing/Parser.cs=, =Task.cs=, the resour
 
 ** Tables (=LfQuestDfuTables=)
 
-The name tables come from the user's Daggerfall Unity install, never from librefall: =Quests-Places=, =-Foes=, =-Items=, =-Factions=, =-GlobalVars= and =-StaticMessages= are required, =-Diseases=, =-Spells= and =-Sounds= optional.  The format is =Table.cs='s: =schema: a,*b= (=*= marks the key, =$= string literals), =-= comment lines, =//= inline comments, comma rows, decimal or =0x= numbers, case-sensitive keys, first row wins on duplicates.  =lf_quest_dfu_find_tables_dir()= / =lf_quest_dfu_find_quests_dir()= accept the install root, its =StreamingAssets= or the =Quests= directory.
+The name tables come from the user's Daggerfall Unity install, never from librefall: =Quests-Places=, =-Foes=, =-Items=, =-Factions=, =-GlobalVars= and =-StaticMessages= are required, =-Diseases=, =-Spells= and =-Sounds= optional.  The format is =Table.cs='s: =schema: a,*b= (=*= marks the key, =$= string literals), =-= comment lines, =//= inline comments, comma rows, decimal or =0x= numbers, case-sensitive keys, first row wins on duplicates.  =lf_quest_dfu_find_tables_dir()= / =lf_quest_dfu_find_quests_dir()= accept the install root, its =StreamingAssets= or the =Quests= directory.  Mods add rows to a loaded table as =Table.AddIntoTable= does (=lf_quest_dfu_tables_add_rows()=: rows in the table's schema, a key the table has keeping its row, nothing added when a row does not fit): with =foes.expansion= on the session adds the enemy pack's new enemies to =Quests-Foes= (=<id>, <Name_With_Underscores>=) when it makes the quest library, so quest texts can name them ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]], "Quest foes").
 
 ** Parsing
 

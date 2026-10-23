@@ -340,6 +340,20 @@ lf_mobile_billboard_draw(
 #define LF_MOBILE_BILLBOARD_SPECTRAL_ALPHA (160)
 
 /**
+ * lf_mobile_billboard_casts_shadow:
+ * @self: a #LfMobileBillboard
+ *
+ * Whether the sprite casts a shadow (video.billboard-shadows): not for
+ * a definition with NoShadow (Daggerfall Unity's MobileEnemy.NoShadow:
+ * wisps, ghosts, an enemy pack's NoShadow column), which still receives
+ * the sun's shadows.
+ *
+ * Returns: %FALSE for a NoShadow definition
+ */
+gboolean
+lf_mobile_billboard_casts_shadow(LfMobileBillboard *self);
+
+/**
  * lf_mobile_billboard_get_glow:
  * @self: an #LfMobileBillboard
  * @out_rgb: (out caller-allocates) (array fixed-size=3) (optional):

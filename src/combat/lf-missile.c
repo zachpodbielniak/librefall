@@ -222,7 +222,7 @@ deliver(
 		LfEntity *entity;
 
 		entity = LF_ENTITY(g_ptr_array_index(targets, i));
-		if (lf_entity_is_dead(entity))
+		if (lf_entity_is_dead(entity) && lf_entity_get_corpse_health(entity) <= 0)
 			continue;
 		lf_effect_manager_receive_spell(lf_entity_get_effects(entity), self->bundle);
 		delivered++;

@@ -33,10 +33,20 @@
 #                           it is (data/tables/enemy-spells.yaml, Daggerfall
 #                           Unity's EnemyEntity lists); "Class" is the class
 #                           enemies' sets by level
-#   equipment-tables        the names an EquipmentTable cell gives: the
-#                           classic class (mobile id, DFU ClassCareers + 128;
-#                           Guard the city watch) whose starting equipment
-#                           rules arm the enemy
+#   attack-chance-defaults  ChanceForAttack2 and ChanceForAttack3 when the
+#                           cell is empty but the sequence is given (the
+#                           pack's own defaults, 50 and 25)
+#   default-tables          the name of each random encounter index's
+#                           classic table, 0 .. 37 (Default<DungeonType>,
+#                           DefaultUnderwater, Default<Climate>CityNight /
+#                           Day / Night): a pack row of that name replaces
+#                           the classic list among the index's candidates,
+#                           any other name adds one; without a row the
+#                           classic list stays one of the candidates
+#   messages                the corpse that gets back up: the line when a
+#                           new one rises (%s the enemy's name) and the
+#                           line when its corpse is burnt to ash (%s the
+#                           name: Daggerfall Unity's "thingJustDied")
 #   on-hit                  what an OnHit code does when the enemy's blow
 #                           lands: `mobile` takes that classic monster's
 #                           rule (data/tables/diseases.yaml monster-hits:
@@ -57,7 +67,7 @@
 #
 # See docs/entity/enemy-expansion.org.
 provenance:
-  source: "librefall; spell-frames and ranged-attack-frames from Daggerfall Unity Assets/Scripts/Utility/EnemyBasics.cs"
+  source: "librefall; the encounter-table names, the attack chance defaults and the corpse messages as Daggerfall Enemy Expansion (Kab and Kamer) behaves; spell-frames and ranged-attack-frames from Daggerfall Unity Assets/Scripts/Utility/EnemyBasics.cs"
   license: "AGPL-3.0-or-later; the two frame sequences MIT, Copyright (C) 2009-2023 Daggerfall Workshop"
   notes: "file names, setting keys and the on-hit codes as the packs ship them; no enemy of a pack is copied here"
 data:
@@ -87,26 +97,20 @@ data:
     DaedraLord: 31
     Lich: 32
     AncientLich: 33
-  equipment-tables:
-    Mage: 128
-    Spellsword: 129
-    Battlemage: 130
-    Sorcerer: 131
-    Healer: 132
-    Nightblade: 133
-    Bard: 134
-    Burglar: 135
-    Rogue: 136
-    Acrobat: 137
-    Thief: 138
-    Assassin: 139
-    Monk: 140
-    Archer: 141
-    Ranger: 142
-    Barbarian: 143
-    Warrior: 144
-    Knight: 145
-    Guard: 146
+  attack-chance-defaults: [50, 25]
+  default-tables: [DefaultCrypt, DefaultOrcStronghold, DefaultHumanStronghold, DefaultPrison,
+    DefaultDesecratedTemple, DefaultMine, DefaultNaturalCave, DefaultCoven, DefaultVampireHaunt,
+    DefaultLaboratory, DefaultHarpyNest, DefaultRuinedCastle, DefaultSpiderNest,
+    DefaultGiantStronghold, DefaultDragonsDen, DefaultBarbarianStronghold, DefaultVolcanicCaves,
+    DefaultScorpionNest, DefaultCemetery, DefaultUnderwater, DefaultDesertCityNight,
+    DefaultDesertDay, DefaultDesertNight, DefaultMountainCityNight, DefaultMountainDay,
+    DefaultMountainNight, DefaultRainforestCityNight, DefaultRainforestDay, DefaultRainforestNight,
+    DefaultSubtropicalCityNight, DefaultSubtropicalDay, DefaultSubtropicalNight,
+    DefaultWoodlandsCityNight, DefaultWoodlandsDay, DefaultWoodlandsNight, DefaultHauntedCityNight,
+    DefaultHauntedDay, DefaultHauntedNight]
+  messages:
+    recovered: "The %s has recovered from its injuries."
+    burnt: "%s just died."
   on-hit:
     - {code: 1, mobile: 0}
     - {code: 2, mobile: 3}

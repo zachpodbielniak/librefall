@@ -1421,6 +1421,11 @@ create_quests(LfSession *self)
 		if (self->quest_library == NULL)
 			g_message("session: no quests: %s", error->message);
 	}
+	/* foes.expansion: the pack's new enemies are quest foes by name */
+	if (self->quest_library != NULL && self->enemies != NULL &&
+	    lf_quest_library_get_tables(self->quest_library) != NULL)
+		lf_enemy_expansion_register_quest_foes(self->enemies,
+		                                       lf_quest_library_get_tables(self->quest_library));
 
 	self->quest_world = lf_quest_session_world_new(self);
 	self->quest_machine = lf_quest_machine_new(LF_QUEST_WORLD(self->quest_world));

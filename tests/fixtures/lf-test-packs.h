@@ -48,7 +48,14 @@ G_BEGIN_DECLS
  *   career "Goblin" (Strength 77, Fire Immune) and "Druid"
  *   ClassicMonsterReplacement: id 0 MaxHealth 99, Team Nymphs
  *   DefaultTableReplacement: table 0 = 256 everywhere but slot 3 (257,
- *     which is left out: the classic entry stays) and slot 4 (384) */
+ *     which is left out: the classic entry stays) and slot 4 (384);
+ *     "TestCave" (6, all 258), "TestTwin" ({19; 6}, all 259), "TestDune"
+ *     ({21; 20}, all 260), "TestMoved" (7, all 256, then moved to 8: all 384),
+ *     "TestShort" (8, too few columns: skipped).  Index 6 so has three
+ *     candidates (TestCave, TestTwin, the classic DefaultNaturalCave),
+ *     19, 20, 21 and 8 two (the pack's, then the classic one), 7 none
+ *   monster 258 also has NoShadow; monster 260 has attack sequences 2
+ *     and 3 without their chances (the defaults 50 and 25) */
 #define LF_TEST_PACKS_MONSTER        (256)
 #define LF_TEST_PACKS_MISSING        (257)
 #define LF_TEST_PACKS_CLASS          (384)
@@ -66,6 +73,11 @@ GBytes *lf_test_packs_enemy_bundle(void);
 
 /* the enemy pack loose under @dir (Text/, Textures/), as lf-dump writes it */
 void lf_test_packs_enemy_write_loose(const gchar *dir);
+
+/* Textures/1600_0-0_Emission.png under @dir: the 8 x 16 frame's map,
+ * rows 0-3 transparent, rows 4-7 opaque black (no glow), rows 8-15
+ * opaque (200, 100, 50) (glows) */
+void lf_test_packs_enemy_write_emission(const gchar *dir);
 
 /* modsettings.json under @dir with DisableTrollRespawn = @respawn_off */
 void lf_test_packs_enemy_write_settings(const gchar *dir, gboolean respawn_off);

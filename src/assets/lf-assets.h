@@ -453,6 +453,53 @@ lf_assets_get_window_emission(
 );
 
 /**
+ * lf_assets_load_sprite_glow:
+ * @self: an #LfAssets
+ * @archive: a sprite archive (classic or a pack's custom one)
+ * @record: record index
+ * @frame: frame index
+ * @error: return location for a #GError
+ *
+ * The glow layer of a sprite frame that a pack gives an `_Emission`
+ * map (`<archive>_<record>-<frame>_Emission.png`, Daggerfall Enemy
+ * Expansion's will-o'-wisp and hell hound): the map's colour at full
+ * strength with its brightness as alpha, drawn unlit over the lit
+ * sprite so only what the map lights glows (docs/entity/billboards.org).
+ *
+ * Returns: (transfer full) (nullable): the layer, or %NULL (without
+ *   @error) when no pack has a map for the frame, or with @error when
+ *   the map cannot be read
+ */
+GrlImage *
+lf_assets_load_sprite_glow(
+	LfAssets  *self,
+	guint      archive,
+	guint      record,
+	guint      frame,
+	GError   **error
+);
+
+/**
+ * lf_assets_get_sprite_glow:
+ * @self: an #LfAssets
+ * @archive: a sprite archive
+ * @record: record index
+ * @frame: frame index
+ *
+ * lf_assets_load_sprite_glow() uploaded once and cached (a frame
+ * without a map is cached too).  Requires a graphics context.
+ *
+ * Returns: (transfer none) (nullable): the glow texture, or %NULL
+ */
+GrlTexture *
+lf_assets_get_sprite_glow(
+	LfAssets *self,
+	guint     archive,
+	guint     record,
+	guint     frame
+);
+
+/**
  * lf_assets_get_arch3d:
  * @self: an #LfAssets
  * @error: return location for a #GError

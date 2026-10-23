@@ -75,6 +75,10 @@ struct _LfEntityManager {
 	/* classic's per-dungeon random enemy slots, for the dungeon (location
 	 * id), dungeon type and player level they were drawn for */
 	gboolean          slots_valid;
+	gboolean          tables_valid;   /* enemy packs: the dungeon whose tables are selected */
+	guint32           tables_unknown2;
+	gint              tables_region;
+	gint              tables_type;
 	guint16           slots_seed;
 	gint              slots_type;
 	gint              slots_level;
@@ -691,6 +695,37 @@ spawn_random_for(
 }
 
 /*
+ * select_dungeon_tables:
+ * An enemy pack giving the dungeon's type (and the underwater list)
+ * several encounter tables picks one per dungeon, seeded by the dungeon
+ * record (lf_enemy_catalog_select_dungeon_encounters(): Daggerfall Enemy
+ * Expansion at the dungeon's entry), before its markers draw; once per
+ * dungeon, the classic slots drawn again after it.
+ */
+static void
+select_dungeon_tables(
+	LfEntityManager              *self,
+	gint                          type,
+	gint                          region,
+	const LfLocationRecordHeader *header
+){
+	if (self->tables_valid && self->tables_unknown2 == header->unknown2 &&
+	    self->tables_region == region && self->tables_type == type)
+		return;
+	self->tables_valid = TRUE;
+	self->tables_unknown2 = header->unknown2;
+	self->tables_region = region;
+	self->tables_type = type;
+	if (type < 0 || type >= LF_ENCOUNTERS_TABLE_UNDERWATER)
+		return;
+	if (lf_enemy_catalog_select_dungeon_encounters(self->catalog, (guint)type, header->unknown2, region) >= 0)
+		self->slots_valid = FALSE;
+	if (lf_enemy_catalog_select_dungeon_encounters(self->catalog, LF_ENCOUNTERS_TABLE_UNDERWATER,
+	                                               header->unknown2, region) >= 0)
+		self->slots_valid = FALSE;
+}
+
+/*
  * random_marker_enemy:
  * The enemy of a random RDB enemy marker.  Classic (DFU RDBLayout
  * AddRandomRDBEnemyClassic): the dungeon's 256 slots drawn once from its
@@ -717,6 +752,13 @@ random_marker_enemy(
 
 	type = dungeon_type(self);
 	level = player_level(self);
+	location = self->world != NULL && self->wild_table == NOT_WILD ? lf_world_get_location(self->world)
+	                                                               : NULL;
+	header = location != NULL && lf_location_has_dungeon(location)
+	         ? lf_location_get_dungeon_header(location) : NULL;
+	if (header != NULL)
+		select_dungeon_tables(self, type, lf_location_get_region_index(location), header);
+
 	alternate = FALSE;
 	if (self->config != NULL)
 		g_object_get(self->config, "enhancements-alternate-random-enemy-selection", &alternate, NULL);
@@ -729,10 +771,6 @@ random_marker_enemy(
 		return self->wild_table < 0 ? -1 :
 		       lf_enemy_catalog_pick_random_encounter(self->catalog, self->wild_table, level, water,
 		                                              random);
-
-	location = self->world != NULL ? lf_world_get_location(self->world) : NULL;
-	header = location != NULL && lf_location_has_dungeon(location)
-	         ? lf_location_get_dungeon_header(location) : NULL;
 	if (header == NULL)
 		return lf_enemy_catalog_pick_random_encounter(self->catalog, type, level, water, random);
 

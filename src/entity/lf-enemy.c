@@ -49,6 +49,7 @@ struct _LfEnemy {
 	gchar             *kind_name;    /* the catalog's name, before any special name */
 	gboolean           defender;     /* a town watch defender (U12.4) */
 	gboolean           burnt;        /* a corpse that stays down (foes.expansion) */
+	gdouble            respawn_left; /* seconds before its corpse gets back up, -1 none (saved) */
 	gboolean           quest_foe;    /* G9: a quest spawned it (not saved) */
 	gboolean           hidden;       /* M19: not drawn (lf_enemy_set_drawn()) */
 	gdouble            power_clocks[LF_ENEMY_CLOCK_COUNT]; /* champion power cycles (saved) */
@@ -258,6 +259,10 @@ lf_enemy_save_state(
 	/* the same for a burnt corpse (foes.expansion): absent reads as not */
 	if (self->burnt)
 		g_variant_dict_insert(dict, "burnt", "b", TRUE);
+	/* and for a corpse waiting to get back up: the time it has left (an
+	 * older record without the key waits the whole time again) */
+	if (self->respawn_left >= 0.0)
+		g_variant_dict_insert(dict, "respawn-left", "d", self->respawn_left);
 }
 
 /* reads them back; the mobile id must be the enemy's own */
@@ -289,6 +294,9 @@ lf_enemy_restore_state(
 		self->defender = FALSE;
 	if (!g_variant_dict_lookup(dict, "burnt", "b", &self->burnt))
 		self->burnt = FALSE;
+	if (!g_variant_dict_lookup(dict, "respawn-left", "d", &self->respawn_left) ||
+	    !(self->respawn_left >= 0.0))
+		self->respawn_left = -1.0;
 	return restore_foe(self, dict, error);
 }
 
@@ -309,6 +317,7 @@ lf_enemy_init(LfEnemy *self)
 	self->hostile = TRUE;
 	self->rank = LF_FOE_RANK_PLAIN;
 	self->damage_scale = 1.0;
+	self->respawn_left = -1.0;
 }
 
 gint
@@ -413,6 +422,24 @@ lf_enemy_set_burnt(
 	g_return_if_fail(LF_IS_ENEMY(self));
 
 	self->burnt = burnt;
+}
+
+gdouble
+lf_enemy_get_respawn_left(LfEnemy *self)
+{
+	g_return_val_if_fail(LF_IS_ENEMY(self), -1.0);
+
+	return self->respawn_left;
+}
+
+void
+lf_enemy_set_respawn_left(
+	LfEnemy *self,
+	gdouble  seconds
+){
+	g_return_if_fail(LF_IS_ENEMY(self));
+
+	self->respawn_left = seconds >= 0.0 ? seconds : -1.0;
 }
 
 gboolean

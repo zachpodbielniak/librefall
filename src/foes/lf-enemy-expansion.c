@@ -18,6 +18,12 @@
  * RandomEncounters tables (lf_enemy_catalog_set_encounters).  Nothing of
  * the pack is committed: the files are the player's.
  *
+ * The pack's own C# is public (the Daggerfall Bestiary Project on
+ * GitHub) but carries no licence: it was read as a behaviour reference
+ * only (how its encounter tables are picked, what its troll corpse is,
+ * when EquipmentTable applies, its attack chance defaults, its quest
+ * foes) and nothing of it is copied; this file is librefall's own.
+ *
  * See docs/entity/enemy-expansion.org.
  */
 
@@ -37,6 +43,9 @@
 
 /* the catalog data holding what one load applied (column report) */
 #define REPORT_KEY "lf-enemy-expansion-report"
+
+/* the catalog data holding the new enemies' quest foe rows (id -> row) */
+#define QUEST_FOES_KEY "lf-enemy-expansion-quest-foes"
 
 /* WeaponMaterialTypes member names after None (Iron = 0) */
 static const gchar * const metal_names[] = {
@@ -706,17 +715,18 @@ read_extras(
 		report_column(report, "NoBlood", TRUE);
 	}
 
-	/* --- EquipmentTable: the class whose equipment rules arm it --- */
+	/*
+	 * --- EquipmentTable: read, not applied.  The pack uses it only with
+	 * Roleplay & Realism: Items' realistic enemy equipment (that mod's
+	 * per-class kits, not ported); otherwise every enemy, its new classes
+	 * too, is armed by Daggerfall Unity's stock rules for its own mobile
+	 * id, which is what librefall does.  Counted, never applied. ---
+	 */
 	text = sheet_field(sheet, r, "EquipmentTable", &field);
 	if (text[0] != '\0') {
-		if (table_map_int(tables, "equipment-tables", text, &value)) {
-			def->equipment_id = value;
-			report_column(report, "EquipmentTable", TRUE);
-		} else {
-			g_message("enemy expansion: id %d: EquipmentTable \"%s\" is not a class librefall "
-			          "knows; it is armed as itself", def->id, text);
-			report_column(report, "EquipmentTable", FALSE);
-		}
+		g_debug("enemy expansion: id %d: EquipmentTable \"%s\" needs Roleplay & Realism's "
+		        "realistic equipment; armed by the stock rules", def->id, text);
+		report_column(report, "EquipmentTable", FALSE);
 	}
 }
 
@@ -731,6 +741,7 @@ read_common(
 	g_autofree gchar *field = NULL;
 	gint frames[LF_MOBILE_ENEMY_MAX_FRAMES];
 	const gchar *text;
+	gint chance_defaults[LF_MOBILE_ENEMY_MAX_FRAMES];
 	gboolean no_spell_anims;
 	guint n;
 	guint v;
@@ -781,6 +792,9 @@ read_common(
 		def->gender = LF_MOBILE_GENDER_FEMALE;
 
 	/* --- the attack sequences: PrimaryAttackAnimFrames, 2 and 3 --- */
+	chance_defaults[0] = 50;
+	chance_defaults[1] = 25;
+	(void)table_frames(tables, "attack-chance-defaults", chance_defaults);
 	memset(def->n_attack_frames, 0, sizeof(def->n_attack_frames));
 	memset(def->attack_chances, 0, sizeof(def->attack_chances));
 	for (v = 0; v < 3; v++) {
@@ -792,9 +806,12 @@ read_common(
 		n = value_frames(sheet_field(sheet, r, column, &field), frames);
 		memcpy(&def->attack_frames[v * LF_MOBILE_ENEMY_MAX_FRAMES], frames, n * sizeof(gint));
 		def->n_attack_frames[v] = n;
+		/* a sequence without its chance takes the pack's default (50 for
+		 * the second, 25 for the third) */
 		if (v > 0) {
 			chance = g_strdup_printf("ChanceForAttack%u", v + 1);
-			def->attack_chances[v] = n > 0 ? value_int(sheet_field(sheet, r, chance, &field), 0) : 0;
+			def->attack_chances[v] = n > 0 ? value_int(sheet_field(sheet, r, chance, &field),
+			                                           chance_defaults[v - 1]) : 0;
 		}
 	}
 
@@ -1112,6 +1129,21 @@ typedef struct {
 	guint tables;
 } Counts;
 
+/* the quest foe rows of @catalog's last load, made when missing */
+static GHashTable *
+quest_foes_of(LfEnemyCatalog *catalog)
+{
+	GHashTable *rows;
+
+	rows = (GHashTable *)g_object_get_data(G_OBJECT(catalog), QUEST_FOES_KEY);
+	if (rows == NULL) {
+		rows = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+		g_object_set_data_full(G_OBJECT(catalog), QUEST_FOES_KEY, rows,
+		                       (GDestroyNotify)g_hash_table_unref);
+	}
+	return rows;
+}
+
 /* adds every row of @sheets (monsters, or classes when @classes) */
 static void
 add_new_enemies(
@@ -1186,6 +1218,16 @@ add_new_enemies(
 			lf_enemy_catalog_insert(catalog, def, career);
 			g_hash_table_remove(skipped, GINT_TO_POINTER(id));
 			counts->added++;
+
+			/* --- its row for quests: "<id>, <Name_with_underscores>"
+			 * (lf_enemy_expansion_register_quest_foes()) --- */
+			if (name[0] != '\0') {
+				g_autofree gchar *quest_name = NULL;
+
+				quest_name = g_strdelimit(g_strdup(name), " ", '_');
+				g_hash_table_replace(quest_foes_of(catalog), GINT_TO_POINTER(id),
+				                     g_strdup_printf("%d, %s", id, quest_name));
+			}
 		}
 	}
 }
@@ -1264,60 +1306,294 @@ change_classic(
 	}
 }
 
-/* DefaultTableReplacement: the 20 entries of the tables a row names */
+/*
+ * The encounter tables.  Daggerfall Enemy Expansion keeps tables by name
+ * (DefaultTableReplacement's first column), each listed under the
+ * indices of its "Table Indices"; an index may so have several.  A row
+ * whose name is already known replaces that table's entries (and, when
+ * it gives other indices, moves it: off its old indices, onto the end of
+ * the new ones' lists); a new name is a new table.  The classic list of
+ * each index is a table too, named by the table's default-tables
+ * (DefaultCrypt ...), added after the pack's rows unless a row has that
+ * name.  The order of each index's list is what the seeded dungeon pick
+ * indexes, so it is kept as rows come (docs/entity/enemy-expansion.org,
+ * "Encounter tables").
+ */
+typedef struct {
+	gchar    *name;      /* as the row spells it */
+	GArray   *indices;   /* guint */
+	GArray   *ids;       /* gint, the entries */
+	gboolean  from_pack; /* a row gave it (not only the classic list) */
+} NamedTable;
+
+static void
+named_table_free(NamedTable *table)
+{
+	g_free(table->name);
+	g_array_unref(table->indices);
+	g_array_unref(table->ids);
+	g_free(table);
+}
+
+/* "9", "{19, 20}", "[1;2]": the indices of a row (empty: none given) */
+static GArray *
+parse_indices(const gchar *text)
+{
+	g_auto(GStrv) parts = NULL;
+	g_autofree gchar *inner = NULL;
+	GArray *out;
+	guint i;
+
+	out = g_array_new(FALSE, FALSE, sizeof(guint));
+	inner = g_strdup(text != NULL ? text : "");
+	g_strdelimit(inner, "{}[]", ' ');
+	parts = g_strsplit_set(inner, ",; |", -1);
+	for (i = 0; parts[i] != NULL; i++) {
+		gint index;
+
+		if (parts[i][0] == '\0')
+			continue;
+		index = value_int(parts[i], -1);
+		if (index >= 0) {
+			guint u;
+
+			u = (guint)index;
+			g_array_append_val(out, u);
+		}
+	}
+	return out;
+}
+
+/* an index's lists (NULL: none); the tables are @named's */
+static void
+free_lists(gpointer data)
+{
+	if (data != NULL)
+		g_ptr_array_unref((GPtrArray *)data);
+}
+
+/* the lists of index @index (made when missing) */
+static GPtrArray *
+index_lists(
+	GPtrArray *by_index,
+	guint      index
+){
+	if (index >= by_index->len)
+		g_ptr_array_set_size(by_index, index + 1);
+	if (g_ptr_array_index(by_index, index) == NULL)
+		g_ptr_array_index(by_index, index) = g_ptr_array_new();
+	return (GPtrArray *)g_ptr_array_index(by_index, index);
+}
+
+static gboolean
+same_indices(
+	GArray *a,
+	GArray *b
+){
+	return a->len == b->len && memcmp(a->data, b->data, a->len * sizeof(guint)) == 0;
+}
+
+/* one row of a DefaultTableReplacement sheet into @named / @by_index */
+static void
+read_table_row(
+	const Sheet *sheet,
+	guint        r,
+	gboolean     has_indices,
+	GHashTable  *named,
+	GPtrArray   *by_index
+){
+	g_autoptr(GArray) indices = NULL;
+	g_autofree gchar *key = NULL;
+	gchar **fields;
+	NamedTable *table;
+	guint first;
+	guint n;
+	guint i;
+
+	fields = (gchar **)g_ptr_array_index(sheet->rows, r);
+	n = g_strv_length(fields);
+	/* the pack needs a name and 20 entries (21 columns); shorter rows
+	 * are logged and skipped as it does */
+	if (n < 21 || g_strstrip(fields[0])[0] == '\0') {
+		g_message("enemy expansion: %s: row %u has too few columns; it is skipped", sheet->path, r + 1);
+		return;
+	}
+	first = has_indices ? 2 : 1;
+	indices = has_indices ? parse_indices(fields[1]) : g_array_new(FALSE, FALSE, sizeof(guint));
+	key = g_ascii_strdown(fields[0], -1);
+	table = (NamedTable *)g_hash_table_lookup(named, key);
+	if (table == NULL) {
+		if (!has_indices || indices->len == 0) {
+			g_message("enemy expansion: %s: table \"%s\" names no table indices; it is skipped",
+			          sheet->path, fields[0]);
+			return;
+		}
+		table = g_new0(NamedTable, 1);
+		table->name = g_strdup(fields[0]);
+		table->indices = g_array_ref(indices);
+		table->ids = g_array_new(FALSE, FALSE, sizeof(gint));
+		g_hash_table_insert(named, g_steal_pointer(&key), table);
+		for (i = 0; i < table->indices->len; i++)
+			g_ptr_array_add(index_lists(by_index, g_array_index(table->indices, guint, i)), table);
+	} else if (indices->len > 0 && !same_indices(indices, table->indices)) {
+		/* moved: off the old indices, onto the end of the new ones */
+		for (i = 0; i < table->indices->len; i++)
+			g_ptr_array_remove(index_lists(by_index, g_array_index(table->indices, guint, i)), table);
+		g_array_unref(table->indices);
+		table->indices = g_array_ref(indices);
+		for (i = 0; i < table->indices->len; i++)
+			g_ptr_array_add(index_lists(by_index, g_array_index(table->indices, guint, i)), table);
+	}
+
+	/* --- the entries (an unreadable one is -1: the classic slot) --- */
+	table->from_pack = TRUE;
+	g_array_set_size(table->ids, 0);
+	for (i = first; i < n; i++) {
+		gint id;
+
+		id = value_int(g_strstrip(fields[i]), -1);
+		g_array_append_val(table->ids, id);
+	}
+}
+
+/* the classic list of @index as the table named @name (no pack row has it) */
+static void
+add_default_table(
+	LfEnemyCatalog *catalog,
+	GHashTable     *named,
+	GPtrArray      *by_index,
+	guint           index,
+	const gchar    *name
+){
+	g_autofree gchar *key = NULL;
+	const gint *classic;
+	NamedTable *table;
+	guint length;
+	guint u;
+
+	key = g_ascii_strdown(name, -1);
+	if (g_hash_table_contains(named, key))
+		return;
+	classic = lf_enemy_catalog_get_classic_encounters(catalog, index, &length);
+	if (classic == NULL)
+		return;
+	table = g_new0(NamedTable, 1);
+	table->name = g_strdup(name);
+	table->indices = g_array_new(FALSE, FALSE, sizeof(guint));
+	u = index;
+	g_array_append_val(table->indices, u);
+	table->ids = g_array_new(FALSE, FALSE, sizeof(gint));
+	g_array_append_vals(table->ids, classic, length);
+	g_hash_table_insert(named, g_steal_pointer(&key), table);
+	g_ptr_array_add(index_lists(by_index, index), table);
+}
+
+/*
+ * replace_encounters:
+ * Every index a pack names gets its candidate lists in the catalog
+ * (lf_enemy_catalog_add_encounter_candidate(), an entry naming an enemy
+ * the catalog lacks keeping the classic list's entry in that slot) and
+ * its first one selected until a dungeon entry or a climate change picks
+ * again (lf_enemy_expansion_attach()).
+ */
 static void
 replace_encounters(
 	LfEnemyCatalog *catalog,
+	LfTables       *tables,
 	GPtrArray      *sheets,
 	Counts         *counts
 ){
+	g_autoptr(GHashTable) named = NULL;
+	g_autoptr(GPtrArray) by_index = NULL;
+	g_autoptr(GVariant) defaults = NULL;
 	guint s;
+	guint t;
 
+	named = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)named_table_free);
+	by_index = g_ptr_array_new_with_free_func(free_lists);
+
+	/* --- the pack's rows, every mod's sheet bottom first --- */
 	for (s = 0; s < sheets->len; s++) {
 		Sheet *sheet;
+		gboolean has_indices;
 		guint r;
 
 		sheet = (Sheet *)g_ptr_array_index(sheets, s);
-		for (r = 1; r < sheet->rows->len; r++) {
-			g_autofree gchar *field = NULL;
-			g_auto(GStrv) indices = NULL;
-			gint ids[ENCOUNTER_SLOTS];
-			guint n;
-			guint t;
-
-			/* --- the entries; an id the catalog lacks keeps the slot --- */
-			for (n = 0; n < ENCOUNTER_SLOTS; n++) {
-				g_autofree gchar *column = NULL;
-
-				column = g_strdup_printf("%u", n + 1);
-				ids[n] = value_int(sheet_field(sheet, r, column, &field), -1);
-			}
-
-			/* --- "Table Indices": one or more table numbers --- */
-			indices = g_strsplit_set(sheet_field(sheet, r, "Table Indices", &field), " ;|", -1);
-			for (t = 0; indices[t] != NULL; t++) {
-				const gint *classic;
-				gint merged[ENCOUNTER_SLOTS];
-				guint length;
-				gint table;
-
-				table = value_int(indices[t], -1);
-				if (table < 0)
-					continue;
-				classic = lf_enemy_catalog_get_encounters(catalog, (guint)table, &length);
-				if (classic == NULL || length == 0) {
-					g_debug("enemy expansion: no encounter table %d to replace", table);
-					continue;
-				}
-				for (n = 0; n < ENCOUNTER_SLOTS; n++) {
-					merged[n] = ids[n];
-					if (merged[n] < 0 || lf_enemy_catalog_lookup(catalog, merged[n]) == NULL)
-						merged[n] = classic[MIN(n, length - 1)];
-				}
-				if (lf_enemy_catalog_set_encounters(catalog, (guint)table, merged, ENCOUNTER_SLOTS))
-					counts->tables++;
-			}
+		if (sheet->columns < 21) {
+			g_message("enemy expansion: %s: a table file needs 21 columns or more; it is skipped",
+			          sheet->path);
+			continue;
 		}
+		has_indices = sheet_column(sheet, "Table Indices") == 1;
+		for (r = 1; r < sheet->rows->len; r++)
+			read_table_row(sheet, r, has_indices, named, by_index);
+	}
+	if (by_index->len == 0)
+		return;
+
+	/* --- the classic list of each index the pack did not name --- */
+	defaults = lf_tables_lookup(tables, LF_ENEMY_EXPANSION_TABLE, "default-tables");
+	if (defaults != NULL && g_variant_is_container(defaults)) {
+		for (t = 0; t < g_variant_n_children(defaults); t++) {
+			g_autoptr(GVariant) child = NULL;
+			g_autoptr(GVariant) name = NULL;
+
+			child = g_variant_get_child_value(defaults, t);
+			name = g_variant_is_of_type(child, G_VARIANT_TYPE_VARIANT) ? g_variant_get_variant(child)
+			                                                           : g_variant_ref(child);
+			if (g_variant_is_of_type(name, G_VARIANT_TYPE_STRING))
+				add_default_table(catalog, named, by_index, t, g_variant_get_string(name, NULL));
+		}
+	}
+
+	/* --- into the catalog: every index's candidates, the first in use --- */
+	for (t = 0; t < by_index->len; t++) {
+		GPtrArray *lists;
+		const gint *classic;
+		guint length;
+		guint c;
+
+		lists = (GPtrArray *)g_ptr_array_index(by_index, t);
+		if (lists == NULL || lists->len == 0)
+			continue;
+		/* an index only its classic list names stays as it is */
+		for (c = 0; c < lists->len; c++) {
+			if (((NamedTable *)g_ptr_array_index(lists, c))->from_pack)
+				break;
+		}
+		if (c == lists->len)
+			continue;
+		classic = lf_enemy_catalog_get_classic_encounters(catalog, t, &length);
+		if (classic == NULL) {
+			g_debug("enemy expansion: no encounter table %u to replace", t);
+			continue;
+		}
+		lf_enemy_catalog_clear_encounter_candidates(catalog, t);
+		for (c = 0; c < lists->len; c++) {
+			NamedTable *table;
+			g_autoptr(GArray) merged = NULL;
+			guint n;
+
+			table = (NamedTable *)g_ptr_array_index(lists, c);
+			merged = g_array_new(FALSE, FALSE, sizeof(gint));
+			for (n = 0; n < table->ids->len; n++) {
+				gint id;
+
+				id = g_array_index(table->ids, gint, n);
+				if (id < 0 || lf_enemy_catalog_lookup(catalog, id) == NULL)
+					id = classic[MIN(n, length - 1)];
+				g_array_append_val(merged, id);
+			}
+			if (!lf_enemy_catalog_add_encounter_candidate(catalog, t, (const gint *)(gpointer)merged->data,
+			                                              merged->len))
+				g_message("enemy expansion: encounter table \"%s\" (index %u) cannot be used; "
+				          "it is skipped", table->name, t);
+		}
+		if (lf_enemy_catalog_select_encounters(catalog, t, 0))
+			counts->tables++;
+		if (lf_enemy_catalog_get_encounter_candidate_count(catalog, t) > 1)
+			g_debug("enemy expansion: encounter index %u has %u tables", t,
+			        lf_enemy_catalog_get_encounter_candidate_count(catalog, t));
 	}
 }
 
@@ -1501,6 +1777,7 @@ lf_enemy_expansion_load(
 
 	/* --- this load's report; the pack's settings first --- */
 	g_object_set_data(G_OBJECT(catalog), REPORT_KEY, NULL);
+	g_object_set_data(G_OBJECT(catalog), QUEST_FOES_KEY, NULL);
 	respawn_off = FALSE;
 	setting = lf_tables_lookup_string(tables, LF_ENEMY_EXPANSION_TABLE, "mod-settings/corpse-respawn-off");
 	if (read_setting(vfs, tables, setting, &respawn_off)) {
@@ -1514,7 +1791,7 @@ lf_enemy_expansion_load(
 	add_new_enemies(catalog, tables, vfs, classes, careers, TRUE, skipped, &counts);
 	change_classic(catalog, vfs, monster_changes, &counts);
 	change_classic(catalog, vfs, class_changes, &counts);
-	replace_encounters(catalog, encounters, &counts);
+	replace_encounters(catalog, tables, encounters, &counts);
 
 	if (counts.added + counts.changed + counts.tables + counts.skipped > 0)
 		g_message("enemy expansion: %u new enemies, %u classic enemies changed, %u encounter "
@@ -1583,18 +1860,49 @@ lf_enemy_expansion_prepare(
 /* ------------------------------------------------------------------ */
 /* Corpses that get back up                                             */
 
+/*
+ * Daggerfall Enemy Expansion's troll corpse (its public C#,
+ * BestiaryTrollCorpse*.cs, read as a behaviour reference only: the
+ * repository has no licence, nothing of it is copied): the dead troll's
+ * body is replaced by a corpse that is an entity of its own, one hit
+ * point, the troll's career (its tolerances: fire a critical weakness,
+ * magic resisted), no loot, reachable by spells but not by weapons.
+ * Struck while it waits, it turns to ash (the prefab's ash record) with
+ * Daggerfall Unity's "%s just died." line; otherwise, after the
+ * prefab's RespawnTime of play, a new troll rises in its place with
+ * "The %s has recovered from its injuries.".  The pack's
+ * DisableTrollRespawn stops the wait (the corpse still burns).  The
+ * time left is saved.
+ *
+ * Here the dead LfEnemy is that corpse: its corpse container (the loot)
+ * is removed at death, it gets one point of corpse health
+ * (lf_entity_set_corpse_health(): spells reach it, lf_entity_damage()
+ * lowers it, weapons skip the dead) and its wait rides its own record
+ * (lf_enemy_set_respawn_left(), "respawn-left").
+ */
+
 #define RESPAWN_DATA_KEY "lf-enemy-expansion-respawns"
 #define RESPAWN_OWNER    "enemy-expansion"
 /* how often the dead are looked over (seconds) */
 #define RESPAWN_SCAN     (0.25)
+/* the corpse's hit points (BestiaryTrollCorpseEntity) */
+#define CORPSE_HEALTH    (1)
+/* object data marking an enemy this session armed (a restored copy of
+ * the same load id is a new object, armed again) */
+#define ARMED_KEY        "lf-enemy-expansion-armed"
 
 typedef struct {
 	LfSession  *session;    /* weak */
 	LfHookBus  *hooks;      /* owned */
-	guint       hook_damage;
+	guint       hook_died;
 	guint       hook_update;
-	GHashTable *waiting;    /* gint64 load id -> gdouble seconds left (owned) */
+	guint       hook_pixel;
+	guint       hook_enter;
+	guint       hook_exit;
+	GHashTable *armed;      /* gint64 load id of a corpse waiting (owned keys) */
 	gdouble     scan_left;
+	gboolean    disabled;   /* DisableTrollRespawn as of the last scan */
+	gint        climate;    /* the climate of the last map pixel, -1 none */
 } Respawns;
 
 static void
@@ -1604,16 +1912,19 @@ respawns_free(gpointer data)
 
 	self = (Respawns *)data;
 	if (self->hooks != NULL) {
-		lf_hook_bus_disconnect(self->hooks, self->hook_damage);
+		lf_hook_bus_disconnect(self->hooks, self->hook_died);
 		lf_hook_bus_disconnect(self->hooks, self->hook_update);
+		lf_hook_bus_disconnect(self->hooks, self->hook_pixel);
+		lf_hook_bus_disconnect(self->hooks, self->hook_enter);
+		lf_hook_bus_disconnect(self->hooks, self->hook_exit);
 		g_object_unref(self->hooks);
 	}
 	g_clear_weak_pointer(&self->session);
-	g_hash_table_unref(self->waiting);
+	g_hash_table_unref(self->armed);
 	g_free(self);
 }
 
-/* the ash corpse of a burnt enemy, on its billboard and its body */
+/* the ash corpse of a burnt enemy, on its billboard */
 static void
 show_ash(LfEnemy *enemy)
 {
@@ -1625,9 +1936,6 @@ show_ash(LfEnemy *enemy)
 	if (lf_enemy_get_billboard(enemy) != NULL)
 		lf_mobile_billboard_set_corpse_texture(lf_enemy_get_billboard(enemy), def->ash_texture_archive,
 		                                       def->ash_texture_record);
-	if (lf_enemy_get_corpse(enemy) != NULL)
-		lf_container_set_texture(lf_enemy_get_corpse(enemy), def->ash_texture_archive,
-		                         def->ash_texture_record);
 }
 
 /* whether @entity is an enemy whose corpse gets back up */
@@ -1646,7 +1954,7 @@ respawning(gpointer entity)
  * respawn_disabled:
  * dfmod-settings: the pack's DisableTrollRespawn as it is now (the
  * player's value in the settings window, else the pack's default), read
- * through the session's VFS each time a corpse would wait or rise.
+ * through the session's VFS at every look over the dead.
  */
 static gboolean
 respawn_disabled(Respawns *self)
@@ -1667,103 +1975,175 @@ respawn_disabled(Respawns *self)
 	return read_setting(lf_assets_get_vfs(assets), tables, key, &off) && off;
 }
 
+/* the enemy's name as the pack says it (its catalog name), for the lines */
+static const gchar *
+enemy_name(
+	Respawns *self,
+	LfEnemy  *enemy
+){
+	LfEnemyCatalog *catalog;
+	const gchar *name;
+
+	catalog = self->session != NULL ? lf_session_get_enemies(self->session) : NULL;
+	name = catalog != NULL ? lf_enemy_catalog_get_name(catalog, lf_enemy_get_mobile_id(enemy)) : NULL;
+	return name != NULL ? name : lf_entity_get_name(LF_ENTITY(enemy));
+}
+
+/* the table's line @key with the enemy's name, posted */
+static void
+post_line(
+	Respawns    *self,
+	const gchar *key,
+	const gchar *fallback,
+	const gchar *name
+){
+	g_autofree gchar *format = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *path = NULL;
+	LfTables *tables;
+	const gchar *percent;
+
+	tables = lf_session_get_tables(self->session);
+	path = g_strconcat("messages/", key, NULL);
+	format = tables != NULL ? lf_tables_lookup_string(tables, LF_ENEMY_EXPANSION_TABLE, path) : NULL;
+	/* one %s, the name; anything else is not trusted as a format */
+	percent = format != NULL ? strchr(format, '%') : NULL;
+	if (format == NULL || percent == NULL || percent[1] != 's' || strchr(percent + 1, '%') != NULL) {
+		g_free(format);
+		format = g_strdup(fallback);
+		percent = strchr(format, '%');
+	}
+	text = g_strdup_printf("%.*s%s%s", (gint)(percent - format), format, name, percent + 2);
+	lf_session_post_message(self->session, text);
+}
+
 /*
- * on_damage_applied:
- * A spell's killing blow burns the corpse down for good: the pack's own
- * setting says the corpses are kept down only by magic ("No Magic
- * runs"), and its ash record is the corpse that stays.
+ * make_corpse:
+ * A dead enemy whose corpse gets back up becomes that corpse: no loot
+ * (the pack's corpse is no loot container; what it carried is gone, a
+ * restored older save's container too), one hit point for spells, and
+ * its wait: the time a save kept, else the prefab's whole time.
  */
+static void
+make_corpse(
+	Respawns *self,
+	LfEnemy  *enemy
+){
+	LfLootSystem *loot;
+	LfContainer *corpse;
+
+	corpse = lf_enemy_get_corpse(enemy);
+	loot = lf_session_get_loot(self->session);
+	if (corpse != NULL) {
+		g_autoptr(LfContainer) hold = NULL;
+
+		hold = (LfContainer *)g_object_ref(corpse);
+		lf_enemy_set_corpse(enemy, NULL);
+		if (loot != NULL)
+			lf_loot_system_remove(loot, hold);
+	}
+	lf_entity_set_corpse_health(LF_ENTITY(enemy), CORPSE_HEALTH);
+	if (lf_enemy_get_respawn_left(enemy) < 0.0)
+		lf_enemy_set_respawn_left(enemy, (gdouble)lf_enemy_get_definition(enemy)->respawn_seconds);
+	g_object_set_data(G_OBJECT(enemy), ARMED_KEY, GINT_TO_POINTER(1));
+}
+
+/* make_corpse(), and the corpse joins the ones looked after */
+static void
+arm(
+	Respawns *self,
+	LfEnemy  *enemy
+){
+	gint64 load_id;
+
+	make_corpse(self, enemy);
+	load_id = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
+	if (!g_hash_table_contains(self->armed, &load_id))
+		g_hash_table_add(self->armed, g_memdup2(&load_id, sizeof(load_id)));
+}
+
+/* struck while it waited: ash, down for good */
+static void
+burn(
+	Respawns *self,
+	LfEnemy  *enemy
+){
+	lf_enemy_set_burnt(enemy, TRUE);
+	lf_enemy_set_respawn_left(enemy, -1.0);
+	lf_entity_set_corpse_health(LF_ENTITY(enemy), 0);
+	show_ash(enemy);
+	post_line(self, "burnt", "%s just died.", enemy_name(self, enemy));
+	g_debug("enemy expansion: %s (load id %" G_GUINT64_FORMAT ") burnt to ash", enemy_name(self, enemy),
+	        lf_entity_get_load_id(LF_ENTITY(enemy)));
+}
+
+/*
+ * rise:
+ * The wait is over: a new enemy of the same kind stands where the
+ * corpse lay (its own load id, gear and health, as the pack spawns a new
+ * troll), and the corpse is gone.
+ */
+static void
+rise(
+	Respawns        *self,
+	LfEntityManager *entities,
+	LfEnemy         *enemy
+){
+	g_autoptr(LfEnemy) hold = NULL;
+	g_autoptr(GError) error = NULL;
+	LfEnemy *risen;
+	gfloat feet[3];
+
+	hold = (LfEnemy *)g_object_ref(enemy);
+	lf_entity_get_position(LF_ENTITY(enemy), feet);
+	lf_entity_set_corpse_health(LF_ENTITY(enemy), 0);
+	lf_enemy_set_respawn_left(enemy, -1.0);
+	lf_entity_manager_remove(entities, LF_ENTITY(enemy));
+	risen = lf_entity_manager_spawn_enemy(entities, lf_enemy_get_mobile_id(enemy), feet, &error);
+	if (risen == NULL) {
+		g_warning("enemy expansion: %s cannot rise again: %s", enemy_name(self, enemy), error->message);
+		return;
+	}
+	lf_enemy_set_hostile(risen, TRUE);
+	post_line(self, "recovered", "The %s has recovered from its injuries.", enemy_name(self, risen));
+	g_debug("enemy expansion: %s rose again (load id %" G_GUINT64_FORMAT ")", enemy_name(self, risen),
+	        lf_entity_get_load_id(LF_ENTITY(risen)));
+}
+
+/* a death: a respawning enemy's body becomes its corpse at once (before
+ * anyone can loot it) */
 static gboolean
-on_damage_applied(
+on_entity_died(
 	LfHookEvent *event,
 	gpointer     user_data
 ){
 	Respawns *self;
 	LfEnemy *enemy;
-	gint64 load_id;
 
 	self = (Respawns *)user_data;
 	enemy = respawning(lf_hook_event_get_subject(event));
-	if (enemy == NULL || !lf_hook_event_get_boolean(event, "fatal", FALSE) ||
-	    lf_hook_event_get_boolean(event, "god-mode", FALSE) ||
-	    g_strcmp0(lf_hook_event_get_string(event, "source"), "spell") != 0)
+	if (self->session == NULL || enemy == NULL || lf_enemy_is_burnt(enemy))
 		return FALSE;
-	lf_enemy_set_burnt(enemy, TRUE);
-	show_ash(enemy);
-	load_id = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
-	g_hash_table_remove(self->waiting, &load_id);
+	arm(self, enemy);
 	return FALSE;
 }
 
 /*
- * stand_up:
- * The corpse gets back up whole: what the player left in the body stays
- * on the ground as a pile, the body is gone, the enemy lives and fights
- * again.
- */
-static void
-stand_up(
-	Respawns *self,
-	LfEnemy  *enemy
-){
-	g_autofree gchar *text = NULL;
-	LfLootSystem *loot;
-	LfContainer *corpse;
-	LfEntity *entity;
-
-	entity = LF_ENTITY(enemy);
-	loot = lf_session_get_loot(self->session);
-	corpse = lf_enemy_get_corpse(enemy);
-	if (corpse != NULL && loot != NULL) {
-		LfItemCollection *items;
-		LfContainer *pile;
-		gfloat position[3];
-
-		items = lf_container_get_items(corpse);
-		lf_entity_get_position(entity, position);
-		pile = NULL;
-		while (items != NULL && lf_item_collection_get_count(items) > 0) {
-			g_autoptr(LfItem) item = NULL;
-
-			item = (LfItem *)g_object_ref(lf_item_collection_get_item(items, 0));
-			lf_item_collection_remove(items, item);
-			if (pile == NULL)
-				pile = lf_loot_system_add_pile(loot, item, position, lf_entity_get_name(entity));
-			else
-				lf_item_collection_add(lf_container_get_items(pile), item);
-		}
-		lf_loot_system_remove(loot, corpse);
-	}
-	lf_enemy_set_corpse(enemy, NULL);
-	lf_effect_manager_clear(lf_entity_get_effects(entity));
-	lf_entity_revive(entity, lf_entity_get_max_health(entity));
-	if (lf_enemy_get_billboard(enemy) != NULL)
-		lf_mobile_billboard_stand_up(lf_enemy_get_billboard(enemy));
-	lf_enemy_set_hostile(enemy, TRUE);
-	text = g_strdup_printf("The %s rises again, its wounds closed.", lf_entity_get_name(entity));
-	lf_session_post_message(self->session, text);
-	g_debug("enemy expansion: %s (load id %" G_GUINT64_FORMAT ") got back up", lf_entity_get_name(entity),
-	        lf_entity_get_load_id(entity));
-}
-
-/*
  * look_over:
- * Every dead enemy whose corpse gets back up: a burnt one shows its ash
- * (a restored save too), any other starts its wait (a restored one waits
- * the whole time again: the time left is not saved).
+ * Every dead enemy whose corpse gets back up and is not armed yet (a
+ * restored save, a revisit): a burnt one shows its ash, any other
+ * becomes its corpse again with the time it had left.
  */
 static void
 look_over(
 	Respawns        *self,
 	LfEntityManager *entities
 ){
-	gint disabled;
 	guint i;
 
-	disabled = -1;   /* asked once, at the first corpse that would wait */
+	self->disabled = respawn_disabled(self);
 	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
 		LfEnemy *enemy;
-		gdouble seconds;
 		gint64 load_id;
 
 		enemy = respawning(lf_entity_manager_get_entity(entities, i));
@@ -1773,16 +2153,10 @@ look_over(
 			show_ash(enemy);
 			continue;
 		}
-		/* dfmod-settings: DisableTrollRespawn keeps it down while on */
-		if (disabled < 0)
-			disabled = respawn_disabled(self) ? 1 : 0;
-		if (disabled > 0)
-			continue;
 		load_id = (gint64)lf_entity_get_load_id(LF_ENTITY(enemy));
-		seconds = (gdouble)lf_enemy_get_definition(enemy)->respawn_seconds;
-		if (!g_hash_table_contains(self->waiting, &load_id))
-			g_hash_table_insert(self->waiting, g_memdup2(&load_id, sizeof(load_id)),
-			                    g_memdup2(&seconds, sizeof(seconds)));
+		if (!g_hash_table_contains(self->armed, &load_id) ||
+		    g_object_get_data(G_OBJECT(enemy), ARMED_KEY) == NULL)
+			arm(self, enemy);
 	}
 }
 
@@ -1791,12 +2165,12 @@ on_post_update(
 	LfHookEvent *event,
 	gpointer     user_data
 ){
-	g_autoptr(GArray) due = NULL;
+	g_autoptr(GPtrArray) burnt = NULL;
+	g_autoptr(GPtrArray) due = NULL;
 	Respawns *self;
 	LfEntityManager *entities;
 	GHashTableIter iter;
 	gpointer key;
-	gpointer value;
 	gdouble delta;
 	guint i;
 
@@ -1810,42 +2184,120 @@ on_post_update(
 	if (!(delta > 0.0))
 		return FALSE;
 
-	/* --- the waits run down; the due ones are collected first --- */
-	due = g_array_new(FALSE, FALSE, sizeof(gint64));
-	g_hash_table_iter_init(&iter, self->waiting);
-	while (g_hash_table_iter_next(&iter, &key, &value)) {
-		LfEntity *entity;
-
-		entity = lf_entity_manager_find(entities, (guint64)*(gint64 *)key);
-		if (respawning(entity) == NULL || !lf_entity_is_dead(entity) ||
-		    lf_enemy_is_burnt(LF_ENEMY(entity))) {
-			g_hash_table_iter_remove(&iter);
-			continue;
-		}
-		*(gdouble *)value -= delta;
-		if (*(gdouble *)value <= 0.0) {
-			g_array_append_val(due, *(gint64 *)key);
-			g_hash_table_iter_remove(&iter);
-		}
-	}
-	/* dfmod-settings: switched on during the wait, nobody rises (look_over()
-	 * puts them back in the wait when it is switched off again) */
-	if (due->len > 0 && respawn_disabled(self))
-		g_array_set_size(due, 0);
-	for (i = 0; i < due->len; i++) {
-		LfEntity *entity;
-
-		entity = lf_entity_manager_find(entities, (guint64)g_array_index(due, gint64, i));
-		if (respawning(entity) != NULL)
-			stand_up(self, LF_ENEMY(entity));
-	}
-
-	/* --- the newly dead (and the restored) join the wait --- */
+	/* --- the newly dead (and the restored) become corpses --- */
 	self->scan_left -= delta;
 	if (self->scan_left <= 0.0) {
 		self->scan_left = RESPAWN_SCAN;
 		look_over(self, entities);
 	}
+
+	/* --- the corpses: struck ones burn, the others wait (unless the
+	 * setting holds them), the due ones rise; collected first --- */
+	burnt = g_ptr_array_new_with_free_func(g_object_unref);
+	due = g_ptr_array_new_with_free_func(g_object_unref);
+	g_hash_table_iter_init(&iter, self->armed);
+	while (g_hash_table_iter_next(&iter, &key, NULL)) {
+		LfEntity *entity;
+		LfEnemy *enemy;
+		gdouble left;
+
+		entity = lf_entity_manager_find(entities, (guint64)*(gint64 *)key);
+		enemy = respawning(entity);
+		if (enemy == NULL || !lf_entity_is_dead(entity) || lf_enemy_is_burnt(enemy)) {
+			g_hash_table_iter_remove(&iter);
+			continue;
+		}
+		/* a restored copy of the same load id: armed again first */
+		if (g_object_get_data(G_OBJECT(enemy), ARMED_KEY) == NULL)
+			make_corpse(self, enemy);
+		if (lf_entity_get_corpse_health(entity) <= 0) {
+			g_ptr_array_add(burnt, g_object_ref(enemy));
+			g_hash_table_iter_remove(&iter);
+			continue;
+		}
+		if (self->disabled)
+			continue;
+		left = lf_enemy_get_respawn_left(enemy) - delta;
+		lf_enemy_set_respawn_left(enemy, MAX(left, 0.0));
+		if (left <= 0.0) {
+			g_ptr_array_add(due, g_object_ref(enemy));
+			g_hash_table_iter_remove(&iter);
+		}
+	}
+	for (i = 0; i < burnt->len; i++)
+		burn(self, LF_ENEMY(g_ptr_array_index(burnt, i)));
+	for (i = 0; i < due->len; i++)
+		rise(self, entities, LF_ENEMY(g_ptr_array_index(due, i)));
+	return FALSE;
+}
+
+/* ------------------------------------------------------------------ */
+/* Encounter tables picked again outside                                */
+
+/*
+ * The exterior tables with several candidates are picked again at
+ * random, as Daggerfall Enemy Expansion does on Daggerfall Unity's
+ * climate change (the climate's day and night tables) and on entering a
+ * location's area (its city-night table); leaving the area picks the
+ * day and night tables again.  map-pixel-changed carries the climate and
+ * comes before location-exit and location-enter.
+ */
+static void
+repick(
+	Respawns *self,
+	gint      which
+){
+	LfEnemyCatalog *catalog;
+	gint table;
+
+	catalog = self->session != NULL ? lf_session_get_enemies(self->session) : NULL;
+	table = lf_encounters_get_climate_table(self->climate, which);
+	if (catalog == NULL || table < 0)
+		return;
+	if (lf_enemy_catalog_select_random_encounters(catalog, (guint)table,
+	                                              lf_session_get_random(self->session)) >= 0)
+		g_debug("enemy expansion: encounter table %d picked %d", table,
+		        lf_enemy_catalog_get_selected_encounters(catalog, (guint)table));
+}
+
+static gboolean
+on_map_pixel_changed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	Respawns *self;
+	gint climate;
+
+	self = (Respawns *)user_data;
+	climate = (gint)lf_hook_event_get_int(event, "climate", -1);
+	if (climate == self->climate)
+		return FALSE;
+	self->climate = climate;
+	repick(self, 1);
+	repick(self, 2);
+	return FALSE;
+}
+
+static gboolean
+on_location_enter(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	/* the overworld's entry carries the pixel; the viewer's has none */
+	if (lf_hook_event_get_int(event, "map-x", -1) < 0)
+		return FALSE;
+	repick((Respawns *)user_data, 0);
+	return FALSE;
+}
+
+static gboolean
+on_location_exit(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	(void)event;
+	repick((Respawns *)user_data, 1);
+	repick((Respawns *)user_data, 2);
 	return FALSE;
 }
 
@@ -1862,12 +2314,19 @@ lf_enemy_expansion_attach(LfSession *session)
 	self = g_new0(Respawns, 1);
 	g_set_weak_pointer(&self->session, session);
 	self->hooks = (LfHookBus *)g_object_ref(lf_session_get_hooks(session));
-	self->waiting = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
-	/* late: after the hit has been dealt with by everyone else */
-	self->hook_damage = lf_hook_bus_connect_full(self->hooks, LF_HOOK_DAMAGE_APPLIED, RESPAWN_OWNER,
-	                                             on_damage_applied, self, NULL, 900);
+	self->armed = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->climate = -1;
+	/* late: after the death's corpse and loot were made */
+	self->hook_died = lf_hook_bus_connect_full(self->hooks, LF_HOOK_ENTITY_DIED, RESPAWN_OWNER,
+	                                           on_entity_died, self, NULL, 900);
 	self->hook_update = lf_hook_bus_connect_full(self->hooks, LF_HOOK_POST_UPDATE, RESPAWN_OWNER,
 	                                             on_post_update, self, NULL, 0);
+	self->hook_pixel = lf_hook_bus_connect_full(self->hooks, LF_HOOK_MAP_PIXEL_CHANGED, RESPAWN_OWNER,
+	                                            on_map_pixel_changed, self, NULL, 0);
+	self->hook_enter = lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOCATION_ENTER, RESPAWN_OWNER,
+	                                            on_location_enter, self, NULL, 0);
+	self->hook_exit = lf_hook_bus_connect_full(self->hooks, LF_HOOK_LOCATION_EXIT, RESPAWN_OWNER,
+	                                           on_location_exit, self, NULL, 0);
 	g_object_set_data_full(G_OBJECT(session), RESPAWN_DATA_KEY, self, respawns_free);
 }
 
@@ -1891,6 +2350,71 @@ lf_enemy_expansion_get_column_report(
 	if (out_applied != NULL)
 		*out_applied = count != NULL ? count->applied : 0;
 	return count != NULL;
+}
+
+/* ascending ids, so the rows go in in the pack's order */
+static gint
+compare_ids(
+	gconstpointer a,
+	gconstpointer b
+){
+	gint x;
+	gint y;
+
+	x = GPOINTER_TO_INT(*(gconstpointer const *)a);
+	y = GPOINTER_TO_INT(*(gconstpointer const *)b);
+	return (x > y) - (x < y);
+}
+
+guint
+lf_enemy_expansion_register_quest_foes(
+	LfEnemyCatalog   *catalog,
+	LfQuestDfuTables *tables
+){
+	g_autoptr(GPtrArray) ids = NULL;
+	g_autoptr(GPtrArray) rows = NULL;
+	g_autoptr(GError) error = NULL;
+	GHashTable *foes;
+	GHashTableIter iter;
+	gpointer key;
+	guint added;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(catalog), 0);
+	g_return_val_if_fail(LF_IS_QUEST_DFU_TABLES(tables), 0);
+
+	foes = (GHashTable *)g_object_get_data(G_OBJECT(catalog), QUEST_FOES_KEY);
+	if (foes == NULL || g_hash_table_size(foes) == 0)
+		return 0;
+	ids = g_ptr_array_new();
+	g_hash_table_iter_init(&iter, foes);
+	while (g_hash_table_iter_next(&iter, &key, NULL))
+		g_ptr_array_add(ids, key);
+	g_ptr_array_sort(ids, compare_ids);
+
+	/* --- a name the table already has keeps its row (the pack checks
+	 * HasValue first) --- */
+	rows = g_ptr_array_new();
+	for (i = 0; i < ids->len; i++) {
+		const gchar *row;
+		const gchar *name;
+
+		row = (const gchar *)g_hash_table_lookup(foes, g_ptr_array_index(ids, i));
+		name = strchr(row, ',');
+		name = name != NULL ? name + 1 : row;
+		while (*name == ' ')
+			name++;
+		if (!lf_quest_dfu_tables_has(tables, LF_QUEST_DFU_TABLE_FOES, name))
+			g_ptr_array_add(rows, (gpointer)row);
+	}
+	g_ptr_array_add(rows, NULL);
+	added = lf_quest_dfu_tables_add_rows(tables, LF_QUEST_DFU_TABLE_FOES,
+	                                     (const gchar *const *)rows->pdata, &error);
+	if (error != NULL)
+		g_warning("enemy expansion: the quest foes table: %s", error->message);
+	else if (added > 0)
+		g_message("enemy expansion: %u new enemies named in the quest foes table", added);
+	return added;
 }
 
 gint

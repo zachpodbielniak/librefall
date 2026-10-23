@@ -321,6 +321,15 @@ void
 lf_lighting_billboard_actor(LrgBillboardBatch *batch);
 
 /*
+ * lf_lighting_billboard_receiver:
+ * lf_lighting_billboard_actor() for a batch that casts no shadow (an
+ * enemy with NoShadow): it receives the sun's shadows when
+ * video.billboard-shadows is on and is never noted as a caster.
+ */
+void
+lf_lighting_billboard_receiver(LrgBillboardBatch *batch);
+
+/*
  * lf_lighting_draw_actor_shadows:
  * Inside an open shadow pass: casts the batches noted by
  * lf_lighting_billboard_actor() during the last frame from @eye.

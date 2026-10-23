@@ -131,6 +131,30 @@ lf_quest_dfu_tables_has(
 );
 
 /**
+ * lf_quest_dfu_tables_add_rows:
+ * @self: an #LfQuestDfuTables
+ * @table: a loaded table
+ * @rows: (array zero-terminated=1): rows in the table's schema
+ *   ("256, Name_With_Spaces" for the foes)
+ * @error: return location for a #GError
+ *
+ * Daggerfall Unity's Table.AddIntoTable: mods add rows to a loaded
+ * table (an enemy pack's foes, quests naming them).  Comment and empty
+ * lines are skipped; a row whose key the table has keeps the existing
+ * row.
+ *
+ * Returns: the rows added; 0 with %LF_ERROR_INVALID_DATA (nothing
+ *   added) when @table is not loaded or a row does not match its schema
+ */
+guint
+lf_quest_dfu_tables_add_rows(
+	LfQuestDfuTables  *self,
+	LfQuestDfuTable    table,
+	const gchar       *const *rows,
+	GError           **error
+);
+
+/**
  * lf_quest_dfu_tables_lookup:
  * @self: an #LfQuestDfuTables
  * @table: which table

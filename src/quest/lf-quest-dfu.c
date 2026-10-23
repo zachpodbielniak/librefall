@@ -79,6 +79,7 @@ static const struct {
 typedef struct {
 	gchar      **columns;
 	GHashTable  *rows;      /* key -> gchar ** (values in column order) */
+	guint        key;       /* the key column */
 } DfuTable;
 
 struct _LfQuestDfuTables {
@@ -238,6 +239,7 @@ lf_quest_dfu_tables_load_text(
 	dfu_table_clear(&self->tables[table]);
 	self->tables[table].columns = g_steal_pointer(&columns);
 	self->tables[table].rows = g_steal_pointer(&rows);
+	self->tables[table].key = (guint)key;
 	return TRUE;
 }
 
@@ -340,6 +342,81 @@ lf_quest_dfu_tables_lookup(
 			return parse_table_int(row[c], value);
 	}
 	return FALSE;
+}
+
+/*
+ * Table.AddIntoTable: rows in the loaded schema appended to a table
+ * (a mod's own foes, Daggerfall Enemy Expansion's new enemies); comment
+ * and empty lines skipped, "//" ends a row, a key already present keeps
+ * its row as Table.LoadRow does.  Every row is checked before any is
+ * added.
+ */
+guint
+lf_quest_dfu_tables_add_rows(
+	LfQuestDfuTables  *self,
+	LfQuestDfuTable    table,
+	const gchar       *const *rows,
+	GError           **error
+){
+	g_autoptr(GPtrArray) parsed = NULL;
+	DfuTable *t;
+	guint columns;
+	guint key;
+	guint added;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_DFU_TABLES(self), 0);
+	g_return_val_if_fail((guint)table < DFU_TABLE_COUNT, 0);
+	g_return_val_if_fail(error == NULL || *error == NULL, 0);
+
+	t = &self->tables[table];
+	if (t->columns == NULL || t->rows == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "table %s is not loaded",
+		            table_files[table].file);
+		return 0;
+	}
+	if (rows == NULL)
+		return 0;
+	columns = g_strv_length(t->columns);
+
+	/* --- the rows, checked against the schema first --- */
+	parsed = g_ptr_array_new_with_free_func((GDestroyNotify)g_strfreev);
+	for (i = 0; rows[i] != NULL; i++) {
+		g_autofree gchar *line = NULL;
+		gchar *comment;
+		gchar **values;
+
+		line = g_strstrip(g_strdup(rows[i]));
+		if (line[0] == '-' || line[0] == '\0')
+			continue;
+		comment = strstr(line, "//");
+		if (comment != NULL) {
+			*comment = '\0';
+			g_strstrip(line);
+		}
+		values = split_trimmed(line, ",");
+		if (g_strv_length(values) != columns) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "table %s: \"%s\" does not match the schema", table_files[table].file, line);
+			g_strfreev(values);
+			return 0;
+		}
+		g_ptr_array_add(parsed, values);
+	}
+
+	/* --- in, under the schema's key column --- */
+	key = t->key;
+	added = 0;
+	for (i = 0; i < parsed->len; i++) {
+		gchar **values;
+
+		values = (gchar **)g_ptr_array_index(parsed, i);
+		if (g_hash_table_contains(t->rows, values[key]))
+			continue;
+		g_hash_table_insert(t->rows, g_strdup(values[key]), g_strdupv(values));
+		added++;
+	}
+	return added;
 }
 
 guint

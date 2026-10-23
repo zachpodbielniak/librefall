@@ -135,17 +135,20 @@ lf_encounters_get_spawn_count(LfEncounters *self)
 /* --- tables and rolls --- */
 
 /*
- * outside_table:
+ * lf_encounters_get_climate_table:
  * The climate triples of ChooseRandomEnemy: @which is 0 for a location
  * area at night, 1 for the wilderness by day, 2 for the wilderness at
  * night.
  */
-static gint
-outside_table(
+gint
+lf_encounters_get_climate_table(
 	gint world_climate,
 	gint which
 ){
 	gint first;
+
+	if (which < 0 || which > 2)
+		return -1;
 
 	switch (world_climate) {
 	case LF_CLIMATE_DESERT:
@@ -209,8 +212,8 @@ lf_encounters_choose_table(const LfEncounterContext *context)
 
 	case LF_SPACE_EXTERIOR:
 		if (context->in_location_rect)
-			return context->is_day ? -1 : outside_table(context->world_climate, 0);
-		return outside_table(context->world_climate, context->is_day ? 1 : 2);
+			return context->is_day ? -1 : lf_encounters_get_climate_table(context->world_climate, 0);
+		return lf_encounters_get_climate_table(context->world_climate, context->is_day ? 1 : 2);
 
 	case LF_SPACE_NONE:
 	default:

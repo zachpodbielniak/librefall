@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-23T05:00:00-04:00
+#+updated: 2026-10-23T12:00:00-04:00
 #+version: 1.1.0
 
 librefall has two kinds of add-on content, both found in the same mod directories:
@@ -132,6 +132,8 @@ The world packs of M23 are not shipped.  =world-pack.world-of-daggerfall=, =worl
 A mod can offer settings (declared in its =mod.yaml=); the Mods page opens a window with them: click a yes/no or a choice to change it, use "-" and "+" for numbers.  Your values are kept in =~/.config/librefall/mod-settings.yaml= and survive reinstalling the mod.  Scripts read them with =lf.mod.setting("name")= ([[file:../mods/settings.org][mods/settings.org]]).
 
 Daggerfall Unity mods and asset packs that have settings (DET Harvestable Crops' =GrowDays=, =AlwaysSuccesful= and =NeedReputation=, the RMB Resource Pack's =CropDensity=, Daggerfall Enemy Expansion's =DisableTrollRespawn=) are listed on the Mods page after the librefall mods, by their title with the value "pack".  Select one and press Settings: the same window shows each of the pack's settings with its range ("GrowDays (1-90)"), click a row to read its description below.  A change applies at once (crop fields are laid with a new =CropDensity= as they stream in next), is kept in the same =mod-settings.yaml= under =dfmod:= and the pack's name, and Reset puts the pack's own defaults back.  A value in that file that does not fit (out of range, not a number) is ignored for the pack's default ([[file:../mods/dfmod.org][mods/dfmod.org]], "Mod settings").
+
+With Daggerfall Enemy Expansion (=foes.expansion=) a slain troll leaves a corpse that holds no loot and gets back up as a new troll after ten seconds ("The Troll has recovered from its injuries.") unless a spell strikes the body first, which burns it to ash ("Troll just died."); weapons cannot keep it down, and =DisableTrollRespawn= stops the wait.  Its will-o'-wisps and hell hounds glow only where the pack's art lights them, a dungeon of a kind the pack gives several encounter tables (the laboratories) always draws its foes from the same one, and Daggerfall Unity quest texts can name its new enemies ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]).
 
 * Scripts that play
 

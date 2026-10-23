@@ -98,6 +98,7 @@ struct _LfMobileBillboard {
 	/* presentation */
 	LrgBillboardBatch *batch;        /* one quad, created on first draw */
 	LrgBillboardBatch *outline;      /* G9: the wind-up's four-quad outline, on first need */
+	LrgBillboardBatch *glow;         /* a pack's _Emission map over the lit sprite, on first need */
 	gboolean           warned;       /* missing texture logged once */
 
 	/* M12 (U12.2): a telegraphed blow's tell, 0 .. 1 */
@@ -119,6 +120,7 @@ lf_mobile_billboard_dispose(GObject *object)
 {
 	g_clear_object(&LF_MOBILE_BILLBOARD(object)->batch);
 	g_clear_object(&LF_MOBILE_BILLBOARD(object)->outline);
+	g_clear_object(&LF_MOBILE_BILLBOARD(object)->glow);
 	G_OBJECT_CLASS(lf_mobile_billboard_parent_class)->dispose(object);
 }
 
@@ -983,6 +985,7 @@ lf_mobile_billboard_draw(
 	GrlVector3 camera;
 	GrlRectangle uv;
 	GrlColor tint;
+	GrlTexture *glow_map;
 	gboolean glows;
 	guint archive;
 	gint record;
@@ -1053,7 +1056,15 @@ lf_mobile_billboard_draw(
 	 * translucent with DFU's ghost cut-off; everything else (corpses
 	 * too) is lit per quad like the scene's flats
 	 */
-	glows = lf_mobile_billboard_get_glow(self, NULL, NULL);
+	/*
+	 * A pack's _Emission map (the will-o'-wisp, the hell hound): the
+	 * sprite is lit like any other and the map glows on top of it
+	 * (lf_assets_load_sprite_glow(), DFU's emission map on the lit
+	 * material), so a definition's glow colour no longer makes the
+	 * whole sprite unlit; its light aura stays (the lighting lane)
+	 */
+	glow_map = lf_assets_get_sprite_glow(assets, archive, (guint)record, (guint)frame);
+	glows = glow_map == NULL && lf_mobile_billboard_get_glow(self, NULL, NULL);
 	tint.r = 255;
 	tint.g = 255;
 	tint.b = 255;
@@ -1138,9 +1149,56 @@ lf_mobile_billboard_draw(
 	} else if (self->outline != NULL) {
 		g_clear_object(&self->outline);
 	}
-	/* gaps G8: receives the sun's shadows and casts next frame */
-	lf_lighting_billboard_actor(self->batch);
+	/* gaps G8: receives the sun's shadows and casts next frame; a
+	 * definition with NoShadow casts none (DFU ShadowCastingMode.Off) */
+	if (lf_mobile_billboard_casts_shadow(self))
+		lf_lighting_billboard_actor(self->batch);
+	else
+		lf_lighting_billboard_receiver(self->batch);
 	lrg_billboard_batch_draw(self->batch, &camera);
+
+	/* --- the glow layer: the same quad a centimetre nearer the eye,
+	 * unlit, while no flash or wind-up already lights the whole sprite --- */
+	if (glow_map != NULL && self->flash_left <= 0.0f && self->tell <= 0.0f) {
+		GrlVector3 near;
+		GrlColor white;
+		gfloat to_eye[3];
+		gfloat length;
+
+		to_eye[0] = eye[0] - position.x;
+		to_eye[1] = 0.0f;
+		to_eye[2] = eye[2] - position.z;
+		length = sqrtf(to_eye[0] * to_eye[0] + to_eye[2] * to_eye[2]);
+		near = position;
+		if (length > 1e-4f) {
+			near.x += to_eye[0] / length * 0.01f;
+			near.z += to_eye[2] / length * 0.01f;
+		}
+		if (self->glow == NULL) {
+			self->glow = lrg_billboard_batch_new();
+			lrg_billboard_batch_add(self->glow, 0, &near, width, height);
+		}
+		lrg_billboard_batch_set_position(self->glow, 0, &near);
+		lrg_billboard_batch_set_size(self->glow, 0, width, height);
+		lrg_billboard_batch_set_material_texture(self->glow, 0, glow_map);
+		lrg_billboard_batch_set_uv(self->glow, 0, &uv);
+		lrg_billboard_batch_set_emissive(self->glow, 0, TRUE);
+		white.r = 255;
+		white.g = 255;
+		white.b = 255;
+		white.a = tint.a;
+		lrg_billboard_batch_set_tint(self->glow, 0, &white);
+		lrg_billboard_batch_set_alpha_cutoff(self->glow, 0.02f);
+		lrg_billboard_batch_draw(self->glow, &camera);
+	}
+}
+
+gboolean
+lf_mobile_billboard_casts_shadow(LfMobileBillboard *self)
+{
+	g_return_val_if_fail(LF_IS_MOBILE_BILLBOARD(self), TRUE);
+
+	return self->definition == NULL || !self->definition->no_shadow;
 }
 
 /* the definition's glow colour (0xRRGGBBAA, alpha the scale) while alive */

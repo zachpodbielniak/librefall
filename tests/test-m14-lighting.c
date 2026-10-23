@@ -704,6 +704,7 @@ test_actor_casters(
 	const gfloat up[3] = { 0.0f, 1.0f, 0.0f };
 	g_autoptr(LrgBillboardBatch) foe = lrg_billboard_batch_new();
 	g_autoptr(LrgBillboardBatch) loot = lrg_billboard_batch_new();
+	g_autoptr(LrgBillboardBatch) wisp = lrg_billboard_batch_new();
 	LfLighting *lighting;
 
 	(void)data;
@@ -713,6 +714,9 @@ test_actor_casters(
 	lf_lighting_billboard_actor(foe);
 	lf_lighting_billboard_actor(loot);
 	lf_lighting_billboard_actor(foe);
+	/* a NoShadow enemy receives, and is never a caster */
+	lf_lighting_billboard_receiver(wisp);
+	g_assert_true(lrg_billboard_batch_get_receive_shadows(wisp));
 	g_assert_true(lrg_billboard_batch_get_receive_shadows(foe));
 	/* this frame casts nothing yet; the next one casts both */
 	g_assert_cmpuint(lf_lighting_get_actor_caster_count(), ==, 0);

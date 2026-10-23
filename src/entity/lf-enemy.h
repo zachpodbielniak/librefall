@@ -172,9 +172,10 @@ lf_enemy_set_defender(
  * lf_enemy_is_burnt:
  * @self: an #LfEnemy
  *
- * A corpse burnt down for good: an enemy whose corpse gets back up
- * (#LfMobileEnemy respawn_seconds, an enemy pack's corpse prefab) that
- * a spell killed stays dead (foes.expansion, docs/entity/enemy-expansion.org).
+ * A corpse burnt down for good: the body of an enemy whose corpse gets
+ * back up (#LfMobileEnemy respawn_seconds, an enemy pack's corpse
+ * prefab) struck by a spell while it waited turned to ash and stays
+ * down (foes.expansion, docs/entity/enemy-expansion.org).
  *
  * Returns: %TRUE when burnt
  */
@@ -190,6 +191,29 @@ void
 lf_enemy_set_burnt(
 	LfEnemy  *self,
 	gboolean  burnt
+);
+
+/**
+ * lf_enemy_get_respawn_left:
+ * @self: an #LfEnemy
+ *
+ * The seconds of play before the corpse of an enemy whose corpse gets
+ * back up rises as a new enemy (foes.expansion), saved with the enemy.
+ *
+ * Returns: the seconds left, or -1 when it is not waiting
+ */
+gdouble
+lf_enemy_get_respawn_left(LfEnemy *self);
+
+/**
+ * lf_enemy_set_respawn_left:
+ * @self: an #LfEnemy
+ * @seconds: the seconds left, or a negative value for none
+ */
+void
+lf_enemy_set_respawn_left(
+	LfEnemy *self,
+	gdouble  seconds
 );
 
 /**
