@@ -528,8 +528,17 @@ lf_potion_find_recipe(
 	if (ingredients->len == 0)
 		return 0;
 	indices = g_new(gint, ingredients->len);
-	for (i = 0; i < ingredients->len; i++)
-		indices[i] = lf_item_get_template_index(LF_ITEM(g_ptr_array_index(ingredients, i)));
+	for (i = 0; i < ingredients->len; i++) {
+		LfItem *item;
+
+		/* pack-close: a mod's ingredient brews as its base, the classic
+		 * ingredient it is registered as */
+		item = LF_ITEM(g_ptr_array_index(ingredients, i));
+		indices[i] = lf_item_template_table_get_base(lf_item_get_templates(item),
+		                                             lf_item_get_template_index(item));
+		if (indices[i] < 0)
+			indices[i] = lf_item_get_template_index(item);
+	}
 	key = lf_potion_recipe_key_for_ingredients(indices, ingredients->len);
 	return lf_effect_registry_get_recipe(registry, key) != NULL ? key : 0;
 }

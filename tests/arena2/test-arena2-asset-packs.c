@@ -3203,6 +3203,39 @@ test_packs_behaviours(void)
 	}
 	if (pack_present("det-harvestable-crops"))
 		g_assert_cmpuint(g_hash_table_size(crops), ==, 36);
+	/* pack-close: the packs' own items (DET Harvestable Crops' eleven
+	 * ingredients), each with its picture from the packs */
+	{
+		g_autoptr(GArray) items = g_array_new(FALSE, TRUE, sizeof(LfDfmodItemTemplate));
+		guint pictures;
+
+		g_array_set_clear_func(items, (GDestroyNotify)lf_dfmod_item_template_clear);
+		for (i = 0; i < mods->len; i++)
+			g_assert_cmpuint(lf_dfmod_read_item_templates((LfDfmod *)g_ptr_array_index(mods, i), items), ==, 0);
+		pictures = 0;
+		for (i = 0; i < items->len; i++) {
+			const LfDfmodItemTemplate *t = &g_array_index(items, LfDfmodItemTemplate, i);
+			g_autoptr(GrlImage) image = NULL;
+			g_autoptr(GError) picture_error = NULL;
+			guint c;
+			gboolean named;
+
+			image = lf_assets_load_texture_image(assets, (guint)t->world_archive, (guint)t->world_record, 0, TRUE,
+			                                     &picture_error);
+			if (image != NULL)
+				pictures++;
+			named = FALSE;
+			for (c = 0; c < crop_list->len; c++)
+				named = named || g_array_index(crop_list, LfDfmodCrop, c).custom == t->index;
+			g_test_message("pack item %d %s: %.2f kg, %d gold, picture TEXTURE %d record %d %s%s", t->index, t->name,
+			               t->weight, t->price, t->world_archive, t->world_record,
+			               image != NULL ? "found" : "missing", named ? ", a crop's" : "");
+		}
+		if (pack_present("det-harvestable-crops")) {
+			g_assert_cmpuint(items->len, ==, 11);
+			g_assert_cmpuint(pictures, ==, items->len);
+		}
+	}
 	/* only Daggerfall Expanded Textures' 10000_64 (45181's Bhoriane entry) */
 	g_assert_cmpuint(g_hash_table_size(unresolved), <=, 1);
 

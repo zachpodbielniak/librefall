@@ -18,6 +18,7 @@
 #include "librefall.h"
 #include "items/lf-items-private.h"
 
+#include <math.h>
 #include <string.h>
 
 /* LfItemGroup values 0 .. 28 */
@@ -1445,6 +1446,95 @@ lf_item_template_table_add_custom_items(
 		g_array_append_val(self->custom, custom);
 	}
 	return (gint)self->custom->len;
+}
+
+gboolean
+lf_item_template_table_add_mod_item(
+	LfItemTemplateTable   *self,
+	const gchar           *id,
+	gint                   base,
+	const LfItemTemplate  *numbers,
+	GError               **error
+){
+	const LfItemTemplate *base_template;
+	LfItemTemplate template;
+	CustomItem custom;
+	gint index;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ITEM_TEMPLATE_TABLE(self), FALSE);
+	g_return_val_if_fail(id != NULL, FALSE);
+	g_return_val_if_fail(numbers != NULL, FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	index = numbers->index;
+	/* --- validated before anything changes --- */
+	for (i = 0; i < self->custom->len; i++) {
+		if (g_strcmp0(g_array_index(self->custom, CustomItem, i).id, id) == 0 &&
+		    g_array_index(self->custom, CustomItem, i).index == index)
+			return TRUE;   /* registered before (a second session start) */
+	}
+	if (index < 0 || index > 4095 ||
+	    (index < (gint)self->templates->len &&
+	     (g_array_index(self->info, TemplateInfo, index).group != LF_ITEM_GROUP_NONE ||
+	      lf_item_template_table_is_custom(self, index)))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "mod item %s: template index %d is taken or out of range", id, index);
+		return FALSE;
+	}
+	base_template = lf_item_template_table_get_template(self, base);
+	if (base_template == NULL || lf_item_template_table_is_custom(self, base) ||
+	    g_array_index(self->info, TemplateInfo, base).group == LF_ITEM_GROUP_NONE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "mod item %s: no base template %d", id, base);
+		return FALSE;
+	}
+	if (numbers->name == NULL || numbers->name[0] == '\0' || !isfinite(numbers->base_weight) ||
+	    numbers->base_weight < 0.0 || numbers->base_price < 0 || numbers->hit_points < 1) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "mod item %s: needs a name, a weight, a price and hit points", id);
+		return FALSE;
+	}
+
+	/* --- the base's template with the mod's numbers and pictures --- */
+	template = *base_template;
+	template.index = index;
+	template.name = g_strdup(numbers->name);
+	template.base_weight = numbers->base_weight;
+	template.base_price = numbers->base_price;
+	template.hit_points = numbers->hit_points;
+	template.enchantment_points = numbers->enchantment_points;
+	template.rarity = numbers->rarity;
+	template.is_ingredient = numbers->is_ingredient || base_template->is_ingredient;
+	template.world_texture_archive = numbers->world_texture_archive;
+	template.world_texture_record = numbers->world_texture_record;
+	template.player_texture_archive = numbers->player_texture_archive;
+	template.player_texture_record = numbers->player_texture_record;
+	template.file_offset = -1;
+	while ((gint)self->templates->len <= index) {
+		LfItemTemplate blank;
+		TemplateInfo none;
+
+		memset(&blank, 0, sizeof(blank));
+		blank.index = (gint)self->templates->len;
+		blank.name = g_strdup("");
+		blank.file_offset = -1;
+		g_array_append_val(self->templates, blank);
+		memset(&none, 0, sizeof(none));
+		none.group = LF_ITEM_GROUP_NONE;
+		none.group_index = -1;
+		none.weapon_type = LF_WEAPON_TYPE_NONE;
+		none.skill = LF_SKILL_NONE;
+		g_array_append_val(self->info, none);
+	}
+	g_free(g_array_index(self->templates, LfItemTemplate, index).name);
+	g_array_index(self->templates, LfItemTemplate, index) = template;
+	g_array_index(self->info, TemplateInfo, index) = g_array_index(self->info, TemplateInfo, base);
+	custom.index = index;
+	custom.base = base;
+	custom.id = g_strdup(id);
+	custom.cover = g_strdup("");
+	g_array_append_val(self->custom, custom);
+	return TRUE;
 }
 
 gboolean

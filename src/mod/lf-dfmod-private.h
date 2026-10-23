@@ -376,6 +376,42 @@ lf_dfmod_read_crops(
 );
 
 /*
+ * LfDfmodItemTemplate:
+ * pack-close: one entry of a bundle's "ItemTemplates" text asset
+ * (Daggerfall Unity's ItemTemplates.json of a mod: DET Harvestable Crops'
+ * Cherries .. Tomato at 750 .. 760).
+ */
+typedef struct {
+	gint      index;
+	gchar    *name;
+	gdouble   weight;
+	gint      hit_points;
+	gint      price;
+	gint      enchantment;
+	gint      rarity;
+	gboolean  ingredient;
+	gint      world_archive;
+	gint      world_record;
+	gint      player_archive;
+	gint      player_record;
+} LfDfmodItemTemplate;
+
+void lf_dfmod_item_template_clear(LfDfmodItemTemplate *t);
+
+/*
+ * lf_dfmod_read_item_templates:
+ * The entries of @self's "ItemTemplates" text asset appended to @out
+ * (LfDfmodItemTemplate, its clear func set by the caller).  An entry
+ * without an index, a name or sane numbers is logged and skipped; a
+ * document that does not read is logged.  Returns the entries skipped.
+ */
+guint
+lf_dfmod_read_item_templates(
+	LfDfmod *self,
+	GArray  *out
+);
+
+/*
  * lf_dfmod_read_setting_int:
  * A mod setting's default (the "Value" of key @key in the bundle's
  * "modsettings" text asset, any section); @fallback when the bundle has

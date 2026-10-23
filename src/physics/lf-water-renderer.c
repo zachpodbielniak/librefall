@@ -52,6 +52,12 @@ struct _LfWaterRenderer {
 	gboolean        built;
 	LfWater        *scratch;     /* owned: a collision world's water */
 
+	/* pack-close: the inland surface's corners, (k << 32 | c) -> level, on
+	 * the grid at inland_origin */
+	GHashTable      *inland_corners;
+	gfloat           inland_origin[2];
+	guint            inland_cells;
+
 	/* M14 (U14.3): the shaded surface and what it was built from */
 	LrgWaterSurface *shaded;
 	gdouble          shaded_signature;
@@ -71,6 +77,7 @@ lf_water_renderer_dispose(GObject *object)
 	g_clear_weak_pointer(&self->shaded_from);
 	g_clear_object(&self->scratch);
 	g_clear_object(&self->shaded);
+	g_clear_pointer(&self->inland_corners, g_hash_table_unref);
 
 	G_OBJECT_CLASS(lf_water_renderer_parent_class)->dispose(object);
 }
@@ -117,6 +124,161 @@ water_signature(LfWater *water)
 }
 
 /*
+ * build_inland:
+ * pack-close: the inland water regions (LF_WATER_INLAND_LEVEL, a row of
+ * terrain cells of one level each, lf_movement_lay_inland_water()) as
+ * one heightfield on the cells' grid: every corner at the mean level of
+ * the wet cells around it, so neighbouring cells of different levels
+ * meet in a slope.  As a quad per region they stood at their own levels
+ * with open steps between them, and from under the water the shore and
+ * the sky showed through the steps in hard-edged rectangles (the seam of
+ * a dive).
+ */
+static gboolean
+build_inland(
+	LfWaterRenderer  *self,
+	LfWater          *water,
+	GError          **error
+){
+	g_autoptr(GHashTable) cells = NULL;
+	g_autoptr(GArray) positions = NULL;
+	g_autoptr(GArray) normals = NULL;
+	g_autoptr(GArray) texcoords = NULL;
+	g_autoptr(GArray) indices = NULL;
+	GHashTableIter iter;
+	gpointer key;
+	gpointer value;
+	gboolean origin_set;
+	gfloat ox;
+	gfloat oz;
+	guint n;
+	guint i;
+
+	n = water != NULL ? lf_water_get_region_count(water) : 0;
+	cells = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	g_clear_pointer(&self->inland_corners, g_hash_table_unref);
+	self->inland_cells = 0;
+	origin_set = FALSE;
+	ox = 0.0f;
+	oz = 0.0f;
+	/* --- the cells of the regions, on the grid of the first one --- */
+	for (i = 0; i < n; i++) {
+		gfloat bounds[4];
+		gfloat y;
+		gint level;
+		gint c0;
+		gint c1;
+		gint k;
+		gint c;
+
+		lf_water_get_region(water, i, bounds, &y, &level);
+		if (level != LF_WATER_INLAND_LEVEL)
+			continue;
+		if (!origin_set) {
+			ox = bounds[0];
+			oz = bounds[1];
+			origin_set = TRUE;
+		}
+		c0 = (gint)lroundf((bounds[0] - ox) / LF_TERRAIN_TILE_SIZE);
+		c1 = (gint)lroundf((bounds[2] - ox) / LF_TERRAIN_TILE_SIZE);
+		k = (gint)lroundf((bounds[1] - oz) / LF_TERRAIN_TILE_SIZE);
+		for (c = c0; c < c1; c++) {
+			gint64 *cell;
+			gfloat *level_y;
+
+			cell = g_new(gint64, 1);
+			*cell = ((gint64)k << 32) | (guint32)c;
+			level_y = g_new(gfloat, 1);
+			*level_y = y;
+			g_hash_table_replace(cells, cell, level_y);
+		}
+	}
+	if (g_hash_table_size(cells) == 0)
+		return TRUE;
+	self->inland_corners = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
+	self->inland_origin[0] = ox;
+	self->inland_origin[1] = oz;
+	self->inland_cells = g_hash_table_size(cells);
+
+	/* --- a quad per cell, each corner the mean of the wet cells round it --- */
+	positions = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	normals = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	texcoords = g_array_new(FALSE, FALSE, sizeof(gfloat));
+	indices = g_array_new(FALSE, FALSE, sizeof(guint32));
+	g_hash_table_iter_init(&iter, cells);
+	while (g_hash_table_iter_next(&iter, &key, &value)) {
+		gint64 code;
+		gint k;
+		gint c;
+		guint corner;
+		guint32 first;
+		const guint32 quad[6] = { 0, 1, 2, 0, 2, 3 };
+		static const gint dc[4] = { 0, 1, 1, 0 };
+		static const gint dk[4] = { 0, 0, 1, 1 };
+
+		code = *(const gint64 *)key;
+		k = (gint)(code >> 32);
+		c = (gint)(guint32)(code & 0xffffffff);
+		first = positions->len / 3;
+		for (corner = 0; corner < 4; corner++) {
+			gfloat sum;
+			gfloat xyz[3];
+			gfloat up[3] = { 0.0f, 1.0f, 0.0f };
+			gfloat uv[2];
+			gint m;
+			gint a;
+			gint b;
+
+			sum = 0.0f;
+			m = 0;
+			for (a = -1; a <= 0; a++) {
+				for (b = -1; b <= 0; b++) {
+					gint64 near;
+					const gfloat *ly;
+
+					near = ((gint64)(k + dk[corner] + a) << 32) | (guint32)(c + dc[corner] + b);
+					ly = (const gfloat *)g_hash_table_lookup(cells, &near);
+					if (ly != NULL) {
+						sum += *ly;
+						m++;
+					}
+				}
+			}
+			xyz[0] = ox + (gfloat)(c + dc[corner]) * LF_TERRAIN_TILE_SIZE;
+			xyz[1] = sum / (gfloat)MAX(m, 1);
+			{
+				gint64 *corner_key;
+				gfloat *corner_y;
+
+				corner_key = g_new(gint64, 1);
+				*corner_key = ((gint64)(k + dk[corner]) << 32) | (guint32)(c + dc[corner]);
+				corner_y = g_new(gfloat, 1);
+				*corner_y = xyz[1];
+				g_hash_table_replace(self->inland_corners, corner_key, corner_y);
+			}
+			xyz[2] = oz + (gfloat)(k + dk[corner]) * LF_TERRAIN_TILE_SIZE;
+			uv[0] = xyz[0] / LF_WATER_RENDERER_TILE_SIDE;
+			uv[1] = xyz[2] / LF_WATER_RENDERER_TILE_SIDE;
+			g_array_append_vals(positions, xyz, 3);
+			g_array_append_vals(normals, up, 3);
+			g_array_append_vals(texcoords, uv, 2);
+		}
+		for (corner = 0; corner < 6; corner++) {
+			guint32 index;
+
+			index = first + quad[corner];
+			g_array_append_val(indices, index);
+		}
+	}
+	if (!lrg_static_batch_add_mesh(self->batch, (const gfloat *)positions->data, (const gfloat *)normals->data,
+	                               (const gfloat *)texcoords->data, NULL, positions->len / 3,
+	                               (const guint32 *)indices->data, indices->len, NULL, 0, 0, error))
+		return FALSE;
+	self->quads += g_hash_table_size(cells);
+	return TRUE;
+}
+
+/*
  * lf_water_renderer_build:
  * One quad per region at its surface, texture coordinates in terrain
  * tiles of world X / Z so the tile repeats at its classic size.
@@ -142,17 +304,23 @@ lf_water_renderer_build(
 	g_set_weak_pointer(&self->built_from, water);
 	self->built = TRUE;
 
+	/* pack-close: the streamed rivers and ponds as one continuous surface */
+	if (!build_inland(self, water, error))
+		return FALSE;
 	n = water != NULL ? lf_water_get_region_count(water) : 0;
 	for (i = 0; i < n; i++) {
 		gfloat bounds[4];
 		gfloat y;
+		gint level;
 		gfloat positions[12];
 		gfloat normals[12];
 		gfloat texcoords[8];
 		const guint32 indices[6] = { 0, 1, 2, 0, 2, 3 };
 		guint k;
 
-		lf_water_get_region(water, i, bounds, &y, NULL);
+		lf_water_get_region(water, i, bounds, &y, &level);
+		if (level == LF_WATER_INLAND_LEVEL)
+			continue;   /* build_inland() drew it */
 		positions[0] = bounds[0]; positions[1] = y; positions[2] = bounds[1];
 		positions[3] = bounds[2]; positions[4] = y; positions[5] = bounds[1];
 		positions[6] = bounds[2]; positions[7] = y; positions[8] = bounds[3];
@@ -170,6 +338,40 @@ lf_water_renderer_build(
 		self->quads++;
 	}
 	return TRUE;
+}
+
+gboolean
+lf_water_renderer_get_inland_corner(
+	LfWaterRenderer *self,
+	gfloat           x,
+	gfloat           z,
+	gfloat          *out_y
+){
+	gint64 key;
+	const gfloat *y;
+	gint c;
+	gint k;
+
+	g_return_val_if_fail(LF_IS_WATER_RENDERER(self), FALSE);
+
+	if (self->inland_corners == NULL)
+		return FALSE;
+	c = (gint)lroundf((x - self->inland_origin[0]) / LF_TERRAIN_TILE_SIZE);
+	k = (gint)lroundf((z - self->inland_origin[1]) / LF_TERRAIN_TILE_SIZE);
+	key = ((gint64)k << 32) | (guint32)c;
+	y = (const gfloat *)g_hash_table_lookup(self->inland_corners, &key);
+	if (y == NULL)
+		return FALSE;
+	if (out_y != NULL)
+		*out_y = *y;
+	return TRUE;
+}
+
+guint
+lf_water_renderer_get_inland_cell_count(LfWaterRenderer *self)
+{
+	g_return_val_if_fail(LF_IS_WATER_RENDERER(self), 0);
+	return self->inland_cells;
 }
 
 guint
@@ -326,6 +528,10 @@ lf_water_renderer_build_shaded(
 		 * with the shader (its waves and shore foam, at the same level),
 		 * not a pool with foam at its square's edges */
 		if (level == LF_SEA_SURFACE_LEVEL)
+			continue;
+		/* pack-close: the rivers' and ponds' volumes are the world look's
+		 * river water with the shader (one heightfield, its own waves) */
+		if (level == LF_WATER_INLAND_LEVEL)
 			continue;
 		/* a vertex about every LF_WATER_RENDERER_SHADED_SPACING, within
 		 * the patch limit */

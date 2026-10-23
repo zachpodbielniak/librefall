@@ -127,6 +127,20 @@ guint
 lf_harvest_get_crop_count(LfHarvest *self);
 
 /**
+ * lf_harvest_get_item_count:
+ * @self: an #LfHarvest
+ *
+ * pack-close: the mounted packs' own items (their ItemTemplates.json
+ * ingredients, DET Harvestable Crops' Cherries .. Tomato) registered in
+ * the session's item templates (lf_item_template_table_add_mod_item())
+ * when the crops were read.
+ *
+ * Returns: how many are registered
+ */
+guint
+lf_harvest_get_item_count(LfHarvest *self);
+
+/**
  * lf_harvest_reload_crops:
  * @self: an #LfHarvest
  *

@@ -30,6 +30,7 @@
 #include "fixtures/lf-test-m3.h"
 #include "fixtures/lf-test-dfmod.h"
 #include "save/lf-save-migrations-private.h"
+#include "items/lf-items-private.h"
 
 static const gchar CROP_SUMMER[] =
 	"{ \"Components\": [ { \"Archive\": 210, \"Record\": 1, \"validSeasons\": \"Summer,Fall\","
@@ -45,6 +46,19 @@ static const gchar CROP_BROKEN[] =
 	"{ \"Components\": [ { \"Archive\": 210, \"Record\": 3, \"validSeasons\": \"Thursday\","
 	" \"IngredientGroup\": \"PlantIngredients1\", \"PlantIngredients1\": \"TestItem008\","
 	" \"$type\": \"DETHarvestableCrops.DETHarvestableCrop\" } ], \"Children\": null }";
+/* pack-close: the pack's own items (its ItemTemplates.json's layout):
+ * Grain, which crop 210_1 names, an ingredient no crop names, a
+ * non-ingredient, a broken entry */
+static const gchar ITEMS[] =
+	"[ { \"index\": 759, \"name\": \"Grain\", \"baseWeight\": 0.25, \"hitPoints\": 5, \"basePrice\": 2,"
+	"    \"enchantmentPoints\": 0, \"rarity\": 2, \"isIngredient\": true, \"worldTextureArchive\": 10024,"
+	"    \"worldTextureRecord\": 2, \"playerTextureArchive\": 10024, \"playerTextureRecord\": 2 },"
+	"  { \"index\": 760, \"name\": \"Tomato\", \"baseWeight\": 0.25, \"hitPoints\": 5, \"basePrice\": 3,"
+	"    \"isIngredient\": true, \"worldTextureArchive\": 10021, \"worldTextureRecord\": 12 },"
+	"  { \"index\": 761, \"name\": \"Pitchfork\", \"baseWeight\": 2, \"hitPoints\": 50, \"basePrice\": 9,"
+	"    \"isIngredient\": false },"
+	"  { \"name\": \"No index\" } ]";
+
 static const gchar SETTINGS[] =
 	"{ \"Version\": \"1\", \"Sections\": [ { \"Name\": \"Options\", \"Keys\": ["
 	" { \"Min\": 1, \"Max\": 90, \"Value\": 3, \"Name\": \"GrowDays\" },"
@@ -77,23 +91,24 @@ on_message(
 static void
 mount_crops(LfVfs *vfs)
 {
-	LfTestDfmodAsset a[4];
+	LfTestDfmodAsset a[5];
 	g_autoptr(GBytes) bytes = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(LfDfmod) mod = NULL;
 	g_autofree gchar *owner = NULL;
-	static const gchar *const names[] = { "210_1.imported", "210_2.imported", "210_3.imported", "modsettings" };
-	const gchar *texts[] = { CROP_SUMMER, CROP_SPRING, CROP_BROKEN, SETTINGS };
+	static const gchar *const names[] = { "210_1.imported", "210_2.imported", "210_3.imported", "modsettings",
+	                                      "ItemTemplates" };
+	const gchar *texts[] = { CROP_SUMMER, CROP_SPRING, CROP_BROKEN, SETTINGS, ITEMS };
 	guint i;
 
 	memset(a, 0, sizeof(a));
-	for (i = 0; i < 4; i++) {
+	for (i = 0; i < 5; i++) {
 		a[i].kind = LF_TEST_DFMOD_TEXT;
 		a[i].name = names[i];
 		a[i].data = g_bytes_new_static(texts[i], strlen(texts[i]));
 	}
-	bytes = lf_test_dfmod_build(NULL, a, 4);
-	for (i = 0; i < 4; i++)
+	bytes = lf_test_dfmod_build(NULL, a, 5);
+	for (i = 0; i < 5; i++)
 		g_bytes_unref(a[i].data);
 	mod = lf_dfmod_new_from_bytes(bytes, "cropmod", &error);
 	g_assert_no_error(error);
@@ -284,11 +299,12 @@ test_give_refuse_regrow(
 	/* --- in front, in reach, in season: the ingredient --- */
 	g_assert_true(activate_towards(f, 2.0f, 0.0f, &outcome));
 	g_assert_cmpint(outcome, ==, LF_HARVEST_OUTCOME_HARVESTED);
-	g_assert_cmpuint(count_items(f, "TestItem008"), >=, 1);
+	/* the pack's own ingredient, which the crop names */
+	g_assert_cmpuint(count_items(f, "Grain"), >=, 1);
 	g_assert_false(lf_scene_get_flat_visible(f->scene, crop));
 	g_assert_cmpuint(lf_harvest_get_picked_count(f->harvest), ==, 1);
 	g_assert_true(g_str_has_prefix((const gchar *)g_ptr_array_index(f->messages, f->messages->len - 1),
-	                               "You pick TestItem008"));
+	                               "You pick Grain"));
 
 	/* --- again: growing back --- */
 	g_assert_true(activate_towards(f, 2.0f, 0.0f, &outcome));
@@ -409,6 +425,107 @@ test_save_load(
 	(void)crop;
 }
 
+
+/* pack-close: the pack's items are custom templates while it is
+ * installed (its numbers and pictures, brewing as their base); a saved
+ * one loads as itself with the pack, and as its base without it */
+static void
+test_custom_ingredients(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfItem) grain = NULL;
+	g_autoptr(LfItem) again = NULL;
+	g_autoptr(LfItem) plain = NULL;
+	g_autoptr(GVariant) state = NULL;
+	g_autoptr(LfItemTemplateTable) without = NULL;
+	g_autofree gchar *name = NULL;
+	g_autofree gchar *plain_name = NULL;
+	LfItemTemplateTable *templates;
+	const LfItemTemplate *t;
+	LfHarvestOutcome outcome;
+	LfSaveGame *save;
+	gint twigs;
+	gint archive;
+	gint record;
+	gint at;
+
+	(void)data;
+	templates = lf_session_get_item_templates(f->session);
+	twigs = lf_item_template_table_lookup(templates, LF_ITEM_GROUP_PLANT_INGREDIENTS1, 0);
+	/* two ingredients registered; the pitchfork and the broken entry not */
+	g_assert_cmpuint(lf_harvest_get_item_count(f->harvest), ==, 2);
+	g_assert_true(lf_item_template_table_is_custom(templates, 759));
+	g_assert_true(lf_item_template_table_is_custom(templates, 760));
+	g_assert_false(lf_item_template_table_is_custom(templates, 761));
+	g_assert_cmpint(lf_item_template_table_find_custom(templates, "cropmod:759", NULL), ==, 759);
+	/* Grain's base: the crop's IngredientGroup ingredient (TestItem008),
+	 * Tomato's the first PlantIngredients1 template */
+	at = lf_item_template_table_lookup(templates, LF_ITEM_GROUP_PLANT_INGREDIENTS1, 0);
+	g_assert_cmpint(lf_item_template_table_get_base(templates, 760), ==, at);
+	t = lf_item_template_table_get_template(templates, 759);
+	g_assert_cmpstr(t->name, ==, "Grain");
+	g_assert_cmpfloat_with_epsilon(t->base_weight, 0.25, 1e-6);
+	g_assert_cmpint(t->base_price, ==, 2);
+	g_assert_true(t->is_ingredient);
+	g_assert_cmpint(t->world_texture_archive, ==, 10024);
+	g_assert_cmpint(t->world_texture_record, ==, 2);
+	/* an index taken: refused, nothing changed */
+	{
+		LfItemTemplate numbers;
+		g_autoptr(GError) taken = NULL;
+
+		memset(&numbers, 0, sizeof(numbers));
+		numbers.index = 8;
+		numbers.name = (gchar *)"Twice";
+		numbers.hit_points = 1;
+		g_assert_false(lf_item_template_table_add_mod_item(templates, "x:8", twigs, &numbers, &taken));
+		g_assert_error(taken, LF_ERROR, LF_ERROR_INVALID_DATA);
+	}
+
+	/* --- harvested: the pack's Grain, its picture the pack's --- */
+	set_month(f, 6);
+	(void)lay_crop(f, 210, 1, 2.0f, 0.0f);
+	g_assert_true(activate_towards(f, 2.0f, 0.0f, &outcome));
+	g_assert_cmpint(outcome, ==, LF_HARVEST_OUTCOME_HARVESTED);
+	g_assert_cmpuint(count_items(f, "Grain"), >=, 1);
+	grain = lf_item_new_custom(templates, 759, 0, FALSE, &error);
+	g_assert_no_error(error);
+	lf_item_get_inventory_texture(grain, &archive, &record);
+	g_assert_cmpint(archive, ==, 10024);
+	g_assert_cmpint(record, ==, 2);
+	g_assert_cmpint(lf_item_template_table_get_base(templates, 759), >=, 0);
+
+	/* --- with the pack: a saved one loads as itself --- */
+	state = lf_item_save_state(grain);
+	again = lf_item_new_from_state(templates, state, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_item_get_template_index(again), ==, 759);
+	name = lf_item_get_name(again);
+	g_assert_true(g_str_has_prefix(name, "Grain"));
+	/* and through the save game */
+	save = lf_session_get_save_game(f->session);
+	g_assert_true(lf_save_game_save(save, "grain", LF_SAVE_KIND_MANUAL, "Grain", &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_save_game_load(save, "grain", &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(count_items(f, "Grain"), >=, 1);
+
+	/* --- without the pack (templates without its items): its base --- */
+	without = lf_item_template_table_new(lf_session_get_items_file(f->session), lf_session_get_tables(f->session),
+	                                     &error);
+	g_assert_no_error(error);
+	g_assert_false(lf_item_template_table_is_custom(without, 759));
+	plain = lf_item_new_from_state(without, state, &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(lf_item_get_template_index(plain), ==, lf_item_template_table_get_base(templates, 759));
+	plain_name = lf_item_get_name(plain);
+	g_assert_false(g_str_has_prefix(plain_name, "Grain"));
+	lf_item_get_inventory_texture(plain, &archive, &record);
+	g_assert_cmpint(archive, !=, 10024);
+}
+
 gint
 main(
 	gint    argc,
@@ -420,5 +537,7 @@ main(
 	g_test_add("/harvest/give-refuse-regrow", Fixture, NULL, fixture_setup, test_give_refuse_regrow,
 	           fixture_teardown);
 	g_test_add("/harvest/save-load", Fixture, NULL, fixture_setup, test_save_load, fixture_teardown);
+	g_test_add("/harvest/custom-ingredients", Fixture, NULL, fixture_setup, test_custom_ingredients,
+	           fixture_teardown);
 	return g_test_run();
 }

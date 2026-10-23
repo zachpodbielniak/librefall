@@ -789,6 +789,84 @@ lf_dfmod_read_crops(
 }
 
 /* ------------------------------------------------------------------ */
+/* item templates (pack-close)                                        */
+/* ------------------------------------------------------------------ */
+
+void
+lf_dfmod_item_template_clear(LfDfmodItemTemplate *t)
+{
+	if (t != NULL)
+		g_clear_pointer(&t->name, g_free);
+}
+
+guint
+lf_dfmod_read_item_templates(
+	LfDfmod *self,
+	GArray  *out
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(JsonNode) root = NULL;
+	LfDfmodAsset *asset;
+	const gchar *data;
+	JsonArray *list;
+	gsize size;
+	guint skipped;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_DFMOD(self), 0);
+	g_return_val_if_fail(out != NULL, 0);
+
+	asset = lf_dfmod_find_text(self, "ItemTemplates");
+	if (asset == NULL)
+		return 0;
+	bytes = lf_dfmod_load_bytes(self, asset, &error);
+	data = bytes != NULL ? (const gchar *)g_bytes_get_data(bytes, &size) : NULL;
+	root = data != NULL ? parse_lenient(data, size, &error) : NULL;
+	if (root == NULL || !JSON_NODE_HOLDS_ARRAY(root)) {
+		g_message("%s: ItemTemplates does not read (%s); its items are not registered", lf_dfmod_get_name(self),
+		          error != NULL ? error->message : "not a list");
+		return 1;
+	}
+	skipped = 0;
+	list = json_node_get_array(root);
+	for (i = 0; i < json_array_get_length(list); i++) {
+		JsonNode *node;
+		JsonObject *o;
+		LfDfmodItemTemplate t;
+		gint64 v;
+		gfloat w;
+		const gchar *name;
+
+		node = json_array_get_element(list, i);
+		o = JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : NULL;
+		name = o != NULL ? json_object_get_string_member_with_default(o, "name", NULL) : NULL;
+		memset(&t, 0, sizeof(t));
+		if (o == NULL || name == NULL || name[0] == '\0' || !member_int(o, "index", &v) || v < 0 || v > 4095 ||
+		    !member_float(o, "baseWeight", -1.0f, &w) || w < 0.0f) {
+			g_message("%s: ItemTemplates entry %u has no index, name or weight; skipped",
+			          lf_dfmod_get_name(self), i);
+			skipped++;
+			continue;
+		}
+		t.index = (gint)v;
+		t.name = g_strdup(name);
+		t.weight = (gdouble)w;
+		t.hit_points = member_int(o, "hitPoints", &v) ? (gint)CLAMP(v, 1, 1000000) : 1;
+		t.price = member_int(o, "basePrice", &v) ? (gint)CLAMP(v, 0, 1000000) : 0;
+		t.enchantment = member_int(o, "enchantmentPoints", &v) ? (gint)CLAMP(v, 0, 1000000) : 0;
+		t.rarity = member_int(o, "rarity", &v) ? (gint)CLAMP(v, 0, 255) : 1;
+		t.ingredient = json_object_get_boolean_member_with_default(o, "isIngredient", FALSE);
+		t.world_archive = member_int(o, "worldTextureArchive", &v) ? (gint)CLAMP(v, 0, 65535) : 0;
+		t.world_record = member_int(o, "worldTextureRecord", &v) ? (gint)CLAMP(v, 0, 4095) : 0;
+		t.player_archive = member_int(o, "playerTextureArchive", &v) ? (gint)CLAMP(v, 0, 65535) : t.world_archive;
+		t.player_record = member_int(o, "playerTextureRecord", &v) ? (gint)CLAMP(v, 0, 4095) : t.world_record;
+		g_array_append_val(out, t);
+	}
+	return skipped;
+}
+
+/* ------------------------------------------------------------------ */
 /* mod settings                                                       */
 /* ------------------------------------------------------------------ */
 

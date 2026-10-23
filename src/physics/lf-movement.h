@@ -171,7 +171,7 @@ lf_movement_refresh_water(LfMovement *self);
  * pack-behaviours: how far round the player (metres, half a square's
  * side) the streamed inland water becomes water volumes.
  */
-#define LF_MOVEMENT_INLAND_RADIUS (32.0f)
+#define LF_MOVEMENT_INLAND_RADIUS (96.0f)
 
 /**
  * LF_MOVEMENT_INLAND_STEP:
@@ -179,7 +179,7 @@ lf_movement_refresh_water(LfMovement *self);
  * pack-behaviours: how far the player walks before the inland water is
  * laid again round them.
  */
-#define LF_MOVEMENT_INLAND_STEP (10.0f)
+#define LF_MOVEMENT_INLAND_STEP (24.0f)
 
 /**
  * lf_movement_lay_inland_water:

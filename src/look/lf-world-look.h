@@ -480,6 +480,43 @@ lf_world_look_volume_cells(
 );
 
 /**
+ * LF_INLAND_SHORE_DEPTH:
+ *
+ * pack-close: the deepest a dry cell beside the inland water may lie
+ * under it and still be flooded (lf_world_look_volume_levels()): a little
+ * more than World of Daggerfall's river beds (2.5 m).
+ */
+#define LF_INLAND_SHORE_DEPTH (3.0f)
+
+/**
+ * lf_world_look_volume_levels:
+ * @sample: a terrain sample
+ * @river_y: (array): the levels of lf_world_look_river_water() and
+ *   lf_world_look_raised_water() (height samples, draw order)
+ * @cells: (array): their wet cells
+ * @grow: (array) (nullable): the wet cells whose banks the water reaches
+ *   into (the world look passes @cells), %NULL for none
+ *
+ * pack-close: the surface of each cell's water volume: a wet cell's (its
+ * corners' mean level and the drawn lift; none over a cliff's face,
+ * lf_world_look_volume_cells()), and a dry cell beside @grow cells whose
+ * ground dips under their water by no more than %LF_INLAND_SHORE_DEPTH
+ * (the drowned foot of a bank, a cell of the valley the paint left dry)
+ * the highest of theirs, so the volume and its surface reach the bank.
+ *
+ * Returns: (transfer full) (nullable): %LF_TERRAIN_TILEMAP_DIM squared
+ *   engine Y levels (absolute), NaN where there is no volume, in the
+ *   order of @cells; %NULL without data
+ */
+gfloat *
+lf_world_look_volume_levels(
+	LfTerrainSample *sample,
+	const gfloat    *river_y,
+	const guint8    *cells,
+	const guint8    *grow
+);
+
+/**
  * lf_world_look_fill_inland_water:
  * @self: an #LfWorldLook
  * @water: the water to add to

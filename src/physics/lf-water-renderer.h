@@ -103,6 +103,40 @@ lf_water_renderer_build(
 );
 
 /**
+ * lf_water_renderer_get_inland_corner:
+ * @self: an #LfWaterRenderer
+ * @x: engine X of a corner of the inland water's cells
+ * @z: engine Z of it
+ * @out_y: (out) (optional): the surface's engine Y there
+ *
+ * pack-close: the streamed inland water (regions of
+ * %LF_WATER_INLAND_LEVEL) is built as one heightfield on the terrain
+ * cells' grid, each corner at the mean level of the wet cells round it
+ * (lf_water_renderer_build()); this is the height of the corner nearest
+ * (@x, @z).
+ *
+ * Returns: %TRUE when the last build had inland water with that corner
+ */
+gboolean
+lf_water_renderer_get_inland_corner(
+	LfWaterRenderer *self,
+	gfloat           x,
+	gfloat           z,
+	gfloat          *out_y
+);
+
+/**
+ * lf_water_renderer_get_inland_cell_count:
+ * @self: an #LfWaterRenderer
+ *
+ * Returns: the inland water cells of the last build (each one quad of
+ *   the heightfield; not counted by lf_water_renderer_get_quad_count()'s
+ *   regions but added to it)
+ */
+guint
+lf_water_renderer_get_inland_cell_count(LfWaterRenderer *self);
+
+/**
  * lf_water_renderer_get_quad_count:
  * @self: an #LfWaterRenderer
  *
