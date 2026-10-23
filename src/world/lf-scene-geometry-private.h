@@ -138,13 +138,33 @@ guint
 lf_scene_geometry_lay_crop_fields(LfScene *scene);
 
 /*
- * lf_scene_geometry_crop_density_factor:
- * dfmod-settings: the factor the CropDensity setting of the bundle
- * @settings_mod ("dfmod:NAME", nullable) puts on a crop field's grid
- * density: sqrt(value / default), 1 without the bundle or the key.
+ * lf_scene_geometry_crop_density:
+ * The RMB Resource Pack's CropDensity (1 .. 10).  6 when @settings_mod
+ * is NULL, names no bundle, or the bundle has no CropDensity key: that
+ * is the value the pack ships.
  */
 gfloat
-lf_scene_geometry_crop_density_factor(const gchar *settings_mod);
+lf_scene_geometry_crop_density(const gchar *settings_mod);
+
+/*
+ * lf_scene_geometry_crop_records:
+ * The TEXTURE.301 records an RMB crop field draws for CLIMATE.PAK
+ * @climate (223 .. 232).  @initial_record 0 draws the climate's pair;
+ * any other value draws only the second, except desert and desert2,
+ * which have one record.  @winter_plant (nullable) is FALSE in desert,
+ * desert2 and subtropical: those fields keep the summer picture in
+ * winter.  FALSE outside 223 .. 232: the caller keeps the component's
+ * own texture.
+ */
+gboolean
+lf_scene_geometry_crop_records(
+	gint      climate,
+	guint     initial_record,
+	guint    *archive,
+	guint    *records,
+	guint    *n_records,
+	gboolean *winter_plant
+);
 
 G_END_DECLS
 

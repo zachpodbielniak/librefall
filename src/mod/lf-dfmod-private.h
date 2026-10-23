@@ -251,9 +251,11 @@ typedef struct {
 } LfDfmodSwapSet;
 
 /* the climate entries of a document: CLIMATE.PAK 223 (ocean) .. 232
- * (haunted woodlands) at index value - 223, then "mountainHammerfell" */
-#define LF_DFMOD_SWAP_CLIMATES    (11)
+ * (haunted woodlands) at index value - 223, then "mountainHammerfell"
+ * and "mountainBalfiera" (neither is a CLIMATE.PAK value) */
+#define LF_DFMOD_SWAP_CLIMATES    (12)
 #define LF_DFMOD_SWAP_HAMMERFELL  (10)
+#define LF_DFMOD_SWAP_BALFIERA    (11)
 
 typedef enum {
 	LF_DFMOD_SWAP_BY_CLIMATE,
@@ -305,21 +307,40 @@ lf_dfmod_material_swap_parse(
 
 /*
  * lf_dfmod_material_swap_pick:
- * The textures @swap gives a placement: by climate, the entry of
- * @world_climate (CLIMATE.PAK, 223 .. 232; "mountainHammerfell" for a
- * mountain in a Hammerfell region, @hammerfell, when the document has
- * it); by region, the entry named @region_name (any case).  @winter
- * picks winterMaterials.  NULL (keep the prefab's own materials) for an
- * unknown climate or region, or an empty entry.
+ * The textures @swap gives a placement.  By region, the entry named
+ * @region_name (any case).  By climate, for RMBRocksMaterials and
+ * WODRocksMaterials: an empty entry (no defaultMaterials) falls back
+ * once (desert2 to desert, swamp to rainforest, subtropical to desert,
+ * mountainWoods to mountain, ocean and an empty hauntedWoodlands to
+ * hauntedWoodlands then woodlands, an unknown climate to woodlands) and
+ * stops if that entry is empty too; the "ocean" key is never used.
+ * Mountain (226) then uses mountainBalfiera on the Isle of Balfiera,
+ * mountainHammerfell in the seven Hammerfell regions while
+ * @biomes_mounted, and mountainBalfiera in those regions when the biomes
+ * bundle is not mounted, each only when that entry has any slot, else
+ * the mountain entry.  Desert, desert2 and subtropical ignore @winter.
+ * DETCustomRuntimeMaterials only redirects ocean to hauntedWoodlands
+ * (else woodlands) and keeps @winter.  @winter picks winterMaterials
+ * when that list is non-empty.  NULL keeps the prefab's own materials.
  */
 const GArray *
 lf_dfmod_material_swap_pick(
 	const LfDfmodMaterialSwap *swap,
 	gint                       world_climate,
 	const gchar               *region_name,
-	gboolean                   hammerfell,
+	gboolean                   biomes_mounted,
 	gboolean                   winter
 );
+
+/*
+ * lf_dfmod_rmb_climate_snows:
+ * Whether an RMB placement in @world_climate (CLIMATE.PAK, or -1 when
+ * the scene has not been told) shows winter-only props.  Desert,
+ * desert2 and subtropical never do.  Every other climate does, rainforest
+ * and swamp included.  -1 does too: the caller treats "unset" as the
+ * calendar alone.
+ */
+gboolean lf_dfmod_rmb_climate_snows(gint world_climate);
 
 /* whether @type ("$type" of an imported component) names a material
  * swap behaviour (RMBRocksMaterials, WODRocksMaterials,

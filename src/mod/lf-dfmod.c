@@ -1233,6 +1233,38 @@ lf_dfmod_get_guid(LfDfmod *self)
 	return self->guid;
 }
 
+/* the biomes bundle's ModInfo GUID (behaviour reference only; docs/licenses.org) */
+#define WOD_BIOMES_GUID "3b4319ac-34bb-411d-aa2c-d52b7b9eb69d"
+
+static gboolean
+text_is(
+	const gchar *value,
+	const gchar *want
+){
+	return value != NULL && g_ascii_strcasecmp(value, want) == 0;
+}
+
+gboolean
+lf_dfmod_is_fixed_desert_architecture(LfDfmod *self)
+{
+	g_return_val_if_fail(LF_IS_DFMOD(self), FALSE);
+
+	if (text_is(self->title, "Fixed Desert Architecture"))
+		return TRUE;
+	return text_is(self->name, "fixed desert architecture") ||
+	       text_is(self->name, "fixed-desert-architecture");
+}
+
+gboolean
+lf_dfmod_is_wod_biomes(LfDfmod *self)
+{
+	g_return_val_if_fail(LF_IS_DFMOD(self), FALSE);
+
+	if (text_is(self->guid, WOD_BIOMES_GUID))
+		return TRUE;
+	return text_is(self->title, "World of Daggerfall - Biomes");
+}
+
 const gchar *
 lf_dfmod_get_dfu_version(LfDfmod *self)
 {

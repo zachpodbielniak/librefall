@@ -15,7 +15,9 @@
  * none; the roll takes Luck with the Medical skill; a farm's crop the
  * region forbids is refused, or stolen in steal mode at the risk of a
  * theft; the classic crops turn to a small snowy plant in winter; Info
- * mode names a crop's ingredient.  See docs/items/harvesting.org.
+ * mode names a crop's ingredient.  An RMB crop-field quad is scenery
+ * (lf_scene_flat_is_scenery()): the same archive and record as a crop,
+ * and not harvested.  See docs/items/harvesting.org.
  *
  * A picked crop is hidden until it grows back: neither the pack nor
  * ARENA2's TEXTURE.301 has a picked picture of any crop (TEXTURE.301's
@@ -504,7 +506,8 @@ hide_picked(
 		guint record;
 		gpointer value;
 
-		if (!lf_scene_get_flat(scene, i, &archive, &record, NULL) || crop_of(self, archive, record) == NULL)
+		if (!lf_scene_get_flat(scene, i, &archive, &record, NULL) ||
+		    lf_scene_flat_is_scenery(scene, i) || crop_of(self, archive, record) == NULL)
 			continue;
 		key = lf_harvest_flat_key(scene, space, i);
 		if (key == NULL || !g_hash_table_lookup_extended(in_space, key, NULL, &value))
@@ -594,7 +597,8 @@ lf_harvest_count_crops(
 		guint archive;
 		guint record;
 
-		if (lf_scene_get_flat(scene, i, &archive, &record, NULL) && crop_of(self, archive, record) != NULL)
+		if (lf_scene_get_flat(scene, i, &archive, &record, NULL) &&
+		    !lf_scene_flat_is_scenery(scene, i) && crop_of(self, archive, record) != NULL)
 			n++;
 	}
 	return n;
@@ -860,6 +864,9 @@ lf_harvest_describe_flat(
 
 	if (!lf_scene_get_flat(scene, flat, &archive, &record, NULL))
 		return NULL;
+	/* an RMB crop field is a picture, not a crop */
+	if (lf_scene_flat_is_scenery(scene, flat))
+		return NULL;
 	crop = crop_of(self, archive, record);
 	if (crop == NULL || self->session == NULL)
 		return NULL;
@@ -961,7 +968,8 @@ lf_harvest_flat_full(
 
 	if (out_amount != NULL)
 		*out_amount = 0;
-	if (!lf_scene_get_flat(scene, flat, &archive, &record, NULL))
+	if (!lf_scene_get_flat(scene, flat, &archive, &record, NULL) ||
+	    lf_scene_flat_is_scenery(scene, flat))
 		return LF_HARVEST_OUTCOME_NOT_A_CROP;
 	crop = crop_of(self, archive, record);
 	if (crop == NULL)
@@ -1176,6 +1184,7 @@ lf_harvest_activate_full(
 			guint k;
 
 			if (!lf_scene_get_flat(ref->scene, i, &archive, &record, at) ||
+			    lf_scene_flat_is_scenery(ref->scene, i) ||
 			    crop_of(self, archive, record) == NULL)
 				continue;
 			for (k = 0; k < 3; k++)
@@ -1288,7 +1297,9 @@ dress_scene(
 		guint archive;
 		guint record;
 
-		if (!lf_scene_get_flat(scene, i, &archive, &record, NULL) || archive != LF_HARVEST_CLASSIC_ARCHIVE ||
+		/* scenery quads keep the winter picture the field laid (511/22) */
+		if (!lf_scene_get_flat(scene, i, &archive, &record, NULL) ||
+		    lf_scene_flat_is_scenery(scene, i) || archive != LF_HARVEST_CLASSIC_ARCHIVE ||
 		    crop_of(self, archive, record) == NULL)
 			continue;
 		if (snows) {

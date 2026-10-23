@@ -1733,16 +1733,38 @@ test_spin_malformed(
 
 /* a material swap document as the RMB Resource Pack writes them (with a
  * trailing comma and a leading zero, as Daggerfall Expanded Textures'
- * have): woodlands 302 / 303, a Hammerfell mountain of its own, a desert
- * entry naming a mod material, an empty ocean */
+ * have): woodlands 302 / 303, Hammerfell and Balfiera mountains, a desert
+ * whose winter slot differs from its summer one, empty desert2,
+ * mountain woods, rainforest and swamp, an empty ocean */
 static const gchar SWAP_DOC[] =
 	"{ \"ocean\": {},\n"
 	"  \"desert\": { \"defaultMaterials\": [ { \"archive\": 2000, \"record\": 1, \"frame\": 0 } ],\n"
-	"              \"winterMaterials\": [ { \"archive\": 2000, \"record\": 1, \"frame\": 0 }, ] },\n"
+	"              \"winterMaterials\": [ { \"archive\": 2001, \"record\": 1, \"frame\": 0 }, ] },\n"
+	"  \"desert2\": {},\n"
 	"  \"mountain\": { \"defaultMaterials\": [ { \"archive\": 102, \"record\": 02, \"frame\": 0 } ],\n"
 	"                \"winterMaterials\": [ { \"archive\": 103, \"record\": 2, \"frame\": 0 } ] },\n"
+	"  \"mountainWoods\": {},\n"
+	"  \"rainforest\": {},\n"
+	"  \"swamp\": {},\n"
 	"  \"mountainHammerfell\": { \"defaultMaterials\": [ { \"archive\": 104, \"record\": 2, \"frame\": 0 } ],\n"
 	"                          \"winterMaterials\": [ { \"archive\": 103, \"record\": 2, \"frame\": 0 } ] },\n"
+	"  \"mountainBalfiera\": { \"defaultMaterials\": [ { \"archive\": 105, \"record\": 2, \"frame\": 0 } ],\n"
+	"                        \"winterMaterials\": [ { \"archive\": 106, \"record\": 2, \"frame\": 0 } ] },\n"
+	"  \"woodlands\": { \"defaultMaterials\": [ { \"archive\": 302, \"record\": 2, \"frame\": 0 } ],\n"
+	"                 \"winterMaterials\": [ { \"archive\": 303, \"record\": 2, \"frame\": 0 } ] } }";
+
+/* mountain's own slots empty: Hammerfell and Balfiera still apply */
+static const gchar SWAP_EMPTY_MOUNTAIN[] =
+	"{ \"mountain\": {},\n"
+	"  \"mountainHammerfell\": { \"defaultMaterials\": [ { \"archive\": 104, \"record\": 2, \"frame\": 0 } ] },\n"
+	"  \"mountainBalfiera\": { \"defaultMaterials\": [ { \"archive\": 105, \"record\": 2, \"frame\": 0 } ] },\n"
+	"  \"woodlands\": { \"defaultMaterials\": [ { \"archive\": 302, \"record\": 2, \"frame\": 0 } ] } }";
+
+/* haunted woodlands present, so an ocean climate uses it */
+static const gchar SWAP_HAUNTED[] =
+	"{ \"ocean\": {},\n"
+	"  \"hauntedWoodlands\": { \"defaultMaterials\": [ { \"archive\": 2320, \"record\": 2, \"frame\": 0 } ],\n"
+	"                        \"winterMaterials\": [ { \"archive\": 2321, \"record\": 2, \"frame\": 0 } ] },\n"
 	"  \"woodlands\": { \"defaultMaterials\": [ { \"archive\": 302, \"record\": 2, \"frame\": 0 } ],\n"
 	"                 \"winterMaterials\": [ { \"archive\": 303, \"record\": 2, \"frame\": 0 } ] } }";
 
@@ -1757,10 +1779,10 @@ pick(
 	const LfDfmodMaterialSwap *swap,
 	gint                       climate,
 	const gchar               *region,
-	gboolean                   hammerfell,
+	gboolean                   biomes_mounted,
 	gboolean                   winter
 ){
-	return lf_dfmod_material_swap_pick(swap, climate, region, hammerfell, winter);
+	return lf_dfmod_material_swap_pick(swap, climate, region, biomes_mounted, winter);
 }
 
 static gint
@@ -1795,6 +1817,11 @@ test_swap_documents(void)
 		"{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1},{\"archive\":1,\"record\":1} ] } }"
 	};
 	g_autoptr(LfDfmodMaterialSwap) swap = NULL;
+	g_autoptr(LfDfmodMaterialSwap) haunted = NULL;
+	g_autoptr(LfDfmodMaterialSwap) wod = NULL;
+	g_autoptr(LfDfmodMaterialSwap) det = NULL;
+	g_autoptr(LfDfmodMaterialSwap) det_ocean = NULL;
+	g_autoptr(LfDfmodMaterialSwap) empty_mountain = NULL;
 	g_autoptr(LfDfmodMaterialSwap) regions = NULL;
 	g_autoptr(GError) error = NULL;
 	guint k;
@@ -1808,15 +1835,45 @@ test_swap_documents(void)
 	g_assert_cmpint(slot_archive(pick(swap, 231, NULL, FALSE, TRUE), 0), ==, 303);
 	/* the leading zero read as meant */
 	g_assert_cmpint(g_array_index(pick(swap, 226, NULL, FALSE, FALSE), LfDfmodSwapTexture, 0).record, ==, 2);
-	/* a mountain in Hammerfell: its own entry; elsewhere the mountain's */
-	g_assert_cmpint(slot_archive(pick(swap, 226, NULL, TRUE, FALSE), 0), ==, 104);
+	/* no region is not Hammerfell, biomes or not */
+	g_assert_cmpint(slot_archive(pick(swap, 226, NULL, TRUE, FALSE), 0), ==, 102);
 	g_assert_cmpint(slot_archive(pick(swap, 226, NULL, FALSE, FALSE), 0), ==, 102);
-	/* the desert's winter after a trailing comma */
-	g_assert_cmpuint(pick(swap, 224, NULL, FALSE, TRUE)->len, ==, 1);
-	/* an empty entry, a climate the document lacks, no climate: the prefab's own */
-	g_assert_null(pick(swap, 223, NULL, FALSE, FALSE));
-	g_assert_null(pick(swap, 232, NULL, FALSE, FALSE));
-	g_assert_null(pick(swap, -1, NULL, FALSE, FALSE));
+	g_assert_cmpint(slot_archive(pick(swap, 226, "Daggerfall", TRUE, FALSE), 0), ==, 102);
+	/* Sentinel is Redguard and not one of the seven */
+	g_assert_cmpint(slot_archive(pick(swap, 226, "Sentinel", TRUE, FALSE), 0), ==, 102);
+	/* the seven, and only while the biomes bundle is mounted */
+	g_assert_cmpint(slot_archive(pick(swap, 226, "Alik'r Desert", TRUE, FALSE), 0), ==, 104);
+	g_assert_cmpint(slot_archive(pick(swap, 226, "alik'r desert", TRUE, TRUE), 0), ==, 103);
+	g_assert_cmpint(slot_archive(pick(swap, 226, "Santaki", TRUE, FALSE), 0), ==, 104);
+	/* without the biomes bundle a Hammerfell mountain uses Balfiera */
+	g_assert_cmpint(slot_archive(pick(swap, 226, "Alik'r Desert", FALSE, FALSE), 0), ==, 105);
+	g_assert_cmpint(slot_archive(pick(swap, 226, "Ephesus", FALSE, TRUE), 0), ==, 106);
+	/* the Isle of Balfiera, biomes or not */
+	g_assert_cmpint(slot_archive(pick(swap, 226, "Isle of Balfiera", TRUE, FALSE), 0), ==, 105);
+	g_assert_cmpint(slot_archive(pick(swap, 226, "isle of balfiera", FALSE, TRUE), 0), ==, 106);
+	/* mountain woods is empty, so it uses the mountain's slots, and the
+	 * Hammerfell entry does not apply (the climate is not Mountain) */
+	g_assert_cmpint(slot_archive(pick(swap, 230, "Alik'r Desert", TRUE, TRUE), 0), ==, 103);
+	/* the desert ignores its winter slot (the trailing comma still reads) */
+	g_assert_cmpint(slot_archive(pick(swap, 224, NULL, FALSE, TRUE), 0), ==, 2000);
+	g_assert_cmpint(slot_archive(pick(swap, 225, NULL, FALSE, TRUE), 0), ==, 2000);
+	/* subtropical is absent, so it uses the desert, and still not its winter */
+	g_assert_cmpint(slot_archive(pick(swap, 229, NULL, FALSE, TRUE), 0), ==, 2000);
+	/* an empty rainforest stays empty; swamp stops there */
+	g_assert_null(pick(swap, 227, NULL, FALSE, FALSE));
+	g_assert_null(pick(swap, 228, NULL, FALSE, TRUE));
+	/* an empty ocean, with no haunted entry, uses the woodlands */
+	g_assert_cmpint(slot_archive(pick(swap, 223, NULL, FALSE, FALSE), 0), ==, 302);
+	g_assert_cmpint(slot_archive(pick(swap, 223, NULL, FALSE, TRUE), 0), ==, 303);
+	/* a climate the document lacks uses the woodlands; no climate does too */
+	g_assert_cmpint(slot_archive(pick(swap, 232, NULL, FALSE, FALSE), 0), ==, 302);
+	g_assert_cmpint(slot_archive(pick(swap, -1, NULL, FALSE, FALSE), 0), ==, 302);
+	g_assert_true(lf_dfmod_rmb_climate_snows(-1));
+	g_assert_true(lf_dfmod_rmb_climate_snows(223));
+	g_assert_false(lf_dfmod_rmb_climate_snows(224));
+	g_assert_false(lf_dfmod_rmb_climate_snows(225));
+	g_assert_false(lf_dfmod_rmb_climate_snows(229));
+	g_assert_true(lf_dfmod_rmb_climate_snows(227));
 	g_assert_true(lf_dfmod_is_swap_behaviour("RMBRocksMaterials.RMBRocksMaterials"));
 	g_assert_true(lf_dfmod_is_swap_behaviour("WODRocksMaterials.WODRocksMaterials"));
 	g_assert_true(lf_dfmod_is_swap_behaviour("DETCustomRuntimeMaterials.DETCustomRuntimeMaterialsMod"));
@@ -1832,6 +1889,37 @@ test_swap_documents(void)
 	                ==, 3);
 	g_assert_null(pick(regions, 231, "Wayrest", FALSE, FALSE));
 	g_assert_null(pick(regions, 231, NULL, FALSE, FALSE));
+
+	/* an empty mountain entry still takes Hammerfell or Balfiera */
+	empty_mountain = lf_dfmod_material_swap_parse("RMBRocksMaterials", SWAP_EMPTY_MOUNTAIN,
+	                                              strlen(SWAP_EMPTY_MOUNTAIN), &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(slot_archive(pick(empty_mountain, 226, "Santaki", TRUE, FALSE), 0), ==, 104);
+	g_assert_cmpint(slot_archive(pick(empty_mountain, 226, "Santaki", FALSE, FALSE), 0), ==, 105);
+	g_assert_cmpint(slot_archive(pick(empty_mountain, 226, "Isle of Balfiera", TRUE, FALSE), 0), ==, 105);
+	g_assert_null(pick(empty_mountain, 226, "Daggerfall", TRUE, FALSE));
+
+	/* the same document read as World of Daggerfall's rocks: the same ocean */
+	wod = lf_dfmod_material_swap_parse("WODRocksMaterials", SWAP_DOC, strlen(SWAP_DOC), &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(slot_archive(pick(wod, 223, NULL, FALSE, FALSE), 0), ==, 302);
+
+	/* haunted present: ocean and haunted woodlands use it */
+	haunted = lf_dfmod_material_swap_parse("RMBRocksMaterials", SWAP_HAUNTED, strlen(SWAP_HAUNTED), &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(slot_archive(pick(haunted, 223, NULL, FALSE, FALSE), 0), ==, 2320);
+	g_assert_cmpint(slot_archive(pick(haunted, 232, NULL, FALSE, TRUE), 0), ==, 2321);
+
+	/* DET keeps the calendar's winter, desert included, and an ocean uses
+	 * haunted woodlands when that entry has summer slots */
+	det = lf_dfmod_material_swap_parse("DETCustomRuntimeMaterials", SWAP_DOC, strlen(SWAP_DOC), &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(slot_archive(pick(det, 224, NULL, FALSE, TRUE), 0), ==, 2001);
+	g_assert_cmpint(slot_archive(pick(det, 223, NULL, FALSE, FALSE), 0), ==, 302);
+	det_ocean = lf_dfmod_material_swap_parse("DETCustomRuntimeMaterialsMod", SWAP_HAUNTED,
+	                                         strlen(SWAP_HAUNTED), &error);
+	g_assert_no_error(error);
+	g_assert_cmpint(slot_archive(pick(det_ocean, 223, NULL, FALSE, TRUE), 0), ==, 2321);
 
 	for (k = 0; k < G_N_ELEMENTS(BAD); k++) {
 		g_autoptr(LfDfmodMaterialSwap) bad = NULL;
@@ -1989,16 +2077,17 @@ test_swap_prefab(
 	g_assert_no_error(error);
 	submesh_of(desert, &archive, &fixed, &image);
 	g_assert_true(image);
-	/* the ocean's empty entry: the placeholder "Grass_2-0" is the ground
-	 * set's grass, swapped by the batch like the terrain (not fixed) */
+	/* an empty ocean, with no haunted entry, uses the woodlands' texture,
+	 * drawn as named (fixed), not the placeholder grass */
 	lf_model_registry_set_location(registry, TRUE, 223, -1, FALSE);
 	ocean = lf_assets_get_mesh(f->assets, 999990, &error);
 	g_assert_no_error(error);
+	g_assert_true(ocean != summer);
 	submesh_of(ocean, &archive, &fixed, &image);
 	g_assert_false(image);
-	g_assert_false(fixed);
+	g_assert_true(fixed);
 	g_assert_cmpuint(archive, ==, 302);
-	g_assert_cmpuint(lf_model_registry_get_swapped_count(registry), ==, 3);
+	g_assert_cmpuint(lf_model_registry_get_swapped_count(registry), ==, 4);
 	/* the summer mesh comes back from the cache */
 	lf_model_registry_set_location(registry, TRUE, 231, -1, FALSE);
 	g_assert_true(lf_assets_get_mesh(f->assets, 999990, &error) == summer);
@@ -2014,7 +2103,7 @@ test_swap_prefab(
 		if (lf_model_batch_get_material_texture(batch, i, &archive, NULL))
 			drawn = archive;
 	g_assert_cmpuint(drawn, ==, 302);
-	/* the ocean's placeholder grass goes the climate's way: snow in winter */
+	/* the ocean fallback names 302 itself, so a winter batch does not snow it */
 	g_clear_object(&batch);
 	batch = lf_model_batch_new(f->assets);
 	lf_model_batch_set_climate(batch, TRUE, LF_CLIMATE_BASE_TEMPERATE, LF_CLIMATE_SEASON_WINTER);
@@ -2024,7 +2113,7 @@ test_swap_prefab(
 	for (i = 0; i < lf_model_batch_get_material_count(batch); i++)
 		if (lf_model_batch_get_material_texture(batch, i, &archive, NULL))
 			drawn = archive;
-	g_assert_cmpuint(drawn, ==, 303);
+	g_assert_cmpuint(drawn, ==, 302);
 
 	/* --- a document that does not read: logged, the prefab's own --- */
 	{
@@ -2146,6 +2235,36 @@ test_winter_only(
 	g_assert_cmpuint(lf_particle_fx_set_get_active_emitter_count(fx), ==, 0);
 	lf_scene_step_particles(f->scene, 3.0f, eye);
 	g_assert_cmpuint(lf_particle_fx_set_get_particle_count(fx), ==, 0);
+
+	/* RMB winter: desert, desert2 and subtropical never smoke.  An unset
+	 * climate (-1) follows the calendar, which is what the block above used. */
+	g_assert_true(lf_dfmod_rmb_climate_snows(-1));
+	lf_scene_set_season(f->scene, LF_WORLD_SEASON_WINTER);
+	lf_scene_set_rmb_climate(f->scene, 224);
+	g_assert_false(lf_particle_fx_set_get_emitter_on(fx, 0));
+	lf_scene_set_rmb_climate(f->scene, 225);
+	g_assert_false(lf_particle_fx_set_get_emitter_on(fx, 0));
+	lf_scene_set_rmb_climate(f->scene, 229);
+	g_assert_false(lf_particle_fx_set_get_emitter_on(fx, 0));
+	lf_scene_set_rmb_climate(f->scene, 227);
+	g_assert_true(lf_particle_fx_set_get_emitter_on(fx, 0));
+	lf_scene_set_season(f->scene, LF_WORLD_SEASON_SUMMER);
+	g_assert_false(lf_particle_fx_set_get_emitter_on(fx, 0));
+	lf_scene_set_rmb_climate(f->scene, -1);
+	lf_scene_set_season(f->scene, LF_WORLD_SEASON_SPRING);
+	g_assert_false(lf_particle_fx_set_get_emitter_on(fx, 0));
+	{
+		g_autoptr(LfDfmod) fda = NULL;
+		g_autoptr(LfDfmod) fda_file = NULL;
+		g_autoptr(LfDfmod) other_pack = NULL;
+
+		fda = open_bundle(&b, "fixed desert architecture");
+		fda_file = open_bundle(&b, "fixed-desert-architecture");
+		other_pack = open_bundle(&b, "wintermod");
+		g_assert_true(lf_dfmod_is_fixed_desert_architecture(fda));
+		g_assert_true(lf_dfmod_is_fixed_desert_architecture(fda_file));
+		g_assert_false(lf_dfmod_is_fixed_desert_architecture(other_pack));
+	}
 
 	/* --- a winter-only model: hidden in summer, shown in winter, no
 	 * collision (the same triangle without the behaviour collides) --- */
@@ -2282,8 +2401,9 @@ test_crop_field(
 	g_assert_cmpuint(bad->unresolved, ==, 1);
 	g_assert_false(lf_prefab_models_draws(bad));
 
-	/* --- a block places it: 8 m x 4 m at a crop every 2 m, 4 x 2 crops,
-	 * and the block's own flat (TEXTURE.210 record 1 as well) --- */
+	/* --- a block places it: range 8 x 4, CropDensity 6, gridDensity 0.5,
+	 * spacing 1/(0.5*6*0.1) = 3.333 m, from -4..4 (3) and -2..2 (2):
+	 * 6 crops, plus the block's own flat (TEXTURE.210 record 1) --- */
 	mount(f, &b, "cropmod");
 	m = lf_assets_get_mesh(f->assets, 999980, &error);
 	g_assert_no_error(error);
@@ -2308,7 +2428,8 @@ test_crop_field(
 		if (archive != 210)
 			continue;
 		g_assert_cmpuint(record, ==, 1);
-		crops++;
+		if (lf_scene_flat_is_scenery(f->scene, i))
+			crops++;
 		for (k = i + 1; k < flats; k++) {
 			gfloat other[3];
 			guint other_archive;
@@ -2320,8 +2441,20 @@ test_crop_field(
 			                  >, 0.25f);
 		}
 	}
-	crops--;   /* the block's own flat */
-	g_assert_cmpuint(crops, ==, 8);
+	g_assert_cmpuint(crops, ==, 6);
+	{
+		guint plain;
+
+		plain = 0;
+		for (i = 0; i < flats; i++) {
+			guint archive;
+
+			g_assert_true(lf_scene_get_flat(f->scene, i, &archive, NULL, NULL));
+			if (archive == 210 && !lf_scene_flat_is_scenery(f->scene, i))
+				plain++;
+		}
+		g_assert_cmpuint(plain, ==, 1);
+	}
 
 	/* --- the same field every build --- */
 	again = lf_scene_new(f->assets, f->hooks);
@@ -2359,25 +2492,73 @@ test_crop_field(
 		g_assert_cmpuint(lf_scene_geometry_lay_crop_fields(crowded), ==, 0);
 	}
 
-	/* --- dfmod-settings: the player's CropDensity scales the grid by
-	 * the square root of value / default (crops per area): 3 of 6 lays
-	 * 2 x 1 crops, 10 lays 5 x 2; the default is the component's grid --- */
-	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor("dfmod:cropmod"), 1.0f, EPS);
-	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor(NULL), 1.0f, EPS);
-	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor("dfmod:no-such-pack"), 1.0f, EPS);
+	/* --- dfmod-settings: CropDensity is the pack's slider (default 6).
+	 * spacing = 1/(gridDensity * CropDensity * 0.1): 3 lays 2 crops
+	 * (spacing 6.667, 2 by 1), 10 lays 15 (spacing 2, 5 by 3).  No key
+	 * is 6, the same as the published default. --- */
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density("dfmod:cropmod"), 6.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density(NULL), 6.0f, EPS);
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density("dfmod:no-such-pack"), 6.0f, EPS);
 	mounted = lf_dfmod_lookup("dfmod:cropmod");
 	g_assert_nonnull(mounted);
 	store = lf_mod_settings_new();
 	lf_dfmod_set_settings_store(mounted, store);
 	g_assert_true(lf_dfmod_set_setting(mounted, "General", "CropDensity", g_variant_new_int64(3), &error));
 	g_assert_no_error(error);
-	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density_factor("dfmod:cropmod"), sqrtf(0.5f), EPS);
+	g_assert_cmpfloat_with_epsilon(lf_scene_geometry_crop_density("dfmod:cropmod"), 3.0f, EPS);
 	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 2);
 	g_assert_true(lf_dfmod_set_setting(mounted, "General", "CropDensity", g_variant_new_int64(10), &error));
 	g_assert_no_error(error);
-	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 10);
+	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 15);
 	lf_dfmod_set_settings_store(mounted, NULL);
-	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 8);
+	g_assert_cmpuint(count_crops(f, block, &options) - 1, ==, 6);
+	{
+		guint archive;
+		guint records[2];
+		guint n;
+		gboolean winter_plant;
+
+		g_assert_false(lf_scene_geometry_crop_records(-1, 0, &archive, records, &n, &winter_plant));
+		g_assert_false(lf_scene_geometry_crop_records(222, 1, &archive, records, &n, &winter_plant));
+		g_assert_true(lf_scene_geometry_crop_records(226, 0, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(archive, ==, 301);
+		g_assert_cmpuint(n, ==, 2);
+		g_assert_cmpuint(records[0], ==, 0);
+		g_assert_cmpuint(records[1], ==, 1);
+		g_assert_true(winter_plant);
+		g_assert_true(lf_scene_geometry_crop_records(226, 5, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(n, ==, 1);
+		g_assert_cmpuint(records[0], ==, 1);
+		g_assert_true(lf_scene_geometry_crop_records(224, 0, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(records[0], ==, 2);
+		g_assert_cmpuint(n, ==, 1);
+		g_assert_false(winter_plant);
+		g_assert_true(lf_scene_geometry_crop_records(225, 9, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(records[0], ==, 20);
+		g_assert_false(winter_plant);
+		g_assert_true(lf_scene_geometry_crop_records(229, 0, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(records[0], ==, 3);
+		g_assert_cmpuint(records[1], ==, 4);
+		g_assert_cmpuint(n, ==, 2);
+		g_assert_false(winter_plant);
+		g_assert_true(lf_scene_geometry_crop_records(229, 1, &archive, records, &n, NULL));
+		g_assert_cmpuint(n, ==, 1);
+		g_assert_cmpuint(records[0], ==, 4);
+		g_assert_true(lf_scene_geometry_crop_records(227, 0, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(records[0], ==, 7);
+		g_assert_cmpuint(records[1], ==, 8);
+		g_assert_true(winter_plant);
+		g_assert_true(lf_scene_geometry_crop_records(228, 1, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(n, ==, 1);
+		g_assert_cmpuint(records[0], ==, 8);
+		g_assert_true(lf_scene_geometry_crop_records(231, 0, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(records[0], ==, 19);
+		g_assert_cmpuint(records[1], ==, 21);
+		g_assert_true(winter_plant);
+		g_assert_true(lf_scene_geometry_crop_records(223, 3, &archive, records, &n, &winter_plant));
+		g_assert_cmpuint(n, ==, 1);
+		g_assert_cmpuint(records[0], ==, 21);
+	}
 }
 
 gint

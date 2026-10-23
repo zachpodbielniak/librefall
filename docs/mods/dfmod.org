@@ -121,7 +121,7 @@ Daggerfall Unity's own per-user file (=modsettings.json= in the mod's configurat
 | DET Harvestable Crops | =Options.GrowDays= (1 .. 90) | 10 | =LfHarvest=: days a harvested crop stays bare ([[file:../items/harvesting.org][items/harvesting.org]]) | at once, for the next harvest |
 | DET Harvestable Crops | =Options.AlwaysSuccesful= | false | =LfHarvest=: the skill roll | at once |
 | DET Harvestable Crops | =Options.NeedReputation= | true | =LfHarvest=: farm crops need the region's goodwill | at once |
-| RMB Resource Pack | =General.CropDensity= (1 .. 10) | 6 | the crop fields (=RMBCropBillboardBatch=, [[file:models.org][models.org]]) | every field laid after the change (blocks streamed in next) |
+| RMB Resource Pack | =General.CropDensity= (1 .. 10) | 6 | the crop fields' spacing, 1 / (gridDensity × CropDensity × 0.1); 6 also when the key is absent (=RMBCropBillboardBatch=, [[file:models.org][models.org]]) | every field laid after the change (blocks streamed in next) |
 | Daggerfall Enemy Expansion | =Cheat.DisableTrollRespawn= | false | corpses that get back up ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) | at once: asked each time a corpse would wait or rise |
 
 These are every key of the installed packs (=/arena2/asset-packs/settings= fails on a key not in its table).  The RMB Resource Pack's winter-only chimney smoke is a component of its prefab (=DisableOutsideWinter=), not a setting, so it has nothing to change.

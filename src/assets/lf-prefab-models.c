@@ -178,6 +178,22 @@ lf_prefab_models_get_swapped_count(LfPrefabModels *self)
  * the region and the season for a region document.  The textures a
  * placement draws are those of lf_prefab_models_pick_swap().
  */
+static GPtrArray *mounted_mods(LfPrefabModels *self);
+
+/* World of Daggerfall - Biomes is a bundle of its own (its GUID). */
+static gboolean
+wod_biomes_mounted(LfPrefabModels *self)
+{
+	g_autoptr(GPtrArray) mods = NULL;
+	guint i;
+
+	mods = mounted_mods(self);
+	for (i = 0; i < mods->len; i++)
+		if (lf_dfmod_is_wod_biomes((LfDfmod *)g_ptr_array_index(mods, i)))
+			return TRUE;
+	return FALSE;
+}
+
 static gchar *
 swap_key(
 	LfPrefabModels            *self,
@@ -185,9 +201,10 @@ swap_key(
 ){
 	if (swap->kind == LF_DFMOD_SWAP_BY_REGION)
 		return g_strdup_printf("r%d:w%d", self->region, self->winter ? 1 : 0);
-	return g_strdup_printf("c%d:h%d:w%d", self->world_climate,
-	                       self->region >= 0 && lf_maps_file_get_region_race((guint)self->region) == 1 ? 1 : 0,
-	                       self->winter ? 1 : 0);
+	/* the region (Balfiera, the seven Hammerfell names) and whether the
+	 * biomes bundle is mounted, not the region race */
+	return g_strdup_printf("c%d:r%d:b%d:w%d", self->world_climate, self->region,
+	                       wod_biomes_mounted(self) ? 1 : 0, self->winter ? 1 : 0);
 }
 
 const GArray *
@@ -196,14 +213,12 @@ lf_prefab_models_pick_swap(
 	const LfDfmodMaterialSwap *swap
 ){
 	const gchar *region_name;
-	gboolean hammerfell;
 
 	if (swap == NULL || !self->location_known)
 		return NULL;
 	region_name = self->region >= 0 ? lf_maps_file_get_region_name((guint)self->region) : NULL;
-	/* Daggerfall's Redguard regions are Hammerfell's (the region race) */
-	hammerfell = self->region >= 0 && lf_maps_file_get_region_race((guint)self->region) == 1;
-	return lf_dfmod_material_swap_pick(swap, self->world_climate, region_name, hammerfell, self->winter);
+	return lf_dfmod_material_swap_pick(swap, self->world_climate, region_name,
+	                                   wod_biomes_mounted(self), self->winter);
 }
 
 /* ------------------------------------------------------------------ */
@@ -291,8 +306,8 @@ lf_prefab_models_dup_climate_key(
 			continue;
 		if (!lf_dfmod_has_material_swap(mod, name))
 			return NULL;
-		return g_strdup_printf("%u/swap:c%d:r%d:w%d", model_id, self->world_climate, self->region,
-		                       self->winter ? 1 : 0);
+		return g_strdup_printf("%u/swap:c%d:r%d:b%d:w%d", model_id, self->world_climate, self->region,
+		                       wod_biomes_mounted(self) ? 1 : 0, self->winter ? 1 : 0);
 	}
 	return NULL;
 }

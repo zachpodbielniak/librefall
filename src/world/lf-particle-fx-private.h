@@ -303,6 +303,14 @@ void     lf_particle_fx_set_set_emitter_on(LfParticleFxSet *self, guint index, g
 gboolean lf_particle_fx_set_get_emitter_on(LfParticleFxSet *self, guint index);
 
 /*
+ * lf_particle_fx_set_set_light:
+ * Multiplies every particle's RGB by @rgb (the scene's ambient, with a
+ * share of the fog when fog is on).  1, 1, 1 until set, which is full
+ * bright.  Particles already alive take it on the next step.
+ */
+void lf_particle_fx_set_set_light(LfParticleFxSet *self, const gfloat *rgb);
+
+/*
  * lf_particle_fx_set_foreach:
  * Calls @func with every live particle (headless checks: positions,
  * sizes, colours).

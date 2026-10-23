@@ -301,6 +301,31 @@ const gchar *
 lf_dfmod_get_guid(LfDfmod *self);
 
 /**
+ * lf_dfmod_is_fixed_desert_architecture:
+ * @self: a #LfDfmod
+ *
+ * Whether @self is Fixed Desert Architecture: its title, or the bundle
+ * name the asset store mounts (`fixed desert architecture` or
+ * `fixed-desert-architecture`).
+ *
+ * Returns: %TRUE when it is that pack
+ */
+gboolean lf_dfmod_is_fixed_desert_architecture(LfDfmod *self);
+
+/**
+ * lf_dfmod_is_wod_biomes:
+ * @self: a #LfDfmod
+ *
+ * Whether @self is the World of Daggerfall - Biomes bundle (its GUID
+ * `3b4319ac-34bb-411d-aa2c-d52b7b9eb69d`, or that title).  The terrain
+ * bundle is not this one.  The packs' rock swaps use it to choose the
+ * Hammerfell mountain entry (docs/mods/models.org).
+ *
+ * Returns: %TRUE when it is that bundle
+ */
+gboolean lf_dfmod_is_wod_biomes(LfDfmod *self);
+
+/**
  * lf_dfmod_get_dfu_version:
  * @self: an #LfDfmod
  *

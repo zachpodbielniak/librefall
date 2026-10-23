@@ -606,6 +606,25 @@ set_models_location(
 }
 
 /*
+ * stamp_scene_climate:
+ * Crop fields and winter-only smoke read the climate while the location
+ * is built, so the scene is told before the builder runs.  -1 (a sample
+ * with no climate) follows the calendar, as an interior does.
+ */
+static void
+stamp_scene_climate(
+	LfOverworld     *self,
+	LfScene         *scene,
+	LfTerrainSample *sample
+){
+	if (scene == NULL || sample == NULL)
+		return;
+	lf_scene_set_rmb_climate(scene, lf_terrain_sample_get_world_climate(sample));
+	if (self->clock != NULL)
+		lf_scene_set_season(scene, lf_world_time_get_season(self->clock));
+}
+
+/*
  * build_location:
  * Builds the pixel's location (without the flat ground plane: the
  * terrain carries the location's ground tiles) into a fresh scene, so
@@ -632,6 +651,7 @@ build_location(
 	lf_build_options_apply_exteriors(&options, self->config, self->from_ship);
 
 	scene = lf_scene_new(self->assets, self->hooks);
+	stamp_scene_climate(self, scene, sample);
 	if (!lf_location_builder_build(scene, self->blocks, rec->location, &options, &error)) {
 		g_warning("overworld: map pixel (%d, %d): location %s not built: %s",
 		          rec->x, rec->y, lf_location_get_name(rec->location), error->message);
@@ -818,6 +838,8 @@ load_pixel_from(
 	}
 	if (rec->scene == NULL)
 		rec->scene = lf_scene_new(self->assets, self->hooks);
+	/* a pixel with no location still tells its scene, before WoD lays crops */
+	stamp_scene_climate(self, rec->scene, sample);
 
 	/* World of Daggerfall's locations go into the pixel's scene, so its
 	 * collision chunk carries them and they leave with the pixel */
@@ -2248,6 +2270,27 @@ lf_overworld_draw(
 
 	/* 4. M14 (U14.3): the world look's own pass (nothing when classic) */
 	lf_world_look_draw(self->look, self, camera_position);
+}
+
+void
+lf_overworld_set_particle_light(
+	LfOverworld  *self,
+	const gfloat *rgb
+){
+	GHashTableIter iter;
+	gpointer value;
+
+	g_return_if_fail(LF_IS_OVERWORLD(self));
+	g_return_if_fail(rgb != NULL);
+
+	g_hash_table_iter_init(&iter, self->pixels);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		PixelRecord *rec;
+
+		rec = (PixelRecord *)value;
+		if (rec->scene != NULL)
+			lf_scene_set_particle_light(rec->scene, rgb);
+	}
 }
 
 void

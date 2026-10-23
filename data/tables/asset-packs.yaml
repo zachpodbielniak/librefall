@@ -78,22 +78,22 @@ data:
       exclude: []
       requires: []
       option: "world-pack.windmills"
-    - id: "world-of-daggerfall"
-      name: "World of Daggerfall"
-      nexus-mod: 249
-      file: "World of Daggerfall"
-      match: "prefix"
-      exclude: ["Android", "OSX"]
-      requires: ["expanded-textures"]
-      option: "world-pack.world-of-daggerfall"
     - id: "beautiful-villages"
       name: "Beautiful Villages of Daggerfall"
       nexus-mod: 566
       file: "Beautiful Villages of Daggerfall"
       match: "prefix"
       exclude: ["Android"]
-      requires: ["expanded-textures", "fixed-desert-architecture", "rmb-resource-pack", "windmills", "det-harvestable-crops"]
+      requires: ["expanded-textures", "fixed-desert-architecture", "rmb-resource-pack", "windmills", "det-harvestable-crops", "rosys-resources", "new-paintings"]
       option: "world-pack.beautiful-villages"
+    - id: "world-of-daggerfall"
+      name: "World of Daggerfall"
+      nexus-mod: 249
+      file: "World of Daggerfall"
+      match: "prefix"
+      exclude: ["Android", "OSX"]
+      requires: ["expanded-textures", "rmb-resource-pack", "beautiful-villages", "fixed-desert-architecture"]
+      option: "world-pack.world-of-daggerfall"
     - id: "beautiful-cities"
       name: "Beautiful Cities of Daggerfall"
       nexus-mod: 720

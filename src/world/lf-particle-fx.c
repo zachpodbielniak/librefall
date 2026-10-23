@@ -370,6 +370,7 @@ struct _LfFxModules {
 	LrgParticleForce          parent_instance;
 	const LfParticleFxParams *p;        /* borrowed from the definition */
 	GHashTable               *particles; /* LrgParticle* -> FxParticle* */
+	gfloat                    light[3];  /* ambient and fog on the RGB; 1 until set */
 };
 
 G_DEFINE_FINAL_TYPE(LfFxModules, lf_fx_modules, LRG_TYPE_PARTICLE_FORCE)
@@ -457,6 +458,18 @@ modules_apply(
 			for (k = 0; k < 3; k++)
 				c[k] = top > 1e-4f ? c[k] / top : 1.0f;
 		}
+		/* pack smoke takes the scene's ambient and fog (1 until set) */
+		{
+			const gfloat *light;
+			gfloat shade;
+
+			light = (fp->emitter != NULL && fp->emitter->modules != NULL) ?
+			        fp->emitter->modules->light : NULL;
+			for (k = 0; k < 3; k++) {
+				shade = light != NULL ? light[k] : 1.0f;
+				c[k] *= shade;
+			}
+		}
 		particle->color_r = CLAMP(c[0], 0.0f, 1.0f);
 		particle->color_g = CLAMP(c[1], 0.0f, 1.0f);
 		particle->color_b = CLAMP(c[2], 0.0f, 1.0f);
@@ -540,6 +553,10 @@ static void
 lf_fx_modules_init(LfFxModules *self)
 {
 	self->particles = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+	/* g_object_new zeroes the struct; 0 would paint every particle black */
+	self->light[0] = 1.0f;
+	self->light[1] = 1.0f;
+	self->light[2] = 1.0f;
 }
 
 /* ------------------------------------------------------------------ */
@@ -783,6 +800,7 @@ struct _LfParticleFxSet {
 	GPtrArray   *emitters;  /* LfFxEmitter*, borrowed: every placement in order */
 	guint        active;
 	GrlCamera3D *camera;    /* the draw's eye */
+	gfloat       light[3];  /* copied onto each system's modules */
 };
 
 static void
@@ -807,6 +825,10 @@ lf_particle_fx_set_new(void)
 	self = g_new0(LfParticleFxSet, 1);
 	self->systems = g_ptr_array_new_with_free_func(fx_system_free);
 	self->emitters = g_ptr_array_new();
+	/* g_new0 would leave the tint black and every particle unlit */
+	self->light[0] = 1.0f;
+	self->light[1] = 1.0f;
+	self->light[2] = 1.0f;
 	return self;
 }
 
@@ -839,6 +861,9 @@ system_for(
 	s->def = lf_particle_fx_def_ref(def);
 	s->modules = (LfFxModules *)g_object_new(LF_TYPE_FX_MODULES, NULL);
 	s->modules->p = &def->params;
+	s->modules->light[0] = self->light[0];
+	s->modules->light[1] = self->light[1];
+	s->modules->light[2] = self->light[2];
 	s->emitters = g_ptr_array_new_with_free_func(g_object_unref);
 	g_ptr_array_add(self->systems, s);
 	return s;
@@ -1268,6 +1293,28 @@ lf_particle_fx_set_get_emitter_on(
 	if (index >= self->emitters->len)
 		return FALSE;
 	return !((LfFxEmitter *)g_ptr_array_index(self->emitters, index))->off;
+}
+
+void
+lf_particle_fx_set_set_light(
+	LfParticleFxSet *self,
+	const gfloat    *rgb
+){
+	guint i;
+	guint k;
+
+	g_return_if_fail(self != NULL);
+	g_return_if_fail(rgb != NULL);
+
+	for (k = 0; k < 3; k++)
+		self->light[k] = rgb[k];
+	for (i = 0; i < self->systems->len; i++) {
+		FxSystem *s;
+
+		s = (FxSystem *)g_ptr_array_index(self->systems, i);
+		for (k = 0; k < 3; k++)
+			s->modules->light[k] = rgb[k];
+	}
 }
 
 void

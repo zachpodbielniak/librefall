@@ -449,6 +449,43 @@ test_cone_through_node(void)
 	lf_particle_fx_set_free(set);
 }
 
+/* pack smoke takes a tint: 1 until set, then that colour on every particle */
+static void
+shade_is(
+	const LrgParticle *p,
+	gpointer           user_data
+){
+	const gfloat *want;
+
+	want = (const gfloat *)user_data;
+	g_assert_cmpfloat_with_epsilon(p->color_r, want[0], EPS);
+	g_assert_cmpfloat_with_epsilon(p->color_g, want[1], EPS);
+	g_assert_cmpfloat_with_epsilon(p->color_b, want[2], EPS);
+}
+
+static void
+test_light(void)
+{
+	g_autoptr(LfParticleFxDef) def = NULL;
+	LfParticleFxSet *set;
+	LfTransform place;
+	const gfloat eye[3] = { 0.0f, 0.0f, 0.0f };
+	const gfloat white[3] = { 1.0f, 1.0f, 1.0f };
+	const gfloat shade[3] = { 0.25f, 0.50f, 0.75f };
+
+	def = smoke_def(NULL, TRUE, FALSE);
+	set = lf_particle_fx_set_new();
+	translate(&place, 0.0f, 0.0f, 0.0f);
+	(void)lf_particle_fx_set_add(set, def, &place, 1);
+	lf_particle_fx_set_step(set, 0.2f, eye, LF_PARTICLE_FX_CULL_DISTANCE);
+	g_assert_cmpuint(lf_particle_fx_set_get_particle_count(set), >, 0);
+	lf_particle_fx_set_foreach(set, shade_is, (gpointer)white);
+	lf_particle_fx_set_set_light(set, shade);
+	lf_particle_fx_set_step(set, 0.2f, eye, LF_PARTICLE_FX_CULL_DISTANCE);
+	lf_particle_fx_set_foreach(set, shade_is, (gpointer)shade);
+	lf_particle_fx_set_free(set);
+}
+
 gint
 main(
 	gint    argc,
@@ -462,5 +499,6 @@ main(
 	g_test_add_func("/particle-fx/cull", test_cull);
 	g_test_add_func("/particle-fx/prewarm-and-duration", test_prewarm_and_duration);
 	g_test_add_func("/particle-fx/cone-through-node", test_cone_through_node);
+	g_test_add_func("/particle-fx/light", test_light);
 	return g_test_run();
 }
