@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-23T16:00:00-04:00
 #+version: 0.1.0
 
 * Building and pushing
@@ -32,7 +32,7 @@ One multi-stage file at the top of the tree:
 
 | Stage | From | Contents |
 |-------+------+----------|
-| =build= | =fedora:${FEDORA_VERSION}= | the =deps.yaml= packages (=install-deps.sh --groups=), =make all PREFIX=/usr=, =make install= of librefall and libregnum into =/stage/game=, the server's binary and libraries into =/stage/server=; then, for each, the run-time packages: every library the staged ELF files link (=ldd=), by the RPM that owns it (=rpm -qf=), so the list cannot drift |
+| =build= | =fedora:${FEDORA_VERSION}= | the =deps.yaml= packages (=install-deps.sh --groups=), =make all PREFIX=/usr= with =TMPDIR=/src/build/tmp= (gcc aborts when =/tmp= is missing; release job 6157), =make install= of librefall and libregnum into =/stage/game=, the server's binary and libraries into =/stage/server=; then, for each, the run-time packages: every library the staged ELF files link (=ldd=), by the RPM that owns it (=rpm -qf=), so the list cannot drift |
 | =game= | =fedora:${FEDORA_VERSION}= | those packages plus what ldd cannot see (=python3-gobject=, =gjs=, =gobject-introspection=, =mesa-dri-drivers=, =glib-networking=, =fluid-soundfont-gm=), the staged install, the user =player= (uid 1000); =ENTRYPOINT librefall=, =CMD --help= |
 | =server= | =fedora:${FEDORA_VERSION}= | the server's packages, =librefall-server=, the system user =librefall= (home =/var/lib/librefall-server=), =EXPOSE 7710/tcp=; =ENTRYPOINT librefall-server=, =CMD --sandbox --no-console --port 7710=; the build fails when the branch has no =librefall-server= |
 

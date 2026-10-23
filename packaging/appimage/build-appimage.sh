@@ -22,7 +22,8 @@
 # checkout (packaging/export-sources.sh):
 #
 #   1. a release build with PREFIX=/usr (libregnum, liblibrefall, the
-#      binaries, the typelibs);
+#      binaries, the typelibs); compiler temps go to build/tmp on the
+#      source volume (TMPDIR), not the image's /tmp;
 #   2. `make install` of librefall and libregnum into an AppDir;
 #   3. every library ldd finds is bundled, except the host's own
 #      (excludelist: glibc, GPU drivers, display and sound stacks);
@@ -77,6 +78,28 @@ die () {
 
 log () {
 	echo "==> [appimage] $*"
+}
+
+# prepare_compiler_tmp
+#
+# The gcc driver creates the assembler file with mkstemps and passes it
+# to cc1.  With TMPDIR unset that directory is /tmp, and mkstemps returns
+# ENOENT when /tmp is gone
+# ("Cannot create temporary file in /tmp/: No such file or directory"),
+# then cc1 aborts.  Release job 6157 hit that mid-compile, after minutes
+# of object files had already been written, and the outer make then
+# reported 127 from the podman run.  Temps go on the bind-mounted source
+# tree, which the compile is already writing.  /tmp and /var/tmp are
+# recreated for appimagetool; `make appimage` also mounts both as an
+# executable tmpfs, so those directories cannot be unlinked.
+prepare_compiler_tmp () {
+	local tmp="${SRC}/build/tmp"
+
+	mkdir -p -- "${tmp}" /tmp /var/tmp
+	chmod 1777 "${tmp}" /tmp /var/tmp
+	export TMPDIR="${tmp}"
+	export TMP="${tmp}"
+	export TEMP="${tmp}"
 }
 
 # is_excluded <library file name>
@@ -217,6 +240,7 @@ main () {
 	[[ -n "${version}" ]] || die "cannot read the version"
 	appdir="${SRC}/build/AppDir"
 	out_file="${OUT}/librefall-${version}-${ARCH}.AppImage"
+	prepare_compiler_tmp
 
 	# --- 1. the release build ---
 	log "building librefall ${version} (make -j${JOBS})"
@@ -253,6 +277,8 @@ main () {
 	install -D -m 0644 LICENSE "${appdir}/usr/share/licenses/librefall/LICENSE"
 
 	# --- 5. pack ---
+	# appimagetool still wants /tmp, which may be gone after the compile
+	prepare_compiler_tmp
 	log "packing ${out_file}"
 	mkdir -p "${OUT}"
 	rm -f -- "${out_file}" "${out_file}.sha256"

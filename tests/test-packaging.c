@@ -222,6 +222,34 @@ test_suite_builds_spawned_programs(void)
 	                        "test-arena2: lib $(BIN) $(OUTDIR)/librefall-server $(OUTDIR)/lf-dump $(ARENA2_TEST_BINS)"));
 }
 
+/*
+ * test_appimage_keeps_compiler_temps:
+ * Release job 6157 aborted in gcc with ENOENT on /tmp inside the
+ * AppImage container.  The podman run mounts an executable tmpfs there,
+ * and the build script points TMPDIR at the source volume.
+ */
+static void
+test_appimage_keeps_compiler_temps(void)
+{
+	g_autofree gchar *mk_path = NULL;
+	g_autofree gchar *script_path = NULL;
+	g_autofree gchar *container_path = NULL;
+	g_autofree gchar *mk = NULL;
+	g_autofree gchar *script = NULL;
+	g_autofree gchar *container = NULL;
+
+	mk_path = g_build_filename(LF_DEV_PROJECT_DIR, "packaging", "packaging.mk", NULL);
+	script_path = g_build_filename(LF_DEV_PROJECT_DIR, "packaging", "appimage",
+	                               "build-appimage.sh", NULL);
+	container_path = g_build_filename(LF_DEV_PROJECT_DIR, "Containerfile", NULL);
+	g_assert_true(g_file_get_contents(mk_path, &mk, NULL, NULL));
+	g_assert_true(g_file_get_contents(script_path, &script, NULL, NULL));
+	g_assert_true(g_file_get_contents(container_path, &container, NULL, NULL));
+	g_assert_nonnull(strstr(mk, "--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777"));
+	g_assert_nonnull(strstr(script, "export TMPDIR=\"${tmp}\""));
+	g_assert_nonnull(strstr(container, "TMPDIR=/src/build/tmp"));
+}
+
 gint
 main(
 	gint    argc,
@@ -233,5 +261,6 @@ main(
 	g_test_add_func("/packaging/groups-complete", test_groups_complete);
 	g_test_add_func("/packaging/install-deps-modes", test_install_deps_modes);
 	g_test_add_func("/packaging/suite-builds-spawned-programs", test_suite_builds_spawned_programs);
+	g_test_add_func("/packaging/appimage-keeps-compiler-temps", test_appimage_keeps_compiler_temps);
 	return g_test_run();
 }

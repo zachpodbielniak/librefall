@@ -71,12 +71,17 @@ appimage-builder:
 		--cpu-period 100000 --cpu-quota $$(( $(PACKAGING_JOBS) * 100000 )) \
 		-t $(APPIMAGE_BUILDER) -f packaging/appimage/Containerfile packaging
 
+# /tmp inside this container disappeared during release job 6157 (gcc
+# ENOENT, then this recipe's 127).  An executable tmpfs cannot be
+# unlinked; build-appimage.sh also points TMPDIR at the source volume.
 appimage: appimage-tools appimage-builder
 	@echo "  EXPORT  $(APPIMAGE_DIR)/src"
 	@$(CURDIR)/packaging/export-sources.sh --libregnum $(LIBREGNUM_DIR) $(APPIMAGE_DIR)/src
 	@$(MKDIR_P) $(APPIMAGE_DIR)
 	@echo "  APPIMAGE $(APPIMAGE_FILE)"
 	@$(PODMAN) run --rm --cpus=$(PACKAGING_JOBS) \
+		--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 \
+		--tmpfs /var/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 \
 		-v $(abspath $(APPIMAGE_DIR)/src):/build/src:Z \
 		-v $(abspath $(APPIMAGE_DIR)):/out:z \
 		-v $(abspath $(APPIMAGE_TOOLS)):/tools:ro,Z \
