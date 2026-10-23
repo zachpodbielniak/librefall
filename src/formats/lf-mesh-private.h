@@ -207,6 +207,61 @@ lf_mesh_set_custom_doors(
 GArray *
 lf_mesh_get_custom_doors(LfMesh *self);
 
+/*
+ * LfMeshSpinnerClock:
+ * @LF_MESH_SPINNER_ALWAYS: turns at any hour
+ * @LF_MESH_SPINNER_WORKDAY: turns from @work_start to @work_end o'clock
+ *
+ * When an #LfMeshSpinner turns.
+ */
+typedef enum {
+	LF_MESH_SPINNER_ALWAYS,
+	LF_MESH_SPINNER_WORKDAY
+} LfMeshSpinnerClock;
+
+/*
+ * LfMeshSpinner:
+ * pack-finish: a part of a mod prefab that turns (a windmill's sails,
+ * docs/mods/models.org "Spinning parts"), kept out of its owner's
+ * triangles.  @mesh is in the owner's Daggerfall model space (placed
+ * with the owner's transform); it turns about @axis (unit) through
+ * @pivot, both in the owner's engine model space, @rpm turns a minute
+ * (right-handed about @axis; the sign is the direction) while @clock
+ * allows.  @name is "<prefab>/<node>" for logs.  Reference counted
+ * through lf_mesh_spinner_ref() / unref().
+ */
+typedef struct {
+	gint                ref_count;
+	LfMesh             *mesh;
+	gfloat              pivot[3];
+	gfloat              axis[3];
+	gfloat              rpm;
+	LfMeshSpinnerClock  clock;
+	gint                work_start;
+	gint                work_end;
+	gchar              *name;
+} LfMeshSpinner;
+
+/* a new spinner holding a reference to @mesh, the rest zeroed (axis +Y, always) */
+LfMeshSpinner *lf_mesh_spinner_new(LfMesh *mesh, const gchar *name);
+LfMeshSpinner *lf_mesh_spinner_ref(LfMeshSpinner *spinner);
+void           lf_mesh_spinner_unref(LfMeshSpinner *spinner);
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfMeshSpinner, lf_mesh_spinner_unref)
+
+/* whether @spinner turns at @hour (0-23) */
+gboolean lf_mesh_spinner_turns_at(const LfMeshSpinner *spinner, gint hour);
+
+/* @spinners (LfMeshSpinner*, may be NULL to clear) is referenced */
+void
+lf_mesh_set_spinners(
+	LfMesh    *self,
+	GPtrArray *spinners
+);
+
+/* (transfer none) (nullable): the spinning parts */
+GPtrArray *
+lf_mesh_get_spinners(LfMesh *self);
+
 G_END_DECLS
 
 #endif /* LF_MESH_PRIVATE_H */

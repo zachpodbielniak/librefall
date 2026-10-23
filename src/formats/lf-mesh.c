@@ -41,6 +41,7 @@ struct _LfMesh {
 	LfMesh          *collider;   /* a prefab's collider shapes, nullable */
 	GPtrArray       *particles;  /* LfParticleFxDef*, a prefab's particle systems, nullable */
 	GArray          *doors;      /* LfMeshCustomDoor, a prefab's CustomDoors, nullable */
+	GPtrArray       *spinners;   /* LfMeshSpinner*, a prefab's turning parts, nullable */
 };
 
 G_DEFINE_BOXED_TYPE(LfMesh, lf_mesh, lf_mesh_ref, lf_mesh_unref)
@@ -103,6 +104,7 @@ lf_mesh_unref(LfMesh *self)
 	g_clear_pointer(&self->collider, lf_mesh_unref);
 	g_clear_pointer(&self->particles, g_ptr_array_unref);
 	g_clear_pointer(&self->doors, g_array_unref);
+	g_clear_pointer(&self->spinners, g_ptr_array_unref);
 	g_free(self->source);
 	g_free(self);
 }
@@ -687,4 +689,78 @@ lf_mesh_get_custom_doors(LfMesh *self)
 	g_return_val_if_fail(self != NULL, NULL);
 
 	return self->doors;
+}
+
+/* --- pack-finish: the turning parts of a mod prefab --- */
+
+LfMeshSpinner *
+lf_mesh_spinner_new(
+	LfMesh      *mesh,
+	const gchar *name
+){
+	LfMeshSpinner *s;
+
+	g_return_val_if_fail(mesh != NULL, NULL);
+
+	s = g_new0(LfMeshSpinner, 1);
+	s->ref_count = 1;
+	s->mesh = lf_mesh_ref(mesh);
+	s->axis[1] = 1.0f;
+	s->clock = LF_MESH_SPINNER_ALWAYS;
+	s->name = g_strdup(name != NULL ? name : "");
+	return s;
+}
+
+LfMeshSpinner *
+lf_mesh_spinner_ref(LfMeshSpinner *spinner)
+{
+	g_return_val_if_fail(spinner != NULL, NULL);
+	g_atomic_int_inc(&spinner->ref_count);
+	return spinner;
+}
+
+void
+lf_mesh_spinner_unref(LfMeshSpinner *spinner)
+{
+	if (spinner == NULL || !g_atomic_int_dec_and_test(&spinner->ref_count))
+		return;
+	lf_mesh_unref(spinner->mesh);
+	g_free(spinner->name);
+	g_free(spinner);
+}
+
+/* a working day that wraps past midnight (start after end) turns outside [end, start) */
+gboolean
+lf_mesh_spinner_turns_at(
+	const LfMeshSpinner *spinner,
+	gint                 hour
+){
+	g_return_val_if_fail(spinner != NULL, FALSE);
+
+	if (spinner->clock == LF_MESH_SPINNER_ALWAYS)
+		return TRUE;
+	if (spinner->work_start <= spinner->work_end)
+		return hour >= spinner->work_start && hour < spinner->work_end;
+	return hour >= spinner->work_start || hour < spinner->work_end;
+}
+
+void
+lf_mesh_set_spinners(
+	LfMesh    *self,
+	GPtrArray *spinners
+){
+	g_return_if_fail(self != NULL);
+
+	if (spinners != NULL)
+		g_ptr_array_ref(spinners);
+	g_clear_pointer(&self->spinners, g_ptr_array_unref);
+	self->spinners = spinners;
+}
+
+GPtrArray *
+lf_mesh_get_spinners(LfMesh *self)
+{
+	g_return_val_if_fail(self != NULL, NULL);
+
+	return self->spinners;
 }

@@ -22,7 +22,9 @@
  * (Beautiful Cities and Beautiful Villages ship such empty placeholders
  * under the names of Rosy's Resources' models) is passed over instead of
  * hiding the model; a prefab without colliders collides with its drawn
- * triangles rather than not at all.
+ * triangles rather than not at all.  pack-finish: the parts a spin
+ * behaviour turns are built into LfMeshSpinner meshes of their own
+ * (lf_mesh_get_spinners()), out of the still triangles and the collision.
  *
  * Space: a prefab's vertices are in Unity's model space (left-handed,
  * Y up, Daggerfall Unity's MeshReader.GlobalScale of 0.025 per
@@ -872,6 +874,10 @@ build_collider(
 		const LfDfmodPrefabCollider *c;
 
 		c = (const LfDfmodPrefabCollider *)g_ptr_array_index(prefab->colliders, i);
+		/* pack-finish: a spinning part does not stand in the static
+		 * collision (the tower collides, the sails do not) */
+		if (c->spins)
+			continue;
 		if (c->kind == LF_DFMOD_COLLIDER_MESH) {
 			guint s;
 
@@ -1068,6 +1074,122 @@ build_doors(
 		lf_mesh_set_custom_doors(mesh, doors);
 }
 
+/* the triangles of @part's submeshes that have a material into @mesh */
+static void
+add_part(
+	LfAssets                *assets,
+	LfMesh                  *mesh,
+	LfDfmodPrefab           *prefab,
+	const LfDfmodPrefabPart *part,
+	GHashTable              *images
+){
+	gfloat nmat[9];
+	gboolean mirrored;
+	guint s;
+
+	mirrored = normal_matrix(part->matrix, nmat) < 0.0f;
+	for (s = 0; s < part->mesh->n_submeshes; s++) {
+		const LfDfmodMaterial *m;
+		Target t;
+
+		if (part->mesh->submeshes[s].n_indices == 0)
+			continue;
+		/* Unity draws submesh i with material slot i; a submesh
+		 * without a material is not drawn */
+		m = s < part->materials->len ?
+		    (const LfDfmodMaterial *)g_ptr_array_index(part->materials, s) : NULL;
+		if (m == NULL) {
+			g_debug("models: prefab %s: %s submesh %u has no material; not drawn",
+			        prefab->name, part->node, s);
+			continue;
+		}
+		resolve_target(assets, mesh, prefab, m, images, &t);
+		add_triangles(mesh, part, &part->mesh->submeshes[s], &t, nmat, mirrored);
+	}
+}
+
+/*
+ * build_spinners:
+ * pack-finish: the parts a spin behaviour turns, one LfMesh per spinning
+ * GameObject (in the owner's Daggerfall model space), with the axis and
+ * pivot from that GameObject's matrix (its local axis through its
+ * origin) taken into the engine's model space, as the batch places the
+ * owner.  Returns the spinners (NULL: none).
+ */
+static GPtrArray *
+build_spinners(
+	LfAssets      *assets,
+	LfDfmodPrefab *prefab,
+	guint32        object_id,
+	GHashTable    *images
+){
+	g_autoptr(GPtrArray) spinners = NULL;
+	guint p;
+
+	for (p = 0; p < prefab->parts->len; p++) {
+		const LfDfmodPrefabPart *part;
+		g_autoptr(LfMesh) mesh = NULL;
+		g_autofree gchar *name = NULL;
+		LfMeshSpinner *spinner;
+		const gfloat *sm;
+		gfloat df[3];
+		gfloat dir[3];
+		gboolean seen;
+		guint q;
+
+		part = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, p);
+		if (part->spin == NULL)
+			continue;
+		/* every part of the same spinning GameObject in one mesh, built
+		 * at the first of them */
+		seen = FALSE;
+		for (q = 0; q < p && !seen; q++) {
+			const LfDfmodPrefabPart *other;
+
+			other = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, q);
+			seen = other->spin != NULL && g_strcmp0(other->spin_node, part->spin_node) == 0;
+		}
+		if (seen)
+			continue;
+		mesh = lf_mesh_new(object_id, 0.0f);
+		for (q = p; q < prefab->parts->len; q++) {
+			const LfDfmodPrefabPart *other;
+
+			other = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, q);
+			if (other->spin != NULL && g_strcmp0(other->spin_node, part->spin_node) == 0)
+				add_part(assets, mesh, prefab, other, images);
+		}
+		if (lf_mesh_get_triangle_count(mesh) == 0)
+			continue;
+		lf_mesh_set_replacement(mesh, NULL, prefab->source, LF_MESH_COLLISION_MODEL);
+
+		/* the GameObject's origin and local axis: Unity root space ->
+		 * Daggerfall units -> engine model space */
+		name = g_strdup_printf("%s/%s", prefab->name, part->spin_node);
+		spinner = lf_mesh_spinner_new(mesh, name);
+		sm = part->spin_matrix;
+		df[0] = sm[12] * DF_PER_UNITY;
+		df[1] = -sm[13] * DF_PER_UNITY;
+		df[2] = sm[14] * DF_PER_UNITY;
+		lf_coords_df_to_engine(df, spinner->pivot);
+		dir[0] = sm[part->spin->axis * 4 + 0];
+		dir[1] = -sm[part->spin->axis * 4 + 1];
+		dir[2] = sm[part->spin->axis * 4 + 2];
+		lf_coords_df_normal_to_engine(dir, spinner->axis);
+		if (spinner->axis[0] == 0.0f && spinner->axis[1] == 0.0f && spinner->axis[2] == 0.0f)
+			spinner->axis[1] = 1.0f;   /* a zero-scaled GameObject: about up */
+		spinner->rpm = part->spin->rpm;
+		spinner->clock = part->spin->clock == LF_DFMOD_SPIN_CLOCK_WORKDAY ? LF_MESH_SPINNER_WORKDAY
+		                                                                   : LF_MESH_SPINNER_ALWAYS;
+		spinner->work_start = LF_DFMOD_SPIN_WORK_START;
+		spinner->work_end = LF_DFMOD_SPIN_WORK_END;
+		if (spinners == NULL)
+			spinners = g_ptr_array_new_with_free_func((GDestroyNotify)lf_mesh_spinner_unref);
+		g_ptr_array_add(spinners, spinner);
+	}
+	return (GPtrArray *)g_steal_pointer(&spinners);
+}
+
 LfMesh *
 lf_prefab_models_build(
 	LfAssets       *assets,
@@ -1079,41 +1201,24 @@ lf_prefab_models_build(
 ){
 	g_autoptr(LfMesh) mesh = NULL;
 	g_autoptr(LfMesh) collider = NULL;
+	g_autoptr(GPtrArray) spinners = NULL;
 	guint p;
 
 	g_return_val_if_fail(LF_IS_ASSETS(assets), NULL);
 	g_return_val_if_fail(prefab != NULL, NULL);
 	g_return_val_if_fail(images != NULL, NULL);
 
+	/* the still parts in the mesh, the spinning ones on their own */
 	mesh = lf_mesh_new(object_id, 0.0f);
 	for (p = 0; p < prefab->parts->len; p++) {
 		const LfDfmodPrefabPart *part;
-		gfloat nmat[9];
-		gboolean mirrored;
-		guint s;
 
 		part = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, p);
-		mirrored = normal_matrix(part->matrix, nmat) < 0.0f;
-		for (s = 0; s < part->mesh->n_submeshes; s++) {
-			const LfDfmodMaterial *m;
-			Target t;
-
-			if (part->mesh->submeshes[s].n_indices == 0)
-				continue;
-			/* Unity draws submesh i with material slot i; a submesh
-			 * without a material is not drawn */
-			m = s < part->materials->len ?
-			    (const LfDfmodMaterial *)g_ptr_array_index(part->materials, s) : NULL;
-			if (m == NULL) {
-				g_debug("models: prefab %s: %s submesh %u has no material; not drawn",
-				        prefab->name, part->node, s);
-				continue;
-			}
-			resolve_target(assets, mesh, prefab, m, images, &t);
-			add_triangles(mesh, part, &part->mesh->submeshes[s], &t, nmat, mirrored);
-		}
+		if (part->spin == NULL)
+			add_part(assets, mesh, prefab, part, images);
 	}
-	if (lf_mesh_get_triangle_count(mesh) == 0 && prefab->particles->len == 0) {
+	spinners = build_spinners(assets, prefab, object_id, images);
+	if (lf_mesh_get_triangle_count(mesh) == 0 && prefab->particles->len == 0 && spinners == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
 		            "prefab %s (%s) has no drawable triangle", prefab->name, prefab->source);
 		return NULL;
@@ -1126,6 +1231,8 @@ lf_prefab_models_build(
 	lf_mesh_set_replacement(mesh, original, prefab->source, LF_MESH_COLLISION_MODEL);
 	build_particles(prefab, mesh, images);
 	build_doors(prefab, mesh);
+	if (spinners != NULL)
+		lf_mesh_set_spinners(mesh, spinners);
 	return (LfMesh *)g_steal_pointer(&mesh);
 }
 

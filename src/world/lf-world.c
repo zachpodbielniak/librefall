@@ -2215,6 +2215,9 @@ lf_world_update(
 		break;
 	case LF_SPACE_DUNGEON:
 	case LF_SPACE_INTERIOR:
+		/* pack-finish: a mill's roller turns by the clock's hour */
+		if (self->clock != NULL)
+			lf_scene_set_hour(self->scene, lf_world_time_get_hour(self->clock));
 		lf_scene_update(self->scene, (gfloat)MAX(delta, 0.0));
 		break;
 	case LF_SPACE_NONE:

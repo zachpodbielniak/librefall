@@ -88,6 +88,45 @@ LfDfmodMaterial *lf_dfmod_material_ref(LfDfmodMaterial *material);
 void             lf_dfmod_material_unref(LfDfmodMaterial *material);
 
 /*
+ * LfDfmodSpinClock:
+ * @LF_DFMOD_SPIN_CLOCK_ALWAYS: turns all day (sails in the wind)
+ * @LF_DFMOD_SPIN_CLOCK_WORKDAY: turns while the mill works, from
+ *   LF_DFMOD_SPIN_WORK_START to LF_DFMOD_SPIN_WORK_END o'clock, and
+ *   stands still at night
+ *
+ * When a spin behaviour turns (docs/mods/models.org, "Spinning parts").
+ */
+typedef enum {
+	LF_DFMOD_SPIN_CLOCK_ALWAYS,
+	LF_DFMOD_SPIN_CLOCK_WORKDAY
+} LfDfmodSpinClock;
+
+#define LF_DFMOD_SPIN_WORK_START (6)
+#define LF_DFMOD_SPIN_WORK_END   (20)
+
+/*
+ * LfDfmodSpinBehaviour:
+ * A component a prefab's .imported text asset names that turns its
+ * GameObject (Windmills of Daggerfall's Spin_Up, Spin_Desert and
+ * SpinTime_Roller).  The components carry no fields, so the axis, the
+ * speed and the clock are librefall's reading of the names and the
+ * meshes (docs/mods/models.org): @axis is the GameObject's local axis
+ * (0 X, 1 Y, 2 Z, Unity space) the part turns about through its origin,
+ * @rpm the turns a minute (the sign the direction, right-handed about
+ * the axis in Daggerfall model space).
+ */
+typedef struct {
+	const gchar      *behaviour;
+	gint              axis;
+	gfloat            rpm;
+	LfDfmodSpinClock  clock;
+} LfDfmodSpinBehaviour;
+
+/* the spin behaviour named @type ("$type" of an imported component), or NULL */
+const LfDfmodSpinBehaviour *
+lf_dfmod_spin_behaviour(const gchar *type);
+
+/*
  * LfDfmodPrefabPart:
  * One drawn mesh of a prefab: a MeshRenderer and the mesh of its
  * MeshFilter, with @matrix (column-major, Unity space) taking the
@@ -102,6 +141,14 @@ typedef struct {
 	LfUnityMesh *mesh;
 	GPtrArray   *materials;  /* LfDfmodMaterial* or NULL */
 	gchar       *node;       /* the GameObject's path in the prefab, for logs */
+	/* pack-finish: the spin behaviour turning this part (its own
+	 * GameObject's or its nearest spinning ancestor's, from the prefab's
+	 * .imported components; NULL for a still part), that GameObject's
+	 * path and its matrix into the root's space (the turn is about one
+	 * of its local axes, through its origin) */
+	const LfDfmodSpinBehaviour *spin;
+	gchar       *spin_node;
+	gfloat       spin_matrix[16];
 } LfDfmodPrefabPart;
 
 typedef enum {
@@ -124,6 +171,7 @@ typedef struct {
 	gfloat               radius;
 	gfloat               height;
 	gint                 direction;
+	gboolean             spins;     /* on a spinning GameObject (or below one): not static */
 } LfDfmodPrefabCollider;
 
 /*
@@ -175,6 +223,9 @@ typedef struct {
 	GPtrArray *particles;   /* LfDfmodPrefabParticles* */
 	GArray    *doors;       /* LfDfmodCustomDoor */
 	GPtrArray *skipped;     /* gchar*: "Light on 45000/lamp" ... */
+	GPtrArray *imported;    /* gchar*: every component of the prefab's .imported text asset,
+	                         * "Spin_Up on 41600/Blade" (pack-finish) */
+	guint      n_spinning;  /* GameObjects a spin behaviour turns */
 	guint      n_nodes;     /* active GameObjects walked */
 	guint      unresolved;  /* references that named nothing loadable */
 	guint      n_triangles; /* drawn (submeshes with a material), over every part */
@@ -192,7 +243,12 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(LfDfmodPrefab, lf_dfmod_prefab_unref)
  * its MeshRenderer's materials, the MeshCollider, BoxCollider,
  * SphereCollider and CapsuleCollider components, the RuntimeMaterials
  * component's Daggerfall textures, every ParticleSystem with its
- * renderer's material, and the CustomDoor components.
+ * renderer's material, and the CustomDoor components.  The components
+ * Daggerfall Unity's mod builder moved out of the prefab into the text
+ * asset "<prefab>.imported" of the same bundle (ImportedComponent,
+ * JSON keyed by child name) are listed in @imported; the spin behaviours
+ * among them mark the parts they turn (a malformed .imported is logged
+ * and counted unresolved, the prefab still reads).
  * References into another bundle (a serialized file listed among the
  * externals) are looked up in @mods (#LfDfmod, nullable); what still
  * does not resolve is logged and counted.  Meshes are decoded once per
