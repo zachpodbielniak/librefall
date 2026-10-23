@@ -147,6 +147,8 @@ test_play_over_mcp(void)
 	Play play;
 	Wait wait = { NULL };
 	gboolean killed_event;
+	gint64 deadline;
+	guint seen;
 	guint i;
 
 	if (arena2 == NULL) {
@@ -239,19 +241,30 @@ test_play_over_mcp(void)
 	g_assert_true(json_object_get_boolean_member(json_node_get_object(answer), "killed"));
 	g_clear_pointer(&answer, json_node_unref);
 
-	/* the kill came as an event: combat, entity-died, killed by the player */
+	/* the kill came as an event: combat, entity-died, killed by the player;
+	 * the log notification is a message of its own and may come after the
+	 * attack's answer on a loaded machine, so the loop runs until it is in */
 	killed_event = FALSE;
-	for (i = 0; i < play.events->len; i++) {
-		JsonObject *event;
-		JsonObject *data;
+	deadline = g_get_monotonic_time() + WAIT_US;
+	seen = 0;
+	while (!killed_event) {
+		for (i = seen; i < play.events->len; i++) {
+			JsonObject *event;
+			JsonObject *data;
 
-		event = json_node_get_object((JsonNode *)g_ptr_array_index(play.events, i));
-		if (g_strcmp0(json_object_get_string_member(event, "event"), "combat") != 0)
-			continue;
-		data = json_object_get_object_member(event, "data");
-		if (g_strcmp0(json_object_get_string_member_with_default(data, "hook", ""), "entity-died") == 0 &&
-		    json_object_get_int_member_with_default(data, "killer-load-id", 0) == 1)
-			killed_event = TRUE;
+			event = json_node_get_object((JsonNode *)g_ptr_array_index(play.events, i));
+			if (g_strcmp0(json_object_get_string_member(event, "event"), "combat") != 0)
+				continue;
+			data = json_object_get_object_member(event, "data");
+			if (g_strcmp0(json_object_get_string_member_with_default(data, "hook", ""), "entity-died") == 0 &&
+			    json_object_get_int_member_with_default(data, "killer-load-id", 0) == 1)
+				killed_event = TRUE;
+		}
+		seen = play.events->len;
+		if (killed_event || g_get_monotonic_time() >= deadline)
+			break;
+		g_main_context_iteration(NULL, FALSE);
+		g_usleep(1000);
 	}
 	g_assert_true(killed_event);
 
