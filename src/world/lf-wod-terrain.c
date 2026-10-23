@@ -4,25 +4,17 @@
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Re-derived, not ported: World of Daggerfall - Terrain carries no
- * licence, so its C# and shaders were not read.  What is used here is
- * the pack's own data (the "interesting_terrains" ini and the raster
- * maps), the bundle's description and published algorithms:
- *
- * - gradient noise with analytic derivatives (Ken Perlin's improved
- *   noise interpolant; the derivative form as Inigo Quilez describes it
- *   in "value noise derivatives" / "gradient noise derivatives");
- * - Giliam de Carpentier's Swiss turbulence (ridged noise whose octaves
- *   are warped and damped by the summed derivatives) and Jordan
- *   turbulence (squared noise with separate warp and damping sums), from
- *   his "Scape" procedural terrain articles (2009);
- * - Inigo Quilez's derivative-damped fractal noise ("terrain" fbm in which
- *   each octave is divided by 1 + |sum of the derivatives|^2, which keeps
- *   slopes smooth and leaves sharp crests).
- *
- * How the ini's sections and the maps combine is ours, chosen from the
- * ini's comments and what the maps hold; docs/world/wod-terrain.org
- * gives the evidence for every choice.
+ * Behaviour reference only: World of Daggerfall - Terrain carries no
+ * licence.  Its repository (github.com/drcarademono/wod-terrain) was
+ * read for what the height does, and nothing from it was copied.
+ * librefall's own code follows that behaviour: the deriv map's blue
+ * channel is the land height, the added terms are perlinDune, an
+ * 8-octave 6.5 m bump and jordanFolded scaled by the noise image, the
+ * road map smooths that extra, and the port map and a location fade
+ * shape the result.  The noise itself is the published algorithms
+ * already used here (Ken Perlin's improved interpolant, Giliam de
+ * Carpentier's Jordan turbulence).  docs/world/wod-terrain.org records
+ * each choice, including the 1924 m soft cap and the classic shore.
  */
 
 #include "librefall.h"
@@ -45,17 +37,9 @@
 #define COARSE_STEP   (4)
 #define COARSE_DIM    ((HDIM - 1) / COARSE_STEP + 1)
 
-/* metres between two heightmap samples (6.4): the generators' unit is the
- * metre, Daggerfall Unity's world unit */
-#define SAMPLE_METRES  ((gdouble)LF_TERRAIN_SIZE / (gdouble)(HDIM - 1))
-
-/* octaves above these frequencies (cycles per metre) are dropped: the
- * large generators keep features of 100 m and more (each octave of a
- * fractal sum adds as much slope as the one before, so the ini's 12 to 16
- * octaves would make every slope a cliff; the bumps give the small
- * detail), the bumps stop at the full grid's Nyquist */
-#define COARSE_NYQUIST (0.01)
-#define FULL_NYQUIST   (0.5 / SAMPLE_METRES)
+/* one heightmap vertex, in metres: the ini's frequencies are cycles per
+ * vertex, not per metre */
+#define VERTEX_METRES ((gdouble)LF_TERRAIN_SIZE / (gdouble)(HDIM - 1))
 
 /* relief fades in above the beach line over this many height units, so
  * water, beaches and the coastline stay classic */
@@ -85,39 +69,58 @@
  * texels are blocky per map pixel, and the relief must not show it */
 #define MAP_BLUR      (2)
 
-/* the slope map's land values (mean about 0.17, mountains up to 0.96)
- * stretched to a 0 .. 1 steepness */
-#define SLOPE_GAIN    (2.2f)
+/* the deriv map's blue byte, scaled as the pack's land weight:
+ * saturate((B * 12 - 27.2) / 2308.5).  12 is the classic base plus
+ * noise scale, 27.2 the scaled ocean, 2308.5 the 1539 * 1.5 prefab
+ * range the weight is normalised by */
+#define DERIV_BYTE_SCALE (12.0)
+#define DERIV_OCEAN      (27.2)
+#define DERIV_RANGE      (2308.5)
 
-/* metres of relief per metre of an ini section's maxHeight at full
- * weight; the ini's heights (3131 m mountains, 5000 m faults) are
- * scaled into Daggerfall's 1924 m terrain (1539 units x scale 1.25) */
-#define RELIEF_SCALE  (0.15f)
+/* the land weight lerps the base between these metres */
+#define BASE_MIN_M       (99.0)
+#define BASE_MAX_M       (800.0)
+
+/* flatness bumps: 8 octaves, 6.5 m.  The first octave's frequency is
+ * the ini's perlinBump frequency (cycles per vertex) */
+#define BUMP_OCTAVES     (8)
+#define BUMP_METRES      (6.5)
+
+/* the port map.  Red pulls toward 105 m.  Green adds a tenth of the
+ * pack's 5000 m range.  Blue sets the engine's ocean, not 0 m */
+#define PORT_LEVEL_M     (105.0)
+#define PORT_RANGE_M     (5000.0)
+#define PORT_GREEN_GAIN  (0.1)
+
+/* a location flattens across this many vertices; the search is this
+ * many map pixels.  The Perlin wiggle of the edge is ours */
+#define LOC_SEARCH       (16)
+#define LOC_FADE_VERTS   (64.0)
+#define LOC_WIGGLE_VERTS (8.0)
+#define MAX_PADS         (24)
+#define MAX_REGIONS      (16)
 
 /* the normalized height above which peaks are compressed instead of
- * clipped flat */
-#define SOFT_TOP      (0.6f)
+ * clipped flat.  A crest near 2.3 km rounds into the 1924 m cap */
+#define SOFT_TOP         (0.6f)
 
 struct _LfWodTerrain {
 	GObject         parent_instance;
 	GHashTable     *generators;   /* name -> LfWodGenerator */
 	guint16        *maps[LF_WOD_TERRAIN_MAP_COUNT];   /* 0 .. 65535, smoothed */
+	guint16        *deriv_blue;   /* the deriv map's blue channel: the land */
 	guint16        *port_green;   /* the port map's green channel */
+	guint16        *port_blue;    /* the port map's blue channel */
 	guint           widths[LF_WOD_TERRAIN_MAP_COUNT];
 	guint           heights[LF_WOD_TERRAIN_MAP_COUNT];
-	gboolean        height_blank; /* the base heightmap holds no data */
+	gboolean        height_blank; /* the biome heightmap holds no data */
 
 	/* resolved once complete (pointers into the table) */
-	const LfWodGenerator *g_mountain;   /* swissFolded */
+	const LfWodGenerator *g_mountain;   /* swissFolded: required, not added */
 	const LfWodGenerator *g_hills;      /* jordanFolded */
-	const LfWodGenerator *g_bump;       /* perlinBump */
-	const LfWodGenerator *g_sharp;      /* iqMountain */
-	const LfWodGenerator *g_faults;     /* swissFaults */
-	const LfWodGenerator *g_dunes;      /* swissDune */
-	const LfWodGenerator *g_mnt_var;    /* mntVar */
+	const LfWodGenerator *g_bump;       /* perlinBump: its frequency */
+	const LfWodGenerator *g_dune;       /* perlinDune, optional */
 	const LfWodGenerator *g_color;      /* colorVar */
-	const LfWodGenerator *g_mnt_base;   /* mountainBase */
-	const LfWodGenerator *g_hill_base;  /* hillBase */
 };
 
 G_DEFINE_ENUM_TYPE(LfWodTerrainMap, lf_wod_terrain_map,
@@ -239,24 +242,6 @@ noised(
 	out[2] *= G_SQRT2;
 }
 
-/* the octaves of @g that stay under @nyquist cycles per sample (at least 1) */
-static gint
-usable_octaves(
-	const LfWodGenerator *g,
-	gdouble               nyquist
-){
-	gdouble f;
-	gint n;
-
-	f = g->frequency;
-	for (n = 0; n < g->octaves; n++) {
-		if (n > 0 && f > nyquist)
-			break;
-		f *= g->lacunarity;
-	}
-	return MAX(n, 1);
-}
-
 /* the sum of the octaves' amplitudes (normalises a sum to about 0 .. 1) */
 static gdouble
 amplitude_sum(
@@ -281,8 +266,8 @@ amplitude_sum(
 /*
  * fbm:
  * Plain fractal sum of gradient noise, normalised to 0 .. 1 (the
- * perlin* sections and the masks).  Positions are in samples; the
- * section's offset moves the noise space.
+ * perlin* sections).  Positions are heightmap vertices (one vertex is
+ * VERTEX_METRES); the section's frequency is cycles per vertex.
  */
 static gdouble
 fbm(
@@ -309,49 +294,6 @@ fbm(
 	}
 	return CLAMP(0.5 + 0.5 * sum / amplitude_sum(g, octaves, g->persistence, g->persistence),
 	             0.0, 1.0);
-}
-
-/*
- * swiss:
- * de Carpentier's Swiss turbulence: each octave adds ridge_offset - |n|
- * (folded, ridged noise) at a position warped by the derivatives summed
- * so far, and the next octave's amplitude is damped by the sum reached
- * (so valleys stay smooth and crests get the detail).  Normalised to
- * about 0 .. 1.
- */
-static gdouble
-swiss(
-	const LfWodGenerator *g,
-	gint                  octaves,
-	gdouble               x,
-	gdouble               y,
-	guint32               seed
-){
-	gdouble n[3];
-	gdouble f;
-	gdouble a;
-	gdouble sum;
-	gdouble dx;
-	gdouble dy;
-	gdouble ridge;
-	gint i;
-
-	ridge = g->ridge_offset != 0.0 ? g->ridge_offset : 1.0;
-	f = g->frequency;
-	a = g->amplitude;
-	sum = 0.0;
-	dx = 0.0;
-	dy = 0.0;
-	for (i = 0; i < octaves; i++) {
-		noised((x + g->warp * dx) * f + g->offset[0], (y + g->warp * dy) * f + g->offset[1],
-		       seed + (guint32)i, n);
-		sum += a * (ridge - fabs(n[0]));
-		dx += a * n[1] * -n[0];
-		dy += a * n[2] * -n[0];
-		f *= g->lacunarity;
-		a *= g->persistence * CLAMP(sum, 0.0, 1.0);
-	}
-	return CLAMP(sum / (ridge * amplitude_sum(g, octaves, g->persistence, g->persistence)), 0.0, 1.0);
 }
 
 /*
@@ -389,7 +331,7 @@ jordan(
 	py = y * g->frequency + g->offset[1];
 	noised(px, py, seed, n);
 	sum = g->amplitude * n[0] * n[0];
-	/* the warp is in samples, like the position; the noise space is the
+	/* the warp is in vertices, like the position; the noise space is the
 	 * position times the frequency */
 	wx = g->warp0 * n[0] * n[1];
 	wy = g->warp0 * n[0] * n[2];
@@ -413,52 +355,6 @@ jordan(
 	return CLAMP(sum * 2.0 / amplitude_sum(g, octaves, gain1, g->persistence), 0.0, 1.0);
 }
 
-/*
- * eroded:
- * Quilez's derivative-damped fractal noise: each octave is divided by
- * 1 + |derivative sum|^2 and the domain turns between octaves (the
- * rotation (0.8, -0.6; 0.6, 0.8)), so slopes stay smooth and crests
- * stay sharp; the section's warp displaces by the derivative sum.
- * Normalised to about 0 .. 1.
- */
-static gdouble
-eroded(
-	const LfWodGenerator *g,
-	gint                  octaves,
-	gdouble               x,
-	gdouble               y,
-	guint32               seed
-){
-	gdouble n[3];
-	gdouble px;
-	gdouble py;
-	gdouble a;
-	gdouble sum;
-	gdouble dx;
-	gdouble dy;
-	gint i;
-
-	px = x * g->frequency + g->offset[0];
-	py = y * g->frequency + g->offset[1];
-	a = g->amplitude;
-	sum = 0.0;
-	dx = 0.0;
-	dy = 0.0;
-	for (i = 0; i < octaves; i++) {
-		gdouble qx;
-
-		noised(px + g->warp * dx * 0.1, py + g->warp * dy * 0.1, seed + (guint32)i, n);
-		dx += n[1];
-		dy += n[2];
-		sum += a * n[0] / (1.0 + dx * dx + dy * dy);
-		a *= g->persistence;
-		qx = (0.8 * px - 0.6 * py) * g->lacunarity;
-		py = (0.6 * px + 0.8 * py) * g->lacunarity;
-		px = qx;
-	}
-	return CLAMP(0.5 + sum / amplitude_sum(g, octaves, g->persistence, g->persistence), 0.0, 1.0);
-}
-
 static gdouble
 smooth01(gdouble t)
 {
@@ -476,69 +372,6 @@ smoothstep_d(
 }
 
 /* ================================================================== */
-/* Climate weights                                                      */
-
-/*
- * ClimateWeights:
- * What each climate asks of the generators (our reading of the ini's
- * comments: mountains for montane regions, hills for woodland hills,
- * dunes for deserts, a gentler relief for the swamps).
- */
-typedef struct {
-	gfloat mountain;   /* swissFolded / swissFaults */
-	gfloat hills;      /* jordanFolded */
-	gfloat dunes;      /* swissDune */
-	gfloat damp;       /* overall relief factor */
-} ClimateWeights;
-
-static void
-climate_weights(
-	gint            climate,
-	ClimateWeights *w
-){
-	w->mountain = 0.0f;
-	w->hills = 0.0f;
-	w->dunes = 0.0f;
-	w->damp = 1.0f;
-	switch (climate) {
-	case LF_CLIMATE_MOUNTAIN:
-		w->mountain = 1.0f;
-		w->hills = 0.3f;
-		break;
-	case LF_CLIMATE_MOUNTAIN_WOODS:
-		w->mountain = 0.65f;
-		w->hills = 0.6f;
-		break;
-	case LF_CLIMATE_WOODLANDS:
-	case LF_CLIMATE_HAUNTED_WOODLANDS:
-		w->hills = 0.7f;
-		break;
-	case LF_CLIMATE_RAINFOREST:
-		w->hills = 0.5f;
-		break;
-	case LF_CLIMATE_SUBTROPICAL:
-		w->hills = 0.35f;
-		w->dunes = 0.4f;
-		break;
-	case LF_CLIMATE_DESERT:
-	case LF_CLIMATE_DESERT2:
-		w->hills = 0.15f;
-		w->dunes = 1.0f;
-		break;
-	case LF_CLIMATE_SWAMP:
-		w->hills = 0.15f;
-		w->damp = 0.35f;
-		break;
-	case LF_CLIMATE_OCEAN:
-	default:
-		w->damp = climate == LF_CLIMATE_OCEAN ? 0.0f : 1.0f;
-		if (climate != LF_CLIMATE_OCEAN)
-			w->hills = 0.5f;
-		break;
-	}
-}
-
-/* ================================================================== */
 /* LfWodTerrain                                                         */
 
 static void
@@ -551,7 +384,9 @@ lf_wod_terrain_finalize(GObject *object)
 	g_hash_table_unref(self->generators);
 	for (i = 0; i < LF_WOD_TERRAIN_MAP_COUNT; i++)
 		g_free(self->maps[i]);
+	g_free(self->deriv_blue);
 	g_free(self->port_green);
+	g_free(self->port_blue);
 	G_OBJECT_CLASS(lf_wod_terrain_parent_class)->finalize(object);
 }
 
@@ -583,13 +418,8 @@ resolve_generators(LfWodTerrain *self)
 	self->g_mountain = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "swissFolded");
 	self->g_hills = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "jordanFolded");
 	self->g_bump = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "perlinBump");
-	self->g_sharp = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "iqMountain");
-	self->g_faults = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "swissFaults");
-	self->g_dunes = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "swissDune");
-	self->g_mnt_var = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "mntVar");
+	self->g_dune = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "perlinDune");
 	self->g_color = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "colorVar");
-	self->g_mnt_base = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "mountainBase");
-	self->g_hill_base = (const LfWodGenerator *)g_hash_table_lookup(self->generators, "hillBase");
 }
 
 /* one "key=value" into @g; FALSE when the value does not read */
@@ -864,6 +694,7 @@ lf_wod_terrain_set_map(
 	const guint8 *data;
 	guint16 *red;
 	guint16 *green;
+	guint16 *blue;
 	gsize n;
 	gsize count;
 	gsize i;
@@ -895,14 +726,27 @@ lf_wod_terrain_set_map(
 		if (data[i * 4] != 0 || data[i * 4 + 1] != 0 || data[i * 4 + 2] != 0)
 			blank = FALSE;
 	red = channel_new(data, 0, width, height, is_world_map(map));
-	green = map == LF_WOD_TERRAIN_MAP_PORT ? channel_new(data, 1, width, height, TRUE) : NULL;
+	green = NULL;
+	blue = NULL;
+	if (map == LF_WOD_TERRAIN_MAP_PORT) {
+		green = channel_new(data, 1, width, height, TRUE);
+		blue = channel_new(data, 2, width, height, TRUE);
+	} else if (map == LF_WOD_TERRAIN_MAP_DERIV) {
+		blue = channel_new(data, 2, width, height, TRUE);
+	}
 	g_free(self->maps[map]);
 	self->maps[map] = red;
 	self->widths[map] = width;
 	self->heights[map] = height;
 	if (map == LF_WOD_TERRAIN_MAP_PORT) {
 		g_free(self->port_green);
+		g_free(self->port_blue);
 		self->port_green = green;
+		self->port_blue = blue;
+	}
+	if (map == LF_WOD_TERRAIN_MAP_DERIV) {
+		g_free(self->deriv_blue);
+		self->deriv_blue = blue;
 	}
 	if (map == LF_WOD_TERRAIN_MAP_HEIGHT)
 		self->height_blank = blank;
@@ -1155,7 +999,7 @@ lf_wod_terrain_get_for_vfs(LfVfs *vfs)
 		g_message("wod-terrain: %u generator(s); maps %s%s; %.2f s",
 		          lf_wod_terrain_get_generator_count(terrain), names->str,
 		          terrain->maps[LF_WOD_TERRAIN_MAP_HEIGHT] != NULL && terrain->height_blank ?
-		          " (the base heightmap is blank: the classic heights are the base)" : "",
+		          " (the biome heightmap is blank: mountain weights are zero)" : "",
 		          (gdouble)(g_get_monotonic_time() - start) / 1e6);
 	}
 
@@ -1256,53 +1100,27 @@ segment_distance(
 
 /*
  * Masks:
- * The per-pixel inputs of the relief, gathered once: the climate
- * weights of the 3 x 3 pixels (for the bilinear blend between pixel
- * centres), the road lines, the river lines and the bridges near.
+ * The roads, rivers and bridges near one pixel.  The added noise is
+ * held back along them; the base height is not.
  */
 typedef struct {
-	ClimateWeights climate[3][3];   /* [y - map_y + 1][x - map_x + 1] */
 	Segment        roads[72];
 	guint          n_roads;
 	Segment       *rivers;          /* MAX_RIVER_SEGMENTS, owned */
 	guint          n_rivers;
 	const LfWodBridge *bridges[MAX_BRIDGES];
 	guint          n_bridges;
-	gboolean       any_mountain;
-	gboolean       any_dunes;
-	gboolean       any_land;
 } Masks;
 
 static void
 gather_masks(
-	LfMapsFile    *maps,
 	LfRoadNetwork *roads,
 	LfWodRivers   *rivers,
 	gint           map_x,
 	gint           map_y,
 	Masks         *m
 ){
-	gint dx;
-	gint dy;
-
 	memset(m, 0, sizeof(*m));
-	for (dy = -1; dy <= 1; dy++) {
-		for (dx = -1; dx <= 1; dx++) {
-			gint climate;
-			ClimateWeights *w;
-
-			climate = lf_maps_file_get_climate_index(maps, CLAMP(map_x + dx, 0, MAP_W - 1),
-			                                         CLAMP(map_y + dy, 0, MAP_H - 1));
-			w = &m->climate[dy + 1][dx + 1];
-			climate_weights(climate, w);
-			if (w->mountain > 0.0f)
-				m->any_mountain = TRUE;
-			if (w->dunes > 0.0f)
-				m->any_dunes = TRUE;
-			if (w->damp > 0.0f)
-				m->any_land = TRUE;
-		}
-	}
 	if (roads != NULL)
 		m->n_roads = collect_segments(roads, map_x, map_y, m->roads, G_N_ELEMENTS(m->roads));
 	/* the network's rivers (smoothed, routed under the bridges) within
@@ -1316,165 +1134,450 @@ gather_masks(
 	}
 }
 
-/* the climate weights at a continuous map position, bilinear between the
- * centres of the surrounding pixels (world-continuous) */
-static void
-blend_climate(
-	const Masks    *m,
-	gint            map_x,
-	gint            map_y,
-	gdouble         mx,
-	gdouble         my,
-	ClimateWeights *out
+/* the deriv map's blue channel as a 0 .. 1 land weight */
+static gdouble
+deriv_land(
+	LfWodTerrain *self,
+	gdouble       map_x,
+	gdouble       map_y
 ){
-	const ClimateWeights *w00;
-	const ClimateWeights *w10;
-	const ClimateWeights *w01;
-	const ClimateWeights *w11;
-	gdouble cx;
-	gdouble cy;
-	gdouble fx;
-	gdouble fy;
-	gint ix;
-	gint iy;
+	gdouble b;
+	gdouble h;
 
-	cx = mx - 0.5;
-	cy = my - 0.5;
-	ix = (gint)floor(cx);
-	iy = (gint)floor(cy);
-	fx = cx - (gdouble)ix;
-	fy = cy - (gdouble)iy;
-	ix = CLAMP(ix - map_x + 1, 0, 1);
-	iy = CLAMP(iy - map_y + 1, 0, 1);
-	w00 = &m->climate[iy][ix];
-	w10 = &m->climate[iy][ix + 1];
-	w01 = &m->climate[iy + 1][ix];
-	w11 = &m->climate[iy + 1][ix + 1];
-#define BL(f) ((gfloat)((w00->f * (1.0 - fx) + w10->f * fx) * (1.0 - fy) + \
-                        (w01->f * (1.0 - fx) + w11->f * fx) * fy))
-	out->mountain = BL(mountain);
-	out->hills = BL(hills);
-	out->dunes = BL(dunes);
-	out->damp = BL(damp);
-#undef BL
+	if (self->deriv_blue == NULL)
+		return 0.0;
+	b = (gdouble)sample_channel(self->deriv_blue, self->widths[LF_WOD_TERRAIN_MAP_DERIV],
+	                            self->heights[LF_WOD_TERRAIN_MAP_DERIV], map_x, map_y);
+	h = (b * 255.0 * DERIV_BYTE_SCALE - DERIV_OCEAN) / DERIV_RANGE;
+	return CLAMP(h, 0.0, 1.0);
+}
+
+/* the biome heightmap's red, 0 when that map is blank or absent */
+static gdouble
+mountain_weight(
+	LfWodTerrain *self,
+	gdouble       map_x,
+	gdouble       map_y
+){
+	if (self->height_blank || self->maps[LF_WOD_TERRAIN_MAP_HEIGHT] == NULL)
+		return 0.0;
+	return (gdouble)sample_channel(self->maps[LF_WOD_TERRAIN_MAP_HEIGHT],
+	                               self->widths[LF_WOD_TERRAIN_MAP_HEIGHT],
+	                               self->heights[LF_WOD_TERRAIN_MAP_HEIGHT], map_x, map_y);
+}
+
+/* lerp(99 m, 800 m, land) */
+static gdouble
+base_metres(
+	gdouble land
+){
+	return BASE_MIN_M + (BASE_MAX_M - BASE_MIN_M) * land;
+}
+
+/* the noise image at the colorVar frequency: jordan's scale, 1 when
+ * the image or the section is absent */
+static gdouble
+color_alpha(
+	LfWodTerrain *self,
+	gdouble       vx,
+	gdouble       vy
+){
+	if (self->g_color == NULL || self->maps[LF_WOD_TERRAIN_MAP_NOISE] == NULL)
+		return 1.0;
+	return (gdouble)lf_wod_terrain_sample_map(self, LF_WOD_TERRAIN_MAP_NOISE,
+	                                          vx * self->g_color->frequency,
+	                                          vy * self->g_color->frequency);
+}
+
+/* saturate(1.3 - R).  An absent road map does not smooth. */
+static gdouble
+road_smooth(
+	LfWodTerrain *self,
+	gdouble       map_x,
+	gdouble       map_y
+){
+	gdouble r;
+
+	if (self->maps[LF_WOD_TERRAIN_MAP_ROAD] == NULL)
+		return 1.0;
+	r = (gdouble)sample_channel(self->maps[LF_WOD_TERRAIN_MAP_ROAD],
+	                            self->widths[LF_WOD_TERRAIN_MAP_ROAD],
+	                            self->heights[LF_WOD_TERRAIN_MAP_ROAD], map_x, map_y);
+	return CLAMP(1.3 - r, 0.0, 1.0);
 }
 
 /*
- * large_relief:
- * The relief of the large generators at one world sample position, in
- * metres, before the gates (coast, roads, ports) are applied:
- *
- * - mountains: swissFolded where the climate is montane, alternating
- *   with the cliffs and canyons of swissFaults where the mntVar mask is
- *   high ("Mask used to alternate between mountains and cliffs");
- * - hills: jordanFolded where the climate is wooded or hilly, plus where
- *   hillBase is high ("Add occasional hills to non-woodland hills
- *   regions");
- * - occasional mountains: iqMountain where mountainBase is high outside
- *   the montane climates ("Add occasional mountains to non-montane
- *   regions", "Occasional sharp hills");
- * - dunes: swissDune in the deserts ("Dunes for deserts").
- *
- * Each is weighted by the steepness the slope map gives the place, so
- * the relief follows the pack's own relief and its roads (dark in the
- * slope map) stay level.
+ * apply_port:
+ * Red pulls the height toward 105 m by the map's own weight (no second
+ * radial falloff: the edge is the map's).  Green adds a tenth of the
+ * pack's 5000 m range.  Blue, when set, is sea level on this engine's
+ * ocean, and it wins over red and green.
  */
 static gdouble
-large_relief(
-	LfWodTerrain         *self,
-	const Masks          *m,
-	const ClimateWeights *w,
-	gfloat                slope,
-	gfloat                feature,
-	gdouble               wx,
-	gdouble               wy,
-	const gint           *octaves
+apply_port(
+	LfWodTerrain *self,
+	gdouble       map_x,
+	gdouble       map_y,
+	gdouble       metres,
+	gdouble       ocean_m
 ){
-	gdouble relief;
-	gdouble steep;
+	gdouble r;
+	gdouble g;
+	gdouble b;
 
-	relief = 0.0;
-	steep = (gdouble)slope;
+	if (self->maps[LF_WOD_TERRAIN_MAP_PORT] == NULL || self->port_green == NULL ||
+	    self->port_blue == NULL)
+		return metres;
+	r = (gdouble)sample_channel(self->maps[LF_WOD_TERRAIN_MAP_PORT],
+	                            self->widths[LF_WOD_TERRAIN_MAP_PORT],
+	                            self->heights[LF_WOD_TERRAIN_MAP_PORT], map_x, map_y);
+	g = (gdouble)sample_channel(self->port_green, self->widths[LF_WOD_TERRAIN_MAP_PORT],
+	                            self->heights[LF_WOD_TERRAIN_MAP_PORT], map_x, map_y);
+	b = (gdouble)sample_channel(self->port_blue, self->widths[LF_WOD_TERRAIN_MAP_PORT],
+	                            self->heights[LF_WOD_TERRAIN_MAP_PORT], map_x, map_y);
+	if (b > 0.0)
+		return ocean_m;
+	metres = metres * (1.0 - r) + PORT_LEVEL_M * r;
+	metres += PORT_RANGE_M * PORT_GREEN_GAIN * g;
+	return metres;
+}
 
-	/* mountains and cliffs */
-	if (m->any_mountain && w->mountain > 0.0f) {
-		gdouble mnt;
-		gdouble weight;
+/* blue, when set, is sea level on the finished sample: the classic mix
+ * and the location pad must not lift it back up */
+static gboolean
+port_forces_sea(
+	LfWodTerrain *self,
+	gdouble       map_x,
+	gdouble       map_y
+){
+	if (self->port_blue == NULL)
+		return FALSE;
+	return sample_channel(self->port_blue, self->widths[LF_WOD_TERRAIN_MAP_PORT],
+	                      self->heights[LF_WOD_TERRAIN_MAP_PORT], map_x, map_y) > 0.0f;
+}
 
-		/* squared: narrow crests over wide valleys, not a maze of ridges */
-		mnt = swiss(self->g_mountain, octaves[0], wx, wy, 11u);
-		mnt = mnt * mnt * mnt;
-		if (self->g_faults != NULL && self->g_mnt_var != NULL) {
-			gdouble sel;
+/* one location's footprint in world vertices (y grows north) and the
+ * pad it flattens to */
+typedef struct {
+	gdouble x0;
+	gdouble y0;
+	gdouble x1;
+	gdouble y1;
+	gdouble pad_m;
+	gint    map_x;
+	gint    map_y;
+} LocPad;
 
-			sel = smoothstep_d(0.5, 0.7, fbm(self->g_mnt_var, octaves[1], wx, wy, 23u));
-			if (sel > 0.0) {
-				gdouble faults;
+/* the window can hold more locations than the pad list.  Keep the ones
+ * closest to this pixel, so the town under the sample is not dropped
+ * for one at the edge of the search */
+static void
+keep_pad(
+	LocPad       *out,
+	guint        *n,
+	guint         max_out,
+	gint          here_x,
+	gint          here_y,
+	const LocPad *pad
+){
+	guint worst;
+	gint worst_d;
+	guint k;
+	gint dist;
 
-				faults = swiss(self->g_faults, octaves[2], wx, wy, 31u);
-				mnt = mnt * (1.0 - sel) + (mnt * 0.7 + faults * faults * faults * 0.3) * sel;
-			}
+	dist = MAX(ABS(pad->map_x - here_x), ABS(pad->map_y - here_y));
+	if (*n < max_out) {
+		out[*n] = *pad;
+		(*n)++;
+		return;
+	}
+	worst = 0;
+	worst_d = -1;
+	for (k = 0; k < *n; k++) {
+		gint d;
+
+		d = MAX(ABS(out[k].map_x - here_x), ABS(out[k].map_y - here_y));
+		if (d > worst_d) {
+			worst_d = d;
+			worst = k;
 		}
-		weight = (gdouble)w->mountain * (0.3 + 0.7 * steep);
-		/* massifs and passes: the broad mountainBase noise (10 km) lifts
-		 * some stretches of a range and lowers others, so the crests do
-		 * not run at one height everywhere */
-		if (self->g_mnt_base != NULL)
-			weight *= 0.3 + 0.7 * smoothstep_d(0.3, 0.7, fbm(self->g_mnt_base, octaves[5], wx, wy, 13u));
-		relief += mnt * self->g_mountain->max_height * weight;
+	}
+	if (dist < worst_d)
+		out[worst] = *pad;
+}
+
+static gdouble
+rect_distance(
+	const LocPad *pad,
+	gdouble       x,
+	gdouble       y
+){
+	gdouble dx;
+	gdouble dy;
+
+	dx = 0.0;
+	dy = 0.0;
+	if (x < pad->x0)
+		dx = pad->x0 - x;
+	else if (x > pad->x1)
+		dx = x - pad->x1;
+	if (y < pad->y0)
+		dy = pad->y0 - y;
+	else if (y > pad->y1)
+		dy = y - pad->y1;
+	return sqrt(dx * dx + dy * dy);
+}
+
+/* locations within LOC_SEARCH map pixels, by walking the regions the
+ * politic map names in that window (one pass each, not a scan of every
+ * region per pixel) */
+static guint
+collect_pads(
+	LfWodTerrain *self,
+	LfMapsFile   *maps,
+	gint          map_x,
+	gint          map_y,
+	gdouble       ocean_m,
+	LocPad       *out,
+	guint         max_out
+){
+	gint regions[MAX_REGIONS];
+	guint n_regions;
+	guint n;
+	gint dy;
+	gint dx;
+	guint r;
+
+	n_regions = 0;
+	n = 0;
+	for (dy = -LOC_SEARCH; dy <= LOC_SEARCH; dy++) {
+		for (dx = -LOC_SEARCH; dx <= LOC_SEARCH; dx++) {
+			gint region;
+			guint k;
+			gboolean seen;
+
+			region = lf_maps_file_get_region_for_map_pixel(maps, map_x + dx, map_y + dy);
+			if (region < 0)
+				continue;
+			seen = FALSE;
+			for (k = 0; k < n_regions; k++)
+				if (regions[k] == region)
+					seen = TRUE;
+			if (seen || n_regions >= MAX_REGIONS)
+				continue;
+			regions[n_regions++] = region;
+		}
 	}
 
-	/* hills, and occasional hills elsewhere */
-	{
-		gdouble hill_weight;
+	for (r = 0; r < n_regions; r++) {
+		g_autoptr(LfRegion) region = NULL;
+		const LfLocationSummary *summaries;
+		guint n_locations;
+		guint i;
 
-		hill_weight = (gdouble)w->hills;
-		if (self->g_hill_base != NULL && w->damp > 0.0f)
-			hill_weight = MAX(hill_weight, 0.6 * smoothstep_d(0.55, 0.75,
-			                  fbm(self->g_hill_base, octaves[3], wx, wy, 41u)));
-		if (hill_weight > 0.0) {
-			gdouble hills;
-			gdouble variation;
+		region = lf_maps_file_get_region(maps, (guint)regions[r], NULL);
+		if (region == NULL)
+			continue;
+		summaries = lf_region_get_locations(region, &n_locations);
+		for (i = 0; i < n_locations; i++) {
+			g_autoptr(LfLocation) location = NULL;
+			LocPad pad;
+			gint lx;
+			gint ly;
+			guint blocks_w;
+			guint blocks_h;
+			gdouble tiles_w;
+			gdouble tiles_h;
+			gdouble land;
 
-			hills = jordan(self->g_hills, octaves[4], wx, wy, 53u);
-			variation = 1.0;
-			if (self->g_color != NULL && self->maps[LF_WOD_TERRAIN_MAP_NOISE] != NULL) {
-				/* "colorVar": the tiling noise image, read at its frequency */
-				variation = 0.7 + 0.6 * (gdouble)lf_wod_terrain_sample_map(self,
-				                  LF_WOD_TERRAIN_MAP_NOISE,
-				                  wx * self->g_color->frequency * 128.0,
-				                  wy * self->g_color->frequency * 128.0);
-			}
-			relief += hills * self->g_hills->max_height * hill_weight * (0.25 + 0.75 * steep) *
-			          variation;
+			lx = summaries[i].map_pixel_x;
+			ly = summaries[i].map_pixel_y;
+			if (ABS(lx - map_x) > LOC_SEARCH || ABS(ly - map_y) > LOC_SEARCH)
+				continue;
+			location = lf_maps_file_get_location(maps, (guint)regions[r], i, NULL);
+			if (location == NULL)
+				continue;
+			blocks_w = lf_location_get_width(location);
+			blocks_h = lf_location_get_height(location);
+			if (blocks_w == 0 || blocks_h == 0)
+				continue;
+			tiles_w = (gdouble)blocks_w * (gdouble)LF_RMB_TILES_PER_BLOCK;
+			tiles_h = (gdouble)blocks_h * (gdouble)LF_RMB_TILES_PER_BLOCK;
+			/* centred in the location's map pixel; y = 0 of a pixel is
+			 * its south edge, and world y grows north */
+			pad.x0 = (gdouble)lx * 128.0 + (128.0 - tiles_w) / 2.0;
+			pad.y0 = (gdouble)(MAP_H - ly) * 128.0 + (128.0 - tiles_h) / 2.0;
+			pad.x1 = pad.x0 + tiles_w;
+			pad.y1 = pad.y0 + tiles_h;
+			pad.map_x = lx;
+			pad.map_y = ly;
+			land = deriv_land(self, (gdouble)lx + 0.5, (gdouble)ly + 0.5);
+			pad.pad_m = apply_port(self, (gdouble)lx + 0.5, (gdouble)ly + 0.5,
+			                       base_metres(land), ocean_m);
+			keep_pad(out, &n, max_out, map_x, map_y, &pad);
 		}
 	}
+	return n;
+}
 
-	/* sharp hills and mountains: where the road map is dark (its spots
-	 * and the Wrothgarian area), and occasionally outside the montane
-	 * climates where mountainBase is high */
-	if (self->g_sharp != NULL && w->damp > 0.0f) {
-		gdouble base;
+/* distance outside the strongest pad, after a Perlin wiggle, as a
+ * 0 .. 1 flatten weight.  Only the inner half of the 64-vertex fade
+ * flattens; the outer half is the transition. */
+static gdouble
+location_weight(
+	const LocPad *pads,
+	guint         n_pads,
+	gdouble       vx,
+	gdouble       vy,
+	gdouble      *out_pad_m
+){
+	gdouble best;
+	gdouble nse[3];
+	const LocPad *winner;
+	guint i;
 
-		base = (gdouble)feature;
-		if (self->g_mnt_base != NULL && w->mountain < 1.0f)
-			base = MAX(base, smoothstep_d(0.6, 0.8, fbm(self->g_mnt_base, octaves[5], wx, wy, 61u)) *
-			                 (1.0 - (gdouble)w->mountain));
-		if (base > 0.0) {
-			gdouble sharp;
+	best = 0.0;
+	winner = NULL;
+	noised(vx * 0.07, vy * 0.07, 17u, nse);
+	for (i = 0; i < n_pads; i++) {
+		gdouble dist;
+		gdouble fade;
+		gdouble w;
+		gboolean take;
 
-			sharp = eroded(self->g_sharp, octaves[6], wx, wy, 67u);
-			sharp = smoothstep_d(0.4, 1.0, sharp);
-			relief += sharp * self->g_sharp->max_height * 0.35 * base;
+		dist = rect_distance(&pads[i], vx, vy) + nse[0] * LOC_WIGGLE_VERTS;
+		if (dist < 0.0)
+			dist = 0.0;
+		fade = 1.0 - smooth01(dist / LOC_FADE_VERTS);
+		w = CLAMP((fade - 0.5) / 0.5, 0.0, 1.0);
+		/* two towns the same distance out (a vertex on the corner
+		 * between them): the list order depends on which pixel asked,
+		 * so the tie goes to the southern one, then the western, and
+		 * both sides of a shared vertex pick the same pad */
+		take = w > best + 1e-12;
+		if (!take && winner != NULL && fabs(w - best) <= 1e-12) {
+			if (pads[i].map_y != winner->map_y)
+				take = pads[i].map_y < winner->map_y;
+			else if (pads[i].map_x != winner->map_x)
+				take = pads[i].map_x < winner->map_x;
+			else if (pads[i].y0 != winner->y0)
+				take = pads[i].y0 < winner->y0;
+			else
+				take = pads[i].x0 < winner->x0;
+		}
+		if (take) {
+			best = w;
+			winner = &pads[i];
+			*out_pad_m = pads[i].pad_m;
 		}
 	}
+	return best;
+}
 
-	/* dunes */
-	if (m->any_dunes && w->dunes > 0.0f && self->g_dunes != NULL)
-		relief += swiss(self->g_dunes, octaves[7], wx, wy, 71u) * self->g_dunes->max_height *
-		          (gdouble)w->dunes;
+/* the large terms on the coarse grid: jordanFolded * colorVar, and
+ * perlinDune * land * (1 - mountain).  Positions are vertices. */
+static gdouble
+coarse_extra(
+	LfWodTerrain *self,
+	gdouble       vx,
+	gdouble       vy,
+	gdouble       map_x,
+	gdouble       map_y
+){
+	gdouble extra;
+	gdouble land;
+	gdouble mountain;
 
-	return relief * (gdouble)w->damp;
+	extra = 0.0;
+	land = deriv_land(self, map_x, map_y);
+	if (self->g_hills != NULL)
+		extra += jordan(self->g_hills, self->g_hills->octaves, vx, vy, 53u) *
+		         color_alpha(self, vx, vy) * self->g_hills->max_height;
+	if (self->g_dune != NULL && land > 0.0) {
+		mountain = mountain_weight(self, map_x, map_y);
+		extra += (fbm(self->g_dune, self->g_dune->octaves, vx, vy, 71u) - 0.5) * 2.0 *
+		         self->g_dune->max_height * land * (1.0 - mountain);
+	}
+	return extra;
+}
+
+/* 8 octaves of 6.5 m, signed, fading with the land weight.  The first
+ * octave uses perlinBump's frequency. */
+static gdouble
+bump_extra(
+	LfWodTerrain *self,
+	gdouble       vx,
+	gdouble       vy,
+	gdouble       land
+){
+	LfWodGenerator b;
+
+	if (self->g_bump == NULL || land <= 0.0)
+		return 0.0;
+	b = *self->g_bump;
+	b.octaves = BUMP_OCTAVES;
+	b.amplitude = 1.0;
+	if (b.lacunarity <= 0.0)
+		b.lacunarity = 2.0;
+	if (b.persistence <= 0.0)
+		b.persistence = 0.5;
+	return (fbm(&b, BUMP_OCTAVES, vx, vy, 97u) - 0.5) * 2.0 * BUMP_METRES * land;
+}
+
+/* how far @metres is held back by generated roads, rivers and bridges */
+static gdouble
+hold_back(
+	const Masks *m,
+	gdouble      vx,
+	gdouble      vy
+){
+	gdouble gate;
+	gdouble nearest;
+	guint k;
+
+	gate = 1.0;
+	if (m->n_roads > 0) {
+		nearest = G_MAXDOUBLE;
+		for (k = 0; k < m->n_roads; k++)
+			nearest = MIN(nearest, segment_distance(&m->roads[k], vx, vy));
+		gate *= smoothstep_d(ROAD_CLEAR, ROAD_CLEAR + ROAD_FADE, nearest);
+	}
+	if (m->n_rivers > 0) {
+		nearest = G_MAXDOUBLE;
+		for (k = 0; k < m->n_rivers; k++)
+			nearest = MIN(nearest, segment_distance(&m->rivers[k], vx, vy));
+		gate *= smoothstep_d(RIVER_CLEAR, RIVER_CLEAR + RIVER_FADE, nearest);
+	}
+	if (m->n_bridges > 0) {
+		nearest = G_MAXDOUBLE;
+		for (k = 0; k < m->n_bridges; k++)
+			nearest = MIN(nearest, lf_wod_rivers_corridor_distance(m->bridges[k],
+			                                                       lf_wod_rivers_all_parts(m->bridges[k]),
+			                                                       vx, vy));
+		gate *= smoothstep_d(BRIDGE_CLEAR, BRIDGE_CLEAR + BRIDGE_FADE, nearest);
+	}
+	return gate;
+}
+
+static gdouble
+finish_height(
+	gdouble metres,
+	gdouble terrain_scale
+){
+	gdouble span;
+	gdouble h;
+	gdouble ocean;
+
+	span = (gdouble)LF_TERRAIN_MAX_HEIGHT * (gdouble)MAX(terrain_scale, 0.01f);
+	h = metres / span;
+	ocean = (gdouble)LF_TERRAIN_OCEAN_ELEVATION / (gdouble)LF_TERRAIN_MAX_HEIGHT;
+	if (h < ocean)
+		h = ocean;
+	/* peaks above 0.6 of the range round into the 1924 m cap */
+	if (h > (gdouble)SOFT_TOP)
+		h = (gdouble)SOFT_TOP + (1.0 - (gdouble)SOFT_TOP) *
+		    tanh((h - (gdouble)SOFT_TOP) / (1.0 - (gdouble)SOFT_TOP));
+	return CLAMP(h, 0.0, 1.0);
 }
 
 void
@@ -1490,11 +1593,11 @@ lf_wod_terrain_shape(
 	gfloat        *heights
 ){
 	g_autofree gfloat *coarse = NULL;
+	LocPad pads[MAX_PADS];
 	Masks masks;
-	gint octaves[8];
-	gint bump_octaves;
-	gdouble bump_metres;
-	gdouble units;
+	gdouble ocean_m;
+	gdouble scale;
+	guint n_pads;
 	gint cx;
 	gint cy;
 	gint x;
@@ -1505,124 +1608,48 @@ lf_wod_terrain_shape(
 	g_return_if_fail(LF_IS_MAPS_FILE(maps));
 	g_return_if_fail(raw != NULL && heights != NULL);
 
-	gather_masks(maps, roads, rivers, map_x, map_y, &masks);
-	/* metres to height units (normalized * LF_TERRAIN_MAX_HEIGHT) */
-	units = (gdouble)RELIEF_SCALE / (gdouble)MAX(terrain_scale, 0.01f);
+	gather_masks(roads, rivers, map_x, map_y, &masks);
+	scale = (gdouble)MAX(terrain_scale, 0.01f);
+	ocean_m = (gdouble)LF_TERRAIN_OCEAN_ELEVATION * scale;
+	n_pads = collect_pads(self, maps, map_x, map_y, ocean_m, pads, MAX_PADS);
 
-	octaves[0] = usable_octaves(self->g_mountain, COARSE_NYQUIST);
-	octaves[1] = self->g_mnt_var != NULL ? usable_octaves(self->g_mnt_var, COARSE_NYQUIST) : 1;
-	octaves[2] = self->g_faults != NULL ? usable_octaves(self->g_faults, COARSE_NYQUIST) : 1;
-	octaves[3] = self->g_hill_base != NULL ? usable_octaves(self->g_hill_base, COARSE_NYQUIST) : 1;
-	octaves[4] = usable_octaves(self->g_hills, COARSE_NYQUIST);
-	octaves[5] = self->g_mnt_base != NULL ? usable_octaves(self->g_mnt_base, COARSE_NYQUIST) : 1;
-	octaves[6] = self->g_sharp != NULL ? usable_octaves(self->g_sharp, COARSE_NYQUIST) : 1;
-	octaves[7] = self->g_dunes != NULL ? usable_octaves(self->g_dunes, COARSE_NYQUIST) : 1;
-	bump_octaves = usable_octaves(self->g_bump, FULL_NYQUIST);
-	/* bumps finer than the grid alias into a moire: their first octave
-	 * is slowed to 80 % of the grid's Nyquist (the ini's 12.5 m bumps
-	 * become 16 m ones) */
-	bump_metres = SAMPLE_METRES;
-	if (self->g_bump->frequency > FULL_NYQUIST * 0.8)
-		bump_metres *= FULL_NYQUIST * 0.8 / self->g_bump->frequency;
-
-	/* --- the large generators on the coarse grid, gated --- */
+	/* jordan and the dunes on every fourth vertex */
 	coarse = g_new0(gfloat, (gsize)COARSE_DIM * COARSE_DIM);
-	if (masks.any_land) {
-		for (cy = 0; cy < COARSE_DIM; cy++) {
-			for (cx = 0; cx < COARSE_DIM; cx++) {
-				ClimateWeights w;
-				gdouble wx;
-				gdouble wy;
-				gdouble mx;
-				gdouble my;
-				gdouble gate;
-				gfloat slope;
-				gfloat feature;
-				gfloat r;
-				gint sx;
-				gint sy;
+	for (cy = 0; cy < COARSE_DIM; cy++) {
+		for (cx = 0; cx < COARSE_DIM; cx++) {
+			gint sx;
+			gint sy;
+			gdouble vx;
+			gdouble vy;
+			gdouble mx;
+			gdouble my;
 
-				sx = cx * COARSE_STEP;
-				sy = cy * COARSE_STEP;
-				/* the coast: no relief at sea or on the beach */
-				r = raw[(gsize)sy * HDIM + sx];
-				gate = smooth01(((gdouble)r - (gdouble)LF_TERRAIN_BEACH_ELEVATION) / COAST_FADE);
-				if (gate <= 0.0)
-					continue;
-
-				/* world samples (the road and river lines) and metres (the noise) */
-				wx = (gdouble)map_x * 128.0 + (gdouble)sx;
-				wy = (gdouble)(MAP_H - map_y) * 128.0 + (gdouble)sy;
-				mx = (gdouble)map_x + (gdouble)sx / 128.0;
-				my = (gdouble)map_y + 1.0 - (gdouble)sy / 128.0;
-
-				/* the port map keeps the harbours' coast */
-				if (self->maps[LF_WOD_TERRAIN_MAP_PORT] != NULL) {
-					gdouble port;
-					gdouble green;
-
-					port = (gdouble)sample_channel(self->maps[LF_WOD_TERRAIN_MAP_PORT],
-					                               self->widths[LF_WOD_TERRAIN_MAP_PORT],
-					                               self->heights[LF_WOD_TERRAIN_MAP_PORT], mx, my);
-					green = (gdouble)sample_channel(self->port_green,
-					                                self->widths[LF_WOD_TERRAIN_MAP_PORT],
-					                                self->heights[LF_WOD_TERRAIN_MAP_PORT], mx, my);
-					gate *= (1.0 - MIN(1.0, port * 255.0 / 215.0)) * (1.0 - green);
-				}
-				/* our roads and tracks stay level */
-				if (masks.n_roads > 0) {
-					gdouble nearest;
-					guint k;
-
-					nearest = G_MAXDOUBLE;
-					for (k = 0; k < masks.n_roads; k++)
-						nearest = MIN(nearest, segment_distance(&masks.roads[k], wx, wy));
-					gate *= smoothstep_d(ROAD_CLEAR, ROAD_CLEAR + ROAD_FADE, nearest);
-				}
-				/* the climate map's rivers run in valleys */
-				if (masks.n_rivers > 0) {
-					gdouble nearest;
-					guint k;
-
-					nearest = G_MAXDOUBLE;
-					for (k = 0; k < masks.n_rivers; k++)
-						nearest = MIN(nearest, segment_distance(&masks.rivers[k], wx, wy));
-					gate *= smoothstep_d(RIVER_CLEAR, RIVER_CLEAR + RIVER_FADE, nearest);
-				}
-				/* and so do World of Daggerfall's bridges over them */
-				if (masks.n_bridges > 0) {
-					gdouble nearest;
-					guint k;
-
-					nearest = G_MAXDOUBLE;
-					for (k = 0; k < masks.n_bridges; k++)
-						nearest = MIN(nearest, lf_wod_rivers_corridor_distance(masks.bridges[k],
-						                                                       lf_wod_rivers_all_parts(masks.bridges[k]),
-						                                                       wx, wy));
-					gate *= smoothstep_d(BRIDGE_CLEAR, BRIDGE_CLEAR + BRIDGE_FADE, nearest);
-				}
-				if (gate <= 0.0)
-					continue;
-
-				slope = lf_wod_terrain_sample_map(self, LF_WOD_TERRAIN_MAP_DERIV, mx, my);
-				slope = CLAMP(slope * SLOPE_GAIN, 0.0f, 1.0f);
-				blend_climate(&masks, map_x, map_y, mx, my, &w);
-				/* the road map's dark spots and areas raise features */
-				feature = 1.0f - lf_wod_terrain_sample_map(self, LF_WOD_TERRAIN_MAP_ROAD, mx, my);
-				coarse[(gsize)cy * COARSE_DIM + cx] =
-					(gfloat)(large_relief(self, &masks, &w, slope, feature, wx * SAMPLE_METRES,
-					                      wy * SAMPLE_METRES, octaves) * gate * units);
-			}
+			sx = cx * COARSE_STEP;
+			sy = cy * COARSE_STEP;
+			vx = (gdouble)map_x * 128.0 + (gdouble)sx;
+			vy = (gdouble)(MAP_H - map_y) * 128.0 + (gdouble)sy;
+			mx = (gdouble)map_x + (gdouble)sx / 128.0;
+			my = (gdouble)map_y + 1.0 - (gdouble)sy / 128.0;
+			coarse[(gsize)cy * COARSE_DIM + cx] =
+				(gfloat)coarse_extra(self, vx, vy, mx, my);
 		}
 	}
 
-	/* --- every sample: the interpolated relief, the bumps, the clamp --- */
 	for (y = 0; y < HDIM; y++) {
 		for (x = 0; x < HDIM; x++) {
-			gfloat r;
-			gdouble h;
-			gdouble relief;
+			gdouble vx;
+			gdouble vy;
+			gdouble mx;
+			gdouble my;
 			gdouble land;
+			gdouble coast;
+			gdouble blend;
+			gdouble extra;
+			gdouble published;
+			gdouble classic_m;
+			gdouble metres;
+			gdouble pad_m;
+			gdouble loc;
 			gint x0;
 			gint y0;
 			gdouble fx;
@@ -1630,31 +1657,46 @@ lf_wod_terrain_shape(
 			gsize i;
 
 			i = (gsize)y * HDIM + x;
-			r = raw[i];
+			vx = (gdouble)map_x * 128.0 + (gdouble)x;
+			vy = (gdouble)(MAP_H - map_y) * 128.0 + (gdouble)y;
+			mx = (gdouble)map_x + (gdouble)x / 128.0;
+			my = (gdouble)map_y + 1.0 - (gdouble)y / 128.0;
+			land = deriv_land(self, mx, my);
+			coast = smooth01(((gdouble)raw[i] - (gdouble)LF_TERRAIN_BEACH_ELEVATION) / COAST_FADE);
+			/* sea and the beach stay the classic height: a zero land
+			 * weight would otherwise sit at the 99 m floor, above the
+			 * water */
+			blend = land * coast;
+			classic_m = (gdouble)raw[i] * scale;
+
 			x0 = MIN(x / COARSE_STEP, COARSE_DIM - 2);
 			y0 = MIN(y / COARSE_STEP, COARSE_DIM - 2);
 			fx = (gdouble)(x - x0 * COARSE_STEP) / (gdouble)COARSE_STEP;
 			fy = (gdouble)(y - y0 * COARSE_STEP) / (gdouble)COARSE_STEP;
 #define C(a, b) ((gdouble)coarse[(gsize)(b) * COARSE_DIM + (gsize)(a)])
-			relief = (C(x0, y0) * (1.0 - fx) + C(x0 + 1, y0) * fx) * (1.0 - fy) +
-			         (C(x0, y0 + 1) * (1.0 - fx) + C(x0 + 1, y0 + 1) * fx) * fy;
+			extra = (C(x0, y0) * (1.0 - fx) + C(x0 + 1, y0) * fx) * (1.0 - fy) +
+			        (C(x0, y0 + 1) * (1.0 - fx) + C(x0 + 1, y0 + 1) * fx) * fy;
 #undef C
-			/* "Flatness-preventing terrain bumps" on all the land */
-			land = smooth01(((gdouble)r - (gdouble)LF_TERRAIN_BEACH_ELEVATION) / COAST_FADE);
-			if (land > 0.0 && masks.any_land)
-				relief += (fbm(self->g_bump, bump_octaves,
-				               ((gdouble)map_x * 128.0 + (gdouble)x) * bump_metres,
-				               ((gdouble)(MAP_H - map_y) * 128.0 + (gdouble)y) * bump_metres, 97u) - 0.5) *
-				          2.0 * self->g_bump->max_height * land / (gdouble)MAX(terrain_scale, 0.01f);
+			extra += bump_extra(self, vx, vy, land);
+			extra *= road_smooth(self, mx, my);
+			extra *= hold_back(&masks, vx, vy);
 
-			h = (gdouble)r + relief;
-			if (h < (gdouble)LF_TERRAIN_OCEAN_ELEVATION)
-				h = (gdouble)LF_TERRAIN_OCEAN_ELEVATION;
-			h /= (gdouble)LF_TERRAIN_MAX_HEIGHT;
-			/* peaks are compressed into the top instead of clipped flat */
-			if (h > SOFT_TOP)
-				h = SOFT_TOP + (1.0 - SOFT_TOP) * tanh((h - SOFT_TOP) / (1.0 - SOFT_TOP));
-			heights[i] = (gfloat)CLAMP(h, 0.0, 1.0);
+			published = apply_port(self, mx, my, base_metres(land) + extra, ocean_m);
+			metres = classic_m * (1.0 - blend) + published * blend;
+			/* a location's pad, only where the sample has already left
+			 * the classic shore.  pad_m is written when the weight is
+			 * above zero; the zero keeps the compiler quiet */
+			pad_m = 0.0;
+			loc = 0.0;
+			if (blend > 0.0 && n_pads > 0) {
+				loc = location_weight(pads, n_pads, vx, vy, &pad_m);
+				if (loc > 0.0)
+					metres = metres * (1.0 - loc) + pad_m * loc;
+			}
+			/* a sea-level mark wins over the classic height and the pad */
+			if (port_forces_sea(self, mx, my))
+				metres = ocean_m;
+			heights[i] = (gfloat)finish_height(metres, terrain_scale);
 		}
 	}
 	g_free(masks.rivers);

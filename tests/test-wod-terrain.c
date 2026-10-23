@@ -9,8 +9,9 @@
  * fixtures/lf-test-dfmod carrying them, and the synthetic overworld of
  * fixtures/lf-test-world.  Covers the ini and the maps (and their
  * malformed forms: a GError and the classic terrain, never a crash),
- * the relief's determinism and seams, the roads and ports it keeps
- * level, the climate map's biomes, ground sets, rivers and climate
+ * the relief's determinism and seams, the published height (deriv
+ * blue, the shore, the road smoother, the port map), the climate map's
+ * biomes, ground sets, rivers and climate
  * override, the tile replacements through the VFS, and World of
  * Daggerfall's enemy and treasure markers spawned as their pixel
  * streams in and removed as it streams out.  See
@@ -444,8 +445,6 @@ test_relief(
 	g_autoptr(LfTerrainSample) b = NULL;
 	g_autoptr(LfTerrainSample) east = NULL;
 	g_autoptr(LfTerrainSample) north = NULL;
-	g_autoptr(LfTerrainSample) mountain = NULL;
-	g_autoptr(LfTerrainSample) mountain_classic = NULL;
 	g_autoptr(LfWodTerrain) incomplete = NULL;
 	const gfloat *ha;
 	const gfloat *hb;
@@ -501,19 +500,31 @@ test_relief(
 		                               lf_terrain_sample_get_height(north, i, 0), 1e-6);
 	}
 
-	/* mountains where the climate is montane: more relief than the hills */
-	set_climate(f, 70, 40, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 69, 40, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 71, 40, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 70, 39, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 70, 41, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 69, 39, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 71, 41, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 69, 41, LF_CLIMATE_MOUNTAIN);
-	set_climate(f, 71, 39, LF_CLIMATE_MOUNTAIN);
-	mountain = sample_at(sampler, 70, 40);
-	mountain_classic = sample_at(classic, 70, 40);
-	g_assert_cmpfloat(max_relief(mountain, mountain_classic), >, max_relief(a, c));
+	/* a higher deriv-map blue is a higher base */
+	{
+		g_autoptr(LfWodTerrain) raised = NULL;
+		g_autoptr(LfTerrainSampler) raised_sampler = NULL;
+		g_autoptr(LfTerrainSample) high = NULL;
+		gdouble sum_lo;
+		gdouble sum_hi;
+		gint sx;
+		gint sy;
+
+		raised = make_terrain(200);
+		raised_sampler = lf_terrain_sampler_new(f->woods, f->maps, f->blocks);
+		lf_terrain_sampler_set_wod_terrain(raised_sampler, raised);
+		high = sample_at(raised_sampler, 50, 50);
+		sum_lo = 0.0;
+		sum_hi = 0.0;
+		for (sy = 0; sy < HDIM; sy++) {
+			for (sx = 0; sx < HDIM; sx++) {
+				sum_lo += (gdouble)lf_terrain_sample_get_height(a, sx, sy);
+				sum_hi += (gdouble)lf_terrain_sample_get_height(high, sx, sy);
+			}
+		}
+		g_assert_cmpfloat((gfloat)(sum_hi / (gdouble)(HDIM * HDIM)), >,
+		                  (gfloat)(sum_lo / (gdouble)(HDIM * HDIM)));
+	}
 
 	/* an incomplete set (no slope map) leaves the classic heights */
 	incomplete = lf_wod_terrain_new();
@@ -537,29 +548,51 @@ test_relief(
 	}
 }
 
-/* the mean |relief| of the samples within @band rows of row @row */
+/* the standard deviation of the heights within @band rows of row @row */
 static gfloat
-band_relief(
-	LfTerrainSample *wod,
-	LfTerrainSample *classic,
+band_std(
+	LfTerrainSample *sample,
 	gint             row,
 	gint             band
 ){
 	gdouble sum;
+	gdouble sum2;
 	guint count;
 	gint x;
 	gint y;
+	gdouble mean;
 
 	sum = 0.0;
+	sum2 = 0.0;
 	count = 0;
 	for (y = MAX(row - band, 0); y <= MIN(row + band, HDIM - 1); y++) {
 		for (x = 8; x < HDIM - 8; x++) {
-			sum += fabsf(lf_terrain_sample_get_height(wod, x, y) -
-			             lf_terrain_sample_get_height(classic, x, y));
+			gdouble h;
+
+			h = (gdouble)lf_terrain_sample_get_height(sample, x, y);
+			sum += h;
+			sum2 += h * h;
 			count++;
 		}
 	}
-	return (gfloat)(sum / (gdouble)count);
+	mean = sum / (gdouble)count;
+	return (gfloat)sqrt(sum2 / (gdouble)count - mean * mean);
+}
+
+static gfloat
+sample_mean_metres(LfTerrainSample *sample)
+{
+	gdouble sum;
+	gint x;
+	gint y;
+	gfloat scale;
+
+	sum = 0.0;
+	scale = lf_terrain_sample_get_terrain_scale(sample);
+	for (y = 0; y < HDIM; y++)
+		for (x = 0; x < HDIM; x++)
+			sum += (gdouble)lf_terrain_sample_get_height(sample, x, y);
+	return (gfloat)(sum / (gdouble)(HDIM * HDIM) * (gdouble)LF_TERRAIN_MAX_HEIGHT * (gdouble)scale);
 }
 
 static void
@@ -568,10 +601,8 @@ test_roads_and_ports(
 	gconstpointer  data
 ){
 	g_autoptr(LfWodTerrain) terrain = NULL;
-	g_autoptr(LfTerrainSampler) classic = NULL;
 	g_autoptr(LfTerrainSampler) sampler = NULL;
 	g_autoptr(LfRoadNetwork) roads = NULL;
-	g_autoptr(LfTerrainSample) c = NULL;
 	g_autoptr(LfTerrainSample) w = NULL;
 	g_autoptr(GBytes) port = NULL;
 	g_autoptr(GError) error = NULL;
@@ -579,10 +610,11 @@ test_roads_and_ports(
 	LfRoadNode nodes[2];
 	gfloat on_road;
 	gfloat off_road;
+	gfloat port_m;
+	gfloat away_m;
 
 	(void)data;
 	terrain = make_terrain(110);
-	classic = lf_terrain_sampler_new(f->woods, f->maps, NULL);
 	sampler = lf_terrain_sampler_new(f->woods, f->maps, NULL);
 	lf_terrain_sampler_set_wod_terrain(sampler, terrain);
 
@@ -599,31 +631,230 @@ test_roads_and_ports(
 	g_assert_no_error(error);
 	g_assert_cmpint(lf_road_network_get_kind(roads, 50, 60), ==, LF_ROAD_KIND_ROAD);
 	lf_terrain_sampler_set_roads(sampler, roads);
-	lf_terrain_sampler_set_roads(classic, roads);
 
-	/* the road runs across the pixel's middle (row 64): level there */
-	c = sample_at(classic, 50, 60);
+	/* the road runs across the pixel's middle (row 64): the added noise
+	 * is smoothed there, so that band varies less than open ground */
 	w = sample_at(sampler, 50, 60);
-	on_road = band_relief(w, c, 64, 2);
-	off_road = band_relief(w, c, 20, 2);
+	on_road = band_std(w, 64, 2);
+	off_road = band_std(w, 20, 2);
 	g_assert_cmpfloat(off_road, >, 0.0f);
-	g_assert_cmpfloat(on_road, <, off_road * 0.25f);
-	g_clear_pointer(&c, lf_terrain_sample_unref);
+	g_assert_cmpfloat(on_road, <, off_road);
 	g_clear_pointer(&w, lf_terrain_sample_unref);
 
-	/* a harbour on the port map keeps its pixel classic */
+	/* red on the port map pulls the pixel toward 105 m */
 	port = spot_map(0, 20, 20, 40, 40, 215, 0);
 	g_assert_true(lf_wod_terrain_set_map(terrain, LF_WOD_TERRAIN_MAP_PORT, MAP_W, MAP_H, port, &error));
 	g_assert_no_error(error);
 	g_assert_cmpfloat(lf_wod_terrain_sample_map(terrain, LF_WOD_TERRAIN_MAP_PORT, 30.5, 30.5), >, 0.3f);
-	c = sample_at(classic, 30, 30);
 	w = sample_at(sampler, 30, 30);
 	{
 		g_autoptr(LfTerrainSample) away = sample_at(sampler, 70, 70);
-		g_autoptr(LfTerrainSample) away_c = sample_at(classic, 70, 70);
 
-		g_assert_cmpfloat(max_relief(w, c), <, max_relief(away, away_c));
+		port_m = sample_mean_metres(w);
+		away_m = sample_mean_metres(away);
+		g_assert_cmpfloat(fabsf(port_m - 105.0f), <, fabsf(away_m - 105.0f));
 	}
+}
+
+static gfloat
+array_mean_metres(const gfloat *heights)
+{
+	gdouble sum;
+	gint i;
+
+	sum = 0.0;
+	for (i = 0; i < HDIM * HDIM; i++)
+		sum += (gdouble)heights[i];
+	return (gfloat)(sum / (gdouble)(HDIM * HDIM) * (gdouble)LF_TERRAIN_MAX_HEIGHT *
+	                (gdouble)LF_TERRAIN_DEFAULT_SCALE);
+}
+
+static gfloat
+array_range_metres(const gfloat *heights)
+{
+	gfloat lo;
+	gfloat hi;
+	gint i;
+
+	lo = heights[0];
+	hi = heights[0];
+	for (i = 1; i < HDIM * HDIM; i++) {
+		lo = MIN(lo, heights[i]);
+		hi = MAX(hi, heights[i]);
+	}
+	return (hi - lo) * LF_TERRAIN_MAX_HEIGHT * LF_TERRAIN_DEFAULT_SCALE;
+}
+
+/* the spread inside one window of the height grid, in metres */
+static gfloat
+window_std_metres(
+	const gfloat *heights,
+	gint          x0,
+	gint          y0,
+	gint          x1,
+	gint          y1
+){
+	gdouble sum;
+	gdouble sum2;
+	gdouble mean;
+	gint x;
+	gint y;
+	gint n;
+
+	sum = 0.0;
+	n = 0;
+	for (y = y0; y <= y1; y++)
+		for (x = x0; x <= x1; x++) {
+			sum += (gdouble)heights[(gsize)y * HDIM + (gsize)x];
+			n++;
+		}
+	mean = sum / (gdouble)n;
+	sum2 = 0.0;
+	for (y = y0; y <= y1; y++)
+		for (x = x0; x <= x1; x++) {
+			gdouble d;
+
+			d = (gdouble)heights[(gsize)y * HDIM + (gsize)x] - mean;
+			sum2 += d * d;
+		}
+	return (gfloat)(sqrt(sum2 / (gdouble)n) * (gdouble)LF_TERRAIN_MAX_HEIGHT *
+	                (gdouble)LF_TERRAIN_DEFAULT_SCALE);
+}
+
+static void
+shape_filled(
+	LfWodTerrain *terrain,
+	LfMapsFile   *maps,
+	gint          map_x,
+	gint          map_y,
+	gfloat        raw_value,
+	gfloat       *heights
+){
+	gfloat raw[HDIM * HDIM];
+	gint i;
+
+	for (i = 0; i < HDIM * HDIM; i++)
+		raw[i] = raw_value;
+	lf_wod_terrain_shape(terrain, maps, NULL, NULL, map_x, map_y, LF_TERRAIN_DEFAULT_SCALE, raw,
+	                     heights);
+}
+
+/* the published height: deriv blue, the shore, the road smoother, the
+ * port channels, perlinDune, and a location's pad */
+static void
+test_height_formula(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(LfWodTerrain) sea = NULL;
+	g_autoptr(LfWodTerrain) low = NULL;
+	g_autoptr(LfWodTerrain) high = NULL;
+	g_autoptr(LfWodTerrain) white = NULL;
+	g_autoptr(LfWodTerrain) dark = NULL;
+	g_autoptr(LfWodTerrain) port = NULL;
+	g_autoptr(LfWodTerrain) blue = NULL;
+	g_autoptr(LfWodTerrain) green = NULL;
+	g_autoptr(LfWodTerrain) dune = NULL;
+	g_autoptr(GBytes) solid = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dune_ini = NULL;
+	gfloat heights[HDIM * HDIM];
+	gfloat low_m;
+	gfloat high_m;
+	gfloat plain_m;
+	gfloat ocean;
+
+	(void)data;
+	ocean = LF_TERRAIN_OCEAN_ELEVATION * LF_TERRAIN_DEFAULT_SCALE;
+
+	/* below the beach, the classic height stays, even on a high deriv */
+	sea = make_terrain(220);
+	shape_filled(sea, f->maps, 40, 40, 10.0f, heights);
+	g_assert_cmpfloat(array_mean_metres(heights), <, ocean + 0.5f);
+
+	/* a zero land weight keeps the classic inland height */
+	low = make_terrain(0);
+	shape_filled(low, f->maps, 40, 40, 400.0f, heights);
+	g_assert_cmpfloat_with_epsilon(array_mean_metres(heights), 400.0f * LF_TERRAIN_DEFAULT_SCALE, 1.0f);
+
+	/* a higher blue byte is a higher base, above that classic height */
+	g_clear_pointer(&low, g_object_unref);
+	low = make_terrain(110);
+	shape_filled(low, f->maps, 40, 40, 400.0f, heights);
+	low_m = array_mean_metres(heights);
+	high = make_terrain(220);
+	shape_filled(high, f->maps, 40, 40, 400.0f, heights);
+	high_m = array_mean_metres(heights);
+	g_assert_cmpfloat(low_m, >, 400.0f * LF_TERRAIN_DEFAULT_SCALE);
+	g_assert_cmpfloat(high_m, >, low_m);
+
+	/* a white road map smooths the added noise; a black one does not */
+	white = make_terrain(110);
+	dark = make_terrain(110);
+	solid = solid_map(MAP_W, MAP_H, 255, 255, 255);
+	g_assert_true(lf_wod_terrain_set_map(white, LF_WOD_TERRAIN_MAP_ROAD, MAP_W, MAP_H, solid, &error));
+	g_assert_no_error(error);
+	g_clear_pointer(&solid, g_bytes_unref);
+	solid = solid_map(MAP_W, MAP_H, 0, 0, 0);
+	g_assert_true(lf_wod_terrain_set_map(dark, LF_WOD_TERRAIN_MAP_ROAD, MAP_W, MAP_H, solid, &error));
+	shape_filled(white, f->maps, 40, 40, 400.0f, heights);
+	low_m = array_range_metres(heights);
+	shape_filled(dark, f->maps, 40, 40, 400.0f, heights);
+	high_m = array_range_metres(heights);
+	g_assert_cmpfloat(high_m, >, low_m);
+
+	/* red pulls toward 105 m; blue is the ocean; green lifts */
+	port = make_terrain(110);
+	shape_filled(port, f->maps, 40, 40, 400.0f, heights);
+	plain_m = array_mean_metres(heights);
+	g_clear_pointer(&solid, g_bytes_unref);
+	solid = solid_map(MAP_W, MAP_H, 255, 0, 0);
+	g_assert_true(lf_wod_terrain_set_map(port, LF_WOD_TERRAIN_MAP_PORT, MAP_W, MAP_H, solid, &error));
+	shape_filled(port, f->maps, 40, 40, 400.0f, heights);
+	g_assert_cmpfloat(fabsf(array_mean_metres(heights) - 105.0f), <, fabsf(plain_m - 105.0f));
+
+	blue = make_terrain(110);
+	g_clear_pointer(&solid, g_bytes_unref);
+	solid = solid_map(MAP_W, MAP_H, 0, 0, 255);
+	g_assert_true(lf_wod_terrain_set_map(blue, LF_WOD_TERRAIN_MAP_PORT, MAP_W, MAP_H, solid, &error));
+	shape_filled(blue, f->maps, 40, 40, 400.0f, heights);
+	g_assert_cmpfloat(array_mean_metres(heights), <, ocean + 0.5f);
+
+	green = make_terrain(110);
+	g_clear_pointer(&solid, g_bytes_unref);
+	solid = solid_map(MAP_W, MAP_H, 0, 255, 0);
+	g_assert_true(lf_wod_terrain_set_map(green, LF_WOD_TERRAIN_MAP_PORT, MAP_W, MAP_H, solid, &error));
+	shape_filled(green, f->maps, 40, 40, 400.0f, heights);
+	g_assert_cmpfloat(array_mean_metres(heights), >, plain_m + 200.0f);
+
+	/* perlinDune, present, widens the pixel */
+	dune_ini = g_strdup_printf("%s[perlinDune]\noctaves=3\nfrequency=0.15\nmaxHeight=400\n", INI);
+	dune = lf_wod_terrain_new();
+	g_assert_true(lf_wod_terrain_load_generators(dune, dune_ini, -1, &error));
+	g_clear_pointer(&solid, g_bytes_unref);
+	solid = solid_map(MAP_W, MAP_H, 110, 110, 110);
+	g_assert_true(lf_wod_terrain_set_map(dune, LF_WOD_TERRAIN_MAP_DERIV, MAP_W, MAP_H, solid, &error));
+	g_clear_pointer(&solid, g_bytes_unref);
+	solid = solid_map(16, 16, 128, 128, 128);
+	g_assert_true(lf_wod_terrain_set_map(dune, LF_WOD_TERRAIN_MAP_NOISE, 16, 16, solid, &error));
+	g_assert_true(lf_wod_terrain_is_complete(dune));
+	shape_filled(dune, f->maps, 40, 40, 400.0f, heights);
+	{
+		gfloat with_dune;
+
+		with_dune = array_range_metres(heights);
+		shape_filled(low, f->maps, 40, 40, 400.0f, heights);
+		g_assert_cmpfloat(with_dune, >, array_range_metres(heights));
+	}
+
+	/* Sentinel Docks is 3 x 1 blocks at (100, 200): 48 x 16 vertices
+	 * centred in the pixel (local 40..88, 56..72).  The corners stay
+	 * noisy, so the check is that band, against the same band of an
+	 * empty pixel */
+	shape_filled(low, f->maps, 100, 200, 400.0f, heights);
+	low_m = window_std_metres(heights, 48, 60, 80, 68);
+	shape_filled(low, f->maps, 40, 40, 400.0f, heights);
+	g_assert_cmpfloat(low_m, <, window_std_metres(heights, 48, 60, 80, 68));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1507,6 +1738,8 @@ main(
 	           fixture_teardown);
 	g_test_add("/wod-terrain/sampler/roads-and-ports", Fixture, NULL, fixture_setup,
 	           test_roads_and_ports, fixture_teardown);
+	g_test_add("/wod-terrain/height-formula", Fixture, NULL, fixture_setup,
+	           test_height_formula, fixture_teardown);
 	g_test_add("/wod-terrain/vfs/load", Fixture, NULL, fixture_setup, test_terrain_vfs,
 	           fixture_teardown);
 	g_test_add("/wod-terrain/vfs/malformed", Fixture, NULL, fixture_setup, test_terrain_vfs_malformed,

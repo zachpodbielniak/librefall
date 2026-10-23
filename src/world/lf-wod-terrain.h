@@ -83,17 +83,17 @@ GType lf_wod_terrain_map_get_type(void) G_GNUC_CONST;
 /**
  * LfWodGenerator:
  * @octaves: octaves of noise summed
- * @frequency: frequency of the first octave, cycles per metre (a
- *   heightmap sample is 6.4 m)
+ * @frequency: frequency of the first octave, cycles per heightmap
+ *   vertex (one vertex is 6.4 m)
  * @amplitude: amplitude of the first octave
  * @lacunarity: frequency factor from one octave to the next
  * @persistence: amplitude factor from one octave to the next
  * @persistence1: Jordan turbulence's second-octave gain (the ini's
  *   "persistence1"; 0 when absent, then @persistence is used)
- * @offset: added to the noise position (the world position in metres
- *   times @frequency; x east, y north)
+ * @offset: added in noise space (the vertex position times
+ *   @frequency; x east, y north)
  * @ridge_offset: Swiss turbulence's ridge offset ("ridgeOffset")
- * @warp: domain warp by the summed derivatives, metres
+ * @warp: domain warp by the summed derivatives, in vertices
  * @warp0: Jordan turbulence's first-octave warp ("warp0")
  * @damp0: Jordan turbulence's first-octave damping ("damp0")
  * @damp: Jordan turbulence's damping ("damp")
@@ -176,7 +176,8 @@ lf_wod_terrain_load_generators(
  * @error: return location for a #GError
  *
  * Keeps the channels of @map the relief reads (the red channel; the
- * port map's red and green).  A world map whose size is not 2 : 1 or
+ * deriv map's blue, the land height; the port map's red, green and
+ * blue).  A world map whose size is not 2 : 1 or
  * under 100 x 50, a noise image that is empty, or pixels that do not
  * fill @width x @height fail with %LF_ERROR_INVALID_DATA and keep the
  * map as it was.
@@ -255,9 +256,11 @@ lf_wod_terrain_get_generator_count(LfWodTerrain *self);
  * lf_wod_terrain_is_complete:
  * @self: an #LfWodTerrain
  *
- * The relief applies when the ini has the generators it uses
- * ("swissFolded", "jordanFolded", "perlinBump") and the slope map is
- * set; the other maps are optional.
+ * The relief applies when the ini has "swissFolded", "jordanFolded"
+ * and "perlinBump" and the deriv map is set.  swissFolded is required
+ * so a partial bundle stays classic; the installed biome heightmap is
+ * blank, so that generator is not added to the height.  The other maps
+ * are optional.
  *
  * Returns: %TRUE when the relief applies
  */
