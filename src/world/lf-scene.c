@@ -58,7 +58,37 @@ typedef struct {
 	gfloat width;           /* billboard size (lf_scene_get_draw_bounds) */
 	gfloat height;
 	gint   prop;            /* the model prop drawing it in its place, or -1 (U9.3) */
+	/* crops-parity: the texture drawn (lf_scene_set_flat_look()); the
+	 * flat's own archive / record unless another look is set */
+	guint  shown_archive;
+	guint  shown_record;
+	gfloat scale;           /* the placement's own scale (add_flat()) */
+	gboolean centered;      /* placed by its centre (add_flat()) */
+	gint   seasonal;        /* index in the scene's seasonal looks, or -1 */
 } Flat;
+
+/*
+ * SeasonalLook (crops-parity):
+ * A flat drawn with another texture in some seasons
+ * (lf_scene_set_flat_seasonal_look()): per #LfWorldSeason, the archive
+ * and record drawn (the flat's own when unset).
+ */
+typedef struct {
+	guint flat;
+	guint archive[4];
+	guint record[4];
+} SeasonalLook;
+
+/*
+ * crops-parity: Daggerfall Expanded Textures' seasonal crops (Ninelan's,
+ * placed by Beautiful Cities' and Beautiful Villages' blocks and named
+ * by DET Harvestable Crops): archive 10035 is the spring look of each
+ * record, and the pack ships the same records grown on in 10036
+ * (summer: flowering, leaves), 10037 (fall: ripe fruit, seed heads) and
+ * 10038 (winter: under snow).  Each is drawn only when an installed
+ * pack provides it (docs/items/harvesting.org, "Seasons").
+ */
+#define SEASONAL_CROP_ARCHIVE (10035u)
 
 /*
  * ModelProp (U9.3):
@@ -123,6 +153,7 @@ struct _LfScene {
 	GArray            *winter_fx;         /* guint: emitters of winter-only prefabs */
 	GArray            *winter_props;      /* guint: models of winter-only prefabs */
 	GArray            *crop_fields;       /* CropField: queued, not laid yet */
+	GArray            *seasonal;          /* SeasonalLook (crops-parity) */
 };
 
 /* pack-behaviours: a crop field waiting for its block's models */
@@ -258,6 +289,7 @@ lf_scene_finalize(GObject *object)
 	g_array_unref(self->winter_fx);
 	g_array_unref(self->winter_props);
 	g_array_unref(self->crop_fields);
+	g_array_unref(self->seasonal);
 	lf_particle_fx_set_free(self->fx);
 
 	G_OBJECT_CLASS(lf_scene_parent_class)->finalize(object);
@@ -306,6 +338,7 @@ lf_scene_init(LfScene *self)
 	self->winter_fx = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->winter_props = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->crop_fields = g_array_new(FALSE, FALSE, sizeof(CropField));
+	self->seasonal = g_array_new(FALSE, FALSE, sizeof(SeasonalLook));
 }
 
 LfScene *
@@ -376,6 +409,7 @@ materials_for(
 
 static void upload_flat_textures(LfScene *self);
 static LfModelBatch *object_model_batch(LfScene *self, guint32 model_id);
+static void add_seasonal_crop(LfScene *self, guint index, guint record);
 
 static gboolean
 add_flat(
@@ -439,6 +473,11 @@ add_flat(
 
 	flat.archive = archive;
 	flat.record = record;
+	flat.shown_archive = archive;
+	flat.shown_record = record;
+	flat.scale = scale;
+	flat.centered = centered;
+	flat.seasonal = -1;
 	flat.frames = MAX(lf_assets_get_flat_frame_count(self->assets, archive, record), 1u);
 	flat.frame = 0;
 	flat.visible = TRUE;
@@ -470,6 +509,10 @@ add_flat(
 			lrg_billboard_batch_set_visible(self->billboards, flat.billboard, FALSE);
 	}
 	g_array_append_val(self->flats, flat);
+
+	/* crops-parity: DET's seasonal crops grow through the year */
+	if (archive == SEASONAL_CROP_ARCHIVE)
+		add_seasonal_crop(self, self->flats->len - 1, record);
 
 	/* flats spawned while the game runs need their textures right away */
 	if (self->uploaded)
@@ -650,6 +693,13 @@ lf_scene_set_wind(
 	lrg_billboard_batch_set_wind_time(self->billboards, time);
 }
 
+/* crops-parity: the flat is drawn with another texture than its own */
+static gboolean
+flat_looks_other(const Flat *flat)
+{
+	return flat->shown_archive != flat->archive || flat->shown_record != flat->record;
+}
+
 void
 lf_scene_set_flat_visible(
 	LfScene  *self,
@@ -661,7 +711,8 @@ lf_scene_set_flat_visible(
 
 	g_array_index(self->flats, Flat, index).visible = visible ? TRUE : FALSE;
 	self->content_serial++;
-	if (g_array_index(self->flats, Flat, index).prop >= 0) {
+	if (g_array_index(self->flats, Flat, index).prop >= 0 &&
+	    !flat_looks_other(&g_array_index(self->flats, Flat, index))) {
 		/* a replaced flat shows and hides its model, never the billboard */
 		g_array_index(self->props, ModelProp,
 		              g_array_index(self->flats, Flat, index).prop).visible = visible ? TRUE : FALSE;
@@ -2107,6 +2158,211 @@ lf_scene_get_spinner(
 }
 
 /* ------------------------------------------------------------------ */
+/* crops-parity: flat looks and seasonal looks                        */
+/* ------------------------------------------------------------------ */
+
+/* documented in lf-scene-private.h */
+gboolean
+lf_scene_set_flat_look(
+	LfScene *self,
+	guint    index,
+	guint    archive,
+	guint    record
+){
+	Flat *flat;
+	guint frames;
+	gfloat width;
+	gfloat height;
+	GrlVector3 pos;
+	gboolean own;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+	g_return_val_if_fail(index < self->flats->len, FALSE);
+
+	flat = &g_array_index(self->flats, Flat, index);
+	if (flat->shown_archive == archive && flat->shown_record == record)
+		return TRUE;
+	/* a look no installed pack (or ARENA2) can draw is refused, the flat
+	 * keeps the one it has */
+	if (lf_assets_is_custom_archive(self->assets, archive) &&
+	    lf_assets_get_flat_frame_count(self->assets, archive, record) == 0)
+		return FALSE;
+	if (!lf_assets_get_billboard_size(self->assets, archive, record, &width, &height, NULL))
+		return FALSE;
+	width *= flat->scale;
+	height *= flat->scale;
+	frames = MAX(lf_assets_get_flat_frame_count(self->assets, archive, record), 1u);
+
+	/* a centred placement keeps its centre: its base moves by the
+	 * difference of the half heights */
+	if (flat->centered) {
+		flat->position[1] += (flat->height - height) / 2.0f;
+		pos.x = flat->position[0];
+		pos.y = flat->position[1];
+		pos.z = flat->position[2];
+		lrg_billboard_batch_set_position(self->billboards, flat->billboard, &pos);
+	}
+	flat->shown_archive = archive;
+	flat->shown_record = record;
+	flat->frames = frames;
+	flat->frame = 0;
+	flat->width = width;
+	flat->height = height;
+	flat->first_material = materials_for(self, archive, record, frames);
+	lrg_billboard_batch_set_size(self->billboards, flat->billboard, width, height);
+	lrg_billboard_batch_set_material(self->billboards, flat->billboard, flat->first_material);
+
+	/* a flat a model replaces draws the model only in its own look; any
+	 * other look is the billboard's */
+	own = !flat_looks_other(flat);
+	if (flat->prop >= 0) {
+		g_array_index(self->props, ModelProp, flat->prop).visible = own && flat->visible;
+		lrg_billboard_batch_set_visible(self->billboards, flat->billboard, !own && flat->visible);
+	}
+	self->content_serial++;
+	if (self->uploaded)
+		upload_flat_textures(self);
+	return TRUE;
+}
+
+/* documented in lf-scene-private.h */
+gboolean
+lf_scene_get_flat_look(
+	LfScene *self,
+	guint    index,
+	guint   *archive,
+	guint   *record
+){
+	const Flat *flat;
+
+	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
+
+	if (index >= self->flats->len)
+		return FALSE;
+	flat = &g_array_index(self->flats, Flat, index);
+	if (archive != NULL)
+		*archive = flat->shown_archive;
+	if (record != NULL)
+		*record = flat->shown_record;
+	return TRUE;
+}
+
+/* the look of @look for the scene's season, drawn now */
+static void
+apply_seasonal_look(
+	LfScene            *self,
+	const SeasonalLook *look
+){
+	guint s;
+
+	s = (guint)self->season < 4 ? (guint)self->season : (guint)LF_WORLD_SEASON_SUMMER;
+	if (!lf_scene_set_flat_look(self, look->flat, look->archive[s], look->record[s])) {
+		const Flat *flat = &g_array_index(self->flats, Flat, look->flat);
+
+		/* the season's look is gone (its pack unmounted): the flat's own */
+		(void)lf_scene_set_flat_look(self, look->flat, flat->archive, flat->record);
+	}
+}
+
+static void
+apply_seasonal_looks(LfScene *self)
+{
+	guint i;
+
+	for (i = 0; i < self->seasonal->len; i++)
+		apply_seasonal_look(self, &g_array_index(self->seasonal, SeasonalLook, i));
+}
+
+/* documented in lf-scene-private.h */
+void
+lf_scene_set_flat_seasonal_look(
+	LfScene       *self,
+	guint          index,
+	LfWorldSeason  season,
+	guint          archive,
+	guint          record
+){
+	Flat *flat;
+	SeasonalLook *look;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+	g_return_if_fail((guint)season < 4);
+
+	flat = &g_array_index(self->flats, Flat, index);
+	if (flat->seasonal < 0) {
+		SeasonalLook fresh;
+		guint s;
+
+		fresh.flat = index;
+		for (s = 0; s < 4; s++) {
+			fresh.archive[s] = flat->archive;
+			fresh.record[s] = flat->record;
+		}
+		g_array_append_val(self->seasonal, fresh);
+		flat->seasonal = (gint)self->seasonal->len - 1;
+	}
+	look = &g_array_index(self->seasonal, SeasonalLook, flat->seasonal);
+	look->archive[season] = archive;
+	look->record[season] = record;
+	apply_seasonal_look(self, look);
+}
+
+/* documented in lf-scene-private.h */
+void
+lf_scene_clear_flat_seasonal_look(
+	LfScene *self,
+	guint    index
+){
+	Flat *flat;
+	SeasonalLook *look;
+	guint s;
+
+	g_return_if_fail(LF_IS_SCENE(self));
+	g_return_if_fail(index < self->flats->len);
+
+	flat = &g_array_index(self->flats, Flat, index);
+	if (flat->seasonal < 0)
+		return;
+	/* the entry stays (indices are kept) with the flat's own look */
+	look = &g_array_index(self->seasonal, SeasonalLook, flat->seasonal);
+	for (s = 0; s < 4; s++) {
+		look->archive[s] = flat->archive;
+		look->record[s] = flat->record;
+	}
+	(void)lf_scene_set_flat_look(self, index, flat->archive, flat->record);
+}
+
+/*
+ * add_seasonal_crop:
+ * crops-parity: a flat of DET's seasonal crop archive draws the season's
+ * archive of its record where a pack provides it (summer 10036, fall
+ * 10037, winter 10038; spring is 10035 itself).
+ */
+static void
+add_seasonal_crop(
+	LfScene *self,
+	guint    index,
+	guint    record
+){
+	static const struct {
+		LfWorldSeason season;
+		guint         archive;
+	} grown[] = {
+		{ LF_WORLD_SEASON_SUMMER, SEASONAL_CROP_ARCHIVE + 1 },
+		{ LF_WORLD_SEASON_FALL, SEASONAL_CROP_ARCHIVE + 2 },
+		{ LF_WORLD_SEASON_WINTER, SEASONAL_CROP_ARCHIVE + 3 },
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS(grown); i++) {
+		if (lf_assets_get_flat_frame_count(self->assets, grown[i].archive, record) == 0)
+			continue;
+		lf_scene_set_flat_seasonal_look(self, index, grown[i].season, grown[i].archive, record);
+	}
+}
+
+/* ------------------------------------------------------------------ */
 /* pack-behaviours: winter only                                       */
 /* ------------------------------------------------------------------ */
 
@@ -2146,9 +2402,13 @@ lf_scene_set_season(
 
 	g_return_if_fail(LF_IS_SCENE(self));
 
+	if (season == self->season)
+		return;
 	was = self->season == LF_WORLD_SEASON_WINTER;
 	winter = season == LF_WORLD_SEASON_WINTER;
 	self->season = season;
+	/* crops-parity: the seasonal looks follow every season */
+	apply_seasonal_looks(self);
 	if (was == winter)
 		return;
 	/* the calendar turned into or out of winter: what exists in winter

@@ -9,8 +9,13 @@
  * GrowDays, AlwaysSuccesful and NeedReputation) and the published
  * description of TheLacus's Harvestable Crops; the mods' compiled code
  * carries no licence librefall could confirm and is never read or run
- * (docs/licenses.org).  The messages are librefall's own words.  See
- * docs/items/harvesting.org.
+ * (docs/licenses.org).  crops-parity: the messages are the pack's own
+ * (its text database: SuccessOnce, SuccessAmount, Failure,
+ * LowReputation, TheftDetected), librefall's words when a bundle has
+ * none; the roll takes Luck with the Medical skill; a farm's crop the
+ * region forbids is refused, or stolen in steal mode at the risk of a
+ * theft; the classic crops turn to a small snowy plant in winter; Info
+ * mode names a crop's ingredient.  See docs/items/harvesting.org.
  *
  * A picked crop is hidden until it grows back: neither the pack nor
  * ARENA2's TEXTURE.301 has a picked picture of any crop (TEXTURE.301's
@@ -21,13 +26,41 @@
 #include "mod/lf-dfmod-private.h"
 #include "save/lf-save-migrations-private.h"
 #include "items/lf-items-private.h"
+#include "world/lf-scene-private.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #define HARVEST_DATA_KEY "lf-harvest"
 #define HARVEST_OWNER    "harvest"
 #define SECONDS_A_DAY    (86400u)
+#define DRESSED_KEY      "lf-harvest-dressed"
+
+/*
+ * crops-parity: the pack's messages (its text database's keys) and
+ * librefall's words for a bundle without them.  {0} is the ingredient's
+ * name, {1} the amount.
+ */
+typedef enum {
+	TEXT_SUCCESS_ONCE,
+	TEXT_SUCCESS_AMOUNT,
+	TEXT_FAILURE,
+	TEXT_LOW_REPUTATION,
+	TEXT_THEFT_DETECTED,
+	TEXT_COUNT
+} HarvestText;
+
+static const struct {
+	const gchar *key;
+	const gchar *fallback;
+} harvest_texts[TEXT_COUNT] = {
+	{ "SuccessOnce", "You pick {0}." },
+	{ "SuccessAmount", "You pick {0} ({1})." },
+	{ "Failure", "You find nothing of value." },
+	{ "LowReputation", "The farmer does not want you here." },
+	{ "TheftDetected", "The farmer saw you take the crops!" }
+};
 
 G_DEFINE_ENUM_TYPE(LfHarvestOutcome, lf_harvest_outcome,
 	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_NOT_A_CROP, "not-a-crop"),
@@ -35,7 +68,9 @@ G_DEFINE_ENUM_TYPE(LfHarvestOutcome, lf_harvest_outcome,
 	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_NOTHING, "nothing"),
 	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_OUT_OF_SEASON, "out-of-season"),
 	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_GROWING, "growing"),
-	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_FORBIDDEN, "forbidden"))
+	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_FORBIDDEN, "forbidden"),
+	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_CAUGHT, "caught"),
+	G_DEFINE_ENUM_VALUE(LF_HARVEST_OUTCOME_DESCRIBED, "described"))
 
 struct _LfHarvest {
 	GObject      parent_instance;
@@ -50,6 +85,9 @@ struct _LfHarvest {
 	guint        n_items;       /* pack-close: the packs' items registered */
 	gboolean     always;        /* AlwaysSuccesful */
 	gboolean     reputation;    /* NeedReputation */
+	gchar       *texts[TEXT_COUNT]; /* crops-parity: the pack's messages, NULL: librefall's */
+	guint        dress_serial;  /* crops-parity: bumped when the crops are read again */
+	guint        dressed_serial; /* the serial the active space's scenes were dressed for */
 	/* the crops picked: space -> (flat key -> guint64 game second it grows back) */
 	GHashTable  *picked;
 	guint        n_picked;
@@ -184,6 +222,9 @@ ensure_crops(LfHarvest *self)
 	self->always = FALSE;
 	self->reputation = TRUE;
 	self->n_items = 0;
+	self->dress_serial++;
+	for (i = 0; i < TEXT_COUNT; i++)
+		g_clear_pointer(&self->texts[i], g_free);
 	assets = self->session != NULL ? lf_session_get_assets(self->session) : NULL;
 	if (assets == NULL)
 		return;
@@ -216,6 +257,9 @@ ensure_crops(LfHarvest *self)
 			                                                   LF_HARVEST_GROW_DAYS), 1, 365);
 			self->always = lf_dfmod_read_setting_bool(LF_DFMOD(source), "AlwaysSuccesful", FALSE);
 			self->reputation = lf_dfmod_read_setting_bool(LF_DFMOD(source), "NeedReputation", TRUE);
+			/* crops-parity: the pack's own messages */
+			for (k = 0; k < TEXT_COUNT; k++)
+				self->texts[k] = lf_dfmod_read_text(LF_DFMOD(source), harvest_texts[k].key);
 		}
 	}
 	/* pack-close: the bundles' own items (DET Harvestable Crops' custom
@@ -543,29 +587,279 @@ message(
 	g_debug("harvest: %s", text);
 }
 
-/* whether the region the player is in lets the player at a farm's crops */
-static gboolean
-farm_allows(
-	LfHarvest *self,
-	LfScene   *scene
+/*
+ * text_format:
+ * crops-parity: the pack's message @which (its text database's, else
+ * librefall's words) with {0} the ingredient's @name and {1} the
+ * @amount; any other placeholder is left as written.
+ */
+static gchar *
+text_format(
+	LfHarvest   *self,
+	HarvestText  which,
+	const gchar *name,
+	gint         amount
+){
+	const gchar *source;
+	GString *out;
+	const gchar *p;
+
+	source = self->texts[which] != NULL ? self->texts[which] : harvest_texts[which].fallback;
+	out = g_string_new(NULL);
+	for (p = source; *p != '\0'; p++) {
+		if (g_str_has_prefix(p, "{0}")) {
+			g_string_append(out, name != NULL ? name : "");
+			p += 2;
+		} else if (g_str_has_prefix(p, "{1}")) {
+			g_string_append_printf(out, "%d", amount);
+			p += 2;
+		} else {
+			g_string_append_c(out, *p);
+		}
+	}
+	return g_string_free(out, FALSE);
+}
+
+static void
+message_text(
+	LfHarvest   *self,
+	HarvestText  which,
+	const gchar *name,
+	gint         amount
+){
+	g_autofree gchar *text = NULL;
+
+	text = text_format(self, which, name, amount);
+	message(self, text);
+}
+
+/*
+ * crop_region:
+ * crops-parity: the region of the location a crop belongs to (a farm's
+ * or a town's): the location of the crop's own map pixel in the
+ * exterior ("exterior:X,Y"), the world's location inside one; -1 for a
+ * crop no location owns (the wilds).
+ */
+static gint
+crop_region(
+	LfHarvest   *self,
+	const gchar *space
 ){
 	LfWorld *world;
-	LfOverworld *overworld;
-	LfLocation *location;
-	LfCrimeSystem *crime;
+	gint x;
+	gint y;
 
-	if (!self->reputation || self->session == NULL)
-		return TRUE;
-	world = lf_session_get_world(self->session);
-	overworld = world != NULL ? lf_world_get_overworld(world) : NULL;
-	/* a crop in a location's pixel belongs to its farm (or town) */
-	location = overworld != NULL ? lf_overworld_get_current_location(overworld) : NULL;
-	if (location == NULL || scene == NULL)
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	if (world == NULL)
+		return -1;
+	if (space != NULL && sscanf(space, "exterior:%d,%d", &x, &y) == 2) {
+		LfMapsFile *maps;
+		guint region;
+
+		maps = lf_world_get_maps(world);
+		if (maps == NULL || !lf_maps_file_find_location_at_map_pixel(maps, x, y, &region, NULL, NULL))
+			return -1;
+		return (gint)region;
+	}
+	return lf_world_get_location(world) != NULL ? (gint)lf_location_get_region_index(lf_world_get_location(world))
+	                                            : -1;
+}
+
+/*
+ * farm_allows:
+ * Whether the crop of @space may be harvested legally: with the pack's
+ * NeedReputation a crop a location owns (crop_region()) needs the
+ * region's legal reputation at 0 or above; the wilds' crops are anyone's.
+ * @out_region (optional) gets the owning region (-1 for none).
+ */
+static gboolean
+farm_allows(
+	LfHarvest   *self,
+	const gchar *space,
+	gint        *out_region
+){
+	LfCrimeSystem *crime;
+	gint region;
+
+	region = crop_region(self, space);
+	if (out_region != NULL)
+		*out_region = region;
+	if (!self->reputation || self->session == NULL || region < 0)
 		return TRUE;
 	crime = lf_session_get_crime(self->session);
 	if (crime == NULL)
 		return TRUE;
-	return lf_crime_system_get_legal_reputation(crime, (gint)lf_location_get_region_index(location)) >= 0;
+	return lf_crime_system_get_legal_reputation(crime, region) >= 0;
+}
+
+/*
+ * ingredient_template:
+ * The template index of the ingredient the crop gives: the pack's own
+ * (CustomIngredient) when it is registered, else the IngredientGroup's
+ * Daggerfall plant ingredient; -1 when neither is found.  @out_group_index
+ * gets the group index of the Daggerfall one (-1 for none).
+ */
+static gint
+ingredient_template(
+	LfHarvest         *self,
+	const LfDfmodCrop *crop,
+	gint              *out_group_index
+){
+	LfItemTemplateTable *templates;
+	gint group_index;
+
+	*out_group_index = -1;
+	templates = self->session != NULL ? lf_session_get_item_templates(self->session) : NULL;
+	if (templates == NULL)
+		return -1;
+	group_index = ingredient_index(templates, (LfItemGroup)crop->group,
+	                               crop->ingredient[crop->group == LF_ITEM_GROUP_PLANT_INGREDIENTS1 ? 0 : 1]);
+	*out_group_index = group_index;
+	if (crop->custom > 0 && lf_item_template_table_is_custom(templates, crop->custom))
+		return crop->custom;
+	return group_index >= 0 ? lf_item_template_table_lookup(templates, (LfItemGroup)crop->group, group_index) : -1;
+}
+
+/* the name of the ingredient @crop gives, for Info mode */
+static gchar *
+ingredient_name(
+	LfHarvest         *self,
+	const LfDfmodCrop *crop
+){
+	const LfItemTemplate *t;
+	gint group_index;
+	gint index;
+
+	index = ingredient_template(self, crop, &group_index);
+	t = index >= 0 ? lf_item_template_table_get_template(lf_session_get_item_templates(self->session), index)
+	               : NULL;
+	if (t != NULL && t->name != NULL)
+		return g_strdup(t->name);
+	/* the pack's name for it, underscores as spaces */
+	return g_strdelimit(g_strdup(crop->ingredient[crop->group == LF_ITEM_GROUP_PLANT_INGREDIENTS1 ? 0 : 1]),
+	                    "_", ' ');
+}
+
+gboolean
+lf_harvest_is_winter_plant(
+	LfHarvest *self,
+	LfScene   *scene,
+	guint      flat
+){
+	guint archive;
+	guint record;
+	guint shown_archive;
+	guint shown_record;
+
+	g_return_val_if_fail(LF_IS_HARVEST(self), FALSE);
+	g_return_val_if_fail(LF_IS_SCENE(scene), FALSE);
+
+	if (!lf_scene_get_flat(scene, flat, &archive, &record, NULL) || archive != LF_HARVEST_CLASSIC_ARCHIVE ||
+	    !lf_scene_get_flat_look(scene, flat, &shown_archive, &shown_record))
+		return FALSE;
+	return shown_archive == LF_HARVEST_WINTER_ARCHIVE && shown_record == LF_HARVEST_WINTER_RECORD;
+}
+
+gint
+lf_harvest_success_chance(
+	gint skill,
+	gint luck
+){
+	return CLAMP(50 + skill / 2 + (luck - 50) / 5, 0, 100);
+}
+
+gint
+lf_harvest_amount(
+	gint skill,
+	gint luck,
+	gint roll
+){
+	gint amount;
+
+	amount = 1 + CLAMP(skill, 0, 200) / 50;
+	if (luck > 50 && roll <= luck - 50)
+		amount++;
+	else if (luck < 50 && roll <= 50 - luck)
+		amount--;
+	return MAX(amount, 1);
+}
+
+gchar *
+lf_harvest_describe_flat(
+	LfHarvest   *self,
+	LfScene     *scene,
+	const gchar *space,
+	guint        flat
+){
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *name = NULL;
+	const LfDfmodCrop *crop;
+	guint archive;
+	guint record;
+	guint64 now;
+	guint64 until;
+
+	g_return_val_if_fail(LF_IS_HARVEST(self), NULL);
+	g_return_val_if_fail(LF_IS_SCENE(scene), NULL);
+	g_return_val_if_fail(space != NULL, NULL);
+
+	if (!lf_scene_get_flat(scene, flat, &archive, &record, NULL))
+		return NULL;
+	crop = crop_of(self, archive, record);
+	if (crop == NULL || self->session == NULL)
+		return NULL;
+	name = ingredient_name(self, crop);
+	if (lf_harvest_is_winter_plant(self, scene, flat))
+		return g_strdup_printf("%s: nothing to harvest in winter.", name);
+	key = lf_harvest_flat_key(scene, space, flat);
+	now = now_seconds(self);
+	until = picked_until(self, space, key);
+	if (until > now) {
+		guint64 days;
+
+		days = (until - now + SECONDS_A_DAY - 1) / SECONDS_A_DAY;
+		return g_strdup_printf("%s: picked; grows back in %" G_GUINT64_FORMAT " day%s.", name, days,
+		                       days == 1 ? "" : "s");
+	}
+	if ((crop->seasons & (1u << season_now(self))) == 0)
+		return g_strdup_printf("%s: out of season.", name);
+	if (!farm_allows(self, space, NULL))
+		return g_strdup_printf("%s: ready to harvest, but the farmer does not want you here.", name);
+	return g_strdup_printf("%s: ready to harvest.", name);
+}
+
+/*
+ * caught_stealing:
+ * crops-parity: a farm's crop taken in steal mode against the region's
+ * will (docs/items/harvesting.org, "Theft"): the Pickpocket skill is
+ * tallied and Daggerfall Unity's shoplifting chance rolled (a farm's
+ * quality 1, the amount taken as the weight and count); seen, the
+ * pack's TheftDetected is shown and a witnessed theft committed in the
+ * crop's region.  TRUE when seen.
+ */
+static gboolean
+caught_stealing(
+	LfHarvest *self,
+	gint       amount
+){
+	LfCrimeSystem *crime;
+	LfRandom *random;
+	LfPlayer *player;
+	gint chance;
+
+	crime = lf_session_get_crime(self->session);
+	random = lf_session_get_random(self->session);
+	player = lf_session_get_player(self->session);
+	if (crime == NULL || random == NULL || player == NULL)
+		return FALSE;
+	lf_player_tally_skill(player, LF_SKILL_PICKPOCKET, 1);
+	chance = lf_crime_shoplifting_chance(lf_entity_get_skill(LF_ENTITY(player), LF_SKILL_PICKPOCKET), 1,
+	                                     MAX(amount, 1));
+	if (!lf_random_success_roll(random, chance))
+		return FALSE;
+	message_text(self, TEXT_THEFT_DETECTED, NULL, amount);
+	lf_crime_system_commit(crime, self->session, LF_CRIME_THEFT, TRUE);
+	return TRUE;
 }
 
 LfHarvestOutcome
@@ -576,8 +870,21 @@ lf_harvest_flat(
 	guint        flat,
 	gint        *out_amount
 ){
+	return lf_harvest_flat_full(self, scene, space, flat, LF_ACTIVATION_MODE_GRAB, out_amount);
+}
+
+LfHarvestOutcome
+lf_harvest_flat_full(
+	LfHarvest        *self,
+	LfScene          *scene,
+	const gchar      *space,
+	guint             flat,
+	LfActivationMode  mode,
+	gint             *out_amount
+){
 	g_autofree gchar *key = NULL;
 	g_autofree gchar *text = NULL;
+	g_autofree gchar *name = NULL;
 	const LfDfmodCrop *crop;
 	LfItemTemplateTable *templates;
 	LfPlayer *player;
@@ -589,7 +896,9 @@ lf_harvest_flat(
 	gint group_index;
 	gint amount;
 	gint skill;
+	gint luck;
 	gboolean success;
+	gboolean stealing;
 
 	g_return_val_if_fail(LF_IS_HARVEST(self), LF_HARVEST_OUTCOME_NOT_A_CROP);
 	g_return_val_if_fail(LF_IS_SCENE(scene), LF_HARVEST_OUTCOME_NOT_A_CROP);
@@ -602,6 +911,18 @@ lf_harvest_flat(
 	crop = crop_of(self, archive, record);
 	if (crop == NULL)
 		return LF_HARVEST_OUTCOME_NOT_A_CROP;
+
+	/* --- Info mode: the ingredient's name, nothing taken --- */
+	if (mode == LF_ACTIVATION_MODE_INFO) {
+		text = lf_harvest_describe_flat(self, scene, space, flat);
+		if (text != NULL)
+			message(self, text);
+		return LF_HARVEST_OUTCOME_DESCRIBED;
+	}
+	/* --- a classic crop under snow is a winter plant, nothing to pick --- */
+	if (lf_harvest_is_winter_plant(self, scene, flat))
+		return LF_HARVEST_OUTCOME_NOT_A_CROP;
+
 	key = lf_harvest_flat_key(scene, space, flat);
 	now = now_seconds(self);
 
@@ -621,26 +942,35 @@ lf_harvest_flat(
 		message(self, "Nothing is ready to pick at this time of year.");
 		return LF_HARVEST_OUTCOME_OUT_OF_SEASON;
 	}
-	/* --- a farm's crop needs the region's goodwill --- */
-	if (!farm_allows(self, scene)) {
-		message(self, "The farmer does not want you here.");
-		return LF_HARVEST_OUTCOME_FORBIDDEN;
+	/* --- a farm's crop needs the region's goodwill: refused, or stolen
+	 * in steal mode (crops-parity) --- */
+	stealing = FALSE;
+	if (!farm_allows(self, space, NULL)) {
+		if (mode != LF_ACTIVATION_MODE_STEAL) {
+			message_text(self, TEXT_LOW_REPUTATION, NULL, 0);
+			return LF_HARVEST_OUTCOME_FORBIDDEN;
+		}
+		stealing = TRUE;
 	}
 
-	/* --- the roll: the Medical skill (plants and their uses), better
-	 * than even at any skill; more of it with skill --- */
+	/* --- the roll: the Medical skill (plants and their uses) and Luck
+	 * (crops-parity; docs/items/harvesting.org "The roll") --- */
 	player = self->session != NULL ? lf_session_get_player(self->session) : NULL;
 	random = self->session != NULL ? lf_session_get_random(self->session) : NULL;
 	skill = player != NULL ? lf_entity_get_skill(LF_ENTITY(player), LF_SKILL_MEDICAL) : 0;
-	success = self->always || random == NULL || lf_random_range(random, 0, 100) < 50 + skill / 2;
-	amount = 1 + CLAMP(skill, 0, 200) / 50;
+	luck = player != NULL ? lf_entity_get_attribute(LF_ENTITY(player), LF_ATTRIBUTE_LUCK) : 50;
+	success = self->always || random == NULL ||
+	          lf_random_success_roll(random, lf_harvest_success_chance(skill, luck));
+	amount = lf_harvest_amount(skill, luck, random != NULL ? lf_random_range_inclusive(random, 1, 100) : 100);
 
 	/* picked either way: hidden until it grows back */
 	remember_picked(self, space, key, now + (guint64)self->grow_days * SECONDS_A_DAY);
 	lf_scene_set_flat_visible(scene, flat, FALSE);
 
 	if (!success) {
-		message(self, "You find nothing of value.");
+		message_text(self, TEXT_FAILURE, NULL, 0);
+		if (stealing && caught_stealing(self, 1))
+			return LF_HARVEST_OUTCOME_CAUGHT;
 		return LF_HARVEST_OUTCOME_NOTHING;
 	}
 
@@ -648,20 +978,17 @@ lf_harvest_flat(
 	 * registered, else the IngredientGroup's Daggerfall plant ingredient
 	 * (docs/items/harvesting.org) --- */
 	templates = self->session != NULL ? lf_session_get_item_templates(self->session) : NULL;
-	group_index = templates != NULL ?
-	              ingredient_index(templates, (LfItemGroup)crop->group,
-	                               crop->ingredient[crop->group == LF_ITEM_GROUP_PLANT_INGREDIENTS1 ? 0 : 1]) : -1;
-	if (player == NULL || group_index < 0) {
+	(void)ingredient_template(self, crop, &group_index);
+	if (player == NULL || templates == NULL || group_index < 0) {
 		g_message("harvest: %u.%u: no %s ingredient \"%s\" among the item templates; nothing given",
 		          archive, record, crop->group == LF_ITEM_GROUP_PLANT_INGREDIENTS1 ? "PlantIngredients1" :
 		          "PlantIngredients2", crop->ingredient[crop->group == LF_ITEM_GROUP_PLANT_INGREDIENTS1 ? 0 : 1]);
-		message(self, "You find nothing of value.");
+		message_text(self, TEXT_FAILURE, NULL, 0);
 		return LF_HARVEST_OUTCOME_NOTHING;
 	}
 	{
 		g_autoptr(LfItem) item = NULL;
 		g_autoptr(GError) error = NULL;
-		g_autofree gchar *name = NULL;
 
 		/* pack-close: the pack's own ingredient when it names one and it is
 		 * registered (lf_item_template_table_add_mod_item()) */
@@ -671,18 +998,19 @@ lf_harvest_flat(
 			item = lf_item_new(templates, (LfItemGroup)crop->group, group_index, &error);
 		if (item == NULL) {
 			g_message("harvest: %u.%u: %s", archive, record, error->message);
-			message(self, "You find nothing of value.");
+			message_text(self, TEXT_FAILURE, NULL, 0);
 			return LF_HARVEST_OUTCOME_NOTHING;
 		}
 		lf_item_set_stack_count(item, amount);
 		name = lf_item_get_name(item);
-		text = amount > 1 ? g_strdup_printf("You pick %s (%d).", name, amount)
-		                  : g_strdup_printf("You pick %s.", name);
 		lf_item_collection_add(lf_entity_get_items(LF_ENTITY(player)), item);
 	}
-	message(self, text);
+	message_text(self, amount > 1 ? TEXT_SUCCESS_AMOUNT : TEXT_SUCCESS_ONCE, name, amount);
 	if (out_amount != NULL)
 		*out_amount = amount;
+	/* crops-parity: taken against the region's will: seen, a theft */
+	if (stealing && caught_stealing(self, amount))
+		return LF_HARVEST_OUTCOME_CAUGHT;
 	return LF_HARVEST_OUTCOME_HARVESTED;
 }
 
@@ -737,13 +1065,26 @@ lf_harvest_activate(
 	const gfloat     *direction,
 	LfHarvestOutcome *out_outcome
 ){
+	return lf_harvest_activate_full(self, eye, direction, LF_ACTIVATION_MODE_GRAB, out_outcome);
+}
+
+gboolean
+lf_harvest_activate_full(
+	LfHarvest        *self,
+	const gfloat     *eye,
+	const gfloat     *direction,
+	LfActivationMode  mode,
+	LfHarvestOutcome *out_outcome
+){
 	g_autoptr(GArray) scenes = NULL;
 	LfScene *best_scene;
 	const gchar *best_space;
 	gfloat best;
+	gfloat reach;
 	guint best_flat;
 	LfWorld *world;
 	LfAssets *assets;
+	gboolean info;
 	guint s;
 
 	g_return_val_if_fail(LF_IS_HARVEST(self), FALSE);
@@ -754,9 +1095,13 @@ lf_harvest_activate(
 	ensure_crops(self);
 	if (g_hash_table_size(self->by_flat) == 0 || self->session == NULL)
 		return FALSE;
+	/* Info mode looks as far as the activation ray; picking stays at
+	 * arm's length (classic's reach) */
+	info = mode == LF_ACTIVATION_MODE_INFO;
+	reach = info ? LF_ACTIVATION_RAY_DISTANCE : LF_HARVEST_REACH;
 	assets = lf_session_get_assets(self->session);
 	scenes = active_scenes(self);
-	best = LF_HARVEST_REACH;
+	best = reach;
 	best_scene = NULL;
 	best_space = NULL;
 	best_flat = 0;
@@ -767,6 +1112,8 @@ lf_harvest_activate(
 		for (i = 0; i < lf_scene_get_flat_count(ref->scene); i++) {
 			guint archive;
 			guint record;
+			guint shown_archive;
+			guint shown_record;
 			gfloat at[3];
 			gfloat w;
 			gfloat h;
@@ -780,12 +1127,20 @@ lf_harvest_activate(
 				at[k] += ref->origin[k];
 			/* cheap reject: out of reach of the eye */
 			if ((at[0] - eye[0]) * (at[0] - eye[0]) + (at[2] - eye[2]) * (at[2] - eye[2]) >
-			    (LF_HARVEST_REACH + 2.0f) * (LF_HARVEST_REACH + 2.0f))
+			    (reach + 2.0f) * (reach + 2.0f))
 				continue;
+			/* a classic crop under snow is scenery but to Info mode */
+			if (!info && lf_harvest_is_winter_plant(self, ref->scene, i))
+				continue;
+			/* the size drawn (a seasonal look may differ from the flat's own) */
+			if (!lf_scene_get_flat_look(ref->scene, i, &shown_archive, &shown_record)) {
+				shown_archive = archive;
+				shown_record = record;
+			}
 			w = 1.0f;
 			h = 1.0f;
 			if (assets != NULL)
-				(void)lf_assets_get_billboard_size(assets, archive, record, &w, &h, NULL);
+				(void)lf_assets_get_billboard_size(assets, shown_archive, shown_record, &w, &h, NULL);
 			d = ray_crop(eye, direction, at, w, h);
 			if (d < 0.0f || d >= best)
 				continue;
@@ -811,11 +1166,101 @@ lf_harvest_activate(
 		LfHarvestOutcome outcome;
 
 		/* a hidden (picked) flat still answers: it says when it grows back */
-		outcome = lf_harvest_flat(self, best_scene, best_space, best_flat, NULL);
+		outcome = lf_harvest_flat_full(self, best_scene, best_space, best_flat, mode, NULL);
 		if (out_outcome != NULL)
 			*out_outcome = outcome;
 	}
 	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* crops-parity: the classic crops in winter                          */
+/* ------------------------------------------------------------------ */
+
+/*
+ * space_snows:
+ * Whether the map pixel of @space ("exterior:X,Y") has winters with
+ * snow: its CLIMATE.PAK climate is not one of Daggerfall Unity's
+ * snow-free ones (deserts, rainforest, subtropical); a pixel whose
+ * climate is unknown counts as snowy.  Interiors and dungeons never.
+ */
+static gboolean
+space_snows(
+	LfHarvest   *self,
+	const gchar *space
+){
+	LfWorld *world;
+	LfMapsFile *maps;
+	gint x;
+	gint y;
+	gint climate;
+
+	if (space == NULL || sscanf(space, "exterior:%d,%d", &x, &y) != 2)
+		return FALSE;
+	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
+	maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	climate = maps != NULL ? lf_maps_file_get_climate_index(maps, x, y) : -1;
+	return climate < 0 || !lf_weather_is_snow_free_climate(climate);
+}
+
+/*
+ * dress_scene:
+ * Gives the classic crops (TEXTURE.301) of @scene their winter look, the
+ * small snowy plant (lf_scene_set_flat_seasonal_look(): the scene draws
+ * it while its season is winter, at once when the calendar turns), in a
+ * pixel whose climate snows; nothing elsewhere.  Once per scene and
+ * reading of the crops (the scene remembers the serial).
+ */
+static void
+dress_scene(
+	LfHarvest   *self,
+	LfScene     *scene,
+	const gchar *space
+){
+	gboolean snows;
+	guint n;
+	guint i;
+
+	ensure_crops(self);
+	if (GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(scene), DRESSED_KEY)) == self->dress_serial)
+		return;
+	g_object_set_data(G_OBJECT(scene), DRESSED_KEY, GUINT_TO_POINTER(self->dress_serial));
+	if (g_hash_table_size(self->by_flat) == 0)
+		return;
+	snows = space_snows(self, space);
+	n = 0;
+	for (i = 0; i < lf_scene_get_flat_count(scene); i++) {
+		guint archive;
+		guint record;
+
+		if (!lf_scene_get_flat(scene, i, &archive, &record, NULL) || archive != LF_HARVEST_CLASSIC_ARCHIVE ||
+		    crop_of(self, archive, record) == NULL)
+			continue;
+		if (snows) {
+			lf_scene_set_flat_seasonal_look(scene, i, LF_WORLD_SEASON_WINTER, LF_HARVEST_WINTER_ARCHIVE,
+			                                LF_HARVEST_WINTER_RECORD);
+			n++;
+		} else {
+			lf_scene_clear_flat_seasonal_look(scene, i);
+		}
+	}
+	if (n > 0)
+		g_debug("harvest: %s: %u classic crop(s) turn to snowy plants in winter", space, n);
+}
+
+/* every scene of the active space dressed */
+static void
+dress_everywhere(LfHarvest *self)
+{
+	g_autoptr(GArray) scenes = NULL;
+	guint s;
+
+	scenes = active_scenes(self);
+	for (s = 0; s < scenes->len; s++) {
+		const SceneRef *ref = &g_array_index(scenes, SceneRef, s);
+
+		dress_scene(self, ref->scene, ref->key);
+	}
 }
 
 /* ------------------------------------------------------------------ */
@@ -834,17 +1279,19 @@ on_pixel_loaded(
 	LfScene *scene;
 
 	self = LF_HARVEST(user_data);
-	if (self->n_picked == 0)
-		return;
 	scene = lf_overworld_get_pixel_scene(overworld, x, y);
 	if (scene == NULL)
 		return;
 	space = g_strdup_printf("exterior:%d,%d", x, y);
-	hide_picked(self, scene, space);
+	/* crops-parity: the classic crops' winter look, before anything is drawn */
+	dress_scene(self, scene, space);
+	if (self->n_picked > 0)
+		hide_picked(self, scene, space);
 }
 
-/* follows the world's overworld (made and dropped as the space changes) */
-static void
+/* follows the world's overworld (made and dropped as the space changes);
+ * TRUE when it changed */
+static gboolean
 track_overworld(LfHarvest *self)
 {
 	LfWorld *world;
@@ -853,7 +1300,7 @@ track_overworld(LfHarvest *self)
 	world = self->session != NULL ? lf_session_get_world(self->session) : NULL;
 	overworld = world != NULL ? lf_world_get_overworld(world) : NULL;
 	if (overworld == self->overworld)
-		return;
+		return FALSE;
 	if (self->overworld != NULL) {
 		g_signal_handler_disconnect(self->overworld, self->pixel_id);
 		g_object_remove_weak_pointer(G_OBJECT(self->overworld), (gpointer *)&self->overworld);
@@ -864,6 +1311,7 @@ track_overworld(LfHarvest *self)
 		g_object_add_weak_pointer(G_OBJECT(overworld), (gpointer *)&self->overworld);
 		self->pixel_id = g_signal_connect(overworld, "pixel-loaded", G_CALLBACK(on_pixel_loaded), self);
 	}
+	return TRUE;
 }
 
 /* hides the picked crops in every scene of the active space */
@@ -894,7 +1342,14 @@ lf_harvest_update(LfHarvest *self)
 
 	g_return_if_fail(LF_IS_HARVEST(self));
 
-	track_overworld(self);
+	/* crops-parity: the scenes standing when the overworld (or the
+	 * crops read) changed get the classic crops' winter look; the pixels
+	 * streaming in get it as they load (on_pixel_loaded()) */
+	ensure_crops(self);
+	if (track_overworld(self) || self->dressed_serial != self->dress_serial) {
+		self->dressed_serial = self->dress_serial;
+		dress_everywhere(self);
+	}
 	if (self->n_picked == 0)
 		return;
 
@@ -960,12 +1415,18 @@ on_activate(
 	LfHarvest *self;
 	gfloat eye[3];
 	gfloat direction[3];
+	const gchar *nick;
+	gint mode;
 
-	(void)event;
 	self = LF_HARVEST(user_data);
 	if (self->session == NULL || !lf_session_get_player_ray(self->session, eye, direction))
 		return FALSE;
-	return lf_harvest_activate(self, eye, direction, NULL);
+	/* crops-parity: the activation's mode (Info names the crop, Steal
+	 * takes a farm's crop the region forbids); grab when it says none */
+	nick = lf_hook_event_get_string(event, "mode");
+	if (nick == NULL || !lf_enum_from_nick(LF_TYPE_ACTIVATION_MODE, nick, &mode))
+		mode = LF_ACTIVATION_MODE_GRAB;
+	return lf_harvest_activate_full(self, eye, direction, (LfActivationMode)mode, NULL);
 }
 
 static gboolean
@@ -1118,9 +1579,12 @@ static void
 lf_harvest_finalize(GObject *object)
 {
 	LfHarvest *self;
+	guint i;
 
 	self = LF_HARVEST(object);
 	g_free(self->owner);
+	for (i = 0; i < TEXT_COUNT; i++)
+		g_free(self->texts[i]);
 	g_array_unref(self->crops);
 	g_hash_table_unref(self->by_flat);
 	g_hash_table_unref(self->picked);

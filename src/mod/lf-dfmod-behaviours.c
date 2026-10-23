@@ -952,3 +952,101 @@ lf_dfmod_read_setting_bool(
 		return fallback;
 	return json_node_get_boolean(value);
 }
+
+/* ------------------------------------------------------------------ */
+/* crops-parity: the text database                                     */
+/* ------------------------------------------------------------------ */
+
+/*
+ * unquote:
+ * One value of a text table row, trimmed: a quoted value is taken to
+ * its closing quote (a doubled quote inside is one quote), an unquoted
+ * one to the end of the line less any trailing commas.
+ */
+static gchar *
+unquote(const gchar *value)
+{
+	GString *out;
+	const gchar *p;
+
+	while (*value == ' ' || *value == '\t')
+		value++;
+	if (*value != '"') {
+		gchar *plain;
+
+		plain = g_strstrip(g_strdup(value));
+		while (plain[0] != '\0' && plain[strlen(plain) - 1] == ',')
+			plain[strlen(plain) - 1] = '\0';
+		return g_strstrip(plain);
+	}
+	out = g_string_new(NULL);
+	for (p = value + 1; *p != '\0'; p++) {
+		if (*p == '"') {
+			if (p[1] == '"') {
+				g_string_append_c(out, '"');
+				p++;
+				continue;
+			}
+			break;
+		}
+		g_string_append_c(out, *p);
+	}
+	return g_string_free(out, FALSE);
+}
+
+/*
+ * lf_dfmod_read_text:
+ * Daggerfall Unity's mod text table ("textdatabase", a "schema: *key,
+ * $text" header and one "Key, \"text\"" row a line; blank lines and
+ * lines starting with '#' or "//" skipped): the text of @key, matched
+ * exactly.
+ */
+gchar *
+lf_dfmod_read_text(
+	LfDfmod     *self,
+	const gchar *key
+){
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_auto(GStrv) lines = NULL;
+	g_autofree gchar *text = NULL;
+	LfDfmodAsset *asset;
+	const gchar *data;
+	gsize size;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_DFMOD(self), NULL);
+	g_return_val_if_fail(key != NULL, NULL);
+
+	asset = lf_dfmod_find_text(self, "textdatabase");
+	if (asset == NULL)
+		return NULL;
+	bytes = lf_dfmod_load_bytes(self, asset, &error);
+	if (bytes == NULL) {
+		g_message("dfmod: %s: textdatabase: %s", lf_dfmod_get_name(self), error->message);
+		return NULL;
+	}
+	data = (const gchar *)g_bytes_get_data(bytes, &size);
+	text = g_strndup(data, size);
+	lines = g_strsplit_set(text, "\r\n", -1);
+	for (i = 0; lines[i] != NULL; i++) {
+		g_autofree gchar *name = NULL;
+		gchar *line;
+		gchar *comma;
+
+		line = g_strstrip(lines[i]);
+		/* a UTF-8 byte order mark before the first line */
+		if (g_str_has_prefix(line, "\xEF\xBB\xBF"))
+			line += 3;
+		if (line[0] == '\0' || line[0] == '#' || g_str_has_prefix(line, "//") ||
+		    g_ascii_strncasecmp(line, "schema:", 7) == 0)
+			continue;
+		comma = strchr(line, ',');
+		if (comma == NULL)
+			continue;
+		name = g_strstrip(g_strndup(line, (gsize)(comma - line)));
+		if (strcmp(name, key) == 0)
+			return unquote(comma + 1);
+	}
+	return NULL;
+}

@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets packs nexus
 #+created: 2026-10-21T18:00:00-04:00
-#+updated: 2026-10-22T22:00:00-04:00
-#+version: 0.16.3
+#+updated: 2026-10-23T03:00:00-04:00
+#+version: 0.16.4
 
 * Overview
 
@@ -189,7 +189,7 @@ Every component of every installed pack's prefabs is now acted on (=/arena2/asse
 | =rmb-resource-pack= | works fully: its models, chimney smoke (the winter smoke =52991= in winter only), the climate and season materials of its rocks and mounds, its crop fields |
 | =fixed-desert-architecture= | works fully |
 | =expanded-textures= | works fully; one slot of its own data (=10000_64-0=, banner 45181's Bhoriane entry) names a material the pack does not ship, and keeps the prefab's own material there |
-| =det-harvestable-crops= | works: the 36 crops are harvestable in season and grow back; its eleven custom ingredients (=CustomIngredient=, Cherries .. Tomato) are not registered, the crop gives its Daggerfall plant ingredient instead ([[file:../items/harvesting.org][items/harvesting.org]]) |
+| =det-harvestable-crops= | works fully: the 36 crops are harvestable in season (the Medical skill and Luck rolled, =AlwaysSuccesful= honoured) and grow back after =GrowDays=; its eleven custom ingredients (Cherries .. Tomato) are given; its own messages (=textdatabase=) are shown; a farm's crop needs the region's goodwill (=NeedReputation=): refused (=LowReputation=) or stolen in steal mode, a theft when seen (=TheftDetected=); the classic crops are small snowy plants in winter; Info mode names a crop's ingredient; with =expanded-textures= its own crops (archive 10035) change with the four seasons ([[file:../items/harvesting.org][items/harvesting.org]]) |
 | =rosys-resources= | works fully |
 | =new-paintings= | works fully |
 | =windmills= | works fully (the sails, shaft and roller turn) |
