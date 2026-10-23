@@ -328,6 +328,14 @@ on_activate(
 	guint32 model;
 	gdouble distance;
 
+	/*
+	 * Zero is not a rosy model.  gcc 13 -O2 (the AppImage's Ubuntu 24.04
+	 * compiler) inlines activate_prison and then cannot see that
+	 * find_placement stored model, so -Werror=maybe-uninitialized fails
+	 * the release build.  gcc 16 does not warn.
+	 */
+	model = 0;
+
 	self = LF_ROSY(user_data);
 	session = self->session;
 	if (session == NULL)
