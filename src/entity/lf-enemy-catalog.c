@@ -67,6 +67,10 @@ struct _LfEnemyCatalog {
 	GArray        *ids;         /* gint, ascending */
 	GPtrArray     *encounters;  /* GArray of gint per table (owned) */
 	gint           underwater;  /* index of the water list, -1 none */
+	GPtrArray     *classic;     /* GArray of gint per table: the lists as loaded (owned) */
+	GPtrArray     *candidates;  /* per table: GPtrArray of GArray (a pack's tables of that
+	                             * index), NULL without any (owned) */
+	GArray        *selected;    /* gint per table: the candidate in use, -1 none */
 	LfMonsterFile *monsters;    /* owned, nullable */
 	GPtrArray     *classes;     /* LfCareer (nullable entries), owned ref, nullable */
 	GHashTable    *careers;     /* id -> LfCareer (owned ref), resolved lazily */
@@ -74,6 +78,14 @@ struct _LfEnemyCatalog {
 };
 
 G_DEFINE_FINAL_TYPE(LfEnemyCatalog, lf_enemy_catalog, G_TYPE_OBJECT)
+
+/* one table's candidate lists (NULL: none) */
+static void
+free_candidates(gpointer data)
+{
+	if (data != NULL)
+		g_ptr_array_unref((GPtrArray *)data);
+}
 
 static void
 lf_enemy_catalog_dispose(GObject *object)
@@ -95,6 +107,9 @@ lf_enemy_catalog_finalize(GObject *object)
 	g_hash_table_unref(self->enemies);
 	g_array_unref(self->ids);
 	g_ptr_array_unref(self->encounters);
+	g_ptr_array_unref(self->classic);
+	g_ptr_array_unref(self->candidates);
+	g_array_unref(self->selected);
 	g_hash_table_unref(self->careers);
 	g_hash_table_unref(self->missing);
 	G_OBJECT_CLASS(lf_enemy_catalog_parent_class)->finalize(object);
@@ -115,6 +130,9 @@ lf_enemy_catalog_init(LfEnemyCatalog *self)
 	self->ids = g_array_new(FALSE, FALSE, sizeof(gint));
 	self->encounters = g_ptr_array_new_with_free_func((GDestroyNotify)g_array_unref);
 	self->underwater = -1;
+	self->classic = g_ptr_array_new_with_free_func((GDestroyNotify)g_array_unref);
+	self->candidates = g_ptr_array_new_with_free_func(free_candidates);
+	self->selected = g_array_new(FALSE, FALSE, sizeof(gint));
 	self->careers = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL,
 	                                      (GDestroyNotify)lf_career_unref);
 	self->missing = g_hash_table_new(g_direct_hash, g_direct_equal);
@@ -652,6 +670,25 @@ lf_enemy_catalog_new_from_data(
 	if (encounters != NULL &&
 	    !parse_encounters(encounters, self->enemies, self->encounters, &self->underwater, error))
 		return NULL;
+	/* the lists as loaded, what a pack's "Default" tables stand in for */
+	{
+		guint t;
+
+		for (t = 0; t < self->encounters->len; t++) {
+			GArray *list;
+			GArray *copy;
+			gint none;
+
+			list = (GArray *)g_ptr_array_index(self->encounters, t);
+			copy = g_array_new(FALSE, FALSE, sizeof(gint));
+			if (list != NULL)
+				g_array_append_vals(copy, list->data, list->len);
+			g_ptr_array_add(self->classic, copy);
+			g_ptr_array_add(self->candidates, NULL);
+			none = -1;
+			g_array_append_val(self->selected, none);
+		}
+	}
 
 	/* --- career sources --- */
 	if (monsters != NULL)
@@ -895,6 +932,208 @@ lf_enemy_catalog_get_encounter_table_count(LfEnemyCatalog *self)
 	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), 0);
 
 	return self->encounters->len;
+}
+
+const gint *
+lf_enemy_catalog_get_classic_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint          *out_count
+){
+	GArray *list;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), NULL);
+
+	if (out_count != NULL)
+		*out_count = 0;
+	if (table >= self->classic->len)
+		return NULL;
+	list = (GArray *)g_ptr_array_index(self->classic, table);
+	if (list->len == 0)
+		return NULL;
+	if (out_count != NULL)
+		*out_count = list->len;
+	return (const gint *)(gpointer)list->data;
+}
+
+/* ------------------------------------------------------------------ */
+/* Candidate lists (enemy packs: several tables per index)             */
+
+/*
+ * A pack may give one table index several lists (Daggerfall Enemy
+ * Expansion's DefaultTableReplacement rows sharing a "Table Indices"
+ * value).  The catalog keeps them all; a selection copies one into the
+ * list the spawners read, so lf_enemy_catalog_get_encounters() and the
+ * pickers below see exactly one list per index as before.
+ */
+
+gboolean
+lf_enemy_catalog_add_encounter_candidate(
+	LfEnemyCatalog *self,
+	guint           table,
+	const gint     *ids,
+	guint           n_ids
+){
+	GPtrArray *lists;
+	GArray *list;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), FALSE);
+	g_return_val_if_fail(ids != NULL || n_ids == 0, FALSE);
+
+	if (table >= self->encounters->len || n_ids == 0 || n_ids > LF_ENEMY_CATALOG_MAX_ENCOUNTERS)
+		return FALSE;
+	/* as lf_enemy_catalog_set_encounters(): only enemies the catalog has */
+	for (i = 0; i < n_ids; i++) {
+		if (!g_hash_table_contains(self->enemies, GINT_TO_POINTER(ids[i])))
+			return FALSE;
+	}
+	lists = (GPtrArray *)g_ptr_array_index(self->candidates, table);
+	if (lists == NULL) {
+		lists = g_ptr_array_new_with_free_func((GDestroyNotify)g_array_unref);
+		g_ptr_array_index(self->candidates, table) = lists;
+	}
+	list = g_array_sized_new(FALSE, FALSE, sizeof(gint), n_ids);
+	g_array_append_vals(list, ids, n_ids);
+	g_ptr_array_add(lists, list);
+	return TRUE;
+}
+
+void
+lf_enemy_catalog_clear_encounter_candidates(
+	LfEnemyCatalog *self,
+	guint           table
+){
+	g_return_if_fail(LF_IS_ENEMY_CATALOG(self));
+
+	if (table >= self->candidates->len)
+		return;
+	free_candidates(g_ptr_array_index(self->candidates, table));
+	g_ptr_array_index(self->candidates, table) = NULL;
+	g_array_index(self->selected, gint, table) = -1;
+}
+
+guint
+lf_enemy_catalog_get_encounter_candidate_count(
+	LfEnemyCatalog *self,
+	guint           table
+){
+	GPtrArray *lists;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), 0);
+
+	if (table >= self->candidates->len)
+		return 0;
+	lists = (GPtrArray *)g_ptr_array_index(self->candidates, table);
+	return lists != NULL ? lists->len : 0;
+}
+
+const gint *
+lf_enemy_catalog_get_encounter_candidate(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint           candidate,
+	guint          *out_count
+){
+	GPtrArray *lists;
+	GArray *list;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), NULL);
+
+	if (out_count != NULL)
+		*out_count = 0;
+	if (candidate >= lf_enemy_catalog_get_encounter_candidate_count(self, table))
+		return NULL;
+	lists = (GPtrArray *)g_ptr_array_index(self->candidates, table);
+	list = (GArray *)g_ptr_array_index(lists, candidate);
+	if (out_count != NULL)
+		*out_count = list->len;
+	return (const gint *)(gpointer)list->data;
+}
+
+gboolean
+lf_enemy_catalog_select_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint           candidate
+){
+	const gint *ids;
+	guint count;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), FALSE);
+
+	ids = lf_enemy_catalog_get_encounter_candidate(self, table, candidate, &count);
+	if (ids == NULL || !lf_enemy_catalog_set_encounters(self, table, ids, count))
+		return FALSE;
+	g_array_index(self->selected, gint, table) = (gint)candidate;
+	return TRUE;
+}
+
+gint
+lf_enemy_catalog_get_selected_encounters(
+	LfEnemyCatalog *self,
+	guint           table
+){
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), -1);
+
+	if (table >= self->selected->len)
+		return -1;
+	return g_array_index(self->selected, gint, table);
+}
+
+/*
+ * lf_enemy_catalog_select_dungeon_encounters:
+ * The dungeon's own pick, the same at every visit: DFRandom seeded with
+ * the dungeon record's Unknown2 (as an unsigned short) xor the region
+ * index (as a byte) shifted into the high byte, one rand() modulo the
+ * number of lists.  The classic stream lives in a private LfRandom so
+ * nothing else's draws move.
+ */
+gint
+lf_enemy_catalog_select_dungeon_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint32         unknown2,
+	gint            region
+){
+	g_autoptr(LfRandom) classic = NULL;
+	guint count;
+	guint32 seed;
+	guint pick;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), -1);
+
+	count = lf_enemy_catalog_get_encounter_candidate_count(self, table);
+	if (count == 0)
+		return -1;
+	seed = (guint32)(guint16)unknown2 ^ ((guint32)(guint8)region << 8);
+	classic = lf_random_new(1);
+	lf_random_classic_seed(classic, seed);
+	pick = lf_random_classic_rand(classic) % count;
+	if (!lf_enemy_catalog_select_encounters(self, table, pick))
+		return -1;
+	return (gint)pick;
+}
+
+gint
+lf_enemy_catalog_select_random_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	LfRandom       *random
+){
+	guint count;
+	guint pick;
+
+	g_return_val_if_fail(LF_IS_ENEMY_CATALOG(self), -1);
+	g_return_val_if_fail(LF_IS_RANDOM(random), -1);
+
+	count = lf_enemy_catalog_get_encounter_candidate_count(self, table);
+	if (count == 0)
+		return -1;
+	pick = (guint)lf_random_range(random, 0, (gint)count);
+	if (!lf_enemy_catalog_select_encounters(self, table, pick))
+		return -1;
+	return (gint)pick;
 }
 
 /*

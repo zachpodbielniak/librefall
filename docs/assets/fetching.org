@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall assets packs nexus
 #+created: 2026-10-21T18:00:00-04:00
-#+updated: 2026-10-23T05:00:00-04:00
+#+updated: 2026-10-23T12:00:00-04:00
 #+version: 0.17.0
 
 * Overview
@@ -156,7 +156,7 @@ libarchive is optional at build time (=LF_HAS_LIBARCHIVE=, pkg-config =libarchiv
 
 * What loads from where
 
-Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4) directory levels, in name order, never through a symbolic link, and always after the player's explicit settings, so an explicit path still wins.  The loaders assume the Daggerfall Unity layouts these packs are published in and look for them anywhere in the pack.  The two sprite packs were inspected with the installed copies (pack sprites unit): Reanimated Animals 1.0 is one =.dfmod= of 82 animal frames for all twelve =TEXTURE.201= records, more frames each than the game has, and every one animates; Daggerfall Enemy Expansion 1.3.4 is one =.dfmod= of 6917 sprite frames in 50 custom archives and six CSV definition files, and all 50 new enemies load and draw, none left out; every cell of its six extra columns (=Group=, =Language=, =Spellbook=, =OnHit=, =NoBlood=, =EquipmentTable=) is applied, its four custom spells (=SpellRecords.json=) load and cast, its corpse prefab makes the troll's corpse get back up and its =modsettings.json= setting is read (player-changeable since the dfmod-settings unit) (only the two Vorbis clips stay unplayed) ([[file:../look/animal-frames.org][look/animal-frames.org]], [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]).
+Every loader searches an installed pack down to =LF_ASSET_STORE_SEARCH_DEPTH= (4) directory levels, in name order, never through a symbolic link, and always after the player's explicit settings, so an explicit path still wins.  The loaders assume the Daggerfall Unity layouts these packs are published in and look for them anywhere in the pack.  The two sprite packs were inspected with the installed copies (pack sprites unit): Reanimated Animals 1.0 is one =.dfmod= of 82 animal frames for all twelve =TEXTURE.201= records, more frames each than the game has, and every one animates; Daggerfall Enemy Expansion 1.3.4 is one =.dfmod= of 6917 sprite frames in 50 custom archives and six CSV definition files, and all 50 new enemies load and draw, none left out; every cell of five of its six extra columns (=Group=, =Language=, =Spellbook=, =OnHit=, =NoBlood=) is applied (=EquipmentTable= is the pack's only with Roleplay & Realism, not ported), its four custom spells (=SpellRecords.json=) load and cast, its corpse prefab makes the troll's corpse a spells-only body that burns to ash or rises as a new troll, its laboratory's two encounter tables are picked per dungeon, its new enemies are quest foes by name, its will-o'-wisp's and hell hound's emission maps glow and its =modsettings.json= setting is read (player-changeable since the dfmod-settings unit); its two Vorbis clips play since =v0.21.1= ([[file:../look/animal-frames.org][look/animal-frames.org]], [[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]).
 
 | What | Where in a pack | Loaded by | Order |
 |------+-----------------+-----------+-------|
@@ -197,7 +197,7 @@ Every component of every installed pack's prefabs is now acted on (=/arena2/asse
 | =beautiful-villages= | works fully: blocks and locations, their crop fields, trees and grass that go snowy in winter |
 | =beautiful-cities= | works fully |
 | =fishguard= | works fully |
-| =enemy-expansion= | works; its =DisableTrollRespawn= setting is changed in the Mods page's settings window and applies at once; Roleplay & Realism's per-class kits are not applied ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
+| =enemy-expansion= | works, checked against the pack's public (unlicensed, behaviour reference only) source by the enemy-expansion parity unit: several encounter tables per index picked per dungeon and per climate, the troll's corpse (spells only, no loot, ash or a new troll, its wait saved), the new enemies as quest foes, the emission maps glowing only where they say, =NoShadow=; its =DisableTrollRespawn= setting is changed in the Mods page's settings window and applies at once; =EquipmentTable= (Roleplay & Realism's per-class kits) is not applied, as the pack does without that mod ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
 | =reanimated-animals= | works fully |
 | =fixed-dungeon-exteriors= | works fully |
 

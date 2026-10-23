@@ -509,6 +509,14 @@ lf_lighting_billboard_actor(LrgBillboardBatch *batch)
 }
 
 void
+lf_lighting_billboard_receiver(LrgBillboardBatch *batch)
+{
+	g_return_if_fail(LRG_IS_BILLBOARD_BATCH(batch));
+
+	lrg_billboard_batch_set_receive_shadows(batch, billboard_shadows_on);
+}
+
+void
 lf_lighting_draw_actor_shadows(const gfloat *eye)
 {
 	GrlVector3 camera;

@@ -490,6 +490,163 @@ guint
 lf_enemy_catalog_get_encounter_table_count(LfEnemyCatalog *self);
 
 /**
+ * lf_enemy_catalog_get_classic_encounters:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index
+ * @out_count: (out) (optional): its length
+ *
+ * The list of @table as the catalog was made (the encounters table),
+ * whatever a pack selected since.
+ *
+ * Returns: (transfer none) (array length=out_count) (nullable): its
+ *   mobile ids, or %NULL when @table does not exist or is empty
+ */
+const gint *
+lf_enemy_catalog_get_classic_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint          *out_count
+);
+
+/**
+ * lf_enemy_catalog_add_encounter_candidate:
+ * @self: an #LfEnemyCatalog
+ * @table: an existing random encounter list index
+ * @ids: (array length=n_ids): mobile ids, weak to strong
+ * @n_ids: their number, 1 .. 64
+ *
+ * Appends one of the lists @table may use (an enemy pack giving an
+ * index several tables, Daggerfall Enemy Expansion's
+ * DefaultTableReplacement rows).  Nothing is selected yet
+ * (lf_enemy_catalog_select_encounters()).
+ *
+ * Returns: %FALSE (nothing added) when @table does not exist, the list
+ *   is empty or too long, or an id is not in the catalog
+ */
+gboolean
+lf_enemy_catalog_add_encounter_candidate(
+	LfEnemyCatalog *self,
+	guint           table,
+	const gint     *ids,
+	guint           n_ids
+);
+
+/**
+ * lf_enemy_catalog_clear_encounter_candidates:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index
+ *
+ * Forgets the candidate lists of @table; its current list stays.
+ */
+void
+lf_enemy_catalog_clear_encounter_candidates(
+	LfEnemyCatalog *self,
+	guint           table
+);
+
+/**
+ * lf_enemy_catalog_get_encounter_candidate_count:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index
+ *
+ * Returns: the number of candidate lists of @table (0: the list is
+ *   never re-picked)
+ */
+guint
+lf_enemy_catalog_get_encounter_candidate_count(
+	LfEnemyCatalog *self,
+	guint           table
+);
+
+/**
+ * lf_enemy_catalog_get_encounter_candidate:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index
+ * @candidate: which of its candidate lists
+ * @out_count: (out) (optional): its length
+ *
+ * Returns: (transfer none) (array length=out_count) (nullable): the
+ *   candidate's mobile ids, or %NULL when there is no such candidate
+ */
+const gint *
+lf_enemy_catalog_get_encounter_candidate(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint           candidate,
+	guint          *out_count
+);
+
+/**
+ * lf_enemy_catalog_select_encounters:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index
+ * @candidate: which of its candidate lists
+ *
+ * Makes @candidate the list of @table (lf_enemy_catalog_set_encounters()).
+ *
+ * Returns: %FALSE when there is no such candidate
+ */
+gboolean
+lf_enemy_catalog_select_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint           candidate
+);
+
+/**
+ * lf_enemy_catalog_get_selected_encounters:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index
+ *
+ * Returns: the candidate @table uses, or -1 when none was selected
+ */
+gint
+lf_enemy_catalog_get_selected_encounters(
+	LfEnemyCatalog *self,
+	guint           table
+);
+
+/**
+ * lf_enemy_catalog_select_dungeon_encounters:
+ * @self: an #LfEnemyCatalog
+ * @table: the dungeon's type, or the underwater list
+ * @unknown2: the dungeon record header's Unknown2
+ * @region: the dungeon's region index
+ *
+ * Daggerfall Enemy Expansion's pick for a dungeon (at its entry): the
+ * classic DFRandom seeded with `(guint16) unknown2 ^ ((guint8) region
+ * << 8)`, one `rand()` modulo the number of candidates; the same
+ * dungeon always gets the same list.
+ *
+ * Returns: the candidate selected, or -1 when @table has none
+ */
+gint
+lf_enemy_catalog_select_dungeon_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	guint32         unknown2,
+	gint            region
+);
+
+/**
+ * lf_enemy_catalog_select_random_encounters:
+ * @self: an #LfEnemyCatalog
+ * @table: a random encounter list index (the exterior tables 20 .. 37)
+ * @random: the random source
+ *
+ * Re-picks @table among its candidates at random (the exterior tables,
+ * on a climate change and on entering a location's area).
+ *
+ * Returns: the candidate selected, or -1 when @table has none
+ */
+gint
+lf_enemy_catalog_select_random_encounters(
+	LfEnemyCatalog *self,
+	guint           table,
+	LfRandom       *random
+);
+
+/**
  * lf_enemy_catalog_get_career:
  * @self: an #LfEnemyCatalog
  * @mobile_id: a mobile id

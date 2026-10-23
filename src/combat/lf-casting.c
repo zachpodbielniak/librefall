@@ -387,7 +387,8 @@ lf_casting_candidates(LfSession *session)
 		LfEntity *entity;
 
 		entity = lf_entity_manager_get_entity(entities, i);
-		if (entity != NULL && !lf_entity_is_dead(entity))
+		/* foes.expansion: a body with corpse health is still a target */
+		if (entity != NULL && (!lf_entity_is_dead(entity) || lf_entity_get_corpse_health(entity) > 0))
 			g_ptr_array_add(out, g_object_ref(entity));
 	}
 	/* the player is not one of the manager's entities */

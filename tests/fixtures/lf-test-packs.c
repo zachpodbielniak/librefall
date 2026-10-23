@@ -28,12 +28,12 @@ static const gchar monsters_csv[] =
 	"257,Test Wisp,Wisp,9,Spectral,Daylight,Nymphs,,Spriggan,1602,1602,254,47,TRUE,,,,"
 	"\"{0,-1,1}\",,,,,1,10,17,66,4,0,,,65,13,65,,,,,13,TRUE,\"{1.8, 8.8, 8.8, 0.1}\",\n"
 	"258,Test Shade,Goblin,3,General,Skeletal,Undead,Undead,,1600,1600,1600,20,TRUE,,,,"
-	"\"{0,1,-1,2}\",,,,,2,4,30,40,4,100,,,204,314,138,,,,,3,,,TRUE\n"
+	"\"{0,1,-1,2}\",,,,,2,4,30,40,4,100,,,204,314,138,,,,,3,TRUE,,TRUE\n"
 	"259,Test Hexer,Goblin,4,General,Darkness,Magic,Elementals,Klingon,1600,1600,1600,20,TRUE,TRUE,"
 	"TRUE,,\"{0,1,-1,2}\",,,,,1,3,20,30,2,100,,,204,314,138,,,,\"500, FireDaedra, Bogus\",10,"
 	",,\n"
 	"260,Test Regrower,Goblin,5,General,Darkness,Orcs,Humanoid,Orcish,1600,1600,1600,19,TRUE,,,,"
-	"\"{0,1,-1,2}\",,,,,2,5,40,50,3,300,,,204,314,138,,,,,77,,,\n"
+	"\"{0,1,-1,2}\",\"{1,-1,0}\",,\"{2,-1,1}\",,2,5,40,50,3,300,,,204,314,138,,,,,77,,,\n"
 	"oops,Not A Row\n";
 
 static const gchar classes_csv[] =
@@ -64,7 +64,14 @@ static const gchar monster_changes_csv[] =
 static const gchar encounters_csv[] =
 	"Name,Table Indices,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20\n"
 	"DefaultCrypt,0,256,256,257,384,256,256,256,256,256,256,256,256,256,256,256,256,256,256,"
-	"256,256\n";
+	"256,256\n"
+	"TestCave,6,258,258,258,258,258,258,258,258,258,258,258,258,258,258,258,258,258,258,258,258\n"
+	"TestTwin,\"{19; 6}\",259,259,259,259,259,259,259,259,259,259,259,259,259,259,259,259,259,259,"
+	"259,259\n"
+	"TestDune,\"{21; 20}\",260,260,260,260,260,260,260,260,260,260,260,260,260,260,260,260,260,260,260,260\n"
+	"TestMoved,7,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256,256\n"
+	"TestShort,8,256,256\n"
+	"TestMoved,8,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384,384\n";
 
 /* SpellRecords.json: the spiders' paralysis 66 (no SPELLS.STD in the
  * synthetic world), two castable records past it, one whose only effect
@@ -358,6 +365,34 @@ lf_test_packs_enemy_write_loose(const gchar *dir)
 	write_text(dir, "1600_19.imported.json", prefab_json);
 	write_archive(dir, LF_TEST_PACKS_MONSTER_TEX, FALSE);
 	write_archive(dir, LF_TEST_PACKS_CLASS_TEX, TRUE);
+}
+
+void
+lf_test_packs_enemy_write_emission(const gchar *dir)
+{
+	g_autoptr(GrlImage) image = NULL;
+	g_autofree gchar *file = NULL;
+	g_autofree gchar *parent = NULL;
+	guint8 pixels[8 * 16 * 4];
+	guint y;
+	guint x;
+
+	for (y = 0; y < 16; y++) {
+		for (x = 0; x < 8; x++) {
+			guint8 *p;
+
+			p = &pixels[(y * 8 + x) * 4];
+			p[0] = y < 4 ? 90 : y < 8 ? 0 : 200;
+			p[1] = y < 4 ? 90 : y < 8 ? 0 : 100;
+			p[2] = y < 4 ? 90 : y < 8 ? 0 : 50;
+			p[3] = y < 4 ? 0 : 255;
+		}
+	}
+	file = g_build_filename(dir, "Textures", "1600_0-0_Emission.png", NULL);
+	parent = g_path_get_dirname(file);
+	g_assert_cmpint(g_mkdir_with_parents(parent, 0700), ==, 0);
+	image = grl_image_new_from_pixels(8, 16, GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, pixels);
+	g_assert_true(grl_image_export(image, file));
 }
 
 void

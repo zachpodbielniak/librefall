@@ -127,16 +127,39 @@ lf_enemy_expansion_get_column_report(
  * lf_enemy_expansion_attach:
  * @session: the session
  *
- * The run-time part of an enemy pack (nothing saved here; a burnt
- * corpse rides its enemy record, lf_enemy_is_burnt()): a dead enemy
- * whose definition has respawn_seconds (an enemy pack's corpse prefab)
- * gets back up whole after that many seconds, leaving what was in its
- * body on the ground, unless a spell dealt its killing blow (then its
- * corpse shows the ash record and stays down).  Idle without such
- * enemies.
+ * The run-time part of an enemy pack.  A dead enemy whose definition
+ * has respawn_seconds (an enemy pack's corpse prefab, the troll's)
+ * becomes its corpse at once: no loot, one point of corpse health that
+ * only spells strike (lf_entity_set_corpse_health()), its wait saved
+ * with it (lf_enemy_get_respawn_left()).  Struck while it waits it
+ * burns to ash and stays down (lf_enemy_is_burnt()); otherwise a new
+ * enemy of its kind rises in its place when the wait is over, unless the
+ * pack's DisableTrollRespawn holds the wait.  Outside, the exterior
+ * encounter tables with several candidates are picked again on a climate
+ * change and on entering or leaving a location's area
+ * (lf_enemy_catalog_select_random_encounters()).  Idle without such
+ * enemies or tables.
  */
 void
 lf_enemy_expansion_attach(LfSession *session);
+
+/**
+ * lf_enemy_expansion_register_quest_foes:
+ * @catalog: a catalog lf_enemy_expansion_load() extended
+ * @tables: the Daggerfall Unity quest tables (Quests-Foes loaded)
+ *
+ * The new enemies join the quest foes table as the pack adds them: a
+ * row `<id>, <Name>` with the name's spaces as underscores
+ * (`Name With Spaces` is `Name_With_Spaces`), skipping names the table already has, so a
+ * Daggerfall Unity quest text can name them (`Foe _f_ is Name_With_Spaces`).
+ *
+ * Returns: the rows added
+ */
+guint
+lf_enemy_expansion_register_quest_foes(
+	LfEnemyCatalog   *catalog,
+	LfQuestDfuTables *tables
+);
 
 /**
  * lf_enemy_expansion_newcomer_id:

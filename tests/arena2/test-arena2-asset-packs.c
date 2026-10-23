@@ -105,6 +105,7 @@
 
 static gchar *arena2 = NULL;
 static gchar *assets_dir = NULL;
+static gchar *dfu_tables = NULL;   /* Daggerfall Unity's Tables directory, when found */
 
 /* whether @dir (an asset pack) holds a .dfmod anywhere below it */
 static gboolean
@@ -811,7 +812,12 @@ check_expansion_extras(
 		g_test_message("Daggerfall Enemy Expansion: %s set by %u, %u applied", columns[i], set,
 		               applied);
 		g_assert_cmpuint(set, >, 0);
-		g_assert_cmpuint(applied, ==, set);
+		/* EquipmentTable is the pack's only with Roleplay & Realism's
+		 * realistic equipment, not ported: read, never applied */
+		if (g_strcmp0(columns[i], "EquipmentTable") == 0)
+			g_assert_cmpuint(applied, ==, 0);
+		else
+			g_assert_cmpuint(applied, ==, set);
 	}
 
 	/* --- the custom spells, and every spell the enemies are given --- */
@@ -857,6 +863,147 @@ check_expansion_extras(
 	               "whose corpse gets back up", spells, castable, respawning);
 	g_assert_cmpuint(castable, ==, spells);
 	g_assert_cmpuint(respawning, >, 0);
+}
+
+/*
+ * The parity unit's checks: the laboratory's two tables (DefaultLaboratory
+ * and DwarvenLab) as candidates, picked per dungeon; the new enemies in
+ * Daggerfall Unity's own Quests-Foes table and a quest naming one; the
+ * will-o'-wisp's and the hell hound's emission maps as glow layers that
+ * light part of the sprite, not all of it.
+ */
+static void
+check_expansion_parity(
+	LfVfs          *vfs,
+	LfAssets       *assets,
+	LfEnemyCatalog *catalog
+){
+	static const guint glowing[] = { 1610, 1614 };
+	const gint *a;
+	const gint *b;
+	guint na;
+	guint nb;
+	guint i;
+
+	/* --- the laboratory: two candidates, both used by some dungeon --- */
+	g_assert_cmpuint(lf_enemy_catalog_get_encounter_candidate_count(catalog, 9), ==, 2);
+	a = lf_enemy_catalog_get_encounter_candidate(catalog, 9, 0, &na);
+	b = lf_enemy_catalog_get_encounter_candidate(catalog, 9, 1, &nb);
+	g_assert_nonnull(a);
+	g_assert_nonnull(b);
+	g_assert_true(na != nb || memcmp(a, b, na * sizeof(gint)) != 0);
+	{
+		gboolean seen[2] = { FALSE, FALSE };
+		guint32 u;
+
+		for (u = 0; u < 64; u++)
+			seen[lf_enemy_catalog_select_dungeon_encounters(catalog, 9, u * 4099u, (gint)(u % 62))] = TRUE;
+		g_assert_true(seen[0] && seen[1]);
+	}
+	g_test_message("Daggerfall Enemy Expansion: the laboratory has %u tables", 2u);
+
+	/* --- the quest foes, into Daggerfall Unity's own table --- */
+	if (dfu_tables != NULL) {
+		g_autoptr(LfQuestDfuTables) tables = NULL;
+		g_autoptr(LfQuest) quest = NULL;
+		g_autoptr(GError) error = NULL;
+		guint before;
+		guint added;
+		gint id;
+
+		tables = lf_quest_dfu_tables_new_from_dir(dfu_tables, &error);
+		g_assert_no_error(error);
+		before = lf_quest_dfu_tables_get_row_count(tables, LF_QUEST_DFU_TABLE_FOES);
+		added = lf_enemy_expansion_register_quest_foes(catalog, tables);
+		g_test_message("Daggerfall Enemy Expansion: %u new foes named for quests (%u before)", added,
+		               before);
+		g_assert_cmpuint(added, >, 0);
+		g_assert_cmpuint(lf_quest_dfu_tables_get_row_count(tables, LF_QUEST_DFU_TABLE_FOES), ==,
+		                 before + added);
+		/* a two-word foe by its underscored name, and a classic one */
+		{
+			const gint *ids;
+			guint n_ids;
+			guint k;
+			gint two_word;
+			g_autofree gchar *quest_name = NULL;
+			g_autofree gchar *text = NULL;
+
+			ids = lf_enemy_catalog_get_ids(catalog, &n_ids);
+			two_word = -1;
+			for (k = 0; k < n_ids && two_word < 0; k++) {
+				const gchar *name;
+
+				name = lf_enemy_catalog_get_name(catalog, ids[k]);
+				if (ids[k] >= 256 && name != NULL && strchr(name, ' ') != NULL) {
+					two_word = ids[k];
+					quest_name = g_strdelimit(g_strdup(name), " ", '_');
+				}
+			}
+			g_assert_cmpint(two_word, >=, 0);
+			g_assert_true(lf_quest_dfu_tables_lookup(tables, LF_QUEST_DFU_TABLE_FOES, quest_name, "id", &id));
+			text = g_strdup_printf("Quest: TDEX\nQRC:\nMessage:  1011\nx\n\nQBN:\nFoe _f_ is %s\n"
+			                       "Foe _t_ is Troll\n\n\tsay 1011\n", quest_name);
+			quest = lf_quest_new_from_dfu_text(text, tables, 0, NULL, &error);
+			g_assert_no_error(error);
+			g_assert_nonnull(quest);
+			g_assert_cmpint(lf_quest_get_resource(quest, (guint)lf_quest_find_resource(quest, "f"))->foe_type,
+			                ==, two_word);
+			g_test_message("Daggerfall Enemy Expansion: a quest names %s (id %d)", quest_name, id);
+		}
+	} else {
+		g_test_message("no Daggerfall Unity Tables (LIBREFALL_DFU_QUESTS): the quest foes are not checked");
+	}
+
+	/* --- the emission maps: the glow layer is the map (its colour times
+	 * its alpha gives the map's colour back) over the sprite's pixels --- */
+	for (i = 0; i < G_N_ELEMENTS(glowing); i++) {
+		g_autoptr(GrlImage) glow = NULL;
+		g_autoptr(GrlImage) source = NULL;
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *map = NULL;
+		const guint8 *g;
+		const guint8 *m;
+		gsize n;
+		gsize k;
+		guint lit;
+		guint worst;
+
+		map = lf_dfu_find_texture(vfs, glowing[i], 0, 0, LF_DFU_TEXTURE_MAP_EMISSION, NULL);
+		g_assert_nonnull(map);
+		glow = lf_assets_load_sprite_glow(assets, glowing[i], 0, 0, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(glow);
+		source = grl_image_new_from_file(map);
+		g_assert_nonnull(source);
+		g_assert_cmpint(grl_image_get_width(glow), ==, grl_image_get_width(source));
+		g_assert_cmpint(grl_image_get_height(glow), ==, grl_image_get_height(source));
+		n = (gsize)grl_image_get_width(glow) * (gsize)grl_image_get_height(glow);
+		g = grl_image_get_pixels(glow, NULL);
+		m = grl_image_get_pixels(source, NULL);
+		lit = 0;
+		worst = 0;
+		for (k = 0; k < n; k++) {
+			guint c;
+
+			if (m[k * 4 + 3] == 0) {
+				g_assert_cmpuint(g[k * 4 + 3], ==, 0);
+				continue;
+			}
+			if (g[k * 4 + 3] > 0)
+				lit++;
+			for (c = 0; c < 3; c++) {
+				gint back;
+
+				back = (gint)((g[k * 4 + c] * g[k * 4 + 3] + 127) / 255);
+				worst = MAX(worst, (guint)ABS(back - (gint)m[k * 4 + c]));
+			}
+		}
+		g_test_message("Daggerfall Enemy Expansion: archive %u record 0: %u pixels glow, the map "
+		               "given back within %u", glowing[i], lit, worst);
+		g_assert_cmpuint(lit, >, 0);
+		g_assert_cmpuint(worst, <=, 2);
+	}
 }
 
 /* Daggerfall Enemy Expansion: every new id resolves every state */
@@ -952,6 +1099,7 @@ test_packs_enemy_expansion(void)
 	g_assert_cmpuint(added, >, 0);
 	g_assert_cmpuint(missing, ==, 0);
 	check_expansion_extras(config, vfs, catalog);
+	check_expansion_parity(vfs, assets, catalog);
 	lf_dfmod_library_unmount(library, vfs);
 }
 
@@ -3666,6 +3814,17 @@ main(
 		assets_dir = g_strdup(env);
 	else
 		assets_dir = g_build_filename(g_get_user_data_dir(), "librefall", "assets", NULL);
+
+	/* Daggerfall Unity's quest tables ($LIBREFALL_DFU_QUESTS, else the
+	 * developer checkout), before the isolation moves HOME */
+	env = g_getenv("LIBREFALL_DFU_QUESTS");
+	{
+		g_autofree gchar *fallback = NULL;
+
+		fallback = g_build_filename(g_get_home_dir(), "source", "public", "games", "daggerfall",
+		                            "daggerfall-unity", "Assets", "StreamingAssets", "Quests", NULL);
+		dfu_tables = lf_quest_dfu_find_tables_dir(env != NULL && env[0] != '\0' ? env : fallback);
+	}
 
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 

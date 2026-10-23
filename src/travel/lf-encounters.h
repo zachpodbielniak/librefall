@@ -188,6 +188,26 @@ gboolean
 lf_encounters_get_enabled(LfEncounters *self);
 
 /**
+ * lf_encounters_get_climate_table:
+ * @world_climate: a CLIMATE.PAK value (#LfClimate)
+ * @which: 0 the location area at night, 1 the wilderness by day, 2 the
+ *   wilderness at night
+ *
+ * The exterior encounter table of a climate (Daggerfall Unity's
+ * RandomEncounters triples 20 .. 37: desert, mountain, rainforest,
+ * subtropical, woodlands with swamp and mountain woods, haunted
+ * woodlands).
+ *
+ * Returns: the table index, or -1 for the ocean and unknown climates or
+ *   a bad @which
+ */
+gint
+lf_encounters_get_climate_table(
+	gint world_climate,
+	gint which
+);
+
+/**
  * lf_encounters_choose_table:
  * @context: where the encounter happens
  *

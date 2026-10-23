@@ -55,6 +55,7 @@ typedef struct {
 	guint64           load_id;
 	LfHookBus        *hooks;             /* owned, nullable */
 	gboolean          dead;
+	gint              corpse_health;     /* a dead body spells can still strike (0: none) */
 	gboolean          unsaved;           /* M17: kept out of the space records */
 
 	/* M5: live magic and known spells (owned) */
@@ -518,8 +519,36 @@ lf_entity_revive(
 
 	priv = get_priv(self);
 	priv->dead = FALSE;
+	priv->corpse_health = 0;
 	priv->health = CLAMP(health, 1, lf_entity_get_max_health(self));
 	vitals_changed(self);
+}
+
+/*
+ * lf_entity_set_corpse_health:
+ * foes.expansion: a corpse that gets back up is a body of its own in
+ * Daggerfall Enemy Expansion (one hit point, spells only); here the dead
+ * entity carries that pool, which lf_entity_damage() lowers while dead.
+ */
+void
+lf_entity_set_corpse_health(
+	LfEntity *self,
+	gint      health
+){
+	g_return_if_fail(LF_IS_ENTITY(self));
+
+	get_priv(self)->corpse_health = MAX(health, 0);
+}
+
+gint
+lf_entity_get_corpse_health(LfEntity *self)
+{
+	LfEntityPrivate *priv;
+
+	g_return_val_if_fail(LF_IS_ENTITY(self), 0);
+
+	priv = get_priv(self);
+	return priv->dead ? priv->corpse_health : 0;
 }
 
 void
@@ -1215,8 +1244,20 @@ lf_entity_damage(
 	g_return_val_if_fail(attacker == NULL || LF_IS_ENTITY(attacker), 0);
 
 	priv = get_priv(self);
-	if (priv->dead)
-		return 0;
+	/*
+	 * foes.expansion: a dead body with corpse health (a corpse waiting to
+	 * get back up) takes the blow on that pool, without the damage hooks
+	 * or signals of a living target: it is no fighter any more, and
+	 * whoever made it so polls the pool (lf_enemy_expansion_attach()).
+	 */
+	if (priv->dead) {
+		/* spells only: the pack's corpse has no collider for blades */
+		if (priv->corpse_health <= 0 || amount <= 0 || source != LF_DAMAGE_SOURCE_SPELL)
+			return 0;
+		applied = MIN(amount, priv->corpse_health);
+		priv->corpse_health -= applied;
+		return applied;
+	}
 	hold = (LfEntity *)g_object_ref(self);
 
 	/* --- the transform hook --- */
