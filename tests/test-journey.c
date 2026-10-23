@@ -850,6 +850,19 @@ test_view(
 		g_assert_no_error(error);
 		g_assert_cmpint(lf_journey_get_state(f->journey), ==, LF_JOURNEY_STATE_TRAVELLING);
 		(void)run_journey(f, 3000);
+		/* the areas the walk streams in spawn their placed foes on worker
+		 * threads, so whether one is in range as the walk passes depends
+		 * on timing: an encounter stops the journey and, as a player
+		 * would, the test resumes it (the same foe never stops it twice) */
+		{
+			guint k;
+
+			for (k = 0; k < 8 && lf_journey_get_stop(f->journey) == LF_JOURNEY_STOP_ENCOUNTER; k++) {
+				g_assert_true(lf_journey_resume(f->journey, &error));
+				g_assert_no_error(error);
+				(void)run_journey(f, 3000);
+			}
+		}
 		g_assert_cmpint(lf_journey_get_stop(f->journey), ==, LF_JOURNEY_STOP_ARRIVED);
 		lf_session_get_player_position(f->session, spot);
 	}
