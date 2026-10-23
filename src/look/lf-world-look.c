@@ -39,6 +39,8 @@
 #define RIVER_MIN_DEPTH (0.05f)   /* metres of water a cell needs at one corner (G8) */
 #define RIVER_LIFT      (0.03f)   /* the river surface over its level, against z-fighting */
 #define RAISED_WATER_MARGIN (0.25f) /* water tiles this far over the sea are drawn on their ground (G8) */
+#define RAISED_WATER_DEPTH  (0.05f) /* raised water over the highest ground of its cells (pack-finish):
+                                     * with RIVER_LIFT more than the ripple's 3.5 cm crest */
 #define N_TILES         ((gsize)TDIM * TDIM)
 
 /* CLIMATE.PAK values (MapsFile.Climates) */
@@ -1406,6 +1408,7 @@ lf_world_look_raised_water(
 ){
 	const guint8 *tiles;
 	const gfloat *heights;
+	g_autofree gfloat *top = NULL;
 	gfloat scale;
 	gfloat sea;
 	guint added;
@@ -1422,25 +1425,80 @@ lf_world_look_raised_water(
 		return 0;
 	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
 	sea = LF_TERRAIN_OCEAN_ELEVATION * lf_terrain_sample_get_terrain_scale(sample);
+
+	/* --- the raised water cells and the highest ground under each
+	 * (NaN: no raised water there) --- */
+	top = g_new(gfloat, N_TILES);
 	added = 0;
 	for (k = 0; k < TDIM; k++) {
 		for (c = 0; c < TDIM; c++) {
 			gfloat lowest;
+			gfloat highest;
 			gint corner;
 
+			top[(gsize)k * TDIM + c] = NAN;
 			/* draw order row k is the tilemap's row TDIM - 1 - k */
 			if ((tiles[(gsize)(TDIM - 1 - k) * TDIM + c] & LF_TERRAIN_TILE_RECORD_MASK) !=
 			    LF_TERRAIN_TILE_WATER)
 				continue;
 			lowest = G_MAXFLOAT;
+			highest = -G_MAXFLOAT;
 			for (corner = 0; corner < 4; corner++) {
 				gint ck = k + corner / 2;
 				gint cc = c + corner % 2;
+				gfloat h = heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale;
 
-				lowest = MIN(lowest, heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale);
+				lowest = MIN(lowest, h);
+				highest = MAX(highest, h);
 			}
 			if (lowest <= sea + RAISED_WATER_MARGIN)
 				continue;   /* the sea's own water */
+			/* a cell beside a river or a pond whose level stands under
+			 * its ground (or less than RAISED_WATER_DEPTH over it) is that
+			 * water's shore: one surface, the river's */
+			for (corner = 0; *inout_y != NULL && corner < 4; corner++) {
+				gfloat level = (*inout_y)[(gsize)(k + corner / 2) * HDIM_LOOK + (gsize)(c + corner % 2)];
+
+				if (!isnan(level) && level < highest + RAISED_WATER_DEPTH)
+					break;
+			}
+			if (*inout_y != NULL && corner < 4)
+				continue;
+			top[(gsize)k * TDIM + c] = highest;
+		}
+	}
+
+	/* --- pack-finish: each vertex at the highest ground of the raised
+	 * cells around it, a little over.  Laid on each corner's own ground
+	 * the surface split its quads along the other diagonal from the
+	 * terrain's, so on a carved bed half of every cell dipped under the
+	 * ground (World of Daggerfall's rivers showed light and dark
+	 * triangles); this way no cell's ground, along either diagonal,
+	 * reaches its water, and the surface stays level across the channel
+	 * (docs/look/world-look.org, "Raised water") --- */
+	for (k = 0; k <= TDIM; k++) {
+		for (c = 0; c <= TDIM; c++) {
+			gsize at = (gsize)k * HDIM_LOOK + (gsize)c;
+			gfloat level;
+			gint dk;
+			gint dc;
+
+			level = -G_MAXFLOAT;
+			for (dk = -1; dk <= 0; dk++) {
+				for (dc = -1; dc <= 0; dc++) {
+					gint ck = k + dk;
+					gint cc = c + dc;
+					gfloat t;
+
+					if (ck < 0 || ck >= TDIM || cc < 0 || cc >= TDIM)
+						continue;
+					t = top[(gsize)ck * TDIM + cc];
+					if (!isnan(t))
+						level = MAX(level, t);
+				}
+			}
+			if (level == -G_MAXFLOAT)
+				continue;
 			if (*inout_y == NULL) {
 				gsize i;
 
@@ -1449,19 +1507,17 @@ lf_world_look_raised_water(
 					(*inout_y)[i] = NAN;
 				*inout_cells = g_new0(guint8, N_TILES);
 			}
-			/* the water lies on the tile's own ground (a river's level wins) */
-			for (corner = 0; corner < 4; corner++) {
-				gint ck = k + corner / 2;
-				gint cc = c + corner % 2;
-				gsize at = (gsize)ck * HDIM_LOOK + (gsize)cc;
-
-				if (isnan((*inout_y)[at]))
-					(*inout_y)[at] = heights[(gsize)(HDIM_LOOK - 1 - ck) * HDIM_LOOK + cc] * scale;
-			}
-			if ((*inout_cells)[(gsize)k * TDIM + c] == 0) {
-				(*inout_cells)[(gsize)k * TDIM + c] = 1;
-				added++;
-			}
+			/* a river's level wins */
+			if (isnan((*inout_y)[at]))
+				(*inout_y)[at] = level + RAISED_WATER_DEPTH;
+		}
+	}
+	for (k = 0; k < TDIM; k++) {
+		for (c = 0; c < TDIM; c++) {
+			if (isnan(top[(gsize)k * TDIM + c]) || (*inout_cells)[(gsize)k * TDIM + c] != 0)
+				continue;
+			(*inout_cells)[(gsize)k * TDIM + c] = 1;
+			added++;
 		}
 	}
 	return added;

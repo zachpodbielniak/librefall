@@ -60,7 +60,12 @@
  *     Daggerfall's farms and docks builds its interior and one is entered
  *     from its door; the streamed enemies survive a save and a load (the
  *     killed one stays dead); no ground or rock placement stays on
- *     librefall's roads (moved off or left out, counted).
+ *     librefall's roads (moved off or left out, counted);
+ *   - the pack-finish unit: every imported component listed, Windmills of
+ *     Daggerfall's seven spinning GameObjects found, no prefab material
+ *     drawn white for a texture that does not resolve; the water drawn
+ *     over every bridge's and dock's pixel one surface with no ground
+ *     above it.
  *
  * Skips when no pack (or no Daggerfall data) is installed.  The bundles'
  * decoded files go to the isolated cache; nothing is committed.
@@ -78,6 +83,7 @@
 #include "world/lf-terrain-rivers-private.h"
 #include "world/lf-wod-rivers-private.h"
 #include "world/lf-wod-biomes-private.h"
+#include "look/lf-world-look-private.h"
 
 #include <glib/gstdio.h>
 #include <math.h>
@@ -1351,6 +1357,86 @@ cached_try(
 	return sample;
 }
 
+
+/*
+ * WaterCheck (pack-finish):
+ * The water the world look draws over a sample: its river and pond
+ * levels (lf_world_look_river_water()), then the raised water tiles
+ * (lf_world_look_raised_water()).  A raised cell must have no ground of
+ * its four corners above the water at any of them (the light and dark
+ * triangles of World of Daggerfall's rivers were such ground); a river
+ * or pond cell is a shore cell when a corner's ground stands above its
+ * water (the bank, by design), counted.
+ */
+typedef struct {
+	guint  samples;
+	guint  raised;
+	guint  river;
+	guint  shore;
+	guint  bad;
+	gfloat worst;    /* the most ground over water in a raised cell, metres */
+} WaterCheck;
+
+static void
+water_check(
+	LfTerrainSample *sample,
+	WaterCheck      *check
+){
+	g_autofree gfloat *wy = NULL;
+	g_autofree guint8 *cells = NULL;
+	g_autofree guint8 *river = NULL;
+	const gfloat *heights;
+	gfloat scale;
+	gint k;
+	gint c;
+
+	check->samples++;
+	(void)lf_world_look_river_water(sample, &wy, &cells);
+	if (cells != NULL)
+		river = g_memdup2(cells, (gsize)LF_TERRAIN_TILEMAP_DIM * LF_TERRAIN_TILEMAP_DIM);
+	(void)lf_world_look_raised_water(sample, &wy, &cells);
+	if (cells == NULL)
+		return;
+	heights = lf_terrain_sample_get_heights(sample, NULL);
+	scale = LF_TERRAIN_MAX_HEIGHT * lf_terrain_sample_get_terrain_scale(sample);
+	for (k = 0; k < LF_TERRAIN_TILEMAP_DIM; k++) {
+		for (c = 0; c < LF_TERRAIN_TILEMAP_DIM; c++) {
+			gboolean is_river;
+			gfloat over;
+			gint a;
+			gint b;
+
+			if (cells[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c] == 0)
+				continue;
+			is_river = river != NULL && river[(gsize)k * LF_TERRAIN_TILEMAP_DIM + c] != 0;
+			/* the most any corner's ground stands over any corner's water */
+			over = -G_MAXFLOAT;
+			for (a = 0; a < 4; a++) {
+				gfloat w = wy[(gsize)(k + a / 2) * LF_TERRAIN_HEIGHTMAP_DIM + c + a % 2];
+
+				for (b = 0; b < 4; b++) {
+					gfloat g = heights[(gsize)(LF_TERRAIN_HEIGHTMAP_DIM - 1 - (k + b / 2)) *
+					                   LF_TERRAIN_HEIGHTMAP_DIM + c + b % 2] * scale;
+
+					over = MAX(over, g - w);
+				}
+			}
+			if (is_river) {
+				check->river++;
+				if (over > 0.0f)
+					check->shore++;
+				continue;
+			}
+			check->raised++;
+			/* 5 cm over the highest ground; a hair of rounding allowed */
+			if (over > -0.049f) {
+				check->bad++;
+				check->worst = MAX(check->worst, over);
+			}
+		}
+	}
+}
+
 static void
 test_packs_wod_terrain(void)
 {
@@ -1575,6 +1661,7 @@ test_packs_wod_terrain(void)
 		guint edges;
 		guint covered_total;
 		guint pier_in_town;
+		WaterCheck dock_water;
 		gfloat seam;
 		guint first;
 		gint64 start;
@@ -1616,6 +1703,7 @@ test_packs_wod_terrain(void)
 		docks = harbours = ponds = moved = dry_docks = town_docks = buried = crossing = edges = 0;
 		covered_total = 0;
 		pier_in_town = 0;
+		memset(&dock_water, 0, sizeof(dock_water));
 		seam = 0.0f;
 		first = 0;
 		start = g_get_monotonic_time();
@@ -1639,15 +1727,22 @@ test_packs_wod_terrain(void)
 			if (g_hash_table_size(cache) > 48)
 				g_hash_table_remove_all(cache);
 			sample = cached_sample(cache, docks_sampler, p->map_x, p->map_y);
+			/* pack-finish: the water drawn over the dock's pixel */
+			water_check(sample, &dock_water);
 			/* where the terrain put the dock (moved to the coast or not) */
 			at = *p;
 			if (lf_terrain_sample_get_dock_move(sample, i - first, &at.terrain_x, &at.terrain_y))
 				moved++;
 			deck = lf_wod_locations_get_ground(index, &at, sample);
-			if (deck <= ocean + 0.01f)
+			if (deck <= ocean + 0.01f) {
 				harbours++;
-			else
+			} else {
 				ponds++;
+				/* a few ponds named, for a look in the game window */
+				if (ponds <= 4)
+					g_test_message("pond dock: %s at (%d, %d) tile (%d, %d), deck %.1f m", p->name, p->map_x,
+					               p->map_y, at.terrain_x, at.terrain_y, deck);
+			}
 			docks++;
 			centre = lf_terrain_sample_get_height(sample, CLAMP(at.terrain_x, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1),
 			                                      CLAMP(at.terrain_y, 0, LF_TERRAIN_HEIGHTMAP_DIM - 1)) * scale;
@@ -1763,6 +1858,10 @@ test_packs_wod_terrain(void)
 		               docks, harbours, ponds, moved, (gdouble)(g_get_monotonic_time() - start) / 1e6,
 		               covered_total, docks - dry_docks, dry_docks, town_docks, pier_in_town, crossing, edges,
 		               seam, buried);
+		g_test_message("water over the docks' %u pixel(s): %u raised cell(s), %u with ground over their "
+		               "water (worst %.3f m); %u pond cell(s), %u of them shore", dock_water.samples,
+		               dock_water.raised, dock_water.bad, dock_water.worst, dock_water.river, dock_water.shore);
+		g_assert_cmpuint(dock_water.bad, ==, 0);
 		g_assert_cmpuint(docks, >, 0);
 		g_assert_cmpuint(buried, ==, 0);
 		g_assert_cmpuint(dry_docks, ==, 0);
@@ -1785,6 +1884,7 @@ test_packs_wod_terrain(void)
 			gfloat bridge_seam;
 			gfloat foot_min;
 			gfloat foot_max;
+			WaterCheck bridge_water;
 			guint k;
 
 			start = g_get_monotonic_time();
@@ -1799,6 +1899,7 @@ test_packs_wod_terrain(void)
 			bridge_seam = 0.0f;
 			foot_min = G_MAXFLOAT;
 			foot_max = -G_MAXFLOAT;
+			memset(&bridge_water, 0, sizeof(bridge_water));
 			start = g_get_monotonic_time();
 			for (k = 0; k < lf_wod_rivers_get_bridge_count(rivers); k++) {
 				const LfWodBridge *b;
@@ -1821,6 +1922,8 @@ test_packs_wod_terrain(void)
 				if (g_hash_table_size(cache) > 48)
 					g_hash_table_remove_all(cache);
 				own = cached_sample(cache, docks_sampler, b->map_x, b->map_y);
+				/* pack-finish: the river drawn under the bridge, one surface */
+				water_check(own, &bridge_water);
 				g_assert_true(lf_terrain_sample_get_bridge(own, p->terrain_x, p->terrain_y, &level, &skip));
 				foot = lf_wod_locations_get_ground(index, p, own);
 				g_assert_cmpfloat_with_epsilon(foot, level * scale, 1e-3f);
@@ -1932,6 +2035,12 @@ test_packs_wod_terrain(void)
 			               kinds[LF_WOD_BRIDGE_ALONG], kinds[LF_WOD_BRIDGE_IMPLIED], kinds[LF_WOD_BRIDGE_DRY],
 			               (gdouble)(g_get_monotonic_time() - start) / 1e6, watered, dry_bridges,
 			               buried_bridges, trimmed, foot_min, foot_max, bridge_edges, bridge_seam);
+			g_test_message("water over the bridges' %u pixel(s): %u raised (river) cell(s), %u with ground "
+			               "over their water (worst %.3f m); %u pond cell(s), %u of them shore",
+			               bridge_water.samples, bridge_water.raised, bridge_water.bad, bridge_water.worst,
+			               bridge_water.river, bridge_water.shore);
+			g_assert_cmpuint(bridge_water.raised, >, 0);
+			g_assert_cmpuint(bridge_water.bad, ==, 0);
 			g_assert_cmpuint(dry_bridges, ==, 0);
 			g_assert_cmpuint(buried_bridges, ==, 0);
 			g_assert_cmpuint(watered, ==, lf_wod_rivers_get_bridge_count(rivers) - kinds[LF_WOD_BRIDGE_DRY]);
@@ -2224,9 +2333,12 @@ test_packs_prefab_components(void)
 	GHashTableIter iter;
 	gpointer key;
 	gpointer value;
+	g_autoptr(GHashTable) imported = NULL;
 	GPtrArray *mods;
 	guint bad;
 	guint billboards;
+	guint spinning;
+	guint unresolved_textures;
 	guint i;
 
 	packs = installed_packs();
@@ -2237,7 +2349,10 @@ test_packs_prefab_components(void)
 	mods = lf_dfmod_library_get_mods(library);
 	handled = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	left = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	imported = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	billboards = 0;
+	spinning = 0;
+	unresolved_textures = 0;
 
 	for (i = 0; i < mods->len; i++) {
 		LfDfmod *mod;
@@ -2265,6 +2380,37 @@ test_packs_prefab_components(void)
 			tally(handled, "MeshRenderer", prefab->parts->len);
 			tally(handled, "ParticleSystem", prefab->particles->len);
 			tally(handled, "CustomDoor", prefab->doors->len);
+			/* pack-finish: the components the mod builder moved into
+			 * <prefab>.imported, the spinning GameObjects among them, and
+			 * every material whose texture did not resolve (drawn white) */
+			for (c = 0; c < prefab->imported->len; c++) {
+				g_auto(GStrv) words = NULL;
+
+				words = g_strsplit((const gchar *)g_ptr_array_index(prefab->imported, c), " on ", 2);
+				tally(imported, words[0], 1);
+			}
+			spinning += prefab->n_spinning;
+			for (c = 0; c < prefab->parts->len; c++) {
+				const LfDfmodPrefabPart *part;
+				guint s;
+
+				part = (const LfDfmodPrefabPart *)g_ptr_array_index(prefab->parts, c);
+				if (part->spin != NULL)
+					g_test_message("spins: %s on %s (%s), about local %c, %g turns a minute%s",
+					               part->spin->behaviour, part->node, lf_dfmod_get_name(mod),
+					               "XYZ"[part->spin->axis], part->spin->rpm,
+					               part->spin->clock == LF_DFMOD_SPIN_CLOCK_WORKDAY ? " by day" : "");
+				for (s = 0; s < part->materials->len; s++) {
+					const LfDfmodMaterial *m;
+
+					m = (const LfDfmodMaterial *)g_ptr_array_index(part->materials, s);
+					if (m == NULL || m->missing == NULL)
+						continue;
+					unresolved_textures++;
+					g_test_message("texture fallback: %s slot %u of %s (%s): %s", m->name, s, part->node,
+					               lf_dfmod_get_name(mod), m->missing);
+				}
+			}
 			for (c = 0; c < prefab->colliders->len; c++) {
 				static const gchar *const kinds[] = { "MeshCollider", "BoxCollider", "SphereCollider",
 				                                      "CapsuleCollider" };
@@ -2300,6 +2446,17 @@ test_packs_prefab_components(void)
 	}
 	g_test_message("billboard prefabs (not drawn; no installed one has a mesh): %u", billboards);
 	g_assert_cmpuint(bad, ==, 0);
+	g_hash_table_iter_init(&iter, imported);
+	while (g_hash_table_iter_next(&iter, &key, &value))
+		g_test_message("imported components: %s %u%s", (const gchar *)key, GPOINTER_TO_UINT(value),
+		               lf_dfmod_spin_behaviour((const gchar *)key) != NULL ? " (spins)" : "");
+	g_test_message("spinning GameObjects: %u; materials drawn white for a texture that does not resolve: %u",
+	               spinning, unresolved_textures);
+	g_assert_cmpuint(unresolved_textures, ==, 0);
+	/* Windmills of Daggerfall: 41600 and 41620's Blade, 41601's Plank_Gear
+	 * and Roller, 41600_Desert's sails, 41623 and Mill turn */
+	if (pack_present("windmills"))
+		g_assert_cmpuint(spinning, ==, 7);
 
 	/* the smoke prefabs as models: the RMB Resource Pack's chimney smoke
 	 * by its id, World of Daggerfall's by its name */
@@ -2315,6 +2472,26 @@ test_packs_prefab_components(void)
 		g_assert_nonnull(lf_mesh_get_particles(m));
 		g_assert_cmpuint(lf_mesh_get_particles(m)->len, ==, 1);
 		g_assert_nonnull(((LfParticleFxDef *)g_ptr_array_index(lf_mesh_get_particles(m), 0))->image);
+	}
+	if (pack_present("windmills")) {
+		g_autoptr(GError) error = NULL;
+		const LfMeshSpinner *sails;
+		LfMesh *m;
+
+		/* the farm windmill: its sails turn about a level hub, the tower
+		 * collides alone */
+		m = lf_assets_get_mesh(assets, 41600, &error);
+		g_assert_no_error(error);
+		g_assert_nonnull(lf_mesh_get_spinners(m));
+		g_assert_cmpuint(lf_mesh_get_spinners(m)->len, ==, 1);
+		sails = (const LfMeshSpinner *)g_ptr_array_index(lf_mesh_get_spinners(m), 0);
+		g_assert_cmpfloat(fabsf(sails->axis[1]), <, 0.01f);
+		g_assert_cmpuint(lf_mesh_get_triangle_count(sails->mesh), >, 0);
+		g_assert_cmpuint(lf_mesh_get_triangle_count(lf_mesh_get_collision_mesh(m)), ==, 332);
+		g_test_message("windmill 41600: %u still triangle(s), sails %u triangle(s) about (%.2f %.2f %.2f) "
+		               "through (%.2f %.2f %.2f) m", lf_mesh_get_triangle_count(m),
+		               lf_mesh_get_triangle_count(sails->mesh), sails->axis[0], sails->axis[1], sails->axis[2],
+		               sails->pivot[0], sails->pivot[1], sails->pivot[2]);
 	}
 	if (pack_present("world-of-daggerfall")) {
 		g_autoptr(GError) error = NULL;
