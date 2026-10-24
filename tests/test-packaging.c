@@ -254,6 +254,33 @@ test_appimage_keeps_compiler_temps(void)
 	g_assert_nonnull(strstr(container, "TMPDIR=/src/build/tmp"));
 }
 
+/*
+ * test_appimage_finished_pack_is_success:
+ * Release job 6180 packed the AppImage and the recipe still returned
+ * 127.  The script writes appimage.ok only after the checksum, and the
+ * recipe drops a stale stamp before podman and accepts that status when
+ * the stamp is present.
+ */
+static void
+test_appimage_finished_pack_is_success(void)
+{
+	g_autofree gchar *mk_path = NULL;
+	g_autofree gchar *script_path = NULL;
+	g_autofree gchar *mk = NULL;
+	g_autofree gchar *script = NULL;
+
+	mk_path = g_build_filename(LF_DEV_PROJECT_DIR, "packaging", "packaging.mk", NULL);
+	script_path = g_build_filename(LF_DEV_PROJECT_DIR, "packaging", "appimage",
+	                               "build-appimage.sh", NULL);
+	g_assert_true(g_file_get_contents(mk_path, &mk, NULL, NULL));
+	g_assert_true(g_file_get_contents(script_path, &script, NULL, NULL));
+	g_assert_nonnull(strstr(mk, "rm -f $(APPIMAGE_DIR)/appimage.ok"));
+	g_assert_nonnull(strstr(mk, "|| rc=$$?"));
+	g_assert_nonnull(strstr(mk, "[ -s $(APPIMAGE_DIR)/appimage.ok ]"));
+	g_assert_nonnull(strstr(script, "> \"${OUT}/appimage.ok\""));
+	g_assert_nonnull(strstr(script, "exit 0"));
+}
+
 gint
 main(
 	gint    argc,
@@ -266,5 +293,6 @@ main(
 	g_test_add_func("/packaging/install-deps-modes", test_install_deps_modes);
 	g_test_add_func("/packaging/suite-builds-spawned-programs", test_suite_builds_spawned_programs);
 	g_test_add_func("/packaging/appimage-keeps-compiler-temps", test_appimage_keeps_compiler_temps);
+	g_test_add_func("/packaging/appimage-finished-pack-is-success", test_appimage_finished_pack_is_success);
 	return g_test_run();
 }
