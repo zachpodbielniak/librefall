@@ -227,6 +227,9 @@ test_suite_builds_spawned_programs(void)
  * Release job 6157 aborted in gcc with ENOENT on /tmp inside the
  * AppImage container.  The podman run mounts an executable tmpfs there,
  * and the build script points TMPDIR at the source volume.
+ * Job 6173 then aborted in g-ir-scanner: that TMPDIR and
+ * ~/.cache/g-ir-scanner are different filesystems, and the scanner's
+ * shutil.move is fatal.  The script sets GI_SCANNER_DISABLE_CACHE.
  */
 static void
 test_appimage_keeps_compiler_temps(void)
@@ -247,6 +250,7 @@ test_appimage_keeps_compiler_temps(void)
 	g_assert_true(g_file_get_contents(container_path, &container, NULL, NULL));
 	g_assert_nonnull(strstr(mk, "--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777"));
 	g_assert_nonnull(strstr(script, "export TMPDIR=\"${tmp}\""));
+	g_assert_nonnull(strstr(script, "export GI_SCANNER_DISABLE_CACHE=1"));
 	g_assert_nonnull(strstr(container, "TMPDIR=/src/build/tmp"));
 }
 

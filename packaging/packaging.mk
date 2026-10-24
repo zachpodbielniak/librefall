@@ -73,7 +73,9 @@ appimage-builder:
 
 # /tmp inside this container disappeared during release job 6157 (gcc
 # ENOENT, then this recipe's 127).  An executable tmpfs cannot be
-# unlinked; build-appimage.sh also points TMPDIR at the source volume.
+# unlinked; build-appimage.sh points TMPDIR at the source volume and
+# sets GI_SCANNER_DISABLE_CACHE (job 6173: the scanner cache cannot move
+# from that volume onto the container root).
 appimage: appimage-tools appimage-builder
 	@echo "  EXPORT  $(APPIMAGE_DIR)/src"
 	@$(CURDIR)/packaging/export-sources.sh --libregnum $(LIBREGNUM_DIR) $(APPIMAGE_DIR)/src
