@@ -1,5 +1,4 @@
-# release.yaml - the release of a version tag: the AppImage and the
-# container images
+# release.yaml - the release of a version tag: the AppImage
 #
 # Copyright (C) 2026 Zach Podbielniak
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -8,15 +7,21 @@
 # artifact is a tagged version).  It checks the tag against config.mk,
 # builds the AppImage in its podman container (make appimage; the pinned
 # appimagetool and runtime are checksummed), installs the host libraries
-# the image does not bundle (libGL, libX11, ALSA), smoke-tests it, attaches it
-# and its .sha256 to the Forgejo release of the tag (created when
-# missing), then builds and pushes the container images
-# quay.io/zachpodbielniak/librefall[-server]:<version>.
+# the image does not bundle (libGL, libX11, ALSA), smoke-tests it, and
+# attaches it and its .sha256 to the Forgejo release of the tag (created
+# when missing).
+#
+# The quay.io login, image build and image push are commented out until
+# that registry is set up.  make build-container and make push-container
+# still exist for a local run.
+#
+# There is no ci.yaml.  A tag push was also starting that workflow, so
+# every tag ran two jobs.
 #
 # Required secrets:
 #   FORGEJO_TOKEN - a token that may create releases and upload assets
-#   QUAY_USER     - quay.io username (robot account)
-#   QUAY_TOKEN    - quay.io password / token
+#   QUAY_USER     - unused while the image steps stay commented out
+#   QUAY_TOKEN    - unused while the image steps stay commented out
 #
 # docs/packaging/forgejo.org.
 
@@ -84,7 +89,7 @@ jobs:
             RELEASE_ID="$(curl -sf -X POST "${API}/releases" \
               -H "Authorization: token ${FORGEJO_TOKEN}" \
               -H "Content-Type: application/json" \
-              -d "{\"tag_name\": \"${TAG}\", \"name\": \"librefall ${TAG}\", \"body\": \"librefall ${TAG}: the AppImage (x86_64) with its SHA-256; container images quay.io/zachpodbielniak/librefall:${VERSION}.\", \"draft\": false, \"prerelease\": false}" \
+              -d "{\"tag_name\": \"${TAG}\", \"name\": \"librefall ${TAG}\", \"body\": \"librefall ${TAG}: the AppImage (x86_64) with its SHA-256.\", \"draft\": false, \"prerelease\": false}" \
               | jq -r '.id')"
           fi
           [ -n "${RELEASE_ID}" ] && [ "${RELEASE_ID}" != "null" ]
@@ -96,25 +101,27 @@ jobs:
               -F "attachment=@${FILE}"
           done
 
-      - name: Login to quay.io
-        env:
-          QUAY_USER: ${{ secrets.QUAY_USER }}
-          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
-        run: |
-          backoff=30
-          for attempt in 1 2 3; do
-              if podman login -u "${QUAY_USER}" -p "${QUAY_TOKEN}" quay.io; then
-                  exit 0
-              fi
-              echo "Login attempt $attempt failed, retrying in ${backoff}s..."
-              sleep "$backoff"
-              backoff=$((backoff * 2))
-          done
-          echo "All login attempts failed"
-          exit 1
-
-      - name: Build the container images
-        run: make build-container PACKAGING_JOBS="$(nproc)"
-
-      - name: Push the container images
-        run: make push-container
+      # Quay is not set up yet.  These three steps stay in the file so
+      # they can come back when the robot account exists.
+      # - name: Login to quay.io
+      #   env:
+      #     QUAY_USER: ${{ secrets.QUAY_USER }}
+      #     QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+      #   run: |
+      #     backoff=30
+      #     for attempt in 1 2 3; do
+      #         if podman login -u "${QUAY_USER}" -p "${QUAY_TOKEN}" quay.io; then
+      #             exit 0
+      #         fi
+      #         echo "Login attempt $attempt failed, retrying in ${backoff}s..."
+      #         sleep "$backoff"
+      #         backoff=$((backoff * 2))
+      #     done
+      #     echo "All login attempts failed"
+      #     exit 1
+      #
+      # - name: Build the container images
+      #   run: make build-container PACKAGING_JOBS="$(nproc)"
+      #
+      # - name: Push the container images
+      #   run: make push-container

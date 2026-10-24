@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-18T16:00:00-04:00
+#+updated: 2026-10-24T02:15:00-04:00
 #+version: 0.1.0
 
 How librefall is built for other machines (the roadmap's tooling lane, [[file:../design/packaging.org][design/packaging.org]]).  Every build here happens in a container or a distrobox from a sources-only copy of the checkout (=packaging/export-sources.sh=), never in the checkout and never by installing packages on the host.
@@ -12,4 +12,4 @@ How librefall is built for other machines (the roadmap's tooling lane, [[file:..
 - [[file:appimage.org][appimage.org]]: =make appimage= and =make test-appimage=: the self-contained AppImage, what it bundles and what it leaves to the host
 - [[file:distrobox.org][distrobox.org]]: =make distrobox=: librefall built and installed into a Fedora, Ubuntu or Arch distrobox, its commands exported
 - [[file:containers.org][containers.org]]: =make build-container= and =make push-container=: the =librefall= and =librefall-server= images on quay.io
-- [[file:forgejo.org][forgejo.org]]: the Forgejo workflows: build and test on every push, the release of a tag (AppImage and images)
+- [[file:forgejo.org][forgejo.org]]: the Forgejo release workflow: a =v*= tag builds the AppImage and attaches it.  The image steps are commented out until quay.io is set up, and there is no push or pull-request workflow
