@@ -16,8 +16,10 @@
  *   6. the prefab index: the GameObjects of the container by the name
  *      Daggerfall Unity's AssetBundle lookup finds them under (read by
  *      lf-dfmod-prefab.c when a model id asks for one).
- * Nothing is decoded until an asset is looked up: lf_vfs_source_find_file()
- * decodes it into the cache directory once and returns that file.
+ * Nothing is decoded until an asset is read.  contains() and image_size()
+ * answer from the catalogue.  load_rgba() decodes a texture to memory.
+ * find_file() still decodes and writes the cache PNG, for a caller that
+ * wants a file.
  */
 
 #include "librefall.h"
@@ -160,6 +162,7 @@ struct _LfDfmod {
 	GPtrArray        *files;      /* LfUnityAssetFile* */
 	GPtrArray        *assets;     /* LfDfmodAsset* */
 	GHashTable       *exposed;    /* lower-case vfs path -> LfDfmodAsset* (borrowed) */
+	GHashTable       *decode_failed; /* vfs paths that already warned */
 	GHashTable       *objects;    /* "file:path id" -> LfDfmodAsset* (borrowed) */
 	GHashTable       *prefabs;    /* lower-case prefab name -> LfDfmodAsset* (borrowed) */
 	GHashTable       *variants;   /* model ids with a climate / season prefab */
@@ -194,6 +197,7 @@ lf_dfmod_finalize(GObject *object)
 	g_ptr_array_unref(self->files);
 	g_ptr_array_unref(self->assets);
 	g_hash_table_unref(self->exposed);
+	g_hash_table_unref(self->decode_failed);
 	g_hash_table_unref(self->objects);
 	g_hash_table_unref(self->prefabs);
 	g_hash_table_unref(self->variants);
@@ -222,6 +226,7 @@ lf_dfmod_init(LfDfmod *self)
 	self->files = g_ptr_array_new_with_free_func((GDestroyNotify)lf_unity_asset_file_free);
 	self->assets = g_ptr_array_new_with_free_func((GDestroyNotify)lf_dfmod_asset_unref);
 	self->exposed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->decode_failed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->objects = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->prefabs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->variants = g_hash_table_new(g_direct_hash, g_direct_equal);
@@ -1784,6 +1789,84 @@ lf_dfmod_find_file(
 	return (gchar *)g_steal_pointer(&path);
 }
 
+static gboolean
+lf_dfmod_contains(
+	LfVfsSource *source,
+	const gchar *relative
+){
+	return lf_dfmod_find_asset(LF_DFMOD(source), relative) != NULL;
+}
+
+static gboolean
+lf_dfmod_image_size(
+	LfVfsSource *source,
+	const gchar *relative,
+	guint       *width,
+	guint       *height
+){
+	LfDfmodAsset *asset;
+
+	asset = lf_dfmod_find_asset(LF_DFMOD(source), relative);
+	if (asset == NULL || asset->kind != LF_DFMOD_ASSET_TEXTURE)
+		return FALSE;
+	/* a PNG stored as bytes learns its size when it is decoded */
+	if (asset->width == 0 || asset->height == 0)
+		return FALSE;
+	*width = asset->width;
+	*height = asset->height;
+	return TRUE;
+}
+
+static void
+warn_decode_once(
+	LfDfmod     *self,
+	const gchar *path,
+	const gchar *message
+){
+	if (g_hash_table_contains(self->decode_failed, path))
+		return;
+	g_warning("dfmod %s: %s cannot be decoded: %s; using the original",
+	          self->name, path, message);
+	g_hash_table_add(self->decode_failed, g_strdup(path));
+}
+
+static GBytes *
+lf_dfmod_load_rgba(
+	LfVfsSource *source,
+	const gchar *relative,
+	guint       *width,
+	guint       *height,
+	GError     **error
+){
+	LfDfmod *self;
+	LfDfmodAsset *asset;
+	g_autoptr(GError) local = NULL;
+	GBytes *rgba;
+
+	self = LF_DFMOD(source);
+	asset = lf_dfmod_find_asset(self, relative);
+	if (asset == NULL)
+		return NULL;
+	if (asset->kind != LF_DFMOD_ASSET_TEXTURE) {
+		warn_decode_once(self, asset->vfs_path != NULL ? asset->vfs_path : relative,
+		                 "not a texture");
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s is not a texture", asset->name);
+		return NULL;
+	}
+
+	rgba = lf_dfmod_decode_texture(self, asset, width, height, &local);
+	if (rgba == NULL) {
+		warn_decode_once(self, asset->vfs_path != NULL ? asset->vfs_path : relative,
+		                 local != NULL ? local->message : "no pixels");
+		if (error != NULL && local != NULL)
+			g_propagate_error(error, (GError *)g_steal_pointer(&local));
+		else if (error != NULL)
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s has no pixels", asset->name);
+		return NULL;
+	}
+	return rgba;
+}
+
 static gchar **
 lf_dfmod_list_files(LfVfsSource *source)
 {
@@ -1809,4 +1892,7 @@ lf_dfmod_source_init(LfVfsSourceInterface *iface)
 {
 	iface->find_file = lf_dfmod_find_file;
 	iface->list_files = lf_dfmod_list_files;
+	iface->contains = lf_dfmod_contains;
+	iface->image_size = lf_dfmod_image_size;
+	iface->load_rgba = lf_dfmod_load_rgba;
 }

@@ -51,6 +51,39 @@ lf_dfu_texture_name(
 	return g_strdup_printf("%03u_%u-%u_%s", archive, record, frame, map_suffixes[map]);
 }
 
+/*
+ * texture_candidates:
+ * The names lf_dfu_find_texture() tries, preferred first.  @dfu,
+ * @prefixed and @legacy are owned by the caller (NULL in, freed by
+ * g_autofree).  @candidates is four slots, NULL-terminated.
+ */
+static void
+texture_candidates(
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	gchar           **dfu,
+	gchar           **prefixed,
+	gchar           **legacy,
+	const gchar     **candidates
+){
+	g_autofree gchar *name = NULL;
+
+	name = lf_dfu_texture_name(archive, record, frame, map);
+	*dfu = g_strdup_printf(LF_DFU_TEXTURES_DIR "/%s.png", name);
+	*prefixed = g_strdup_printf(LF_DFU_TEXTURES_DIR "/TEXTURE.%s.png", name);
+	*legacy = NULL;
+	candidates[0] = *dfu;
+	candidates[1] = *prefixed;
+	candidates[2] = NULL;
+	candidates[3] = NULL;
+	if (map == LF_DFU_TEXTURE_MAP_ALBEDO) {
+		*legacy = g_strdup_printf("textures/TEXTURE.%03u/%u-%u.png", archive, record, frame);
+		candidates[2] = *legacy;
+	}
+}
+
 gchar *
 lf_dfu_find_texture(
 	LfVfs            *vfs,
@@ -60,7 +93,6 @@ lf_dfu_find_texture(
 	LfDfuTextureMap   map,
 	const gchar     **out_owner
 ){
-	g_autofree gchar *name = NULL;
 	g_autofree gchar *dfu = NULL;
 	g_autofree gchar *prefixed = NULL;
 	g_autofree gchar *legacy = NULL;
@@ -68,18 +100,74 @@ lf_dfu_find_texture(
 
 	g_return_val_if_fail(LF_IS_VFS(vfs), NULL);
 
-	name = lf_dfu_texture_name(archive, record, frame, map);
-	dfu = g_strdup_printf(LF_DFU_TEXTURES_DIR "/%s.png", name);
-	prefixed = g_strdup_printf(LF_DFU_TEXTURES_DIR "/TEXTURE.%s.png", name);
-	candidates[0] = dfu;
-	candidates[1] = prefixed;
-	candidates[2] = NULL;
-	candidates[3] = NULL;
-	if (map == LF_DFU_TEXTURE_MAP_ALBEDO) {
-		legacy = g_strdup_printf("textures/TEXTURE.%03u/%u-%u.png", archive, record, frame);
-		candidates[2] = legacy;
-	}
+	texture_candidates(archive, record, frame, map, &dfu, &prefixed, &legacy, candidates);
 	return lf_vfs_find_override_first(vfs, candidates, out_owner, NULL);
+}
+
+gboolean
+lf_dfu_has_texture(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	const gchar     **out_owner
+){
+	g_autofree gchar *dfu = NULL;
+	g_autofree gchar *prefixed = NULL;
+	g_autofree gchar *legacy = NULL;
+	const gchar *candidates[4];
+
+	g_return_val_if_fail(LF_IS_VFS(vfs), FALSE);
+
+	texture_candidates(archive, record, frame, map, &dfu, &prefixed, &legacy, candidates);
+	return lf_vfs_has_override_first(vfs, candidates, out_owner, NULL);
+}
+
+gboolean
+lf_dfu_texture_size(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	guint            *width,
+	guint            *height
+){
+	g_autofree gchar *dfu = NULL;
+	g_autofree gchar *prefixed = NULL;
+	g_autofree gchar *legacy = NULL;
+	const gchar *candidates[4];
+
+	g_return_val_if_fail(LF_IS_VFS(vfs), FALSE);
+	g_return_val_if_fail(width != NULL && height != NULL, FALSE);
+
+	texture_candidates(archive, record, frame, map, &dfu, &prefixed, &legacy, candidates);
+	return lf_vfs_override_image_size(vfs, candidates, width, height);
+}
+
+gboolean
+lf_dfu_open_texture(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	GBytes          **out_rgba,
+	guint            *out_width,
+	guint            *out_height,
+	gchar           **out_path,
+	const gchar     **out_owner
+){
+	g_autofree gchar *dfu = NULL;
+	g_autofree gchar *prefixed = NULL;
+	g_autofree gchar *legacy = NULL;
+	const gchar *candidates[4];
+
+	g_return_val_if_fail(LF_IS_VFS(vfs), FALSE);
+
+	texture_candidates(archive, record, frame, map, &dfu, &prefixed, &legacy, candidates);
+	return lf_vfs_open_override(vfs, candidates, out_rgba, out_width, out_height, out_path, out_owner);
 }
 
 gchar *

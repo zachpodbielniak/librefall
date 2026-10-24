@@ -6,7 +6,9 @@
  *
  * Billboard materials: every (archive, record, frame) gets its own
  * material id in the libregnum billboard batch; animation switches a
- * flat's material to its next frame.
+ * flat's material to its next frame.  A replacement frame of 512x512
+ * texels or more is uploaded later, two per tick (the frame on screen,
+ * then the next); until then the flat keeps the latest uploaded frame.
  *
  * Scene objects (M2, U2.2): models of movable and activatable objects
  * stay out of the static batch.  Each distinct object model gets one
@@ -69,6 +71,7 @@ typedef struct {
 	gboolean centered;      /* placed by its centre (add_flat()) */
 	gint   seasonal;        /* index in the scene's seasonal looks, or -1 */
 	gboolean scenery;       /* an RMB crop-field quad: not a harvestable crop */
+	guint  drawn_frame;     /* the frame the billboard material shows */
 } Flat;
 
 /*
@@ -115,7 +118,14 @@ typedef struct {
 	guint archive;
 	guint record;
 	guint frame;
+	gboolean ready;  /* uploaded, or failed once */
+	gboolean sized;  /* large has been decided */
+	gboolean large;  /* a bundle frame of at least 512x512 texels */
 } FlatMaterial;
+
+/* see upload_flat_textures(): classic art is eager, bundle frames are not */
+#define FLAT_EAGER_TEXELS ((guint64)512 * 512)
+#define FLAT_LARGE_BUDGET (2u)
 
 struct _LfScene {
 	GObject            parent_instance;
@@ -132,8 +142,8 @@ struct _LfScene {
 	GHashTable        *first_frame; /* (archive << 8 | record) -> first material + 1 */
 	gfloat             anim_time;
 	guint              anim_step;
-	guint              textures_uploaded; /* materials with a GPU texture */
-	gboolean           uploaded;          /* lf_scene_upload() succeeded */
+	guint              large_left;   /* bundle frames still uploaded this tick */
+	gboolean           uploaded;     /* lf_scene_upload() succeeded */
 	LfCollisionGeometry *collision;       /* static collision triangles */
 	GPtrArray         *objects;           /* LfSceneObject, insertion order */
 	GHashTable        *objects_by_id;     /* guint64 load id -> LfSceneObject (borrowed) */
@@ -321,7 +331,7 @@ lf_scene_init(LfScene *self)
 	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
 	self->materials = g_array_new(FALSE, FALSE, sizeof(FlatMaterial));
 	self->first_frame = g_hash_table_new(g_direct_hash, g_direct_equal);
-	self->textures_uploaded = 0;
+	self->large_left = FLAT_LARGE_BUDGET;
 	self->uploaded = FALSE;
 	self->collision = lf_collision_geometry_new();
 	self->objects = g_ptr_array_new_with_free_func(g_object_unref);
@@ -407,6 +417,9 @@ materials_for(
 		m.archive = archive;
 		m.record = record;
 		m.frame = f;
+		m.ready = FALSE;
+		m.sized = FALSE;
+		m.large = FALSE;
 		g_array_append_val(self->materials, m);
 	}
 	g_hash_table_insert(self->first_frame, GUINT_TO_POINTER(key), GUINT_TO_POINTER(first + 1));
@@ -414,6 +427,7 @@ materials_for(
 }
 
 static void upload_flat_textures(LfScene *self);
+static void bind_flat_materials(LfScene *self);
 static LfModelBatch *object_model_batch(LfScene *self, guint32 model_id);
 static void add_seasonal_crop(LfScene *self, guint index, guint record);
 
@@ -485,6 +499,7 @@ add_flat(
 	flat.centered = centered;
 	flat.seasonal = -1;
 	flat.scenery = FALSE;
+	flat.drawn_frame = 0;
 	flat.frames = MAX(lf_assets_get_flat_frame_count(self->assets, archive, record), 1u);
 	flat.frame = 0;
 	flat.visible = TRUE;
@@ -521,9 +536,11 @@ add_flat(
 	if (archive == SEASONAL_CROP_ARCHIVE)
 		add_seasonal_crop(self, self->flats->len - 1, record);
 
-	/* flats spawned while the game runs need their textures right away */
-	if (self->uploaded)
+	/* flats spawned while the game runs share this tick's upload budget */
+	if (self->uploaded) {
 		upload_flat_textures(self);
+		bind_flat_materials(self);
+	}
 	return TRUE;
 }
 
@@ -1144,51 +1161,187 @@ lf_scene_update(
 			prop->clock += delta;
 	}
 
-	/* advance in whole frames; every animated flat steps together */
+	/* advance in whole frames; every animated flat steps together.
+	 * The logical frame moves even when its texture is not uploaded
+	 * yet (lf_scene_get_flat_frame() reports it).  The billboard keeps
+	 * the latest uploaded frame until the new one is ready. */
 	self->anim_time += delta;
 	steps = (guint)(self->anim_time * LF_SCENE_FLAT_FPS);
-	if (steps == 0)
-		return;
-	self->anim_time -= (gfloat)steps / LF_SCENE_FLAT_FPS;
+	if (steps > 0) {
+		self->anim_time -= (gfloat)steps / LF_SCENE_FLAT_FPS;
+		for (i = 0; i < self->flats->len; i++) {
+			Flat *flat;
 
-	for (i = 0; i < self->flats->len; i++) {
-		Flat *flat;
-
-		flat = &g_array_index(self->flats, Flat, i);
-		if (flat->frames < 2)
-			continue;
-		flat->frame = (flat->frame + steps) % flat->frames;
-		lrg_billboard_batch_set_material(self->billboards, flat->billboard,
-		                                 flat->first_material + flat->frame);
+			flat = &g_array_index(self->flats, Flat, i);
+			if (flat->frames < 2)
+				continue;
+			flat->frame = (flat->frame + steps) % flat->frames;
+		}
 	}
+
+	/* headless scenes never upload, so they do not ask the GPU for
+	 * textures they will not draw.  The material index still tracks
+	 * the logical frame (bind, below). */
+	if (self->uploaded) {
+		self->large_left = FLAT_LARGE_BUDGET;
+		upload_flat_textures(self);
+	}
+	bind_flat_materials(self);
+}
+
+/*
+ * classify_flat_material:
+ * A bundle texture whose header is at least 512x512 is large.  Loose
+ * files and the game's own art are not: they upload with the scene.
+ */
+static void
+classify_flat_material(
+	LfScene      *self,
+	FlatMaterial *fm
+){
+	guint w;
+	guint h;
+
+	if (fm->sized)
+		return;
+	fm->sized = TRUE;
+	fm->large = FALSE;
+	w = 0;
+	h = 0;
+	if (!lf_dfu_texture_size(lf_assets_get_vfs(self->assets), fm->archive, fm->record, fm->frame,
+	                         LF_DFU_TEXTURE_MAP_ALBEDO, &w, &h))
+		return;
+	if ((guint64)w * (guint64)h >= FLAT_EAGER_TEXELS)
+		fm->large = TRUE;
+}
+
+/* one material.  Failure is remembered so the warning is not repeated. */
+static void
+upload_one_material(
+	LfScene *self,
+	guint    index
+){
+	FlatMaterial *fm;
+	GrlTexture *texture;
+	g_autoptr(GError) tex_error = NULL;
+
+	fm = &g_array_index(self->materials, FlatMaterial, index);
+	if (fm->ready)
+		return;
+	texture = lf_assets_get_texture(self->assets, fm->archive, fm->record, fm->frame, TRUE,
+	                                &tex_error);
+	fm->ready = TRUE;
+	if (texture == NULL) {
+		g_warning("scene: flat TEXTURE.%03u %u-%u: %s", fm->archive, fm->record, fm->frame,
+		          tex_error != NULL ? tex_error->message : "no texture");
+		return;
+	}
+	lrg_billboard_batch_set_material_texture(self->billboards, index, texture);
 }
 
 /*
  * upload_flat_textures:
- * Gives every flat material that has none yet its GPU texture.  A
- * missing texture is logged and leaves that material untextured.
+ * Every small frame, then up to FLAT_LARGE_BUDGET large frames: the one
+ * each flat is on, then each flat's next frame.  large_left is the
+ * budget for this tick; callers that run in a loop share it.
  */
 static void
 upload_flat_textures(LfScene *self)
 {
 	guint m;
+	guint i;
 
-	for (m = self->textures_uploaded; m < self->materials->len; m++) {
+	for (m = 0; m < self->materials->len; m++) {
 		FlatMaterial *fm;
-		GrlTexture *texture;
-		g_autoptr(GError) tex_error = NULL;
 
 		fm = &g_array_index(self->materials, FlatMaterial, m);
-		texture = lf_assets_get_texture(self->assets, fm->archive, fm->record,
-		                                fm->frame, TRUE, &tex_error);
-		if (texture == NULL) {
-			g_warning("scene: flat TEXTURE.%03u %u-%u: %s",
-			          fm->archive, fm->record, fm->frame, tex_error->message);
+		if (fm->ready)
 			continue;
-		}
-		lrg_billboard_batch_set_material_texture(self->billboards, m, texture);
+		classify_flat_material(self, fm);
+		if (!fm->large)
+			upload_one_material(self, m);
 	}
-	self->textures_uploaded = self->materials->len;
+
+	for (i = 0; self->large_left > 0 && i < self->flats->len; i++) {
+		Flat *flat;
+		FlatMaterial *fm;
+		guint index;
+
+		flat = &g_array_index(self->flats, Flat, i);
+		index = flat->first_material + flat->frame;
+		if (index >= self->materials->len)
+			continue;
+		fm = &g_array_index(self->materials, FlatMaterial, index);
+		if (!fm->large || fm->ready)
+			continue;
+		upload_one_material(self, index);
+		self->large_left--;
+	}
+
+	for (i = 0; self->large_left > 0 && i < self->flats->len; i++) {
+		Flat *flat;
+		FlatMaterial *fm;
+		guint next;
+		guint index;
+
+		flat = &g_array_index(self->flats, Flat, i);
+		if (flat->frames < 2)
+			continue;
+		next = (flat->frame + 1u) % flat->frames;
+		index = flat->first_material + next;
+		if (index >= self->materials->len)
+			continue;
+		fm = &g_array_index(self->materials, FlatMaterial, index);
+		if (!fm->large || fm->ready)
+			continue;
+		upload_one_material(self, index);
+		self->large_left--;
+	}
+}
+
+/* the billboard shows the latest uploaded frame at or before the logical one */
+static guint
+shown_flat_frame(
+	LfScene     *self,
+	const Flat  *flat
+){
+	guint back;
+
+	for (back = 0; back < flat->frames; back++) {
+		guint cand;
+		FlatMaterial *fm;
+
+		cand = (flat->frame + flat->frames - back) % flat->frames;
+		if (flat->first_material + cand >= self->materials->len)
+			continue;
+		fm = &g_array_index(self->materials, FlatMaterial, flat->first_material + cand);
+		if (fm->ready)
+			return cand;
+	}
+	/* nothing uploaded yet: the material index still tracks the logical
+	 * frame, which is what animation did before any texture existed */
+	return flat->frame;
+}
+
+static void
+bind_flat_materials(LfScene *self)
+{
+	guint i;
+
+	for (i = 0; i < self->flats->len; i++) {
+		Flat *flat;
+		guint shown;
+
+		flat = &g_array_index(self->flats, Flat, i);
+		if (flat->frames == 0)
+			continue;
+		shown = shown_flat_frame(self, flat);
+		if (shown == flat->drawn_frame)
+			continue;
+		flat->drawn_frame = shown;
+		lrg_billboard_batch_set_material(self->billboards, flat->billboard,
+		                                 flat->first_material + shown);
+	}
 }
 
 /*
@@ -1221,7 +1374,13 @@ lf_scene_upload(
 
 	g_return_val_if_fail(LF_IS_SCENE(self), FALSE);
 
+	/* the first upload spends this tick's large-frame budget; a later
+	 * call does not grant another, so a repeat does not decode the
+	 * rest of a bundle's frames before the first drawn tick */
+	if (!self->uploaded)
+		self->large_left = FLAT_LARGE_BUDGET;
 	upload_flat_textures(self);
+	bind_flat_materials(self);
 	if (self->uploaded)
 		return TRUE;
 	if (!lf_model_batch_upload(self->models, error))
@@ -2282,6 +2441,7 @@ lf_scene_set_flat_look(
 	flat->shown_record = record;
 	flat->frames = frames;
 	flat->frame = 0;
+	flat->drawn_frame = 0;
 	flat->width = width;
 	flat->height = height;
 	flat->first_material = materials_for(self, archive, record, frames);
@@ -2296,8 +2456,10 @@ lf_scene_set_flat_look(
 		lrg_billboard_batch_set_visible(self->billboards, flat->billboard, !own && flat->visible);
 	}
 	self->content_serial++;
-	if (self->uploaded)
+	if (self->uploaded) {
 		upload_flat_textures(self);
+		bind_flat_materials(self);
+	}
 	return TRUE;
 }
 

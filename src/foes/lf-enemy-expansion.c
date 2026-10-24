@@ -369,12 +369,10 @@ archive_resolves(
 ){
 	g_autofree gchar *name = NULL;
 	g_autofree gchar *classic = NULL;
-	g_autofree gchar *frame = NULL;
 
 	if (archive <= 0)
 		return FALSE;
-	frame = lf_dfu_find_texture(vfs, (guint)archive, 0, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL);
-	if (frame != NULL)
+	if (lf_dfu_has_texture(vfs, (guint)archive, 0, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL))
 		return TRUE;
 	/* a private VFS without game data has no TEXTURE files to look at */
 	if (lf_vfs_get_arena2_path(vfs)[0] == '\0')

@@ -38,11 +38,12 @@ G_DECLARE_FINAL_TYPE(LfAssets, lf_assets, LF, ASSETS, GObject)
  *
  * Texture loading order for (archive, record, frame):
  *
- * 1. a replacement PNG found through the #LfVfs layers (replacement
+ * 1. a replacement found through the #LfVfs layers (replacement
  *    packs, then mods): Daggerfall Unity's `Textures/nnn_<record>-<frame>.png`,
  *    `Textures/TEXTURE.nnn_<record>-<frame>.png` or the older
- *    `textures/TEXTURE.nnn/<record>-<frame>.png` (lf_dfu_find_texture());
- *    an unreadable file is a warning and the original is used;
+ *    `textures/TEXTURE.nnn/<record>-<frame>.png` (lf_dfu_open_texture());
+ *    a bundle decodes in memory, a loose file is the PNG, and an
+ *    unreadable image is a warning and the original is used;
  * 2. otherwise the original frame decoded with ART_PAL.COL;
  * 3. then the %LF_HOOK_ASSET_TEXTURE transform hook runs with the
  *    #GrlImage as subject and fields "archive", "record", "frame",
@@ -208,7 +209,7 @@ lf_assets_is_custom_archive(
  * The frames a pack or mod provides for a record as Daggerfall Unity's
  * static billboards import them (TextureReplacement.
  * GetStaticBillboardMaterial): none unless frame 0 has a replacement
- * image (lf_dfu_find_texture()), then frames 0, 1, ... while the next
+ * image (lf_dfu_has_texture()), then frames 0, 1, ... while the next
  * one exists, up to 64.  Each frame is looked up on its own, so a loose
  * file above a bundle wins frame by frame.  Probed once per record.
  *

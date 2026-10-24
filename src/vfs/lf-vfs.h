@@ -215,6 +215,86 @@ lf_vfs_find_override_first(
 );
 
 /**
+ * lf_vfs_has_override_first:
+ * @self: an #LfVfs
+ * @candidates: (array zero-terminated=1): '/'-separated paths, the
+ *   preferred name first
+ * @out_owner: (out) (optional) (transfer none): owner of the overlay or
+ *   pack that matched
+ * @out_index: (out) (optional): the index in @candidates that matched,
+ *   -1 when none did
+ *
+ * As lf_vfs_find_override_first(), but only whether one of the names
+ * exists.  A bundle is asked with lf_vfs_source_contains(), so this
+ * does not decode pixels or write a cache file.
+ *
+ * Returns: %TRUE when a layer has one of @candidates
+ */
+gboolean
+lf_vfs_has_override_first(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	const gchar        **out_owner,
+	gint                *out_index
+);
+
+/**
+ * lf_vfs_override_image_size:
+ * @self: an #LfVfs
+ * @candidates: (array zero-terminated=1): '/'-separated paths, the
+ *   preferred name first
+ * @width: (out): the texture width
+ * @height: (out): the texture height
+ *
+ * The header size of the winning override when the layer that has it
+ * knows the size without reading pixels (a .dfmod texture).  A loose
+ * file wins the same way as lf_vfs_find_override_first() and then this
+ * returns %FALSE: its size is the image's, read by the caller.
+ *
+ * Returns: %TRUE when @width and @height were set
+ */
+gboolean
+lf_vfs_override_image_size(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	guint               *width,
+	guint               *height
+);
+
+/**
+ * lf_vfs_open_override:
+ * @self: an #LfVfs
+ * @candidates: (array zero-terminated=1): '/'-separated paths, the
+ *   preferred name first
+ * @out_rgba: (out) (transfer full) (nullable): RGBA8 pixels, top row
+ *   first, when a source decodes the winner
+ * @out_width: (out): width of @out_rgba, otherwise 0
+ * @out_height: (out): height of @out_rgba, otherwise 0
+ * @out_path: (out) (transfer full) (nullable): the loose file, when the
+ *   winner is a file on disk
+ * @out_owner: (out) (optional) (transfer none): owner of the winner
+ *
+ * The winning override, without writing a cache file.  A source decodes
+ * straight to @out_rgba.  A directory or pack yields @out_path.  Exactly
+ * one of the two is set when this returns %TRUE.  A source that has the
+ * name but cannot decode it is skipped (it warns once) and the next
+ * layer is tried, so a broken bundle neither hides a lower pack nor is
+ * exported to a PNG.
+ *
+ * Returns: %TRUE when an override was found
+ */
+gboolean
+lf_vfs_open_override(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	GBytes             **out_rgba,
+	guint               *out_width,
+	guint               *out_height,
+	gchar              **out_path,
+	const gchar        **out_owner
+);
+
+/**
  * lf_vfs_find_override_all:
  * @self: an #LfVfs
  * @relative: a '/'-separated path
