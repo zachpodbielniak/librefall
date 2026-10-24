@@ -645,8 +645,6 @@ material_df_texture(
 	guint                 *archive,
 	guint                 *record
 ){
-	g_autofree gchar *loose = NULL;
-
 	if (m->df_archive >= 0) {
 		*archive = (guint)m->df_archive;
 		*record = (guint)m->df_record;
@@ -657,9 +655,8 @@ material_df_texture(
 	 * (here: any texture override of the VFS) */
 	if (m->named_archive < 0)
 		return FALSE;
-	loose = lf_dfu_find_texture(lf_assets_get_vfs(assets), (guint)m->named_archive,
-	                            (guint)m->named_record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL);
-	if (loose == NULL)
+	if (!lf_dfu_has_texture(lf_assets_get_vfs(assets), (guint)m->named_archive,
+	                        (guint)m->named_record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL))
 		return FALSE;
 	*archive = (guint)m->named_archive;
 	*record = (guint)m->named_record;

@@ -415,6 +415,281 @@ lf_vfs_source_list_files(LfVfsSource *self)
 	return iface->list_files(self);
 }
 
+gboolean
+lf_vfs_source_contains(
+	LfVfsSource *self,
+	const gchar *relative
+){
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), FALSE);
+	g_return_val_if_fail(relative != NULL, FALSE);
+
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->contains == NULL)
+		return FALSE;
+	return iface->contains(self, relative);
+}
+
+gboolean
+lf_vfs_source_image_size(
+	LfVfsSource *self,
+	const gchar *relative,
+	guint       *width,
+	guint       *height
+){
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), FALSE);
+	g_return_val_if_fail(relative != NULL, FALSE);
+	g_return_val_if_fail(width != NULL && height != NULL, FALSE);
+
+	*width = 0;
+	*height = 0;
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->image_size == NULL)
+		return FALSE;
+	return iface->image_size(self, relative, width, height);
+}
+
+GBytes *
+lf_vfs_source_load_rgba(
+	LfVfsSource *self,
+	const gchar *relative,
+	guint       *width,
+	guint       *height,
+	GError     **error
+){
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), NULL);
+	g_return_val_if_fail(relative != NULL, NULL);
+	g_return_val_if_fail(width != NULL && height != NULL, NULL);
+	g_return_val_if_fail(error == NULL || *error == NULL, NULL);
+
+	*width = 0;
+	*height = 0;
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->load_rgba == NULL)
+		return NULL;
+	return iface->load_rgba(self, relative, width, height, error);
+}
+
+/*
+ * claim_path:
+ * How @relative sits in one overlay, without decoding.
+ *  1  a source has it (@out_path stays NULL)
+ *  0  a loose file has it (@out_path is that file when non-NULL)
+ * -1  this overlay does not have it
+ */
+static gint
+claim_path(
+	Overlay      *o,
+	const gchar  *relative,
+	gchar       **out_path
+){
+	if (o->source != NULL)
+		return lf_vfs_source_contains(o->source, relative) ? 1 : -1;
+
+	if (o->index != NULL) {
+		g_autofree gchar *key = NULL;
+		const gchar *found;
+
+		key = index_key(relative);
+		found = (const gchar *)g_hash_table_lookup(o->index, key);
+		if (found == NULL || !g_file_test(found, G_FILE_TEST_IS_REGULAR))
+			return -1;
+		if (out_path != NULL)
+			*out_path = g_strdup(found);
+		return 0;
+	}
+
+	{
+		gchar *path;
+
+		path = lf_fs_resolve_ci(o->directory, relative);
+		if (path == NULL || !g_file_test(path, G_FILE_TEST_IS_REGULAR)) {
+			g_free(path);
+			return -1;
+		}
+		if (out_path != NULL)
+			*out_path = path;
+		else
+			g_free(path);
+		return 0;
+	}
+}
+
+/* the first claim in @layer, top first; packs and mods share this walk */
+static gboolean
+first_claim(
+	GPtrArray            *layer,
+	const gchar * const  *candidates,
+	gint                 *out_claim,
+	Overlay             **out_overlay,
+	gint                 *out_index,
+	gchar               **out_path
+){
+	guint i;
+
+	for (i = layer->len; i > 0; i--) {
+		Overlay *o;
+		gint c;
+
+		o = (Overlay *)g_ptr_array_index(layer, i - 1);
+		for (c = 0; candidates[c] != NULL; c++) {
+			gint claim;
+
+			claim = claim_path(o, candidates[c], out_path);
+			if (claim < 0)
+				continue;
+			*out_claim = claim;
+			*out_overlay = o;
+			*out_index = c;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+gboolean
+lf_vfs_has_override_first(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	const gchar        **out_owner,
+	gint                *out_index
+){
+	gint claim;
+	gint index;
+	Overlay *overlay;
+
+	g_return_val_if_fail(LF_IS_VFS(self), FALSE);
+	g_return_val_if_fail(candidates != NULL, FALSE);
+
+	if (out_owner != NULL)
+		*out_owner = NULL;
+	if (out_index != NULL)
+		*out_index = -1;
+
+	overlay = NULL;
+	index = -1;
+	claim = -1;
+	if (!first_claim(self->packs, candidates, &claim, &overlay, &index, NULL) &&
+	    !first_claim(self->overlays, candidates, &claim, &overlay, &index, NULL))
+		return FALSE;
+	if (out_owner != NULL)
+		*out_owner = overlay->owner;
+	if (out_index != NULL)
+		*out_index = index;
+	return TRUE;
+}
+
+gboolean
+lf_vfs_override_image_size(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	guint               *width,
+	guint               *height
+){
+	gint claim;
+	gint index;
+	Overlay *overlay;
+
+	g_return_val_if_fail(LF_IS_VFS(self), FALSE);
+	g_return_val_if_fail(candidates != NULL, FALSE);
+	g_return_val_if_fail(width != NULL && height != NULL, FALSE);
+
+	*width = 0;
+	*height = 0;
+	overlay = NULL;
+	index = -1;
+	claim = -1;
+	/* the winner is the same layer find_override would pick; a loose
+	 * file has no header size, and a lower bundle must not answer for it */
+	if (!first_claim(self->packs, candidates, &claim, &overlay, &index, NULL) &&
+	    !first_claim(self->overlays, candidates, &claim, &overlay, &index, NULL))
+		return FALSE;
+	if (claim != 1)
+		return FALSE;
+	return lf_vfs_source_image_size(overlay->source, candidates[index], width, height);
+}
+
+gboolean
+lf_vfs_open_override(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	GBytes             **out_rgba,
+	guint               *out_width,
+	guint               *out_height,
+	gchar              **out_path,
+	const gchar        **out_owner
+){
+	GPtrArray *layers[2];
+	guint layer;
+
+	g_return_val_if_fail(LF_IS_VFS(self), FALSE);
+	g_return_val_if_fail(candidates != NULL, FALSE);
+	g_return_val_if_fail(out_rgba != NULL && out_path != NULL, FALSE);
+	g_return_val_if_fail(out_width != NULL && out_height != NULL, FALSE);
+
+	*out_rgba = NULL;
+	*out_path = NULL;
+	*out_width = 0;
+	*out_height = 0;
+	if (out_owner != NULL)
+		*out_owner = NULL;
+
+	layers[0] = self->packs;
+	layers[1] = self->overlays;
+	for (layer = 0; layer < 2; layer++) {
+		GPtrArray *stack;
+		guint i;
+
+		stack = layers[layer];
+		for (i = stack->len; i > 0; i--) {
+			Overlay *o;
+			gint c;
+
+			o = (Overlay *)g_ptr_array_index(stack, i - 1);
+			for (c = 0; candidates[c] != NULL; c++) {
+				g_autoptr(GError) error = NULL;
+				g_autoptr(GBytes) rgba = NULL;
+				gchar *path;
+				guint w;
+				guint h;
+				gint claim;
+
+				path = NULL;
+				claim = claim_path(o, candidates[c], &path);
+				if (claim < 0)
+					continue;
+				if (claim == 0) {
+					*out_path = path;
+					if (out_owner != NULL)
+						*out_owner = o->owner;
+					return TRUE;
+				}
+				g_free(path);
+				w = 0;
+				h = 0;
+				rgba = lf_vfs_source_load_rgba(o->source, candidates[c], &w, &h, &error);
+				if (rgba != NULL && w > 0 && h > 0) {
+					*out_rgba = (GBytes *)g_steal_pointer(&rgba);
+					*out_width = w;
+					*out_height = h;
+					if (out_owner != NULL)
+						*out_owner = o->owner;
+					return TRUE;
+				}
+				/* a source that has the name but cannot decode it:
+				 * warn once inside the source, then try the next
+				 * layer.  Do not export a PNG of the broken asset. */
+			}
+		}
+	}
+	return FALSE;
+}
+
 void
 lf_vfs_add_source(
 	LfVfs       *self,

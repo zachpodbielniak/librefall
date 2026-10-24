@@ -191,6 +191,33 @@ animals_teardown(Animals *a)
 	g_free(a->bundle);
 }
 
+/* PNGs under @dir.  A gameplay load of a bundle must not write any. */
+static guint
+count_pngs(const gchar *dir)
+{
+	GDir *handle;
+	const gchar *name;
+	guint n;
+
+	if (dir == NULL)
+		return 0;
+	handle = g_dir_open(dir, 0, NULL);
+	if (handle == NULL)
+		return 0;
+	n = 0;
+	while ((name = g_dir_read_name(handle)) != NULL) {
+		g_autofree gchar *full = NULL;
+
+		full = g_build_filename(dir, name, NULL);
+		if (g_file_test(full, G_FILE_TEST_IS_DIR))
+			n += count_pngs(full);
+		else if (g_str_has_suffix(name, ".png"))
+			n++;
+	}
+	g_dir_close(handle);
+	return n;
+}
+
 /* record 4 replaced with 8 frames: the flat runs through all 8 at 5 fps */
 static void
 test_replacement_frames(void)
@@ -215,6 +242,20 @@ test_replacement_frames(void)
 	g_assert_no_error(error);
 	g_assert_nonnull(last);
 	g_assert_cmpint(grl_image_get_width(last), ==, 2);
+	/* counting and decoding the bundle's frames must not export PNGs */
+	{
+		guint tw;
+		guint th;
+
+		tw = 0;
+		th = 0;
+		g_assert_true(lf_dfu_has_texture(a.vfs, 201, 4, 7, LF_DFU_TEXTURE_MAP_ALBEDO, NULL));
+		g_assert_false(lf_dfu_has_texture(a.vfs, 201, 4, 8, LF_DFU_TEXTURE_MAP_ALBEDO, NULL));
+		g_assert_true(lf_dfu_texture_size(a.vfs, 201, 4, 0, LF_DFU_TEXTURE_MAP_ALBEDO, &tw, &th));
+		g_assert_cmpuint(tw, ==, 2);
+		g_assert_cmpuint(th, ==, 2);
+		g_assert_cmpuint(count_pngs(lf_dfmod_get_cache_dir(a.mod)), ==, 0);
+	}
 
 	scene = lf_scene_new(a.assets, NULL);
 	g_assert_true(lf_scene_add_flat(scene, 201, 4, position, &error));
@@ -266,7 +307,7 @@ test_loose_wins(void)
 	g_assert_nonnull(found);
 	g_assert_cmpstr(owner, ==, "animal-frames");
 	g_clear_pointer(&found, g_free);
-	found = lf_dfu_find_texture(a.vfs, 201, 4, 1, LF_DFU_TEXTURE_MAP_ALBEDO, &owner);
+	g_assert_true(lf_dfu_has_texture(a.vfs, 201, 4, 1, LF_DFU_TEXTURE_MAP_ALBEDO, &owner));
 	g_assert_cmpstr(owner, ==, "dfmod:animals");
 
 	fresh = lf_assets_new(a.vfs, NULL);
@@ -275,6 +316,7 @@ test_loose_wins(void)
 	g_assert_cmpint(grl_image_get_width(image), ==, 3);
 	g_assert_cmpint(grl_image_get_height(image), ==, 5);
 	g_assert_cmpuint(lf_assets_get_flat_frame_count(fresh, 201, 4), ==, 6);
+	g_assert_cmpuint(count_pngs(lf_dfmod_get_cache_dir(a.mod)), ==, 0);
 	g_clear_object(&fresh);
 	animals_teardown(&a);
 }

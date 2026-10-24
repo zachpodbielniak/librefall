@@ -515,14 +515,89 @@ load_replacement_once(
 }
 
 /*
+ * image_from_hit:
+ * A replacement lf_dfu_open_texture() (or lf_vfs_open_override()) already
+ * resolved.  Bundle pixels become a #GrlImage with no PNG in between.
+ * A loose file is read as before.  @error NULL warns once and returns
+ * NULL; a set @error is filled and the caller warns.
+ */
+static GrlImage *
+image_from_hit(
+	LfAssets    *self,
+	GBytes      *rgba,
+	guint        width,
+	guint        height,
+	const gchar *path,
+	const gchar *owner,
+	GError     **error
+){
+	GrlImage *image;
+
+	if (rgba != NULL) {
+		image = grl_image_new_from_pixels((gint)width, (gint)height,
+		                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+		                                  (const guint8 *)g_bytes_get_data(rgba, NULL));
+		if (image == NULL) {
+			if (error != NULL && *error == NULL)
+				g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+				            "%s: cannot build the replacement image",
+				            owner != NULL ? owner : "bundle");
+			else if (error == NULL)
+				g_warning("replacements: %s: cannot build the replacement image; "
+				          "using the original", owner != NULL ? owner : "bundle");
+		}
+		return image;
+	}
+	if (path == NULL)
+		return NULL;
+	if (error != NULL)
+		return lf_assets_load_replacement_png(path, owner, error);
+	return load_replacement_once(self, path, owner);
+}
+
+/*
+ * open_texture_map:
+ * The pack or mod image for one TEXTURE frame and map.  Probes that
+ * only need to know the frame exists use lf_dfu_has_texture() instead,
+ * so counting frames does not decode them.
+ */
+static GrlImage *
+open_texture_map(
+	LfAssets        *self,
+	guint            archive,
+	guint            record,
+	guint            frame,
+	LfDfuTextureMap  map,
+	const gchar    **out_owner,
+	GError         **error
+){
+	g_autoptr(GBytes) rgba = NULL;
+	g_autofree gchar *path = NULL;
+	const gchar *owner;
+	guint width;
+	guint height;
+
+	owner = NULL;
+	width = 0;
+	height = 0;
+	if (!lf_dfu_open_texture(self->vfs, archive, record, frame, map, &rgba, &width, &height,
+	                         &path, &owner))
+		return NULL;
+	if (out_owner != NULL)
+		*out_owner = owner;
+	return image_from_hit(self, rgba, width, height, path, owner, error);
+}
+
+/*
  * custom_record:
  * What the packs provide for @record of custom archive @archive
  * (TextureReplacement.LoadFromCacheOrImport and the frame loop of
  * GetStaticBillboardMaterial, Daggerfall Unity, MIT, Copyright (C)
- * 2009-2023 Daggerfall Workshop): frame 0's image gives the size, the
- * frames run while `<archive>_<record>-<frame>.png` exists.  Probed
- * once; a record no pack has is reported once and remembered as
- * missing.
+ * 2009-2023 Daggerfall Workshop): the size is the bundle header when
+ * it has one, otherwise frame 0's image, and the frames run while
+ * `<archive>_<record>-<frame>.png` exists.  Existence does not decode.
+ * Probed once; a record no pack has is reported once and remembered
+ * as missing.
  */
 static const CustomRecord *
 custom_record(
@@ -530,12 +605,13 @@ custom_record(
 	guint     archive,
 	guint     record
 ){
-	g_autofree gchar *path = NULL;
 	g_autoptr(GrlImage) image = NULL;
 	CustomRecord *custom;
 	const gchar *owner;
 	guint64 *key;
 	guint64 k;
+	guint width;
+	guint height;
 
 	k = (guint64)archive << 32 | (guint64)record;
 	custom = (CustomRecord *)g_hash_table_lookup(self->custom_records, &k);
@@ -544,25 +620,35 @@ custom_record(
 
 	custom = g_new0(CustomRecord, 1);
 	owner = NULL;
-	path = lf_dfu_find_texture(self->vfs, archive, record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, &owner);
-	if (path != NULL)
-		image = load_replacement_once(self, path, owner);
-	if (image != NULL) {
+	width = 0;
+	height = 0;
+	if (lf_dfu_texture_size(self->vfs, archive, record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, &width,
+	                        &height)) {
 		custom->found = TRUE;
-		custom->width = (guint)grl_image_get_width(image);
-		custom->height = (guint)grl_image_get_height(image);
+		custom->width = width;
+		custom->height = height;
+		(void)lf_dfu_has_texture(self->vfs, archive, record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, &owner);
+	} else if (lf_dfu_has_texture(self->vfs, archive, record, 0, LF_DFU_TEXTURE_MAP_ALBEDO,
+	                              &owner)) {
+		/* a loose PNG (or a bundle image with no header size) */
+		image = open_texture_map(self, archive, record, 0, LF_DFU_TEXTURE_MAP_ALBEDO, &owner,
+		                         NULL);
+		if (image != NULL) {
+			custom->found = TRUE;
+			custom->width = (guint)grl_image_get_width(image);
+			custom->height = (guint)grl_image_get_height(image);
+		}
+	}
+	if (custom->found) {
 		custom->frames = 1;
 		while (custom->frames < CUSTOM_MAX_FRAMES) {
-			g_autofree gchar *next = NULL;
-
-			next = lf_dfu_find_texture(self->vfs, archive, record, custom->frames,
-			                           LF_DFU_TEXTURE_MAP_ALBEDO, NULL);
-			if (next == NULL)
+			if (!lf_dfu_has_texture(self->vfs, archive, record, custom->frames,
+			                        LF_DFU_TEXTURE_MAP_ALBEDO, NULL))
 				break;
 			custom->frames++;
 		}
 		g_debug("assets: custom flat %u-%u from %s (%ux%u, %u frame(s))", archive, record,
-		        owner != NULL ? owner : path, custom->width, custom->height, custom->frames);
+		        owner != NULL ? owner : "pack", custom->width, custom->height, custom->frames);
 	} else {
 		g_message("assets: custom flat archive %u record %u: no pack or mod provides a readable "
 		          "Textures/%u_%u-0.png; its flats are skipped", archive, record, archive, record);
@@ -651,17 +737,15 @@ lf_assets_get_replacement_frame_count(
 
 	frames = 0;
 	while (frames < CUSTOM_MAX_FRAMES) {
-		g_autofree gchar *path = NULL;
 		const gchar *owner;
 
 		owner = NULL;
-		path = lf_dfu_find_texture(self->vfs, archive, record, frames, LF_DFU_TEXTURE_MAP_ALBEDO,
-		                           &owner);
-		if (path == NULL)
+		if (!lf_dfu_has_texture(self->vfs, archive, record, frames, LF_DFU_TEXTURE_MAP_ALBEDO,
+		                        &owner))
 			break;
 		if (frames == 0)
 			g_debug("assets: TEXTURE.%03u record %u frames come from %s", archive, record,
-			        owner != NULL ? owner : path);
+			        owner != NULL ? owner : "pack");
 		frames++;
 	}
 	key = g_new(guint64, 1);
@@ -693,10 +777,7 @@ lf_assets_get_custom_record_count(
 		return GPOINTER_TO_UINT(stored) - 1;
 	records = 0;
 	while (records < CUSTOM_MAX_RECORDS) {
-		g_autofree gchar *path = NULL;
-
-		path = lf_dfu_find_texture(self->vfs, archive, records, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL);
-		if (path == NULL)
+		if (!lf_dfu_has_texture(self->vfs, archive, records, 0, LF_DFU_TEXTURE_MAP_ALBEDO, NULL))
 			break;
 		records++;
 	}
@@ -712,12 +793,24 @@ lf_assets_load_img_replacement(
 	g_autofree gchar *path = NULL;
 	const gchar *owner;
 
+	g_autofree gchar *relative = NULL;
+	g_autoptr(GBytes) rgba = NULL;
+	const gchar *candidates[2];
+	guint width;
+	guint height;
+
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
 	g_return_val_if_fail(file != NULL, NULL);
 
+	relative = g_strdup_printf(LF_DFU_IMG_DIR "/%s.png", file);
+	candidates[0] = relative;
+	candidates[1] = NULL;
 	owner = NULL;
-	path = lf_dfu_find_image(self->vfs, file, &owner);
-	return path != NULL ? load_replacement_once(self, path, owner) : NULL;
+	width = 0;
+	height = 0;
+	if (!lf_vfs_open_override(self->vfs, candidates, &rgba, &width, &height, &path, &owner))
+		return NULL;
+	return image_from_hit(self, rgba, width, height, path, owner, NULL);
 }
 
 GrlImage *
@@ -731,12 +824,29 @@ lf_assets_load_cif_replacement(
 	g_autofree gchar *path = NULL;
 	const gchar *owner;
 
+	g_autofree gchar *relative = NULL;
+	g_autoptr(GBytes) rgba = NULL;
+	const gchar *metal;
+	const gchar *candidates[2];
+	guint width;
+	guint height;
+
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
 	g_return_val_if_fail(file != NULL, NULL);
 
+	metal = lf_dfu_metal_name(material);
+	if (metal != NULL)
+		relative = g_strdup_printf(LF_DFU_CIFRCI_DIR "/%s_%u-%u_%s.png", file, record, frame, metal);
+	else
+		relative = g_strdup_printf(LF_DFU_CIFRCI_DIR "/%s_%u-%u.png", file, record, frame);
+	candidates[0] = relative;
+	candidates[1] = NULL;
 	owner = NULL;
-	path = lf_dfu_find_cif(self->vfs, file, record, frame, lf_dfu_metal_name(material), &owner);
-	return path != NULL ? load_replacement_once(self, path, owner) : NULL;
+	width = 0;
+	height = 0;
+	if (!lf_vfs_open_override(self->vfs, candidates, &rgba, &width, &height, &path, &owner))
+		return NULL;
+	return image_from_hit(self, rgba, width, height, path, owner, NULL);
 }
 
 GrlImage *
@@ -749,22 +859,20 @@ lf_assets_load_texture_image(
 	GError   **error
 ){
 	g_autoptr(GrlImage) image = NULL;
-	g_autofree gchar *override = NULL;
 	const gchar *owner;
+	gboolean replaced;
 
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
 
-	/* 1. a pack's or mod's replacement (DFU names first) */
+	/* 1. a pack's or mod's replacement (DFU names first).  A bundle
+	 * decodes in memory; find_texture() would also write a cache PNG. */
 	owner = NULL;
-	override = lf_dfu_find_texture(self->vfs, archive, record, frame, LF_DFU_TEXTURE_MAP_ALBEDO,
-	                               &owner);
-	if (override != NULL) {
-		image = load_replacement_once(self, override, owner);
-		if (image != NULL)
-			g_debug("assets: TEXTURE.%03u %u-%u replaced by %s", archive, record, frame,
-			        override);
-		else
-			g_clear_pointer(&override, g_free);
+	replaced = FALSE;
+	image = open_texture_map(self, archive, record, frame, LF_DFU_TEXTURE_MAP_ALBEDO, &owner, NULL);
+	if (image != NULL) {
+		replaced = TRUE;
+		g_debug("assets: TEXTURE.%03u %u-%u replaced by %s", archive, record, frame,
+		        owner != NULL ? owner : "pack");
 	}
 
 	/* 2. the original data */
@@ -785,7 +893,7 @@ lf_assets_load_texture_image(
 		lf_hook_event_set_int(event, "record", record);
 		lf_hook_event_set_int(event, "frame", frame);
 		lf_hook_event_set_boolean(event, "cutout", cutout);
-		lf_hook_event_set_boolean(event, "override", override != NULL);
+		lf_hook_event_set_boolean(event, "override", replaced);
 		lf_hook_event_set_subject(event, image);
 		lf_hook_bus_emit(self->hooks, event);
 
@@ -940,19 +1048,9 @@ lf_assets_load_window_mask(
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
 
 	/* a pack's _Emission map takes the mask's place */
-	{
-		g_autofree gchar *path = NULL;
-		const gchar *owner;
-
-		owner = NULL;
-		path = lf_dfu_find_texture(self->vfs, archive, record, frame,
-		                           LF_DFU_TEXTURE_MAP_EMISSION, &owner);
-		if (path != NULL) {
-			image = load_replacement_once(self, path, owner);
-			if (image != NULL)
-				return image;
-		}
-	}
+	image = open_texture_map(self, archive, record, frame, LF_DFU_TEXTURE_MAP_EMISSION, NULL, NULL);
+	if (image != NULL)
+		return image;
 
 	file = lf_assets_get_texture_file(self, archive, error);
 	if (file == NULL)
@@ -1032,10 +1130,8 @@ lf_assets_get_material_map(
 	guint             frame,
 	LfDfuTextureMap   map
 ){
-	g_autofree gchar *path = NULL;
 	g_autoptr(GrlImage) image = NULL;
 	GrlTexture *texture;
-	const gchar *owner;
 	guint64 key;
 	guint64 *stored_key;
 
@@ -1048,10 +1144,7 @@ lf_assets_get_material_map(
 	if (g_hash_table_lookup_extended(self->textures, &key, NULL, (gpointer *)&texture))
 		return texture;
 
-	owner = NULL;
-	path = lf_dfu_find_texture(self->vfs, archive, record, frame, map, &owner);
-	if (path != NULL)
-		image = load_replacement_once(self, path, owner);
+	image = open_texture_map(self, archive, record, frame, map, NULL, NULL);
 	texture = NULL;
 	if (image != NULL) {
 		texture = grl_texture_new_from_image(image);
@@ -1086,7 +1179,6 @@ lf_assets_load_sprite_glow(
 	guint      frame,
 	GError   **error
 ){
-	g_autofree gchar *path = NULL;
 	g_autoptr(GrlImage) map = NULL;
 	const gchar *owner;
 	const guint8 *src;
@@ -1099,17 +1191,15 @@ lf_assets_load_sprite_glow(
 	g_return_val_if_fail(LF_IS_ASSETS(self), NULL);
 
 	owner = NULL;
-	path = lf_dfu_find_texture(self->vfs, archive, record, frame, LF_DFU_TEXTURE_MAP_EMISSION, &owner);
-	if (path == NULL)
-		return NULL;
-	map = lf_assets_load_replacement_png(path, owner, error);
+	map = open_texture_map(self, archive, record, frame, LF_DFU_TEXTURE_MAP_EMISSION, &owner, error);
 	if (map == NULL)
 		return NULL;
 	n = (gsize)grl_image_get_width(map) * (gsize)grl_image_get_height(map);
 	size = 0;
 	src = grl_image_get_pixels(map, &size);
 	if (src == NULL || size < n * 4) {
-		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: no RGBA pixels", path);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "%s: no RGBA pixels",
+		            owner != NULL ? owner : "emission map");
 		return NULL;
 	}
 	rgba = (guint8 *)g_malloc(n * 4);

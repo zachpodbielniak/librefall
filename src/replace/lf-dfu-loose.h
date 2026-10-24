@@ -131,6 +131,93 @@ lf_dfu_find_texture(
 );
 
 /**
+ * lf_dfu_has_texture:
+ * @vfs: the filesystem
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @map: which map
+ * @out_owner: (out) (optional) (transfer none): the pack or mod it
+ *   came from
+ *
+ * Whether lf_dfu_find_texture() would find a file.  Does not decode
+ * pixels and does not write a cache file: a frame count can walk every
+ * frame of a bundle this way.
+ *
+ * Returns: %TRUE when a pack or mod provides the frame
+ */
+gboolean
+lf_dfu_has_texture(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	const gchar     **out_owner
+);
+
+/**
+ * lf_dfu_texture_size:
+ * @vfs: the filesystem
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @map: which map
+ * @width: (out): the texture width
+ * @height: (out): the texture height
+ *
+ * The winning override's size when it is known without reading pixels
+ * (a .dfmod texture's Unity header).  A loose PNG returns %FALSE; the
+ * caller reads the image.
+ *
+ * Returns: %TRUE when @width and @height were set
+ */
+gboolean
+lf_dfu_texture_size(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	guint            *width,
+	guint            *height
+);
+
+/**
+ * lf_dfu_open_texture:
+ * @vfs: the filesystem
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @map: which map
+ * @out_rgba: (out) (transfer full) (nullable): RGBA8 pixels when a
+ *   bundle decodes the winner
+ * @out_width: (out): width of @out_rgba, otherwise 0
+ * @out_height: (out): height of @out_rgba, otherwise 0
+ * @out_path: (out) (transfer full) (nullable): the loose file, when the
+ *   winner is a file on disk
+ * @out_owner: (out) (optional) (transfer none): the pack or mod
+ *
+ * The replacement image, without writing a cache PNG.  Exactly one of
+ * @out_rgba and @out_path is set when this returns %TRUE.
+ *
+ * Returns: %TRUE when a pack or mod provides the frame
+ */
+gboolean
+lf_dfu_open_texture(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	GBytes          **out_rgba,
+	guint            *out_width,
+	guint            *out_height,
+	gchar           **out_path,
+	const gchar     **out_owner
+);
+
+/**
  * lf_dfu_find_image:
  * @vfs: the filesystem
  * @file: an ARENA2 image name such as "INVE00I0.IMG"
