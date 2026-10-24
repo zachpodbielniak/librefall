@@ -8,7 +8,7 @@
 
 * Overview
 
-Unit U14.3 of [[file:../design/m14-contract.org][m14-contract.org]].  Seven additions to how the outside world looks, each behind its own =video.*= option and all off by default, so a plain run is the base game pixel for pixel.  The generic parts live upstream in libregnum (=docs/modules/graphics/world-look.org= there: =LrgTerrainDetail=, =LrgWaterSurface=, =LrgGrassField=, =LrgTreeMesh=, =LrgHorizonRing=, and =LrgHeatHaze= in its post effects); librefall's =LfWorldLook= (=src/look/lf-world-look.h=) decides what is on, feeds them Daggerfall's data (tilemaps, climates, WOODS.WLD, nature billboards, window masks) and says when they are rebuilt.
+Unit U14.3 of [[file:../design/m14-contract.org][m14-contract.org]].  Additions to how the outside world looks, each behind its own =video.*= option.  =video.distant-terrain= is on by default.  The others are off, so a plain run is the base game except for that distant land.  The generic parts live upstream in libregnum (=docs/modules/graphics/world-look.org= there: =LrgTerrainDetail=, =LrgWaterSurface=, =LrgGrassField=, =LrgTreeMesh=, =LrgHorizonRing=, and =LrgHeatHaze= in its post effects); librefall's =LfWorldLook= (=src/look/lf-world-look.h=) decides what is on, feeds them Daggerfall's data (tilemaps, climates, WOODS.WLD, nature billboards, window masks) and says when they are rebuilt.
 
 | Option | Default | What it does |
 |--------+---------+--------------|
@@ -16,6 +16,7 @@ Unit U14.3 of [[file:../design/m14-contract.org][m14-contract.org]].  Seven addi
 | =video.windows= | =classic= | =real=: building windows as glass: rooms glowing behind them at night (each window its own, some dark, some flickering), the sky and sun reflected by day |
 | =video.heat-haze= | =false= | a shimmer about the horizon when the air is hot (by climate, hour, season and weather) |
 | =video.horizon-ring= | =false= | the distant land beyond the streamed terrain as a low-detail ring, fading into an aerial haze |
+| =video.distant-terrain= | =true= | that ring, with each map pixel that holds a location drawn brighter; on turns the ring on |
 | =video.horizon-distance= | =8= | how many map pixels the ring reaches beyond the streamed terrain |
 | =video.landforms= | =false= | rolling hills, ridges and gullies added to the wilderness heights |
 | =video.landform-relief= | =10= | the largest rise or fall the landforms add, in metres |
@@ -76,6 +77,8 @@ Since U14.10, with =survival.enabled= on (M13's U13.7) the haze comes from the s
 =video.horizon-ring=, =video.horizon-distance=.  =LrgHorizonRing= builds an annulus from just inside the streamed terrain's edge (the draw distance less half a pixel) to =video.horizon-distance= map pixels beyond it: 128 segments, 14 rings spaced geometrically, centred on the player's map pixel and rebuilt when it changes (or the origin, the distance or the season does).  Each vertex samples WOODS.WLD: the small height map bilinear between pixel centres times =LF_TERRAIN_BASE_HEIGHT_SCALE= plus the pixel's mean relief times =LF_TERRAIN_NOISE_MAP_SCALE=, never below the ocean, times the terrain scale (the classic heights without their bicubic detail); its colour comes from the climate (sand, rock, grass, swamp, the sea; snow in winter) with a little variation per pixel.  The inner edge is sunk 30 m so the streamed terrain covers the seam.
 
 The ring is drawn with the lighting's shader: lit like the terrain and fogged by the lighting's fog.  That fog is the aerial haze: =lf_overworld_get_view_reach()= is the ring's outer edge when the ring is on, the far plane follows it, and the clear-weather linear fog that used to end at the draw distance now ends at the ring's edge (=lf_lighting_update()=), so near land is clear, distant land fades into the sky's horizon colour and the ring's far edge is fully hazed.  Rain, snow and heavy fog keep their exponential fog, which hides the ring as it should.
+
+=video.distant-terrain= (on) is that same ring with one addition: a map pixel that holds a location is drawn 48 levels brighter in each of red, green and blue (=lf_world_look_brighten_place()=).  It turns =video.horizon-ring= on for the view.  The distance stays =video.horizon-distance=.  Medium, High and Ultra set it on; Low sets it off.  This is librefall's reading of Distant Terrain's public description (low-poly land beyond the near terrain, blended into the sky, a location as a brighter spot).  No file of that mod is read or shipped ([[file:../licenses.org][licenses.org]]).
 
 * Landforms
 

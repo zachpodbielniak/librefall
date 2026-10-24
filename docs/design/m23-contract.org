@@ -258,7 +258,7 @@ U23.6 runs, with zero warnings: =make clean all=, =make tests=, =make gir=, the 
 - Mods the two films name that this list does not.
 - Porting a pack's C#, its prefab editor or its QGIS kit.
 - Writing World of Daggerfall's locations, Beautiful Cities' blocks or Fishguard's village ourselves.
-- DaggerBlood, Longer Loiter, Bossfall, DREAM.
+- DaggerBlood, Longer Loiter, Bossfall.  DREAM is the player's pack (=world-pack.dream=).  Distant Terrain is =video.distant-terrain= on the horizon ring.
 - Lives of Raiders' unshipped kidnapping, smuggling and ransom.
 - Online play of any of these.  A realm keeps the classic rules until a later milestone says otherwise.
 - Binding Y, or any other key a classic game already uses, to chalk.

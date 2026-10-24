@@ -79,6 +79,8 @@
 #define RING_SEGMENTS       (128u)
 #define RING_RINGS          (14u)
 #define RING_SINK           (30.0f)
+/* how much a location's distant sample is lifted toward white */
+#define PLACE_LIFT          (48)
 
 /* windows: the rooms behind the glass (interior mapping on a world grid
  * of rooms this size), and the glass fades out with distance */
@@ -264,6 +266,7 @@ struct _LfWorldLook {
 	gint                 ring_distance;
 	gfloat               ring_inner;
 	gboolean             ring_winter;
+	gboolean             ring_marks;
 
 	/* windows */
 	GrlShader           *window_shader;
@@ -304,6 +307,7 @@ lf_world_look_settings_from_config(
 	             "video-heat-haze", &out->heat_haze,
 	             "video-horizon-ring", &out->horizon_ring,
 	             "video-horizon-distance", &out->horizon_distance,
+	             "video-distant-terrain", &out->distant_terrain,
 	             "video-landforms", &out->landforms,
 	             "video-landform-relief", &out->landform_relief,
 	             "video-grass", &out->grass,
@@ -313,6 +317,9 @@ lf_world_look_settings_from_config(
 	out->water = (LfWaterLook)water;
 	out->windows = (LfWindowLook)windows;
 	out->trees = (LfTreeLook)trees;
+	/* the distant-land option is the ring plus location marks */
+	if (out->distant_terrain)
+		out->horizon_ring = TRUE;
 }
 
 gboolean
@@ -321,7 +328,18 @@ lf_world_look_settings_is_classic(const LfWorldLookSettings *settings)
 	g_return_val_if_fail(settings != NULL, TRUE);
 	return settings->water == LF_WATER_LOOK_CLASSIC && settings->windows == LF_WINDOW_LOOK_CLASSIC &&
 	       settings->trees == LF_TREE_LOOK_CLASSIC && !settings->heat_haze &&
-	       !settings->horizon_ring && !settings->landforms && !settings->grass;
+	       !settings->horizon_ring && !settings->distant_terrain &&
+	       !settings->landforms && !settings->grass;
+}
+
+void
+lf_world_look_brighten_place(guint8 rgba[4])
+{
+	g_return_if_fail(rgba != NULL);
+
+	rgba[0] = (guint8)MIN((gint)rgba[0] + PLACE_LIFT, 255);
+	rgba[1] = (guint8)MIN((gint)rgba[1] + PLACE_LIFT, 255);
+	rgba[2] = (guint8)MIN((gint)rgba[2] + PLACE_LIFT, 255);
 }
 
 gdouble
@@ -2141,6 +2159,7 @@ typedef struct {
 	gfloat       scale;
 	gboolean     winter;
 	GHashTable  *large;   /* pixel key -> mean of the inner 3 x 3 relief, + 1 */
+	GHashTable  *places;  /* pixel keys that hold a location, or NULL */
 } RingCtx;
 
 static gfloat
@@ -2214,6 +2233,52 @@ ring_colour(
 	rgba[1] = (guint8)CLAMP(c[1] + jitter, 0, 255);
 	rgba[2] = (guint8)CLAMP(c[2] + jitter, 0, 255);
 	rgba[3] = 255;
+	if (ctx->places != NULL &&
+	    g_hash_table_lookup(ctx->places, pixel_key(px, py)) != NULL)
+		lf_world_look_brighten_place(rgba);
+}
+
+/*
+ * place_pixels:
+ * One walk of every region's location list.  The low 20 bits of a
+ * location's map id are the map pixel (the same id the maps reader
+ * uses).  A region that will not load is skipped: the ring still draws.
+ */
+static GHashTable *
+place_pixels(LfMapsFile *maps)
+{
+	GHashTable *places;
+	guint n;
+	guint r;
+
+	places = g_hash_table_new(g_direct_hash, g_direct_equal);
+	if (!LF_IS_MAPS_FILE(maps))
+		return places;
+	n = lf_maps_file_get_region_count(maps);
+	for (r = 0; r < n; r++) {
+		g_autoptr(LfRegion) region = NULL;
+		g_autoptr(GError) error = NULL;
+		const LfLocationSummary *rows;
+		guint count;
+		guint i;
+
+		region = lf_maps_file_get_region(maps, r, &error);
+		if (region == NULL)
+			continue;
+		rows = lf_region_get_locations(region, &count);
+		if (rows == NULL)
+			continue;
+		for (i = 0; i < count; i++) {
+			gint x;
+			gint y;
+
+			lf_map_coords_get_pixel_from_pixel_id(rows[i].map_id & 0x000fffff, &x, &y);
+			if (x < 0 || y < 0 || x >= LF_MAP_PIXEL_WIDTH || y >= LF_MAP_PIXEL_HEIGHT)
+				continue;
+			g_hash_table_insert(places, pixel_key(x, y), GINT_TO_POINTER(1));
+		}
+	}
+	return places;
 }
 
 /*
@@ -2336,7 +2401,8 @@ draw_horizon(
 	distance = CLAMP(self->settings.horizon_distance, 1, 64);
 	if (!self->ring_built || px != self->ring_pixel[0] || py != self->ring_pixel[1] ||
 	    memcmp(origin, self->ring_origin, sizeof(origin)) != 0 || distance != self->ring_distance ||
-	    inner != self->ring_inner || self->winter != self->ring_winter) {
+	    inner != self->ring_inner || self->winter != self->ring_winter ||
+	    self->settings.distant_terrain != self->ring_marks) {
 		g_autoptr(GError) error = NULL;
 		RingCtx ctx;
 
@@ -2352,11 +2418,13 @@ draw_horizon(
 		ctx.scale = lf_terrain_sampler_get_terrain_scale(lf_overworld_get_sampler(overworld));
 		ctx.winter = self->winter;
 		ctx.large = g_hash_table_new(g_direct_hash, g_direct_equal);
+		ctx.places = self->settings.distant_terrain ? place_pixels(ctx.maps) : NULL;
 		if (!lrg_horizon_ring_build(self->ring, ((gdouble)px + 0.5) * LF_TERRAIN_SIZE,
 		                            ((gdouble)py + 0.5) * LF_TERRAIN_SIZE, origin[0], origin[1], origin[2],
 		                            ring_sample, &ctx, &error))
 			g_warning("world look: horizon ring: %s", error->message);
 		g_hash_table_unref(ctx.large);
+		g_clear_pointer(&ctx.places, g_hash_table_unref);
 		self->ring_built = TRUE;
 		self->ring_pixel[0] = px;
 		self->ring_pixel[1] = py;
@@ -2364,6 +2432,7 @@ draw_horizon(
 		self->ring_distance = distance;
 		self->ring_inner = inner;
 		self->ring_winter = self->winter;
+		self->ring_marks = self->settings.distant_terrain;
 	}
 	/* lit and fogged as the terrain: its fog is the aerial haze */
 	lrg_horizon_ring_draw(self->ring, lf_lighting_get_draw_shader());

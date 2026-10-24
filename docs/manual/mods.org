@@ -78,7 +78,7 @@ Decoded files are cached in =~/.cache/librefall/dfmod/= the first time the game 
 
 ** Downloading the packs
 
-The packs the M23 features draw with (World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard and the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals, Fixed Dungeon Exteriors) do not have to be copied anywhere by hand.  With your Nexus Mods API key in =~/.config/librefall/nexus-api-key= (=chmod 600=) or =$NEXUS_API_KEY=:
+The packs the M23 features draw with (World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard and the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals, Fixed Dungeon Exteriors, DREAM) do not have to be copied anywhere by hand.  DREAM mounts on its own once it is installed (=world-pack.dream= starts on).  With your Nexus Mods API key in =~/.config/librefall/nexus-api-key= (=chmod 600=) or =$NEXUS_API_KEY=:
 
 #+begin_src sh
 librefall --fetch-assets beautiful-cities     # and the seven packs it is built on
@@ -125,7 +125,7 @@ Mods that re-lay out towns, add forts or harbours, or change a building ship /wo
 
 Between mods, the one loaded later wins.  A broken file is skipped with a message and the classic data stays; =lf-dump worlddata --stats DIR= checks a directory.  =lf-dump worlddata ARENA2 --location NAME --out DIR= writes a classic town or block in this form, the starting point for an edit.  Everything (the town, the travel map, the automap, the building names, quests) sees the overridden world.  =mods.world-data= =false= ignores all of it.  Details: [[file:../mods/world-data.org][mods/world-data.org]]; the file format: [[file:../formats/world-data.org][formats/world-data.org]].
 
-The world packs of M23 are not shipped.  =world-pack.world-of-daggerfall=, =world-pack.beautiful-cities=, =world-pack.beautiful-villages=, =world-pack.windmills= and =world-pack.fishguard= (all off) require the files you already have; the loaders above are what apply them.  Beautiful Cities also requires the packs it is built on and refuses Visitable Crypts and Town Graveyard Dungeons.  =world.dungeon-exteriors= =matched= picks a dungeon exterior from the game's own blocks ([[file:../world/packs.org][world/packs.org]], [[file:../world/dungeon-exteriors.org][world/dungeon-exteriors.org]]).  With Windmills of Daggerfall mounted, the sails, the gear and the roller turn all day, and the sails loop the game's fire-daemon clip out to 500 m, with a one-frame gap each time that clip ends ([[file:../mods/models.org][mods/models.org]], "Spinning parts").
+The world packs of M23 are not shipped.  =world-pack.world-of-daggerfall=, =world-pack.beautiful-cities=, =world-pack.beautiful-villages=, =world-pack.windmills= and =world-pack.fishguard= (off) require the files you already have; the loaders above are what apply them.  =world-pack.dream= starts on and mounts DREAM when those files are installed.  Beautiful Cities also requires the packs it is built on and refuses Visitable Crypts and Town Graveyard Dungeons.  =world.dungeon-exteriors= =matched= picks a dungeon exterior from the game's own blocks ([[file:../world/packs.org][world/packs.org]], [[file:../world/dungeon-exteriors.org][world/dungeon-exteriors.org]]).  With Windmills of Daggerfall mounted, the sails, the gear and the roller turn all day, and the sails loop the game's fire-daemon clip out to 500 m, with a one-frame gap each time that clip ends ([[file:../mods/models.org][mods/models.org]], "Spinning parts").
 
 * Mod settings
 

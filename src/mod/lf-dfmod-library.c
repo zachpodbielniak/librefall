@@ -30,6 +30,7 @@ struct _LfDfmodLibrary {
 	GPtrArray *failures;     /* GError* */
 	GPtrArray *skipped;      /* gchar*, NULL-terminated */
 	gboolean   world_data;   /* mods.world-data: bundles' WorldData assets */
+	gboolean   mount_dream;  /* world-pack.dream: mount a bundle named DREAM */
 };
 
 G_DEFINE_FINAL_TYPE(LfDfmodLibrary, lf_dfmod_library, G_TYPE_OBJECT)
@@ -81,6 +82,8 @@ lf_dfmod_library_init(LfDfmodLibrary *self)
 	self->failures = g_ptr_array_new_with_free_func((GDestroyNotify)g_error_free);
 	self->skipped = new_skipped();
 	self->world_data = TRUE;
+	/* configure() reads the switch; until then a DREAM bundle still mounts */
+	self->mount_dream = TRUE;
 }
 
 LfDfmodLibrary *
@@ -245,6 +248,9 @@ add_asset_pack_dirs(
 		guint j;
 
 		manifest = (LfAssetManifest *)g_ptr_array_index(installed, i);
+		/* world-pack.dream off leaves the installed DREAM pack unmounted */
+		if (!self->mount_dream && g_strcmp0(manifest->id, "dream") == 0)
+			continue;
 		dirs = lf_asset_store_find_dirs_with_suffix(store, manifest->id, ".dfmod");
 		for (j = 0; dirs[j] != NULL; j++)
 			lf_dfmod_library_add_directory(self, dirs[j], FALSE);
@@ -273,6 +279,7 @@ lf_dfmod_library_configure(
 	             "dfmod-autodetect", &autodetect,
 	             "dfmod-disabled", &disabled,
 	             "mods-world-data", &self->world_data,
+	             "world-pack-dream", &self->mount_dream,
 	             "dfmod-vorbis-setups", &vorbis_setups,
 	             NULL);
 	/* a leading ~/ is the home directory; the stored options stay as written */
@@ -326,6 +333,34 @@ lf_dfmod_library_configure(
 	}
 	add_asset_pack_dirs(self, config);
 	return ok;
+}
+
+/* letters and digits only, so "DREAM.dfmod" and "DREAM - Linux" both match */
+static gboolean
+name_has_dream(const gchar *name)
+{
+	const gchar *needle = "dream";
+	guint matched;
+	gsize i;
+
+	if (name == NULL)
+		return FALSE;
+	matched = 0;
+	for (i = 0; name[i] != '\0'; i++) {
+		gchar c;
+
+		if (!g_ascii_isalnum(name[i]))
+			continue;
+		c = g_ascii_tolower(name[i]);
+		if (c == needle[matched]) {
+			matched++;
+			if (needle[matched] == '\0')
+				return TRUE;
+		} else {
+			matched = (c == needle[0]) ? 1 : 0;
+		}
+	}
+	return FALSE;
 }
 
 static gboolean
@@ -419,7 +454,7 @@ lf_dfmod_library_discover(
 
 			file = (const gchar *)g_ptr_array_index(files, k);
 			name = g_strndup(file, strlen(file) - 6);
-			if (is_disabled(self, name)) {
+			if (is_disabled(self, name) || (!self->mount_dream && name_has_dream(name))) {
 				g_ptr_array_insert(self->skipped, (gint)self->skipped->len - 1, g_strdup(name));
 				continue;
 			}

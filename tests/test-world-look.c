@@ -123,13 +123,18 @@ test_options(void)
 	g_autoptr(GError) error = NULL;
 	LfWorldLookSettings s;
 
-	/* the defaults are the base game */
+	/* distant terrain is on, and it turns the horizon ring on */
 	lf_world_look_settings_from_config(config, &s);
-	g_assert_true(lf_world_look_settings_is_classic(&s));
+	g_assert_true(s.distant_terrain && s.horizon_ring);
+	g_assert_false(lf_world_look_settings_is_classic(&s));
 	g_assert_cmpint(s.water, ==, LF_WATER_LOOK_CLASSIC);
 	g_assert_cmpint(s.windows, ==, LF_WINDOW_LOOK_CLASSIC);
 	g_assert_cmpint(s.trees, ==, LF_TREE_LOOK_CLASSIC);
-	g_assert_false(s.heat_haze || s.horizon_ring || s.landforms || s.grass);
+	g_assert_false(s.heat_haze || s.landforms || s.grass);
+	g_object_set(config, "video-distant-terrain", FALSE, NULL);
+	lf_world_look_settings_from_config(config, &s);
+	g_assert_true(lf_world_look_settings_is_classic(&s));
+	g_assert_false(s.distant_terrain || s.horizon_ring);
 	g_assert_cmpint(s.horizon_distance, ==, 8);
 	g_assert_cmpfloat(s.landform_relief, ==, 10.0);
 	g_assert_cmpfloat(lf_world_look_get_landform_relief(config), ==, 0.0);
@@ -575,6 +580,7 @@ test_look_lifetime(void)
 	g_assert_cmpuint(lf_world_look_get_grass_count(look), ==, 0);
 	g_assert_cmpuint(lf_world_look_get_water_vertex_count(look), ==, 0);
 	g_assert_cmpuint(lf_world_look_get_horizon_vertex_count(look), ==, 0);
+	g_object_set(config, "video-distant-terrain", FALSE, NULL);
 	g_assert_cmpfloat(lf_world_look_get_horizon_reach(look, 2000.0f), ==, 2000.0f);
 
 	/* the ring reaches its distance beyond the streamed terrain */
@@ -587,6 +593,13 @@ test_look_lifetime(void)
 	/* unloading what was never loaded is harmless */
 	lf_world_look_pixel_unloaded(look, 3, 4);
 	lf_world_look_release_gpu(look);
+
+	/* distant terrain is the ring, reached the same way */
+	g_object_set(config, "video-horizon-ring", FALSE, "video-distant-terrain", TRUE, NULL);
+	g_assert_cmpfloat_with_epsilon(lf_world_look_get_horizon_reach(look, 2000.0f),
+	                               2000.0f - LF_TERRAIN_SIZE * 0.5f + 4.0f * LF_TERRAIN_SIZE, 1e-3f);
+	lf_world_look_get_settings(look, &s);
+	g_assert_true(s.distant_terrain && s.horizon_ring);
 }
 
 /* gaps G8: river beds hold water: a pixel the channel crosses has levels
@@ -1058,6 +1071,45 @@ test_inland_water_volumes(void)
 	world_close(&w);
 }
 
+/* a location's distant sample is lifted; the option turns the ring on */
+static void
+test_distant_terrain(void)
+{
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(GError) error = NULL;
+	LfWorldLookSettings s;
+	guint8 rgba[4];
+
+	config = lf_config_new();
+	lf_world_look_settings_from_config(config, &s);
+	g_assert_true(s.distant_terrain);
+	g_assert_true(s.horizon_ring);
+	g_assert_false(lf_world_look_settings_is_classic(&s));
+
+	g_assert_true(lf_config_set_from_string(config, "video.distant-terrain", "false", &error));
+	g_assert_no_error(error);
+	lf_world_look_settings_from_config(config, &s);
+	g_assert_false(s.distant_terrain || s.horizon_ring);
+	g_assert_true(lf_world_look_settings_is_classic(&s));
+
+	g_assert_true(lf_config_set_from_string(config, "video.distant-terrain", "true", &error));
+	g_assert_no_error(error);
+	lf_world_look_settings_from_config(config, &s);
+	g_assert_true(s.distant_terrain);
+	g_assert_true(s.horizon_ring);
+	g_assert_false(lf_world_look_settings_is_classic(&s));
+
+	rgba[0] = 200;
+	rgba[1] = 210;
+	rgba[2] = 220;
+	rgba[3] = 255;
+	lf_world_look_brighten_place(rgba);
+	g_assert_cmpuint(rgba[0], ==, 248);
+	g_assert_cmpuint(rgba[1], ==, 255);
+	g_assert_cmpuint(rgba[2], ==, 255);
+	g_assert_cmpuint(rgba[3], ==, 255);
+}
+
 int
 main(
 	int    argc,
@@ -1066,6 +1118,7 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 
 	g_test_add_func("/world-look/options", test_options);
+	g_test_add_func("/world-look/distant-terrain", test_distant_terrain);
 	g_test_add_func("/world-look/landforms/sampler", test_landforms_sampler);
 	g_test_add_func("/world-look/landforms/collision-matches-visual", test_landforms_collision_matches_visual);
 	g_test_add_func("/world-look/trees/replace-billboards", test_trees_replace_billboards);

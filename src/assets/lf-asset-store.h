@@ -34,9 +34,10 @@ G_BEGIN_DECLS
 /**
  * LF_ASSET_STORE_MAX_BYTES:
  *
- * The default cap on the bytes one archive may extract to (4 GiB).
+ * The default cap on one archive, download and extracted (64 GiB).
+ * DREAM's Linux archive is larger than 4 GiB.
  */
-#define LF_ASSET_STORE_MAX_BYTES (G_GUINT64_CONSTANT(4) * 1024 * 1024 * 1024)
+#define LF_ASSET_STORE_MAX_BYTES (G_GUINT64_CONSTANT(64) * 1024 * 1024 * 1024)
 
 /**
  * LF_ASSET_STORE_MAX_ENTRIES:

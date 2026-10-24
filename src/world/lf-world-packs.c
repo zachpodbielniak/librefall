@@ -24,15 +24,17 @@ typedef struct {
 	const gchar *needle;
 	const gchar *needle_also; /* a second accepted spelling, or NULL */
 	const gchar *asset_id;    /* the asset-packs catalogue id, or NULL */
+	gboolean     when_present; /* on, and a missing pack does not fail the session */
 } PackName;
 
-/* the five switches, in the order a missing pack is reported */
+/* the switches, in the order a missing pack is reported */
 static const PackName switch_packs[] = {
-	{ "world-pack-world-of-daggerfall", "World of Daggerfall", "worldofdaggerfall", NULL, "world-of-daggerfall" },
-	{ "world-pack-beautiful-cities", "Beautiful Cities", "beautifulcities", NULL, "beautiful-cities" },
-	{ "world-pack-beautiful-villages", "Beautiful Villages", "beautifulvillages", NULL, "beautiful-villages" },
-	{ "world-pack-windmills", "Windmills", "windmills", NULL, "windmills" },
-	{ "world-pack-fishguard", "Fishguard", "fishguard", NULL, "fishguard" }
+	{ "world-pack-world-of-daggerfall", "World of Daggerfall", "worldofdaggerfall", NULL, "world-of-daggerfall", FALSE },
+	{ "world-pack-beautiful-cities", "Beautiful Cities", "beautifulcities", NULL, "beautiful-cities", FALSE },
+	{ "world-pack-beautiful-villages", "Beautiful Villages", "beautifulvillages", NULL, "beautiful-villages", FALSE },
+	{ "world-pack-windmills", "Windmills", "windmills", NULL, "windmills", FALSE },
+	{ "world-pack-fishguard", "Fishguard", "fishguard", NULL, "fishguard", FALSE },
+	{ "world-pack-dream", "DREAM", "dream", NULL, "dream", TRUE }
 };
 
 /*
@@ -42,18 +44,18 @@ static const PackName switch_packs[] = {
  * accepted under either spelling of the apostrophe.
  */
 static const PackName city_requires[] = {
-	{ NULL, "RMB Resource Pack", "rmbresource", NULL, "rmb-resource-pack" },
-	{ NULL, "Fixed Desert Architecture", "fixeddesert", NULL, "fixed-desert-architecture" },
-	{ NULL, "Daggerfall Expanded Textures", "expandedtextures", NULL, "expanded-textures" },
-	{ NULL, "DET Harvestable Crops", "harvestablecrops", NULL, "det-harvestable-crops" },
-	{ NULL, "Rosy's Resources", "rosysresources", "rosyresources", "rosys-resources" },
-	{ NULL, "New Paintings", "newpaintings", NULL, "new-paintings" }
+	{ NULL, "RMB Resource Pack", "rmbresource", NULL, "rmb-resource-pack", FALSE },
+	{ NULL, "Fixed Desert Architecture", "fixeddesert", NULL, "fixed-desert-architecture", FALSE },
+	{ NULL, "Daggerfall Expanded Textures", "expandedtextures", NULL, "expanded-textures", FALSE },
+	{ NULL, "DET Harvestable Crops", "harvestablecrops", NULL, "det-harvestable-crops", FALSE },
+	{ NULL, "Rosy's Resources", "rosysresources", "rosyresources", "rosys-resources", FALSE },
+	{ NULL, "New Paintings", "newpaintings", NULL, "new-paintings", FALSE }
 };
 
 /* refused over the city layouts: a message, not a mount on top */
 static const PackName city_refuses[] = {
-	{ NULL, "Visitable Crypts", "visitablecrypts", NULL, NULL },
-	{ NULL, "Town Graveyard Dungeons", "towngraveyard", NULL, NULL }
+	{ NULL, "Visitable Crypts", "visitablecrypts", NULL, NULL, FALSE },
+	{ NULL, "Town Graveyard Dungeons", "towngraveyard", NULL, NULL, FALSE }
 };
 
 /* letters and digits only, folded to lower case; the caller frees it */
@@ -441,6 +443,13 @@ lf_world_packs_check(
 		if (!enabled[i])
 			continue;
 		if (!pack_present(names, &switch_packs[i])) {
+			/* DREAM is on unless the player turned it off.  No files yet
+			 * is the usual case: keep the switch and start anyway. */
+			if (switch_packs[i].when_present) {
+				g_debug("world pack: %s is not installed; the session continues without it",
+				        switch_packs[i].title);
+				continue;
+			}
 			missing_pack(&switch_packs[i], dirs, error);
 			g_ptr_array_unref(names);
 			g_ptr_array_unref(dirs);

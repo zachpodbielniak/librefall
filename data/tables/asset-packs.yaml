@@ -133,3 +133,11 @@ data:
       match: "prefix"
       exclude: ["Android"]
       requires: []
+    - id: "dream"
+      name: "DREAM"
+      nexus-mod: 5
+      file: "Linux"
+      match: "contains"
+      exclude: ["Windows", "Mac", "OSX", "Android", "MCP", "90s", "Reshade", "SKY", "Hotfix"]
+      requires: []
+      option: "world-pack.dream"

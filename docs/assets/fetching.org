@@ -16,7 +16,7 @@ librefall --fetch-assets beautiful-cities    # one pack and the seven it is buil
 librefall --list-assets                      # what is installed, and which option turns it on
 #+end_src
 
-The packs then load by themselves the next time the game starts: nothing has to be copied into a Daggerfall Unity tree, and no =dfmod.mods-dir= is needed.  The option that turns a feature on (=world-pack.beautiful-cities=, =foes.expansion=) is still the player's choice.
+The packs then load by themselves the next time the game starts: nothing has to be copied into a Daggerfall Unity tree, and no =dfmod.mods-dir= is needed.  The option that turns a feature on (=world-pack.beautiful-cities=, =foes.expansion=) is still the player's choice.  =world-pack.dream= starts on and mounts DREAM when that pack is installed.
 
 Three pieces, all in =src/assets/=:
 
@@ -48,6 +48,7 @@ The store is separate from the client so everything on disk is testable without 
 | =enemy-expansion= | Daggerfall Enemy Expansion | 372 | starts "Daggerfall Enemy Expansion", not Android, not "Sans Spiders" | | =foes.expansion= |
 | =reanimated-animals= | Reanimated Animals | 804 | starts "Reanimated Animals (Linux)" | | =look.animal-frames= (empty) |
 | =fixed-dungeon-exteriors= | Fixed Dungeon Exteriors | 225 | starts "Fixed Dungeon Exteriors", not Android | | loads when installed; its =.dfmod= wins over =world.dungeon-exteriors= =matched= |
+| =dream= | DREAM | 5 | contains "Linux"; not Windows, Mac, OSX, Android, MCP, 90s, Reshade, SKY or Hotfix | | =world-pack.dream= |
 
 ** Finding My Religion is not included
 
@@ -146,7 +147,7 @@ Archives are untrusted input.  =lf_asset_store_install_archive()= unpacks with l
 - A symbolic link whose target is absolute or holds =..= fails the install (a link through another link can climb out even when its text looks inside, so =..= is refused outright).  A downward link is created, but nothing is ever written through one: every directory is opened with =O_NOFOLLOW= from a descriptor of the staging directory, and files are created with =O_EXCL | O_NOFOLLOW=.
 - A hard link must point at a file already extracted in the same archive.
 - A device, FIFO or socket fails the install.
-- At most =LF_ASSET_STORE_MAX_ENTRIES= (200000) entries and =LF_ASSET_STORE_MAX_BYTES= (4 GiB) extracted (=lf_asset_store_set_limits()=).
+- At most =LF_ASSET_STORE_MAX_ENTRIES= (200000) entries and =LF_ASSET_STORE_MAX_BYTES= (64 GiB) downloaded or extracted (=lf_asset_store_set_limits()=).
 
 Any failure removes the staging directory (without following links) and names the archive and the entry.
 
@@ -200,6 +201,7 @@ Every component of every installed pack's prefabs is now acted on (=/arena2/asse
 | =enemy-expansion= | works fully, checked against the pack's public (unlicensed, behaviour reference only) source by the enemy-expansion parity unit: several encounter tables per index picked per dungeon and per climate, the troll's corpse (spells only, no loot, ash or a new troll, its wait saved), the new enemies as quest foes, the emission maps glowing only where they say, =NoShadow=; its =DisableTrollRespawn= setting is changed in the Mods page's settings window and applies at once; =EquipmentTable= (Roleplay & Realism's per-class kits) is not applied, as the pack does without that mod ([[file:../entity/enemy-expansion.org][entity/enemy-expansion.org]]) |
 | =reanimated-animals= | works fully |
 | =fixed-dungeon-exteriors= | works fully |
+| =dream= | the player's bundle is applied by the existing =.dfmod= loader when =world-pack.dream= is on; nothing of the pack is shipped ([[file:../world/packs.org][world/packs.org]]) |
 
 Finding My Religion is not included (C# only, above).
 
