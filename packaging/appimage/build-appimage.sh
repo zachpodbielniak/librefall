@@ -23,7 +23,8 @@
 #
 #   1. a release build with PREFIX=/usr (libregnum, liblibrefall, the
 #      binaries, the typelibs); compiler temps go to build/tmp on the
-#      source volume (TMPDIR), not the image's /tmp;
+#      source volume (TMPDIR), not the image's /tmp, and g-ir-scanner's
+#      cache is disabled (it cannot be renamed onto the container root);
 #   2. `make install` of librefall and libregnum into an AppDir;
 #   3. every library ldd finds is bundled, except the host's own
 #      (excludelist: glibc, GPU drivers, display and sound stacks);
@@ -92,6 +93,15 @@ log () {
 # tree, which the compile is already writing.  /tmp and /var/tmp are
 # recreated for appimagetool; `make appimage` also mounts both as an
 # executable tmpfs, so those directories cannot be unlinked.
+#
+# g-ir-scanner pickles its include cache with tempfile, which follows
+# TMPDIR onto the bind-mounted source tree, then shutil.move's that file
+# to ~/.cache/g-ir-scanner on the container root.  os.rename returns
+# EXDEV.  Ubuntu 24.04's shutil then copies and raises FileNotFoundError,
+# and cachestore only ignores EACCES, so the GIR target aborts.  Release
+# job 6173 died that way on Libregnum-1.gir (the outer make reported
+# 127).  GI_SCANNER_DISABLE_CACHE makes CacheStore skip the cache.  A
+# one-shot image build does not read it back.
 prepare_compiler_tmp () {
 	local tmp="${SRC}/build/tmp"
 
@@ -100,6 +110,7 @@ prepare_compiler_tmp () {
 	export TMPDIR="${tmp}"
 	export TMP="${tmp}"
 	export TEMP="${tmp}"
+	export GI_SCANNER_DISABLE_CACHE=1
 }
 
 # is_excluded <library file name>

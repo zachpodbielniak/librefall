@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-23T22:45:00-04:00
+#+updated: 2026-10-24T01:10:00-04:00
 #+version: 0.1.0
 
 Both run on the =linux-amd64= runners in =git.podbielniak.com/zachpodbielniak/build-container:44= (privileged, so podman works inside), like gst's and immutablue's, and fetch the submodules recursively over HTTPS (the SSH URLs of =.gitmodules= rewritten with =url.insteadOf=).
@@ -25,7 +25,7 @@ There is no game data on the runners, so the real-data targets (=test-arena2=, =
 4. the Forgejo release of the tag (created when missing, through the API with =FORGEJO_TOKEN=) gets =librefall-VERSION-x86_64.AppImage= and its =.sha256=;
 5. =podman login quay.io= (=QUAY_USER=, =QUAY_TOKEN=, three tries with backoff), =make build-container=, =make push-container=: =quay.io/zachpodbielniak/librefall[-server]:VERSION= and =:VERSION-fedora44=.
 
-There is no "latest" or nightly build: every published file and image is a tagged version.  The job checks out that tag, so a packaging fix applies only to tags that contain it.  Job 6171 built the =v0.24.11= AppImage, then the smoke test failed because the runner had no =libGL.so.1=, =libX11.so.6=, or =libasound.so.2=.
+There is no "latest" or nightly build: every published file and image is a tagged version.  The job checks out that tag, so a packaging fix applies only to tags that contain it.  Job 6171 built the =v0.24.11= AppImage, then the smoke test failed because the runner had no =libGL.so.1=, =libX11.so.6=, or =libasound.so.2=.  Job 6173 (tag =v0.24.12=) failed =make appimage= while writing =Libregnum-1.gir=: =g-ir-scanner= could not move its cache from the bind-mounted =TMPDIR= onto the container root.  The AppImage build exports =GI_SCANNER_DISABLE_CACHE=1= ([[file:appimage.org][appimage.org]]).
 
 | Secret | Used for |
 |--------+----------|
