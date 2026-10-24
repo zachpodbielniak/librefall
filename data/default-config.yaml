@@ -118,6 +118,8 @@ video:
   aspect-correct-ui: false
   # On top of video.blood-decals (or with that option off): a floor pool that grows with the blow, a drip from the ceiling, and extra pools when the blow was more than the health left. Generated splats, no texture (M23)
   blood-fall: false
+  # Draw the distant land and mark each map pixel that holds a location with a brighter spot on it (turns video.horizon-ring on). On by default. Off leaves that ring to video.horizon-ring
+  distant-terrain: true
 
 camera:
   # Camera at startup: free, first-person or third-person [free, first-person, third-person]
@@ -200,6 +202,8 @@ world-pack:
   windmills: false
   # Require the player's Fishguard files (the Betony settlement) in the loose world-data directory or a mounted .dfmod (M23)
   fishguard: false
+  # Use the player's DREAM files (King of Worms' texture pack) when they are in the loose world-data directory, a mounted .dfmod or assets.dir. On by default: a missing pack does not stop the session, and off leaves an installed copy unmounted. Nothing of the pack is shipped
+  dream: true
 
 start:
   # New game start world map pixel X (109,158 is Privateer's Hold) [0 .. 999]

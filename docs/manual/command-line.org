@@ -95,7 +95,7 @@ These start a viewer of a place instead of a game (no character, no quests):
 
 * Asset packs
 
-The packs librefall can download for you from Nexus Mods with your own account: World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard, the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals and Fixed Dungeon Exteriors ([[file:../assets/fetching.org][assets/fetching.org]]).  They go to =assets.dir= (=~/.local/share/librefall/assets/=), one directory per pack, and load from there.  These flags need no game data and exit when done; =--install-asset= runs first, then =--fetch-assets=, then =--list-assets=.
+The packs librefall can download for you from Nexus Mods with your own account: World of Daggerfall, Beautiful Cities, Beautiful Villages, Windmills, Fishguard, the packs they are built on, Daggerfall Enemy Expansion, Reanimated Animals, Fixed Dungeon Exteriors and DREAM ([[file:../assets/fetching.org][assets/fetching.org]]).  They go to =assets.dir= (=~/.local/share/librefall/assets/=), one directory per pack, and load from there.  These flags need no game data and exit when done; =--install-asset= runs first, then =--fetch-assets=, then =--list-assets=.
 
 | Option | Effect |
 |--------+--------|

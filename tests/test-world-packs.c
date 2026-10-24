@@ -156,6 +156,7 @@ test_defaults_off(void)
 	gboolean villages;
 	gboolean windmills;
 	gboolean fishguard;
+	gboolean dream;
 
 	lf_ts_world_setup(&world);
 	g_object_get(world.config,
@@ -164,12 +165,15 @@ test_defaults_off(void)
 	             "world-pack-beautiful-villages", &villages,
 	             "world-pack-windmills", &windmills,
 	             "world-pack-fishguard", &fishguard,
+	             "world-pack-dream", &dream,
 	             NULL);
 	g_assert_false(wod);
 	g_assert_false(cities);
 	g_assert_false(villages);
 	g_assert_false(windmills);
 	g_assert_false(fishguard);
+	/* DREAM is on until the player turns it off; no files is not an error */
+	g_assert_true(dream);
 
 	/* an empty directory and every switch off: the session still starts */
 	g_free(make_pack_dir(&world));
@@ -329,6 +333,71 @@ test_graveyard_refused(void)
 }
 
 static void
+test_dream_present(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+
+	lf_ts_world_setup(&world);
+	write_northwatch(&world);
+	dir = g_build_filename(world.root, "WorldData", NULL);
+	touch(dir, "DREAM.dfmod");
+	g_object_set(world.config, "world-pack-dream", TRUE, NULL);
+
+	session = lf_session_new(world.config, world.hooks, world.vfs, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(session);
+	lf_ts_world_teardown(&world);
+}
+
+static void
+test_dream_absent(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	gboolean dream;
+
+	lf_ts_world_setup(&world);
+	dir = make_pack_dir(&world);
+	g_assert_nonnull(dir);
+	g_object_set(world.config, "world-pack-dream", TRUE, NULL);
+
+	session = lf_session_new(world.config, world.hooks, world.vfs, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(session);
+	g_object_get(world.config, "world-pack-dream", &dream, NULL);
+	g_assert_true(dream);
+	lf_ts_world_teardown(&world);
+}
+
+/* an explicit off stays off when the files are there */
+static void
+test_dream_off(void)
+{
+	LfTsWorld world;
+	g_autoptr(LfSession) session = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	gboolean dream;
+
+	lf_ts_world_setup(&world);
+	dir = make_pack_dir(&world);
+	touch(dir, "DREAM.dfmod");
+	g_object_set(world.config, "world-pack-dream", FALSE, NULL);
+
+	session = lf_session_new(world.config, world.hooks, world.vfs, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(session);
+	g_object_get(world.config, "world-pack-dream", &dream, NULL);
+	g_assert_false(dream);
+	lf_ts_world_teardown(&world);
+}
+
+static void
 test_broken_directory(void)
 {
 	LfTsWorld world;
@@ -369,5 +438,8 @@ main(
 	g_test_add_func("/world-packs/crypt-refused", test_crypt_refused);
 	g_test_add_func("/world-packs/graveyard-refused", test_graveyard_refused);
 	g_test_add_func("/world-packs/broken-directory", test_broken_directory);
+	g_test_add_func("/world-packs/dream-present", test_dream_present);
+	g_test_add_func("/world-packs/dream-absent", test_dream_absent);
+	g_test_add_func("/world-packs/dream-off", test_dream_off);
 	return g_test_run();
 }

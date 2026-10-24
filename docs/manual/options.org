@@ -120,6 +120,7 @@ The window and the renderer.  The window size, fullscreen, vsync, the frame cap 
 | =video.windows= | =classic= | classic, real | Building windows: classic (an even glow at night) or real (glass: rooms glowing behind the windows at night, each its own, some dark; the sky and the sun reflected by day) (M14) |
 | =video.heat-haze= | =false= | boolean | A heat shimmer about the horizon outside when the air is hot: deserts and the subtropics on sunny afternoons, by climate, hour, season and weather, or from the felt temperature when survival is on (M14) |
 | =video.horizon-ring= | =false= | boolean | Draw the distant land beyond the streamed terrain (a low-detail ring from the world map's heights and climates) fading into an aerial haze, instead of the fog's edge (M14) |
+| =video.distant-terrain= | =true= | boolean | Draw the distant land and mark each map pixel that holds a location with a brighter spot on it (turns video.horizon-ring on). On by default. Off leaves that ring to video.horizon-ring |
 | =video.horizon-distance= | =8= | 1 .. 64 | How many map pixels (819 m each) the horizon ring reaches beyond the streamed terrain (M14) |
 | =video.landforms= | =false= | boolean | Add rolling hills, ridges and gullies to the wilderness terrain (the same for everyone); towns, roads, water and the coast stay as they are, and what you walk on is what you see; from the next game or load (M14) |
 | =video.landform-relief= | =10= | 1 .. 40 | The largest rise or fall the landforms add, in metres (M14) |
@@ -184,7 +185,7 @@ The streamed world.  =view-distance= is the radius of world map pixels kept arou
 
 ** =world-pack=
 
-The player's location packs (M23, [[file:../world/packs.org][world/packs.org]]). All off: nothing is required and a plain run is unchanged. On, session start fails when that pack's files are not in the loose world-data directory or a mounted .dfmod, and the error names the pack and the directories that were searched. =beautiful-cities= also requires the RMB Resource Pack, Fixed Desert Architecture, Daggerfall Expanded Textures, DET Harvestable Crops, Rosy's Resources and New Paintings, turns =windmills= on, and refuses Visitable Crypts and Town Graveyard Dungeons.
+The player's location packs (M23, [[file:../world/packs.org][world/packs.org]]). Apart from DREAM they are off: nothing is required and a plain run is unchanged. On, session start fails when that pack's files are not in the loose world-data directory or a mounted .dfmod, and the error names the pack and the directories that were searched. =beautiful-cities= also requires the RMB Resource Pack, Fixed Desert Architecture, Daggerfall Expanded Textures, DET Harvestable Crops, Rosy's Resources and New Paintings, turns =windmills= on, and refuses Visitable Crypts and Town Graveyard Dungeons. DREAM is on by default and mounts when its files are installed; a missing copy does not stop the session.
 
 | Key | Default | Values | Meaning |
 |-----+---------+--------+---------|
@@ -193,6 +194,7 @@ The player's location packs (M23, [[file:../world/packs.org][world/packs.org]]).
 | =world-pack.beautiful-villages= | =false= | boolean | Require the player's Beautiful Villages files |
 | =world-pack.windmills= | =false= | boolean | Require the player's Windmills files; Beautiful Cities turns this on itself |
 | =world-pack.fishguard= | =false= | boolean | Require the player's Fishguard files (the Betony settlement) |
+| =world-pack.dream= | =true= | boolean | Use the player's DREAM files (King of Worms' texture pack) when they are in the loose world-data directory, a mounted .dfmod or assets.dir. On by default: a missing pack does not stop the session, and off leaves an installed copy unmounted. Nothing of the pack is shipped |
 
 ** =start=
 

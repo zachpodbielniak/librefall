@@ -694,20 +694,22 @@ test_exterior(
 	g_assert_false(lf_lighting_get_torch(lighting, NULL, NULL, NULL));
 	g_assert_cmpuint(lf_lighting_get_light_count(lighting), ==, 0);
 
-	/* sunny fog: linear from the eye, ending by the draw distance, in
-	 * the sky's horizon colour */
+	/* sunny fog: linear from the eye, in the sky's horizon colour.
+	 * Distant terrain is on, so the clear-weather fog stretches to the
+	 * horizon ring instead of stopping at the streamed draw distance. */
 	{
 		LfFogSettings fog;
 		LfOverworld *overworld;
 		gfloat sky[3];
+		gfloat reach;
 
 		overworld = lf_world_get_overworld(lf_session_get_world(f->session));
+		reach = lf_overworld_get_view_reach(overworld);
 		g_assert_true(lf_lighting_get_fog(lighting, &fog));
 		g_assert_cmpint(fog.type, ==, LRG_FOG_TYPE_LINEAR);
 		g_assert_cmpfloat(fog.start, ==, 0.0f);
-		g_assert_cmpfloat(fog.end, <=, 2400.0f);
-		g_assert_cmpfloat(fog.end, <=, lf_overworld_get_draw_distance(overworld));
-		g_assert_cmpfloat(fog.end, >, 0.0f);
+		g_assert_cmpfloat_with_epsilon(fog.end, reach, 0.1f);
+		g_assert_cmpfloat(reach, >, lf_overworld_get_draw_distance(overworld));
 		lf_overworld_get_sky_horizon_color(overworld, sky);
 		g_assert_cmpfloat_with_epsilon(fog.rgb[0], sky[0], EPS);
 		g_assert_cmpfloat_with_epsilon(fog.rgb[2], sky[2], EPS);

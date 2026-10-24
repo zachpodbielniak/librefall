@@ -468,10 +468,12 @@ load_asset_world_data(
 ){
 	g_autoptr(LfAssetStore) store = NULL;
 	g_autoptr(GPtrArray) installed = NULL;
+	gboolean mount_dream;
 	guint i;
 
 	store = lf_asset_store_new_for_config(self->config);
 	installed = lf_asset_store_list_installed(store, lf_asset_catalog_get_default());
+	g_object_get(self->config, "world-pack-dream", &mount_dream, NULL);
 	for (i = 0; i < installed->len; i++) {
 		g_auto(GStrv) dirs = NULL;
 		g_autofree gchar *owner = NULL;
@@ -479,6 +481,9 @@ load_asset_world_data(
 		guint j;
 
 		manifest = (LfAssetManifest *)g_ptr_array_index(installed, i);
+		/* the switch off leaves an installed DREAM pack out of the world data */
+		if (!mount_dream && g_strcmp0(manifest->id, "dream") == 0)
+			continue;
 		owner = g_strdup_printf("asset:%s", manifest->id);
 		lf_world_data_remove_owner(world_data, owner);
 		dirs = lf_asset_store_find_dirs_named(store, manifest->id, LF_WORLD_DATA_DIRECTORY);

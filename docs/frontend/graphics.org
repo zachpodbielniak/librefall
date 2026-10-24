@@ -37,6 +37,8 @@ The M14 integration added the sky ([[file:../world/enhanced-sky.org][world/enhan
 | high | true | false | shader | real | true | false | classic | false |
 | ultra | true | true | shader | real | true | false | classic | true |
 
+=video.distant-terrain= is on for medium, high and ultra, and off for low.  On, the horizon ring is drawn even when =video.horizon-ring= itself is off.
+
 Medium is librefall's defaults.  =lf_graphics_preset_apply()= sets the preset's values and turns =video.retro-mode= off (it would hide the render scale); =lf_graphics_preset_detect()= names the preset the options hold now, =custom= when none (or with retro mode on).  The options window's *Graphics preset* row (video page) shows the detected preset and steps to the next (from custom to low or ultra); the options it sets are saved like any edited row.  =lf.frontend.graphics_preset()=, =set_graphics_preset(nick)=.
 
 * Render scale

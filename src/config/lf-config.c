@@ -805,6 +805,10 @@ enum {
 	PROP_ASSETS_DIR,
 	PROP_ASSETS_NEXUS_KEY_FILE,
 	PROP_ASSETS_NEXUS_URL,
+	/* DREAM is the player's texture pack; distant terrain marks places
+	 * on the horizon ring */
+	PROP_WORLD_PACK_DREAM,
+	PROP_VIDEO_DISTANT_TERRAIN,
 
 	N_PROPS
 };
@@ -5418,6 +5422,17 @@ lf_config_class_init(LfConfigClass *klass)
 		FALSE, RW_FLAGS);
 
 	/**
+	 * LfConfig:video-distant-terrain:
+	 *
+	 * Distant Terrain's look: the horizon ring, with a location brighter.
+	 */
+	properties[PROP_VIDEO_DISTANT_TERRAIN] = g_param_spec_boolean("video-distant-terrain", NULL,
+		"Draw the distant land and mark each map pixel that holds a location with a brighter "
+		"spot on it (turns video.horizon-ring on). On by default. Off leaves that ring to "
+		"video.horizon-ring",
+		TRUE, RW_FLAGS);
+
+	/**
 	 * LfConfig:video-horizon-distance:
 	 *
 	 * How far the horizon ring reaches beyond the streamed terrain.
@@ -7482,6 +7497,19 @@ lf_config_class_init(LfConfigClass *klass)
 		"Require the player's Fishguard files (the Betony settlement) in the loose world-data "
 		"directory or a mounted .dfmod (M23)",
 		FALSE, RW_FLAGS);
+
+	/**
+	 * LfConfig:world-pack-dream:
+	 *
+	 * Require the player's DREAM files.  Nothing of that pack is shipped.
+	 */
+	properties[PROP_WORLD_PACK_DREAM] = g_param_spec_boolean(
+		"world-pack-dream", NULL,
+		"Use the player's DREAM files (King of Worms' texture pack) when they are in the loose "
+		"world-data directory, a mounted .dfmod or assets.dir. On by default: a missing pack does "
+		"not stop the session, and off leaves an installed copy unmounted. Nothing of the pack is "
+		"shipped",
+		TRUE, RW_FLAGS);
 
 	/**
 	 * LfConfig:world-dungeon-exteriors:

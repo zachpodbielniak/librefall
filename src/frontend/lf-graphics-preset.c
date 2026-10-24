@@ -18,27 +18,32 @@
 static const LfGraphicsPresetValues preset_values[] = {
 	/* custom */
 	{ 0, NULL, 0.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
-	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
-	/* low */
+	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE,
+	  FALSE },
+	/* low: the classic look, distant terrain off */
 	{ 1, "point", 0.5, LF_SHADOW_QUALITY_OFF, FALSE, FALSE, LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
-	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
-	/* medium: the defaults (the classic look, with the sun, moons, stars,
-	 * procedural sky and clouds on since v0.16.5) */
+	  FALSE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE,
+	  FALSE },
+	/* medium: the defaults (the sun, moons, stars, procedural sky and
+	 * clouds since v0.16.5, and distant terrain) */
 	{ 2, "point-mipmapped", 1.0, LF_SHADOW_QUALITY_OFF, FALSE, FALSE,
 	  LF_INTERIOR_LIGHTING_CLASSIC, FALSE,
-	  TRUE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
+	  TRUE, FALSE, LF_WATER_LOOK_CLASSIC, LF_WINDOW_LOOK_CLASSIC, FALSE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE,
+	  TRUE },
 	/* high: M14 shadows, clusters, daylit interiors, the time-of-day grade;
 	 * the sun, moons, stars, procedural sky and clouds; the water shader,
 	 * real windows and the distant land */
 	{ 3, "bilinear", 1.0, LF_SHADOW_QUALITY_MEDIUM, TRUE, FALSE,
 	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE,
-	  TRUE, FALSE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE },
+	  TRUE, FALSE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, FALSE, LF_TREE_LOOK_CLASSIC, FALSE,
+	  TRUE },
 	/* ultra: and the volumetric air, the clouds' shadows and the heat
 	 * haze; grass and low-poly trees stay opt-in (they took ultra from
 	 * 71 to 40 fps in the perf scenes, docs/world/performance.org) */
 	{ 4, "trilinear", 1.0, LF_SHADOW_QUALITY_HIGH, TRUE, TRUE,
 	  LF_INTERIOR_LIGHTING_DAYLIGHT, TRUE,
-	  TRUE, TRUE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, FALSE, LF_TREE_LOOK_CLASSIC, TRUE }
+	  TRUE, TRUE, LF_WATER_LOOK_SHADER, LF_WINDOW_LOOK_REAL, TRUE, FALSE, LF_TREE_LOOK_CLASSIC, TRUE,
+	  TRUE }
 };
 
 gboolean
@@ -82,6 +87,7 @@ lf_graphics_preset_apply(
 	             "video-water", values.water,
 	             "video-windows", values.windows,
 	             "video-horizon-ring", values.horizon_ring,
+	             "video-distant-terrain", values.distant_terrain,
 	             "video-grass", values.grass,
 	             "video-trees", values.trees,
 	             "video-heat-haze", values.heat_haze,
@@ -109,11 +115,14 @@ lf_graphics_preset_detect(LfConfig *config)
 	gint water;
 	gint windows;
 	gboolean ring;
+	gboolean distant;
 	gboolean grass;
 	gint trees;
 	gboolean haze;
 
 	g_return_val_if_fail(LF_IS_CONFIG(config), LF_GRAPHICS_PRESET_CUSTOM);
+
+	distant = FALSE;
 
 	g_object_get(config,
 	             "world-view-distance", &distance,
@@ -132,6 +141,7 @@ lf_graphics_preset_detect(LfConfig *config)
 	             "video-water", &water,
 	             "video-windows", &windows,
 	             "video-horizon-ring", &ring,
+	             "video-distant-terrain", &distant,
 	             "video-grass", &grass,
 	             "video-trees", &trees,
 	             "video-heat-haze", &haze,
@@ -147,7 +157,8 @@ lf_graphics_preset_detect(LfConfig *config)
 		    (gint)v->interior_lighting == interior && !v->lut_time_of_day == !lut &&
 		    !v->sky == !bodies && !v->sky == !procedural && !v->sky == !clouds &&
 		    !v->cloud_shadows == !cloud_shadows && (gint)v->water == water &&
-		    (gint)v->windows == windows && !v->horizon_ring == !ring && !v->grass == !grass &&
+		    (gint)v->windows == windows && !v->horizon_ring == !ring &&
+		    !v->distant_terrain == !distant && !v->grass == !grass &&
 		    (gint)v->trees == trees && !v->heat_haze == !haze)
 			return (LfGraphicsPreset)preset;
 	}

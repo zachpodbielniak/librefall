@@ -183,7 +183,7 @@ test_catalog_builtin(void)
 	g_assert_nonnull(catalog);
 	g_assert_cmpstr(lf_asset_catalog_get_game_domain(catalog), ==, "daggerfallunity");
 	packs = lf_asset_catalog_get_packs(catalog);
-	g_assert_cmpuint(packs->len, ==, 14);
+	g_assert_cmpuint(packs->len, ==, 15);
 	seen = g_hash_table_new(g_str_hash, g_str_equal);
 	config = lf_config_new();
 	for (i = 0; i < packs->len; i++) {
@@ -215,6 +215,9 @@ test_catalog_builtin(void)
 	g_assert_null(lf_asset_catalog_lookup_mod(catalog, 344));
 	g_assert_cmpstr(lf_asset_pack_get_option(lf_asset_catalog_lookup(catalog, "enemy-expansion")), ==,
 	                "foes.expansion");
+	g_assert_cmpstr(lf_asset_pack_get_option(lf_asset_catalog_lookup(catalog, "dream")), ==,
+	                "world-pack.dream");
+	g_assert_cmpuint(lf_asset_pack_get_nexus_mod(lf_asset_catalog_lookup(catalog, "dream")), ==, 5);
 }
 
 static gint
@@ -271,7 +274,7 @@ test_catalog_resolve(void)
 
 	all = lf_asset_catalog_resolve(catalog, "all", &error);
 	g_assert_no_error(error);
-	g_assert_cmpuint(all->len, ==, 14);
+	g_assert_cmpuint(all->len, ==, 15);
 
 	two = lf_asset_catalog_resolve(catalog, " fishguard , windmills ,", &error);
 	g_assert_no_error(error);
@@ -316,6 +319,7 @@ test_catalog_files(void)
 	LfAssetPack *paintings;
 	LfAssetPack *det;
 	LfAssetPack *enemies;
+	LfAssetPack *dream;
 	g_autoptr(GPtrArray) files = NULL;
 	g_autofree gchar *url = NULL;
 	g_autofree gchar *tab = NULL;
@@ -328,6 +332,7 @@ test_catalog_files(void)
 	paintings = lf_asset_catalog_lookup(catalog, "new-paintings");
 	det = lf_asset_catalog_lookup(catalog, "expanded-textures");
 	enemies = lf_asset_catalog_lookup(catalog, "enemy-expansion");
+	dream = lf_asset_catalog_lookup(catalog, "dream");
 
 	g_assert_true(lf_asset_pack_matches_file(wod, "World of Daggerfall"));
 	g_assert_true(lf_asset_pack_matches_file(wod, "World of Daggerfall 1.3"));
@@ -343,6 +348,10 @@ test_catalog_files(void)
 	g_assert_true(lf_asset_pack_matches_file(det, "DET - Standard release"));
 	g_assert_false(lf_asset_pack_matches_file(enemies, "Daggerfall Enemy Expansion Sans Spiders"));
 	g_assert_true(lf_asset_pack_matches_file(enemies, "Daggerfall Enemy Expansion"));
+	g_assert_true(lf_asset_pack_matches_file(dream, "B) DREAM 2026 v2.0 - Linux"));
+	g_assert_false(lf_asset_pack_matches_file(dream, "A) DREAM 2026 v2.0 - Windows"));
+	g_assert_false(lf_asset_pack_matches_file(dream, "B) DREAM - MCP 2026 - Linux"));
+	g_assert_false(lf_asset_pack_matches_file(dream, "DREAM 90s Linux"));
 
 	/* the newest MAIN file that matches */
 	files = g_ptr_array_new_with_free_func((GDestroyNotify)lf_nexus_file_free);

@@ -29,6 +29,7 @@ test_presets(void)
 	gint distance;
 	gdouble scale;
 	gint preset;
+	gboolean distant;
 
 	config = lf_config_new();
 	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_MEDIUM);
@@ -61,6 +62,18 @@ test_presets(void)
 	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_CUSTOM);
 	lf_graphics_preset_apply(config, LF_GRAPHICS_PRESET_HIGH);
 	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_HIGH);
+
+	/* low turns distant terrain off; medium and above leave it on */
+	g_assert_true(lf_graphics_preset_apply(config, LF_GRAPHICS_PRESET_HIGH));
+	g_object_get(config, "video-distant-terrain", &distant, NULL);
+	g_assert_true(distant);
+	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_HIGH);
+	g_object_set(config, "video-distant-terrain", FALSE, NULL);
+	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_CUSTOM);
+	g_assert_true(lf_graphics_preset_apply(config, LF_GRAPHICS_PRESET_LOW));
+	g_object_get(config, "video-distant-terrain", &distant, NULL);
+	g_assert_false(distant);
+	g_assert_cmpint(lf_graphics_preset_detect(config), ==, LF_GRAPHICS_PRESET_LOW);
 }
 
 /* the 3D target's size: retro mode first, then the render scale */

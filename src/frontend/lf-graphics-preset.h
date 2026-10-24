@@ -49,6 +49,7 @@ G_BEGIN_DECLS
  * @grass: `video.grass` (M14)
  * @trees: `video.trees` (M14)
  * @heat_haze: `video.heat-haze` (M14)
+ * @distant_terrain: `video.distant-terrain` (on for medium, high and ultra)
  *
  * What a preset sets (lf_graphics_preset_get_values()).
  */
@@ -69,6 +70,7 @@ typedef struct {
 	gboolean           grass;
 	LfTreeLook         trees;
 	gboolean           heat_haze;
+	gboolean           distant_terrain;
 } LfGraphicsPresetValues;
 
 /**

@@ -126,9 +126,11 @@ GType lf_tree_look_get_type(void) G_GNUC_CONST;
  * @windows: video.windows
  * @trees: video.trees
  * @heat_haze: video.heat-haze
- * @horizon_ring: video.horizon-ring
+ * @horizon_ring: video.horizon-ring (also on when @distant_terrain is)
  * @horizon_distance: video.horizon-distance (map pixels beyond the
  *   streamed terrain)
+ * @distant_terrain: video.distant-terrain (the ring, with a location
+ *   drawn brighter)
  * @landforms: video.landforms
  * @landform_relief: video.landform-relief (metres)
  * @grass: video.grass
@@ -144,6 +146,7 @@ typedef struct {
 	gboolean     heat_haze;
 	gboolean     horizon_ring;
 	gint         horizon_distance;
+	gboolean     distant_terrain;
 	gboolean     landforms;
 	gdouble      landform_relief;
 	gboolean     grass;
@@ -171,6 +174,17 @@ lf_world_look_settings_from_config(
  */
 gboolean
 lf_world_look_settings_is_classic(const LfWorldLookSettings *settings);
+
+/**
+ * lf_world_look_brighten_place:
+ * @rgba: (array fixed-size=4): a ground colour, changed in place
+ *
+ * Lifts the red, green and blue of a distant-land sample by 48, clamped
+ * at 255, so a map pixel that holds a location reads as a brighter spot.
+ * Alpha is left alone.
+ */
+void
+lf_world_look_brighten_place(guint8 rgba[4]);
 
 /**
  * lf_world_look_get_landform_relief:

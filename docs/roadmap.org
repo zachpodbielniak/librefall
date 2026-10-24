@@ -559,6 +559,8 @@ The names came from Shpan's [[https://www.youtube.com/watch?v=9QDzXSpEM9U][The B
 | U23.5 | Bards and Balladeers, Skulduggery, Random Little Quests and Black Horse Courier as our own lines | done |
 | U23.6 | Integration: the merges in that order, every target, =v0.16.0= | done |
 
+After =v0.16.0=: =world-pack.dream= is on and mounts the player's DREAM files when they are installed; =video.distant-terrain= is on and draws the horizon ring, brightening a map pixel that holds a location ([[file:world/packs.org][world/packs.org]], [[file:look/world-look.org][look/world-look.org]]).
+
 ** Not planned
 
 - DFO's OpenMW-derived =mw*= code (GPLv3); the Morrowind layer uses our own readers on the player's own data instead.

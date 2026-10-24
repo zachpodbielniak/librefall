@@ -800,6 +800,52 @@ test_library(void)
 	}
 }
 
+/* world-pack.dream on (the default) mounts DREAM.dfmod; off skips it */
+static void
+test_dream_switch(void)
+{
+	g_autoptr(LfDfmodLibrary) library = NULL;
+	g_autoptr(LfConfig) config = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *dream = NULL;
+	g_autofree gchar *other = NULL;
+	const gchar * const *skipped;
+
+	dir = temp_dir("Mods");
+	bytes = lf_test_dfmod_standard(NULL);
+	dream = g_build_filename(dir, "DREAM.dfmod", NULL);
+	other = g_build_filename(dir, "other.dfmod", NULL);
+	g_assert_true(g_file_set_contents(dream, g_bytes_get_data(bytes, NULL),
+	                                  (gssize)g_bytes_get_size(bytes), NULL));
+	g_assert_true(g_file_set_contents(other, g_bytes_get_data(bytes, NULL),
+	                                  (gssize)g_bytes_get_size(bytes), NULL));
+
+	config = lf_config_new();
+	g_object_set(config, "dfmod-mods-dir", dir, "dfmod-autodetect", FALSE, NULL);
+	library = lf_dfmod_library_new();
+	g_assert_true(lf_dfmod_library_configure(library, config, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_dfmod_library_discover(library, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_dfmod_library_get_mods(library)->len, ==, 2);
+
+	g_object_set(config, "world-pack-dream", FALSE, NULL);
+	g_clear_object(&library);
+	library = lf_dfmod_library_new();
+	g_assert_true(lf_dfmod_library_configure(library, config, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_dfmod_library_discover(library, &error));
+	g_assert_no_error(error);
+	g_assert_cmpuint(lf_dfmod_library_get_mods(library)->len, ==, 1);
+	g_assert_cmpstr(lf_dfmod_get_name((LfDfmod *)g_ptr_array_index(
+	                lf_dfmod_library_get_mods(library), 0)), ==, "other");
+	skipped = lf_dfmod_library_get_skipped(library);
+	g_assert_cmpstr(skipped[0], ==, "DREAM");
+	g_assert_null(skipped[1]);
+}
+
 /* gaps G8: a Texture2DArray named "302-TexArray" is exposed layer by
  * layer as TEXTURE.302's records, each decoding to its own layer; an
  * array of another name or format is listed with a reason */
@@ -948,6 +994,7 @@ main(int argc, char **argv)
 	g_test_add_func("/dfmod/unsupported", test_unsupported);
 	g_test_add_func("/dfmod/malformed", test_malformed);
 	g_test_add_func("/dfmod/library", test_library);
+	g_test_add_func("/dfmod/dream-switch", test_dream_switch);
 	g_test_add_func("/dfmod/texture-array", test_texture_array);
 	g_test_add_func("/dfmod/texture-bc7", test_texture_bc7);
 
