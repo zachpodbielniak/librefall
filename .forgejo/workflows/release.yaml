@@ -7,7 +7,8 @@
 # Runs only for tags v* (there is no "latest" build: every published
 # artifact is a tagged version).  It checks the tag against config.mk,
 # builds the AppImage in its podman container (make appimage; the pinned
-# appimagetool and runtime are checksummed), smoke-tests it, attaches it
+# appimagetool and runtime are checksummed), installs the host libraries
+# the image does not bundle (libGL, libX11, ALSA), smoke-tests it, attaches it
 # and its .sha256 to the Forgejo release of the tag (created when
 # missing), then builds and pushes the container images
 # quay.io/zachpodbielniak/librefall[-server]:<version>.
@@ -58,6 +59,12 @@ jobs:
 
       - name: Build the AppImage
         run: make appimage PACKAGING_JOBS="$(nproc)"
+
+      # The AppImage excludes these on purpose (packaging/appimage/excludelist).
+      # build-container is not a desktop, so ldd and the loader miss them.
+      # Job 6171: libGL.so.1, libX11.so.6, libasound.so.2.
+      - name: Host libraries the AppImage expects
+        run: dnf install -y libglvnd-glx libX11 alsa-lib
 
       - name: Smoke-test the AppImage
         run: make test-appimage

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall packaging tooling
 #+created: 2026-10-18T16:00:00-04:00
-#+updated: 2026-10-23T16:00:00-04:00
+#+updated: 2026-10-23T22:45:00-04:00
 #+version: 0.1.0
 
 * Building
@@ -38,7 +38,7 @@ Never game data: the ARENA2 directory, Morrowind's files and any Bethesda asset 
 
 ** What the host provides
 
-=packaging/appimage/excludelist= names what is not bundled, because it must match the machine: the C library (=libc=, =libm=, the dynamic loader, ...), the GPU drivers and GL dispatch (=libGL=, =libEGL=, =libGLX=, =libdrm=, =libgbm=, Vulkan), the display stack (X11, xcb, Wayland, xkbcommon: GLFW opens them at run time), the sound stack (ALSA, PulseAudio, PipeWire, JACK: miniaudio opens them at run time), =libgcc_s=, =libstdc++=, =udev=, =systemd=, fontconfig, freetype, expat.  Every desktop Linux has them.
+=packaging/appimage/excludelist= names what is not bundled, because it must match the machine: the C library (=libc=, =libm=, the dynamic loader, ...), the GPU drivers and GL dispatch (=libGL=, =libEGL=, =libGLX=, =libdrm=, =libgbm=, Vulkan), the display stack (X11, xcb, Wayland, xkbcommon: GLFW opens them at run time), the sound stack (ALSA, PulseAudio, PipeWire, JACK: miniaudio opens them at run time), =libgcc_s=, =libstdc++=, =udev=, =systemd=, fontconfig, freetype, expat.  Every desktop Linux has them.  The Forgejo runner image does not: =libGL.so.1=, =libX11.so.6=, and =libasound.so.2= are =libglvnd-glx=, =libX11=, and =alsa-lib=, installed before =make test-appimage= ([[file:forgejo.org][forgejo.org]]).
 
 ** Scripting backends
 
