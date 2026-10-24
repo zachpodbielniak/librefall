@@ -76,19 +76,35 @@ appimage-builder:
 # unlinked; build-appimage.sh points TMPDIR at the source volume and
 # sets GI_SCANNER_DISABLE_CACHE (job 6173: the scanner cache cannot move
 # from that volume onto the container root).
+#
+# Job 6180 (v0.24.14) printed appimagetool's Success, wrote the .sha256
+# and the done line, then this recipe returned 127 with no podman error.
+# The script writes appimage.ok on the output volume only after that
+# pack.  The stamp is removed first, so a podman that never starts
+# cannot reuse one.  A stamp means the script finished; without it the
+# recipe keeps podman's status.
 appimage: appimage-tools appimage-builder
 	@echo "  EXPORT  $(APPIMAGE_DIR)/src"
 	@$(CURDIR)/packaging/export-sources.sh --libregnum $(LIBREGNUM_DIR) $(APPIMAGE_DIR)/src
 	@$(MKDIR_P) $(APPIMAGE_DIR)
 	@echo "  APPIMAGE $(APPIMAGE_FILE)"
-	@$(PODMAN) run --rm --cpus=$(PACKAGING_JOBS) \
+	@rm -f $(APPIMAGE_DIR)/appimage.ok
+	@rc=0; $(PODMAN) run --rm --cpus=$(PACKAGING_JOBS) \
 		--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 \
 		--tmpfs /var/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 \
 		-v $(abspath $(APPIMAGE_DIR)/src):/build/src:Z \
 		-v $(abspath $(APPIMAGE_DIR)):/out:z \
 		-v $(abspath $(APPIMAGE_TOOLS)):/tools:ro,Z \
 		$(APPIMAGE_BUILDER) bash /build/src/packaging/appimage/build-appimage.sh \
-		--src /build/src --out /out --tools /tools --jobs $(PACKAGING_JOBS)
+		--src /build/src --out /out --tools /tools --jobs $(PACKAGING_JOBS) \
+		|| rc=$$?; \
+	if [ -s $(APPIMAGE_DIR)/appimage.ok ]; then \
+		if [ "$$rc" -ne 0 ]; then \
+			echo "  APPIMAGE podman exited $$rc after a finished pack"; \
+		fi; \
+		exit 0; \
+	fi; \
+	exit $$rc
 
 test-appimage:
 	@$(CURDIR)/packaging/appimage/test-appimage.sh $(APPIMAGE_FILE)

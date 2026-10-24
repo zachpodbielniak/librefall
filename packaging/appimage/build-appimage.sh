@@ -299,6 +299,12 @@ main () {
 		--runtime-file "${TOOLS}/runtime-${ARCH}" "${appdir}" "${out_file}"
 	( cd -- "${OUT}" && sha256sum "$(basename -- "${out_file}")" > "$(basename -- "${out_file}").sha256" )
 	log "done: ${out_file} ($(du -h "${out_file}" | cut -f1))"
+	# Job 6180 reached this line and the outer podman recipe still
+	# returned 127.  The stamp is on the output volume (the host's
+	# build/appimage), and only a script that got through the checksum
+	# writes it.  exit 0 is the script's status once that is true.
+	printf '%s\n' "${out_file}" > "${OUT}/appimage.ok"
+	exit 0
 }
 
 main "$@"
