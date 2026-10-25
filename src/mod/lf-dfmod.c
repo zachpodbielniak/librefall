@@ -17,7 +17,8 @@
  *      Daggerfall Unity's AssetBundle lookup finds them under (read by
  *      lf-dfmod-prefab.c when a model id asks for one).
  * Nothing is decoded until an asset is read.  contains() and image_size()
- * answer from the catalogue.  load_rgba() decodes a texture to memory.
+ * answer from the catalogue.  load_blocks() copies a DXT or BC7 top mip
+ * without decoding it.  load_rgba() decodes a texture to memory.
  * find_file() still decodes and writes the cache PNG, for a caller that
  * wants a file.
  */
@@ -1496,6 +1497,68 @@ read_resource(
 	                                       (guint64)size, error);
 }
 
+/*
+ * read_texture_pixels:
+ * The top mip of a Texture2D, still in the bundle's layout (bottom-up).
+ * A texture array contributes one layer.  The caller decodes or copies.
+ */
+static GBytes *
+read_texture_pixels(
+	LfDfmod       *self,
+	LfDfmodAsset  *asset,
+	GError       **error
+){
+	g_autoptr(LfUnityValue) v = NULL;
+	g_autoptr(GBytes) pixels = NULL;
+	GBytes *inline_data;
+	const guint8 *p;
+	gsize n;
+	gsize level;
+
+	v = read_asset(self, asset, error);
+	if (v == NULL)
+		return NULL;
+
+	inline_data = lf_unity_value_get_bytes(v, "image data");
+	if (inline_data != NULL && g_bytes_get_size(inline_data) > 0) {
+		pixels = g_bytes_ref(inline_data);
+	} else {
+		g_autofree gchar *source = NULL;
+
+		source = lf_unity_value_dup_string(v, "m_StreamData/path");
+		pixels = read_resource(self, source, lf_unity_value_get_int(v, "m_StreamData/offset", -1),
+		                       lf_unity_value_get_int(v, "m_StreamData/size", -1), error);
+		if (pixels == NULL) {
+			g_prefix_error(error, "texture %s: ", asset->name);
+			return NULL;
+		}
+	}
+
+	p = (const guint8 *)g_bytes_get_data(pixels, &n);
+	if (asset->slice >= 0) {
+		gsize layer;
+
+		layer = asset->depth > 0 ? n / asset->depth : 0;
+		if (layer == 0 || (gsize)asset->slice * layer + layer > n) {
+			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+			            "texture %s: %" G_GSIZE_FORMAT " bytes for %u layers",
+			            asset->name, n, asset->depth);
+			return NULL;
+		}
+		p += (gsize)asset->slice * layer;
+		n = layer;
+	}
+
+	level = lf_unity_texture_level_size(asset->tex_format, asset->width, asset->height);
+	if (level == 0 || n < level) {
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+		            "texture %s: %" G_GSIZE_FORMAT " of %" G_GSIZE_FORMAT " bytes",
+		            asset->name, n, level);
+		return NULL;
+	}
+	return g_bytes_new(p, level);
+}
+
 GBytes *
 lf_dfmod_read_resource(
 	LfDfmod      *self,
@@ -1516,9 +1579,7 @@ lf_dfmod_decode_texture(
 	guint         *out_height,
 	GError       **error
 ){
-	g_autoptr(LfUnityValue) v = NULL;
 	g_autoptr(GBytes) pixels = NULL;
-	GBytes *inline_data;
 	const guint8 *p;
 	gsize n;
 
@@ -1566,42 +1627,10 @@ lf_dfmod_decode_texture(
 		return g_bytes_new(rgba, size);
 	}
 
-	v = read_asset(self, asset, error);
-	if (v == NULL)
+	pixels = read_texture_pixels(self, asset, error);
+	if (pixels == NULL)
 		return NULL;
-
-	/* pixels inline ("image data") or streamed from the .resS node */
-	inline_data = lf_unity_value_get_bytes(v, "image data");
-	if (inline_data != NULL && g_bytes_get_size(inline_data) > 0) {
-		pixels = g_bytes_ref(inline_data);
-	} else {
-		g_autofree gchar *source = NULL;
-
-		source = lf_unity_value_dup_string(v, "m_StreamData/path");
-		pixels = read_resource(self, source, lf_unity_value_get_int(v, "m_StreamData/offset", -1),
-		                       lf_unity_value_get_int(v, "m_StreamData/size", -1), error);
-		if (pixels == NULL) {
-			g_prefix_error(error, "texture %s: ", asset->name);
-			return NULL;
-		}
-	}
-
 	p = (const guint8 *)g_bytes_get_data(pixels, &n);
-	/* gaps G8: a texture array's layer: the data holds the layers one
-	 * after another, each with its mip chain */
-	if (asset->slice >= 0) {
-		gsize layer;
-
-		layer = asset->depth > 0 ? n / asset->depth : 0;
-		if (layer == 0 || (gsize)asset->slice * layer + layer > n) {
-			g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
-			            "texture array layer %s: %" G_GSIZE_FORMAT " bytes for %u layers",
-			            asset->name, n, asset->depth);
-			return NULL;
-		}
-		p += (gsize)asset->slice * layer;
-		n = layer;
-	}
 	if (out_width != NULL)
 		*out_width = asset->width;
 	if (out_height != NULL)
@@ -1867,6 +1896,46 @@ lf_dfmod_load_rgba(
 	return rgba;
 }
 
+/* compressed top mip, or NULL with no error when RGBA is the path */
+static GBytes *
+lf_dfmod_load_blocks(
+	LfVfsSource *source,
+	const gchar *relative,
+	gint        *format,
+	guint       *width,
+	guint       *height
+){
+	LfDfmod *self;
+	LfDfmodAsset *asset;
+	g_autoptr(GError) local = NULL;
+	g_autoptr(GBytes) pixels = NULL;
+	gint code;
+
+	self = LF_DFMOD(source);
+	asset = lf_dfmod_find_asset(self, relative);
+	if (asset == NULL || asset->kind != LF_DFMOD_ASSET_TEXTURE || asset->from_bytes)
+		return NULL;
+	if (asset->tex_format == LF_UNITY_TEX_DXT1)
+		code = LF_VFS_BLOCKS_DXT1;
+	else if (asset->tex_format == LF_UNITY_TEX_DXT5)
+		code = LF_VFS_BLOCKS_DXT5;
+	else if (asset->tex_format == LF_UNITY_TEX_BC7)
+		code = LF_VFS_BLOCKS_BC7;
+	else
+		return NULL;
+	if (asset->width == 0 || asset->height == 0 ||
+	    (asset->width & 3u) != 0 || (asset->height & 3u) != 0)
+		return NULL;
+
+	pixels = read_texture_pixels(self, asset, &local);
+	if (pixels == NULL)
+		return NULL;
+	*format = code;
+	*width = asset->width;
+	*height = asset->height;
+	return (GBytes *)g_steal_pointer(&pixels);
+}
+
 static gchar **
 lf_dfmod_list_files(LfVfsSource *source)
 {
@@ -1895,4 +1964,5 @@ lf_dfmod_source_init(LfVfsSourceInterface *iface)
 	iface->contains = lf_dfmod_contains;
 	iface->image_size = lf_dfmod_image_size;
 	iface->load_rgba = lf_dfmod_load_rgba;
+	iface->load_blocks = lf_dfmod_load_blocks;
 }

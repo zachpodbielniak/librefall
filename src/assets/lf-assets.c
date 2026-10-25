@@ -7,8 +7,11 @@
 
 #include "librefall.h"
 #include "assets/lf-model-registry-private.h"
+#include "assets/lf-compressed-upload-private.h"
+#include "formats/lf-unity-private.h"
 
 #include <libregnum.h>
+#include <raylib.h>
 
 /* the palette index of window glass (BaseImageFile.GetWindowColors32) */
 #define WINDOW_INDEX (0xFF)
@@ -61,6 +64,15 @@ struct _LfAssets {
 	GPtrArray    *retired;        /* G7: textures replaced by a reload at another size,
 	                               * kept alive for what still draws them */
 	guint         generation;     /* G7: lf_assets_reload_textures() runs */
+
+	/* compressed replacements uploaded across frames (lf_assets_texture_stream_tick) */
+	GHashTable   *stream_jobs;    /* guint64* key -> StreamJob* */
+	GThreadPool  *stream_pool;    /* exclusive, created on the first queued decode */
+	guint         stream_starts;  /* disk reads left in this tick; 0 until the tick */
+	gsize         stream_uploaded;
+	gboolean      stream_uploaded_any;
+	gboolean      stream_failed;  /* the pool could not be created */
+	gboolean      stream_warned;
 };
 
 /* whether TEXTURE.nnn exists (custom archives only have pack images) */
@@ -102,6 +114,8 @@ G_DEFINE_FINAL_TYPE(LfAssets, lf_assets, G_TYPE_OBJECT)
 
 static void texture_sampling(LfAssets *self, GrlTexture *texture, gboolean cutout);
 static const CustomRecord *custom_record(LfAssets *self, guint archive, guint record);
+static void stream_job_free(gpointer data);
+static void stream_shutdown(LfAssets *self);
 
 static void
 lf_assets_dispose(GObject *object)
@@ -109,6 +123,7 @@ lf_assets_dispose(GObject *object)
 	LfAssets *self;
 
 	self = LF_ASSETS(object);
+	stream_shutdown(self);
 	g_clear_object(&self->vfs);
 	g_clear_object(&self->hooks);
 	g_clear_object(&self->arch3d);
@@ -148,6 +163,7 @@ lf_assets_finalize(GObject *object)
 	g_hash_table_unref(self->missing_models);
 	g_hash_table_unref(self->broken);
 	g_hash_table_unref(self->image_textures);
+	g_hash_table_unref(self->stream_jobs);
 	g_ptr_array_unref(self->retired);
 
 	G_OBJECT_CLASS(lf_assets_parent_class)->finalize(object);
@@ -187,6 +203,9 @@ lf_assets_init(LfAssets *self)
 	                                             g_object_unref);
 	self->models = lf_model_registry_new(self);
 	self->retired = g_ptr_array_new_with_free_func(g_object_unref);
+	self->stream_jobs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, stream_job_free);
+	/* nothing is read until the frame tick grants a budget */
+	self->stream_starts = 0;
 }
 
 LfAssets *
@@ -907,6 +926,654 @@ lf_assets_load_texture_image(
 	return (GrlImage *)g_steal_pointer(&image);
 }
 
+/* a large replacement is read and uploaded a little at a time, so one
+ * location does not decode every BC7 wall on the frame that enters it */
+#define STREAM_UPLOAD_BYTES ((gsize)8u * 1024u * 1024u)
+#define STREAM_STARTS       (2u)
+#define STREAM_IN_FLIGHT    (6u)
+#define STREAM_THREADS      (4)
+#define STREAM_LARGE_TEXELS ((guint64)512 * 512)
+
+typedef enum {
+	TEX_DEFERRED = 0,   /* known large, bytes not read yet */
+	TEX_COMPRESSED,     /* flipped blocks, waiting for an upload slot */
+	TEX_READY,          /* original blocks, waiting for a decode slot */
+	TEX_QUEUED,         /* a worker is decoding RGBA */
+	TEX_DONE,           /* RGBA ready, waiting for an upload slot */
+	TEX_FAILED
+} TexState;
+
+typedef struct {
+	GMutex           lock;
+	gint             state;
+	guint64          key;
+	guint            archive;
+	guint            record;
+	guint            frame;
+	gboolean         cutout;
+	LfDfuTextureMap  map;
+	gboolean         albedo;
+	gboolean         flip_first;    /* worker orients blocks before RGBA */
+	gint             unity_format;
+	guint            width;
+	guint            height;
+	GBytes          *blocks;       /* original top mip, bottom-up */
+	GBytes          *flipped;      /* oriented for glCompressedTexImage2D */
+	GBytes          *rgba;         /* worker output, top row first */
+	GError          *error;
+	GrlTexture      *provisional;  /* classic art, owned, not cached */
+} StreamJob;
+
+static void
+stream_job_free(gpointer data)
+{
+	StreamJob *job;
+
+	job = (StreamJob *)data;
+	g_mutex_clear(&job->lock);
+	g_clear_pointer(&job->blocks, g_bytes_unref);
+	g_clear_pointer(&job->flipped, g_bytes_unref);
+	g_clear_pointer(&job->rgba, g_bytes_unref);
+	g_clear_error(&job->error);
+	g_clear_object(&job->provisional);
+	g_free(job);
+}
+
+static void
+stream_shutdown(LfAssets *self)
+{
+	if (self->stream_pool != NULL) {
+		/* finish queued decodes; they only write their own job */
+		g_thread_pool_free(self->stream_pool, FALSE, TRUE);
+		self->stream_pool = NULL;
+	}
+	if (self->stream_jobs != NULL)
+		g_hash_table_remove_all(self->stream_jobs);
+}
+
+static gint
+stream_job_state(StreamJob *job)
+{
+	gint state;
+
+	g_mutex_lock(&job->lock);
+	state = job->state;
+	g_mutex_unlock(&job->lock);
+	return state;
+}
+
+static void
+stream_cache(LfAssets *self, guint64 key, GrlTexture *texture)
+{
+	guint64 *stored;
+
+	stored = g_new(guint64, 1);
+	*stored = key;
+	g_hash_table_insert(self->textures, stored, texture);
+}
+
+static gboolean
+stream_can_upload(LfAssets *self, gsize nbytes)
+{
+	if (!self->stream_uploaded_any)
+		return TRUE;
+	return self->stream_uploaded + nbytes <= STREAM_UPLOAD_BYTES;
+}
+
+static void
+stream_note_upload(LfAssets *self, gsize nbytes)
+{
+	self->stream_uploaded_any = TRUE;
+	self->stream_uploaded += nbytes;
+}
+
+/*
+ * The worker only touches bytes the caller already read.  It does not
+ * touch the VFS or GL.  A large image is oriented here: a 2048² BC7
+ * flip is tens of milliseconds, which is the hitch the caller is
+ * avoiding.  A flip that matches every block leaves those blocks for
+ * the caller to upload; any other image is decoded to RGBA.
+ */
+static void
+stream_worker(
+	gpointer data,
+	gpointer user_data
+){
+	StreamJob *job;
+	g_autoptr(GError) error = NULL;
+	g_autofree guint8 *flipped = NULL;
+	GBytes *rgba;
+	const guint8 *p;
+	gsize n;
+
+	(void)user_data;
+	job = (StreamJob *)data;
+	p = (const guint8 *)g_bytes_get_data(job->blocks, &n);
+	if (job->flip_first) {
+		flipped = (guint8 *)g_malloc(n);
+		if (lf_block_flip_image(job->unity_format, p, flipped, job->width, job->height)) {
+			g_mutex_lock(&job->lock);
+			job->flipped = g_bytes_new_take((guint8 *)g_steal_pointer(&flipped), n);
+			job->flip_first = FALSE;
+			job->state = TEX_COMPRESSED;
+			g_mutex_unlock(&job->lock);
+			return;
+		}
+	}
+	rgba = lf_unity_texture_decode(job->unity_format, job->width, job->height, p, n, &error);
+	g_mutex_lock(&job->lock);
+	job->flip_first = FALSE;
+	if (rgba != NULL) {
+		job->rgba = rgba;
+		job->state = TEX_DONE;
+	} else {
+		job->error = (GError *)g_steal_pointer(&error);
+		job->state = TEX_FAILED;
+	}
+	g_mutex_unlock(&job->lock);
+}
+
+static GThreadPool *
+stream_pool_get(LfAssets *self)
+{
+	g_autoptr(GError) error = NULL;
+
+	if (self->stream_failed)
+		return NULL;
+	if (self->stream_pool != NULL)
+		return self->stream_pool;
+	self->stream_pool = g_thread_pool_new(stream_worker, NULL, STREAM_THREADS, TRUE, &error);
+	if (self->stream_pool == NULL) {
+		self->stream_failed = TRUE;
+		if (!self->stream_warned) {
+			self->stream_warned = TRUE;
+			g_warning("assets: texture decode threads: %s; decoding on the caller",
+			          error != NULL ? error->message : "no pool");
+		}
+	}
+	return self->stream_pool;
+}
+
+static guint
+stream_queued(LfAssets *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+	guint n;
+
+	n = 0;
+	g_hash_table_iter_init(&iter, self->stream_jobs);
+	while (g_hash_table_iter_next(&iter, NULL, &value)) {
+		if (stream_job_state((StreamJob *)value) == TEX_QUEUED)
+			n++;
+	}
+	return n;
+}
+
+/* 1 queued, 0 no slot (state unchanged), -1 the pool rejected it */
+static gint
+stream_try_queue(
+	LfAssets  *self,
+	StreamJob *job
+){
+	GThreadPool *pool;
+	g_autoptr(GError) error = NULL;
+
+	if (job->blocks == NULL)
+		return -1;
+	if (stream_queued(self) >= STREAM_IN_FLIGHT)
+		return 0;
+	pool = stream_pool_get(self);
+	if (pool == NULL)
+		return -1;
+	g_mutex_lock(&job->lock);
+	job->state = TEX_QUEUED;
+	g_mutex_unlock(&job->lock);
+	if (!g_thread_pool_push(pool, job, &error)) {
+		g_mutex_lock(&job->lock);
+		job->state = TEX_FAILED;
+		if (job->error == NULL && error != NULL)
+			job->error = (GError *)g_steal_pointer(&error);
+		g_mutex_unlock(&job->lock);
+		return -1;
+	}
+	return 1;
+}
+
+static void
+stream_ensure_provisional(
+	LfAssets  *self,
+	StreamJob *job
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GrlImage) image = NULL;
+
+	if (!job->albedo || job->provisional != NULL)
+		return;
+	image = decode_original(self, job->archive, job->record, job->frame, job->cutout, &error);
+	if (image == NULL)
+		return;
+	job->provisional = grl_texture_new_from_image(image);
+	if (job->provisional != NULL)
+		texture_sampling(self, job->provisional, job->cutout);
+}
+
+static StreamJob *
+stream_job_new(
+	LfAssets        *self,
+	guint64          key,
+	guint            archive,
+	guint            record,
+	guint            frame,
+	gboolean         cutout,
+	LfDfuTextureMap  map,
+	gboolean         albedo
+){
+	StreamJob *job;
+	guint64 *stored;
+
+	job = g_new0(StreamJob, 1);
+	g_mutex_init(&job->lock);
+	job->state = TEX_DEFERRED;
+	job->key = key;
+	job->archive = archive;
+	job->record = record;
+	job->frame = frame;
+	job->cutout = cutout;
+	job->map = map;
+	job->albedo = albedo;
+	stored = g_new(guint64, 1);
+	*stored = key;
+	g_hash_table_insert(self->stream_jobs, stored, job);
+	return job;
+}
+
+/* a terminal failure: keep the classic texture when there is one */
+static GrlTexture *
+stream_finish_failed(
+	LfAssets   *self,
+	StreamJob  *job,
+	gboolean   *pending,
+	GError    **error
+){
+	GrlTexture *provisional;
+	guint64 key;
+	GError *copy;
+
+	key = job->key;
+	provisional = job->provisional;
+	copy = NULL;
+	if (provisional != NULL)
+		g_object_ref(provisional);
+	else if (job->error != NULL)
+		copy = g_error_copy(job->error);
+	g_hash_table_remove(self->stream_jobs, &key);
+	if (provisional != NULL) {
+		stream_cache(self, key, provisional);
+		*pending = FALSE;
+		return provisional;
+	}
+	if (error != NULL && copy != NULL)
+		g_propagate_error(error, copy);
+	else
+		g_clear_error(&copy);
+	*pending = FALSE;
+	return NULL;
+}
+
+static GrlTexture *
+stream_upload_rgba(
+	LfAssets   *self,
+	StreamJob  *job,
+	gboolean   *pending,
+	GError    **error
+){
+	g_autoptr(GBytes) rgba = NULL;
+	g_autoptr(GrlImage) image = NULL;
+	GrlTexture *texture;
+	const guint8 *p;
+	gsize n;
+	gint state;
+
+	g_mutex_lock(&job->lock);
+	state = job->state;
+	if (state == TEX_DONE)
+		rgba = g_bytes_ref(job->rgba);
+	g_mutex_unlock(&job->lock);
+
+	if (state == TEX_FAILED)
+		return stream_finish_failed(self, job, pending, error);
+	if (state != TEX_DONE || rgba == NULL) {
+		*pending = TRUE;
+		return job->provisional;
+	}
+	p = (const guint8 *)g_bytes_get_data(rgba, &n);
+	if (!stream_can_upload(self, n)) {
+		*pending = TRUE;
+		return job->provisional;
+	}
+	image = grl_image_new_from_pixels((gint)job->width, (gint)job->height,
+	                                  GRL_PIXELFORMAT_UNCOMPRESSED_R8G8B8A8, p);
+	if (image == NULL)
+		return stream_finish_failed(self, job, pending, error);
+	texture = grl_texture_new_from_image(image);
+	if (texture == NULL) {
+		*pending = TRUE;
+		return job->provisional;
+	}
+	if (job->albedo)
+		texture_sampling(self, texture, job->cutout);
+	else {
+		grl_texture_set_filter(texture, GRL_TEXTURE_FILTER_BILINEAR);
+		grl_texture_set_wrap(texture, GRL_TEXTURE_WRAP_REPEAT);
+	}
+	stream_note_upload(self, n);
+	stream_cache(self, job->key, texture);
+	g_hash_table_remove(self->stream_jobs, &job->key);
+	*pending = FALSE;
+	return texture;
+}
+
+/*
+ * stream_apply_blocks:
+ * A large image is handed to a worker, which flips it and, when that
+ * cannot be exact, decodes RGBA.  The caller only reads the bytes.
+ * A small image flips here: success uploads or waits for a byte slot,
+ * and a GPU reject or a failed flip returns NULL so the caller decodes
+ * on this thread, as it did before.
+ */
+static GrlTexture *
+stream_apply_blocks(
+	LfAssets  *self,
+	StreamJob *job,
+	GBytes    *blocks,
+	gint       vfs_format,
+	guint      width,
+	guint      height,
+	gboolean   large,
+	gboolean  *pending,
+	GError   **error
+){
+	g_autofree guint8 *flipped = NULL;
+	GrlTexture *texture;
+	const guint8 *p;
+	gsize n;
+	gint unity;
+	gint queued;
+
+	(void)error;
+
+	if (vfs_format == LF_VFS_BLOCKS_DXT1)
+		unity = LF_UNITY_TEX_DXT1;
+	else if (vfs_format == LF_VFS_BLOCKS_DXT5)
+		unity = LF_UNITY_TEX_DXT5;
+	else if (vfs_format == LF_VFS_BLOCKS_BC7)
+		unity = LF_UNITY_TEX_BC7;
+	else
+		unity = 0;
+	if (unity == 0) {
+		g_hash_table_remove(self->stream_jobs, &job->key);
+		*pending = FALSE;
+		return NULL;
+	}
+
+	job->unity_format = unity;
+	job->width = width;
+	job->height = height;
+	p = (const guint8 *)g_bytes_get_data(blocks, &n);
+
+	/* the flip of a 2048² BC7 image is the frame hitch; do it off-thread */
+	if (large) {
+		job->blocks = g_bytes_ref(blocks);
+		job->flip_first = TRUE;
+		queued = stream_try_queue(self, job);
+		if (queued == 1) {
+			stream_ensure_provisional(self, job);
+			*pending = TRUE;
+			return job->provisional;
+		}
+		if (queued < 0) {
+			g_hash_table_remove(self->stream_jobs, &job->key);
+			*pending = FALSE;
+			return NULL;
+		}
+		g_mutex_lock(&job->lock);
+		job->state = TEX_READY;
+		g_mutex_unlock(&job->lock);
+		stream_ensure_provisional(self, job);
+		*pending = TRUE;
+		return job->provisional;
+	}
+
+	flipped = (guint8 *)g_malloc(n);
+	if (lf_block_flip_image(unity, p, flipped, width, height)) {
+		if (stream_can_upload(self, n)) {
+			texture = lf_compressed_upload(unity, flipped, n, width, height,
+			                               job->cutout, self->sampling);
+			if (texture != NULL) {
+				stream_note_upload(self, n);
+				stream_cache(self, job->key, texture);
+				g_hash_table_remove(self->stream_jobs, &job->key);
+				*pending = FALSE;
+				return texture;
+			}
+			/* the GPU rejected the blocks; the caller decodes RGBA */
+		} else {
+			job->flipped = g_bytes_new_take((guint8 *)g_steal_pointer(&flipped), n);
+			job->blocks = g_bytes_ref(blocks);
+			g_mutex_lock(&job->lock);
+			job->state = TEX_COMPRESSED;
+			g_mutex_unlock(&job->lock);
+			stream_ensure_provisional(self, job);
+			*pending = TRUE;
+			return job->provisional;
+		}
+	}
+
+	g_hash_table_remove(self->stream_jobs, &job->key);
+	*pending = FALSE;
+	return NULL;
+}
+
+static GrlTexture *
+stream_promote(
+	LfAssets   *self,
+	StreamJob  *job,
+	gboolean   *pending,
+	GError    **error
+){
+	g_autoptr(GBytes) blocks = NULL;
+	GrlTexture *texture;
+	const guint8 *p;
+	gsize n;
+	gint format;
+	gint state;
+	guint width;
+	guint height;
+	gboolean large;
+
+	state = stream_job_state(job);
+	if (state == TEX_FAILED)
+		return stream_finish_failed(self, job, pending, error);
+
+	if (state == TEX_COMPRESSED) {
+		if (job->flipped == NULL) {
+			*pending = TRUE;
+			return job->provisional;
+		}
+		p = (const guint8 *)g_bytes_get_data(job->flipped, &n);
+		if (!stream_can_upload(self, n)) {
+			*pending = TRUE;
+			return job->provisional;
+		}
+		texture = lf_compressed_upload(job->unity_format, p, n, job->width, job->height,
+		                               job->cutout, self->sampling);
+		if (texture != NULL) {
+			stream_note_upload(self, n);
+			stream_cache(self, job->key, texture);
+			g_hash_table_remove(self->stream_jobs, &job->key);
+			*pending = FALSE;
+			return texture;
+		}
+		/* rejected: decode the original.  flip_first stays clear so
+		 * the worker does not orient the same blocks again */
+		g_clear_pointer(&job->flipped, g_bytes_unref);
+		job->flip_first = FALSE;
+		state = TEX_READY;
+		g_mutex_lock(&job->lock);
+		job->state = TEX_READY;
+		g_mutex_unlock(&job->lock);
+	}
+
+	if (state == TEX_READY) {
+		if (stream_try_queue(self, job) < 0) {
+			g_hash_table_remove(self->stream_jobs, &job->key);
+			*pending = FALSE;
+			return NULL;
+		}
+		stream_ensure_provisional(self, job);
+		*pending = TRUE;
+		return job->provisional;
+	}
+
+	if (state == TEX_QUEUED || state == TEX_DONE)
+		return stream_upload_rgba(self, job, pending, error);
+
+	/* DEFERRED: a later tick may spend a disk read */
+	if (self->stream_starts == 0) {
+		stream_ensure_provisional(self, job);
+		*pending = TRUE;
+		return job->provisional;
+	}
+	self->stream_starts--;
+	format = 0;
+	width = 0;
+	height = 0;
+	blocks = lf_dfu_load_blocks(self->vfs, job->archive, job->record, job->frame, job->map,
+	                            &format, &width, &height);
+	if (blocks == NULL) {
+		g_hash_table_remove(self->stream_jobs, &job->key);
+		*pending = FALSE;
+		return NULL;
+	}
+	large = (guint64)width * (guint64)height >= STREAM_LARGE_TEXELS;
+	return stream_apply_blocks(self, job, blocks, format, width, height, large, pending, error);
+}
+
+/*
+ * stream_take:
+ * The replacement, if it is DXT or BC7 and a window can upload it.
+ * *pending is TRUE when the caller should draw @job's provisional (or
+ * nothing, for a material map) and ask again.  NULL with *pending FALSE
+ * means there is no compressed replacement: the caller uses RGBA.
+ */
+static GrlTexture *
+stream_take(
+	LfAssets        *self,
+	guint64          key,
+	guint            archive,
+	guint            record,
+	guint            frame,
+	gboolean         cutout,
+	LfDfuTextureMap  map,
+	gboolean         albedo,
+	gboolean        *pending,
+	GError         **error
+){
+	g_autoptr(GBytes) blocks = NULL;
+	StreamJob *job;
+	gint format;
+	guint width;
+	guint height;
+	gboolean large;
+
+	*pending = FALSE;
+	if (!IsWindowReady())
+		return NULL;
+
+	job = (StreamJob *)g_hash_table_lookup(self->stream_jobs, &key);
+	if (job != NULL)
+		return stream_promote(self, job, pending, error);
+
+	width = 0;
+	height = 0;
+	if (!lf_dfu_texture_size(self->vfs, archive, record, frame, map, &width, &height))
+		return NULL;
+	large = (guint64)width * (guint64)height >= STREAM_LARGE_TEXELS;
+	/* a small image flips or decodes on the caller, as it always has;
+	 * trying the flip first reads the blocks twice when it cannot */
+	if (!large)
+		return NULL;
+	if (large && self->stream_starts == 0) {
+		job = stream_job_new(self, key, archive, record, frame, cutout, map, albedo);
+		job->width = width;
+		job->height = height;
+		stream_ensure_provisional(self, job);
+		*pending = TRUE;
+		return job->provisional;
+	}
+	if (large && self->stream_starts > 0)
+		self->stream_starts--;
+
+	format = 0;
+	blocks = lf_dfu_load_blocks(self->vfs, archive, record, frame, map, &format, &width, &height);
+	if (blocks == NULL)
+		return NULL;
+	job = stream_job_new(self, key, archive, record, frame, cutout, map, albedo);
+	return stream_apply_blocks(self, job, blocks, format, width, height, large, pending, error);
+}
+
+void
+lf_assets_texture_stream_tick(LfAssets *self)
+{
+	g_return_if_fail(LF_IS_ASSETS(self));
+
+	self->stream_starts = STREAM_STARTS;
+	self->stream_uploaded = 0;
+	self->stream_uploaded_any = FALSE;
+}
+
+gboolean
+lf_assets_texture_is_pending(
+	LfAssets *self,
+	guint     archive,
+	guint     record,
+	guint     frame,
+	gboolean  cutout
+){
+	StreamJob *job;
+	guint64 key;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
+
+	key = TEXTURE_KEY(archive, record, frame, cutout);
+	job = (StreamJob *)g_hash_table_lookup(self->stream_jobs, &key);
+	if (job == NULL)
+		return FALSE;
+	return stream_job_state(job) != TEX_FAILED;
+}
+
+gboolean
+lf_assets_material_map_is_pending(
+	LfAssets        *self,
+	guint            archive,
+	guint            record,
+	guint            frame,
+	LfDfuTextureMap  map
+){
+	StreamJob *job;
+	guint64 key;
+
+	g_return_val_if_fail(LF_IS_ASSETS(self), FALSE);
+
+	key = ((guint64)(map + 1) << 56) | TEXTURE_KEY(archive, record, frame, FALSE);
+	job = (StreamJob *)g_hash_table_lookup(self->stream_jobs, &key);
+	if (job == NULL)
+		return FALSE;
+	return stream_job_state(job) != TEX_FAILED;
+}
+
+
 GrlTexture *
 lf_assets_get_texture(
 	LfAssets  *self,
@@ -927,6 +1594,23 @@ lf_assets_get_texture(
 	texture = (GrlTexture *)g_hash_table_lookup(self->textures, &key);
 	if (texture != NULL)
 		return texture;
+
+	/* a DXT/BC7 replacement uploads compressed, or decodes off this
+	 * thread.  A handler of the texture hook still sees the RGBA image,
+	 * which is the synchronous path below.  Headless builds have no
+	 * window, so they take that path too. */
+	if (IsWindowReady() && (self->hooks == NULL ||
+	    lf_hook_bus_get_handler_count(self->hooks, LF_HOOK_ASSET_TEXTURE) == 0)) {
+		gboolean pending;
+
+		pending = FALSE;
+		texture = stream_take(self, key, archive, record, frame, cutout,
+		                      LF_DFU_TEXTURE_MAP_ALBEDO, TRUE, &pending, error);
+		if (pending || texture != NULL)
+			return texture;
+		if (error != NULL && *error != NULL)
+			return NULL;
+	}
 
 	image = lf_assets_load_texture_image(self, archive, record, frame, cutout, error);
 	if (image == NULL)
@@ -1139,10 +1823,24 @@ lf_assets_get_material_map(
 	g_return_val_if_fail(map == LF_DFU_TEXTURE_MAP_NORMAL || map == LF_DFU_TEXTURE_MAP_HEIGHT ||
 	                     map == LF_DFU_TEXTURE_MAP_METALLIC_GLOSS, NULL);
 
-	/* a miss is cached too (a NULL under the key), the probe walks the VFS */
+	/* a miss is cached too (a NULL under the key), the probe walks the VFS.
+	 * A compressed map that is still decoding is not a miss: caching NULL
+	 * would hide it when the worker finishes. */
 	key = ((guint64)(map + 1) << 56) | TEXTURE_KEY(archive, record, frame, FALSE);
 	if (g_hash_table_lookup_extended(self->textures, &key, NULL, (gpointer *)&texture))
 		return texture;
+
+	if (IsWindowReady()) {
+		gboolean pending;
+
+		pending = FALSE;
+		texture = stream_take(self, key, archive, record, frame, FALSE, map, FALSE,
+		                      &pending, NULL);
+		if (pending)
+			return NULL;
+		if (texture != NULL)
+			return texture;
+	}
 
 	image = open_texture_map(self, archive, record, frame, map, NULL, NULL);
 	texture = NULL;
@@ -1356,6 +2054,7 @@ void
 lf_assets_clear_gpu(LfAssets *self)
 {
 	g_return_if_fail(LF_IS_ASSETS(self));
+	stream_shutdown(self);
 	g_hash_table_remove_all(self->textures);
 	g_hash_table_remove_all(self->image_textures);
 	g_ptr_array_set_size(self->retired, 0);
@@ -1384,6 +2083,9 @@ lf_assets_reload_textures(LfAssets *self)
 	guint i;
 
 	g_return_val_if_fail(LF_IS_ASSETS(self), 0);
+
+	/* in-flight decodes belong to the packs that were just replaced */
+	stream_shutdown(self);
 
 	/* a file reported broken may be fixed or gone with the new packs,
 	 * and custom flats may have gained or lost their images */

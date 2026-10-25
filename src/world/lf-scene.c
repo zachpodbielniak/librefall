@@ -121,6 +121,7 @@ typedef struct {
 	gboolean ready;  /* uploaded, or failed once */
 	gboolean sized;  /* large has been decided */
 	gboolean large;  /* a bundle frame of at least 512x512 texels */
+	gboolean bound;  /* a texture (classic or final) is on the billboard */
 } FlatMaterial;
 
 /* see upload_flat_textures(): classic art is eager, bundle frames are not */
@@ -420,6 +421,7 @@ materials_for(
 		m.ready = FALSE;
 		m.sized = FALSE;
 		m.large = FALSE;
+		m.bound = FALSE;
 		g_array_append_val(self->materials, m);
 	}
 	g_hash_table_insert(self->first_frame, GUINT_TO_POINTER(key), GUINT_TO_POINTER(first + 1));
@@ -427,6 +429,7 @@ materials_for(
 }
 
 static void upload_flat_textures(LfScene *self);
+static void refresh_model_batches(LfScene *self);
 static void bind_flat_materials(LfScene *self);
 static LfModelBatch *object_model_batch(LfScene *self, guint32 model_id);
 static void add_seasonal_crop(LfScene *self, guint index, guint record);
@@ -1185,6 +1188,7 @@ lf_scene_update(
 	if (self->uploaded) {
 		self->large_left = FLAT_LARGE_BUDGET;
 		upload_flat_textures(self);
+		refresh_model_batches(self);
 	}
 	bind_flat_materials(self);
 }
@@ -1230,6 +1234,15 @@ upload_one_material(
 		return;
 	texture = lf_assets_get_texture(self->assets, fm->archive, fm->record, fm->frame, TRUE,
 	                                &tex_error);
+	/* a replacement still decoding is not a failure and not ready: the
+	 * billboard shows the classic frame until the replacement is set */
+	if (lf_assets_texture_is_pending(self->assets, fm->archive, fm->record, fm->frame, TRUE)) {
+		if (texture != NULL && !fm->bound) {
+			lrg_billboard_batch_set_material_texture(self->billboards, index, texture);
+			fm->bound = TRUE;
+		}
+		return;
+	}
 	fm->ready = TRUE;
 	if (texture == NULL) {
 		g_warning("scene: flat TEXTURE.%03u %u-%u: %s", fm->archive, fm->record, fm->frame,
@@ -1237,14 +1250,26 @@ upload_one_material(
 		return;
 	}
 	lrg_billboard_batch_set_material_texture(self->billboards, index, texture);
+	fm->bound = TRUE;
 }
 
 /*
  * upload_flat_textures:
- * Every small frame, then up to FLAT_LARGE_BUDGET large frames: the one
- * each flat is on, then each flat's next frame.  large_left is the
- * budget for this tick; callers that run in a loop share it.
+ * Every small frame, then up to FLAT_LARGE_BUDGET new large frames: the
+ * one each flat is on, then each flat's next frame.  A large frame that
+ * is already streaming does not spend the budget again; the poll is what
+ * binds the replacement when it arrives.  large_left is this tick's
+ * budget; callers that run in a loop share it.
  */
+static gboolean
+large_frame_started(
+	LfScene            *self,
+	const FlatMaterial *fm
+){
+	if (fm->bound)
+		return TRUE;
+	return lf_assets_texture_is_pending(self->assets, fm->archive, fm->record, fm->frame, TRUE);
+}
 static void
 upload_flat_textures(LfScene *self)
 {
@@ -1262,7 +1287,7 @@ upload_flat_textures(LfScene *self)
 			upload_one_material(self, m);
 	}
 
-	for (i = 0; self->large_left > 0 && i < self->flats->len; i++) {
+	for (i = 0; i < self->flats->len; i++) {
 		Flat *flat;
 		FlatMaterial *fm;
 		guint index;
@@ -1274,11 +1299,15 @@ upload_flat_textures(LfScene *self)
 		fm = &g_array_index(self->materials, FlatMaterial, index);
 		if (!fm->large || fm->ready)
 			continue;
+		if (!large_frame_started(self, fm)) {
+			if (self->large_left == 0)
+				continue;
+			self->large_left--;
+		}
 		upload_one_material(self, index);
-		self->large_left--;
 	}
 
-	for (i = 0; self->large_left > 0 && i < self->flats->len; i++) {
+	for (i = 0; i < self->flats->len; i++) {
 		Flat *flat;
 		FlatMaterial *fm;
 		guint next;
@@ -1294,8 +1323,12 @@ upload_flat_textures(LfScene *self)
 		fm = &g_array_index(self->materials, FlatMaterial, index);
 		if (!fm->large || fm->ready)
 			continue;
+		if (!large_frame_started(self, fm)) {
+			if (self->large_left == 0)
+				continue;
+			self->large_left--;
+		}
 		upload_one_material(self, index);
-		self->large_left--;
 	}
 }
 
@@ -1315,7 +1348,7 @@ shown_flat_frame(
 		if (flat->first_material + cand >= self->materials->len)
 			continue;
 		fm = &g_array_index(self->materials, FlatMaterial, flat->first_material + cand);
-		if (fm->ready)
+		if (fm->ready || fm->bound)
 			return cand;
 	}
 	/* nothing uploaded yet: the material index still tracks the logical
@@ -1342,6 +1375,22 @@ bind_flat_materials(LfScene *self)
 		lrg_billboard_batch_set_material(self->billboards, flat->billboard,
 		                                 flat->first_material + shown);
 	}
+}
+
+/* replacements that finished after the static batch copied its handles */
+static void
+refresh_model_batches(LfScene *self)
+{
+	GHashTableIter iter;
+	gpointer value;
+
+	lf_model_batch_refresh_textures(self->models);
+	g_hash_table_iter_init(&iter, self->object_models);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		lf_model_batch_refresh_textures((LfModelBatch *)value);
+	g_hash_table_iter_init(&iter, self->prop_batches);
+	while (g_hash_table_iter_next(&iter, NULL, &value))
+		lf_model_batch_refresh_textures((LfModelBatch *)value);
 }
 
 /*

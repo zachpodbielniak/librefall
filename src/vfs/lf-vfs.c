@@ -475,6 +475,30 @@ lf_vfs_source_load_rgba(
 	return iface->load_rgba(self, relative, width, height, error);
 }
 
+GBytes *
+lf_vfs_source_load_blocks(
+	LfVfsSource *self,
+	const gchar *relative,
+	gint        *format,
+	guint       *width,
+	guint       *height
+){
+	LfVfsSourceInterface *iface;
+
+	g_return_val_if_fail(LF_IS_VFS_SOURCE(self), NULL);
+	g_return_val_if_fail(relative != NULL, NULL);
+	g_return_val_if_fail(format != NULL, NULL);
+	g_return_val_if_fail(width != NULL && height != NULL, NULL);
+
+	*format = 0;
+	*width = 0;
+	*height = 0;
+	iface = LF_VFS_SOURCE_GET_IFACE(self);
+	if (iface->load_blocks == NULL)
+		return NULL;
+	return iface->load_blocks(self, relative, format, width, height);
+}
+
 /*
  * claim_path:
  * How @relative sits in one overlay, without decoding.
@@ -612,6 +636,40 @@ lf_vfs_override_image_size(
 	if (claim != 1)
 		return FALSE;
 	return lf_vfs_source_image_size(overlay->source, candidates[index], width, height);
+}
+
+GBytes *
+lf_vfs_load_blocks(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	gint                *out_format,
+	guint               *out_width,
+	guint               *out_height
+){
+	gint claim;
+	gint index;
+	Overlay *overlay;
+
+	g_return_val_if_fail(LF_IS_VFS(self), NULL);
+	g_return_val_if_fail(candidates != NULL, NULL);
+	g_return_val_if_fail(out_format != NULL, NULL);
+	g_return_val_if_fail(out_width != NULL && out_height != NULL, NULL);
+
+	*out_format = 0;
+	*out_width = 0;
+	*out_height = 0;
+	overlay = NULL;
+	index = -1;
+	claim = -1;
+	/* same winner as the header-size probe: a loose file answers NULL
+	 * and a lower bundle must not hand over its blocks instead */
+	if (!first_claim(self->packs, candidates, &claim, &overlay, &index, NULL) &&
+	    !first_claim(self->overlays, candidates, &claim, &overlay, &index, NULL))
+		return NULL;
+	if (claim != 1)
+		return NULL;
+	return lf_vfs_source_load_blocks(overlay->source, candidates[index],
+	                                 out_format, out_width, out_height);
 }
 
 gboolean

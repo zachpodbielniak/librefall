@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall mods m9
 #+created: 2026-10-17T12:00:00-04:00
-#+updated: 2026-10-24T12:00:00-04:00
+#+updated: 2026-10-24T22:40:00-04:00
 #+version: 0.2.0
 
 Status: implemented (M9, U9.2; prefabs since v0.18.x).  Code: =src/mod/lf-dfmod.c= (one bundle), =src/mod/lf-dfmod-prefab.c= (prefabs), =src/mod/lf-dfmod-library.c= (discovery and mounting), =src/mod/lf-dfmod-settings.c= (the bundles' mod settings), =src/vfs/lf-vfs.c= (=LfVfsSource=), the readers in =src/formats/lf-unity-*.c= ([[file:../formats/dfmod.org][formats/dfmod.org]]).  Tests: =tests/test-dfmod.c=, =tests/test-dfmod-prefab.c=, =tests/test-dfmod-settings.c=, =tests/arena2/test-arena2-dfmod.c=, =tests/arena2/test-arena2-asset-packs.c=.  Player documentation: [[file:../manual/mods.org][manual/mods.org]], "Daggerfall Unity mods".
@@ -16,9 +16,9 @@ Daggerfall Unity mods ship either as loose files (=StreamingAssets/Textures/...=
 
 ** Bundles are overlay sources
 
-=LfVfs= keeps a stack of overlays searched from the top (the latest added wins); until M9 every overlay was a directory.  =LfVfsSource= (=vfs/lf-vfs-source.h=, a GInterface) is an overlay that is not a directory: =find_file(relative)= returns the path of a regular file holding that override (it may create it first), =contains()= says whether the path exists without creating it, =image_size()= is a texture's header size, =load_rgba()= decodes a texture to memory, and =list_files()= lists every path it provides.  =lf_vfs_add_source()= pushes a source onto the same stack, =lf_vfs_remove_overlays()= removes it by owner like a directory, and =lf_vfs_find_override()= asks sources and directories in one order.  Callers of =lf_vfs_find_override()= therefore need no change and cannot tell a bundle from a folder.
+=LfVfs= keeps a stack of overlays searched from the top (the latest added wins); until M9 every overlay was a directory.  =LfVfsSource= (=vfs/lf-vfs-source.h=, a GInterface) is an overlay that is not a directory: =find_file(relative)= returns the path of a regular file holding that override (it may create it first), =contains()= says whether the path exists without creating it, =image_size()= is a texture's header size, =load_rgba()= decodes a texture to memory, =load_blocks()= returns the compressed top mip of a DXT1, DXT5 or BC7 texture, and =list_files()= lists every path it provides.  =lf_vfs_add_source()= pushes a source onto the same stack, =lf_vfs_remove_overlays()= removes it by owner like a directory, and =lf_vfs_find_override()= asks sources and directories in one order.  Callers of =lf_vfs_find_override()= therefore need no change and cannot tell a bundle from a folder.
 
-=LfDfmod= implements =LfVfsSource=.  Opening a bundle reads the container and every serialized file and catalogues the assets; nothing is decoded.  Gameplay asks =contains()= to count frames and =load_rgba()= when a frame is drawn, so a bundle of large textures is not exported to PNG on the way into the scene.  =find_file()= still decodes an asset and writes it into the bundle's cache directory, for a caller that wants the file (=lf-dump dfmod --out=, a test).  Later =find_file()= calls return that file.
+=LfDfmod= implements =LfVfsSource=.  Opening a bundle reads the container and every serialized file and catalogues the assets; nothing is decoded.  Gameplay asks =contains()= to count frames and =load_rgba()= when a frame is drawn, so a bundle of large textures is not exported to PNG on the way into the scene.  A DXT or BC7 frame is read with =load_blocks()= instead.  A frame under 512×512 texels is decoded on the caller, as the game's own art is.  A larger frame is oriented on a worker: the blocks upload directly when every 4×4 block matches the RGBA orientation, and the others are decoded there, while the classic texture stands in.  =find_file()= still decodes an asset and writes it into the bundle's cache directory, for a caller that wants the file (=lf-dump dfmod --out=, a test).  Later =find_file()= calls return that file.
 
 ** Asset catalogue
 

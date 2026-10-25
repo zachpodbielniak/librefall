@@ -301,9 +301,13 @@ lf_assets_load_texture_image(
  * @error: return location for a #GError
  *
  * Uploads (once) and returns the GPU texture, point-filtered and
- * repeating.  Requires a graphics context.
+ * repeating.  Requires a graphics context.  A DXT or BC7 replacement
+ * that is still being uploaded may return the classic texture first;
+ * lf_assets_texture_is_pending() stays %TRUE until the replacement is
+ * the one returned.
  *
- * Returns: (transfer none) (nullable): the cached texture
+ * Returns: (transfer none) (nullable): the cached texture, or a
+ *   provisional classic texture while a replacement is pending
  */
 GrlTexture *
 lf_assets_get_texture(
@@ -314,6 +318,62 @@ lf_assets_get_texture(
 	gboolean   cutout,
 	GError   **error
 );
+
+/**
+ * lf_assets_texture_is_pending:
+ * @self: an #LfAssets
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @cutout: as for lf_assets_get_texture()
+ *
+ * Whether a replacement for this frame has been started and not yet
+ * cached.  lf_assets_get_texture() may already be returning classic art.
+ *
+ * Returns: %TRUE while the replacement is outstanding
+ */
+gboolean
+lf_assets_texture_is_pending(
+	LfAssets *self,
+	guint     archive,
+	guint     record,
+	guint     frame,
+	gboolean  cutout
+);
+
+/**
+ * lf_assets_material_map_is_pending:
+ * @self: an #LfAssets
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @map: normal, height or metallic-gloss
+ *
+ * Whether that material map is being decoded off the caller thread.
+ * lf_assets_get_material_map() returns %NULL until it is uploaded, and
+ * does not cache that %NULL.
+ *
+ * Returns: %TRUE while the map is outstanding
+ */
+gboolean
+lf_assets_material_map_is_pending(
+	LfAssets        *self,
+	guint            archive,
+	guint            record,
+	guint            frame,
+	LfDfuTextureMap  map
+);
+
+/**
+ * lf_assets_texture_stream_tick:
+ * @self: an #LfAssets
+ *
+ * Grants this frame's budget for reading and uploading replacement
+ * textures.  One call per frame: a scene update runs once per streamed
+ * map pixel, and each of those must share the budget rather than reset it.
+ */
+void
+lf_assets_texture_stream_tick(LfAssets *self);
 
 /**
  * lf_assets_set_texture_filter:
