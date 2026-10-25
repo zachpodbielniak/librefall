@@ -256,6 +256,19 @@ lf_model_batch_upload(
 );
 
 /**
+ * lf_model_batch_refresh_textures:
+ * @self: an #LfModelBatch
+ *
+ * Binds replacement textures that finished uploading after
+ * lf_model_batch_upload().  The static batch copies the GPU handle at
+ * set time, so a later texture is not visible until it is set again.
+ * Does nothing until the batch has been uploaded, and nothing more
+ * once every classic material has settled.
+ */
+void
+lf_model_batch_refresh_textures(LfModelBatch *self);
+
+/**
  * lf_model_batch_draw:
  * @self: an #LfModelBatch
  * @layer_mask: bit mask of layers to draw

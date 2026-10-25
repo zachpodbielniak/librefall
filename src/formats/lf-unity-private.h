@@ -352,6 +352,23 @@ lf_dxt_decode(
 	guint8       *rgba
 );
 
+/*
+ * lf_block_flip_image:
+ * Vertically flips a DXT1, DXT5 or BC7 image so its first block row is
+ * the top of the picture, matching lf_unity_texture_decode().  Every
+ * block has to flip exactly (the specification's partition, and an
+ * anchor index that still fits).  FALSE leaves @dst undefined; the
+ * caller decodes RGBA instead of inventing a block.
+ */
+gboolean
+lf_block_flip_image(
+	gint          format,
+	const guint8 *src,
+	guint8       *dst,
+	guint         width,
+	guint         height
+);
+
 /* ------------------------------------------------------------------ */
 /* meshes                                                             */
 /* ------------------------------------------------------------------ */

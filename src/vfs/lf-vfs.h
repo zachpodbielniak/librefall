@@ -295,6 +295,33 @@ lf_vfs_open_override(
 );
 
 /**
+ * lf_vfs_load_blocks:
+ * @self: an #LfVfs
+ * @candidates: (array zero-terminated=1): '/'-separated paths, the
+ *   preferred name first
+ * @out_format: (out): #LF_VFS_BLOCKS_DXT1, #LF_VFS_BLOCKS_DXT5 or
+ *   #LF_VFS_BLOCKS_BC7
+ * @out_width: (out): the texture width
+ * @out_height: (out): the texture height
+ *
+ * The winning source's compressed top mip (lf_vfs_source_load_blocks()).
+ * The winner is chosen the same way as lf_vfs_override_image_size(): a
+ * loose file wins and this returns %NULL, so a lower bundle's blocks
+ * are not used in its place.
+ *
+ * Returns: (transfer full) (nullable): the blocks, or %NULL when the
+ *   winner is not a compressed texture
+ */
+GBytes *
+lf_vfs_load_blocks(
+	LfVfs               *self,
+	const gchar * const *candidates,
+	gint                *out_format,
+	guint               *out_width,
+	guint               *out_height
+);
+
+/**
  * lf_vfs_find_override_all:
  * @self: an #LfVfs
  * @relative: a '/'-separated path

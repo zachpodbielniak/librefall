@@ -22,6 +22,11 @@ G_BEGIN_DECLS
 
 G_DECLARE_INTERFACE(LfVfsSource, lf_vfs_source, LF, VFS_SOURCE, GObject)
 
+/* values load_blocks writes: the top mip is raw blocks of that format */
+#define LF_VFS_BLOCKS_DXT1 (1)
+#define LF_VFS_BLOCKS_DXT5 (2)
+#define LF_VFS_BLOCKS_BC7  (3)
+
 /**
  * LfVfsSourceInterface:
  * @parent_iface: the parent interface
@@ -36,14 +41,16 @@ G_DECLARE_INTERFACE(LfVfsSource, lf_vfs_source, LF, VFS_SOURCE, GObject)
  *   size is not known until the pixels are read
  * @load_rgba: decodes a texture at @relative to RGBA8 in memory, without
  *   writing a file; %NULL when it is absent or cannot be decoded
+ * @load_blocks: the top mip of a DXT1, DXT5 or BC7 texture, without
+ *   decoding it; %NULL when the source has no such compressed image
  *
  * An overlay of an #LfVfs that is not a plain directory: a Daggerfall
  * Unity .dfmod bundle (#LfDfmod) is one.  Sources sit in the same stack
  * as directory overlays, so every override lookup
  * (lf_vfs_find_override()) sees them and the usual "latest wins" rule
  * applies.  Paths are '/'-separated and matched case-insensitively.
- * Existence, header size and in-memory decode do not materialize a
- * cache file; only @find_file does.
+ * Existence, header size, compressed blocks and in-memory decode do not
+ * materialize a cache file; only @find_file does.
  */
 struct _LfVfsSourceInterface {
 	GTypeInterface parent_iface;
@@ -62,9 +69,14 @@ struct _LfVfsSourceInterface {
 	                       guint       *width,
 	                       guint       *height,
 	                       GError     **error);
+	GBytes  *(*load_blocks)(LfVfsSource *self,
+	                        const gchar *relative,
+	                        gint        *format,
+	                        guint       *width,
+	                        guint       *height);
 
 	/*< private >*/
-	gpointer padding[3];
+	gpointer padding[2];
 };
 
 /**
@@ -150,6 +162,31 @@ lf_vfs_source_load_rgba(
 	guint       *width,
 	guint       *height,
 	GError     **error
+);
+
+/**
+ * lf_vfs_source_load_blocks:
+ * @self: an #LfVfsSource
+ * @relative: a '/'-separated override path, any case
+ * @format: (out): #LF_VFS_BLOCKS_DXT1, #LF_VFS_BLOCKS_DXT5 or
+ *   #LF_VFS_BLOCKS_BC7
+ * @width: (out): the texture width
+ * @height: (out): the texture height
+ *
+ * The top mip of a DXT1, DXT5 or BC7 texture, still compressed.  Does
+ * not decode pixels and does not write a file.  Anything else (absent,
+ * a loose image, an uncompressed texture, a size that is not a multiple
+ * of 4) returns %NULL with no error: the caller decodes RGBA instead.
+ *
+ * Returns: (transfer full) (nullable): the blocks
+ */
+GBytes *
+lf_vfs_source_load_blocks(
+	LfVfsSource *self,
+	const gchar *relative,
+	gint        *format,
+	guint       *width,
+	guint       *height
 );
 
 /**

@@ -38,6 +38,11 @@ typedef struct {
 	gboolean  cutout;
 	gboolean  window;    /* M14 (U14.3): window glass with its mask set */
 	gboolean  burnt;     /* gaps (G10): a tinted (burnt) building's copy: its glass does not glow */
+	GrlTexture *shown;          /* not owned: last albedo bound */
+	GrlTexture *shown_normal;   /* not owned */
+	GrlTexture *shown_metallic; /* not owned */
+	GrlTexture *shown_height;   /* not owned */
+	gboolean   albedo_warned;
 } MaterialKey;
 
 struct _LfModelBatch {
@@ -57,6 +62,8 @@ struct _LfModelBatch {
 	gint            dungeon_climate_offset;
 	gboolean        tinted;      /* gaps (G10): lf_model_batch_set_tint() */
 	guint8          tint[3];
+	gboolean        textures_settled;
+	guint           texture_generation;
 };
 
 G_DEFINE_FINAL_TYPE(LfModelBatch, lf_model_batch, G_TYPE_OBJECT)
@@ -563,10 +570,14 @@ lf_model_batch_upload(
 		texture = lf_assets_get_texture(self->assets, mk->archive, mk->record, 0,
 		                                FALSE, &tex_error);
 		if (texture == NULL) {
-			g_warning("model batch: TEXTURE.%03u record %u: %s",
-			          mk->archive, mk->record, tex_error->message);
+			/* still streaming: classic art arrives later, this is not a failure */
+			if (!lf_assets_texture_is_pending(self->assets, mk->archive, mk->record, 0, FALSE))
+				g_warning("model batch: TEXTURE.%03u record %u: %s",
+				          mk->archive, mk->record,
+				          tex_error != NULL ? tex_error->message : "no texture");
 			continue;
 		}
+		mk->shown = texture;
 		lrg_static_batch_set_material_texture(self->batch, m, texture);
 
 		/* a pack's normal, height and metallic-gloss maps (U9.1) are the
@@ -606,6 +617,106 @@ lf_model_batch_upload(
 	}
 
 	return lrg_static_batch_upload(self->batch, error);
+}
+
+/*
+ * lf_model_batch_refresh_textures:
+ * The static batch copies Texture2D when a material is set, so a
+ * replacement that arrives after the upload has to be set again.  A
+ * prefab image is already final and is left alone.  Once nothing is
+ * pending the walk stops until a texture reload bumps the generation.
+ */
+void
+lf_model_batch_refresh_textures(LfModelBatch *self)
+{
+	guint generation;
+	guint m;
+	gboolean pending_any;
+
+	g_return_if_fail(LF_IS_MODEL_BATCH(self));
+
+	if (self->batch == NULL ||
+	    !lrg_static_batch_is_uploaded((LrgStaticBatch *)self->batch))
+		return;
+
+	generation = lf_assets_get_generation(self->assets);
+	if (generation != self->texture_generation) {
+		self->texture_generation = generation;
+		self->textures_settled = FALSE;
+		for (m = 0; m < self->keys->len; m++) {
+			MaterialKey *mk;
+
+			mk = &g_array_index(self->keys, MaterialKey, m);
+			mk->shown = NULL;
+			mk->shown_normal = NULL;
+			mk->shown_metallic = NULL;
+			mk->shown_height = NULL;
+		}
+	}
+	if (self->textures_settled)
+		return;
+
+	pending_any = FALSE;
+	for (m = 0; m < self->keys->len; m++) {
+		MaterialKey *mk;
+		GrlTexture *texture;
+		g_autoptr(GError) tex_error = NULL;
+		gboolean pending;
+
+		mk = &g_array_index(self->keys, MaterialKey, m);
+		if (mk->image != NULL)
+			continue;
+
+		texture = lf_assets_get_texture(self->assets, mk->archive, mk->record, 0,
+		                                FALSE, &tex_error);
+		pending = lf_assets_texture_is_pending(self->assets, mk->archive, mk->record, 0, FALSE);
+		if (pending)
+			pending_any = TRUE;
+		if (texture == NULL) {
+			if (!pending && !mk->albedo_warned) {
+				g_warning("model batch: TEXTURE.%03u record %u: %s",
+				          mk->archive, mk->record,
+				          tex_error != NULL ? tex_error->message : "no texture");
+				mk->albedo_warned = TRUE;
+			}
+		} else if (texture != mk->shown) {
+			lrg_static_batch_set_material_texture(self->batch, m, texture);
+			mk->shown = texture;
+		}
+
+		texture = lf_assets_get_material_map(self->assets, mk->archive, mk->record, 0,
+		                                     LF_DFU_TEXTURE_MAP_NORMAL);
+		if (lf_assets_material_map_is_pending(self->assets, mk->archive, mk->record, 0,
+		                                      LF_DFU_TEXTURE_MAP_NORMAL))
+			pending_any = TRUE;
+		else if (texture != NULL && texture != mk->shown_normal) {
+			lrg_static_batch_set_material_normal(self->batch, m, texture);
+			mk->shown_normal = texture;
+		}
+
+		texture = lf_assets_get_material_map(self->assets, mk->archive, mk->record, 0,
+		                                     LF_DFU_TEXTURE_MAP_METALLIC_GLOSS);
+		if (lf_assets_material_map_is_pending(self->assets, mk->archive, mk->record, 0,
+		                                      LF_DFU_TEXTURE_MAP_METALLIC_GLOSS))
+			pending_any = TRUE;
+		else if (texture != NULL && texture != mk->shown_metallic) {
+			lrg_static_batch_set_material_metallic(self->batch, m, texture);
+			mk->shown_metallic = texture;
+		}
+
+		texture = lf_assets_get_material_map(self->assets, mk->archive, mk->record, 0,
+		                                     LF_DFU_TEXTURE_MAP_HEIGHT);
+		if (lf_assets_material_map_is_pending(self->assets, mk->archive, mk->record, 0,
+		                                      LF_DFU_TEXTURE_MAP_HEIGHT))
+			pending_any = TRUE;
+		else if (texture != NULL && texture != mk->shown_height) {
+			lrg_static_batch_set_material_height(self->batch, m, texture);
+			mk->shown_height = texture;
+		}
+	}
+
+	if (!pending_any)
+		self->textures_settled = TRUE;
 }
 
 /* raylib's Matrix by element number (OpenGL column-major) */

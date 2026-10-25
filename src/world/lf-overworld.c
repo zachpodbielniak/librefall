@@ -84,6 +84,12 @@ typedef struct {
 	guint        wod;             /* World of Daggerfall locations built in the scene */
 } PixelRecord;
 
+/* a ground tile whose replacement is still streaming; shown is not owned */
+typedef struct {
+	guint       material;
+	GrlTexture *shown;
+} GroundUpgrade;
+
 struct _LfOverworld {
 	GObject            parent_instance;
 
@@ -113,6 +119,7 @@ struct _LfOverworld {
 	GArray            *pending;           /* LfMapPixel, nearest first */
 	GHashTable        *known_materials;   /* material ids seen */
 	GArray            *new_materials;     /* guint, textures not yet set */
+	GArray            *upgrading;         /* GroundUpgrade, still streaming */
 	LfLocation        *current_location;  /* location of the player's pixel */
 
 	gfloat             start[3];
@@ -292,6 +299,7 @@ lf_overworld_finalize(GObject *object)
 	g_array_unref(self->pending);
 	g_hash_table_unref(self->known_materials);
 	g_array_unref(self->new_materials);
+	g_array_unref(self->upgrading);
 	g_hash_table_unref(self->prefetch);
 	g_mutex_clear(&self->prefetch_lock);
 
@@ -325,6 +333,7 @@ lf_overworld_init(LfOverworld *self)
 	self->pending = g_array_new(FALSE, FALSE, sizeof(LfMapPixel));
 	self->known_materials = g_hash_table_new(g_direct_hash, g_direct_equal);
 	self->new_materials = g_array_new(FALSE, FALSE, sizeof(guint));
+	self->upgrading = g_array_new(FALSE, FALSE, sizeof(GroundUpgrade));
 	self->budget = LF_OVERWORLD_DEFAULT_LOAD_BUDGET;
 	g_mutex_init(&self->prefetch_lock);
 	self->prefetch = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, prefetch_unref);
@@ -1398,6 +1407,55 @@ map_pixel_changed(LfOverworld *self)
 		emit_location(self, LF_HOOK_LOCATION_ENTER, location);
 }
 
+/*
+ * refresh_ground_textures:
+ * The terrain copies Texture2D when a material is set.  A replacement
+ * that arrives later is a different GrlTexture, so it has to be set
+ * again.  Tiles still streaming stay on the list; a settled one leaves.
+ */
+static void
+refresh_ground_textures(LfOverworld *self)
+{
+	guint i;
+
+	if (self->assets == NULL || self->upgrading->len == 0)
+		return;
+
+	i = 0;
+	while (i < self->upgrading->len) {
+		g_autoptr(GError) error = NULL;
+		GroundUpgrade *up;
+		GrlTexture *texture;
+		GrlTexture *shown;
+		guint material;
+		guint archive;
+		guint record;
+		gboolean pending;
+
+		up = &g_array_index(self->upgrading, GroundUpgrade, i);
+		material = up->material;
+		shown = up->shown;
+		archive = material / MATERIAL_STRIDE;
+		record = material % MATERIAL_STRIDE;
+		texture = lf_assets_get_texture(self->assets, archive, record, 0, FALSE, &error);
+		pending = lf_assets_texture_is_pending(self->assets, archive, record, 0, FALSE);
+		if (texture != NULL && texture != shown) {
+			lrg_terrain_set_material_texture(self->terrain, material, texture);
+			up = &g_array_index(self->upgrading, GroundUpgrade, i);
+			up->shown = texture;
+		}
+		if (pending) {
+			i++;
+			continue;
+		}
+		if (texture == NULL) {
+			g_warning("overworld: ground texture %u.%u: %s", archive, record,
+			          error != NULL ? error->message : "no texture");
+		}
+		g_array_remove_index_fast(self->upgrading, i);
+	}
+}
+
 /* --- per frame --- */
 
 gboolean
@@ -1448,6 +1506,8 @@ lf_overworld_update(
 			lf_scene_update(rec->scene, (gfloat)delta);
 		}
 	}
+	/* after the scenes, so flats spend this frame's read budget first */
+	refresh_ground_textures(self);
 
 	/* 6. floating origin */
 	moved = lf_streaming_plan_rebase(self->plan, player_position, offset);
@@ -1890,7 +1950,8 @@ lf_overworld_get_draw_distance(LfOverworld *self)
  * assign_materials:
  * Gives every newly seen terrain material its ground tile texture.  A
  * missing texture is logged and the material keeps raylib's white
- * texture.
+ * texture.  A replacement that is still streaming is drawn as classic
+ * art and remembered so refresh_ground_textures() can replace it.
  */
 static void
 assign_materials(LfOverworld *self)
@@ -1901,13 +1962,28 @@ assign_materials(LfOverworld *self)
 		g_autoptr(GError) error = NULL;
 		GrlTexture *texture;
 		guint material;
+		guint archive;
+		guint record;
+		gboolean pending;
 
 		material = g_array_index(self->new_materials, guint, i);
-		texture = lf_assets_get_texture(self->assets, material / MATERIAL_STRIDE,
-		                                material % MATERIAL_STRIDE, 0, FALSE, &error);
+		archive = material / MATERIAL_STRIDE;
+		record = material % MATERIAL_STRIDE;
+		texture = lf_assets_get_texture(self->assets, archive, record, 0, FALSE, &error);
+		pending = lf_assets_texture_is_pending(self->assets, archive, record, 0, FALSE);
+		if (pending) {
+			GroundUpgrade up;
+
+			up.material = material;
+			up.shown = texture;
+			if (texture != NULL)
+				lrg_terrain_set_material_texture(self->terrain, material, texture);
+			g_array_append_val(self->upgrading, up);
+			continue;
+		}
 		if (texture == NULL) {
-			g_warning("overworld: ground texture %u.%u: %s", material / MATERIAL_STRIDE,
-			          material % MATERIAL_STRIDE, error->message);
+			g_warning("overworld: ground texture %u.%u: %s", archive, record,
+			          error != NULL ? error->message : "no texture");
 			continue;
 		}
 		lrg_terrain_set_material_texture(self->terrain, material, texture);

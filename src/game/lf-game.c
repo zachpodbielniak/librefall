@@ -1914,6 +1914,7 @@ lf_game_window_pre_update_body(
 	LfGame *game;
 	LrgCamera3D *camera;
 	LfRigInput move;
+	LfAssets *assets;
 	gfloat eye[3];
 	gfloat target[3];
 	gboolean ui_consumed;
@@ -1923,6 +1924,14 @@ lf_game_window_pre_update_body(
 	self = LF_GAME_WINDOW(template);
 	game = self->game;
 	game->frame_delta = (gfloat)delta;
+
+	/* one budget for the whole frame: scene updates run once per map
+	 * pixel, and the loading state's upload runs after this */
+	if (game->session != NULL) {
+		assets = lf_session_get_assets(game->session);
+		if (assets != NULL)
+			lf_assets_texture_stream_tick(assets);
+	}
 
 	LRG_GAME_TEMPLATE_CLASS(lf_game_window_parent_class)->pre_update(template, delta);
 

@@ -325,6 +325,27 @@ test_vfs_source(void)
 	g_assert_cmpuint(pixel->g, ==, 255);
 	g_assert_cmpuint(pixel->a, ==, 128);
 
+	/* DXT1 8x4 comes back as blocks; RGBA 4x2 is not a multiple of 4 */
+	{
+		g_autoptr(GBytes) blocks = NULL;
+		gint format;
+		guint bw;
+		guint bh;
+
+		format = 0;
+		bw = 0;
+		bh = 0;
+		blocks = lf_dfu_load_blocks(vfs, 302, 1, 0, LF_DFU_TEXTURE_MAP_ALBEDO,
+		                            &format, &bw, &bh);
+		g_assert_nonnull(blocks);
+		g_assert_cmpuint(g_bytes_get_size(blocks), ==, 16);
+		g_assert_cmpint(format, ==, LF_VFS_BLOCKS_DXT1);
+		g_assert_cmpuint(bw, ==, 8);
+		g_assert_cmpuint(bh, ==, 4);
+		g_assert_null(lf_dfu_load_blocks(vfs, 210, 3, 0, LF_DFU_TEXTURE_MAP_ALBEDO,
+		                                 &format, &bw, &bh));
+	}
+
 	/* a second lookup reuses the cached file */
 	g_assert_cmpint(g_stat(texture, &st1), ==, 0);
 	again = lf_vfs_find_override(vfs, "Textures/TEXTURE.210_3-0.png", NULL);
@@ -347,9 +368,30 @@ test_vfs_source(void)
 	g_free(loose);
 	loose = g_build_filename(loose_dir, "Sound", "WATER.wav", NULL);
 	g_assert_true(g_file_set_contents(loose, "loose", -1, NULL));
+	{
+		g_autofree gchar *tex_dir = NULL;
+		g_autofree gchar *tex_file = NULL;
+
+		tex_dir = g_build_filename(loose_dir, "Textures", NULL);
+		g_assert_cmpint(g_mkdir_with_parents(tex_dir, 0755), ==, 0);
+		tex_file = g_build_filename(tex_dir, "TEXTURE.302_1-0.png", NULL);
+		g_assert_true(g_file_set_contents(tex_file, "not-a-texture", -1, NULL));
+	}
 	lf_vfs_add_overlay(vfs, loose_dir, "loose-pack");
 	winner = lf_vfs_find_override(vfs, "Sound/WATER.wav", &owner);
 	g_assert_cmpstr(owner, ==, "loose-pack");
+	/* a loose file wins, so the bundle's blocks are not returned */
+	{
+		gint format;
+		guint bw;
+		guint bh;
+
+		format = 0;
+		bw = 0;
+		bh = 0;
+		g_assert_null(lf_dfu_load_blocks(vfs, 302, 1, 0, LF_DFU_TEXTURE_MAP_ALBEDO,
+		                                 &format, &bw, &bh));
+	}
 
 	/* unmounting by owner */
 	g_assert_cmpuint(lf_vfs_remove_overlays(vfs, "dfmod:testmod"), ==, 1);

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-24T12:00:00-04:00
+#+updated: 2026-10-24T22:40:00-04:00
 #+version: 0.2.0
 
 * LfScene
@@ -12,7 +12,7 @@ One built area: an =LfModelBatch= (static models and ground), a libregnum =LrgBi
 
 Since M2 (unit U2.2) a scene also holds its collision triangles and its scene objects; see [[*Scene geometry][Scene geometry]] below.
 
-Flats get one billboard material per (archive, record, frame), as many frames as =lf_assets_get_flat_frame_count()= gives (a pack's replacement set can have more than the game's record, [[file:../look/animal-frames.org][look/animal-frames.org]]).  =lf_scene_update()= steps every animated flat at 5 frames per second (DFU's billboard rate, its =animalFps= too); =lf_scene_get_flat_frame()= reports a flat's frame and frame count.  Sizes follow DFU's =GetScaledBillboardSize=.  Frames under 512×512 texels, which is the game's own art and the small bundles the tests build, upload with the scene.  A larger replacement frame (a DREAM commoner frame is about 720×1840) does not: two of those upload per tick, the frame on screen first and the next frame after it, and until a frame is uploaded the billboard keeps showing the latest uploaded frame at or before the logical one.  That is what keeps entering a location full of those sprites from decoding every frame on the loading thread.
+Flats get one billboard material per (archive, record, frame), as many frames as =lf_assets_get_flat_frame_count()= gives (a pack's replacement set can have more than the game's record, [[file:../look/animal-frames.org][look/animal-frames.org]]).  =lf_scene_update()= steps every animated flat at 5 frames per second (DFU's billboard rate, its =animalFps= too); =lf_scene_get_flat_frame()= reports a flat's frame and frame count.  Sizes follow DFU's =GetScaledBillboardSize=.  Frames under 512×512 texels, which is the game's own art and the small bundles the tests build, upload with the scene.  A larger DXT or BC7 frame is oriented off the draw thread.  When every block flips exactly it uploads as GPU blocks; otherwise that same worker decodes RGBA.  The billboard binds the classic texture once and keeps showing the latest bound frame at or before the logical one until the replacement is uploaded.  Two new large frames start per tick (the frame on screen first, then the next); a frame already streaming does not spend that budget again.  Static model batches copy the texture handle at upload, so =lf_scene_update()= rebinds a material when its replacement arrives.
 
 Since the pack-finish unit a scene also turns the spinning parts of the mod prefabs it places (a windmill's sails): =lf_scene_geometry_add_static_mesh()= adds each =LfMeshSpinner= of the mesh with =lf_scene_add_spinner()=.  A world axis (Windmills of Daggerfall) is a scene rotation about the placed pivot, outside the owner's yaw; =lf_scene_get_spinner()= reports the signed angle.  =lf_scene_update()= turns them while their clock allows (the windmill behaviours turn all day; the overworld and the interior and dungeon scenes still set =lf_scene_set_hour()= from the world clock) and the models pass draws them about their pivots, posed within 600 m of the eye, never collided ([[file:../mods/models.org][mods/models.org]], "Spinning parts").
 

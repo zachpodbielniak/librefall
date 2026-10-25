@@ -170,6 +170,30 @@ lf_dfu_open_texture(
 	return lf_vfs_open_override(vfs, candidates, out_rgba, out_width, out_height, out_path, out_owner);
 }
 
+GBytes *
+lf_dfu_load_blocks(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	gint             *out_format,
+	guint            *out_width,
+	guint            *out_height
+){
+	g_autofree gchar *dfu = NULL;
+	g_autofree gchar *prefixed = NULL;
+	g_autofree gchar *legacy = NULL;
+	const gchar *candidates[4];
+
+	g_return_val_if_fail(LF_IS_VFS(vfs), NULL);
+	g_return_val_if_fail(out_format != NULL, NULL);
+	g_return_val_if_fail(out_width != NULL && out_height != NULL, NULL);
+
+	texture_candidates(archive, record, frame, map, &dfu, &prefixed, &legacy, candidates);
+	return lf_vfs_load_blocks(vfs, candidates, out_format, out_width, out_height);
+}
+
 gchar *
 lf_dfu_find_image(
 	LfVfs        *vfs,

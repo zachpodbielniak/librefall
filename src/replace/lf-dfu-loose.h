@@ -218,6 +218,37 @@ lf_dfu_open_texture(
 );
 
 /**
+ * lf_dfu_load_blocks:
+ * @vfs: the filesystem
+ * @archive: TEXTURE archive number
+ * @record: record index
+ * @frame: frame index
+ * @map: which map
+ * @out_format: (out): #LF_VFS_BLOCKS_DXT1, #LF_VFS_BLOCKS_DXT5 or
+ *   #LF_VFS_BLOCKS_BC7
+ * @out_width: (out): the texture width
+ * @out_height: (out): the texture height
+ *
+ * The replacement's compressed top mip, when the winning pack stores
+ * the frame as DXT1, DXT5 or BC7.  A loose file, an uncompressed
+ * texture and a size that is not a multiple of 4 return %NULL; the
+ * caller uses lf_dfu_open_texture().
+ *
+ * Returns: (transfer full) (nullable): the blocks
+ */
+GBytes *
+lf_dfu_load_blocks(
+	LfVfs            *vfs,
+	guint             archive,
+	guint             record,
+	guint             frame,
+	LfDfuTextureMap   map,
+	gint             *out_format,
+	guint            *out_width,
+	guint            *out_height
+);
+
+/**
  * lf_dfu_find_image:
  * @vfs: the filesystem
  * @file: an ARENA2 image name such as "INVE00I0.IMG"
