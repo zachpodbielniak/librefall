@@ -442,7 +442,10 @@ play_quest(
 	{
 		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
 
-		if (GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON)
+		/* only the goal's own run (guild or level work: its clock ends
+		 * it); the story's steps have no clock and are never given up */
+		if (quest->uid == facts->goal_uid &&
+		    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON)
 			tries = MAX(tries, LF_BRAIN_OBJECTIVE_TRIES);
 	}
 	if (tries >= LF_BRAIN_OBJECTIVE_TRIES) {
