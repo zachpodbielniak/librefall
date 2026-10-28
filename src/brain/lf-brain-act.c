@@ -1202,13 +1202,41 @@ lf_brain_act_poll(
 			 * town the brain waits indoors next (rest_refused) */
 			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "rest") == 0 &&
 			    hands->kind == LF_BRAIN_ACTION_WAIT && !hands->in_town) {
-				BrainStep *stand = g_new0(BrainStep, 1);
+				gfloat point[3];
 
-				stand->name = g_strdup("wait");
-				stand->params = params_number("seconds", 300.0);
-				g_queue_push_head(&hands->steps, stand);
-				g_clear_object(&hands->call);
-				continue;
+				/* first away from the foes (40, then 60 m: a wraith keeps
+				 * no pace with a runner) and the rest again, twice; then
+				 * standing, which a rest cannot be refused */
+				if (hands->retries < 2 &&
+				    away_from_foes(lf_brain_get_session(self), 40.0f + 20.0f * (gfloat)hands->retries, point)) {
+					LrgCommandCall *failed = hands->call;
+					BrainStep *away = g_new0(BrainStep, 1);
+					BrainStep *again = g_new0(BrainStep, 1);
+
+					hands->retries++;
+					away->name = g_strdup("walk-to");
+					away->params = params_number("x", (gdouble)point[0]);
+					json_object_set_double_member(away->params, "y", (gdouble)point[1]);
+					json_object_set_double_member(away->params, "z", (gdouble)point[2]);
+					json_object_set_double_member(away->params, "tolerance", 4.0);
+					json_object_set_double_member(away->params, "timeout", 40.0);
+					away->optional = TRUE;
+					again->name = g_strdup("rest");
+					again->params = json_object_ref(lrg_command_call_get_params(failed));
+					g_queue_push_head(&hands->steps, again);
+					g_queue_push_head(&hands->steps, away);
+					hands->call = NULL;
+					g_object_unref(failed);
+					continue;
+				} else {
+					BrainStep *stand = g_new0(BrainStep, 1);
+
+					stand->name = g_strdup("wait");
+					stand->params = params_number("seconds", 300.0);
+					g_queue_push_head(&hands->steps, stand);
+					g_clear_object(&hands->call);
+					continue;
+				}
 			}
 			/* a trip refused with enemies nearby (a wraith that shadows
 			 * the player through the streets): run away from them for a
