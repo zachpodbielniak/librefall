@@ -129,6 +129,24 @@ push_internal(
 	g_queue_push_tail(&hands->steps, step);
 }
 
+/* as push_internal(), at the head: the step runs next */
+static void
+push_internal_head(
+	BrainHands   *hands,
+	const gchar  *name,
+	InternalFunc  func,
+	const gchar  *arg,
+	gint64        number
+){
+	BrainStep *step = g_new0(BrainStep, 1);
+
+	step->name = g_strdup(name);
+	step->internal = func;
+	step->arg = g_strdup(arg);
+	step->number = number;
+	g_queue_push_head(&hands->steps, step);
+}
+
 static JsonObject *
 params_string(
 	const gchar *key,
@@ -268,6 +286,21 @@ step_donate(
 	if (!lf_guild_manager_donate(guilds, session, faction, (gint)number, error))
 		return FALSE;
 	g_message("brain: gave %" G_GINT64_FORMAT " gold to %s", number, arg);
+	return TRUE;
+}
+
+/* the agent's travel mode (@number an LfAgentTravel): walk the roads
+ * across the map, or stop at a trip for the brain to take */
+static gboolean
+step_travel_mode(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	(void)arg;
+	(void)error;
+	lf_agent_set_travel(lf_agent_ensure_for_session(lf_brain_get_session(self)), (LfAgentTravel)number);
 	return TRUE;
 }
 
@@ -1268,6 +1301,27 @@ lf_brain_act_poll(
 			/* a trip refused with enemies nearby (a wraith that shadows
 			 * the player through the streets): run away from them for a
 			 * stretch, then the trip again, three times */
+			/* the trip still refused after three walks away, on a quest's
+			 * way: the waypoint walked instead (the agent's walk mode
+			 * follows the roads a map pixel at a time, which no foe
+			 * about forbids), the trips back on after it */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries == 3 && hands->uid != 0 &&
+			    g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
+				hands->retries++;
+				push_internal_head(hands, "trips", step_travel_mode, NULL, (gint64)LF_AGENT_TRAVEL_STOP);
+				{
+					BrainStep *walk = g_new0(BrainStep, 1);
+
+					walk->name = g_strdup("follow-waypoint");
+					walk->params = params_int("quest", (gint64)hands->uid);
+					json_object_set_double_member(walk->params, "timeout", 1200.0);
+					g_queue_push_head(&hands->steps, walk);
+				}
+				push_internal_head(hands, "walks", step_travel_mode, NULL, (gint64)LF_AGENT_TRAVEL_WALK);
+				g_clear_object(&hands->call);
+				continue;
+			}
 			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries < 3 &&
 			    g_strcmp0(hands->running, "travel") == 0 &&
 			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
@@ -1421,6 +1475,9 @@ lf_brain_act_cancel(LfBrain *self)
 		lrg_command_call_cancel(hands->call);
 	g_clear_object(&hands->call);
 	g_clear_pointer(&hands->running, g_free);
+	/* a walk across the map cut short: the trips are the brain's again */
+	if (lf_brain_get_session(self) != NULL)
+		lf_agent_set_travel(lf_agent_ensure_for_session(lf_brain_get_session(self)), LF_AGENT_TRAVEL_STOP);
 }
 
 guint64
