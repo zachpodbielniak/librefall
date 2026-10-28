@@ -54,6 +54,9 @@ G_BEGIN_DECLS
 #define LF_BRAIN_MAX_SAME_FAILURES (40)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
 #define LF_BRAIN_MAX_IDLE_WAITS (400)
+/* walks to a tavern's door that failed in a row before a wait goes on
+ * where the player stands (undead in the way, no tavern streamed in) */
+#define LF_BRAIN_DOOR_FAILS (3)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -346,6 +349,7 @@ typedef struct {
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
+	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */

@@ -957,6 +957,12 @@ ended(
 	 * wait that ran lets the brain out again */
 	if (error != NULL && strstr(error->message, "enemies nearby") != NULL)
 		memory->rest_refused = TRUE;
+	/* the walks to a door in a row that failed: past LF_BRAIN_DOOR_FAILS
+	 * the waits go on where the player stands (lf_brain_decide) */
+	if (action->kind == LF_BRAIN_ACTION_ENTER)
+		memory->door_fails = error != NULL ? memory->door_fails + 1 : 0;
+	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+		memory->door_fails = 0;
 	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
 		memory->rest_refused = FALSE;
 	/* the waits with nothing to do: only waits that ran count, and the

@@ -394,13 +394,16 @@ wait_for(
 	const gchar         *why,
 	LfBrainAction       *action
 ){
-	if ((facts->night || memory->rest_refused) && facts->in_town && facts->space == LF_SPACE_EXTERIOR) {
+	gboolean streets = facts->in_town && facts->space == LF_SPACE_EXTERIOR;
+
+	if ((facts->night || memory->rest_refused) && streets && memory->door_fails < LF_BRAIN_DOOR_FAILS) {
 		decide(action, LF_BRAIN_ACTION_ENTER, "@tavern", NULL, 0, "%s: the night in a tavern", why);
 		return;
 	}
-	/* "town": a refused rest in the streets sends the next wait indoors */
+	/* "town": a refused rest in the streets sends the next wait indoors;
+	 * no tavern to reach: time passes where the player stands */
 	decide(action, LF_BRAIN_ACTION_WAIT, NULL,
-	       facts->in_town && facts->space == LF_SPACE_EXTERIOR ? "town" : NULL, hour, "%s", why);
+	       streets && memory->door_fails < LF_BRAIN_DOOR_FAILS ? "town" : NULL, hour, "%s", why);
 }
 
 /*
@@ -926,7 +929,8 @@ lf_brain_decide(
 	}
 
 	/* --- foes about refused a rest or a trip: indoors until they go --- */
-	if (memory->rest_refused && facts->in_town && facts->space == LF_SPACE_EXTERIOR) {
+	if (memory->rest_refused && facts->in_town && facts->space == LF_SPACE_EXTERIOR &&
+	    memory->door_fails < LF_BRAIN_DOOR_FAILS) {
 		decide(action, LF_BRAIN_ACTION_ENTER, "@tavern", NULL, 0, "foes about refuse a rest or a trip: indoors");
 		return "foes-about";
 	}
