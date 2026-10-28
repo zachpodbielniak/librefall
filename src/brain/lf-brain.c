@@ -1010,6 +1010,20 @@ ended(
 
 		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
 	}
+	/* out of a trap through the save at the door: the goal run's (and
+	 * the focus's) objective that led in is given up (the brain would only walk back
+	 * into the trap) */
+	if (action->kind == LF_BRAIN_ACTION_RELOAD && error == NULL && g_strcmp0(action->target, "brain-entry") == 0) {
+		guint q;
+
+		for (q = 0; q < self->facts.n_quests; q++) {
+			if ((self->facts.quests[q].uid != self->facts.goal_uid && self->facts.quests[q].uid != self->facts.focus) ||
+			    self->facts.quests[q].objective == NULL)
+				continue;
+			g_hash_table_replace(memory->bare_tries, g_strdup_printf("stall:%s", self->facts.quests[q].objective),
+			                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
+		}
+	}
 	/* the loot sold (or what the store would not take): once a day */
 	if (action->kind == LF_BRAIN_ACTION_SELL)
 		memory->sold_day = self->facts.day;

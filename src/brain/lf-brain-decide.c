@@ -437,6 +437,14 @@ play_quest(
 		return;
 	}
 	tries = lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind);
+	/* given up (stalled too often, or a trap): no more tries, the day's
+	 * waits outside until the run ends */
+	{
+		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
+
+		if (GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON)
+			tries = MAX(tries, LF_BRAIN_OBJECTIVE_TRIES);
+	}
 	if (tries >= LF_BRAIN_OBJECTIVE_TRIES) {
 		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
 		g_autofree gchar *why = NULL;

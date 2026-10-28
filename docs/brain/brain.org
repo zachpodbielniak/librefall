@@ -67,7 +67,7 @@ The quest stage plays the objective the brain chose of the run: the model's pick
 - the waypoint's step is a trip, an exit or a door: =FOLLOW= it;
 - the player is there: by the objective's kind, =MEET= (talk to, deliver), =TAKE= (find, get an item), =DEFEAT= (defeat, wound, find a foe, clear a level), =DROP= (leave an item), else =FOLLOW= (a place to be at).
 
-An objective tried three times while the run stays as it is lets six hours pass for the quest to move; stalled on the same objective three times (a target no walk reaches), the brain leaves the dungeon (no rest is had among its foes) and the waits are a whole day each (=LF_BRAIN_STALLS_FOR_DAYS=), so the quest's own clock ends the run and the guild's next work follows.
+An objective tried three times while the run stays as it is lets six hours pass for the quest to move; stalled on the same objective three times (a target no walk reaches), the brain leaves the dungeon (no rest is had among its foes) and the waits are a whole day each (=LF_BRAIN_STALLS_FOR_DAYS=), so the quest's own clock ends the run and the guild's next work follows; six stalls, or a trap the save at the door got the player out of, give the objective up (=LF_BRAIN_STALLS_ABANDON=: no more tries, the day's waits outside until the run ends).
 
 Waiting is the player's: in a town by night, or when foes about refused the last rest in the streets, the brain waits in the nearest tavern; by day outside (a courier finds the player in the streets).  Three walks to a tavern's door failing in a row (undead in the way at night, no tavern streamed in) send the next waits where the player stands (=LF_BRAIN_DOOR_FAILS=); a wait that ran starts the count over.
 

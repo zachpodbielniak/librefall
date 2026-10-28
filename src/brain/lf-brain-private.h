@@ -57,6 +57,10 @@ G_BEGIN_DECLS
 /* the stalls on one run (its objective tried out, time let pass) before
  * the waits are a whole day each */
 #define LF_BRAIN_STALLS_FOR_DAYS (3)
+/* the stalls (or a trap the save at the door got the player out of)
+ * after which the objective is given up: no more tries, the waits
+ * outside until the quest's clock ends the run */
+#define LF_BRAIN_STALLS_ABANDON (6)
 /* the fist fights tried on one foe before it is left alone */
 #define LF_BRAIN_BARE_TRIES (4)
 /* the same failure in a row before the goal fails on it */
