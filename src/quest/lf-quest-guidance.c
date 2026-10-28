@@ -787,6 +787,7 @@ struct _LfQuestGuidance {
 	PathCache         path;
 	LfRoadRoute      *route;        /* the roads' route of the travel step, owned */
 	gint              route_to[2];  /* its destination pixel */
+	gint              no_route[4];  /* from x, y to x, y the roads have no route for (-1: none) */
 	gboolean          roads_tried;  /* lf_journey_ensure_roads() was asked for */
 	GHashTable       *prompts;      /* prompt id (guint) -> PromptText: the open questions' words */
 	gboolean          replay;       /* restored prompts are shown again on the next tick */
@@ -914,6 +915,7 @@ lf_quest_guidance_init(LfQuestGuidance *self)
 	self->in_log = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->chosen = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
 	self->tier = -1;
+	self->no_route[0] = self->no_route[1] = self->no_route[2] = self->no_route[3] = -1;
 	self->sources = g_ptr_array_new_with_free_func(g_object_unref);
 	self->source_ids = g_array_new(FALSE, FALSE, sizeof(gulong));
 }
@@ -2332,6 +2334,12 @@ travel_point(
 			}
 		}
 	}
+	/* a search that found no route (across the sea) is not run again
+	 * from the same pixel to the same goal: it is dear, and the guidance
+	 * asks every tick */
+	if (here == G_MAXUINT && self->route == NULL && self->no_route[0] == px && self->no_route[1] == py &&
+	    self->no_route[2] == site->map_x && self->no_route[3] == site->map_y)
+		return location_point(self, site, out);
 	if (here == G_MAXUINT) {
 		g_autoptr(GError) error = NULL;
 
@@ -2340,8 +2348,13 @@ travel_point(
 		self->route_to[0] = site->map_x;
 		self->route_to[1] = site->map_y;
 		here = 0;
-		if (self->route == NULL)
+		if (self->route == NULL) {
+			self->no_route[0] = px;
+			self->no_route[1] = py;
+			self->no_route[2] = site->map_x;
+			self->no_route[3] = site->map_y;
 			return location_point(self, site, out);
+		}
 	}
 
 	/* --- the next pixel after the player's --- */
