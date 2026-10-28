@@ -477,6 +477,23 @@ test_level_lessons(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAIN);
 	g_assert_cmpint(f->action.number, ==, LF_SKILL_LONG_BLADE);
 
+	/* the purse short of a lesson, loot carried: a store first */
+	f->facts.train_skill = -1;
+	f->facts.train_price = 100;
+	f->facts.gold = 30;
+	f->facts.loot_value = 80;
+	f->facts.in_town = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@store");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_store = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_SELL);
+	f->facts.in_store = FALSE;
+	f->facts.loot_value = 0;
+	f->facts.gold = 500;
+	f->facts.train_skill = (gint)LF_SKILL_LONG_BLADE;
 	/* a lesson an hour ago: work instead */
 	f->memory.trained_at = f->facts.game_seconds - 3600;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);

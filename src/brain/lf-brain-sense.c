@@ -442,10 +442,26 @@ sense_pack_weapon(
 	guint i;
 
 	facts->pack_weapon = 0;
+	facts->loot_value = 0;
 	player = lf_session_get_player(session);
-	if (player == NULL || memory->stowed != 0)
+	if (player == NULL)
 		return;
 	table = lf_entity_get_equipment(LF_ENTITY(player));
+	/* the loot a store buys: weapons and armour carried and not worn
+	 * (the weapon put away for a fist fight is kept) */
+	items = lf_entity_get_items(LF_ENTITY(player));
+	for (i = 0; table != NULL && items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+
+		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+			continue;
+		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
+		    (guint64)lf_item_get_uid(item) == memory->stowed)
+			continue;
+		facts->loot_value += MAX(lf_item_get_value(item), 0);
+	}
+	if (memory->stowed != 0)
+		return;
 	if (table == NULL || lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) != NULL ||
 	    lf_equip_table_get_item(table, LF_EQUIP_SLOT_LEFT_HAND) != NULL)
 		return;
@@ -496,8 +512,8 @@ sense_training(
 	if (!facts->member || economy == NULL || player == NULL)
 		return;
 	career = lf_entity_get_career(LF_ENTITY(player));
-	if (career == NULL ||
-	    lf_entity_get_gold(LF_ENTITY(player)) < lf_economy_get_trainer_price(economy, facts->faction))
+	facts->train_price = lf_economy_get_trainer_price(economy, facts->faction);
+	if (career == NULL || lf_entity_get_gold(LF_ENTITY(player)) < facts->train_price)
 		return;
 	taught = lf_economy_get_training_skills(economy, facts->faction);
 	best_value = 50;
@@ -908,6 +924,8 @@ lf_brain_sense(
 				lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record));
 
 			facts->in_tavern = info != NULL && info->building_type == LF_BUILDING_TYPE_TAVERN;
+			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
+			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
 		}
 	}
 	facts->in_town = facts->space == LF_SPACE_EXTERIOR && location != NULL &&

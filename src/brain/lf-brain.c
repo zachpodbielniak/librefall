@@ -1006,6 +1006,9 @@ ended(
 
 		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
 	}
+	/* the loot sold (or what the store would not take): once a day */
+	if (action->kind == LF_BRAIN_ACTION_SELL)
+		memory->sold_day = self->facts.day;
 	/* a lesson taken, or refused (too recent, the purse short): the next
 	 * one waits out the trainer's twelve hours */
 	if (action->kind == LF_BRAIN_ACTION_TRAIN)
@@ -1048,7 +1051,8 @@ ended(
 	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER ||
 	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
 	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
-	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE)) {
+	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE ||
+	                           action->kind == LF_BRAIN_ACTION_SELL)) {
 		memory->idle_waits = 0;
 		/* the clock now: an action may have passed days (a sentence served) */
 		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?

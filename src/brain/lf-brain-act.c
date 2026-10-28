@@ -266,6 +266,53 @@ step_train(
 	return TRUE;
 }
 
+/* the unworn weapons and armour carried, each sold through the control
+ * layer's "sell" (the store's own price, the trade window's rules); the
+ * weapon put away for a fist fight is kept */
+static gboolean
+step_sell(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	BrainHands *hands = hands_of(self);
+	LfSession *session = lf_brain_get_session(self);
+	LfPlayer *player = lf_session_get_player(session);
+	LfItemCollection *items = player != NULL ? lf_entity_get_items(LF_ENTITY(player)) : NULL;
+	LfEquipTable *table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	guint queued = 0;
+	guint i;
+
+	(void)arg;
+	(void)number;
+	for (i = 0; items != NULL && table != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		g_autofree gchar *uid = NULL;
+		BrainStep *sell;
+
+		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+			continue;
+		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
+		    (guint64)lf_item_get_uid(item) == lf_brain_get_memory(self)->stowed)
+			continue;
+		uid = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)lf_item_get_uid(item));
+		sell = g_new0(BrainStep, 1);
+		sell->name = g_strdup("sell");
+		sell->params = params_string("item", uid);
+		/* one the store will not take: the next */
+		sell->optional = TRUE;
+		g_queue_push_tail(&hands->steps, sell);
+		queued++;
+	}
+	if (queued == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "sell: nothing the store buys");
+		return FALSE;
+	}
+	g_message("brain: %u pieces to sell", queued);
+	return TRUE;
+}
+
 /* a gift at the temple the brain stands in: @arg its name, @number the gold */
 static gboolean
 step_donate(
@@ -403,9 +450,14 @@ step_find_door(
 		packed = lf_building_directory_make_key(key->block_x, key->block_y, key->record);
 		info = lf_building_directory_lookup(buildings, packed);
 		display = lf_building_directory_get_display_name(buildings, packed);
-		/* "@tavern": any tavern, the nearest */
+		/* "@tavern": any tavern, the nearest; "@store": a general store
+		 * or a pawn shop (they buy weapons and armour) */
 		if (g_strcmp0(arg, "@tavern") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TAVERN)
+				continue;
+		} else if (g_strcmp0(arg, "@store") == 0) {
+			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_GENERAL_STORE &&
+			                     info->building_type != LF_BUILDING_TYPE_PAWN_SHOP))
 				continue;
 		} else if (!((info != NULL && number > 0 && info->faction_id == (gint)number &&
 		       (info->building_type == LF_BUILDING_TYPE_GUILD_HALL || info->building_type == LF_BUILDING_TYPE_TEMPLE)) ||
@@ -920,6 +972,7 @@ end_stray_talk(
 	case LF_BRAIN_ACTION_JOIN:
 	case LF_BRAIN_ACTION_TRAIN:
 	case LF_BRAIN_ACTION_DONATE:
+	case LF_BRAIN_ACTION_SELL:
 		return;
 	default:
 		break;
@@ -1037,6 +1090,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_DONATE:
 		push_internal(hands, "donate", step_donate, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_SELL:
+		push_internal(hands, "sell", step_sell, NULL, 0);
 		break;
 	case LF_BRAIN_ACTION_ASK_WORK:
 		push_internal(hands, "find-work", step_find_work, action->target, action->number);

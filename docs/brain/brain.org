@@ -89,6 +89,7 @@ An action is a short list of steps (=lf-brain-act.c=), each a command of the con
 | =LOOT= | =loot-all radius=10= |
 | =ENTER= | the nearest door of the building (the guild's hall by its faction or name, =@tavern= any tavern, =@dungeon= the location's dungeon entrance) not failed before (every one failed: the nearest again, a hall with one door): =approach DOOR=, =activate DOOR= |
 | =JOIN= | the guild service's join (=lf_guild_manager_can_join()=, =lf_guild_manager_join()=) |
+| =SELL= | in a general store or pawn shop: =sell ITEM= for each unworn weapon and piece of armour carried (one the store refuses is passed over) |
 | =DONATE= | the temple's donation (=lf_guild_manager_donate()=): the gold given, the standing perhaps one higher |
 | =TRAIN= | the guild's training service (=lf_economy_train()=, the guild window's Training): the skill paid for, three hours pass |
 | =ASK_WORK= | the first person of the guild's kind with work not asked yet: =approach PERSON=, =quest-accept PERSON QUEST= (its run becomes the goal's) |

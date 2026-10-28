@@ -81,6 +81,8 @@ G_BEGIN_DECLS
  * gift raises the standing by one with a chance of (2 x gold / |standing|
  * + 1) in 101, so the smallest gifts buy the most standing per gold */
 #define LF_BRAIN_DONATION (1)
+/* the worth of loot carried that makes a trip to a store worth it */
+#define LF_BRAIN_LOOT_TO_SELL (40)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -250,6 +252,9 @@ typedef struct {
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
 	gint64   pack_weapon;     /* the best melee weapon carried while both hands are empty, 0 none */
 	gboolean temple;          /* the goal's guild is a temple (it takes donations) */
+	gint     train_price;     /* the gold a lesson at the goal's guild costs, 0 none */
+	gint     loot_value;      /* the worth of the unworn weapons and armour carried (sellable) */
+	gboolean in_store;        /* inside a general store or a pawn shop */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
 
@@ -333,6 +338,7 @@ typedef enum {
 	LF_BRAIN_ACTION_COURT,     /* the plea (number an LfCourtPlea), the sentence served */
 	LF_BRAIN_ACTION_TRAIN,     /* the guild's training: number the LfSkill, extra-less */
 	LF_BRAIN_ACTION_DONATE,    /* a gift to the temple (number the gold): its standing may rise */
+	LF_BRAIN_ACTION_SELL,      /* the unworn weapons and armour carried, sold in the store the player is in */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -381,6 +387,7 @@ typedef struct {
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
 	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
+	gint        sold_day;     /* the game day loot was last sold (once a day), -1 never */
 	gint        work_reputation; /* the guild's standing when the brain took its work (G_MININT none) */
 	gboolean    join_refused; /* the guild would not take the player: the standing too low */
 	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */

@@ -71,6 +71,7 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->last_failed = g_strdup("");
 	memory->trained_at = -1;
 	memory->work_reputation = G_MININT;
+	memory->sold_day = -1;
 }
 
 void
@@ -107,7 +108,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "done", "fail"
 };
 
 const gchar *
@@ -740,6 +741,22 @@ level_stages(
 	if (work != NULL && facts->goal_status == 1) {
 		play_quest(facts, work, memory, action);
 		return "level-quest";
+	}
+	/* the level stage, the purse short of a lesson: the loot carried
+	 * sold first, in a store by day */
+	if (facts->member && facts->train_price > 0 && facts->gold < facts->train_price &&
+	    facts->loot_value >= LF_BRAIN_LOOT_TO_SELL && !facts->night && memory->sold_day != facts->day &&
+	    (facts->in_store || facts->in_town || facts->space == LF_SPACE_INTERIOR)) {
+		if (facts->in_store) {
+			decide(action, LF_BRAIN_ACTION_SELL, NULL, NULL, 0, "the loot (%d gold) for lessons", facts->loot_value);
+			return "sell";
+		}
+		if (facts->space != LF_SPACE_EXTERIOR) {
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a store");
+			return "sell";
+		}
+		decide(action, LF_BRAIN_ACTION_ENTER, "@store", NULL, 0, "a store for the loot (%d gold)", facts->loot_value);
+		return "sell";
 	}
 	return guild_stages(facts, &level_guild, memory, action);
 }
