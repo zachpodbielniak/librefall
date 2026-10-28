@@ -399,7 +399,8 @@ typedef struct {
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */
 	guint       same_failures; /* that failure, in a row */
-	guint       fail_streak;   /* failed actions of any kind in a row */
+	guint       fail_streak;   /* failed actions of any kind in a row (waits do not break it) */
+	guint       streak_waited; /* the streak time was last let pass at */
 } LfBrainMemory;
 
 void

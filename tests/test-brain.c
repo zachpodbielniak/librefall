@@ -400,6 +400,9 @@ test_fail_streak_waits(
 	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_WAIT;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
 	g_assert_cmpint(f->action.number, ==, 14);
+	/* waited at this streak already: on */
+	f->memory.streak_waited = LF_BRAIN_FAIL_STREAK_WAIT;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
 	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_WAIT + 1;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
 	/* the waits did not help: the last save */
@@ -419,6 +422,7 @@ test_trapped_reloads(
 	g_free(f->memory.last_failed);
 	f->memory.last_failed = g_strdup("exit: no path");
 	f->memory.same_failures = LF_BRAIN_TRAPPED;
+	f->memory.fail_streak = LF_BRAIN_TRAPPED;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
 	g_assert_cmpstr(f->action.target, ==, "brain-entry");
 	/* outside it is no trap */

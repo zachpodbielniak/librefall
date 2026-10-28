@@ -880,10 +880,10 @@ lf_brain_decide(
 	}
 	/* left where the exit cannot be walked to (a fight's chase down a
 	 * pit): the save made at the door, as a player would load one */
-	if (facts->space != LF_SPACE_EXTERIOR && memory->same_failures >= LF_BRAIN_TRAPPED &&
+	if (facts->space != LF_SPACE_EXTERIOR && memory->fail_streak >= LF_BRAIN_TRAPPED &&
 	    strstr(memory->last_failed, "no path") != NULL && memory->reloads < 8) {
-		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u times): the save at the door",
-		       memory->same_failures);
+		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u failures): the save at the door",
+		       memory->fail_streak);
 		return "trapped";
 	}
 	/* nothing went through for long, the waits between did not help (a
@@ -895,7 +895,8 @@ lf_brain_decide(
 	}
 	/* failures taking turns, nothing going through: time passes (the
 	 * foes about may go, the passers-by come back) */
-	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_WAIT && memory->fail_streak % LF_BRAIN_FAIL_STREAK_WAIT == 0) {
+	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_WAIT && memory->fail_streak % LF_BRAIN_FAIL_STREAK_WAIT == 0 &&
+	    memory->streak_waited != memory->fail_streak) {
 		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, (facts->hour + 2) % 24,
 		       "%u failures in a row: time passes", memory->fail_streak);
 		return "wait";

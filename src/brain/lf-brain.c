@@ -883,9 +883,13 @@ ended(
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
 	}
+	/* the time let pass for a streak: once at each multiple */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && action->why != NULL && strstr(action->why, "failures in a row") != NULL)
+		memory->streak_waited = memory->fail_streak;
+	/* a wait is no action going through: the streak goes on over it */
 	if (error != NULL)
 		memory->fail_streak++;
-	else if (action->kind != LF_BRAIN_ACTION_NONE)
+	else if (action->kind != LF_BRAIN_ACTION_NONE && action->kind != LF_BRAIN_ACTION_WAIT)
 		memory->fail_streak = 0;
 	/* a walk inside that did not arrive: what opens the locked doors near
 	 * is looked for (sense_unlocker()); an objective played clears it */
