@@ -662,6 +662,59 @@ lf_brain_ask_sync(
  * The character
  * ========================================================================= */
 
+#define BIOGRAPHY_QUESTION \
+	"The Elder Scrolls II: Daggerfall's character creation asks this question of the character's " \
+	"past:\n\n%s\n\nThe player's goal is: %s. Which answer helps the goal most (the answers " \
+	"change how guilds, temples, knightly orders and the underworld regard the character)?"
+
+/* the biography answer the model picks (0 without an answer) */
+static guint
+biography_answer(
+	LfBrain   *self,
+	LfChargen *chargen
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GPtrArray) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *question = NULL;
+	const gchar *pick;
+	guint q;
+	guint n;
+	guint i;
+
+	if (chargen->biog == NULL)
+		return 0;
+	q = lf_chargen_get_biography_question(chargen);
+	n = lf_biog_file_get_answer_count(chargen->biog, q);
+	if (n < 2)
+		return 0;
+	text = g_strdup_printf("%s %s", lf_biog_file_get_question_line(chargen->biog, q, 0) != NULL ?
+	                       lf_biog_file_get_question_line(chargen->biog, q, 0) : "",
+	                       lf_biog_file_get_question_line(chargen->biog, q, 1) != NULL ?
+	                       lf_biog_file_get_question_line(chargen->biog, q, 1) : "");
+	options = g_ptr_array_new_with_free_func(g_free);
+	for (i = 0; i < n; i++) {
+		const gchar *a = lf_biog_file_get_answer_text(chargen->biog, q, i);
+
+		/* distinct names the model reads: the letter and the words */
+		g_ptr_array_add(options, g_strdup_printf("%c) %s", 'a' + (gint)i, a != NULL ? g_strstrip(g_strdup(a)) : ""));
+	}
+	g_ptr_array_add(options, NULL);
+	request = lrg_decision_request_new();
+	lrg_decision_request_set_state_text(request, self->goal.text);
+	question = g_strdup_printf(BIOGRAPHY_QUESTION, g_strstrip(text), self->goal.text);
+	if (!lrg_decision_request_add_choice(request, "answer", question, (const gchar * const *)options->pdata, NULL,
+	                                     &error))
+		return 0;
+	answer = lf_brain_ask_sync(self, "biography", request, &error);
+	pick = answer != NULL ? lrg_judgments_get_choice(answer, "answer") : NULL;
+	if (pick == NULL || pick[0] < 'a' || (guint)(pick[0] - 'a') >= n)
+		return 0;
+	return (guint)(pick[0] - 'a');
+}
+
 /*
  * create_character:
  * The classic creation as a player clicks through it (the same steps as
@@ -698,8 +751,10 @@ create_character(
 	if (!lf_chargen_select_class(chargen, index, error) ||
 	    !lf_chargen_choose_biography_method(chargen, TRUE, error))
 		return FALSE;
+	/* the biography: each question's answers put to the model with the
+	 * goal (an answer moves reputations: a guild to join, a temple) */
 	for (guard = 0; lf_chargen_get_step(chargen) == LF_CHARGEN_STEP_BIOGRAPHY_QUESTIONS && guard < 20; guard++)
-		if (!lf_chargen_answer_biography_question(chargen, 0, error))
+		if (!lf_chargen_answer_biography_question(chargen, biography_answer(self, chargen), error))
 			return FALSE;
 	name = lf_chargen_random_name(chargen);
 	if (name == NULL)
@@ -753,7 +808,8 @@ record(
 ){
 	g_autofree gchar *line = NULL;
 
-	line = g_strdup_printf("%.1f %s %s", self->facts.clock, self->stage, text);
+	line = g_strdup_printf("%.1f d%d %02dh %s %s", self->facts.clock, self->facts.day, self->facts.hour, self->stage,
+	                       text);
 	g_message("brain: %s", line);
 	g_queue_push_head(&self->decisions, g_steal_pointer(&line));
 	while (g_queue_get_length(&self->decisions) > LF_BRAIN_MAX_DECISIONS)

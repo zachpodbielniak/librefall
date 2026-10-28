@@ -826,9 +826,14 @@ lf_brain_act(
 		push_command(hands, "travel", params);
 		break;
 	}
-	case LF_BRAIN_ACTION_FIGHT:
-		push_command(hands, "fight", params_number("radius", LF_BRAIN_FIGHT_RADIUS + 4.0));
+	case LF_BRAIN_ACTION_FIGHT: {
+		/* a strong foe (a Daedroth) takes longer than two minutes */
+		JsonObject *params = params_number("radius", LF_BRAIN_FIGHT_RADIUS + 4.0);
+
+		json_object_set_double_member(params, "timeout", 300.0);
+		push_command(hands, "fight", params);
 		break;
+	}
 	case LF_BRAIN_ACTION_LOOT:
 		push_command(hands, "loot-all", params_number("radius", LF_BRAIN_LOOT_RADIUS));
 		break;
@@ -1086,6 +1091,23 @@ lf_brain_act_poll(
 					g_queue_push_head(&hands->steps, turn);
 				else
 					step_free(turn);
+				hands->call = NULL;
+				g_object_unref(failed);
+				continue;
+			}
+			/* a trip the purse cannot pay (an inn, a ship's passage): on
+			 * foot and camping, once */
+			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "enough gold") != NULL &&
+			    hands->retries < 4) {
+				LrgCommandCall *failed = hands->call;
+				BrainStep *again = g_new0(BrainStep, 1);
+
+				hands->retries = 4;
+				again->name = g_strdup("travel");
+				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				json_object_set_string_member(again->params, "options", "fast,camp,foot");
+				g_queue_push_head(&hands->steps, again);
 				hands->call = NULL;
 				g_object_unref(failed);
 				continue;
