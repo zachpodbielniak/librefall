@@ -300,9 +300,14 @@ test_guild_stages(
 	f->memory.join_refused = TRUE;
 	f->facts.temple = TRUE;
 	f->facts.gold = 500;
+	f->facts.reputation = -2;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONATE);
 	g_assert_cmpint(f->action.number, ==, LF_BRAIN_DONATION);
-	f->facts.gold = 10;
+	/* the standing back at 0: the service again */
+	f->facts.reputation = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	f->facts.reputation = -2;
+	f->facts.gold = 0;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
 	f->memory.join_refused = FALSE;
 	f->facts.temple = FALSE;

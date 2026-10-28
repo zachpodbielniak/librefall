@@ -45,7 +45,7 @@ A guild joined at its hall (the Fighters Guild, the Mages Guild, a temple, a kni
 1. =travel=: out of where the player is, the trip to the town.
 2. =wait-for-the-hall=: the hall's hours (=lf_building_directory_is_open()=).
 3. =to-the-hall=: its door, by its faction's building (a guild hall or a temple) or its name.
-4. =join=: the guild service.  A temple that will not take the player for a standing too low is given gifts first (=DONATE=, 50 gold each, =lf_guild_manager_donate()=: each may raise the standing by one), then asked again.
+4. =join=: the guild service.  A temple that will not take the player for a standing too low is given gifts first (=DONATE=, a gold piece each while the standing is below 0, =lf_guild_manager_donate()=: each may raise the standing by one, and the smallest gifts buy the most standing per gold), then asked again.
 5. =ask-for-work=: the first member (a person of the guild's kind) with work the brain did not ask before; the offer is taken (=quest-accept=) and its run is the goal's.  A run that failed sends the brain to the next member.
 6. =quest=: the run, objective by objective.  The goal is done when a run succeeded and the guild's standing rose since the brain first took its work (as the certification's "paid" step checks); a run that paid only in gold (C0C00Y11 raises no standing) is followed by the next member's work.
 7. =done=: the run succeeded and the player is still a member.

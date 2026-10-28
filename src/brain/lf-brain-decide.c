@@ -531,7 +531,7 @@ guild_stages(
 	if (!facts->member) {
 		/* a temple that would not take the player: gifts until the
 		 * standing rises (Temple donations), then the service again */
-		if (memory->join_refused && facts->temple && facts->gold >= LF_BRAIN_DONATION) {
+		if (memory->join_refused && facts->temple && facts->reputation < 0 && facts->gold >= LF_BRAIN_DONATION) {
 			decide(action, LF_BRAIN_ACTION_DONATE, goal->name, NULL, LF_BRAIN_DONATION,
 			       "a gift to %s for its standing (%d)", goal->name, facts->reputation);
 			return "donate";

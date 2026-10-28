@@ -69,8 +69,10 @@ G_BEGIN_DECLS
 /* the game seconds between two lessons at a guild (lf_economy_train()'s
  * cooldown, twelve hours) */
 #define LF_BRAIN_TRAIN_COOLDOWN (12 * 3600)
-/* the gold of one gift to a temple that would not take the player */
-#define LF_BRAIN_DONATION (50)
+/* the gold of one gift to a temple that would not take the player: a
+ * gift raises the standing by one with a chance of (2 x gold / |standing|
+ * + 1) in 101, so the smallest gifts buy the most standing per gold */
+#define LF_BRAIN_DONATION (1)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
