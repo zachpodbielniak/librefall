@@ -825,6 +825,16 @@ lf_brain_decide(
 		       memory->same_failures);
 		return "stuck";
 	}
+	/* walks outside that keep ending stuck (a corner of the streets, a
+	 * fence the planner does not see): a trip into the town it is in puts
+	 * the player at its arrival, as a player would */
+	if (memory->same_failures >= LF_BRAIN_UNSTICK_AFTER && memory->same_failures % LF_BRAIN_UNSTICK_AFTER == 0 &&
+	    strstr(memory->last_failed, "stuck") != NULL && facts->space == LF_SPACE_EXTERIOR &&
+	    facts->n_foes == 0 && facts->location != NULL && *facts->location != '\0') {
+		decide(action, LF_BRAIN_ACTION_TRAVEL, facts->location, facts->region, 0,
+		       "stuck %u times: a trip back into %s", memory->same_failures, facts->location);
+		return "unstick";
+	}
 
 	/* --- the shared rows --- */
 	if (facts->dead) {

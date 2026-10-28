@@ -52,6 +52,9 @@ G_BEGIN_DECLS
 #define LF_BRAIN_BARE_TRIES (4)
 /* the same failure in a row before the goal fails on it */
 #define LF_BRAIN_MAX_SAME_FAILURES (40)
+/* the same "stuck" failure outside this many times in a row: a trip
+ * into the town the player is in (again at each multiple) */
+#define LF_BRAIN_UNSTICK_AFTER (8)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
 #define LF_BRAIN_MAX_IDLE_WAITS (400)
 /* walks to a tavern's door that failed in a row before a wait goes on

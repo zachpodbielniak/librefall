@@ -310,6 +310,28 @@ test_guild_stages(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
 }
 
+/* the same walk stuck outside again and again: a trip into the town */
+static void
+test_unstick_by_trip(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "guild:The Thieves Guild");
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("approach: stuck");
+	f->memory.same_failures = LF_BRAIN_UNSTICK_AFTER;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
+	/* not every failure: only at each multiple */
+	f->memory.same_failures = LF_BRAIN_UNSTICK_AFTER + 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+	/* indoors it is not a trip */
+	f->memory.same_failures = LF_BRAIN_UNSTICK_AFTER;
+	f->facts.space = LF_SPACE_INTERIOR;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+}
+
 /* the main quest's level gate: a lesson at the Fighters Guild when one
  * is due, the guild's work between lessons */
 static void
@@ -617,6 +639,7 @@ main(
 	g_test_add("/brain/fight-flee-loot-rest", Fx, NULL, fx_setup, test_fight_flee_loot_rest, fx_teardown);
 	g_test_add("/brain/letters-read", Fx, NULL, fx_setup, test_letters_read, fx_teardown);
 	g_test_add("/brain/guild-stages", Fx, NULL, fx_setup, test_guild_stages, fx_teardown);
+	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
