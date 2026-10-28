@@ -296,6 +296,16 @@ test_guild_stages(
 	f->facts.faction = 41;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
 	g_assert_cmpint(f->action.number, ==, 41);
+	/* a temple that refused the standing: gifts, then the service again */
+	f->memory.join_refused = TRUE;
+	f->facts.temple = TRUE;
+	f->facts.gold = 500;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONATE);
+	g_assert_cmpint(f->action.number, ==, LF_BRAIN_DONATION);
+	f->facts.gold = 10;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	f->memory.join_refused = FALSE;
+	f->facts.temple = FALSE;
 	f->facts.member = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
 

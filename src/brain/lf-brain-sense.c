@@ -569,6 +569,11 @@ sense_guild(
 	}
 
 	sense_training(session, facts);
+	{
+		LfGuild *guild = guilds != NULL ? lf_guild_manager_get_guild(guilds, facts->faction) : NULL;
+
+		facts->temple = guild != NULL && lf_guild_get_kind(guild) == LF_GUILD_KIND_TEMPLE;
+	}
 
 	/* the hall: inside it, and its hours */
 	buildings = lf_session_get_buildings(session);

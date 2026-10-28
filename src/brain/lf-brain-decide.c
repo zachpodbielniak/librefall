@@ -107,7 +107,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "done", "fail"
 };
 
 const gchar *
@@ -529,6 +529,13 @@ guild_stages(
 		return "to-the-hall";
 	}
 	if (!facts->member) {
+		/* a temple that would not take the player: gifts until the
+		 * standing rises (Temple donations), then the service again */
+		if (memory->join_refused && facts->temple && facts->gold >= LF_BRAIN_DONATION) {
+			decide(action, LF_BRAIN_ACTION_DONATE, goal->name, NULL, LF_BRAIN_DONATION,
+			       "a gift to %s for its standing (%d)", goal->name, facts->reputation);
+			return "donate";
+		}
 		decide(action, LF_BRAIN_ACTION_JOIN, goal->name, NULL, facts->faction, "join %s", goal->name);
 		return "join";
 	}

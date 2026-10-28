@@ -248,6 +248,29 @@ step_train(
 	return TRUE;
 }
 
+/* a gift at the temple the brain stands in: @arg its name, @number the gold */
+static gboolean
+step_donate(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfGuildManager *guilds = lf_session_get_guilds(session);
+	gint faction;
+
+	if (guilds == NULL || arg == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "donate: no temple");
+		return FALSE;
+	}
+	faction = lf_faction_table_find(lf_session_get_factions(session), arg);
+	if (!lf_guild_manager_donate(guilds, session, faction, (gint)number, error))
+		return FALSE;
+	g_message("brain: gave %" G_GINT64_FORMAT " gold to %s", number, arg);
+	return TRUE;
+}
+
 /* answers the prompt the brain holds: @number the button */
 static gboolean
 step_answer(
@@ -863,6 +886,7 @@ end_stray_talk(
 	case LF_BRAIN_ACTION_SUMMON:
 	case LF_BRAIN_ACTION_JOIN:
 	case LF_BRAIN_ACTION_TRAIN:
+	case LF_BRAIN_ACTION_DONATE:
 		return;
 	default:
 		break;
@@ -977,6 +1001,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_TRAIN:
 		push_internal(hands, "train", step_train, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_DONATE:
+		push_internal(hands, "donate", step_donate, action->target, action->number);
 		break;
 	case LF_BRAIN_ACTION_ASK_WORK:
 		push_internal(hands, "find-work", step_find_work, action->target, action->number);

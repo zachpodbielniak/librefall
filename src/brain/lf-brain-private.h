@@ -69,6 +69,8 @@ G_BEGIN_DECLS
 /* the game seconds between two lessons at a guild (lf_economy_train()'s
  * cooldown, twelve hours) */
 #define LF_BRAIN_TRAIN_COOLDOWN (12 * 3600)
+/* the gold of one gift to a temple that would not take the player */
+#define LF_BRAIN_DONATION (50)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -237,6 +239,7 @@ typedef struct {
 	gboolean hall_open;       /* the hall is open at this hour */
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
 	gint64   pack_weapon;     /* the best melee weapon carried while both hands are empty, 0 none */
+	gboolean temple;          /* the goal's guild is a temple (it takes donations) */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
 
@@ -319,6 +322,7 @@ typedef enum {
 	LF_BRAIN_ACTION_SURRENDER, /* the guard's question: number 1 yes, 0 no */
 	LF_BRAIN_ACTION_COURT,     /* the plea (number an LfCourtPlea), the sentence served */
 	LF_BRAIN_ACTION_TRAIN,     /* the guild's training: number the LfSkill, extra-less */
+	LF_BRAIN_ACTION_DONATE,    /* a gift to the temple (number the gold): its standing may rise */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -368,6 +372,7 @@ typedef struct {
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
 	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
 	gint        work_reputation; /* the guild's standing when the brain took its work (G_MININT none) */
+	gboolean    join_refused; /* the guild would not take the player: the standing too low */
 	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */
 	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */

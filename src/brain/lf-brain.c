@@ -983,6 +983,10 @@ ended(
 	 * once a run raised it */
 	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error == NULL && memory->work_reputation == G_MININT)
 		memory->work_reputation = self->facts.reputation;
+	/* a guild that refused the player for the standing: gifts first
+	 * (a temple); a gift or a join that went through starts over */
+	if (action->kind == LF_BRAIN_ACTION_JOIN)
+		memory->join_refused = error != NULL && strstr(error->message, "reputation") != NULL;
 	/* a lesson taken, or refused (too recent, the purse short): the next
 	 * one waits out the trainer's twelve hours */
 	if (action->kind == LF_BRAIN_ACTION_TRAIN)
@@ -1023,7 +1027,7 @@ ended(
 	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER ||
 	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
 	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
-	                           action->kind == LF_BRAIN_ACTION_TRAIN)) {
+	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE)) {
 		memory->idle_waits = 0;
 		/* the clock now: an action may have passed days (a sentence served) */
 		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?
