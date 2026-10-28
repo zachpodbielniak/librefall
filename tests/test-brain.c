@@ -389,6 +389,21 @@ test_unstick_by_trip(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
 }
 
+/* failures taking turns: time passes every LF_BRAIN_FAIL_STREAK_WAIT */
+static void
+test_fail_streak_waits(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "guild:The Thieves Guild");
+	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_WAIT;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, 14);
+	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_WAIT + 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
+}
+
 /* the main quest's level gate: a lesson at the Fighters Guild when one
  * is due, the guild's work between lessons */
 static void
@@ -699,6 +714,7 @@ main(
 	g_test_add("/brain/tavern-wait-ends", Fx, NULL, fx_setup, test_tavern_wait_ends, fx_teardown);
 	g_test_add("/brain/weapon-in-hand", Fx, NULL, fx_setup, test_weapon_in_hand, fx_teardown);
 	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
+	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);

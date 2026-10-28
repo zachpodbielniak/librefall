@@ -64,6 +64,9 @@ G_BEGIN_DECLS
 /* the same "stuck" failure outside this many times in a row: a trip
  * into the town the player is in (again at each multiple) */
 #define LF_BRAIN_UNSTICK_AFTER (8)
+/* failed actions of any kind in a row (two failures taking turns never
+ * count as the same one) before time is let pass: two hours each time */
+#define LF_BRAIN_FAIL_STREAK_WAIT (12)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
 #define LF_BRAIN_MAX_IDLE_WAITS (400)
 /* walks to a tavern's door that failed in a row before a wait goes on
@@ -384,6 +387,7 @@ typedef struct {
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */
 	guint       same_failures; /* that failure, in a row */
+	guint       fail_streak;   /* failed actions of any kind in a row */
 } LfBrainMemory;
 
 void

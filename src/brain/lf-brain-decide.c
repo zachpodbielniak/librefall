@@ -855,6 +855,13 @@ lf_brain_decide(
 		       memory->same_failures);
 		return "stuck";
 	}
+	/* failures taking turns, nothing going through: time passes (the
+	 * foes about may go, the passers-by come back) */
+	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_WAIT && memory->fail_streak % LF_BRAIN_FAIL_STREAK_WAIT == 0) {
+		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, (facts->hour + 2) % 24,
+		       "%u failures in a row: time passes", memory->fail_streak);
+		return "wait";
+	}
 	/* walks outside that keep ending stuck (a corner of the streets, a
 	 * fence the planner does not see): a trip into the town it is in puts
 	 * the player at its arrival, as a player would */

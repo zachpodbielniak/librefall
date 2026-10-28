@@ -878,6 +878,10 @@ ended(
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
 	}
+	if (error != NULL)
+		memory->fail_streak++;
+	else if (action->kind != LF_BRAIN_ACTION_NONE)
+		memory->fail_streak = 0;
 	/* a walk inside that did not arrive: what opens the locked doors near
 	 * is looked for (sense_unlocker()); an objective played clears it */
 	if (counts_tries(action->kind) && error != NULL && self->facts.space != LF_SPACE_EXTERIOR &&
