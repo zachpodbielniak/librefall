@@ -67,6 +67,9 @@ G_BEGIN_DECLS
 /* failed actions of any kind in a row (two failures taking turns never
  * count as the same one) before time is let pass: two hours each time */
 #define LF_BRAIN_FAIL_STREAK_WAIT (12)
+/* failed actions in a row (the waits between them did not help: a foe
+ * wedged against the player) before the last stage's save is loaded */
+#define LF_BRAIN_FAIL_STREAK_RELOAD (4 * LF_BRAIN_FAIL_STREAK_WAIT)
 /* "no path" inside this many times in a row: the save at the door is loaded */
 #define LF_BRAIN_TRAPPED (10)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */

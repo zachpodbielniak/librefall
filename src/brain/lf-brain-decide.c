@@ -886,6 +886,13 @@ lf_brain_decide(
 		       memory->same_failures);
 		return "trapped";
 	}
+	/* nothing went through for long, the waits between did not help (a
+	 * foe wedged against the player, a corner the walker cannot leave):
+	 * the save of the last stage, as a player would load it */
+	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_RELOAD && memory->reloads < 8) {
+		decide(action, LF_BRAIN_ACTION_RELOAD, NULL, NULL, 0, "%u failures in a row: the last save", memory->fail_streak);
+		return "wedged";
+	}
 	/* failures taking turns, nothing going through: time passes (the
 	 * foes about may go, the passers-by come back) */
 	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_WAIT && memory->fail_streak % LF_BRAIN_FAIL_STREAK_WAIT == 0) {

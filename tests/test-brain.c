@@ -402,6 +402,9 @@ test_fail_streak_waits(
 	g_assert_cmpint(f->action.number, ==, 14);
 	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_WAIT + 1;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
+	/* the waits did not help: the last save */
+	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_RELOAD;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
 }
 
 /* no way out of a dungeon again and again: the save at its door */
