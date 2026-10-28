@@ -313,7 +313,9 @@ step_find_door(
 	BrainHands *hands = hands_of(self);
 	gfloat feet[3];
 	gfloat best_d = -1.0f;
+	gfloat tried_d = -1.0f;
 	guint64 best = 0;
+	guint64 tried = 0;
 	guint i;
 
 	if (lf_session_get_world(session) == NULL || buildings == NULL) {
@@ -354,21 +356,35 @@ step_find_door(
 		      (display != NULL && arg != NULL && g_strrstr(display, arg) != NULL)))
 			continue;
 candidate:
-		/* a door the brain could not reach before: another one */
+		lf_script_object_center(ref, center);
+		dx = center[0] - feet[0];
+		dz = center[2] - feet[2];
+		/* a door the brain could not reach before: another one (the
+		 * nearest of those kept, in case no other is left) */
 		{
 			g_autofree gchar *key = g_strdup_printf("door:%" G_GUINT64_FORMAT,
 			                                        (guint64)lf_scene_object_get_load_id(ref->object));
 
-			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key))
+			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key)) {
+				if (tried_d < 0.0f || dx * dx + dz * dz < tried_d) {
+					tried_d = dx * dx + dz * dz;
+					tried = lf_scene_object_get_load_id(ref->object);
+				}
 				continue;
+			}
 		}
-		lf_script_object_center(ref, center);
-		dx = center[0] - feet[0];
-		dz = center[2] - feet[2];
 		if (best_d < 0.0f || dx * dx + dz * dz < best_d) {
 			best_d = dx * dx + dz * dz;
 			best = lf_scene_object_get_load_id(ref->object);
 		}
+	}
+	/* every door of it tried: the nearest again (a walk that stuck once
+	 * may pass the next time), forgotten as tried */
+	if (best == 0 && tried != 0) {
+		g_autofree gchar *key = g_strdup_printf("door:%" G_GUINT64_FORMAT, (guint64)tried);
+
+		g_hash_table_remove(lf_brain_get_memory(self)->asked, key);
+		best = tried;
 	}
 	if (best == 0) {
 		/* away from the streets (run from a wraith, the town's edge): to
