@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: librefall world
 #+created: 2026-10-15T00:00:00-04:00
-#+updated: 2026-10-15T12:00:00-04:00
-#+version: 0.2.0
+#+updated: 2026-10-28T08:00:00-04:00
+#+version: 0.2.1
 
 Ported from Daggerfall Unity's =RDBLayout.cs=, =DaggerfallDungeon.cs= and =DungeonTextureTables.cs= (MIT).  Code: =src/world/lf-dungeon-builder.c=.
 
@@ -30,6 +30,16 @@ Ported from =RDBLayout.AddModels=, =AddActionDoors=, =AddActionDoor=, =AddAction
 - Load ids: block name, the block's grid position, the object's position in the block (see [[file:scene.org::*Load ids][scene.org, Load ids]]); a dungeon that repeats a block gets distinct ids for each copy.
 
 Privateer's Hold (real data, =make test-arena2=): about 8 200 collision triangles, 5 action models, 58 action doors, 1 exit door, 3 resolved links; the start marker is 0.58 units above the floor.
+
+* Border blocks are sealed pockets (by design)
+
+Border blocks (=B*.RDB=, DFU's =DFBlock.RdbTypes.Border=, "used to seal dungeon") ring a dungeon's interior blocks.  Daggerfall Unity's =GenerateSmallerDungeon= puts any border block of a dungeon on any of the four sides, so a border block is built to fit every side: each edge has its own entrance, and each entrance leads into a small pocket closed off from the others by solid rock.  Only the entrance facing the dungeon meets anything; the pockets behind the other edges (often a whole corridor network with monster markers and doors) can't be walked to, in classic and in Daggerfall Unity alike.  The walls between pockets are in the models themselves, and no object sits in the space between them, so there is no gap for the builder to close.
+
+Checked against the real data (October 2026) with a parser written from DFU's =BsaFile= / =BlocksFile= layout, without librefall's reader:
+
+- =B0000012.RDB= (Privateer's Hold, north of the start block) has 70 objects in 16 roots, 44 of them models, the same as =lf_rdb_block_get_objects()=.  Its south entrance leads to room 70703 (=022=) and room 70113 (=021=).  Room 70703, placed at block-local (28.8, 1.6) and turned 180°, spans local z 0.0 to 9.45; the closet behind its door at z 6.6 ends in a solid wall from floor to ceiling at z 9.45.  The next model, corridor 61006 (=C10=) at local z 16.0 turned 270°, starts at z 14.4.  No object of the block lies between z 9.45 and 14.4.  The corridor network reaches only the west, north and east edges (doors at x 0, corridors at x 51.2 and z 51.2), where Privateer's Hold has no blocks.
+- =B0000013.RDB= (The Jubanxia Cavern, at (-1, 1) and (0, -2)) has the same layout.  Its outer corridors meet =B0000009.RDB='s west pocket, which is a border pocket too.  Teleporting into the rock between pockets drops the player to the lowest floor, because the data has no floor there either.
+- None of the 15 border blocks in =BLOCKS.BSA= has a quest marker (TEXTURE.199 records 11 and 18; the =N=, =S= and =W= blocks have 94 + 23 + 27 spawn markers).  Only monster markers (record 15, 63 of them) sit there.  =lf_quest_sites_collect_dungeon_markers()= takes only records 11 and 18, as DFU's =EnumerateDungeonQuestMarkers= does, so a quest person or item is never placed in a border pocket.  Foes, loot and doors there, though, can't be reached, and tools that count reachability (the walk probes, =lf-dump navmesh --stats= regions) should leave them out rather than report them as navigation failures.
 
 * Texture tables
 
