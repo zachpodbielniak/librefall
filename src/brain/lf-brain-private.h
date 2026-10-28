@@ -42,6 +42,12 @@ G_BEGIN_DECLS
 #define LF_BRAIN_MAX_DECISIONS (64)
 /* the metres within which a hostile is fought */
 #define LF_BRAIN_FIGHT_RADIUS (16.0)
+/* the radius a fight goes on within: past the trip's own check
+ * (LF_TRAVEL_ENEMY_RANGE), so a fight ended leaves the way clear */
+#define LF_BRAIN_FIGHT_REACH (LF_TRAVEL_ENEMY_RANGE + 2.0)
+/* trips refused for foes about in a row before every hostile within the
+ * trip's range is fought, those left alone included */
+#define LF_BRAIN_TRIP_BLOCKED (2)
 /* the metres within which bodies and treasure are looted */
 #define LF_BRAIN_LOOT_RADIUS (10.0)
 /* a "yes" of the model (lrg-decision.h LRG_JUDGMENT_YES) */
@@ -358,6 +364,7 @@ typedef struct {
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
 	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
+	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */
 	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
 	gchar      *questor;      /* who gave the goal's run its work, NULL */

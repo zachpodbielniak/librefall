@@ -854,8 +854,9 @@ lf_brain_act(
 		break;
 	}
 	case LF_BRAIN_ACTION_FIGHT: {
-		/* a strong foe (a Daedroth) takes longer than two minutes */
-		JsonObject *params = params_number("radius", LF_BRAIN_FIGHT_RADIUS + 4.0);
+		/* a strong foe (a Daedroth) takes longer than two minutes; the
+		 * fight goes on while any foe would refuse a trip (its range) */
+		JsonObject *params = params_number("radius", LF_BRAIN_FIGHT_REACH);
 
 		json_object_set_double_member(params, "timeout", 300.0);
 		push_command(hands, "fight", params);
@@ -866,7 +867,7 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_BARE:
 		push_internal(hands, "stow", step_stow, NULL, 0);
-		push_command(hands, "fight", params_number("radius", LF_BRAIN_FIGHT_RADIUS + 4.0));
+		push_command(hands, "fight", params_number("radius", LF_BRAIN_FIGHT_REACH));
 		break;
 	case LF_BRAIN_ACTION_EQUIP: {
 		g_autofree gchar *uid = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);

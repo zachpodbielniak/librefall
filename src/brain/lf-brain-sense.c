@@ -148,15 +148,18 @@ sense_foes(
 
 			const gint64 *never = unit->name != NULL ? g_hash_table_lookup(memory->untouchable, unit->name) : NULL;
 
-			if (g_hash_table_contains(memory->avoid, key))
-				continue;
-			/* neither blades nor fists hurt its kind: left alone a while */
-			if (never != NULL && *never > facts->game_seconds)
-				continue;
+			/* trips refused by foes about: none is left alone any more */
+			if (memory->trips_blocked < LF_BRAIN_TRIP_BLOCKED) {
+				if (g_hash_table_contains(memory->avoid, key))
+					continue;
+				/* neither blades nor fists hurt its kind: left alone a while */
+				if (never != NULL && *never > facts->game_seconds)
+					continue;
+			}
 			immune = (until != NULL && *until > facts->game_seconds) || weapon_has_no_effect(session, unit);
 		}
 		d = distance_to(unit->position, feet);
-		if ((gdouble)d > LF_BRAIN_FIGHT_RADIUS)
+		if ((gdouble)d > (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED ? LF_TRAVEL_ENEMY_RANGE : LF_BRAIN_FIGHT_RADIUS))
 			continue;
 		/* insertion by distance into the first LF_BRAIN_MAX_FOES, the
 		 * foes blades hurt before those they do not */

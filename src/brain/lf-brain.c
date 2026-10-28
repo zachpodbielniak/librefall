@@ -961,6 +961,13 @@ ended(
 	 * one waits out the trainer's twelve hours */
 	if (action->kind == LF_BRAIN_ACTION_TRAIN)
 		memory->trained_at = self->facts.game_seconds;
+	/* trips refused for foes about: past LF_BRAIN_TRIP_BLOCKED every foe in
+	 * the trip's range is sensed and fought (lf-brain-sense.c); a trip made
+	 * (or a walk of the quest) starts over */
+	if (error != NULL && strstr(error->message, "travel") != NULL && strstr(error->message, "enemies nearby") != NULL)
+		memory->trips_blocked++;
+	else if (error == NULL && (action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW))
+		memory->trips_blocked = 0;
 	/* the walks to a door in a row that failed: past LF_BRAIN_DOOR_FAILS
 	 * the waits go on where the player stands (lf_brain_decide) */
 	if (action->kind == LF_BRAIN_ACTION_ENTER)
