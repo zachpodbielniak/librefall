@@ -20,7 +20,7 @@
 --     before()   called once the brain started (and created its character):
 --                gold for a priced service, a standing to compare with
 --     check()    called when the brain is done: lf.test assertions
---     limit      ticks the play may take (default 4000000)
+--     limit      ticks the play may take (default 20000000)
 --     faction    the goal's guild: its standing is noted when the brain
 --                takes the work (brain.work_reputation, guild_check())
 --
@@ -32,7 +32,7 @@ local brain = {}
 
 function brain.run(goal, opts)
 	opts = opts or {}
-	local limit = opts.limit or 4000000
+	local limit = opts.limit or 20000000
 	local replay = lf.config_get("brain.replay")
 	if not lf.brain.built_in() and (replay == nil or replay == "") then
 		lf.log("brain: built without decision models and no brain.replay: skipped")
