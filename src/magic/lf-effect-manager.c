@@ -1355,9 +1355,11 @@ lf_effect_manager_update(
 	if (lf_entity_get_magicka(self->entity) > max_magicka)
 		lf_entity_set_magicka(self->entity, max_magicka);
 
-	/* --- DFU UpdateEntityMods: a live attribute at 0 kills --- */
+	/* --- DFU UpdateEntityMods: a live attribute at 0 kills (through
+	 * SetHealth(0), which the player's god mode refuses) --- */
 	update_mods(self);
-	if (self->bundles->len > 0 && !lf_entity_is_dead(self->entity)) {
+	if (self->bundles->len > 0 && !lf_entity_is_dead(self->entity) &&
+	    !(LF_IS_PLAYER(self->entity) && lf_player_get_god_mode(LF_PLAYER(self->entity)))) {
 		for (i = 0; i < LF_ATTRIBUTE_COUNT; i++) {
 			if (lf_entity_get_attribute(self->entity, (LfAttribute)i) == 0) {
 				lf_entity_die(self->entity, NULL);

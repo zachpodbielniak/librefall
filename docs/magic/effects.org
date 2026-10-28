@@ -121,7 +121,7 @@ A live bundle with at least one effect is kept (=LfEffectManager::bundle-assigne
 
 ** Magic rounds and ticks
 
-=lf_effect_manager_magic_round()= (DFU =DoMagicRound=): clears the direct modifiers; every effect with rounds left runs a round (all effects of an equipped item's bundle do), effects with duration and no rounds left end; a bundle without rounds left (and not held by an equipped item) is removed — after the round, so effects may remove bundles safely.  =lf_effect_manager_update()= every tick: pending removals, the constant state cleared then rebuilt by =constant_effect= (dead hosts: none), magicka clamped to the maximum, modifiers summed (the fatigue and magicka maxima follow live Strength, Endurance and Intelligence), death at a live attribute of 0, the automatic casts.
+=lf_effect_manager_magic_round()= (DFU =DoMagicRound=): clears the direct modifiers; every effect with rounds left runs a round (all effects of an equipped item's bundle do), effects with duration and no rounds left end; a bundle without rounds left (and not held by an equipped item) is removed — after the round, so effects may remove bundles safely.  =lf_effect_manager_update()= every tick: pending removals, the constant state cleared then rebuilt by =constant_effect= (dead hosts: none), magicka clamped to the maximum, modifiers summed (the fatigue and magicka maxima follow live Strength, Endurance and Intelligence), death at a live attribute of 0 (not for a player in god mode: DFU's =SetHealth(0)= refuses it), the automatic casts.
 
 ** Constant state
 
