@@ -1102,7 +1102,7 @@ lf_brain_act(
 		push_internal(hands, "answer", step_answer, NULL, action->number);
 		break;
 	case LF_BRAIN_ACTION_RELOAD:
-		push_command(hands, "load", params_string("slot", "brain"));
+		push_command(hands, "load", params_string("slot", action->target != NULL ? action->target : "brain"));
 		break;
 	case LF_BRAIN_ACTION_DROP:
 	case LF_BRAIN_ACTION_CHARGEN:

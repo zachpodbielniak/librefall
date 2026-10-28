@@ -67,6 +67,8 @@ G_BEGIN_DECLS
 /* failed actions of any kind in a row (two failures taking turns never
  * count as the same one) before time is let pass: two hours each time */
 #define LF_BRAIN_FAIL_STREAK_WAIT (12)
+/* "no path" inside this many times in a row: the save at the door is loaded */
+#define LF_BRAIN_TRAPPED (10)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
 #define LF_BRAIN_MAX_IDLE_WAITS (400)
 /* walks to a tavern's door that failed in a row before a wait goes on

@@ -100,7 +100,7 @@ An action is a short list of steps (=lf-brain-act.c=), each a command of the con
 | =READ= | the quest world's use of the item (=lf_quest_session_world_use_item()=) |
 | =ANSWER= | the prompt's button (=lf_quest_machine_answer_prompt()=) |
 | =FOCUS= | the quest log's focus (=lf_quest_guidance_set_focus()=) |
-| =RELOAD= | =load brain= |
+| =RELOAD= | =load brain= (a death: the save made at the last new stage); =load brain-entry= when "no path" inside comes ten times in a row (=LF_BRAIN_TRAPPED=: a fight's chase down a pit the exit cannot be walked from), the save made when the player last came in through a door |
 
 A conversation open while the running action does not talk (a passer-by clicked, the walker using the person it faces when stuck) is ended at the action's start and every tick, since it holds the player still; asking for work, meeting a person, answers, the court, crimes, the summoning, joining and lessons keep theirs.  A fight that ended while the player was paralyzed leaves its foe a foe (not "out of reach"), and the facts carry ="paralyzed": true= while it holds.
 

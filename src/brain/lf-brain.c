@@ -37,6 +37,10 @@
 #define CACHE_SECONDS (1800.0)
 /* the slot the brain saves to at each new stage, and loads after a death */
 #define SAVE_SLOT "brain"
+/* the slot written on entering a dungeon or a building: a player left
+ * where the exit cannot be walked to loads it (LF_BRAIN_ACTION_RELOAD
+ * with this target) */
+#define ENTRY_SLOT "brain-entry"
 
 struct _LfBrain {
 	GObject parent_instance;
@@ -63,6 +67,7 @@ struct _LfBrain {
 	LfBrainGoal       goal;
 	gchar            *message;
 	gchar            *stage;
+	LfSpace           last_space;  /* the space at the last think: an entry is saved */
 	LfBrainFacts      facts;
 	LfBrainJudgments  judgments;
 	LfBrainMemory     memory;
@@ -1057,10 +1062,13 @@ ended(
 		g_hash_table_remove_all(memory->asked);
 }
 
-/* the game saved to the brain's slot at a new stage (a death loads it) */
+/* the game saved to @slot: the brain's at a new stage (a death loads
+ * it), the entry's at the door of a dungeon or building */
 static void
-save_stage(LfBrain *self)
-{
+save_to(
+	LfBrain     *self,
+	const gchar *slot
+){
 	g_autoptr(JsonObject) params = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(JsonNode) result = NULL;
@@ -1068,7 +1076,7 @@ save_stage(LfBrain *self)
 	if (self->facts.n_foes > 0 || self->facts.dead || !self->facts.have_world)
 		return;
 	params = json_object_new();
-	json_object_set_string_member(params, "slot", SAVE_SLOT);
+	json_object_set_string_member(params, "slot", slot);
 	json_object_set_string_member(params, "description", self->stage);
 	result = lf_control_call_sync(self->control, "save", params, &error);
 	if (result == NULL)
@@ -1137,7 +1145,11 @@ think(LfBrain *self)
 	previous = g_strdup(self->stage);
 	set_stage(self, stage);
 	if (g_strcmp0(previous, self->stage) != 0 && g_strcmp0(self->stage, "done") != 0)
-		save_stage(self);
+		save_to(self, SAVE_SLOT);
+	/* just in through a door: the entry, the way out known to work */
+	if (self->facts.have_world && self->facts.space != LF_SPACE_EXTERIOR && self->last_space == LF_SPACE_EXTERIOR)
+		save_to(self, ENTRY_SLOT);
+	self->last_space = self->facts.space;
 	if (self->action.kind == LF_BRAIN_ACTION_NONE)
 		return;
 	self->n_decisions++;

@@ -855,6 +855,14 @@ lf_brain_decide(
 		       memory->same_failures);
 		return "stuck";
 	}
+	/* left where the exit cannot be walked to (a fight's chase down a
+	 * pit): the save made at the door, as a player would load one */
+	if (facts->space != LF_SPACE_EXTERIOR && memory->same_failures >= LF_BRAIN_TRAPPED &&
+	    strstr(memory->last_failed, "no path") != NULL && memory->reloads < 8) {
+		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u times): the save at the door",
+		       memory->same_failures);
+		return "trapped";
+	}
 	/* failures taking turns, nothing going through: time passes (the
 	 * foes about may go, the passers-by come back) */
 	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_WAIT && memory->fail_streak % LF_BRAIN_FAIL_STREAK_WAIT == 0) {

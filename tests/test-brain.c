@@ -404,6 +404,25 @@ test_fail_streak_waits(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
 }
 
+/* no way out of a dungeon again and again: the save at its door */
+static void
+test_trapped_reloads(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.space = LF_SPACE_DUNGEON;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("exit: no path");
+	f->memory.same_failures = LF_BRAIN_TRAPPED;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+	g_assert_cmpstr(f->action.target, ==, "brain-entry");
+	/* outside it is no trap */
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RELOAD);
+}
+
 /* the main quest's level gate: a lesson at the Fighters Guild when one
  * is due, the guild's work between lessons */
 static void
@@ -715,6 +734,7 @@ main(
 	g_test_add("/brain/weapon-in-hand", Fx, NULL, fx_setup, test_weapon_in_hand, fx_teardown);
 	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
 	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
+	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
