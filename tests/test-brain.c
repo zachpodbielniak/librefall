@@ -423,6 +423,34 @@ test_trapped_reloads(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RELOAD);
 }
 
+/* a run stalled again and again inside: out first, then a day at a time */
+static void
+test_stalled_run_leaves(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+	g_autofree gchar *tries_key = NULL;
+
+	(void)data;
+	set_goal(f, "guild:The Fighters Guild");
+	f->facts.member = TRUE;
+	f->facts.goal_uid = 9;
+	f->facts.goal_status = 1;
+	quest = add_quest(f, 9, "M0B00Y00", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TARGET);
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.in_town = FALSE;
+	tries_key = g_strdup_printf("%" G_GUINT64_FORMAT ":%s:%d", quest->uid, quest->task, (gint)quest->kind);
+	g_hash_table_replace(f->memory.tries, g_steal_pointer(&tries_key), GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, f->facts.hour);
+}
+
 /* the main quest's level gate: a lesson at the Fighters Guild when one
  * is due, the guild's work between lessons */
 static void
@@ -735,6 +763,7 @@ main(
 	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
 	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
+	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);

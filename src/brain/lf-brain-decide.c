@@ -441,8 +441,14 @@ play_quest(
 		g_autofree gchar *why = NULL;
 		guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
 
-		/* stalled on it again and again (a target no walk reaches): a
-		 * day at a time, so the quest's own clock ends the run sooner */
+		/* stalled on it again and again (a target no walk reaches): out
+		 * of the dungeon first (no rest is had among its foes), then a day
+		 * at a time, so the quest's own clock ends the run sooner */
+		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS && facts->space != LF_SPACE_EXTERIOR) {
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "'%s' out of reach: out, to wait for the quest's end",
+			       quest->objective);
+			return;
+		}
 		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS)
 			wake = facts->hour;
 		why = g_strdup_printf("'%s' tried %u times: time passes for the quest to move (%u)",
