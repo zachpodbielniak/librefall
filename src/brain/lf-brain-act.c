@@ -21,6 +21,7 @@
 
 #include "brain/lf-brain-private.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "scripting/lf-script-api-private.h"
@@ -41,6 +42,7 @@ typedef struct {
 	InternalFunc  internal;
 	gchar        *arg;
 	gint64        number;
+	gboolean      optional;  /* its failure goes on to the next step */
 } BrainStep;
 
 /* the hands' state, object data of the brain */
@@ -55,6 +57,7 @@ typedef struct {
 	guint           retries;   /* walks retried after "no path" this action */
 	guint64         door;      /* the door the action walks to, 0 none */
 	gboolean        clicked;   /* an activate of the action was consumed (a quest's click) */
+	gboolean        optional;  /* the step running may fail (BrainStep.optional) */
 } BrainHands;
 
 #define HANDS_KEY "lf-brain-hands"
@@ -1032,6 +1035,7 @@ start_next(
 		g_clear_object(&hands->call);
 		g_free(hands->running);
 		hands->running = g_strdup(step->name);
+		hands->optional = step->optional;
 		hands->call = lrg_command_registry_invoke(lf_control_get_registry(control), step->name,
 		                                          (JsonObject *)g_steal_pointer(&step->params), ORIGIN);
 		step_free(step);
@@ -1065,6 +1069,65 @@ after_follow(
 		json_object_set_string_member(trip->params, "options", "fast,camp");
 		g_queue_push_head(&hands->steps, trip);
 	}
+}
+
+/*
+ * away_from_foes:
+ * The point @distance metres from the feet, straight away from the
+ * hostile enemies within the trip's range (LF_TRAVEL_ENEMY_RANGE,
+ * lf_progression_enemy_near()), their mean position; FALSE when none
+ * is there (an NPC's hostility, a foe not an entity).
+ */
+static gboolean
+away_from_foes(
+	LfSession *session,
+	gfloat     distance,
+	gfloat    *point
+){
+	LfEntityManager *entities = lf_session_get_entities(session);
+	gfloat feet[3];
+	gdouble sx = 0.0;
+	gdouble sz = 0.0;
+	gdouble len;
+	guint n = 0;
+	guint i;
+
+	if (entities == NULL)
+		return FALSE;
+	lf_session_get_player_position(session, feet);
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity = lf_entity_manager_get_entity(entities, i);
+		gfloat at[3];
+		gdouble dx;
+		gdouble dy;
+		gdouble dz;
+
+		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) ||
+		    !lf_enemy_is_hostile(LF_ENEMY(entity)))
+			continue;
+		lf_entity_get_position(entity, at);
+		dx = (gdouble)(at[0] - feet[0]);
+		dy = (gdouble)(at[1] - feet[1]);
+		dz = (gdouble)(at[2] - feet[2]);
+		if (dx * dx + dy * dy + dz * dz > LF_TRAVEL_ENEMY_RANGE * LF_TRAVEL_ENEMY_RANGE)
+			continue;
+		sx += dx;
+		sz += dz;
+		n++;
+	}
+	if (n == 0)
+		return FALSE;
+	len = sqrt(sx * sx + sz * sz);
+	/* right on top of the player: any way out, north */
+	if (len < 0.01) {
+		sx = 0.0;
+		sz = -1.0;
+		len = 1.0;
+	}
+	point[0] = feet[0] - (gfloat)(sx / len) * distance;
+	point[1] = feet[1];
+	point[2] = feet[2] - (gfloat)(sz / len) * distance;
+	return TRUE;
 }
 
 gboolean
@@ -1102,21 +1165,36 @@ lf_brain_act_poll(
 				BrainStep *away = g_new0(BrainStep, 1);
 				BrainStep *turn = g_new0(BrainStep, 1);
 
+				gfloat point[3];
+
 				hands->retries++;
 				again->name = g_strdup("travel");
 				again->params = json_object_ref(lrg_command_call_get_params(failed));
-				away->name = g_strdup("move");
-				away->params = params_string("direction", "forward");
-				json_object_set_double_member(away->params, "seconds", 12.0);
-				json_object_set_boolean_member(away->params, "run", TRUE);
-				turn->name = g_strdup("turn");
-				turn->params = params_number("degrees", 180.0);
+				/* a walk planned away from the hostiles that refuse the
+				 * trip (30, 45, 60 m): it may fail, the trip is tried after */
+				if (away_from_foes(lf_brain_get_session(self), 15.0f + 15.0f * (gfloat)hands->retries, point)) {
+					away->name = g_strdup("walk-to");
+					away->params = params_number("x", (gdouble)point[0]);
+					json_object_set_double_member(away->params, "y", (gdouble)point[1]);
+					json_object_set_double_member(away->params, "z", (gdouble)point[2]);
+					json_object_set_double_member(away->params, "tolerance", 4.0);
+					json_object_set_double_member(away->params, "timeout", 40.0);
+					away->optional = TRUE;
+					step_free(turn);
+				} else {
+					away->name = g_strdup("move");
+					away->params = params_string("direction", "forward");
+					json_object_set_double_member(away->params, "seconds", 12.0);
+					json_object_set_boolean_member(away->params, "run", TRUE);
+					turn->name = g_strdup("turn");
+					turn->params = params_number("degrees", 180.0);
+				}
 				g_queue_push_head(&hands->steps, again);
 				g_queue_push_head(&hands->steps, away);
-				/* first away from where it faces (the foe in front), then on */
-				if (hands->retries == 1)
+				/* blind, first away from where it faces (the foe in front), then on */
+				if (!away->optional && hands->retries == 1)
 					g_queue_push_head(&hands->steps, turn);
-				else
+				else if (!away->optional)
 					step_free(turn);
 				hands->call = NULL;
 				g_object_unref(failed);
@@ -1168,6 +1246,17 @@ lf_brain_act_poll(
 				g_queue_push_head(&hands->steps, back);
 				hands->call = NULL;
 				g_object_unref(failed);
+				continue;
+			}
+			/* a step that may fail (a walk away from foes): the next one */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->optional) {
+				g_debug("brain: %s failed (%s): on", hands->running,
+				        lrg_command_call_get_error(hands->call)->message);
+				g_clear_object(&hands->call);
+				if (!start_next(self, error))
+					return FALSE;
+				if (hands->call == NULL)
+					return FALSE;
 				continue;
 			}
 			if (lrg_command_call_get_error(hands->call) != NULL) {
