@@ -422,14 +422,22 @@ sense_guild(
 	guint32 letter;
 	gint key;
 
+	const gchar *name;
+
 	(void)self;
-	if (goal->kind != LF_BRAIN_GOAL_GUILD || goal->name == NULL)
+	/* the goal's guild, or the main quest's level guild (lf-brain-decide.c
+	 * level_stages()) */
+	if (goal->kind == LF_BRAIN_GOAL_GUILD && goal->name != NULL)
+		name = goal->name;
+	else if (goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING)
+		name = "The Fighters Guild";
+	else
 		return;
 	factions = lf_session_get_factions(session);
 	guilds = lf_session_get_guilds(session);
 	if (factions == NULL)
 		return;
-	facts->faction = lf_faction_table_find(factions, goal->name);
+	facts->faction = lf_faction_table_find(factions, name);
 	if (facts->faction <= 0) {
 		facts->faction = 0;
 		return;
@@ -438,7 +446,7 @@ sense_guild(
 	if (guilds != NULL) {
 		facts->member = lf_guild_manager_is_member(guilds, facts->faction);
 		facts->rank = facts->member ? lf_guild_manager_get_rank(guilds, facts->faction) : -1;
-		if (lf_brain_goal_by_initiation(goal)) {
+		if (goal->kind == LF_BRAIN_GOAL_GUILD && lf_brain_goal_by_initiation(goal)) {
 			facts->crime_tally = lf_guild_manager_get_crime_tally(guilds,
 			                                                      g_strrstr(goal->name, "Thieves") != NULL,
 			                                                      &letter);
@@ -450,7 +458,7 @@ sense_guild(
 
 	/* the hall: inside it, and its hours */
 	buildings = lf_session_get_buildings(session);
-	key = hall_key(session, facts->faction, goal->name);
+	key = hall_key(session, facts->faction, name);
 	world = lf_session_get_world(session);
 	if (world != NULL && lf_world_get_interior(world, &inside, NULL) && buildings != NULL) {
 		gint here = lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record);
@@ -458,7 +466,7 @@ sense_guild(
 		const gchar *display = lf_building_directory_get_display_name(buildings, here);
 
 		facts->in_hall = here == key || (info != NULL && info->faction_id == facts->faction) ||
-		                 (display != NULL && g_strrstr(display, goal->name) != NULL);
+		                 (display != NULL && g_strrstr(display, name) != NULL);
 	}
 	if (key != LF_BUILDING_KEY_NONE && buildings != NULL)
 		facts->hall_open = lf_building_directory_is_open(buildings, key, lf_session_get_world_time(session));

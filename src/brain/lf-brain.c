@@ -305,9 +305,19 @@ on_quest_started(
 	}
 	if (!lf_brain_goal_by_initiation(&self->goal))
 		return FALSE;
-	if (g_strcmp0(self->stage, "wait-for-the-letter") == 0 || g_strcmp0(self->stage, "crimes") == 0) {
+	/* a quest that starts before the player is a member, at any stage of
+	 * the crimes and the wait (a letter read, a night indoors), and not
+	 * the story's own (S..., _...): the guild's initiation */
+	{
+		const gchar *name = lf_hook_event_get_string(event, "quest");
+		LfGuildManager *guilds = lf_session_get_guilds(self->session);
+		gint faction = lf_faction_table_find(lf_session_get_factions(self->session), self->goal.name);
+
+		if (name == NULL || name[0] == 'S' || name[0] == '_' ||
+		    (guilds != NULL && faction > 0 && lf_guild_manager_is_member(guilds, faction)))
+			return FALSE;
 		self->memory.goal_uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
-		g_message("brain: %s came: the initiation", lf_hook_event_get_string(event, "quest"));
+		g_message("brain: %s came: the initiation", name);
 	}
 	return FALSE;
 }

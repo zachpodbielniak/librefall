@@ -624,6 +624,94 @@ daedra_stages(
 	return "coven";
 }
 
+/*
+ * opening_stages:
+ * The opening (and the main quest's beginning): out of Privateer's Hold,
+ * to Daggerfall, the days in the streets and the nights in a tavern
+ * until Brisienna's letter tells where she waits, then her quest.
+ */
+static const gchar *
+opening_stages(
+	const LfBrainFacts  *facts,
+	const LfBrainGoal   *goal,
+	const LfBrainMemory *memory,
+	const LfBrainQuest  *quest,
+	LfBrainAction       *action
+){
+	if (facts->location != NULL && g_strcmp0(facts->location, "Privateer's Hold") == 0) {
+		if (facts->space != LF_SPACE_EXTERIOR) {
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out of Privateer's Hold");
+			return "leave-the-hold";
+		}
+	}
+	/* Brisienna's quest points somewhere once her letter came */
+	if (quest != NULL && quest->has_objective && quest->step != LF_QUEST_WAYPOINT_STEP_NONE) {
+		play_quest(facts, quest, memory, action);
+		return "quest";
+	}
+	if (get_to_town(facts, goal, action))
+		return "travel";
+	/* the letter's courier finds the player in the streets by day */
+	if (facts->night) {
+		if (facts->in_tavern) {
+			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 8, "the night in the tavern");
+			return "wait-for-news";
+		}
+		wait_for(facts, memory, 8, "wait for the day", action);
+		return "wait-for-news";
+	}
+	if (facts->space == LF_SPACE_INTERIOR) {
+		/* sent in by foes about: a stretch indoors before the streets again */
+		if (memory->rest_refused) {
+			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 20),
+			       "foes about outside: a while in the tavern");
+			return "wait-for-news";
+		}
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out into the streets by day for news");
+		return "wait-for-news";
+	}
+	{
+		g_autofree gchar *why = g_strdup_printf("wait in %s by day for news", lf_brain_goal_town(goal));
+
+		wait_for(facts, memory, MIN(facts->hour + 4, 20), why, action);
+	}
+	return "wait-for-news";
+}
+
+/* the guild the main quest's level gates are met in: its work's fights
+ * raise the skills, the rests raise the level */
+static const LfBrainGoal level_guild = {
+	LF_BRAIN_GOAL_GUILD, (gchar *)"guild:The Fighters Guild", (gchar *)"The Fighters Guild", NULL, NULL
+};
+
+/*
+ * level_stages:
+ * The story waits for a level ("Reach level 3", S0000999): the Fighters
+ * Guild's work in Daggerfall, again and again (its run is the brain's
+ * goal run while it lasts), the rests between raising the level.
+ */
+static const gchar *
+level_stages(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory,
+	LfBrainAction       *action
+){
+	const LfBrainQuest *work = facts->goal_uid != 0 ? quest_by_uid(facts, facts->goal_uid) : NULL;
+
+	if (work != NULL && facts->goal_status == 1) {
+		play_quest(facts, work, memory, action);
+		return "level-quest";
+	}
+	return guild_stages(facts, &level_guild, memory, action);
+}
+
+/* the chosen objective of @quest waits for the player's level */
+static gboolean
+waits_for_level(const LfBrainQuest *quest)
+{
+	return quest != NULL && quest->has_objective && quest->kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+}
+
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
 static const LfBrainQuest *
 goal_quest(
@@ -819,44 +907,7 @@ lf_brain_decide(
 	}
 	switch (goal->kind) {
 	case LF_BRAIN_GOAL_OPENING:
-		if (facts->location != NULL && g_strcmp0(facts->location, "Privateer's Hold") == 0) {
-			if (facts->space != LF_SPACE_EXTERIOR) {
-				decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out of Privateer's Hold");
-				return "leave-the-hold";
-			}
-		}
-		/* Brisienna's quest points somewhere once her letter came */
-		if (quest != NULL && quest->has_objective && quest->step != LF_QUEST_WAYPOINT_STEP_NONE) {
-			play_quest(facts, quest, memory, action);
-			return "quest";
-		}
-		if (get_to_town(facts, goal, action))
-			return "travel";
-		/* the letter's courier finds the player in the streets by day */
-		if (facts->night) {
-			if (facts->in_tavern) {
-				decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 8, "the night in the tavern");
-				return "wait-for-news";
-			}
-			wait_for(facts, memory, 8, "wait for the day", action);
-			return "wait-for-news";
-		}
-		if (facts->space == LF_SPACE_INTERIOR) {
-			/* sent in by foes about: a stretch indoors before the streets again */
-			if (memory->rest_refused) {
-				decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 20),
-				       "foes about outside: a while in the tavern");
-				return "wait-for-news";
-			}
-			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out into the streets by day for news");
-			return "wait-for-news";
-		}
-		{
-			g_autofree gchar *why = g_strdup_printf("wait in %s by day for news", lf_brain_goal_town(goal));
-
-			wait_for(facts, memory, MIN(facts->hour + 4, 20), why, action);
-		}
-		return "wait-for-news";
+		return opening_stages(facts, goal, memory, quest, action);
 
 	case LF_BRAIN_GOAL_GUILD:
 		if (quest != NULL && facts->goal_status == 1) {
@@ -879,6 +930,13 @@ lf_brain_decide(
 	case LF_BRAIN_GOAL_ENDING:
 	case LF_BRAIN_GOAL_PLAY:
 	default:
+		/* the story begins with Brisienna */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && quest_by_name(facts, "_BRISIEN") != NULL)
+			return opening_stages(facts, goal, memory, quest_by_name(facts, "_BRISIEN"), action);
+		/* a level the story waits for, or the level work running */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY &&
+		    (waits_for_level(quest) || (facts->goal_uid != 0 && facts->goal_status == 1)))
+			return level_stages(facts, memory, action);
 		if (facts->location != NULL && g_strcmp0(facts->location, "Privateer's Hold") == 0 &&
 		    facts->space != LF_SPACE_EXTERIOR) {
 			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out of Privateer's Hold");
