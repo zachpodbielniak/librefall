@@ -54,6 +54,9 @@ G_BEGIN_DECLS
 #define LF_BRAIN_YES (0.7)
 /* the times an objective is tried while the quest stays as it is */
 #define LF_BRAIN_OBJECTIVE_TRIES (3)
+/* the stalls on one run (its objective tried out, time let pass) before
+ * the waits are a whole day each */
+#define LF_BRAIN_STALLS_FOR_DAYS (3)
 /* the fist fights tried on one foe before it is left alone */
 #define LF_BRAIN_BARE_TRIES (4)
 /* the same failure in a row before the goal fails on it */

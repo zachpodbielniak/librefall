@@ -437,9 +437,16 @@ play_quest(
 	}
 	tries = lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind);
 	if (tries >= LF_BRAIN_OBJECTIVE_TRIES) {
-		g_autofree gchar *why = g_strdup_printf("'%s' tried %u times: time passes for the quest to move",
-		                                        quest->objective, tries);
+		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
+		g_autofree gchar *why = NULL;
+		guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
 
+		/* stalled on it again and again (a target no walk reaches): a
+		 * day at a time, so the quest's own clock ends the run sooner */
+		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS)
+			wake = facts->hour;
+		why = g_strdup_printf("'%s' tried %u times: time passes for the quest to move (%u)",
+		                      quest->objective, tries, stalls + 1);
 		wait_for(facts, memory, wake, why, action);
 		return;
 	}

@@ -987,6 +987,16 @@ ended(
 	 * (a temple); a gift or a join that went through starts over */
 	if (action->kind == LF_BRAIN_ACTION_JOIN)
 		memory->join_refused = error != NULL && strstr(error->message, "reputation") != NULL;
+	/* a run's objective tried out and time let pass for it: counted per
+	 * run (lf-brain-decide.c play_quest()) */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && action->why != NULL && action->why[0] == '\'' &&
+	    strstr(action->why, "' tried ") != NULL && strstr(action->why, "time passes for the quest to move") != NULL) {
+		g_autofree gchar *objective = g_strndup(action->why + 1, (gsize)(strstr(action->why, "' tried ") - action->why - 1));
+		g_autofree gchar *key = g_strdup_printf("stall:%s", objective);
+		guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
+
+		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
+	}
 	/* a lesson taken, or refused (too recent, the purse short): the next
 	 * one waits out the trainer's twelve hours */
 	if (action->kind == LF_BRAIN_ACTION_TRAIN)
