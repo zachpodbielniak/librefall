@@ -70,6 +70,7 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->signatures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->last_failed = g_strdup("");
 	memory->trained_at = -1;
+	memory->work_reputation = G_MININT;
 }
 
 void
@@ -805,7 +806,12 @@ lf_brain_decide(
 	case LF_BRAIN_GOAL_OPENING:
 	case LF_BRAIN_GOAL_GUILD:
 	case LF_BRAIN_GOAL_DAEDRA:
-		if (facts->goal_status == 2 && (goal->kind != LF_BRAIN_GOAL_GUILD || facts->member)) {
+		/* a guild joined at its hall: the run succeeded and paid in
+		 * standing (cert.guild_steps()'s "paid"); a run that paid only in
+		 * gold is followed by more work */
+		if (facts->goal_status == 2 && (goal->kind != LF_BRAIN_GOAL_GUILD || facts->member) &&
+		    (goal->kind != LF_BRAIN_GOAL_GUILD || lf_brain_goal_by_initiation(goal) ||
+		     memory->work_reputation == G_MININT || facts->reputation > memory->work_reputation)) {
 			decide(action, LF_BRAIN_ACTION_DONE, NULL, NULL, 0, "'%s' reached", goal->text);
 			return "done";
 		}

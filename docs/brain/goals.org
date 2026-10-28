@@ -47,7 +47,7 @@ A guild joined at its hall (the Fighters Guild, the Mages Guild, a temple, a kni
 3. =to-the-hall=: its door, by its faction's building (a guild hall or a temple) or its name.
 4. =join=: the guild service.
 5. =ask-for-work=: the first member (a person of the guild's kind) with work the brain did not ask before; the offer is taken (=quest-accept=) and its run is the goal's.  A run that failed sends the brain to the next member.
-6. =quest=: the run, objective by objective.
+6. =quest=: the run, objective by objective.  The goal is done when a run succeeded and the guild's standing rose since the brain first took its work (as the certification's "paid" step checks); a run that paid only in gold (C0C00Y11 raises no standing) is followed by the next member's work.
 7. =done=: the run succeeded and the player is still a member.
 
 A guild that finds the player (the Thieves Guild, the Dark Brotherhood: =lf_brain_goal_by_initiation()=), as =cert.initiation_steps()=:

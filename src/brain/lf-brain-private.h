@@ -367,6 +367,7 @@ typedef struct {
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
 	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
+	gint        work_reputation; /* the guild's standing when the brain took its work (G_MININT none) */
 	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */
 	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */

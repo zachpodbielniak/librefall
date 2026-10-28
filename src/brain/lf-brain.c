@@ -977,6 +977,10 @@ ended(
 		memory->rest_refused = TRUE;
 	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
 		memory->rest_refused = FALSE;
+	/* the guild's standing when its work was taken: the goal is done
+	 * once a run raised it */
+	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error == NULL && memory->work_reputation == G_MININT)
+		memory->work_reputation = self->facts.reputation;
 	/* a lesson taken, or refused (too recent, the purse short): the next
 	 * one waits out the trainer's twelve hours */
 	if (action->kind == LF_BRAIN_ACTION_TRAIN)

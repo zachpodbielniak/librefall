@@ -306,8 +306,13 @@ test_guild_stages(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
 	g_assert_cmpint(f->action.number, ==, 9);
 
-	/* it succeeded: done */
+	/* it succeeded but paid no standing: more work */
+	f->memory.work_reputation = 10;
+	f->facts.reputation = 10;
 	f->facts.goal_status = 2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	/* it succeeded and the standing rose: done */
+	f->facts.reputation = 15;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
 }
 
