@@ -235,6 +235,7 @@ typedef struct {
 	gboolean in_hall;         /* inside the goal's guild hall */
 	gboolean hall_open;       /* the hall is open at this hour */
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
+	gint64   pack_weapon;     /* the best melee weapon carried while both hands are empty, 0 none */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
 

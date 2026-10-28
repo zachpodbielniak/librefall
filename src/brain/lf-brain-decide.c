@@ -889,6 +889,11 @@ lf_brain_decide(
 		decide(action, LF_BRAIN_ACTION_REPLY, judgments->answer, NULL, 0, "answered '%s'", judgments->answer);
 		return "question";
 	}
+	/* empty hands and a weapon in the pack (a new character): in hand */
+	if (facts->pack_weapon != 0) {
+		decide(action, LF_BRAIN_ACTION_EQUIP, NULL, NULL, facts->pack_weapon, "a weapon from the pack in hand");
+		return "fight";
+	}
 	/* a foe blades do not touch: the spell the model named, else left alone */
 	if (facts->n_foes > 0 && facts->foes[0].immune) {
 		const LfBrainFoe *foe = &facts->foes[0];

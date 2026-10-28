@@ -56,6 +56,7 @@ fx_setup(
 	f->facts.health = 1.0;
 	f->facts.nearest_loot = -1.0f;
 	f->facts.train_skill = -1;
+	f->facts.pack_weapon = 0;
 }
 
 static void
@@ -308,6 +309,24 @@ test_guild_stages(
 	/* it succeeded: done */
 	f->facts.goal_status = 2;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
+}
+
+/* a new character's weapon is in the pack: in hand before the fight */
+static void
+test_weapon_in_hand(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->facts.pack_weapon = 97;
+	f->facts.n_foes = 1;
+	g_strlcpy(f->facts.foes[0].name, "Wraith", sizeof f->facts.foes[0].name);
+	f->facts.foes[0].distance = 3.0f;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_EQUIP);
+	g_assert_cmpint(f->action.number, ==, 97);
+	/* in hand: the fight */
+	f->facts.pack_weapon = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FIGHT);
 }
 
 /* the same walk stuck outside again and again: a trip into the town */
@@ -639,6 +658,7 @@ main(
 	g_test_add("/brain/fight-flee-loot-rest", Fx, NULL, fx_setup, test_fight_flee_loot_rest, fx_teardown);
 	g_test_add("/brain/letters-read", Fx, NULL, fx_setup, test_letters_read, fx_teardown);
 	g_test_add("/brain/guild-stages", Fx, NULL, fx_setup, test_guild_stages, fx_teardown);
+	g_test_add("/brain/weapon-in-hand", Fx, NULL, fx_setup, test_weapon_in_hand, fx_teardown);
 	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);

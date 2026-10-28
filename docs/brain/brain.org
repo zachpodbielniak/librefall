@@ -82,7 +82,7 @@ An action is a short list of steps (=lf-brain-act.c=), each a command of the con
 | =FIGHT= | =fight radius=20= |
 | =CAST= | =face FOE=, =cast SPELL target=FOE= |
 | =BARE= | the right hand's weapon put away (=unequip=), =fight radius=20= |
-| =EQUIP= | =equip WEAPON= |
+| =EQUIP= | =equip WEAPON=: the weapon the brain put away, or, with both hands empty (Daggerfall leaves a new character's weapon in the pack), the best melee weapon carried (metal, then most damage) before any fight; one that will not go in hand is not tried again |
 | =SUMMON= | =approach WITCH=, the coven's Daedra summoning (=lf_daedra_summoning_summon()=: the price paid), the goal's Prince's offer taken (another's refused) |
 | =LOOT= | =loot-all radius=10= |
 | =ENTER= | the nearest door of the building (the guild's hall by its faction or name, =@tavern= any tavern, =@dungeon= the location's dungeon entrance) not failed before: =approach DOOR=, =activate DOOR= |

@@ -944,6 +944,9 @@ ended(
 	}
 	if (action->kind == LF_BRAIN_ACTION_EQUIP)
 		memory->stowed = 0;
+	/* a weapon that would not go in hand is not tried again */
+	if (action->kind == LF_BRAIN_ACTION_EQUIP && error != NULL)
+		g_hash_table_add(memory->asked, g_strdup_printf("equip:%" G_GINT64_FORMAT, action->number));
 	/* met: the click went to the quest (consumed), not into a talk */
 	if (action->kind == LF_BRAIN_ACTION_MEET && error == NULL && lf_brain_act_was_clicked(self))
 		g_hash_table_add(self->met, g_strdup_printf("%" G_GINT64_FORMAT, action->number));

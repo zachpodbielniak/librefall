@@ -418,6 +418,56 @@ hall_key(
 }
 
 /*
+ * sense_pack_weapon:
+ * Both hands empty (a new character: Daggerfall leaves the starting
+ * weapon in the pack) and a melee weapon carried: the best of them, by
+ * metal then by its most damage; 0 none.  A weapon the brain put away
+ * itself (memory->stowed, a foe blades do not hurt) does not count.
+ */
+static void
+sense_pack_weapon(
+	LfSession           *session,
+	const LfBrainMemory *memory,
+	LfBrainFacts        *facts
+){
+	LfItemCollection *items;
+	LfEquipTable *table;
+	LfPlayer *player;
+	gint best_material = -2;
+	gint best_damage = -1;
+	guint i;
+
+	facts->pack_weapon = 0;
+	player = lf_session_get_player(session);
+	if (player == NULL || memory->stowed != 0)
+		return;
+	table = lf_entity_get_equipment(LF_ENTITY(player));
+	if (table == NULL || lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) != NULL ||
+	    lf_equip_table_get_item(table, LF_EQUIP_SLOT_LEFT_HAND) != NULL)
+		return;
+	items = lf_entity_get_items(LF_ENTITY(player));
+	for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		g_autofree gchar *key = NULL;
+		gint material;
+		gint damage;
+
+		if (item == NULL || !lf_item_is_weapon(item) || lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_BOW)
+			continue;
+		key = g_strdup_printf("equip:%" G_GINT64_FORMAT, (gint64)lf_item_get_uid(item));
+		if (g_hash_table_contains(memory->asked, key))
+			continue;
+		material = lf_item_get_material(item);
+		damage = lf_formulas_weapon_template_max_damage(lf_item_get_template_index(item));
+		if (material > best_material || (material == best_material && damage > best_damage)) {
+			best_material = material;
+			best_damage = damage;
+			facts->pack_weapon = (gint64)lf_item_get_uid(item);
+		}
+	}
+}
+
+/*
  * sense_training:
  * The lesson a member could take at the guild: the lowest of the
  * class's primary and major skills the guild teaches, below the
@@ -827,6 +877,7 @@ lf_brain_sense(
 	                   lf_talk_manager_get_npc(lf_session_get_talk(session)) != NULL;
 	sense_quests(self, session, facts);
 	sense_unread(self, session, facts);
+	sense_pack_weapon(session, lf_brain_get_memory(self), facts);
 	sense_guild(self, session, goal, facts);
 	sense_coven(self, session, goal, facts);
 	sense_question(session, facts);
