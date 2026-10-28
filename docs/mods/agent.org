@@ -4,7 +4,7 @@
 #+categories: librefall mods scripting agent
 #+created: 2026-10-17T20:00:00-04:00
 #+updated: 2026-10-28T12:00:00-04:00
-#+version: 0.2.0
+#+version: 0.2.1
 
 * Purpose
 
@@ -42,8 +42,12 @@ The brain's player (=src/brain/=) walks real dungeons through =follow-waypoint=,
 
 What the walker still cannot reach (the probe's "no path"):
 
-- *Parts of the dungeon the mesh does not join.*  The parts of the border blocks (=B*.RDB=) behind the rooms at their edges are regions of their own: the block data leaves open space between the edge room and the corridors behind it, with no model and no collision in between (Privateer's Hold: =B0000012.RDB='s room 70703 ends 60.65 m into the block, the next corridor piece begins at 65.6 m; The Jubanxia Cavern's =B0000013.RDB= has the same kind of gap, and the player teleported into it falls through to the void below the dungeon).  Those regions hold foes and doors but no walkable way in from the start.
-- *Lifts.*  Privateer's Hold's lower level (y 0 to 7.5 m) is reached by its lift platform; the mesh rasterises action models where they stand, so the lift's two ends are not linked and the walker does not ride it.
+- *Border pockets.*  The parts of the border blocks (=B*.RDB=) behind the room facing the dungeon are sealed by design, with no way in and no quest marker ([[file:../world/dungeons.org][world/dungeons.org]], "Border blocks are sealed pockets").  Leave them out of reachability counts.
+- *Interior parts behind mechanisms.*  With the border pockets left out, every interior target the probe still misses lies behind one of the dungeon's own mechanisms: a lift, a trapdoor or a moving wall, opened by a lever or a button somewhere else.  The mesh bakes action models where they stand, so a closed trapdoor is floor and a raised lift is a wall.  The walker uses only what blocks it, and plans no detour to the lever:
+  - The Jubanxia Cavern (=N0000034.RDB=): both quest markers of the block (TEXTURE.199 records 18 and 11, at (44.1, 32, -23.4) and (33.8, 32, -12.8)) lie in a room at 32 m (region 74 of the mesh) that is reached only through a trapdoor.  The trapdoor (rotation 480, load id 8105821521307727475, at (27.2, 38.4, -24.0)) closes a 6.4 m shaft from the 38.4 m floor.  It is opened by a button (=negative-y=, trigger 2, 1874447768383465997, at (41.7, 19.7, -27.5)) in a room at 19.2 m (region 37), which is itself behind the block's lever chain (the pit lift 13302518553021151668 and its four moving pillars).  This is the "follow-waypoint: no path" of the brain's Knights of the Dragon run.  The block's 6.4 m level is the same: no stairs or drops lead there.
+  - Privateer's Hold (=S0000999.RDB=): the lower level (y 0 to 7.5 m, region 25) is closed rock all round its ceiling and walls.  The only action objects in it or near it are a walk-into action (=unknown27=, 14161700703360145053) on its floor and the lift (5275427913558477361, translation 224, lever 9433298046032169874) at 26 m.
+  - Ruins of Gaercroft's Hold (=W0000025.RDB=): its 0 to 7 m level (region 73) has no stairs or drops either.  The block's way-changers are two teleport pads (15541932233621089238, 10666177183714755000), which lead elsewhere.
+  - Off-mesh links for drops of up to 6.6 m and the climbs back ("leaps", tried in this unit) joined no interior target the walk probe missed.  Once the border pockets were left out, the targets reached barely changed (Gaercroft 98 to 99, Privateer 36 to 37, Jubanxia 85 to 85).  But the one-way drops left the walker in places it could not climb out of (exits from far points 6 of 6 to 3 of 6).  So they were not kept.  Reaching these parts needs a planner that knows which lever moves which object: the action chain is in the data (=lf.world.object_action()='s "next" ids).  That is a separate unit, for the brain or the agent.
 - *The long stair's stringer.*  Privateer's Hold's stairs from the 12.8 m floor up to 25.6 m have 45 degree stringers on their sides; the mesh takes them for floor (50 degrees) where the motor slides (45), and a route hugging the stair's side can still climb and slip off (one walk of 27 in the probe).
 
 The probe (scratch, not a test: seed 1, =--fixed-dt 0.0166=, god mode) walks up to 50 of those targets per dungeon, each from the start with =lf.agent.go_to= (1 m, 180 s), then =lf.agent.exit()= from the six farthest points reached.  Targets reached, all and of those in the start's region of the navigator (=lf.nav.region=), before and after these changes:
@@ -57,7 +61,9 @@ The probe (scratch, not a test: seed 1, =--fixed-dt 0.0166=, god mode) walks up 
 | Ruins of Gaercroft's Hold | grid      | 10 of 47    | 10 of 12               | 12 of 47   | 12 of 12              |
 | The Jubanxia Cavern       | grid      | 13 of 40    | 12 of 19               | 22 of 40   | 19 of 19              |
 
-=lf.agent.exit()= walked out from all six far points of Gaercroft's Hold and The Jubanxia Cavern on the mesh, before and after (Privateer's Hold: the probe leaves after its first exit, which succeeds).  The rest is "no path": targets outside the start's region (above).  The walk grid's regions are smaller than the mesh's (its links join floors within a step; the mesh adds drop links off ledges), so the mesh is the brain's navigator (=-s ai.navigation=navmesh=).  The play script =tests/play/m24-dungeon-walk.lua= keeps twelve walks per dungeon of the probe.
+=lf.agent.exit()= walked out from all six far points of Gaercroft's Hold and The Jubanxia Cavern on the mesh, before and after (Privateer's Hold: the probe leaves after its first exit, which succeeds).  The rest is "no path": targets outside the start's region (above).
+
+A second probe (=v0.25.x=, merge 871c2194) leaves out the border pockets and walks every remaining target (bodies and doors) of the interior blocks.  On the mesh it reaches Ruins of Gaercroft's Hold 98 of 106, The Jubanxia Cavern 85 of 118 and Privateer's Hold 36 of 46, with all six exits out.  Every target it misses but one lies behind the mechanisms above; the one is Privateer's Hold's stair stringer.  The walk grid's regions are smaller than the mesh's (its links join floors within a step; the mesh adds drop links off ledges), so the mesh is the brain's navigator (=-s ai.navigation=navmesh=).  The play script =tests/play/m24-dungeon-walk.lua= keeps twelve walks per dungeon of the probe.
 
 ** The goals
 
