@@ -505,6 +505,10 @@ lf_brain_act_get_uid(LfBrain *self);
 gint64
 lf_brain_act_get_kills(LfBrain *self);
 
+/* an activate of the last action was consumed by a quest (or a mod) */
+gboolean
+lf_brain_act_was_clicked(LfBrain *self);
+
 /* the door the last ENTER walked to, 0 none */
 guint64
 lf_brain_act_get_door(LfBrain *self);

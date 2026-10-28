@@ -795,7 +795,8 @@ ended(
 	}
 	if (action->kind == LF_BRAIN_ACTION_EQUIP)
 		memory->stowed = 0;
-	if (action->kind == LF_BRAIN_ACTION_MEET && error == NULL)
+	/* met: the click went to the quest (consumed), not into a talk */
+	if (action->kind == LF_BRAIN_ACTION_MEET && error == NULL && lf_brain_act_was_clicked(self))
 		g_hash_table_add(self->met, g_strdup_printf("%" G_GINT64_FORMAT, action->number));
 	memory->fought = action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT ||
 	                 (memory->fought && action->kind == LF_BRAIN_ACTION_LOOT);

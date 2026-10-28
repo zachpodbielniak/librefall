@@ -571,10 +571,10 @@ The port of librewow's brain onto libregnum's decision layer (=LrgDecider=, =Lrg
 | U24.0 | libregnum at 191ffc5 or later with =AI=1= (ai-glib), =LF_HAVE_AI= | done |
 | U24.1 | =LfBrain=: senses, the table, the hands, synchronous questions, the journal and replay, =--brain=, the =brain= command, =lf.brain.*=, =brain.*= | done |
 | U24.2 | The questions (class, prompt, objective, spell, crime, flight) and the quest log's chosen objective (=lf_quest_guidance_set_objective()=) | done |
-| U24.3 | The scenarios (=tests/brain/=, =make test-brain-certify=) | the opening and the guilds: [[file:brain/scenarios.org][brain/scenarios.org]] |
+| U24.3 | The scenarios (=tests/brain/=, =make test-brain-certify=): all 17 certifications | 4 of 17 pass (the opening, the Fighters Guild on three seeds, the Mages Guild, the Temple); the rest fail on the blockers [[file:brain/scenarios.org][brain/scenarios.org]] lists |
 | U24.4 | The tuning loop (=make brain-train=, =tools/lf-brain-score.sh=) | done |
 | U24.5 | Replays (=make test-brain-replay=, =brain.replay=) | done |
-| U24.6 | The Daedra, the main quest, its saves and the seven endings played by the brain | open: [[file:brain/scenarios.org][brain/scenarios.org]] lists what it still needs |
+| U24.6 | The Daedra, the main quest, its saves and the seven endings played by the brain | open: the agent's walks through some dungeons and Castle Daggerfall, coven witches, the guards of crimes ([[file:brain/scenarios.org][brain/scenarios.org]]) |
 
 ** Not planned
 

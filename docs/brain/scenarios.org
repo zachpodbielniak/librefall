@@ -22,20 +22,21 @@ Without a model (no =TYPESAFE_API_KEY=, no =OLLAMA_HOST=) =test-brain-certify= i
 
 | Scenario | Goal | Checks (as the certification) | Status (seed 1, Jev) |
 |----------+------+-------------------------------+----------------------|
-| =brain-opening.lua= | =opening= | Brisienna met (=_BRISIEN= S.03, message 1015, global 31), alive | passes, live and replayed |
-| =brain-guild-fighters.lua= | =guild:The Fighters Guild= | the guild's run succeeded, still a member, its reputation rose | passes |
-| =brain-guild-mages.lua= | =guild:The Mages Guild= | the same | passes |
-| =brain-guild-temple.lua= | =guild:The Temple of Kynareth= | the same | passes (after C0C00Y10, the quest whose clock ends it at once, the next member's work) |
+| =brain-opening.lua= | =opening= | Brisienna met (=_BRISIEN= S.03, message 1015, global 31), alive | passes seed 1 (live and replayed); seeds 2, 3 fail |
+| =brain-guild-fighters.lua= | =guild:The Fighters Guild= | the guild's run succeeded, still a member, its reputation rose | passes seeds 1, 2, 3 (live and replayed) |
+| =brain-guild-mages.lua= | =guild:The Mages Guild= | the same | passes seed 1 (live and replayed); seeds 2, 3 run out of ticks in dungeons |
+| =brain-guild-temple.lua= | =guild:The Temple of Kynareth= | the same | passes seed 1 (live and replayed: after C0C00Y10, the quest whose clock ends it at once, the next member's work); seeds 2, 3 lose the standing to C0C00Y10 |
 | =brain-guild-order.lua= | =guild:The Knights of the Dragon= | the same | fails: the agent does not reach the vampire in The Jubanxia Cavern (=follow-waypoint= times out, the walk grid and the navigation mesh alike) |
-| =brain-guild-thieves.lua= | =guild:The Thieves Guild= | the initiation came and succeeded, a member | see [[file:training.org][training.org]] |
-| =brain-guild-brotherhood.lua= | =guild:The Dark Brotherhood= | the same | see [[file:training.org][training.org]] |
+| =brain-guild-thieves.lua= | =guild:The Thieves Guild= | the initiation came and succeeded, a member | fails: the crimes and the letter work (O0A0AL00 comes), the initiation's walk to The Ashfield Residence times out |
+| =brain-guild-brotherhood.lua= | =guild:The Dark Brotherhood= | the same | fails: the murders and the letter work (L0A01L00 comes), the guards the murders call refuse every trip ("enemies nearby") |
 | =brain-daedra.lua= | =daedra:Hircine= | X0C00Y00 succeeded, Hircine's Ring carried | fails: blocker, the coven's dungeon (The Cabal of Elyzona, Glenpoint) places none of its witches as people to ask for the summoning |
-| =brain-mainquest.lua= | =mainquest= | the game completed with an ending | open: [[file:training.org][training.org]] |
+| =brain-mainquest.lua= | =mainquest= | the game completed with an ending | fails: the opening plays and Brisienna is met, S0000999's court visit follows; the walk through Castle Daggerfall to Queen Aubk-i times out |
 | =brain-save.lua= | =mainquest= | the game completed, the brain's save slot loads | open: as the main quest |
 | =brain-endings-*.lua= (7) | =ending:NAME= | the ending played, the game completed | open: as the main quest |
 
 * What the brain still needs
 
 - *Dungeons the agent cannot walk.*  The certification's harness stands the player next to a quest's target; the brain walks there with the agent (=LfAgent=, the walk grid or the navigation mesh), which fails in some dungeons ("no path", "stuck", ten minutes without arriving).  The main quest's dungeons (the Mantellan Crux above all, which the certification crosses with =lib/crux.lua='s map of drops, teleporters, riddles and carries) are the larger part of that.
+- *The guards a crime calls.*  The certification clears the town's crimes (=lf.crime.clear()=); the brain has no player's way to (a fine at court, a bribe, leaving on foot) yet, so the guards follow it and refuse its trips.
 - *Covens without witches.*  The Daedra summoning is the witch's service; the coven dungeons place no witch to talk to.
 - *Levels.*  The story opens its chapters at levels 3 .. 9 (=S0000999=); the brain levels by the Fighters Guild's work and its rests (=level_stages()=), slowly.

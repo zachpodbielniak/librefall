@@ -54,6 +54,7 @@ typedef struct {
 	gboolean        in_town;   /* a wait in a town's streets (a refusal goes indoors) */
 	guint           retries;   /* walks retried after "no path" this action */
 	guint64         door;      /* the door the action walks to, 0 none */
+	gboolean        clicked;   /* an activate of the action was consumed (a quest's click) */
 } BrainHands;
 
 #define HANDS_KEY "lf-brain-hands"
@@ -728,6 +729,7 @@ lf_brain_act(
 	hands->in_town = g_strcmp0(action->extra, "town") == 0;
 	hands->retries = 0;
 	hands->door = 0;
+	hands->clicked = FALSE;
 	switch (action->kind) {
 	case LF_BRAIN_ACTION_LEAVE:
 	case LF_BRAIN_ACTION_FLEE:
@@ -1030,6 +1032,14 @@ lf_brain_act_poll(
 			}
 			if (g_strcmp0(hands->running, "follow-waypoint") == 0)
 				after_follow(hands, lrg_command_call_get_result(hands->call));
+			if (g_strcmp0(hands->running, "activate") == 0) {
+				JsonNode *result = lrg_command_call_get_result(hands->call);
+
+				if (result != NULL && JSON_NODE_HOLDS_OBJECT(result) &&
+				    json_object_has_member(json_node_get_object(result), "outcome") &&
+				    g_strcmp0(json_object_get_string_member(json_node_get_object(result), "outcome"), "clicked") == 0)
+					hands->clicked = TRUE;
+			}
 			if (g_strcmp0(hands->running, "fight") == 0) {
 				JsonNode *result = lrg_command_call_get_result(hands->call);
 
@@ -1080,4 +1090,10 @@ guint64
 lf_brain_act_get_door(LfBrain *self)
 {
 	return hands_of(self)->door;
+}
+
+gboolean
+lf_brain_act_was_clicked(LfBrain *self)
+{
+	return hands_of(self)->clicked;
 }

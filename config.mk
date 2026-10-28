@@ -20,8 +20,8 @@ PROJECT_ROOT := $(realpath $(CONFIG_MK_PATH))
 # =============================================================================
 
 VERSION_MAJOR := 0
-VERSION_MINOR := 24
-VERSION_MICRO := 18
+VERSION_MINOR := 25
+VERSION_MICRO := 0
 VERSION := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 API_VERSION := 1
 SO_VERSION := 0
