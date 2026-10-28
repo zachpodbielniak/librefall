@@ -104,7 +104,12 @@ sense_foes(
 
 			const gint64 *until = unit->name != NULL ? g_hash_table_lookup(memory->avoid_names, unit->name) : NULL;
 
+			const gint64 *never = unit->name != NULL ? g_hash_table_lookup(memory->untouchable, unit->name) : NULL;
+
 			if (g_hash_table_contains(memory->avoid, key))
+				continue;
+			/* neither blades nor fists hurt its kind: left alone a while */
+			if (never != NULL && *never > facts->game_seconds)
 				continue;
 			immune = until != NULL && *until > facts->game_seconds;
 		}
@@ -207,6 +212,8 @@ sense_quests(
 	LfBrainFacts *facts
 ){
 	g_autoptr(GPtrArray) rows = NULL;
+	const LfBrainJudgments *judgments = lf_brain_get_judgments(self);
+	LfBrainMemory *memory = lf_brain_get_memory(self);
 	LfQuestGuidance *guidance;
 	guint i;
 
@@ -219,6 +226,7 @@ sense_quests(
 		LfQuestLogItem *row = g_ptr_array_index(rows, i);
 		LfBrainQuest *quest = &facts->quests[facts->n_quests++];
 		g_autoptr(LfQuestWaypoint) waypoint = NULL;
+		guint j;
 
 		quest->uid = row->uid;
 		quest->quest = g_strdup(row->quest != NULL ? row->quest : "");
@@ -242,7 +250,44 @@ sense_quests(
 			quest->target = g_strdup("");
 			quest->task = g_strdup("");
 		}
+		/* every objective; the one to play next is chosen for the waypoint */
+		for (j = 0; row->objectives != NULL && j < row->objectives->len && quest->n_objs < LF_BRAIN_MAX_OBJECTIVES; j++) {
+			LfQuestObjective *objective = g_ptr_array_index(row->objectives, j);
+			LfBrainObjective *mine = &quest->objs[quest->n_objs++];
+
+			mine->kind = objective->kind;
+			g_strlcpy(mine->text, objective->text != NULL ? objective->text : "", sizeof mine->text);
+			g_strlcpy(mine->target, objective->target_name != NULL ? objective->target_name : "", sizeof mine->target);
+			mine->sited = objective->site.site_kind != LF_QUEST_SITE_NONE;
+		}
+		{
+			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
+			const gchar *pick = judgments != NULL && judgments->picks != NULL ?
+			                    g_hash_table_lookup(judgments->picks, key) : NULL;
+			gint chosen = lf_brain_pick_objective(quest, pick, memory->goal_uid == row->uid ? memory->questor : NULL);
+
+			lf_quest_guidance_set_objective(guidance, row->uid, chosen >= 0 ? quest->objs[chosen].text : NULL);
+		}
 		waypoint = lf_quest_guidance_get_waypoint(guidance, row->uid);
+		/* the waypoint leads to the first objective with a site: that
+		 * objective is the one to play (the first of all may have none) */
+		if (waypoint != NULL && waypoint->objective != NULL && row->objectives != NULL) {
+			for (j = 0; j < row->objectives->len; j++) {
+				LfQuestObjective *objective = g_ptr_array_index(row->objectives, j);
+
+				if (objective->kind != waypoint->kind || g_strcmp0(objective->text, waypoint->objective) != 0)
+					continue;
+				g_free(quest->objective);
+				g_free(quest->target);
+				g_free(quest->task);
+				quest->kind = objective->kind;
+				quest->objective = g_strdup(objective->text != NULL ? objective->text : "");
+				quest->target = g_strdup(objective->target_name != NULL ? objective->target_name : "");
+				quest->task = g_strdup(objective->task != NULL ? objective->task : "");
+				quest->carried = objective->carried;
+				break;
+			}
+		}
 		if (waypoint != NULL) {
 			quest->step = waypoint->step;
 			quest->label = g_strdup(waypoint->label);
@@ -251,7 +296,6 @@ sense_quests(
 			quest->map_y = waypoint->map_y;
 		}
 	}
-	(void)self;
 }
 
 /* the quest items carried that were never read (a letter, a note) */
@@ -612,9 +656,14 @@ lf_brain_facts_to_json(
 			json_builder_set_member_name(builder, "journal");
 			json_builder_add_string_value(builder, quest->journal);
 		}
-		if (quest->has_objective) {
-			json_builder_set_member_name(builder, "objective");
-			json_builder_add_string_value(builder, quest->objective);
+		if (quest->n_objs > 0) {
+			guint j;
+
+			json_builder_set_member_name(builder, "objectives");
+			json_builder_begin_array(builder);
+			for (j = 0; j < quest->n_objs; j++)
+				json_builder_add_string_value(builder, quest->objs[j].text);
+			json_builder_end_array(builder);
 		}
 		json_builder_end_object(builder);
 	}

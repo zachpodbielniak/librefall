@@ -712,7 +712,9 @@ lf_quest_guidance_get_focus(LfQuestGuidance *self);
  * @self: an #LfQuestGuidance
  * @uid: a quest run, 0 for the focus
  *
- * The next step towards the first objective (with a site) of @uid, as
+ * The next step towards the objective chosen for @uid
+ * (lf_quest_guidance_set_objective()), else the nearest objective with a
+ * site (the first when none has one), as
  * the tier allows: at the journal tier always %LF_QUEST_WAYPOINT_STEP_NONE;
  * at the town tier the location (travel, the exit, then the area); at
  * the exact tier the door of the building or dungeon, the exit of the
@@ -725,6 +727,37 @@ lf_quest_guidance_get_focus(LfQuestGuidance *self);
  */
 LfQuestWaypoint *
 lf_quest_guidance_get_waypoint(
+	LfQuestGuidance *self,
+	guint64          uid
+);
+
+/**
+ * lf_quest_guidance_set_objective:
+ * @self: an #LfQuestGuidance
+ * @uid: a quest run
+ * @text: (nullable): the text of one of its objectives, %NULL to forget
+ *
+ * M24: the objective the player chose to play next in the run: while it
+ * is an objective of the run with a site, lf_quest_guidance_get_waypoint()
+ * leads to it rather than to the nearest one (the brain picks the quest's
+ * work before the return to its questor).  Not saved.
+ */
+void
+lf_quest_guidance_set_objective(
+	LfQuestGuidance *self,
+	guint64          uid,
+	const gchar     *text
+);
+
+/**
+ * lf_quest_guidance_get_objective:
+ * @self: an #LfQuestGuidance
+ * @uid: a quest run
+ *
+ * Returns: (transfer none) (nullable): the objective chosen for @uid
+ */
+const gchar *
+lf_quest_guidance_get_objective(
 	LfQuestGuidance *self,
 	guint64          uid
 );

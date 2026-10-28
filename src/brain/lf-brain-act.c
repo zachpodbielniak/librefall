@@ -387,6 +387,8 @@ step_find_work(
 		if (offer == NULL)
 			continue;
 		g_hash_table_add(memory->asked, g_strdup(id));
+		g_free(memory->questor);
+		memory->questor = g_strdup(lf_npc_get_name(npc));
 		g_message("brain: %s offers %s", lf_npc_get_name(npc) != NULL ? lf_npc_get_name(npc) : id, offer);
 		{
 			BrainStep *take = g_new0(BrainStep, 1);
@@ -505,6 +507,35 @@ step_pickpocket(
 	return FALSE;
 }
 
+/* the weapon in the right hand put away (its uid remembered); fists next */
+static gboolean
+step_stow(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfPlayer *player = lf_session_get_player(lf_brain_get_session(self));
+	LfEquipTable *table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	LfItem *weapon = table != NULL ? lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
+	BrainHands *hands = hands_of(self);
+	g_autofree gchar *uid = NULL;
+	BrainStep *step;
+
+	(void)arg;
+	(void)number;
+	(void)error;
+	if (weapon == NULL)
+		return TRUE;
+	uid = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)lf_item_get_uid(weapon));
+	lf_brain_get_memory(self)->stowed = (guint64)lf_item_get_uid(weapon);
+	step = g_new0(BrainStep, 1);
+	step->name = g_strdup("unequip");
+	step->params = params_string("item", uid);
+	g_queue_push_head(&hands->steps, step);
+	return TRUE;
+}
+
 /* =========================================================================
  * Building the steps
  * ========================================================================= */
@@ -551,6 +582,16 @@ lf_brain_act(
 	case LF_BRAIN_ACTION_LOOT:
 		push_command(hands, "loot-all", params_number("radius", LF_BRAIN_LOOT_RADIUS));
 		break;
+	case LF_BRAIN_ACTION_BARE:
+		push_internal(hands, "stow", step_stow, NULL, 0);
+		push_command(hands, "fight", params_number("radius", LF_BRAIN_FIGHT_RADIUS + 4.0));
+		break;
+	case LF_BRAIN_ACTION_EQUIP: {
+		g_autofree gchar *uid = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);
+
+		push_command(hands, "equip", params_string("item", uid));
+		break;
+	}
 	case LF_BRAIN_ACTION_CAST: {
 		g_autofree gchar *id = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);
 		JsonObject *params = params_string("spell", action->target);
@@ -602,10 +643,14 @@ lf_brain_act(
 		push_follow(hands, hands->uid);
 		break;
 	case LF_BRAIN_ACTION_MEET: {
+		/* to the person by name (the objective's), else the waypoint's
+		 * target; the click a quest's "clicked npc" waits for */
+		gboolean named = action->target != NULL && *action->target != '\0';
+
 		hands->uid = (guint64)action->number;
 		push_follow(hands, hands->uid);
-		push_command(hands, "approach", params_string("what", "waypoint"));
-		push_command(hands, "activate", NULL);
+		push_command(hands, "approach", params_string("what", named ? action->target : "waypoint"));
+		push_command(hands, "activate", named ? params_string("id", action->target) : NULL);
 		break;
 	}
 	case LF_BRAIN_ACTION_TAKE:

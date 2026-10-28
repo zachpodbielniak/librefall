@@ -48,6 +48,8 @@ G_BEGIN_DECLS
 #define LF_BRAIN_YES (0.7)
 /* the times an objective is tried while the quest stays as it is */
 #define LF_BRAIN_OBJECTIVE_TRIES (3)
+/* the fist fights tried on one foe before it is left alone */
+#define LF_BRAIN_BARE_TRIES (4)
 /* the same failure in a row before the goal fails on it */
 #define LF_BRAIN_MAX_SAME_FAILURES (40)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
@@ -79,6 +81,20 @@ typedef struct {
 	gchar          *region;   /* the town's region; NULL: the town's name */
 } LfBrainGoal;
 
+/* the objectives of one quest the facts keep, at most */
+#define LF_BRAIN_MAX_OBJECTIVES (6)
+
+/*
+ * LfBrainObjective:
+ * One objective of a quest run, as the quest log lists it.
+ */
+typedef struct {
+	LfQuestObjectiveKind kind;
+	gchar                text[160];
+	gchar                target[64];
+	gboolean             sited;      /* the log knows where */
+} LfBrainObjective;
+
 /*
  * LfBrainQuest:
  * One run of the quest log, with its first objective and the guidance's
@@ -101,6 +117,8 @@ typedef struct {
 	gint                  map_x;
 	gint                  map_y;
 	gboolean              carried;     /* a delivery's item is carried */
+	guint                 n_objs;      /* every objective, the waypoint's chosen among them */
+	LfBrainObjective      objs[LF_BRAIN_MAX_OBJECTIVES];
 } LfBrainQuest;
 
 /*
@@ -223,6 +241,7 @@ typedef struct {
 	gchar  *offer;            /* the offer the answer is about */
 	gchar  *crime;            /* "pickpocketing", "murder", "" none: what gets the guild's letter */
 	gchar  *chargen_class;    /* the class picked for the goal, NULL */
+	GHashTable *picks;        /* quest uid (string) -> the objective's text the model put first */
 	gchar  *spell_foe;        /* the foe the spell answer is about */
 	gchar  *spell;            /* the spell that harms it, "" none */
 } LfBrainJudgments;
@@ -241,6 +260,8 @@ typedef enum {
 	LF_BRAIN_ACTION_ANSWER,    /* answer the prompt: number 0 yes, 1 no */
 	LF_BRAIN_ACTION_FIGHT,     /* fight the foes near */
 	LF_BRAIN_ACTION_CAST,      /* cast the spell (target) at the foe (number its id) */
+	LF_BRAIN_ACTION_BARE,      /* weapons do not hurt it: the weapon away, fists (number the foe's id) */
+	LF_BRAIN_ACTION_EQUIP,     /* the weapon put away back in hand (number its uid) */
 	LF_BRAIN_ACTION_FLEE,      /* leave the space (the exit) */
 	LF_BRAIN_ACTION_REST,      /* rest until healed */
 	LF_BRAIN_ACTION_LOOT,      /* take everything from the bodies and treasure near */
@@ -291,6 +312,10 @@ typedef struct {
 	GHashTable *asked;        /* person load ids asked for work (strings) */
 	GHashTable *avoid;        /* foe ids a fight could not finish (strings) */
 	GHashTable *avoid_names;  /* foe names a fight could not hurt -> game second it ends (gint64 *) */
+	GHashTable *bare_tries;   /* foe id (string) -> fist fights tried (GUINT_TO_POINTER) */
+	GHashTable *untouchable;  /* foe names neither blades nor fists hurt -> game second it ends (gint64 *) */
+	GHashTable *signatures;   /* quest uid (string) -> its open objectives' texts: a change starts its tries over */
+	guint64     stowed;       /* the weapon put away for a fist fight, 0 none */
 	guint       idle_waits;   /* waits with nothing to do, in a row */
 	guint       crimes;       /* crimes committed for the goal */
 	guint       loots;        /* loots since the last fight */
@@ -299,6 +324,7 @@ typedef struct {
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
+	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */
 	guint       same_failures; /* that failure, in a row */
 } LfBrainMemory;
@@ -363,6 +389,21 @@ lf_brain_decide(
 );
 
 /* --- senses (lf-brain-sense.c) --- */
+
+/*
+ * lf_brain_pick_objective:
+ * The objective of @quest to play next among those with a site: the
+ * model's pick (@pick, when still one of them), else the quest's work
+ * before the return to its questor (@questor): foes, items, places,
+ * other people, deliveries, then the questor.  Returns its index in
+ * quest->objs, -1 when none has a site.  Pure.
+ */
+gint
+lf_brain_pick_objective(
+	const LfBrainQuest *quest,
+	const gchar        *pick,
+	const gchar        *questor
+);
 
 void
 lf_brain_sense(
@@ -471,6 +512,9 @@ lf_brain_get_goal_parsed(LfBrain *self);
 
 LfBrainMemory *
 lf_brain_get_memory(LfBrain *self);
+
+const LfBrainJudgments *
+lf_brain_get_judgments(LfBrain *self);
 
 /* the newest prompt seen and not answered (lf-brain.c keeps it from
  * %LF_HOOK_QUEST_PROMPT) */

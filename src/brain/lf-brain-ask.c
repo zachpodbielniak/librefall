@@ -17,6 +17,8 @@
  *             (a Choice: pickpocketing, murder, none)
  *   flee      the foes near are too much to fight (a Noul; never asked
  *             in god mode)
+ *   objective which open objective of a quest comes next (a Choice of the
+ *             objectives the log knows a site of, with the journal)
  *   spell     which spell harms a foe blades do not (a Choice of the
  *             spellbook's spells and none)
  *   offer     the work a person offers serves the goal (a Noul;
@@ -287,6 +289,68 @@ ask_spell(
 	g_message("brain: a spell for %s: %s", foe->name, *judgments->spell != '\0' ? judgments->spell : "none");
 }
 
+/* --- the objective to play next --- */
+
+#define OBJECTIVE_QUESTION \
+	"In The Elder Scrolls II: Daggerfall the player is on the quest \"%s\".%s%s Its open objectives " \
+	"are listed. Which one should the player do next? A quest's work (a foe to kill, an item to find, " \
+	"a person to see) usually comes before returning to the one who gave the work."
+
+static void
+ask_objective(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	const LfBrainQuest *quest,
+	LfBrainJudgments   *judgments
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) options = NULL;
+	g_autoptr(GString) signature = NULL;
+	g_autofree gchar *question = NULL;
+	g_autofree gchar *key = NULL;
+	g_autofree gchar *sig_key = NULL;
+	const gchar *pick;
+	guint i;
+
+	options = g_ptr_array_new();
+	signature = g_string_new(NULL);
+	for (i = 0; i < quest->n_objs; i++) {
+		if (!quest->objs[i].sited ||
+		    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
+			continue;
+		g_ptr_array_add(options, (gpointer)quest->objs[i].text);
+		g_string_append_printf(signature, "%s\n", quest->objs[i].text);
+	}
+	if (options->len < 2)
+		return;
+	/* asked once per set of open objectives */
+	key = g_strdup_printf("%" G_GUINT64_FORMAT, quest->uid);
+	sig_key = g_strdup_printf("sig:%" G_GUINT64_FORMAT, quest->uid);
+	if (g_strcmp0(g_hash_table_lookup(judgments->picks, sig_key), signature->str) == 0)
+		return;
+	g_hash_table_replace(judgments->picks, g_strdup(sig_key), g_strdup(signature->str));
+	g_ptr_array_add(options, NULL);
+	request = new_request(facts, goal);
+	question = g_strdup_printf(OBJECTIVE_QUESTION, quest->title, *quest->journal != '\0' ? " Its journal: " : "",
+	                           quest->journal);
+	if (!lrg_decision_request_add_choice(request, "next", question, (const gchar * const *)options->pdata, NULL,
+	                                     &error)) {
+		g_warning("brain: objective: %s", error->message);
+		return;
+	}
+	answer = lf_brain_ask_sync(self, "objective", request, &error);
+	pick = answer != NULL ? lrg_judgments_get_choice(answer, "next") : NULL;
+	if (pick == NULL) {
+		g_message("brain: objective: %s; the work first then", error != NULL ? error->message : "no answer");
+		return;
+	}
+	g_hash_table_replace(judgments->picks, g_strdup(key), g_strdup(pick));
+	g_message("brain: %s: next '%s'", quest->title, pick);
+}
+
 gboolean
 lf_brain_ask(
 	LfBrain                *self,
@@ -304,6 +368,12 @@ lf_brain_ask(
 		ask_crime(self, facts, goal, judgments);
 	if (facts->n_foes > 0 && facts->foes[0].immune)
 		ask_spell(self, facts, goal, judgments);
+	{
+		guint i;
+
+		for (i = 0; i < facts->n_quests; i++)
+			ask_objective(self, facts, goal, &facts->quests[i], judgments);
+	}
 	if (facts->n_foes > 0)
 		ask_flee(self, facts, goal, judgments);
 	return FALSE;

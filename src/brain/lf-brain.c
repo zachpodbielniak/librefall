@@ -202,6 +202,7 @@ lf_brain_finalize(GObject *object)
 	lf_brain_goal_clear(&self->goal);
 	lf_brain_facts_clear(&self->facts);
 	lf_brain_judgments_clear(&self->judgments);
+	g_clear_pointer(&self->judgments.picks, g_hash_table_unref);
 	lf_brain_memory_clear(&self->memory);
 	lf_brain_action_clear(&self->action);
 	g_queue_clear_full(&self->decisions, g_free);
@@ -741,6 +742,23 @@ ended(
 			g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[i].id));
 		}
 	}
+	/* a fist fight: counted per foe; the weapon back in hand clears the stow */
+	if (action->kind == LF_BRAIN_ACTION_BARE) {
+		g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);
+		guint tries = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
+
+		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(tries + 1));
+		/* fists fought to the timeout too: its kind is left alone for
+		 * six game hours (the goal goes on around it) */
+		if (error != NULL && strstr(error->message, "timed out") != NULL && action->target != NULL) {
+			gint64 *until = g_new(gint64, 1);
+
+			*until = self->facts.game_seconds + 6 * 3600;
+			g_hash_table_replace(memory->untouchable, g_strdup(action->target), until);
+		}
+	}
+	if (action->kind == LF_BRAIN_ACTION_EQUIP)
+		memory->stowed = 0;
 	if (action->kind == LF_BRAIN_ACTION_MEET && error == NULL)
 		g_hash_table_add(self->met, g_strdup_printf("%" G_GINT64_FORMAT, action->number));
 	memory->fought = action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT ||
@@ -801,6 +819,37 @@ keep_exact_tier(LfBrain *self)
 		lf_quest_guidance_set_character_tier(guidance, LF_QUEST_GUIDANCE_TIER_EXACT);
 }
 
+/* a quest whose open objectives changed moved on: its tries start over
+ * (the certification's solver does the same when a run's state changes) */
+static void
+forget_moved_tries(LfBrain *self)
+{
+	LfBrainMemory *memory = &self->memory;
+	guint i;
+
+	for (i = 0; i < self->facts.n_quests; i++) {
+		const LfBrainQuest *quest = &self->facts.quests[i];
+		g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, quest->uid);
+		g_autofree gchar *prefix = g_strdup_printf("%" G_GUINT64_FORMAT ":", quest->uid);
+		GString *signature = g_string_new(quest->journal);
+		GHashTableIter iter;
+		gpointer name;
+		guint j;
+
+		for (j = 0; j < quest->n_objs; j++)
+			g_string_append_printf(signature, "\n%s%s", quest->objs[j].text, quest->objs[j].sited ? "@" : "");
+		if (g_strcmp0(g_hash_table_lookup(memory->signatures, key), signature->str) == 0) {
+			g_string_free(signature, TRUE);
+			continue;
+		}
+		g_hash_table_replace(memory->signatures, g_steal_pointer(&key), g_string_free(signature, FALSE));
+		g_hash_table_iter_init(&iter, memory->tries);
+		while (g_hash_table_iter_next(&iter, &name, NULL))
+			if (g_str_has_prefix(name, prefix))
+				g_hash_table_iter_remove(&iter);
+	}
+}
+
 static void
 think(LfBrain *self)
 {
@@ -812,6 +861,7 @@ think(LfBrain *self)
 	keep_exact_tier(self);
 
 	lf_brain_sense(self, &self->facts);
+	forget_moved_tries(self);
 	(void)lf_brain_ask(self, self->questions, &self->facts, &self->goal, &self->judgments);
 	stage = lf_brain_decide(&self->facts, &self->judgments, &self->goal, &self->memory, &self->action);
 	previous = g_strdup(self->stage);
@@ -1005,6 +1055,12 @@ LfBrainMemory *
 lf_brain_get_memory(LfBrain *self)
 {
 	return &self->memory;
+}
+
+const LfBrainJudgments *
+lf_brain_get_judgments(LfBrain *self)
+{
+	return &self->judgments;
 }
 
 gboolean

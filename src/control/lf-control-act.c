@@ -533,6 +533,18 @@ outcome_json(const LfActivationResult *result)
 	return object;
 }
 
+/* sets the flag a click's npc-activated (the click went unconsumed) */
+static void
+on_npc_activated_flag(
+	gpointer data,
+	LfNpc   *npc,
+	gint     service
+){
+	(void)npc;
+	(void)service;
+	*(gboolean *)data = TRUE;
+}
+
 static void
 cmd_activate(
 	LrgCommand     *command,
@@ -558,18 +570,37 @@ cmd_activate(
 		id = lf_control_parse_id(what, &end);
 		if (end == what || *end != '\0' ||
 		    !lf_script_world_find_object(lf_session_get_world(session), id, &ref)) {
-			/* a person: talk to them, as a click would */
+			/* a person: clicked as the player clicks them (M24): the
+			 * NPC manager's click in talk mode, which a quest waiting for
+			 * "clicked npc" or a mod consumes; unconsumed, the talk opens
+			 * (the windows' npc-activated handler, else here) */
 			LfNpc *npc = find_npc(session, what, NULL);
 
-			if (npc != NULL && lf_session_get_talk(session) != NULL) {
+			if (npc != NULL && lf_session_get_npcs(session) != NULL) {
 				JsonObject *object;
+				gboolean activated = FALSE;
+				gulong handler;
 
-				if (!lf_talk_manager_begin(lf_session_get_talk(session), npc, &error)) {
+				handler = g_signal_connect_swapped(lf_session_get_npcs(session), "npc-activated",
+				                                   G_CALLBACK(on_npc_activated_flag), &activated);
+				if (!lf_npc_manager_click(lf_session_get_npcs(session), session, npc, LF_ACTIVATION_MODE_TALK,
+				                          &error)) {
+					g_signal_handler_disconnect(lf_session_get_npcs(session), handler);
+					if (error == NULL)
+						error = g_error_new(LF_ERROR, LF_ERROR_FAILED, "activate: %s does not answer",
+						                    lf_npc_get_name(npc) != NULL ? lf_npc_get_name(npc) : what);
+					lf_control_fail(call, error);
+					return;
+				}
+				g_signal_handler_disconnect(lf_session_get_npcs(session), handler);
+				if (activated && lf_session_get_talk(session) != NULL &&
+				    lf_talk_manager_get_npc(lf_session_get_talk(session)) != npc &&
+				    !lf_talk_manager_begin(lf_session_get_talk(session), npc, &error)) {
 					lf_control_fail(call, error);
 					return;
 				}
 				object = json_object_new();
-				json_object_set_string_member(object, "outcome", "talk");
+				json_object_set_string_member(object, "outcome", activated ? "talk" : "clicked");
 				json_object_set_string_member(object, "person", lf_npc_get_name(npc));
 				lrg_command_call_return_object(call, object);
 				return;

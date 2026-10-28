@@ -65,6 +65,7 @@ fx_teardown(
 	(void)data;
 	lf_brain_facts_clear(&f->facts);
 	lf_brain_judgments_clear(&f->judgments);
+	g_clear_pointer(&f->judgments.picks, g_hash_table_unref);
 	lf_brain_memory_clear(&f->memory);
 	lf_brain_goal_clear(&f->goal);
 	lf_brain_action_clear(&f->action);

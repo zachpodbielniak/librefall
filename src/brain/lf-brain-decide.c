@@ -39,6 +39,11 @@ lf_brain_judgments_clear(LfBrainJudgments *judgments)
 	g_clear_pointer(&judgments->offer, g_free);
 	g_clear_pointer(&judgments->crime, g_free);
 	g_clear_pointer(&judgments->chargen_class, g_free);
+	/* the picks are kept as a table: emptied, made on the first clear */
+	if (judgments->picks == NULL)
+		judgments->picks = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	else
+		g_hash_table_remove_all(judgments->picks);
 	g_clear_pointer(&judgments->spell_foe, g_free);
 	g_clear_pointer(&judgments->spell, g_free);
 	judgments->prompt_yes = -1.0;
@@ -57,6 +62,9 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->asked = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	memory->avoid = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	memory->avoid_names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	memory->bare_tries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	memory->untouchable = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	memory->signatures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->last_failed = g_strdup("");
 }
 
@@ -68,7 +76,11 @@ lf_brain_memory_clear(LfBrainMemory *memory)
 	g_clear_pointer(&memory->asked, g_hash_table_unref);
 	g_clear_pointer(&memory->avoid, g_hash_table_unref);
 	g_clear_pointer(&memory->avoid_names, g_hash_table_unref);
+	g_clear_pointer(&memory->bare_tries, g_hash_table_unref);
+	g_clear_pointer(&memory->untouchable, g_hash_table_unref);
+	g_clear_pointer(&memory->signatures, g_hash_table_unref);
 	g_clear_pointer(&memory->last_failed, g_free);
+	g_clear_pointer(&memory->questor, g_free);
 }
 
 guint
@@ -87,7 +99,7 @@ lf_brain_memory_tries(
 }
 
 static const gchar *const action_nicks[] = {
-	"none", "chargen", "reload", "answer", "fight", "cast", "flee", "rest", "loot", "read", "leave",
+	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
 	"crime", "focus", "done", "fail"
 };
@@ -135,6 +147,12 @@ lf_brain_goal_parse(
 	if (text == NULL || *text == '\0')
 		text = "play";
 	copy = g_strstrip(g_strdup(text));
+	/* a quoted goal (a setting given as "guild:...") loses its quotes */
+	if (strlen(copy) >= 2 && (copy[0] == '"' || copy[0] == '\'') && copy[strlen(copy) - 1] == copy[0]) {
+		memmove(copy, copy + 1, strlen(copy));
+		copy[strlen(copy) - 1] = '\0';
+		g_strstrip(copy);
+	}
 	goal->text = g_strdup(copy);
 
 	/* @TOWN[,REGION] */
@@ -203,6 +221,64 @@ lf_brain_goal_by_initiation(const LfBrainGoal *goal)
 	if (goal->kind != LF_BRAIN_GOAL_GUILD || goal->name == NULL)
 		return FALSE;
 	return g_strrstr(goal->name, "Thieves") != NULL || g_strrstr(goal->name, "Brotherhood") != NULL;
+}
+
+/* =========================================================================
+ * The objective to play next
+ * ========================================================================= */
+
+/* the quest's work before the return to who gave it */
+static gint
+objective_rank(
+	const LfBrainObjective *objective,
+	const gchar            *questor
+){
+	switch (objective->kind) {
+	case LF_QUEST_OBJECTIVE_DEFEAT:
+	case LF_QUEST_OBJECTIVE_WOUND:
+	case LF_QUEST_OBJECTIVE_FIND_FOE:
+	case LF_QUEST_OBJECTIVE_CLEAR_LEVEL:
+		return 0;
+	case LF_QUEST_OBJECTIVE_FIND_ITEM:
+	case LF_QUEST_OBJECTIVE_GET_ITEM:
+		return 1;
+	case LF_QUEST_OBJECTIVE_GO_TO:
+		return 2;
+	case LF_QUEST_OBJECTIVE_TALK_TO:
+		return questor != NULL && *questor != '\0' && g_strcmp0(objective->target, questor) == 0 ? 6 : 3;
+	case LF_QUEST_OBJECTIVE_LEAVE_ITEM:
+		return 4;
+	case LF_QUEST_OBJECTIVE_DELIVER:
+	default:
+		return 5;
+	}
+}
+
+gint
+lf_brain_pick_objective(
+	const LfBrainQuest *quest,
+	const gchar        *pick,
+	const gchar        *questor
+){
+	gint best = -1;
+	gint best_rank = G_MAXINT;
+	guint i;
+
+	for (i = 0; i < quest->n_objs; i++)
+		if (quest->objs[i].sited && pick != NULL && g_strcmp0(quest->objs[i].text, pick) == 0)
+			return (gint)i;
+	for (i = 0; i < quest->n_objs; i++) {
+		gint rank;
+
+		if (!quest->objs[i].sited)
+			continue;
+		rank = objective_rank(&quest->objs[i], questor);
+		if (rank < best_rank) {
+			best = (gint)i;
+			best_rank = rank;
+		}
+	}
+	return best;
 }
 
 /* =========================================================================
@@ -623,7 +699,18 @@ lf_brain_decide(
 				return "fight";
 			}
 		}
-		/* no spell or no magicka: the foe is not fought (the goal goes on) */
+		/* no spell or no magicka: fists (weapons need a metal it does not
+		 * fear, hands need none), a few times; then it is left alone */
+		{
+			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)foe->id);
+			guint tries = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
+
+			if (tries < LF_BRAIN_BARE_TRIES) {
+				decide(action, LF_BRAIN_ACTION_BARE, foe->name, NULL, foe->id,
+				       "weapons do not hurt %s: fists (%u)", foe->name, tries + 1);
+				return "fight";
+			}
+		}
 	} else if (facts->n_foes > 0) {
 		if (!facts->god_mode && judgments->flee >= LF_BRAIN_YES && facts->space != LF_SPACE_EXTERIOR) {
 			decide(action, LF_BRAIN_ACTION_FLEE, facts->foes[0].name, NULL, 0, "%s is too much (%.2f)",
@@ -633,6 +720,10 @@ lf_brain_decide(
 		decide(action, LF_BRAIN_ACTION_FIGHT, facts->foes[0].name, NULL, 0, "%s at %.0f m%s",
 		       facts->foes[0].name, (gdouble)facts->foes[0].distance,
 		       facts->n_foes > 1 ? " and others" : "");
+		return "fight";
+	}
+	if (memory->stowed != 0 && (facts->n_foes == 0 || !facts->foes[0].immune)) {
+		decide(action, LF_BRAIN_ACTION_EQUIP, NULL, NULL, (gint64)memory->stowed, "the weapon back in hand");
 		return "fight";
 	}
 	if (facts->n_loot > 0 && memory->fought && memory->loots < 2) {
