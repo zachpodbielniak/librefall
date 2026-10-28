@@ -69,6 +69,42 @@ distance_to(
 	return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
+/*
+ * weapon_has_no_effect:
+ * The weapon in hand does not hurt @unit: its kind needs a metal the
+ * weapon is not made of (a werewolf, a ghost: silver or better), what a
+ * player learns from the blow that has no effect (DFU MinMetalToHit,
+ * lf_formulas_calculate_attack()).  Fists need no metal.
+ */
+static gboolean
+weapon_has_no_effect(
+	LfSession          *session,
+	const LfTargetUnit *unit
+){
+	LfEntityManager *entities;
+	const LfMobileEnemy *mobile;
+	LfEquipTable *table;
+	LfPlayer *player;
+	LfEntity *foe;
+	LfItem *weapon;
+
+	if (unit->kind != LF_TARGET_KIND_ENTITY)
+		return FALSE;
+	entities = lf_session_get_entities(session);
+	foe = entities != NULL ? lf_entity_manager_find(entities, unit->id) : NULL;
+	if (foe == NULL || !LF_IS_ENEMY(foe))
+		return FALSE;
+	mobile = lf_enemy_get_definition(LF_ENEMY(foe));
+	if (mobile == NULL || mobile->min_metal_to_hit == 0)
+		return FALSE;
+	player = lf_session_get_player(session);
+	table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	weapon = table != NULL ? lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
+	if (weapon == NULL)
+		return FALSE;
+	return (gint)mobile->min_metal_to_hit > MAX(lf_item_get_material(weapon), 0);
+}
+
 /* the living hostile units within the fight radius, nearest first */
 static void
 sense_foes(
@@ -111,7 +147,7 @@ sense_foes(
 			/* neither blades nor fists hurt its kind: left alone a while */
 			if (never != NULL && *never > facts->game_seconds)
 				continue;
-			immune = until != NULL && *until > facts->game_seconds;
+			immune = (until != NULL && *until > facts->game_seconds) || weapon_has_no_effect(session, unit);
 		}
 		d = distance_to(unit->position, feet);
 		if ((gdouble)d > LF_BRAIN_FIGHT_RADIUS)

@@ -52,6 +52,7 @@ typedef struct {
 	guint64         uid;       /* the quest run the action is for */
 	gint64          kills;     /* what the fights of the action killed */
 	gboolean        in_town;   /* a wait in a town's streets (a refusal goes indoors) */
+	guint           retries;   /* walks retried after "no path" this action */
 } BrainHands;
 
 #define HANDS_KEY "lf-brain-hands"
@@ -467,15 +468,25 @@ step_find_victim(
 		BrainStep *walk = g_new0(BrainStep, 1);
 
 		if (g_strcmp0(arg, "murder") == 0) {
-			deed->name = g_strdup("attack");
-			deed->params = params_string("target", id);
+			/* a townsperson is no entity to attack: faced and struck
+			 * (any hit kills a passer-by) */
+			BrainStep *face = g_new0(BrainStep, 1);
+
+			face->name = g_strdup("face");
+			face->params = params_string("what", id);
+			deed->name = g_strdup("swing");
+			deed->params = json_object_new();
+			g_queue_push_head(&hands->steps, deed);
+			deed = face;
 		} else {
 			deed->name = g_strdup("pickpocket");
 			deed->internal = NULL;
 			deed->params = params_string("id", id);
 		}
+		/* close: a pickpocket's reach is short and passers-by walk on */
 		walk->name = g_strdup("approach");
 		walk->params = params_string("what", id);
+		json_object_set_double_member(walk->params, "tolerance", 0.6);
 		g_queue_push_head(&hands->steps, deed);
 		g_queue_push_head(&hands->steps, walk);
 	}
@@ -546,7 +557,11 @@ push_follow(
 	BrainHands  *hands,
 	guint64      uid
 ){
-	push_command(hands, "follow-waypoint", params_int("quest", (gint64)uid));
+	JsonObject *params = params_int("quest", (gint64)uid);
+
+	/* a dungeon's walk to its target takes longer than two minutes */
+	json_object_set_double_member(params, "timeout", 600.0);
+	push_command(hands, "follow-waypoint", params);
 }
 
 gboolean
@@ -563,6 +578,7 @@ lf_brain_act(
 	hands->uid = 0;
 	hands->kills = 0;
 	hands->in_town = g_strcmp0(action->extra, "town") == 0;
+	hands->retries = 0;
 	switch (action->kind) {
 	case LF_BRAIN_ACTION_LEAVE:
 	case LF_BRAIN_ACTION_FLEE:
@@ -774,6 +790,67 @@ lf_brain_act_poll(
 				stand->params = params_number("seconds", 300.0);
 				g_queue_push_head(&hands->steps, stand);
 				g_clear_object(&hands->call);
+				continue;
+			}
+			/* a trip refused with enemies nearby (a wraith that shadows
+			 * the player through the streets): run away from them for a
+			 * stretch, then the trip again, three times */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries < 3 &&
+			    g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
+				LrgCommandCall *failed = hands->call;
+				BrainStep *again = g_new0(BrainStep, 1);
+				BrainStep *away = g_new0(BrainStep, 1);
+				BrainStep *turn = g_new0(BrainStep, 1);
+
+				hands->retries++;
+				again->name = g_strdup("travel");
+				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				away->name = g_strdup("move");
+				away->params = params_string("direction", "forward");
+				json_object_set_double_member(away->params, "seconds", 12.0);
+				json_object_set_boolean_member(away->params, "run", TRUE);
+				turn->name = g_strdup("turn");
+				turn->params = params_number("degrees", 180.0);
+				g_queue_push_head(&hands->steps, again);
+				g_queue_push_head(&hands->steps, away);
+				/* first away from where it faces (the foe in front), then on */
+				if (hands->retries == 1)
+					g_queue_push_head(&hands->steps, turn);
+				else
+					step_free(turn);
+				hands->call = NULL;
+				g_object_unref(failed);
+				continue;
+			}
+			/* a walk with no path from where the player stands (off the
+			 * walk grid, wedged in a corner): a step back and aside, then
+			 * the walk again, twice */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries < 2 &&
+			    (g_strcmp0(hands->running, "exit") == 0 || g_strcmp0(hands->running, "follow-waypoint") == 0 ||
+			     g_strcmp0(hands->running, "approach") == 0) &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "no path") != NULL) {
+				LrgCommandCall *failed = hands->call;
+				BrainStep *again = g_new0(BrainStep, 1);
+				BrainStep *aside = g_new0(BrainStep, 1);
+				BrainStep *back = g_new0(BrainStep, 1);
+				JsonObject *params;
+
+				hands->retries++;
+				again->name = g_strdup(hands->running);
+				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				aside->name = g_strdup("move");
+				aside->params = params_string("direction", hands->retries % 2 == 1 ? "left" : "right");
+				json_object_set_double_member(aside->params, "seconds", 0.8);
+				back->name = g_strdup("move");
+				params = params_string("direction", "back");
+				json_object_set_double_member(params, "seconds", 0.8);
+				back->params = params;
+				g_queue_push_head(&hands->steps, again);
+				g_queue_push_head(&hands->steps, aside);
+				g_queue_push_head(&hands->steps, back);
+				hands->call = NULL;
+				g_object_unref(failed);
 				continue;
 			}
 			if (lrg_command_call_get_error(hands->call) != NULL) {

@@ -728,20 +728,16 @@ ended(
 	    (error != NULL || lf_brain_act_get_kills(self) == 0)) {
 		guint i;
 
-		for (i = 0; i < self->facts.n_foes; i++) {
-			/* fought to the timeout: its kind is not hurt by blades
-			 * (a ghost, a wraith) for six game hours: spells next */
-			if (error != NULL && strstr(error->message, "timed out") != NULL) {
-				gint64 *until = g_new(gint64, 1);
-
-				*until = self->facts.game_seconds + 6 * 3600;
-				g_hash_table_replace(memory->avoid_names, g_strdup(self->facts.foes[i].name), until);
-				continue;
-			}
-			/* a fight that found nothing to swing at: out of reach */
+		/* a fight that ran out or found nothing to swing at: the foe
+		 * nearest is out of reach (another level, behind a wall,
+		 * flying); it is left alone (whether blades hurt a kind is the
+		 * game's rule: lf-brain-sense.c weapon_has_no_effect()) */
+		for (i = 0; i < self->facts.n_foes && i < 1; i++)
 			g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[i].id));
-		}
 	}
+	/* a cast that found no target in reach: the foe is out of reach */
+	if (action->kind == LF_BRAIN_ACTION_CAST && error != NULL)
+		g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number));
 	/* a fist fight: counted per foe; the weapon back in hand clears the stow */
 	if (action->kind == LF_BRAIN_ACTION_BARE) {
 		g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);
@@ -779,8 +775,10 @@ ended(
 		memory->idle_waits++;
 	else if (error == NULL && (counts_tries(action->kind) || action->kind == LF_BRAIN_ACTION_TRAVEL ||
 	                           action->kind == LF_BRAIN_ACTION_READ || action->kind == LF_BRAIN_ACTION_JOIN ||
-	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER))
+	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER)) {
 		memory->idle_waits = 0;
+		memory->idle_since = self->facts.game_seconds;
+	}
 	if (action->kind == LF_BRAIN_ACTION_CRIME)
 		memory->crimes++;
 	if (action->kind == LF_BRAIN_ACTION_RELOAD)
@@ -861,6 +859,8 @@ think(LfBrain *self)
 	keep_exact_tier(self);
 
 	lf_brain_sense(self, &self->facts);
+	if (self->memory.idle_since < 0 && self->facts.have_world)
+		self->memory.idle_since = self->facts.game_seconds;
 	forget_moved_tries(self);
 	(void)lf_brain_ask(self, self->questions, &self->facts, &self->goal, &self->judgments);
 	stage = lf_brain_decide(&self->facts, &self->judgments, &self->goal, &self->memory, &self->action);
@@ -992,15 +992,18 @@ lf_brain_start(
 	lf_agent_set_travel(lf_agent_ensure_for_session(self->session), LF_AGENT_TRAVEL_STOP);
 
 	self->state = LF_BRAIN_STATE_PLAYING;
+	self->memory.idle_since = -1;
 	g_message("brain: playing for '%s' (%s%s%s)", self->goal.text, lrg_decider_get_provider(self->decider),
 	          lrg_decider_get_model(self->decider) != NULL ? ", " : "",
 	          lrg_decider_get_model(self->decider) != NULL ? lrg_decider_get_model(self->decider) : "");
 
 	/* no character yet: created now, before the first tick */
 	lf_brain_sense(self, &self->facts);
-	/* the opening plays the creation; other goals play the session's
-	 * character (a new game's own, as the certifications do) */
-	if (self->goal.kind == LF_BRAIN_GOAL_OPENING)
+	/* the opening plays the creation; any goal creates a character
+	 * suited to it (the model's class) in place of a new game's default
+	 * "Nameless" one: a guild takes members whose skills suit it */
+	if (self->goal.kind == LF_BRAIN_GOAL_OPENING ||
+	    g_strcmp0(lf_session_get_player_name(self->session), "Nameless") == 0)
 		self->facts.chargen = TRUE;
 	if (self->facts.chargen) {
 		g_autoptr(GError) local = NULL;

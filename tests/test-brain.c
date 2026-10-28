@@ -424,6 +424,52 @@ test_endings(
 }
 
 /* =========================================================================
+ * The objective to play next
+ * ========================================================================= */
+
+static void
+add_objective(
+	LfBrainQuest         *quest,
+	LfQuestObjectiveKind  kind,
+	const gchar          *text,
+	const gchar          *target,
+	gboolean              sited
+){
+	LfBrainObjective *objective = &quest->objs[quest->n_objs++];
+
+	objective->kind = kind;
+	g_strlcpy(objective->text, text, sizeof objective->text);
+	g_strlcpy(objective->target, target, sizeof objective->target);
+	objective->sited = sited;
+}
+
+static void
+test_pick_objective(void)
+{
+	LfBrainQuest quest;
+
+	memset(&quest, 0, sizeof quest);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_TALK_TO, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DEFEAT, "Defeat Werewolf", "Werewolf", FALSE);
+	/* the foe has no site yet: the questor is all there is */
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 0);
+	/* with a site, the work before the return to the questor */
+	quest.objs[1].sited = TRUE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 1);
+	/* the model's pick wins while it is one of them */
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart"), ==, 0);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Something gone", "Agrywyr Gaerhart"), ==, 1);
+	/* an item before another person, a person before a delivery */
+	add_objective(&quest, LF_QUEST_OBJECTIVE_GET_ITEM, "Get the Ring", "Ring", TRUE);
+	quest.objs[1].sited = FALSE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 2);
+	/* nothing with a site: none */
+	quest.objs[0].sited = FALSE;
+	quest.objs[2].sited = FALSE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, -1);
+}
+
+/* =========================================================================
  * Replay
  * ========================================================================= */
 
@@ -537,6 +583,7 @@ main(
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
 	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
+	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();
 }

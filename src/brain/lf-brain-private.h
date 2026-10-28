@@ -53,7 +53,9 @@ G_BEGIN_DECLS
 /* the same failure in a row before the goal fails on it */
 #define LF_BRAIN_MAX_SAME_FAILURES (40)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
-#define LF_BRAIN_MAX_IDLE_WAITS (240)
+#define LF_BRAIN_MAX_IDLE_WAITS (400)
+/* the game seconds without the goal moving on before it fails (45 days) */
+#define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
 /*
  * LfBrainGoalKind:
@@ -317,6 +319,7 @@ typedef struct {
 	GHashTable *signatures;   /* quest uid (string) -> its open objectives' texts: a change starts its tries over */
 	guint64     stowed;       /* the weapon put away for a fist fight, 0 none */
 	guint       idle_waits;   /* waits with nothing to do, in a row */
+	gint64      idle_since;   /* the game second the goal last moved on, -1 not yet */
 	guint       crimes;       /* crimes committed for the goal */
 	guint       loots;        /* loots since the last fight */
 	guint       reloads;

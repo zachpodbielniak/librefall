@@ -269,6 +269,8 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
   | `make test-play` | `tests/play/*.lua`, headless, `--seed 1 --fixed-dt 0.0166` | XDG dirs and `--saves-dir` in temporary directories |
   | `make test-window` | `tests/window/*.lua` in the game window, one PNG per step | the same; `WINDOW_DISPLAY=auto` uses a private headless mutter when installed (`host` to watch) |
   | `make test-certify` | `tests/certify/*.lua`: opening, guilds' first quests, main quest, endings | the same as test-play |
+  | `make test-brain-certify` | `tests/brain/*.lua`: the certifications played by the brain (M24) with the live decision model; journals in `BRAIN_OUT` | the same; skipped without a model |
+  | `make test-brain-replay` | the same scenarios answered from the kept journals (no model, no network) | the same |
   | `tests/perf/run-perf.sh SCENE` | perf scenes with the frame timing log | the same |
 
 - Every test, real-data test, play, window, certify or perf script points `saves.dir` and the XDG
@@ -277,6 +279,12 @@ which file in `docs/design/<milestone>-contract.org`. Hook point values are appe
   runs (headless, `librefallctl`, MCP, agents' demos) use `--saves-dir` and scratch XDG
   directories too, or an agent's own `--profile`, never the user's files
   (`docs/manual/headless.org`, "Your own files").
+- The brain (M24, `src/brain/`, `docs/brain/`): a decision model (TypeSafe's Jev through
+  libregnum's `LrgDecider`, `AI=1`) plays through the control layer's commands and the game's
+  services, never the certification harness's actions (they refuse while it plays) and never a
+  task set by hand. Its questions are synchronous, so a journal replays a run exactly. Brain
+  journals hold the game's own text: they stay in `~/.local/state/librefall/brain/`, never in the
+  repository. Every brain run is headless and silent (`tests/brain/run-scenario.sh`).
 - Every test runner and every manual or agent run of the game passes `--no-sound` (`audio.enabled`
   false): the sound device is never opened, so parallel windows do not play into the user's ears.
   `PLAY_FLAGS`, `WINDOW_FLAGS`, `CERTIFY_FLAGS`, `tests/perf/run-perf.sh` and the real-data spawners

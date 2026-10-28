@@ -108,6 +108,13 @@ run_scenario () {
 		--new-game --seed "${seed}" --fixed-dt 0.0166 --frames "${BRAIN_FRAMES:-3000000}" \
 		--saves-dir "${saves}" "${options[@]}" --script "${script}" 2>&1 | tee "${log}"
 	status="${PIPESTATUS[0]}"
+	# a run only passes when the scenario said so: a game stopped by a
+	# signal quits with 0 too
+	if [[ "${mode}" == "live" && "${status}" == "0" ]] && ! grep -q "' reached in " "${log}"
+	then
+		echo "run-scenario.sh: ${name} ended without its goal reached: failed"
+		status=1
+	fi
 	# the scoreboard (tools/lf-brain-score.sh) reads the status beside the log
 	if [[ "${mode}" == "live" ]]
 	then

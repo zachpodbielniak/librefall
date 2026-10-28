@@ -539,13 +539,25 @@ initiation_stages(
 ){
 	if (get_to_town(facts, goal, action))
 		return "travel";
+	/* the streets are empty by night: the night in a tavern first */
+	if (facts->hour < 8 || facts->hour >= 18) {
+		if (facts->in_tavern) {
+			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 9, "the night in the tavern");
+			return "crimes";
+		}
+		if (facts->space == LF_SPACE_EXTERIOR) {
+			wait_for(facts, memory, 9, "the streets are empty by night: wait for the day", action);
+			return "crimes";
+		}
+	}
 	if (facts->space != LF_SPACE_EXTERIOR) {
 		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out into the streets of %s", lf_brain_goal_town(goal));
 		return "streets";
 	}
 	if (facts->crime_letter) {
-		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, facts->hour < 8 || facts->hour >= 16 ? 9 : (facts->hour + 4) % 24,
-		       "%s means to write: wait outside by day", goal->name);
+		g_autofree gchar *why = g_strdup_printf("%s means to write: wait outside by day", goal->name);
+
+		wait_for(facts, memory, MIN(facts->hour + 4, 20), why, action);
 		return "wait-for-the-letter";
 	}
 	if (judgments->crime == NULL) {
@@ -554,10 +566,6 @@ initiation_stages(
 	}
 	if (*judgments->crime == '\0') {
 		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "no crime makes %s write", goal->name);
-		return "crimes";
-	}
-	if (facts->hour < 8 || facts->hour >= 18) {
-		wait_for(facts, memory, 9, "the streets are empty by night: wait for the day", action);
 		return "crimes";
 	}
 	decide(action, LF_BRAIN_ACTION_CRIME, judgments->crime, NULL, facts->crime_tally,
@@ -752,8 +760,10 @@ lf_brain_decide(
 
 	/* --- the goal's own stages --- */
 	quest = goal_quest(facts, goal);
-	if (memory->idle_waits >= LF_BRAIN_MAX_IDLE_WAITS) {
-		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%u waits with nothing to do", memory->idle_waits);
+	if (memory->idle_waits >= LF_BRAIN_MAX_IDLE_WAITS ||
+	    (memory->idle_since >= 0 && facts->game_seconds - memory->idle_since > LF_BRAIN_MAX_IDLE_SECONDS)) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%u waits, %" G_GINT64_FORMAT " game days, with nothing to do",
+		       memory->idle_waits, memory->idle_since >= 0 ? (facts->game_seconds - memory->idle_since) / 86400 : 0);
 		return "stalled";
 	}
 	switch (goal->kind) {
