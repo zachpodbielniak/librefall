@@ -55,7 +55,7 @@ In a windowed game a question holds the frame for its round trip (about 230 ms o
 | rest | health under 40 %, out of god mode | =REST= until healed |
 | letters | a quest item carried and not read | =READ= (the inventory's use) |
 | stuck | the same failure 40 times in a row | =FAIL= |
-| stalled | 45 game days (or 400 waits) without the goal moving on | =FAIL= |
+| stalled | 45 game days (or 400 waits; a wait while the goal's run is under way waits for its clock and does not count) without the goal moving on | =FAIL= |
 | foes about | a rest or a trip was refused for foes about, in a town | =ENTER= a tavern, =WAIT= there (three hours, or to 7:00 by night) |
 | the goal's stages | [[file:goals.org][goals.org]] | =LEAVE=, =TRAVEL=, =WAIT=, =ENTER=, =JOIN=, =ASK_WORK=, =CRIME=, =FOCUS= |
 | the quest stage | the goal's run (or the log's focus) has an objective | below |
