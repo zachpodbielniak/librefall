@@ -970,6 +970,8 @@ ended(
 	 * wait that ran lets the brain out again */
 	if (error != NULL && strstr(error->message, "enemies nearby") != NULL)
 		memory->rest_refused = TRUE;
+	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+		memory->rest_refused = FALSE;
 	/* a lesson taken, or refused (too recent, the purse short): the next
 	 * one waits out the trainer's twelve hours */
 	if (action->kind == LF_BRAIN_ACTION_TRAIN)
@@ -987,8 +989,6 @@ ended(
 		memory->door_fails = error != NULL ? memory->door_fails + 1 : 0;
 	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
 		memory->door_fails = 0;
-	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
-		memory->rest_refused = FALSE;
 	/* the waits with nothing to do: only waits that ran count, and the
 	 * goal moving on (an objective played, a trip, a letter) starts over */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)

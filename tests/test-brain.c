@@ -311,6 +311,24 @@ test_guild_stages(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
 }
 
+/* foes about sent the brain to a tavern: it waits there; endless waits
+ * there are a stall */
+static void
+test_tavern_wait_ends(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "opening");
+	f->memory.rest_refused = TRUE;
+	f->facts.in_tavern = TRUE;
+	f->facts.space = LF_SPACE_INTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* stalled, even with foes about */
+	f->memory.idle_waits = LF_BRAIN_MAX_IDLE_WAITS;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FAIL);
+}
+
 /* a new character's weapon is in the pack: in hand before the fight */
 static void
 test_weapon_in_hand(
@@ -658,6 +676,7 @@ main(
 	g_test_add("/brain/fight-flee-loot-rest", Fx, NULL, fx_setup, test_fight_flee_loot_rest, fx_teardown);
 	g_test_add("/brain/letters-read", Fx, NULL, fx_setup, test_letters_read, fx_teardown);
 	g_test_add("/brain/guild-stages", Fx, NULL, fx_setup, test_guild_stages, fx_teardown);
+	g_test_add("/brain/tavern-wait-ends", Fx, NULL, fx_setup, test_tavern_wait_ends, fx_teardown);
 	g_test_add("/brain/weapon-in-hand", Fx, NULL, fx_setup, test_weapon_in_hand, fx_teardown);
 	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);

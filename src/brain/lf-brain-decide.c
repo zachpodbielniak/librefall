@@ -959,6 +959,15 @@ lf_brain_decide(
 		return "unlock";
 	}
 
+	/* --- waits that never end (foes about for good, news that never
+	 * comes): the goal is stalled --- */
+	if (memory->idle_waits >= LF_BRAIN_MAX_IDLE_WAITS ||
+	    (memory->idle_since >= 0 && facts->game_seconds - memory->idle_since > LF_BRAIN_MAX_IDLE_SECONDS)) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%u waits, %" G_GINT64_FORMAT " game days, with nothing to do",
+		       memory->idle_waits, memory->idle_since >= 0 ? (facts->game_seconds - memory->idle_since) / 86400 : 0);
+		return "stalled";
+	}
+
 	/* --- foes about refused a rest or a trip: indoors until they go --- */
 	if (memory->rest_refused && facts->in_town && facts->space == LF_SPACE_EXTERIOR &&
 	    memory->door_fails < LF_BRAIN_DOOR_FAILS) {
@@ -973,12 +982,6 @@ lf_brain_decide(
 
 	/* --- the goal's own stages --- */
 	quest = goal_quest(facts, goal);
-	if (memory->idle_waits >= LF_BRAIN_MAX_IDLE_WAITS ||
-	    (memory->idle_since >= 0 && facts->game_seconds - memory->idle_since > LF_BRAIN_MAX_IDLE_SECONDS)) {
-		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%u waits, %" G_GINT64_FORMAT " game days, with nothing to do",
-		       memory->idle_waits, memory->idle_since >= 0 ? (facts->game_seconds - memory->idle_since) / 86400 : 0);
-		return "stalled";
-	}
 	switch (goal->kind) {
 	case LF_BRAIN_GOAL_OPENING:
 		return opening_stages(facts, goal, memory, quest, action);
