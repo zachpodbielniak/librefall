@@ -253,7 +253,6 @@ struct _LfAgent {
 	gfloat         mech_at[3];     /* the floor it is used from */
 	gint           mech_phase;     /* 1 walking to it, 2 waiting for the motion, 3 for it thrown back */
 	gfloat         mech_goal[3];   /* the goal it is for */
-	gboolean       target_step;    /* the waypoint walked to is a target */
 	gdouble        mech_time;
 	gboolean       in_mech;        /* follow() walking to the lever */
 
@@ -376,7 +375,6 @@ begin(
 	self->mech_tries = 0;
 	self->mech = 0;
 	self->mech_phase = 0;
-	self->target_step = FALSE;
 	self->retarget = 0.0;
 	self->pile = 0;
 	g_hash_table_remove_all(self->ignored_foes);
@@ -561,12 +559,13 @@ route(
 }
 
 /* M24: whether a drop with no climb back may be on the route: only on
- * the way to a target (a point, a quest's person or item), never toward
- * an exit door or a waypoint's corner */
+ * the way to a point a script asked for, never toward an exit door, a
+ * waypoint's corner or a quest's target (the player would be left in a
+ * pit the exit cannot be walked from; the quest's clock ends it instead) */
 static gboolean
 one_way_ok(LfAgent *self)
 {
-	return self->goal == LF_AGENT_GOAL_POINT || self->target_step;
+	return self->goal == LF_AGENT_GOAL_POINT;
 }
 
 /* asks the grid (inside) or the exterior planner (outside) for a path to
@@ -1730,7 +1729,6 @@ tick_waypoint(
 		return;
 	}
 	lf_session_get_player_position(self->session, feet);
-	self->target_step = waypoint->step == LF_QUEST_WAYPOINT_STEP_TARGET;
 
 	switch (waypoint->step) {
 	case LF_QUEST_WAYPOINT_STEP_HERE:
