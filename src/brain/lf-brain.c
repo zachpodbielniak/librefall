@@ -922,7 +922,9 @@ ended(
 		 * nearest is out of reach (another level, behind a wall,
 		 * flying); it is left alone (whether blades hurt a kind is the
 		 * game's rule: lf-brain-sense.c weapon_has_no_effect()) */
-		for (i = 0; i < self->facts.n_foes && i < 1; i++) {
+		/* every foe the fight faced: the fight goes from one to the next
+		 * within its radius, so none of them was beaten */
+		for (i = 0; i < self->facts.n_foes; i++) {
 			const gchar *name = self->facts.foes[i].name;
 			g_autofree gchar *count_key = g_strdup_printf("timeouts:%s", name);
 			guint timeouts = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key)) + 1;
@@ -999,9 +1001,13 @@ ended(
 	if (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED &&
 	    (action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_BARE ||
 	     action->kind == LF_BRAIN_ACTION_DEFEAT) &&
-	    (error != NULL || lf_brain_act_get_kills(self) == 0) && self->facts.n_foes > 0)
-		g_hash_table_add(memory->blocked_fought,
-		                 g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[0].id));
+	    (error != NULL || lf_brain_act_get_kills(self) == 0)) {
+		guint f;
+
+		for (f = 0; f < self->facts.n_foes; f++)
+			g_hash_table_add(memory->blocked_fought,
+			                 g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[f].id));
+	}
 	/* the walks to a door in a row that failed: past LF_BRAIN_DOOR_FAILS
 	 * the waits go on where the player stands (lf_brain_decide) */
 	if (action->kind == LF_BRAIN_ACTION_ENTER)
