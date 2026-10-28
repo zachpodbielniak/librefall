@@ -67,7 +67,7 @@ The quest stage plays the objective the brain chose of the run: the model's pick
 - the waypoint's step is a trip, an exit or a door: =FOLLOW= it;
 - the player is there: by the objective's kind, =MEET= (talk to, deliver), =TAKE= (find, get an item), =DEFEAT= (defeat, wound, find a foe, clear a level), =DROP= (leave an item), else =FOLLOW= (a place to be at).
 
-Waiting is the player's: in a town by night, or when foes about refused the last rest in the streets, the brain waits in the nearest tavern; by day outside (a courier finds the player in the streets).
+Waiting is the player's: in a town by night, or when foes about refused the last rest in the streets, the brain waits in the nearest tavern; by day outside (a courier finds the player in the streets).  Three walks to a tavern's door failing in a row (undead in the way at night, no tavern streamed in) send the next waits where the player stands (=LF_BRAIN_DOOR_FAILS=); a wait that ran starts the count over.
 
 * The hands
 
@@ -87,6 +87,7 @@ An action is a short list of steps (=lf-brain-act.c=), each a command of the con
 | =LOOT= | =loot-all radius=10= |
 | =ENTER= | the nearest door of the building (the guild's hall by its faction or name, =@tavern= any tavern, =@dungeon= the location's dungeon entrance) not failed before: =approach DOOR=, =activate DOOR= |
 | =JOIN= | the guild service's join (=lf_guild_manager_can_join()=, =lf_guild_manager_join()=) |
+| =TRAIN= | the guild's training service (=lf_economy_train()=, the guild window's Training): the skill paid for, three hours pass |
 | =ASK_WORK= | the first person of the guild's kind with work not asked yet: =approach PERSON=, =quest-accept PERSON QUEST= (its run becomes the goal's) |
 | =CRIME= | the nearest passer-by not tried: =approach=, then the steal mode's click (pickpocketing) or =attack= (murder) |
 | =FOLLOW= | =follow-waypoint quest=UID=; a trip it stops at ("travel: Daggerfall @207,213") goes on through =travel= |

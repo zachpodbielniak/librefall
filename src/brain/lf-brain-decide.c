@@ -68,6 +68,7 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->untouchable = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->signatures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->last_failed = g_strdup("");
+	memory->trained_at = -1;
 }
 
 void
@@ -103,7 +104,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "done", "fail"
 };
 
 const gchar *
@@ -490,6 +491,12 @@ play_quest(
 	}
 }
 
+/* the guild the main quest's level gates are met in: its work's fights
+ * raise the skills, the rests raise the level, its lessons the skills */
+static const LfBrainGoal level_guild = {
+	LF_BRAIN_GOAL_GUILD, (gchar *)"guild:The Fighters Guild", (gchar *)"The Fighters Guild", NULL, NULL
+};
+
 /*
  * guild_stages:
  * Joining the goal's guild through its service, then its work: the hall
@@ -522,7 +529,14 @@ guild_stages(
 		decide(action, LF_BRAIN_ACTION_JOIN, goal->name, NULL, facts->faction, "join %s", goal->name);
 		return "join";
 	}
-	(void)memory;
+	/* the level stage: a lesson first when one is due (a skill of the
+	 * class rises; the level follows the skills) */
+	if (goal == &level_guild && facts->train_skill >= 0 &&
+	    (memory->trained_at < 0 || facts->game_seconds - memory->trained_at >= LF_BRAIN_TRAIN_COOLDOWN)) {
+		decide(action, LF_BRAIN_ACTION_TRAIN, goal->name, NULL, facts->train_skill,
+		       "a lesson at %s toward level %d", goal->name, facts->level + 1);
+		return "train";
+	}
 	decide(action, LF_BRAIN_ACTION_ASK_WORK, goal->name, NULL, facts->faction, "work from %s", goal->name);
 	return "ask-for-work";
 }
@@ -677,12 +691,6 @@ opening_stages(
 	}
 	return "wait-for-news";
 }
-
-/* the guild the main quest's level gates are met in: its work's fights
- * raise the skills, the rests raise the level */
-static const LfBrainGoal level_guild = {
-	LF_BRAIN_GOAL_GUILD, (gchar *)"guild:The Fighters Guild", (gchar *)"The Fighters Guild", NULL, NULL
-};
 
 /*
  * level_stages:

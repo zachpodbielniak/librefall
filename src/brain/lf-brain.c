@@ -957,6 +957,10 @@ ended(
 	 * wait that ran lets the brain out again */
 	if (error != NULL && strstr(error->message, "enemies nearby") != NULL)
 		memory->rest_refused = TRUE;
+	/* a lesson taken, or refused (too recent, the purse short): the next
+	 * one waits out the trainer's twelve hours */
+	if (action->kind == LF_BRAIN_ACTION_TRAIN)
+		memory->trained_at = self->facts.game_seconds;
 	/* the walks to a door in a row that failed: past LF_BRAIN_DOOR_FAILS
 	 * the waits go on where the player stands (lf_brain_decide) */
 	if (action->kind == LF_BRAIN_ACTION_ENTER)
@@ -973,7 +977,8 @@ ended(
 	                           action->kind == LF_BRAIN_ACTION_READ || action->kind == LF_BRAIN_ACTION_JOIN ||
 	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER ||
 	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
-	                           action->kind == LF_BRAIN_ACTION_UNLOCK)) {
+	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
+	                           action->kind == LF_BRAIN_ACTION_TRAIN)) {
 		memory->idle_waits = 0;
 		/* the clock now: an action may have passed days (a sentence served) */
 		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?

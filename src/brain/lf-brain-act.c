@@ -221,6 +221,30 @@ step_join(
 	return TRUE;
 }
 
+/* the guild's training service (the guild window's Training button):
+ * @number the skill, @arg the guild's name; the brain stands in its hall */
+static gboolean
+step_train(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	gint faction;
+
+	if (economy == NULL || arg == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "train: no trainer");
+		return FALSE;
+	}
+	faction = lf_faction_table_find(lf_session_get_factions(session), arg);
+	if (!lf_economy_train(economy, (LfSkill)number, faction, error))
+		return FALSE;
+	g_message("brain: trained %s at %s", lf_skill_get_display_name((LfSkill)number), arg);
+	return TRUE;
+}
+
 /* answers the prompt the brain holds: @number the button */
 static gboolean
 step_answer(
@@ -892,6 +916,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_JOIN:
 		push_internal(hands, "join", step_join, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_TRAIN:
+		push_internal(hands, "train", step_train, action->target, action->number);
 		break;
 	case LF_BRAIN_ACTION_ASK_WORK:
 		push_internal(hands, "find-work", step_find_work, action->target, action->number);

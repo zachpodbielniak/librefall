@@ -408,6 +408,54 @@ hall_key(
 	return LF_BUILDING_KEY_NONE;
 }
 
+/*
+ * sense_training:
+ * The lesson a member could take at the guild: the lowest of the
+ * class's primary and major skills the guild teaches, below the
+ * trainer's cap (50), when the purse holds the price; -1 none.
+ */
+static void
+sense_training(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	g_autoptr(GArray) taught = NULL;
+	LfEconomy *economy;
+	LfPlayer *player;
+	LfCareer *career;
+	gint best_value;
+	guint i;
+	guint j;
+
+	facts->train_skill = -1;
+	economy = lf_session_get_economy(session);
+	player = lf_session_get_player(session);
+	if (!facts->member || economy == NULL || player == NULL)
+		return;
+	career = lf_entity_get_career(LF_ENTITY(player));
+	if (career == NULL ||
+	    lf_entity_get_gold(LF_ENTITY(player)) < lf_economy_get_trainer_price(economy, facts->faction))
+		return;
+	taught = lf_economy_get_training_skills(economy, facts->faction);
+	best_value = 50;
+	for (i = 0; i < 6; i++) {
+		LfSkill skill = i < 3 ? career->primary_skills[i] : career->major_skills[i - 3];
+		gint value;
+
+		if ((gint)skill < 0 || (gint)skill >= LF_SKILL_COUNT)
+			continue;
+		for (j = 0; j < taught->len && g_array_index(taught, gint, j) != (gint)skill; j++)
+			;
+		if (j == taught->len)
+			continue;
+		value = lf_entity_get_skill(LF_ENTITY(player), skill);
+		if (value < best_value) {
+			best_value = value;
+			facts->train_skill = (gint)skill;
+		}
+	}
+}
+
 static void
 sense_guild(
 	LfBrain           *self,
@@ -456,6 +504,8 @@ sense_guild(
 			facts->crime_letter = letter > 0 || facts->crime_tally >= 100;
 		}
 	}
+
+	sense_training(session, facts);
 
 	/* the hall: inside it, and its hours */
 	buildings = lf_session_get_buildings(session);
@@ -693,6 +743,7 @@ lf_brain_sense(
 	facts->ending = g_strdup(lf_brain_get_ending(self) != NULL ? lf_brain_get_ending(self) : "");
 	facts->game_completed = lf_brain_get_ending(self) != NULL;
 	facts->nearest_loot = -1.0f;
+	facts->train_skill = -1;
 	if (session == NULL)
 		return;
 	facts->clock = lf_session_get_time(session);

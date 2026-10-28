@@ -55,6 +55,7 @@ fx_setup(
 	f->facts.hour = 12;
 	f->facts.health = 1.0;
 	f->facts.nearest_loot = -1.0f;
+	f->facts.train_skill = -1;
 }
 
 static void
@@ -307,6 +308,43 @@ test_guild_stages(
 	/* it succeeded: done */
 	f->facts.goal_status = 2;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
+}
+
+/* the main quest's level gate: a lesson at the Fighters Guild when one
+ * is due, the guild's work between lessons */
+static void
+test_level_lessons(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *story;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	story = add_quest(f, 5, "S0000999", LF_QUEST_OBJECTIVE_CLEAR_LEVEL, LF_QUEST_WAYPOINT_STEP_NONE);
+	story->objs[0].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	story->objs[0].total = 3;
+	story->n_objs = 1;
+	f->facts.level = 1;
+	f->facts.in_hall = TRUE;
+	f->facts.hall_open = TRUE;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.faction = 41;
+	f->facts.member = TRUE;
+	f->facts.train_skill = (gint)LF_SKILL_LONG_BLADE;
+	f->facts.game_seconds = 100000;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAIN);
+	g_assert_cmpint(f->action.number, ==, LF_SKILL_LONG_BLADE);
+
+	/* a lesson an hour ago: work instead */
+	f->memory.trained_at = f->facts.game_seconds - 3600;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	/* twelve hours on: the next lesson */
+	f->facts.game_seconds += LF_BRAIN_TRAIN_COOLDOWN;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAIN);
+	/* nothing the purse pays for: work */
+	f->facts.train_skill = -1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
 }
 
 static void
@@ -579,6 +617,7 @@ main(
 	g_test_add("/brain/fight-flee-loot-rest", Fx, NULL, fx_setup, test_fight_flee_loot_rest, fx_teardown);
 	g_test_add("/brain/letters-read", Fx, NULL, fx_setup, test_letters_read, fx_teardown);
 	g_test_add("/brain/guild-stages", Fx, NULL, fx_setup, test_guild_stages, fx_teardown);
+	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
 	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);

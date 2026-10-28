@@ -57,6 +57,9 @@ G_BEGIN_DECLS
 /* walks to a tavern's door that failed in a row before a wait goes on
  * where the player stands (undead in the way, no tavern streamed in) */
 #define LF_BRAIN_DOOR_FAILS (3)
+/* the game seconds between two lessons at a guild (lf_economy_train()'s
+ * cooldown, twelve hours) */
+#define LF_BRAIN_TRAIN_COOLDOWN (12 * 3600)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -223,6 +226,7 @@ typedef struct {
 	gboolean in_hall;         /* inside the goal's guild hall */
 	gboolean hall_open;       /* the hall is open at this hour */
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
+	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
 
 	/* a Daedra goal: the summoner's coven and a witch of it near */
@@ -303,6 +307,7 @@ typedef enum {
 	LF_BRAIN_ACTION_REPLY,     /* the question's typed answer (target) */
 	LF_BRAIN_ACTION_SURRENDER, /* the guard's question: number 1 yes, 0 no */
 	LF_BRAIN_ACTION_COURT,     /* the plea (number an LfCourtPlea), the sentence served */
+	LF_BRAIN_ACTION_TRAIN,     /* the guild's training: number the LfSkill, extra-less */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -349,6 +354,7 @@ typedef struct {
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
+	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
 	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
