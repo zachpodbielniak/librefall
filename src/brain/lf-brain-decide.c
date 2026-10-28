@@ -684,6 +684,14 @@ opening_stages(
 		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out into the streets by day for news");
 		return "wait-for-news";
 	}
+	/* by day the courier looks for the player in the streets: a rest the
+	 * foes about refuse is standing there instead (no "town" extra, the
+	 * hands' stand), never a tavern */
+	if (!facts->night && facts->space == LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 20),
+		       "wait in %s by day for news", lf_brain_goal_town(goal));
+		return "wait-for-news";
+	}
 	{
 		g_autofree gchar *why = g_strdup_printf("wait in %s by day for news", lf_brain_goal_town(goal));
 

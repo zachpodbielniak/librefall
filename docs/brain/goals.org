@@ -33,7 +33,7 @@ The certification's opening (=tests/certify/cert-opening.lua=): the character, P
 1. =character=: the classic creation, the model's class for the goal (=lf-brain-ask.c= "class").
 2. =leave-the-hold=: out of Privateer's Hold through its exit (the tutorial's prompts are answered as they come).
 3. =travel=: the trip to Daggerfall.
-4. =wait-for-news=: =_BRISIEN='s timer (one to two weeks) and its courier, who finds the player in the streets by day: the days pass outside (in a tavern while foes about refuse a rest), the nights in a tavern.
+4. =wait-for-news=: =_BRISIEN='s timer (one to two weeks) and its courier, who finds the player in the streets by day: the days pass outside (a rest the foes about refuse is spent standing in the street, never in a tavern, so the courier still finds the player), the nights in a tavern.
 5. =read=: the letter, read as it comes.
 6. =quest=: =_BRISIEN='s objective, through the waypoint to the tavern she waits in, and the click.
 7. =done=: Brisienna was met (her run goes quiet after the brain clicked her).
