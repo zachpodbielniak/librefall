@@ -863,13 +863,18 @@ ended(
 		                                         error->message);
 
 		record(self, line);
-		/* the same failure over and over: the goal is stuck on it */
-		if (g_strcmp0(memory->last_failed, error->message) == 0)
-			memory->same_failures++;
-		else
-			memory->same_failures = 1;
-		g_free(memory->last_failed);
-		memory->last_failed = g_strdup(error->message);
+		/* the same failure over and over: the goal is stuck on it (a
+		 * fight that ran out is not: the foe is left alone and the night's
+		 * next undead is another one) */
+		if (!((action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_BARE) &&
+		      strstr(error->message, "timed out") != NULL)) {
+			if (g_strcmp0(memory->last_failed, error->message) == 0)
+				memory->same_failures++;
+			else
+				memory->same_failures = 1;
+			g_free(memory->last_failed);
+			memory->last_failed = g_strdup(error->message);
+		}
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
 	}
