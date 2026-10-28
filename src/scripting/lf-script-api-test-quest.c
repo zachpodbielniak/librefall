@@ -213,6 +213,13 @@ run_action(
 	session = lf_script_api_require_session(LF_SCRIPT_API(user_data), name, error);
 	if (session == NULL)
 		return FALSE;
+	/* M24: while the brain plays, the harness's shortcuts are not the
+	 * player's: a brain run that reached for one would not count */
+	if (lf_brain_get_for_session(session) != NULL && lf_brain_is_playing(lf_brain_get_for_session(session))) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED,
+		            "%s: the brain plays this session; the harness's actions are refused", name);
+		return FALSE;
+	}
 	/* every lf.test.quest_* helper starts the recorder */
 	lf_script_api_quest_recorder(LF_SCRIPT_API(user_data));
 	if (!action(session, (guint64)uid, symbol, error))

@@ -1,0 +1,1331 @@
+/*
+ * lf-brain.c - the brain: a decision model plays the game
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M24.  The object, its tick and what the parts share.  Every tick of
+ * the session (%LF_HOOK_PRE_UPDATE) while it plays:
+ *
+ *   1. the action running (lf-brain-act.c) is polled; while it runs
+ *      nothing else happens
+ *   2. every brain.think-seconds of game time it thinks: senses
+ *      (lf-brain-sense.c), asks what the facts call for (lf-brain-ask.c,
+ *      synchronously: the tick holds for the answer), decides
+ *      (lf_brain_decide()) and starts the decision
+ *   3. the outcome goes into the memory the table reads (the tries of
+ *      each objective, the waits with nothing to do)
+ *
+ * The hooks it listens to: the quest prompt (held for the table, which
+ * answers it through the model), the quests' ends, their messages, the
+ * game's completion.  The character is created at the start, before the
+ * first tick, when the session has none (lf_brain_start()).
+ *
+ * The decision journal (brain.journal) is libregnum's: one JSON line per
+ * question and answer; lf_brain_replay_decider_new() answers from one.
+ */
+
+#include "brain/lf-brain-private.h"
+
+#include <string.h>
+
+#include "ui/windows/chargen/lf-chargen-private.h"
+
+#define BRAIN_KEY "lf-brain"
+#define BRAIN_OWNER "brain"
+/* answers are kept this long (real seconds) */
+#define CACHE_SECONDS (1800.0)
+/* the slot the brain saves to at each new stage, and loads after a death */
+#define SAVE_SLOT "brain"
+
+struct _LfBrain {
+	GObject parent_instance;
+
+	LfSession *session;        /* weak */
+	LfHookBus *hooks;
+	gulong     tick_handler;
+	gulong     prompt_handler;
+	gulong     ended_handler;
+	gulong     started_handler;
+	gulong     message_handler;
+	gulong     completed_handler;
+
+	LfControl *control;        /* the session's, or the brain's own */
+	gboolean   own_control;
+
+	LrgDecider       *decider;
+	LrgDecisionBrain *questions;
+	gchar            *journal;
+	gulong            answered_handler;
+	gulong            failed_handler;
+
+	LfBrainState      state;
+	LfBrainGoal       goal;
+	gchar            *message;
+	gchar            *stage;
+	LfBrainFacts      facts;
+	LfBrainJudgments  judgments;
+	LfBrainMemory     memory;
+	LfBrainAction     action;
+	gboolean          acting;
+	gdouble           next_think;
+	GQueue            decisions;   /* strings, newest first */
+	guint             n_decisions;
+	guint             n_questions;
+
+	/* the prompt held */
+	gboolean  has_prompt;
+	guint64   prompt_uid;
+	guint     prompt_id;
+	gchar    *prompt_quest;
+	gchar    *prompt_text;
+
+	gchar      *last_message;
+	gchar      *ending;
+	GHashTable *ended;           /* uid string -> GINT_TO_POINTER(success + 1) */
+	GHashTable *met;             /* uid strings */
+
+	/* a synchronous question */
+	gchar        *waiting_topic;
+	gboolean      waiting_done;
+	LrgJudgments *waiting_answer;
+	gchar        *waiting_error;
+};
+
+G_DEFINE_FINAL_TYPE(LfBrain, lf_brain, G_TYPE_OBJECT)
+
+static const GEnumValue state_values[] = {
+	{ LF_BRAIN_STATE_IDLE, "LF_BRAIN_STATE_IDLE", "idle" },
+	{ LF_BRAIN_STATE_PLAYING, "LF_BRAIN_STATE_PLAYING", "playing" },
+	{ LF_BRAIN_STATE_DONE, "LF_BRAIN_STATE_DONE", "done" },
+	{ LF_BRAIN_STATE_FAILED, "LF_BRAIN_STATE_FAILED", "failed" },
+	{ LF_BRAIN_STATE_STOPPED, "LF_BRAIN_STATE_STOPPED", "stopped" },
+	{ 0, NULL, NULL }
+};
+
+GType
+lf_brain_state_get_type(void)
+{
+	static gsize type = 0;
+
+	if (g_once_init_enter(&type)) {
+		GType id = g_enum_register_static(g_intern_static_string("LfBrainState"), state_values);
+
+		g_once_init_leave(&type, id);
+	}
+	return (GType)type;
+}
+
+gboolean
+lf_brain_is_built_in(void)
+{
+	return lrg_decider_is_built_in();
+}
+
+/* =========================================================================
+ * Life
+ * ========================================================================= */
+
+static void
+release_control(LfBrain *self)
+{
+	if (self->control == NULL)
+		return;
+	/* the brain's own control holds the session: let it go */
+	if (self->own_control) {
+		lf_control_set_session(self->control, NULL);
+		g_object_unref(self->control);
+	}
+	self->control = NULL;
+	self->own_control = FALSE;
+}
+
+static void
+disconnect_hooks(LfBrain *self)
+{
+	if (self->hooks == NULL)
+		return;
+	if (self->tick_handler != 0)
+		lf_hook_bus_disconnect(self->hooks, self->tick_handler);
+	if (self->prompt_handler != 0)
+		lf_hook_bus_disconnect(self->hooks, self->prompt_handler);
+	if (self->ended_handler != 0)
+		lf_hook_bus_disconnect(self->hooks, self->ended_handler);
+	if (self->started_handler != 0)
+		lf_hook_bus_disconnect(self->hooks, self->started_handler);
+	if (self->message_handler != 0)
+		lf_hook_bus_disconnect(self->hooks, self->message_handler);
+	if (self->completed_handler != 0)
+		lf_hook_bus_disconnect(self->hooks, self->completed_handler);
+	self->tick_handler = 0;
+	self->prompt_handler = 0;
+	self->ended_handler = 0;
+	self->started_handler = 0;
+	self->message_handler = 0;
+	self->completed_handler = 0;
+	g_clear_object(&self->hooks);
+}
+
+static void
+drop_questions(LfBrain *self)
+{
+	if (self->questions != NULL) {
+		lrg_decision_brain_cancel(self->questions);
+		g_clear_signal_handler(&self->answered_handler, self->questions);
+		g_clear_signal_handler(&self->failed_handler, self->questions);
+	}
+	g_clear_object(&self->questions);
+}
+
+static void
+lf_brain_dispose(GObject *object)
+{
+	LfBrain *self = LF_BRAIN(object);
+
+	disconnect_hooks(self);
+	release_control(self);
+	drop_questions(self);
+	g_clear_object(&self->decider);
+	g_clear_object(&self->waiting_answer);
+	if (self->session != NULL) {
+		g_object_remove_weak_pointer(G_OBJECT(self->session), (gpointer *)&self->session);
+		self->session = NULL;
+	}
+	G_OBJECT_CLASS(lf_brain_parent_class)->dispose(object);
+}
+
+static void
+lf_brain_finalize(GObject *object)
+{
+	LfBrain *self = LF_BRAIN(object);
+
+	lf_brain_goal_clear(&self->goal);
+	lf_brain_facts_clear(&self->facts);
+	lf_brain_judgments_clear(&self->judgments);
+	lf_brain_memory_clear(&self->memory);
+	lf_brain_action_clear(&self->action);
+	g_queue_clear_full(&self->decisions, g_free);
+	g_free(self->journal);
+	g_free(self->message);
+	g_free(self->stage);
+	g_free(self->prompt_quest);
+	g_free(self->prompt_text);
+	g_free(self->last_message);
+	g_free(self->ending);
+	g_free(self->waiting_topic);
+	g_free(self->waiting_error);
+	g_hash_table_unref(self->ended);
+	g_hash_table_unref(self->met);
+	G_OBJECT_CLASS(lf_brain_parent_class)->finalize(object);
+}
+
+static void
+lf_brain_class_init(LfBrainClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS(klass);
+
+	object_class->dispose = lf_brain_dispose;
+	object_class->finalize = lf_brain_finalize;
+}
+
+static void
+lf_brain_init(LfBrain *self)
+{
+	self->state = LF_BRAIN_STATE_IDLE;
+	self->stage = g_strdup("idle");
+	g_queue_init(&self->decisions);
+	lf_brain_memory_init(&self->memory);
+	lf_brain_judgments_clear(&self->judgments);
+	self->ended = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	self->met = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+}
+
+/* =========================================================================
+ * Hooks
+ * ========================================================================= */
+
+static gboolean on_tick(LfHookEvent *event, gpointer user_data);
+
+/* a quest's yes/no question: held for the table while the brain plays */
+static gboolean
+on_prompt(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	if (self->state != LF_BRAIN_STATE_PLAYING)
+		return FALSE;
+	self->has_prompt = TRUE;
+	self->prompt_uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
+	self->prompt_id = (guint)lf_hook_event_get_int(event, "prompt", 0);
+	g_free(self->prompt_quest);
+	g_free(self->prompt_text);
+	self->prompt_quest = g_strdup(lf_hook_event_get_string(event, "quest"));
+	self->prompt_text = g_strdup(lf_hook_event_get_string(event, "text"));
+	g_message("brain: %s asks: %s", self->prompt_quest != NULL ? self->prompt_quest : "a quest",
+	          self->prompt_text != NULL ? self->prompt_text : "");
+	/* consumed: the brain answers it */
+	return TRUE;
+}
+
+static gboolean
+on_quest_ended(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+	gboolean success = lf_hook_event_get_boolean(event, "success", FALSE);
+	guint64 uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
+
+	g_hash_table_replace(self->ended, g_strdup_printf("%" G_GUINT64_FORMAT, uid),
+	                     GINT_TO_POINTER(success ? 2 : 1));
+	if (self->state == LF_BRAIN_STATE_PLAYING)
+		g_message("brain: %s ended (%s)", lf_hook_event_get_string(event, "quest"),
+		          success ? "success" : "failure");
+	return FALSE;
+}
+
+/* a quest that starts while an initiation waits for its letter is the goal's */
+static gboolean
+on_quest_started(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	if (self->state != LF_BRAIN_STATE_PLAYING || self->memory.goal_uid != 0 ||
+	    !lf_brain_goal_by_initiation(&self->goal))
+		return FALSE;
+	if (g_strcmp0(self->stage, "wait-for-the-letter") == 0 || g_strcmp0(self->stage, "crimes") == 0) {
+		self->memory.goal_uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
+		g_message("brain: %s came: the initiation", lf_hook_event_get_string(event, "quest"));
+	}
+	return FALSE;
+}
+
+static gboolean
+on_quest_message(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+	const gchar *text = lf_hook_event_get_string(event, "text");
+
+	if (text != NULL && *text != '\0') {
+		g_free(self->last_message);
+		self->last_message = g_strdup(text);
+	}
+	return FALSE;
+}
+
+static gboolean
+on_game_completed(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+	const gchar *ending = lf_hook_event_get_string(event, "ending");
+
+	g_free(self->ending);
+	self->ending = g_strdup(ending != NULL ? ending : "");
+	g_message("brain: the game completed: %s", self->ending);
+	return FALSE;
+}
+
+/* =========================================================================
+ * The session's brain
+ * ========================================================================= */
+
+LfBrain *
+lf_brain_get_for_session(LfSession *session)
+{
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	return g_object_get_data(G_OBJECT(session), BRAIN_KEY);
+}
+
+LfBrain *
+lf_brain_ensure_for_session(LfSession *session)
+{
+	LfBrain *self;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), NULL);
+
+	self = lf_brain_get_for_session(session);
+	if (self != NULL)
+		return self;
+	self = g_object_new(LF_TYPE_BRAIN, NULL);
+	self->session = session;
+	g_object_add_weak_pointer(G_OBJECT(session), (gpointer *)&self->session);
+	if (lf_session_get_hooks(session) != NULL) {
+		self->hooks = g_object_ref(lf_session_get_hooks(session));
+		/* after the agent and the control layer (late + 10, + 20) */
+		self->tick_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_PRE_UPDATE, BRAIN_OWNER, on_tick,
+		                                              self, NULL, LF_HOOK_PRIORITY_LATE + 30);
+		self->prompt_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_QUEST_PROMPT, BRAIN_OWNER,
+		                                                on_prompt, self, NULL, LF_HOOK_PRIORITY_EARLY);
+		self->ended_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_QUEST_ENDED, BRAIN_OWNER,
+		                                               on_quest_ended, self, NULL, LF_HOOK_PRIORITY_LATE);
+		self->started_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_QUEST_STARTED, BRAIN_OWNER,
+		                                                 on_quest_started, self, NULL, LF_HOOK_PRIORITY_LATE);
+		self->message_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_QUEST_MESSAGE, BRAIN_OWNER,
+		                                                 on_quest_message, self, NULL, LF_HOOK_PRIORITY_LATE);
+		self->completed_handler = lf_hook_bus_connect_full(self->hooks, LF_HOOK_GAME_COMPLETED, BRAIN_OWNER,
+		                                                   on_game_completed, self, NULL, LF_HOOK_PRIORITY_LATE);
+	}
+	g_object_set_data_full(G_OBJECT(session), BRAIN_KEY, self, g_object_unref);
+	return self;
+}
+
+void
+lf_brain_set_decider(
+	LfBrain  *self,
+	gpointer  decider
+){
+	g_return_if_fail(LF_IS_BRAIN(self));
+	g_return_if_fail(decider == NULL || LRG_IS_DECIDER(decider));
+
+	drop_questions(self);
+	g_set_object(&self->decider, decider);
+}
+
+void
+lf_brain_set_journal(
+	LfBrain     *self,
+	const gchar *path
+){
+	g_return_if_fail(LF_IS_BRAIN(self));
+
+	g_free(self->journal);
+	self->journal = g_strdup(path);
+	drop_questions(self);
+}
+
+/* =========================================================================
+ * Questions, synchronously
+ * ========================================================================= */
+
+static void
+on_answered(
+	LrgDecisionBrain *questions,
+	const gchar      *topic,
+	LrgJudgments     *judgments,
+	gpointer          user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	(void)questions;
+	if (g_strcmp0(topic, self->waiting_topic) != 0)
+		return;
+	g_set_object(&self->waiting_answer, judgments);
+	self->waiting_done = TRUE;
+}
+
+static void
+on_failed(
+	LrgDecisionBrain *questions,
+	const gchar      *topic,
+	const gchar      *message,
+	gpointer          user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	(void)questions;
+	if (g_strcmp0(topic, self->waiting_topic) != 0)
+		return;
+	g_free(self->waiting_error);
+	self->waiting_error = g_strdup(message);
+	self->waiting_done = TRUE;
+}
+
+/* the journal's path from the settings: "" the default, "none" none */
+static gchar *
+journal_path(LfBrain *self)
+{
+	g_autofree gchar *setting = NULL;
+
+	if (self->journal != NULL)
+		return g_strcmp0(self->journal, "none") == 0 ? NULL : g_strdup(self->journal);
+	g_object_get(lf_session_get_config(self->session), "brain-journal", &setting, NULL);
+	if (setting != NULL && g_strcmp0(setting, "none") == 0)
+		return NULL;
+	if (setting != NULL && *setting != '\0')
+		return g_strdup(setting);
+	return g_build_filename(g_get_user_state_dir(), "librefall", "brain.jsonl", NULL);
+}
+
+static gboolean
+ensure_questions(
+	LfBrain  *self,
+	GError  **error
+){
+	g_autofree gchar *journal = NULL;
+
+	if (self->questions != NULL)
+		return TRUE;
+	if (self->decider == NULL) {
+		g_autofree gchar *replay = NULL;
+
+		/* brain.replay: a journal answers */
+		g_object_get(lf_session_get_config(self->session), "brain-replay", &replay, NULL);
+		if (replay != NULL && *replay != '\0') {
+			self->decider = lf_brain_replay_decider_new(replay, error);
+			if (self->decider == NULL)
+				return FALSE;
+		}
+	}
+	if (self->decider == NULL) {
+		g_autofree gchar *provider = NULL;
+		g_autofree gchar *model = NULL;
+		g_autoptr(GError) local = NULL;
+
+		g_object_get(lf_session_get_config(self->session), "brain-provider", &provider, "brain-model", &model,
+		             NULL);
+		self->decider = lrg_decider_new(provider, &local);
+		if (self->decider == NULL) {
+			g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "brain: %s", local->message);
+			return FALSE;
+		}
+		if (model != NULL && *model != '\0')
+			lrg_decider_set_model(self->decider, model);
+	}
+	self->questions = lrg_decision_brain_new(self->decider);
+	lrg_decision_brain_set_cache_seconds(self->questions, CACHE_SECONDS);
+	journal = journal_path(self);
+	if (journal != NULL)
+		lrg_decision_brain_set_journal(self->questions, journal);
+	self->answered_handler = g_signal_connect(self->questions, "answered", G_CALLBACK(on_answered), self);
+	self->failed_handler = g_signal_connect(self->questions, "failed", G_CALLBACK(on_failed), self);
+	return TRUE;
+}
+
+LrgJudgments *
+lf_brain_ask_sync(
+	LfBrain             *self,
+	const gchar         *topic,
+	LrgDecisionRequest  *request,
+	GError             **error
+){
+	g_autoptr(GError) local = NULL;
+	gboolean cached = FALSE;
+	gint64 deadline;
+	gint timeout = 60;
+
+	if (self->questions == NULL && !ensure_questions(self, error))
+		return NULL;
+	g_object_get(lf_session_get_config(self->session), "brain-answer-timeout", &timeout, NULL);
+	deadline = g_get_monotonic_time() + (gint64)timeout * G_USEC_PER_SEC;
+
+	g_free(self->waiting_topic);
+	self->waiting_topic = g_strdup(topic);
+	self->waiting_done = FALSE;
+	g_clear_object(&self->waiting_answer);
+	g_clear_pointer(&self->waiting_error, g_free);
+	self->n_questions++;
+
+	/* a question still out on this topic (an earlier timeout): wait for it */
+	while (!lrg_decision_brain_ask(self->questions, topic, request, &cached, &local)) {
+		if (!g_error_matches(local, LRG_DECIDER_ERROR, LRG_DECIDER_ERROR_BUSY) ||
+		    g_get_monotonic_time() > deadline) {
+			g_propagate_error(error, g_steal_pointer(&local));
+			return NULL;
+		}
+		g_clear_error(&local);
+		if (!g_main_context_iteration(NULL, FALSE))
+			g_usleep(1000);
+	}
+	if (cached || self->waiting_done) {
+		LrgJudgments *answer = lrg_decision_brain_get_latest(self->questions, topic, NULL);
+
+		return answer != NULL ? g_object_ref(answer) : NULL;
+	}
+	/* the game holds here: the answer comes on the default main context */
+	while (!self->waiting_done && g_get_monotonic_time() <= deadline) {
+		if (!g_main_context_iteration(NULL, FALSE))
+			g_usleep(1000);
+	}
+	if (!self->waiting_done) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "brain: no answer to '%s' within %d s", topic, timeout);
+		return NULL;
+	}
+	if (self->waiting_answer == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "brain: %s: %s", topic,
+		            self->waiting_error != NULL ? self->waiting_error : "failed");
+		return NULL;
+	}
+	return g_object_ref(self->waiting_answer);
+}
+
+/* =========================================================================
+ * The character
+ * ========================================================================= */
+
+/*
+ * create_character:
+ * The classic creation as a player clicks through it (the same steps as
+ * the certification's cert.chargen()): a Breton, the class the model
+ * picked for the goal from the list, the biography by hand (first
+ * answers), a NAMEGEN name, a face, every bonus point on the class's
+ * strength, average reflexes; then the new game starts.
+ */
+static gboolean
+create_character(
+	LfBrain      *self,
+	const gchar  *class_name,
+	GError      **error
+){
+	g_autoptr(LfChargen) chargen = NULL;
+	g_autoptr(LfNewGameOptions) options = NULL;
+	g_autofree gchar *name = NULL;
+	LfCharacterDocument *document;
+	LfAttribute attribute;
+	gint index;
+	guint guard;
+	gint skill;
+
+	chargen = lf_chargen_new(self->session);
+	if (!lf_chargen_load_data(chargen, error))
+		return FALSE;
+	if (!lf_chargen_select_race(chargen, LF_RACE_BRETON, error) ||
+	    !lf_chargen_select_gender(chargen, LF_MOBILE_GENDER_FEMALE, error) ||
+	    !lf_chargen_choose_class_method(chargen, FALSE, error))
+		return FALSE;
+	index = lf_class_file_find_class(lf_chargen_get_classes(chargen), class_name);
+	if (index < 0)
+		index = lf_class_file_find_class(lf_chargen_get_classes(chargen), "Spellsword");
+	if (!lf_chargen_select_class(chargen, index, error) ||
+	    !lf_chargen_choose_biography_method(chargen, TRUE, error))
+		return FALSE;
+	for (guard = 0; lf_chargen_get_step(chargen) == LF_CHARGEN_STEP_BIOGRAPHY_QUESTIONS && guard < 20; guard++)
+		if (!lf_chargen_answer_biography_question(chargen, 0, error))
+			return FALSE;
+	name = lf_chargen_random_name(chargen);
+	if (name == NULL)
+		name = g_strdup("Brisa");
+	if (!lf_chargen_set_name(chargen, name, error) || !lf_chargen_set_face(chargen, 3, error))
+		return FALSE;
+	/* the bonus points where the class lives: magic or arms */
+	attribute = (g_strcmp0(class_name, "Mage") == 0 || g_strcmp0(class_name, "Sorcerer") == 0 ||
+	             g_strcmp0(class_name, "Healer") == 0 || g_strcmp0(class_name, "Battlemage") == 0)
+	            ? LF_ATTRIBUTE_INTELLIGENCE : LF_ATTRIBUTE_ENDURANCE;
+	document = lf_chargen_get_document(chargen);
+	if (document->bonus_attribute_points > 0 &&
+	    !lf_chargen_add_attribute_points(chargen, attribute, document->bonus_attribute_points, error))
+		return FALSE;
+	if (!lf_chargen_next(chargen, error))
+		return FALSE;
+	for (skill = LF_SKILL_MEDICAL; skill <= LF_SKILL_CRITICAL_STRIKE; skill++)
+		while (lf_chargen_add_skill_points(chargen, (LfSkill)skill, 1, NULL))
+			;
+	if (!lf_chargen_next(chargen, error) || !lf_chargen_select_reflexes(chargen, LF_REFLEXES_AVERAGE, error) ||
+	    !lf_chargen_accept(chargen, error))
+		return FALSE;
+	options = lf_new_game_options_new_from_config(lf_session_get_config(self->session));
+	lf_new_game_options_set_character(options, lf_chargen_get_document(chargen));
+	if (!lf_new_game_start(self->session, options, error))
+		return FALSE;
+	g_message("brain: created %s the %s", name, class_name);
+	return TRUE;
+}
+
+/* =========================================================================
+ * Play
+ * ========================================================================= */
+
+static void
+set_stage(
+	LfBrain     *self,
+	const gchar *stage
+){
+	if (g_strcmp0(self->stage, stage) == 0)
+		return;
+	g_message("brain: stage %s -> %s", self->stage, stage);
+	g_free(self->stage);
+	self->stage = g_strdup(stage);
+}
+
+static void
+record(
+	LfBrain     *self,
+	const gchar *text
+){
+	g_autofree gchar *line = NULL;
+
+	line = g_strdup_printf("%.1f %s %s", self->facts.clock, self->stage, text);
+	g_message("brain: %s", line);
+	g_queue_push_head(&self->decisions, g_steal_pointer(&line));
+	while (g_queue_get_length(&self->decisions) > LF_BRAIN_MAX_DECISIONS)
+		g_free(g_queue_pop_tail(&self->decisions));
+}
+
+static void
+finish(
+	LfBrain      *self,
+	LfBrainState  state,
+	const gchar  *message
+){
+	lf_brain_act_cancel(self);
+	self->acting = FALSE;
+	self->state = state;
+	g_free(self->message);
+	self->message = g_strdup(message);
+	g_message("brain: %s: %s", lf_enum_to_nick(LF_TYPE_BRAIN_STATE, (gint)state), message != NULL ? message : "");
+	release_control(self);
+}
+
+/* the objective kinds an action plays (its tries count) */
+static gboolean
+counts_tries(LfBrainActionKind kind)
+{
+	return kind == LF_BRAIN_ACTION_MEET || kind == LF_BRAIN_ACTION_TAKE || kind == LF_BRAIN_ACTION_DEFEAT ||
+	       kind == LF_BRAIN_ACTION_FOLLOW || kind == LF_BRAIN_ACTION_DROP;
+}
+
+/* the outcome of the action that ended into the memory */
+static void
+ended(
+	LfBrain      *self,
+	const GError *error
+){
+	LfBrainAction *action = &self->action;
+	LfBrainMemory *memory = &self->memory;
+
+	if (error != NULL) {
+		g_autofree gchar *line = g_strdup_printf("  %s failed: %s", lf_brain_action_kind_nick(action->kind),
+		                                         error->message);
+
+		record(self, line);
+		/* the same failure over and over: the goal is stuck on it */
+		if (g_strcmp0(memory->last_failed, error->message) == 0)
+			memory->same_failures++;
+		else
+			memory->same_failures = 1;
+		g_free(memory->last_failed);
+		memory->last_failed = g_strdup(error->message);
+	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
+		memory->same_failures = 0;
+	}
+	if (counts_tries(action->kind)) {
+		guint i;
+
+		for (i = 0; i < self->facts.n_quests; i++) {
+			const LfBrainQuest *quest = &self->facts.quests[i];
+
+			if (quest->uid == (guint64)action->number) {
+				g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT ":%s:%d", quest->uid,
+				                                        quest->task, (gint)quest->kind);
+				guint tries = GPOINTER_TO_UINT(g_hash_table_lookup(memory->tries, key));
+
+				g_hash_table_replace(memory->tries, g_steal_pointer(&key), GUINT_TO_POINTER(tries + 1));
+			}
+		}
+	}
+	/* a fight that did not end: its foes are out of reach (another
+	 * level, behind a wall, flying); they are left alone */
+	if ((action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT) &&
+	    (error != NULL || lf_brain_act_get_kills(self) == 0)) {
+		guint i;
+
+		for (i = 0; i < self->facts.n_foes; i++) {
+			/* fought to the timeout: its kind is not hurt by blades
+			 * (a ghost, a wraith) for six game hours: spells next */
+			if (error != NULL && strstr(error->message, "timed out") != NULL) {
+				gint64 *until = g_new(gint64, 1);
+
+				*until = self->facts.game_seconds + 6 * 3600;
+				g_hash_table_replace(memory->avoid_names, g_strdup(self->facts.foes[i].name), until);
+				continue;
+			}
+			/* a fight that found nothing to swing at: out of reach */
+			g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[i].id));
+		}
+	}
+	if (action->kind == LF_BRAIN_ACTION_MEET && error == NULL)
+		g_hash_table_add(self->met, g_strdup_printf("%" G_GINT64_FORMAT, action->number));
+	memory->fought = action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT ||
+	                 (memory->fought && action->kind == LF_BRAIN_ACTION_LOOT);
+	if (action->kind == LF_BRAIN_ACTION_LOOT)
+		memory->loots++;
+	else if (action->kind == LF_BRAIN_ACTION_FIGHT)
+		memory->loots = 0;
+	/* foes about refused a rest or a trip: the next waits go indoors; a
+	 * wait that ran lets the brain out again */
+	if (error != NULL && strstr(error->message, "enemies nearby") != NULL)
+		memory->rest_refused = TRUE;
+	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+		memory->rest_refused = FALSE;
+	/* the waits with nothing to do: only waits that ran count, and the
+	 * goal moving on (an objective played, a trip, a letter) starts over */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+		memory->idle_waits++;
+	else if (error == NULL && (counts_tries(action->kind) || action->kind == LF_BRAIN_ACTION_TRAVEL ||
+	                           action->kind == LF_BRAIN_ACTION_READ || action->kind == LF_BRAIN_ACTION_JOIN ||
+	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER))
+		memory->idle_waits = 0;
+	if (action->kind == LF_BRAIN_ACTION_CRIME)
+		memory->crimes++;
+	if (action->kind == LF_BRAIN_ACTION_RELOAD)
+		memory->reloads++;
+	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error != NULL)
+		/* nobody left with work: everyone may be asked again later */
+		g_hash_table_remove_all(memory->asked);
+}
+
+/* the game saved to the brain's slot at a new stage (a death loads it) */
+static void
+save_stage(LfBrain *self)
+{
+	g_autoptr(JsonObject) params = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(JsonNode) result = NULL;
+
+	if (self->facts.n_foes > 0 || self->facts.dead || !self->facts.have_world)
+		return;
+	params = json_object_new();
+	json_object_set_string_member(params, "slot", SAVE_SLOT);
+	json_object_set_string_member(params, "description", self->stage);
+	result = lf_control_call_sync(self->control, "save", params, &error);
+	if (result == NULL)
+		g_debug("brain: save: %s", error != NULL ? error->message : "?");
+}
+
+/* the waypoint shows the door, the room, the person: the character's
+ * own tier (a new game or a load resets it, so it is kept every think) */
+static void
+keep_exact_tier(LfBrain *self)
+{
+	LfQuestGuidance *guidance = lf_quest_guidance_attach(self->session);
+
+	if (guidance != NULL && lf_quest_guidance_get_tier(guidance) != LF_QUEST_GUIDANCE_TIER_EXACT)
+		lf_quest_guidance_set_character_tier(guidance, LF_QUEST_GUIDANCE_TIER_EXACT);
+}
+
+static void
+think(LfBrain *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *previous = NULL;
+	const gchar *stage;
+
+	keep_exact_tier(self);
+
+	lf_brain_sense(self, &self->facts);
+	(void)lf_brain_ask(self, self->questions, &self->facts, &self->goal, &self->judgments);
+	stage = lf_brain_decide(&self->facts, &self->judgments, &self->goal, &self->memory, &self->action);
+	previous = g_strdup(self->stage);
+	set_stage(self, stage);
+	if (g_strcmp0(previous, self->stage) != 0 && g_strcmp0(self->stage, "done") != 0)
+		save_stage(self);
+	if (self->action.kind == LF_BRAIN_ACTION_NONE)
+		return;
+	self->n_decisions++;
+	line = g_strdup_printf("%s%s%s: %s", lf_brain_action_kind_nick(self->action.kind),
+	                       self->action.target != NULL ? " " : "",
+	                       self->action.target != NULL ? self->action.target : "",
+	                       self->action.why != NULL ? self->action.why : "");
+	record(self, line);
+	switch (self->action.kind) {
+	case LF_BRAIN_ACTION_DONE:
+		finish(self, LF_BRAIN_STATE_DONE, self->action.why);
+		return;
+	case LF_BRAIN_ACTION_FAIL:
+		finish(self, LF_BRAIN_STATE_FAILED, self->action.why);
+		return;
+	default:
+		break;
+	}
+	self->acting = lf_brain_act(self, &self->action, &error);
+	if (!self->acting)
+		ended(self, error);
+}
+
+static gboolean
+on_tick(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+	gdouble every = 0.25;
+	gdouble now;
+
+	(void)event;
+	if (self->state != LF_BRAIN_STATE_PLAYING || self->session == NULL)
+		return FALSE;
+	if (self->acting) {
+		g_autoptr(GError) error = NULL;
+
+		if (lf_brain_act_poll(self, &error))
+			return FALSE;
+		self->acting = FALSE;
+		ended(self, error);
+	}
+	now = lf_session_get_time(self->session);
+	if (now < self->next_think)
+		return FALSE;
+	g_object_get(lf_session_get_config(self->session), "brain-think-seconds", &every, NULL);
+	self->next_think = now + every;
+	think(self);
+	return FALSE;
+}
+
+/* brain.replay names a journal */
+static gboolean
+has_replay(LfBrain *self)
+{
+	g_autofree gchar *replay = NULL;
+
+	g_object_get(lf_session_get_config(self->session), "brain-replay", &replay, NULL);
+	return replay != NULL && *replay != '\0';
+}
+
+gboolean
+lf_brain_start(
+	LfBrain      *self,
+	const gchar  *goal,
+	GError      **error
+){
+	g_autofree gchar *setting = NULL;
+	LfBrainGoal parsed;
+
+	g_return_val_if_fail(LF_IS_BRAIN(self), FALSE);
+	g_return_val_if_fail(error == NULL || *error == NULL, FALSE);
+
+	if (self->session == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "brain: the session is gone");
+		return FALSE;
+	}
+	if (goal == NULL) {
+		g_object_get(lf_session_get_config(self->session), "brain-goal", &setting, NULL);
+		goal = setting;
+	}
+	if (!lf_brain_goal_parse(goal, &parsed, error))
+		return FALSE;
+	if (self->decider == NULL && !lf_brain_is_built_in() && !has_replay(self)) {
+		lf_brain_goal_clear(&parsed);
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED,
+		            "brain: built without decision models (make AI=1), and no decider was given");
+		return FALSE;
+	}
+	if (!ensure_questions(self, error)) {
+		lf_brain_goal_clear(&parsed);
+		return FALSE;
+	}
+
+	/* a fresh play */
+	lf_brain_act_cancel(self);
+	lf_brain_goal_clear(&self->goal);
+	self->goal = parsed;
+	lf_brain_memory_clear(&self->memory);
+	lf_brain_memory_init(&self->memory);
+	lf_brain_judgments_clear(&self->judgments);
+	g_clear_pointer(&self->message, g_free);
+	self->acting = FALSE;
+	self->next_think = 0.0;
+	self->n_decisions = 0;
+	self->n_questions = 0;
+	g_hash_table_remove_all(self->met);
+	g_free(self->stage);
+	self->stage = g_strdup("start");
+
+	/* the hands: the session's control layer, else the brain's own */
+	if (self->control == NULL) {
+		self->control = lf_control_get_for_session(self->session);
+		if (self->control == NULL) {
+			self->control = lf_control_new(lf_session_get_config(self->session), lf_session_get_hooks(self->session));
+			lf_control_set_session(self->control, self->session);
+			self->own_control = TRUE;
+		}
+	}
+	/* waypoint steps across the map end at the travel step: the brain travels */
+	lf_agent_set_travel(lf_agent_ensure_for_session(self->session), LF_AGENT_TRAVEL_STOP);
+
+	self->state = LF_BRAIN_STATE_PLAYING;
+	g_message("brain: playing for '%s' (%s%s%s)", self->goal.text, lrg_decider_get_provider(self->decider),
+	          lrg_decider_get_model(self->decider) != NULL ? ", " : "",
+	          lrg_decider_get_model(self->decider) != NULL ? lrg_decider_get_model(self->decider) : "");
+
+	/* no character yet: created now, before the first tick */
+	lf_brain_sense(self, &self->facts);
+	/* the opening plays the creation; other goals play the session's
+	 * character (a new game's own, as the certifications do) */
+	if (self->goal.kind == LF_BRAIN_GOAL_OPENING)
+		self->facts.chargen = TRUE;
+	if (self->facts.chargen) {
+		g_autoptr(GError) local = NULL;
+
+		set_stage(self, "character");
+		(void)lf_brain_ask(self, self->questions, &self->facts, &self->goal, &self->judgments);
+		record(self, self->judgments.chargen_class);
+		if (!create_character(self, self->judgments.chargen_class, &local)) {
+			finish(self, LF_BRAIN_STATE_FAILED, local->message);
+			g_propagate_error(error, g_steal_pointer(&local));
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+void
+lf_brain_stop(LfBrain *self)
+{
+	g_return_if_fail(LF_IS_BRAIN(self));
+
+	if (self->state != LF_BRAIN_STATE_PLAYING)
+		return;
+	if (self->questions != NULL)
+		lrg_decision_brain_cancel(self->questions);
+	finish(self, LF_BRAIN_STATE_STOPPED, "stopped");
+}
+
+/* =========================================================================
+ * What the parts share
+ * ========================================================================= */
+
+LfSession *
+lf_brain_get_session(LfBrain *self)
+{
+	return self->session;
+}
+
+LfControl *
+lf_brain_get_control(LfBrain *self)
+{
+	return self->control;
+}
+
+const LfBrainGoal *
+lf_brain_get_goal_parsed(LfBrain *self)
+{
+	return &self->goal;
+}
+
+LfBrainMemory *
+lf_brain_get_memory(LfBrain *self)
+{
+	return &self->memory;
+}
+
+gboolean
+lf_brain_get_prompt(
+	LfBrain      *self,
+	guint64      *uid,
+	guint        *prompt,
+	const gchar **quest,
+	const gchar **text
+){
+	if (!self->has_prompt)
+		return FALSE;
+	*uid = self->prompt_uid;
+	*prompt = self->prompt_id;
+	*quest = self->prompt_quest;
+	*text = self->prompt_text;
+	return TRUE;
+}
+
+void
+lf_brain_forget_prompt(LfBrain *self)
+{
+	self->has_prompt = FALSE;
+}
+
+const gchar *
+lf_brain_get_last_message(LfBrain *self)
+{
+	return self->last_message;
+}
+
+const gchar *
+lf_brain_get_ending(LfBrain *self)
+{
+	return self->ending;
+}
+
+gboolean
+lf_brain_get_quest_end(
+	LfBrain  *self,
+	guint64   uid,
+	gboolean *success
+){
+	g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, uid);
+	gint value = GPOINTER_TO_INT(g_hash_table_lookup(self->ended, key));
+
+	if (value == 0)
+		return FALSE;
+	*success = value == 2;
+	return TRUE;
+}
+
+gboolean
+lf_brain_has_met(
+	LfBrain *self,
+	guint64  uid
+){
+	g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, uid);
+
+	return g_hash_table_contains(self->met, key);
+}
+
+/* =========================================================================
+ * The public getters
+ * ========================================================================= */
+
+guint64
+lf_brain_get_goal_uid(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), 0);
+	return self->facts.goal_uid != 0 ? self->facts.goal_uid : self->memory.goal_uid;
+}
+
+gboolean
+lf_brain_is_playing(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), FALSE);
+	return self->state == LF_BRAIN_STATE_PLAYING;
+}
+
+LfBrainState
+lf_brain_get_state(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), LF_BRAIN_STATE_IDLE);
+	return self->state;
+}
+
+const gchar *
+lf_brain_get_goal(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), NULL);
+	return self->goal.text;
+}
+
+const gchar *
+lf_brain_get_message(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), NULL);
+	return self->message;
+}
+
+const gchar *
+lf_brain_get_stage(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), "idle");
+	return self->stage;
+}
+
+guint
+lf_brain_get_n_decisions(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), 0);
+	return self->n_decisions;
+}
+
+guint
+lf_brain_get_n_questions(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), 0);
+	return self->n_questions;
+}
+
+const gchar *
+lf_brain_get_decision(
+	LfBrain *self,
+	guint    index
+){
+	g_return_val_if_fail(LF_IS_BRAIN(self), NULL);
+	return g_queue_peek_nth(&self->decisions, index);
+}
+
+/* a YAML scalar, double-quoted */
+static void
+yaml_string(
+	GString     *out,
+	const gchar *text
+){
+	const gchar *p;
+
+	g_string_append_c(out, '"');
+	for (p = text != NULL ? text : ""; *p != '\0'; p++) {
+		if (*p == '"' || *p == '\\')
+			g_string_append_c(out, '\\');
+		if (*p == '\n')
+			g_string_append(out, "\\n");
+		else
+			g_string_append_c(out, *p);
+	}
+	g_string_append_c(out, '"');
+}
+
+gchar *
+lf_brain_dup_status(LfBrain *self)
+{
+	GString *out;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_BRAIN(self), NULL);
+
+	out = g_string_new(NULL);
+	g_string_append_printf(out, "state: %s\n", lf_enum_to_nick(LF_TYPE_BRAIN_STATE, (gint)self->state));
+	g_string_append(out, "goal: ");
+	yaml_string(out, self->goal.text);
+	g_string_append(out, "\nstage: ");
+	yaml_string(out, self->stage);
+	g_string_append(out, "\nmessage: ");
+	yaml_string(out, self->message);
+	g_string_append_printf(out, "\nacting: %s\n", self->acting ? lf_brain_action_kind_nick(self->action.kind) : "none");
+	g_string_append_printf(out, "decisions: %u\nquestions: %u\n", self->n_decisions, self->n_questions);
+	if (self->decider != NULL) {
+		g_string_append(out, "provider: ");
+		yaml_string(out, lrg_decider_get_provider(self->decider));
+		g_string_append(out, "\nmodel: ");
+		yaml_string(out, lrg_decider_get_model(self->decider));
+		g_string_append_c(out, '\n');
+	}
+	g_string_append_printf(out, "idle_waits: %u\ncrimes: %u\nreloads: %u\n", self->memory.idle_waits,
+	                       self->memory.crimes, self->memory.reloads);
+	g_string_append(out, "last:\n");
+	for (i = 0; i < 12 && i < g_queue_get_length(&self->decisions); i++) {
+		g_string_append(out, "  - ");
+		yaml_string(out, g_queue_peek_nth(&self->decisions, i));
+		g_string_append_c(out, '\n');
+	}
+	return g_string_free(out, FALSE);
+}
+
+gchar *
+lf_brain_dup_facts(LfBrain *self)
+{
+	g_return_val_if_fail(LF_IS_BRAIN(self), NULL);
+
+	if (self->session != NULL && self->state != LF_BRAIN_STATE_PLAYING)
+		lf_brain_sense(self, &self->facts);
+	return lf_brain_facts_to_json(&self->facts, &self->goal);
+}
+
+gchar *
+lf_brain_run_command(
+	LfBrain      *self,
+	const gchar  *line,
+	GError      **error
+){
+	g_auto(GStrv) words = NULL;
+	const gchar *verb;
+	const gchar *rest;
+
+	g_return_val_if_fail(LF_IS_BRAIN(self), NULL);
+
+	line = line != NULL ? line : "";
+	while (*line == ' ')
+		line++;
+	words = g_strsplit(line, " ", 2);
+	verb = words[0] != NULL && *words[0] != '\0' ? words[0] : "status";
+	rest = words[0] != NULL && words[1] != NULL ? words[1] : NULL;
+	if (g_strcmp0(verb, "start") == 0) {
+		if (!lf_brain_start(self, rest != NULL && *rest != '\0' ? rest : NULL, error))
+			return NULL;
+		return g_strdup_printf("brain: playing for '%s'", self->goal.text);
+	}
+	if (g_strcmp0(verb, "stop") == 0) {
+		lf_brain_stop(self);
+		return g_strdup("brain: stopped");
+	}
+	if (g_strcmp0(verb, "status") == 0)
+		return lf_brain_dup_status(self);
+	if (g_strcmp0(verb, "facts") == 0)
+		return lf_brain_dup_facts(self);
+	if (g_strcmp0(verb, "decisions") == 0) {
+		GString *out = g_string_new(NULL);
+		guint i;
+
+		for (i = 0; i < g_queue_get_length(&self->decisions); i++)
+			g_string_append_printf(out, "%s\n", (const gchar *)g_queue_peek_nth(&self->decisions, i));
+		return g_string_free(out, FALSE);
+	}
+	g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA,
+	            "brain: unknown command '%s' (start [GOAL], stop, status, facts, decisions)", verb);
+	return NULL;
+}
+
+/* =========================================================================
+ * Replay
+ * ========================================================================= */
+
+/* a request without its model, as the key the replay answers by */
+static gchar *
+replay_key(JsonNode *request)
+{
+	g_autoptr(JsonNode) copy = NULL;
+
+	if (request == NULL || !JSON_NODE_HOLDS_OBJECT(request))
+		return NULL;
+	copy = json_node_copy(request);
+	json_object_remove_member(json_node_get_object(copy), "model");
+	return json_to_string(copy, FALSE);
+}
+
+static gchar *
+replay_answer(
+	LrgDecider   *decider,
+	const gchar  *request_json,
+	gpointer      user_data,
+	GError      **error
+){
+	GHashTable *answers = user_data;
+	g_autoptr(JsonNode) request = NULL;
+	g_autofree gchar *key = NULL;
+	const gchar *answer;
+
+	(void)decider;
+	request = json_from_string(request_json, error);
+	if (request == NULL)
+		return NULL;
+	key = replay_key(request);
+	answer = key != NULL ? g_hash_table_lookup(answers, key) : NULL;
+	if (answer == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "replay: the journal never answered this request");
+		return NULL;
+	}
+	return g_strdup(answer);
+}
+
+gpointer
+lf_brain_replay_decider_new(
+	const gchar  *journal,
+	GError      **error
+){
+	g_autofree gchar *contents = NULL;
+	g_auto(GStrv) lines = NULL;
+	GHashTable *answers;
+	guint i;
+
+	g_return_val_if_fail(journal != NULL, NULL);
+
+	if (!g_file_get_contents(journal, &contents, NULL, error))
+		return NULL;
+	answers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	lines = g_strsplit(contents, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++) {
+		g_autoptr(JsonNode) node = NULL;
+		JsonObject *object;
+		gchar *key;
+
+		if (*lines[i] == '\0')
+			continue;
+		node = json_from_string(lines[i], NULL);
+		if (node == NULL || !JSON_NODE_HOLDS_OBJECT(node))
+			continue;
+		object = json_node_get_object(node);
+		if (!json_object_has_member(object, "request") || !json_object_has_member(object, "response"))
+			continue;
+		key = replay_key(json_object_get_member(object, "request"));
+		if (key == NULL)
+			continue;
+		g_hash_table_replace(answers, key, json_to_string(json_object_get_member(object, "response"), FALSE));
+	}
+	if (g_hash_table_size(answers) == 0) {
+		g_hash_table_unref(answers);
+		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "replay: %s holds no answers", journal);
+		return NULL;
+	}
+	return lrg_decider_new_scripted(replay_answer, answers, (GDestroyNotify)g_hash_table_unref);
+}

@@ -1413,6 +1413,22 @@ autoplay:
   # With death.mode respawn or spirit, autoplay brings the player back and goes on this many times; a death more (and any death with death.mode classic) stops it (M22) [0 .. 1000] [0 .. 1000]
   max-deaths: 0
 
+brain:
+  # The decision model the brain asks (M24): typesafe (TypeSafe's Jev; jev is the same), ollama, laya, or auto (Jev when TYPESAFE_API_KEY is set, else Ollama)
+  provider: "auto"
+  # The provider's model (jev-latest, jev-1.14.0, tev1, ...); empty: the provider's default (M24)
+  model: ""
+  # A JSON-lines file every question the brain asks and its answer are appended to (the training journal, docs/brain/training.org); empty: $XDG_STATE_HOME/librefall/brain.jsonl, none: no journal (M24)
+  journal: ""
+  # What the brain plays for when it starts without one (docs/brain/goals.org): play, opening, guild:NAME, daedra:NAME, mainquest, ending:NAME (M24)
+  goal: "play"
+  # Game seconds between two of the brain's decisions while nothing it started is running (M24) [0.05 .. 10] [0.05 .. 10]
+  think-seconds: 0.25
+  # Real seconds the brain holds the game for an answer it needs before it goes on without it (M24) [1 .. 600] [1 .. 600]
+  answer-timeout: 60
+  # A brain journal the brain answers every question from instead of asking a model (a replay of a tuned run: make test-brain-replay); empty: ask the model (M24)
+  replay: ""
+
 look:
   # Directory of frames for horse, dog, pig, cow, cat, camel and seagull (Textures/201_<record>-<frame>.png), overlaid over the game's sprites and any mounted pack, as many frames as it holds. Empty uses the installed reanimated-animals pack, else the game's sprites. A path that is set and missing or not a directory is an error at session start (M23)
   animal-frames: ""

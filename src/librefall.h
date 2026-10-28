@@ -819,6 +819,8 @@
 #include "control/lf-control.h"
 #include "control/lf-autoplay.h"
 
+/* M24: the brain, a decision model that plays the game */
+#include "brain/lf-brain.h"
 /* M22 (U22.2): the MCP server, AI agents playing a character */
 #include "mcp/lf-mcp-server.h"
 

@@ -1,0 +1,15 @@
+#+title: Brain
+#+description: The brain (M24): a decision model (TypeSafe's Jev, a local Ollama model, a replayed journal) plays the game towards a goal, headless and silent, through the player's own paths
+#+authors: Zach Podbielniak
+#+categories: librefall brain ai m24
+#+created: 2026-10-27T22:00:00-04:00
+#+updated: 2026-10-27T22:00:00-04:00
+#+version: 0.1.0
+
+How the game plays itself towards a goal with a decision model reading its text: the port of librewow's brain onto libregnum's decision layer (=LrgDecider=, =LrgDecisionBrain=), headless first.
+
+- [[file:brain.org][brain.org]]: what it is, the loop (sense, ask, decide, act), the table, the hands, holding the game for an answer, the commands, the settings, the files
+- [[file:goals.org][goals.org]]: the goals (=play=, =opening=, =guild:NAME=, =daedra:NAME=, =mainquest=, =ending:NAME=) and the stages of each
+- [[file:questions.org][questions.org]]: the questions asked of the model, their wording, what the table reads from the answers
+- [[file:training.org][training.org]]: "training": the journal-driven tuning loop (=make brain-train=), the scoreboard, the replays (=make test-brain-replay=), what is kept where
+- [[file:scenarios.org][scenarios.org]]: the brain's certification scenarios (=tests/brain=, =make test-brain-certify=), their checks and their status

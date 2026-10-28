@@ -608,6 +608,13 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =autoplay.rest-below= | integer | =40= | 0 .. 100 | Autoplay rests until healed when health falls below this percent and no foe is within 20 metres; 0 never rests (M22) [0 .. 100] |
 | =autoplay.max-minutes= | integer | =0= | 0 .. 100000 | Autoplay stops after this many minutes of simulation (real minutes at time-scale 1); 0: no limit (M22) [0 .. 100000] |
 | =autoplay.max-deaths= | integer | =0= | 0 .. 1000 | With death.mode respawn or spirit, autoplay brings the player back and goes on this many times; a death more (and any death with death.mode classic) stops it (M22) [0 .. 1000] |
+| =brain.provider= | string | ="auto"= |  | The decision model the brain asks (M24): typesafe (TypeSafe's Jev; jev is the same), ollama, laya, or auto (Jev when TYPESAFE_API_KEY is set, else Ollama) |
+| =brain.model= | string | =""= |  | The provider's model (jev-latest, jev-1.14.0, tev1, ...); empty: the provider's default (M24) |
+| =brain.journal= | string | =""= |  | A JSON-lines file every question the brain asks and its answer are appended to (the training journal, docs/brain/training.org); empty: $XDG_STATE_HOME/librefall/brain.jsonl, none: no journal (M24) |
+| =brain.goal= | string | ="play"= |  | What the brain plays for when it starts without one (docs/brain/goals.org): play, opening, guild:NAME, daedra:NAME, mainquest, ending:NAME (M24) |
+| =brain.think-seconds= | number | =0.25= | 0.05 .. 10 | Game seconds between two of the brain's decisions while nothing it started is running (M24) [0.05 .. 10] |
+| =brain.answer-timeout= | integer | =60= | 1 .. 600 | Real seconds the brain holds the game for an answer it needs before it goes on without it (M24) [1 .. 600] |
+| =brain.replay= | string | =""= |  | A brain journal the brain answers every question from instead of asking a model (a replay of a tuned run: make test-brain-replay); empty: ask the model (M24) |
 | =multibox.box= | integer | =0= | 0 .. 10 | The box number librefall --multibox gave this client (it connects to the launcher's box controller: its slot, render scale, frame rate cap, label and /box commands); 0: not a box |
 | =multibox.layout= | string | ="auto"= |  | The multibox layout of a --multibox launch: auto (chosen by the main output's resolution and aspect ratio) or a layout's name (tall-16x18, wide-16x9, ultrawide-21x9, superwide-32x9, dual-monitor, fallback, or one of multibox-layouts/*.yaml in the configuration directory) |
 | =multibox.placement= | string | ="auto"= |  | How a --multibox launch places its windows: auto (gowl when its IPC socket answers, else sway through swaymsg, else none), gowl, sway, or none (each client sizes, and where the system allows moves, its own window) |

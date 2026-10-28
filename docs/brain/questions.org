@@ -1,0 +1,28 @@
+#+title: The brain's questions
+#+description: What the brain asks its decision model, in which words, and what the table reads from the answers
+#+authors: Zach Podbielniak
+#+categories: librefall brain ai m24
+#+created: 2026-10-27T22:00:00-04:00
+#+updated: 2026-10-27T22:00:00-04:00
+#+version: 0.1.0
+
+The model is asked only what reading the game's text decides (=lf-brain-ask.c=).  Every request carries the facts as its state (=lf_brain_facts_to_json()=): the goal, the character (name, class, level, gold, health), the place (space, location, region, hour), the foes near (name, level, metres), the quest log (title, newest journal step, objective), the goal guild's membership and standing, the last quest message.  A question without an answer (a timeout, an error) falls back as the table says, and the journal keeps the error.
+
+| Topic | Kind | Asked when | The table reads | Without an answer |
+|-------+------+------------+-----------------+-------------------|
+| =class= | Choice of the eighteen classic classes, each described | a character is to be created | the class picked from the list | Spellsword |
+| =prompt= | Noul "should the player answer yes?" over the prompt's own words and the goal | a quest's yes/no question is on the screen | yes from 0.5 | yes |
+| =crime= | Choice: pickpocketing, murder, none | a guild that finds the player is the goal, before its letter | the crime committed; none fails the goal | asked again |
+| =flee= | Noul "too strong to fight on?" | foes near, health under 50 %, inside, out of god mode | flight from 0.7 | fight |
+| =offer= | Noul "does this work serve the goal?" | (=lf_brain_ask_offer()=, for offers with text) | taken from 0.5 | taken |
+
+* Wording
+
+The questions name the game ("The Elder Scrolls II: Daggerfall"), say what yes and no mean as situations (the Noul's criteria), and quote the game's text verbatim: the prompt's lines, the offer's message.  The prompt's criteria:
+
+- yes: answering yes takes on the work, accepts the offer, agrees, or moves the story the goal follows on;
+- no: answering yes would refuse the goal's side, betray the goal's faction, or take the story away from the goal (another ending, another faction's side).
+
+* Measured
+
+From the first live runs on Jev (=jev-latest=, the opening goal, seed 1): the tutorial's prompts answered yes at 0.77 .. 0.93; a Spellsword picked for the opening.  [[file:training.org][training.org]] keeps the scoreboards.

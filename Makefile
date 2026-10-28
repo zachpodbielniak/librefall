@@ -88,7 +88,7 @@ GEN_BIG_CONTENT_H := $(OUTDIR)/gen/lf-big-content-data.h
 # Top-level targets
 # =============================================================================
 
-.PHONY: all deps lib bin tools tests test test-arena2 test-play test-play-scripts test-play-crux test-certify test-window gir check-deps help regen
+.PHONY: all deps lib bin tools tests test test-arena2 test-play test-play-scripts test-play-crux test-certify test-window gir check-deps help regen test-brain-certify brain-train test-brain-replay
 
 all: check-deps deps
 	@$(MAKE) --no-print-directory lib bin tools
@@ -280,6 +280,68 @@ test-certify: bin
 	@if [ -z "$(CERTIFY_SCRIPTS)" ]; then echo "No tests/certify/*.lua scripts."; fi; \
 	$(RUN_PARALLEL) $(TEST_JOBS) CERTIFY "Certification scripts" $(CERTIFY_SCRIPTS) -- \
 		$(abspath $(BIN)) $(CERTIFY_FLAGS) --saves-dir @SAVES@ --script @ITEM@
+
+# M24: the brain (src/brain/, docs/brain/) plays the certifications.
+# Each tests/brain/*.lua names a goal (the opening, a guild, the main
+# quest, an ending), lets the brain play it from a new game headless and
+# silent, and checks the certification's end states; the harness's
+# actions refuse while the brain plays.  Items are SCRIPT:SEED.
+#
+#   test-brain-certify   one round with the live model (brain.provider;
+#                        TypeSafe's Jev needs TYPESAFE_API_KEY): journals,
+#                        logs and statuses in BRAIN_OUT
+#   brain-train          BRAIN_ROUNDS rounds of it, a scoreboard each
+#                        (tools/lf-brain-score.sh); the journals of the
+#                        runs that passed are kept in BRAIN_JOURNALS
+#   test-brain-replay    every scenario that has a kept journal, answered
+#                        from it (no model, no network: deterministic)
+#
+# The journals hold the game's own text: they stay on this machine
+# (BRAIN_JOURNALS), never in the repository.
+BRAIN_ALL := $(sort $(wildcard tests/brain/*.lua))
+BRAIN_SCENARIOS ?= $(BRAIN_ALL)
+BRAIN_SEEDS ?= 1
+BRAIN_ROUNDS ?= 1
+BRAIN_FRAMES ?= 3000000
+BRAIN_OPTIONS ?=
+BRAIN_JOBS ?= $(TEST_JOBS)
+BRAIN_TRAIN_DIR ?= build/brain-train
+BRAIN_OUT ?= $(BRAIN_TRAIN_DIR)/latest
+BRAIN_JOURNALS ?= $(HOME)/.local/state/librefall/brain
+BRAIN_ITEMS = $(foreach s,$(BRAIN_SCENARIOS),$(foreach n,$(BRAIN_SEEDS),$(s):$(n)))
+BRAIN_ENV = LIBREFALL=$(abspath $(BIN)) BRAIN_FRAMES=$(BRAIN_FRAMES) BRAIN_OPTIONS="$(BRAIN_OPTIONS)"
+
+test-brain-certify: bin
+	@if [ -z "$$TYPESAFE_API_KEY" ] && [ -z "$$OLLAMA_HOST" ]; then \
+		echo "test-brain-certify: no model (TYPESAFE_API_KEY or OLLAMA_HOST): skipped"; exit 0; fi; \
+	$(BRAIN_ENV) BRAIN_OUT=$(abspath $(BRAIN_OUT)) \
+	$(RUN_PARALLEL) $(BRAIN_JOBS) BRAIN "Brain scenarios" $(BRAIN_ITEMS) -- \
+		$(CURDIR)/tests/brain/run-scenario.sh live @ITEM@ @SAVES@; \
+	status=$$?; $(CURDIR)/tools/lf-brain-score.sh $(abspath $(BRAIN_OUT)) > $(abspath $(BRAIN_OUT))/scoreboard.yaml; \
+	echo "Scoreboard: $(BRAIN_OUT)/scoreboard.yaml"; exit $$status
+
+brain-train: bin
+	@status=0; for round in $$(seq 1 $(BRAIN_ROUNDS)); do \
+		out=$(abspath $(BRAIN_TRAIN_DIR))/round-$$(date +%Y%m%dT%H%M%S)-$$round; \
+		echo "== brain training round $$round of $(BRAIN_ROUNDS): $$out"; \
+		$(MAKE) --no-print-directory test-brain-certify BRAIN_OUT=$$out || status=1; \
+		mkdir -p $(BRAIN_JOURNALS); \
+		for exit_file in $$out/*.exit; do \
+			[ -e "$$exit_file" ] || continue; \
+			if [ "$$(cat $$exit_file)" = "0" ]; then cp -- "$${exit_file%.exit}.jsonl" $(BRAIN_JOURNALS)/; fi; \
+		done; \
+		yq '.totals' $$out/scoreboard.yaml; \
+	done; exit $$status
+
+test-brain-replay: bin
+	@items=""; for item in $(BRAIN_ITEMS); do \
+		name=$$(basename "$${item%:*}" .lua)-$${item##*:}; \
+		if [ -s "$(BRAIN_JOURNALS)/$$name.jsonl" ]; then items="$$items $$item"; \
+		else echo "  BRAIN   $$item: no journal in $(BRAIN_JOURNALS): skipped"; fi; \
+	done; \
+	$(BRAIN_ENV) BRAIN_JOURNALS=$(BRAIN_JOURNALS) \
+	$(RUN_PARALLEL) $(BRAIN_JOBS) BRAIN "Brain replays" $$items -- \
+		$(CURDIR)/tests/brain/run-scenario.sh replay @ITEM@ @SAVES@
 
 # Regenerate files derived from the LfConfig schema.  test-config fails
 # when data/default-config.yaml drifts from the schema.

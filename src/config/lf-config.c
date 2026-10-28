@@ -21,7 +21,7 @@
 static const gchar * const property_sections[] = {
 	"arena2", "video", "camera", "controls", "world", "world-pack", "start", "travel", "map", "audio", "ui",
 	"enhancements", "magic", "quests", "macros", "achievements", "colour", "explore", "steeds", "loot", "foes", "progression", "death", "arrows", "combat", "wallet", "supply", "ai", "delves", "professions", "fishing", "worldquests", "hunts", "gates", "world-bosses", "estate", "business", "invest", "living", "survival", "law", "activities", "weather", "vr", "a11y", "sea", "bots", "bigcontent", "controller", "transmog", "photo", "saves", "mods", "debug",
-	"replacements", "dfmod", "assets", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", "look",
+	"replacements", "dfmod", "assets", "morrowind", "online", "multibox", "sandbox", "economy", "control", "autoplay", "brain", "look",
 	"guilds", "rules", NULL
 };
 
@@ -753,6 +753,14 @@ enum {
 	PROP_AUTOPLAY_REST_BELOW,
 	PROP_AUTOPLAY_MAX_MINUTES,
 	PROP_AUTOPLAY_MAX_DEATHS,
+	/* brain: (M24, the decision model that plays: src/brain/) */
+	PROP_BRAIN_PROVIDER,
+	PROP_BRAIN_MODEL,
+	PROP_BRAIN_JOURNAL,
+	PROP_BRAIN_GOAL,
+	PROP_BRAIN_THINK_SECONDS,
+	PROP_BRAIN_ANSWER_TIMEOUT,
+	PROP_BRAIN_REPLAY,
 	/* multibox: (M22 U22.3, layouts and the box controller) */
 	PROP_MULTIBOX_BOX,
 	PROP_MULTIBOX_LAYOUT,
@@ -7288,6 +7296,76 @@ lf_config_class_init(LfConfigClass *klass)
 		"With death.mode respawn or spirit, autoplay brings the player back and goes on this many times; a "
 		"death more (and any death with death.mode classic) stops it (M22) [0 .. 1000]",
 		0, 1000, 0, RW_FLAGS);
+
+	/**
+	 * LfConfig:brain-provider:
+	 *
+	 * M24: the decision model the brain asks (lrg_decider_new()).
+	 */
+	properties[PROP_BRAIN_PROVIDER] = g_param_spec_string("brain-provider", NULL,
+		"The decision model the brain asks (M24): typesafe (TypeSafe's Jev; jev is the same), ollama, "
+		"laya, or auto (Jev when TYPESAFE_API_KEY is set, else Ollama)",
+		"auto", RW_FLAGS);
+
+	/**
+	 * LfConfig:brain-model:
+	 *
+	 * M24: the model of the provider.
+	 */
+	properties[PROP_BRAIN_MODEL] = g_param_spec_string("brain-model", NULL,
+		"The provider's model (jev-latest, jev-1.14.0, tev1, ...); empty: the provider's default (M24)",
+		"", RW_FLAGS);
+
+	/**
+	 * LfConfig:brain-journal:
+	 *
+	 * M24: where the brain writes its questions and answers.
+	 */
+	properties[PROP_BRAIN_JOURNAL] = g_param_spec_string("brain-journal", NULL,
+		"A JSON-lines file every question the brain asks and its answer are appended to (the training "
+		"journal, docs/brain/training.org); empty: $XDG_STATE_HOME/librefall/brain.jsonl, none: no "
+		"journal (M24)",
+		"", RW_FLAGS);
+
+	/**
+	 * LfConfig:brain-goal:
+	 *
+	 * M24: what the brain plays for when started without a goal.
+	 */
+	properties[PROP_BRAIN_GOAL] = g_param_spec_string("brain-goal", NULL,
+		"What the brain plays for when it starts without one (docs/brain/goals.org): play, opening, "
+		"guild:NAME, daedra:NAME, mainquest, ending:NAME (M24)",
+		"play", RW_FLAGS);
+
+	/**
+	 * LfConfig:brain-think-seconds:
+	 *
+	 * M24: how often the brain thinks.
+	 */
+	properties[PROP_BRAIN_THINK_SECONDS] = g_param_spec_double("brain-think-seconds", NULL,
+		"Game seconds between two of the brain's decisions while nothing it started is running (M24) "
+		"[0.05 .. 10]",
+		0.05, 10.0, 0.25, RW_FLAGS);
+
+	/**
+	 * LfConfig:brain-answer-timeout:
+	 *
+	 * M24: how long the brain waits for an answer it needs.
+	 */
+	properties[PROP_BRAIN_ANSWER_TIMEOUT] = g_param_spec_int("brain-answer-timeout", NULL,
+		"Real seconds the brain holds the game for an answer it needs before it goes on without it "
+		"(M24) [1 .. 600]",
+		1, 600, 60, RW_FLAGS);
+
+	/**
+	 * LfConfig:brain-replay:
+	 *
+	 * M24: a journal the brain answers from instead of a model.
+	 */
+	properties[PROP_BRAIN_REPLAY] = g_param_spec_string("brain-replay", NULL,
+		"A brain journal the brain answers every question from instead of asking a model (a replay of a "
+		"tuned run: make test-brain-replay); empty: ask the model (M24)",
+		"", RW_FLAGS);
 
 	/**
 	 * LfConfig:multibox-box:

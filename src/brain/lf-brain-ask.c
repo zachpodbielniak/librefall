@@ -1,0 +1,334 @@
+/*
+ * lf-brain-ask.c - the questions the brain asks its decision model
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M24.  The model is asked only what reading the game's text decides;
+ * the table (lf-brain-decide.c) decides everything else.  The topics
+ * (one question in flight each, answers cached by libregnum's
+ * #LrgDecisionBrain, every question and answer journalled):
+ *
+ *   class     the character's class for the goal (a Choice of the
+ *             eighteen classic classes)
+ *   prompt    a quest's yes/no question on the screen: does the goal
+ *             want "yes" (a Noul over the prompt's own words)
+ *   crime     what makes a guild that finds the player write to them
+ *             (a Choice: pickpocketing, murder, none)
+ *   flee      the foes near are too much to fight (a Noul; never asked
+ *             in god mode)
+ *   spell     which spell harms a foe blades do not (a Choice of the
+ *             spellbook's spells and none)
+ *   offer     the work a person offers serves the goal (a Noul;
+ *             lf_brain_ask_offer(), from the hands)
+ *
+ * Every question is asked synchronously (lf_brain_ask_sync()): the game
+ * holds until the answer is in, so the same answers make the same run.
+ */
+
+#include "brain/lf-brain-private.h"
+
+#include <string.h>
+
+/* the eighteen classic classes, in CLASS*.CFG order */
+static const gchar *const classes[] = {
+	"Mage", "Spellsword", "Battlemage", "Sorcerer", "Healer", "Nightblade", "Bard", "Burglar", "Rogue",
+	"Acrobat", "Thief", "Assassin", "Monk", "Archer", "Ranger", "Barbarian", "Warrior", "Knight", NULL
+};
+
+static const gchar *const class_descriptions[] = {
+	"a scholar of every school of magic, weak in arms",
+	"a fighter who also casts spells",
+	"a war wizard: destruction magic and some arms",
+	"a caster who absorbs magicka rather than regaining it",
+	"a priestly caster of restoration",
+	"a stealthy killer with illusion magic",
+	"a charming jack of all trades",
+	"a burglar: lockpicking and climbing",
+	"a cunning blade for hire",
+	"an agile climber and jumper",
+	"a pickpocket and lockpick of the guilds of thieves",
+	"a killer for hire, of the dark brotherhoods",
+	"an unarmed fighter of discipline",
+	"a fighter with the bow, at home in temples of hunters",
+	"a woodsman with the bow and blade",
+	"a strong, wild fighter",
+	"a soldier, master of every weapon",
+	"a noble warrior of the knightly orders, in heavy armour",
+	NULL
+};
+
+#define CLASS_QUESTION \
+	"The player is about to create a character for this goal in The Elder Scrolls II: Daggerfall: %s. " \
+	"Which class makes the goal easiest to reach? A guild, temple or knightly order takes members who " \
+	"suit it: magic for the Mages Guild, arms for the Fighters Guild and the knightly orders, stealth " \
+	"for the Thieves Guild and the Dark Brotherhood."
+
+#define PROMPT_QUESTION \
+	"In The Elder Scrolls II: Daggerfall a quest asks the player this yes/no question on the screen:\n\n" \
+	"%s\n\nThe player's goal is: %s. Should the player answer yes?"
+
+#define PROMPT_YES \
+	"Answering yes takes on the work, accepts the offer, agrees, or moves the story the goal follows on."
+
+#define PROMPT_NO \
+	"Answering yes would refuse the goal's side, betray the goal's faction, or take the story away " \
+	"from the goal (another ending, another faction's side)."
+
+#define CRIME_QUESTION \
+	"In The Elder Scrolls II: Daggerfall the player wants to join %s, a guild that is never joined at a " \
+	"hall: it notices a criminal and sends an invitation. Which crime, committed often enough in a town, " \
+	"makes this guild send its letter?"
+
+#define FLEE_QUESTION \
+	"The player (level %d, %d%% health) is in a fight with the foes listed. Are they too strong to " \
+	"fight on, so that the player should run for the exit?"
+
+#define OFFER_QUESTION \
+	"In The Elder Scrolls II: Daggerfall a member of %s offers the player this work:\n\n%s\n\n" \
+	"The player's goal is: %s. Does taking this work serve the goal?"
+
+/* a request over the facts' state */
+static LrgDecisionRequest *
+new_request(
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal
+){
+	LrgDecisionRequest *request;
+	g_autofree gchar *state = NULL;
+
+	request = lrg_decision_request_new();
+	state = lf_brain_facts_to_json(facts, goal);
+	(void)lrg_decision_request_set_state_json(request, state, NULL);
+	return request;
+}
+
+/* --- the class --- */
+
+static void
+ask_class(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	LfBrainJudgments   *judgments
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *question = NULL;
+	const gchar *pick;
+
+	if (judgments->chargen_class != NULL)
+		return;
+	request = new_request(facts, goal);
+	question = g_strdup_printf(CLASS_QUESTION, goal->text);
+	if (!lrg_decision_request_add_choice(request, "class", question, classes, class_descriptions, &error)) {
+		g_warning("brain: class: %s", error->message);
+		judgments->chargen_class = g_strdup("Spellsword");
+		return;
+	}
+	answer = lf_brain_ask_sync(self, "class", request, &error);
+	pick = answer != NULL ? lrg_judgments_get_choice(answer, "class") : NULL;
+	if (pick == NULL || !g_strv_contains(classes, pick)) {
+		g_message("brain: class: %s; a Spellsword then", error != NULL ? error->message : "no answer");
+		pick = "Spellsword";
+	}
+	judgments->chargen_class = g_strdup(pick);
+}
+
+/* --- the prompt --- */
+
+static void
+ask_prompt(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	LfBrainJudgments   *judgments
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *question = NULL;
+
+	if (judgments->prompt_id == facts->prompt_id && judgments->prompt_yes >= 0.0)
+		return;
+	request = new_request(facts, goal);
+	question = g_strdup_printf(PROMPT_QUESTION, facts->prompt_text, goal->text);
+	if (!lrg_decision_request_add_noul(request, "yes", question, PROMPT_YES, PROMPT_NO, &error)) {
+		g_warning("brain: prompt: %s", error->message);
+		return;
+	}
+	answer = lf_brain_ask_sync(self, "prompt", request, &error);
+	judgments->prompt_id = facts->prompt_id;
+	judgments->prompt_yes = answer != NULL ? lrg_judgments_get_noul(answer, "yes") : -1.0;
+	if (judgments->prompt_yes < 0.0) {
+		/* no answer: a quest's question is a yes more often than not */
+		g_message("brain: prompt: %s; yes then", error != NULL ? error->message : "no answer");
+		judgments->prompt_yes = 1.0;
+	}
+}
+
+/* --- the crime of an initiation --- */
+
+static void
+ask_crime(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	LfBrainJudgments   *judgments
+){
+	static const gchar *const crimes[] = { "pickpocketing", "murder", "none", NULL };
+	static const gchar *const descriptions[] = {
+		"picking the pockets of passers-by in the streets",
+		"killing townspeople",
+		"no crime: the guild is joined some other way",
+		NULL
+	};
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *question = NULL;
+	const gchar *pick;
+
+	if (judgments->crime != NULL)
+		return;
+	request = new_request(facts, goal);
+	question = g_strdup_printf(CRIME_QUESTION, goal->name);
+	if (!lrg_decision_request_add_choice(request, "crime", question, crimes, descriptions, &error)) {
+		g_warning("brain: crime: %s", error->message);
+		return;
+	}
+	answer = lf_brain_ask_sync(self, "crime", request, &error);
+	pick = answer != NULL ? lrg_judgments_get_choice(answer, "crime") : NULL;
+	if (pick == NULL) {
+		g_message("brain: crime: %s", error != NULL ? error->message : "no answer");
+		return;
+	}
+	judgments->crime = g_strdup(g_strcmp0(pick, "none") == 0 ? "" : pick);
+}
+
+/* --- fleeing --- */
+
+static void
+ask_flee(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	LfBrainJudgments   *judgments
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *question = NULL;
+
+	judgments->flee = -1.0;
+	if (facts->god_mode || facts->n_foes == 0 || facts->health >= 0.5 || facts->space == LF_SPACE_EXTERIOR)
+		return;
+	request = new_request(facts, goal);
+	question = g_strdup_printf(FLEE_QUESTION, facts->level, (gint)(facts->health * 100.0));
+	if (!lrg_decision_request_add_noul(request, "flee", question,
+	                                   "the foes outnumber or outlevel a wounded player",
+	                                   "the player can win this fight", &error))
+		return;
+	answer = lf_brain_ask_sync(self, "flee", request, &error);
+	if (answer != NULL)
+		judgments->flee = lrg_judgments_get_noul(answer, "flee");
+}
+
+/* --- a spell for a foe blades do not hurt --- */
+
+#define SPELL_QUESTION \
+	"In The Elder Scrolls II: Daggerfall the player fights a %s that weapons do not hurt. Which of the " \
+	"player's spells harms it? Pick none when no spell of the list does damage."
+
+static void
+ask_spell(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	LfBrainJudgments   *judgments
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) options = NULL;
+	g_autofree gchar *question = NULL;
+	const LfBrainFoe *foe = &facts->foes[0];
+	const gchar *pick;
+	guint i;
+
+	if (g_strcmp0(judgments->spell_foe, foe->name) == 0)
+		return;
+	g_free(judgments->spell_foe);
+	g_free(judgments->spell);
+	judgments->spell_foe = g_strdup(foe->name);
+	judgments->spell = g_strdup("");
+	if (facts->n_spells == 0)
+		return;
+	options = g_ptr_array_new();
+	for (i = 0; i < facts->n_spells; i++)
+		if (!g_ptr_array_find_with_equal_func(options, facts->spells[i].name, g_str_equal, NULL))
+			g_ptr_array_add(options, (gpointer)facts->spells[i].name);
+	g_ptr_array_add(options, (gpointer)"none");
+	g_ptr_array_add(options, NULL);
+	request = new_request(facts, goal);
+	question = g_strdup_printf(SPELL_QUESTION, foe->name);
+	if (!lrg_decision_request_add_choice(request, "spell", question, (const gchar * const *)options->pdata,
+	                                     NULL, &error)) {
+		g_warning("brain: spell: %s", error->message);
+		return;
+	}
+	answer = lf_brain_ask_sync(self, "spell", request, &error);
+	pick = answer != NULL ? lrg_judgments_get_choice(answer, "spell") : NULL;
+	if (pick != NULL && g_strcmp0(pick, "none") != 0) {
+		g_free(judgments->spell);
+		judgments->spell = g_strdup(pick);
+	}
+	g_message("brain: a spell for %s: %s", foe->name, *judgments->spell != '\0' ? judgments->spell : "none");
+}
+
+gboolean
+lf_brain_ask(
+	LfBrain                *self,
+	LrgDecisionBrain       *questions,
+	const LfBrainFacts     *facts,
+	const LfBrainGoal      *goal,
+	LfBrainJudgments       *judgments
+){
+	(void)questions;
+	if (facts->chargen)
+		ask_class(self, facts, goal, judgments);
+	if (facts->prompt)
+		ask_prompt(self, facts, goal, judgments);
+	if (lf_brain_goal_by_initiation(goal) && !facts->member && facts->goal_uid == 0)
+		ask_crime(self, facts, goal, judgments);
+	if (facts->n_foes > 0 && facts->foes[0].immune)
+		ask_spell(self, facts, goal, judgments);
+	if (facts->n_foes > 0)
+		ask_flee(self, facts, goal, judgments);
+	return FALSE;
+}
+
+gdouble
+lf_brain_ask_offer(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	const gchar        *offer
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *question = NULL;
+	gdouble yes;
+
+	request = new_request(facts, goal);
+	question = g_strdup_printf(OFFER_QUESTION, goal->name != NULL ? goal->name : "a guild", offer, goal->text);
+	if (!lrg_decision_request_add_noul(request, "take", question,
+	                                   "the work is the guild's own and the goal is to play it",
+	                                   "the work works against the goal", &error))
+		return 1.0;
+	answer = lf_brain_ask_sync(self, "offer", request, &error);
+	yes = answer != NULL ? lrg_judgments_get_noul(answer, "take") : -1.0;
+	return yes < 0.0 ? 1.0 : yes;
+}

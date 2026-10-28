@@ -1,0 +1,513 @@
+/*
+ * lf-brain-private.h - the brain's facts, goals, actions and decisions
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M24.  The brain (lf-brain.h, docs/brain/) plays in a loop:
+ *
+ *   sense     LfBrainFacts from what the player sees (the control
+ *             layer's status and quests observers, the quest log's
+ *             objectives and waypoints, the prompt on the screen)
+ *   ask       the decision model's judgments only a reader of the
+ *             game's text can make (lf-brain-ask.c): kept in
+ *             LfBrainJudgments
+ *   decide    lf_brain_decide(): a pure table of priorities over the
+ *             facts, the judgments, the goal and the brain's memory of
+ *             what it tried (lf-brain-decide.c)
+ *   act       the decision through the player's own paths
+ *             (lf-brain-act.c): control commands (the agent's walks,
+ *             the travel map, the conversation, fights, loot) and the
+ *             game's services (a guild's, a quest item's use)
+ *
+ * lf_brain_decide() is pure: the tests give it facts and get the action
+ * back (tests/test-brain.c).
+ */
+
+#ifndef LF_BRAIN_PRIVATE_H
+#define LF_BRAIN_PRIVATE_H
+
+#include <glib.h>
+#include <json-glib/json-glib.h>
+
+#include "librefall.h"
+
+G_BEGIN_DECLS
+
+/* the quests of the log the brain keeps, at most */
+#define LF_BRAIN_MAX_QUESTS (12)
+/* the hostile units the facts list, at most */
+#define LF_BRAIN_MAX_FOES (8)
+/* the decisions the status keeps */
+#define LF_BRAIN_MAX_DECISIONS (64)
+/* the metres within which a hostile is fought */
+#define LF_BRAIN_FIGHT_RADIUS (16.0)
+/* the metres within which bodies and treasure are looted */
+#define LF_BRAIN_LOOT_RADIUS (10.0)
+/* a "yes" of the model (lrg-decision.h LRG_JUDGMENT_YES) */
+#define LF_BRAIN_YES (0.7)
+/* the times an objective is tried while the quest stays as it is */
+#define LF_BRAIN_OBJECTIVE_TRIES (3)
+/* the same failure in a row before the goal fails on it */
+#define LF_BRAIN_MAX_SAME_FAILURES (40)
+/* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
+#define LF_BRAIN_MAX_IDLE_WAITS (240)
+
+/*
+ * LfBrainGoalKind:
+ * What the brain plays for (docs/brain/goals.org).
+ */
+typedef enum {
+	LF_BRAIN_GOAL_PLAY,      /* free play: the quests of the log, then work from guilds */
+	LF_BRAIN_GOAL_OPENING,   /* the character, the Hold, Daggerfall, Brisienna */
+	LF_BRAIN_GOAL_GUILD,     /* join a guild (service or initiation) and play its first quest */
+	LF_BRAIN_GOAL_DAEDRA,    /* summon a Daedra Prince and play its quest to the artifact */
+	LF_BRAIN_GOAL_MAINQUEST, /* the main quest to the game's completion */
+	LF_BRAIN_GOAL_ENDING     /* the main quest, the Mantella given to one side */
+} LfBrainGoalKind;
+
+/*
+ * LfBrainGoal:
+ * A parsed goal: "guild:The Fighters Guild@Daggerfall" gives kind GUILD,
+ * name "The Fighters Guild", town "Daggerfall".
+ */
+typedef struct {
+	LfBrainGoalKind kind;
+	gchar          *text;     /* as given */
+	gchar          *name;     /* the guild, the Prince, the ending; NULL */
+	gchar          *town;     /* where; NULL: the goal's own default */
+	gchar          *region;   /* the town's region; NULL: the town's name */
+} LfBrainGoal;
+
+/*
+ * LfBrainQuest:
+ * One run of the quest log, with its first objective and the guidance's
+ * waypoint to it.
+ */
+typedef struct {
+	guint64               uid;
+	gchar                *quest;       /* "C0B00Y00" */
+	gchar                *title;
+	gchar                *journal;     /* the newest step, "" without */
+	gboolean              has_objective;
+	LfQuestObjectiveKind  kind;
+	gchar                *objective;   /* "Speak with Lady Brisienna at The Dirty Pit" */
+	gchar                *target;      /* the resource's name, "" unknown */
+	gchar                *task;        /* the objective's task symbol */
+	gint                  n_objectives;
+	LfQuestWaypointStep   step;        /* NONE without a site */
+	gchar                *label;       /* the waypoint's "Exit", "Daggerfall" ... */
+	gfloat                distance;    /* to the waypoint, -1 without */
+	gint                  map_x;
+	gint                  map_y;
+	gboolean              carried;     /* a delivery's item is carried */
+} LfBrainQuest;
+
+/*
+ * LfBrainFoe:
+ * A hostile living unit near the player.
+ */
+typedef struct {
+	gint64   id;
+	gchar    name[64];
+	gfloat   distance;
+	gint     level;
+	gboolean immune;          /* a fight could not hurt its kind: blades do not touch it */
+} LfBrainFoe;
+
+/* the spells the facts list, at most */
+#define LF_BRAIN_MAX_SPELLS (16)
+
+/*
+ * LfBrainSpell:
+ * One spell of the spellbook.
+ */
+typedef struct {
+	gchar name[48];
+	gint  cost;               /* magicka */
+} LfBrainSpell;
+
+/*
+ * LfBrainFacts:
+ * What the brain sensed in one go.  Strings are owned
+ * (lf_brain_facts_clear()).
+ */
+typedef struct {
+	gdouble  clock;           /* session seconds */
+	gboolean have_world;      /* the session runs a world */
+	gboolean chargen;         /* no character yet: the creation waits */
+	LfSpace  space;
+	gchar   *location;        /* "" unknown */
+	gchar   *region;
+	gboolean in_town;         /* the exterior of a town (a city, a village) */
+	gboolean in_tavern;       /* inside a tavern (a room to wait the night in) */
+	gint     hour;
+	gint     day;             /* game days since the start */
+	gint64   game_seconds;    /* the game clock */
+	gboolean night;           /* the streets are empty and haunted (20:00 .. 6:00) */
+	gint     map_x;
+	gint     map_y;
+
+	/* the character */
+	gchar   *name;
+	gchar   *class_name;
+	gint     level;
+	gint     gold;
+	gboolean dead;
+	gdouble  health;          /* 0 .. 1 */
+	gdouble  fatigue;
+	gdouble  magicka;
+	gboolean god_mode;
+
+	/* around */
+	guint      n_foes;
+	LfBrainFoe foes[LF_BRAIN_MAX_FOES];
+	guint      n_loot;         /* bodies and treasure piles with items */
+	gfloat     nearest_loot;   /* metres, -1 without */
+	gint       n_people;       /* persons of the active space */
+	guint      n_spells;
+	LfBrainSpell spells[LF_BRAIN_MAX_SPELLS];
+	gint       magicka_points; /* the magicka the player has */
+
+	/* the screen */
+	gboolean talk_open;
+	gboolean prompt;          /* a quest asks yes or no */
+	guint64  prompt_uid;
+	guint    prompt_id;
+	gchar   *prompt_quest;
+	gchar   *prompt_text;
+	gchar   *message;         /* the newest quest message shown, "" */
+
+	/* the quest log */
+	guint        n_quests;
+	LfBrainQuest quests[LF_BRAIN_MAX_QUESTS];
+	guint64      focus;        /* the run the waypoint follows, 0 none */
+	guint        n_unread;     /* quest items carried and not read yet */
+	gint64       unread[4];    /* their uids */
+
+	/* the goal's faction */
+	gint     faction;         /* 0: the goal names none */
+	gboolean member;
+	gint     rank;
+	gint     reputation;
+	gboolean can_join;
+	gboolean in_hall;         /* inside the goal's guild hall */
+	gboolean hall_open;       /* the hall is open at this hour */
+	gint     crime_tally;     /* toward the guild's letter (initiation) */
+	gboolean crime_letter;    /* the guild means to write */
+
+	/* the goal's quests */
+	guint64  goal_uid;        /* the run the goal plays, 0 none yet */
+	gint     goal_status;     /* 0 none, 1 active, 2 succeeded, 3 failed */
+	gboolean game_completed;  /* an ending played */
+	gchar   *ending;          /* the ending played, "" */
+
+	/* the agent and the brain's own command */
+	gboolean busy;            /* a command or the agent's goal runs */
+} LfBrainFacts;
+
+void
+lf_brain_facts_clear(LfBrainFacts *facts);
+
+/*
+ * LfBrainJudgments:
+ * The model's latest answers the table reads (-1: not asked or no
+ * answer yet).
+ */
+typedef struct {
+	gdouble prompt_yes;       /* the goal wants "yes" to the prompt on the screen */
+	guint   prompt_id;        /* the prompt the answer is about */
+	gdouble flee;             /* the fight is to be fled */
+	gint    objective;        /* the index (quests[]) of the objective to play next, -1 */
+	gdouble accept_offer;     /* the offered work serves the goal */
+	gchar  *offer;            /* the offer the answer is about */
+	gchar  *crime;            /* "pickpocketing", "murder", "" none: what gets the guild's letter */
+	gchar  *chargen_class;    /* the class picked for the goal, NULL */
+	gchar  *spell_foe;        /* the foe the spell answer is about */
+	gchar  *spell;            /* the spell that harms it, "" none */
+} LfBrainJudgments;
+
+void
+lf_brain_judgments_clear(LfBrainJudgments *judgments);
+
+/*
+ * LfBrainActionKind:
+ * What the brain does next; one runs at a time.
+ */
+typedef enum {
+	LF_BRAIN_ACTION_NONE,      /* nothing this time (wait for an answer, a command) */
+	LF_BRAIN_ACTION_CHARGEN,   /* create the character (the goal's class) */
+	LF_BRAIN_ACTION_RELOAD,    /* dead: load the last save */
+	LF_BRAIN_ACTION_ANSWER,    /* answer the prompt: number 0 yes, 1 no */
+	LF_BRAIN_ACTION_FIGHT,     /* fight the foes near */
+	LF_BRAIN_ACTION_CAST,      /* cast the spell (target) at the foe (number its id) */
+	LF_BRAIN_ACTION_FLEE,      /* leave the space (the exit) */
+	LF_BRAIN_ACTION_REST,      /* rest until healed */
+	LF_BRAIN_ACTION_LOOT,      /* take everything from the bodies and treasure near */
+	LF_BRAIN_ACTION_READ,      /* use (read) a quest item: number its uid */
+	LF_BRAIN_ACTION_LEAVE,     /* leave the building or dungeon on foot */
+	LF_BRAIN_ACTION_TRAVEL,    /* fast travel: target the place, extra its region */
+	LF_BRAIN_ACTION_WAIT,      /* pass time: number the hour to wait to */
+	LF_BRAIN_ACTION_ENTER,     /* walk to a building's door and go in: target a name pattern */
+	LF_BRAIN_ACTION_JOIN,      /* join the goal's guild through its service */
+	LF_BRAIN_ACTION_ASK_WORK,  /* ask the guild's people for work and take it */
+	LF_BRAIN_ACTION_FOLLOW,    /* the quest's waypoint: number the run */
+	LF_BRAIN_ACTION_MEET,      /* the person the objective names: click them; number the run */
+	LF_BRAIN_ACTION_TAKE,      /* the item the objective names: loot it; number the run */
+	LF_BRAIN_ACTION_DEFEAT,    /* the objective's foe: fight; number the run */
+	LF_BRAIN_ACTION_DROP,      /* leave the objective's item here; number the run */
+	LF_BRAIN_ACTION_CRIME,     /* commit the guild's crime once: target the crime */
+	LF_BRAIN_ACTION_FOCUS,     /* make a run the focus: number the run */
+	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
+	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
+} LfBrainActionKind;
+
+/*
+ * LfBrainAction:
+ * A decision.  Strings are owned (lf_brain_action_clear()).
+ */
+typedef struct {
+	LfBrainActionKind  kind;
+	gchar             *target;
+	gchar             *extra;
+	gint64             number;
+	gchar             *why;
+} LfBrainAction;
+
+void
+lf_brain_action_clear(LfBrainAction *action);
+
+const gchar *
+lf_brain_action_kind_nick(LfBrainActionKind kind);
+
+/*
+ * LfBrainMemory:
+ * What the brain remembers of its own play, read by the table (it never
+ * changes it; lf-brain.c does after each action).
+ */
+typedef struct {
+	GHashTable *tries;        /* "UID:TASK:KIND" -> attempts (GINT_TO_POINTER) */
+	GHashTable *read;         /* item uids read (gint64 keys as strings) */
+	GHashTable *asked;        /* person load ids asked for work (strings) */
+	GHashTable *avoid;        /* foe ids a fight could not finish (strings) */
+	GHashTable *avoid_names;  /* foe names a fight could not hurt -> game second it ends (gint64 *) */
+	guint       idle_waits;   /* waits with nothing to do, in a row */
+	guint       crimes;       /* crimes committed for the goal */
+	guint       loots;        /* loots since the last fight */
+	guint       reloads;
+	gboolean    fought;       /* the last action was a fight */
+	gboolean    hall_tried;   /* entering the hall failed once at this hour */
+	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
+	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
+	gchar      *last_failed;  /* the last action that failed, "" */
+	guint       same_failures; /* that failure, in a row */
+} LfBrainMemory;
+
+void
+lf_brain_memory_init(LfBrainMemory *memory);
+
+void
+lf_brain_memory_clear(LfBrainMemory *memory);
+
+guint
+lf_brain_memory_tries(
+	const LfBrainMemory *memory,
+	guint64              uid,
+	const gchar         *task,
+	LfQuestObjectiveKind kind
+);
+
+/* --- goals (lf-brain-decide.c) --- */
+
+gboolean
+lf_brain_goal_parse(
+	const gchar  *text,
+	LfBrainGoal  *goal,
+	GError      **error
+);
+
+void
+lf_brain_goal_clear(LfBrainGoal *goal);
+
+/* the goal's town and region (its own default when the goal names none) */
+const gchar *
+lf_brain_goal_town(const LfBrainGoal *goal);
+
+const gchar *
+lf_brain_goal_region(const LfBrainGoal *goal);
+
+/* the goal's guild joins by an initiation quest (the Thieves Guild, the
+ * Dark Brotherhood) rather than its service */
+gboolean
+lf_brain_goal_by_initiation(const LfBrainGoal *goal);
+
+/*
+ * lf_brain_decide:
+ * @facts: what the brain sensed
+ * @judgments: the model's answers
+ * @goal: what it plays for
+ * @memory: what it tried
+ * @action: (out caller-allocates): the decision (cleared first)
+ *
+ * The table of priorities (docs/brain/brain.org "The table").  Pure.
+ *
+ * Returns: the stage of the goal the decision serves ("join", "quest")
+ */
+const gchar *
+lf_brain_decide(
+	const LfBrainFacts     *facts,
+	const LfBrainJudgments *judgments,
+	const LfBrainGoal      *goal,
+	const LfBrainMemory    *memory,
+	LfBrainAction          *action
+);
+
+/* --- senses (lf-brain-sense.c) --- */
+
+void
+lf_brain_sense(
+	LfBrain      *self,
+	LfBrainFacts *facts
+);
+
+/* the facts as the JSON state the model reads */
+gchar *
+lf_brain_facts_to_json(
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal
+);
+
+/* --- the questions (lf-brain-ask.c) --- */
+
+/*
+ * lf_brain_ask:
+ * Asks what the facts call for and reads the answers into @judgments.
+ * Returns %TRUE when an answer the table needs is still out (the brain
+ * then holds the tick).
+ */
+gboolean
+lf_brain_ask(
+	LfBrain                *self,
+	LrgDecisionBrain       *questions,
+	const LfBrainFacts     *facts,
+	const LfBrainGoal      *goal,
+	LfBrainJudgments       *judgments
+);
+
+/* the probability that the offered work serves the goal (1 without an answer) */
+gdouble
+lf_brain_ask_offer(
+	LfBrain            *self,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	const gchar        *offer
+);
+
+/*
+ * lf_brain_ask_sync:
+ * Asks @request under @topic and holds the game (the default main
+ * context is run) until the answer or brain.answer-timeout.  Returns
+ * the answer (a cached one too), %NULL with @error.
+ */
+LrgJudgments *
+lf_brain_ask_sync(
+	LfBrain             *self,
+	const gchar         *topic,
+	LrgDecisionRequest  *request,
+	GError             **error
+);
+
+/* --- the hands (lf-brain-act.c) --- */
+
+/*
+ * lf_brain_act:
+ * Starts @action.  Returns %TRUE when it runs on (a pending control
+ * call, the agent's goal: lf_brain_act_poll() until it ends), %FALSE
+ * when it ended at once (@error set when it failed).
+ */
+gboolean
+lf_brain_act(
+	LfBrain              *self,
+	const LfBrainAction  *action,
+	GError              **error
+);
+
+/*
+ * lf_brain_act_poll:
+ * Returns %TRUE while the started action runs; when it ended, %FALSE
+ * with @error set when it failed.
+ */
+gboolean
+lf_brain_act_poll(
+	LfBrain  *self,
+	GError  **error
+);
+
+void
+lf_brain_act_cancel(LfBrain *self);
+
+/* the quest run the action running is for, 0 none */
+guint64
+lf_brain_act_get_uid(LfBrain *self);
+
+/* the foes the fights of the last action killed */
+gint64
+lf_brain_act_get_kills(LfBrain *self);
+
+/* the control command running, NULL between steps */
+const gchar *
+lf_brain_act_get_running(LfBrain *self);
+
+/* --- what the parts share (lf-brain.c) --- */
+
+LfSession *
+lf_brain_get_session(LfBrain *self);
+
+LfControl *
+lf_brain_get_control(LfBrain *self);
+
+const LfBrainGoal *
+lf_brain_get_goal_parsed(LfBrain *self);
+
+LfBrainMemory *
+lf_brain_get_memory(LfBrain *self);
+
+/* the newest prompt seen and not answered (lf-brain.c keeps it from
+ * %LF_HOOK_QUEST_PROMPT) */
+gboolean
+lf_brain_get_prompt(
+	LfBrain      *self,
+	guint64      *uid,
+	guint        *prompt,
+	const gchar **quest,
+	const gchar **text
+);
+
+void
+lf_brain_forget_prompt(LfBrain *self);
+
+const gchar *
+lf_brain_get_last_message(LfBrain *self);
+
+/* how run @uid ended, from %LF_HOOK_QUEST_ENDED; FALSE while it did not */
+gboolean
+lf_brain_get_quest_end(
+	LfBrain  *self,
+	guint64   uid,
+	gboolean *success
+);
+
+/* the brain met (clicked) a person of run @uid since the start */
+gboolean
+lf_brain_has_met(
+	LfBrain *self,
+	guint64  uid
+);
+
+/* the ending the game completed with, NULL while it has not */
+const gchar *
+lf_brain_get_ending(LfBrain *self);
+
+G_END_DECLS
+
+#endif /* LF_BRAIN_PRIVATE_H */

@@ -45,6 +45,7 @@
 #define LF_EXIT_SANDBOX     (10) /* --sandbox could not be applied */
 #define LF_EXIT_CONTROL     (11) /* --headless: the control socket could not be opened */
 #define LF_EXIT_ASSETS      (12) /* --fetch-assets / --install-asset left a pack uninstalled */
+#define LF_EXIT_BRAIN       (13) /* --brain: the brain failed or could not start */
 
 static gchar     *opt_config = NULL;
 static gchar     *opt_c_config = NULL;
@@ -125,6 +126,7 @@ static gchar     *opt_time_scale_text = NULL;
 static gboolean   opt_time_scale_set = FALSE;
 static gdouble    opt_time_scale_value = 1.0;
 static gchar     *opt_autoplay = NULL;
+static gchar     *opt_brain = NULL;
 static gboolean   opt_generate_control_reference = FALSE;
 /* the game's control layer (headless always, windowed with control.enabled) */
 static LfControl *game_control = NULL;
@@ -289,6 +291,10 @@ static GOptionEntry entries[] = {
 	{ "autoplay", 0, 0, G_OPTION_ARG_STRING, &opt_autoplay,
 	  "Let the game play itself once it is running: grind, hunt, follow, town, quest, rest, or a "
 	  "script's path (autoplay.* limits it)", "NAME" },
+	{ "brain", 0, 0, G_OPTION_ARG_STRING, &opt_brain,
+	  "Let the brain (a decision model, brain.provider) play towards GOAL: play, opening, guild:NAME, "
+	  "daedra:NAME, mainquest, ending:NAME; the game quits when it is reached (0) or the brain fails "
+	  "(13) unless a window or the control socket keeps it running", "GOAL" },
 	{ "generate-control-reference", 0, 0, G_OPTION_ARG_NONE, &opt_generate_control_reference,
 	  "Print the control commands' reference (org) and exit", NULL },
 	{ "mcp", 0, 0, G_OPTION_ARG_NONE, &opt_mcp,
@@ -370,6 +376,8 @@ static const gchar help_description[] =
 	"  librefall --headless --profile agent-1 --load agent-1 --autoplay grind\n"
 	"  librefall --headless --new-game --time-scale 4 --autoplay ~/autoplay/hunt-rats.lua\n"
 	"  librefall --new-game -s control.enabled=true  (a windowed game librefallctl can drive)\n"
+	"  librefall --no-window --no-sound --new-game --brain 'guild:The Fighters Guild'  (Jev plays)\n"
+	"  librefall --no-window --no-sound --new-game --brain opening -s brain.replay=run.jsonl\n"
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 600\n"
 	"  librefall --no-window --new-game --seed 1 --fixed-dt 0.0166 --frames 100000 \\\n"
 	"            --script tests/play/m2-opening.lua\n"
@@ -2237,6 +2245,31 @@ start_autoplay_on_ready(
 }
 
 /*
+ * quit_when_brain_ends:
+ * M24: `--brain GOAL` without a window: the game ends with the brain's
+ * play (0 reached, LF_EXIT_BRAIN failed or stopped).
+ */
+static gboolean
+quit_when_brain_ends(
+	LfHookEvent *event,
+	gpointer     user_data
+){
+	LfSession *session = user_data;
+	LfBrain *brain;
+
+	(void)event;
+	brain = lf_brain_get_for_session(session);
+	if (brain == NULL || lf_brain_is_playing(brain) || lf_brain_get_state(brain) == LF_BRAIN_STATE_IDLE)
+		return FALSE;
+	if (lf_session_get_quit_requested(session, NULL))
+		return FALSE;
+	g_print("brain: %s: %s\n", lf_enum_to_nick(LF_TYPE_BRAIN_STATE, (gint)lf_brain_get_state(brain)),
+	        lf_brain_get_message(brain) != NULL ? lf_brain_get_message(brain) : "");
+	lf_session_request_quit(session, lf_brain_get_state(brain) == LF_BRAIN_STATE_DONE ? LF_EXIT_OK : LF_EXIT_BRAIN);
+	return FALSE;
+}
+
+/*
  * Quitting on SIGINT / SIGTERM (M22, U22.2).
  *
  * The game's loops do not all run a GLib main context (a windowed front
@@ -2568,6 +2601,17 @@ run_new_game(
 			lf_hook_event_set_object(ready, "game", G_OBJECT(lf_control_get_game(game_control)));
 		lf_hook_bus_emit(hooks, ready);
 
+		/* M24: --brain plays from here (a character first when none) */
+		if (opt_brain != NULL && !lf_session_get_quit_requested(session, NULL)) {
+			if (!lf_brain_start(lf_brain_ensure_for_session(session), opt_brain, &error)) {
+				g_printerr("librefall: --brain %s: %s\n", opt_brain, error->message);
+				return LF_EXIT_BRAIN;
+			}
+			if (!opt_headless || game_control == NULL || lf_control_get_socket_path(game_control) == NULL)
+				lf_hook_bus_connect_full(hooks, LF_HOOK_POST_UPDATE, "librefall", quit_when_brain_ends, session,
+				                         NULL, LF_HOOK_PRIORITY_LATE);
+		}
+
 		/* a script that failed or quit from its top level skips the loop;
 		 * M22 (U22.1): --headless runs in real time until quit */
 		exit_code = LF_EXIT_OK;
@@ -2579,7 +2623,7 @@ run_new_game(
 				exit_code = LF_EXIT_OK;
 			}
 		} else if (!lf_session_get_quit_requested(session, NULL) &&
-		    (opt_frames > 0 || opt_script != NULL || mcp != NULL) &&
+		    (opt_frames > 0 || opt_script != NULL || mcp != NULL || opt_brain != NULL) &&
 		    !lf_session_run_headless(session, (guint)opt_frames, &error)) {
 			g_printerr("librefall: %s\n", error->message);
 			exit_code = LF_EXIT_GAME;
@@ -3283,6 +3327,7 @@ main(
 	g_free(opt_quest_source);
 	g_free(opt_dfu_path);
 	g_free(opt_autoplay);
+	g_free(opt_brain);
 	g_strfreev(opt_start_quest);
 	g_strfreev(opt_set);
 	g_free(opt_mcp_socket);

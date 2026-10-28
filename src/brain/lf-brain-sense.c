@@ -1,0 +1,639 @@
+/*
+ * lf-brain-sense.c - what the brain sees
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * M24.  lf_brain_sense() fills #LfBrainFacts from what a player sees on
+ * the screen: the vitals and the purse, the place and the hour, the foes
+ * and the bodies near (the targeting's units, the loot system's
+ * containers: what the nearby observer of the control layer lists), the
+ * prompt a quest raised, the quest log the player reads (the guidance's
+ * rows: each quest's newest journal step, its first objective and the
+ * waypoint to it), the letters carried and not read, and for the goal's
+ * guild: membership, rank, the hall and its hours.  Nothing here reads a
+ * quest's tasks or its resources' internals (lf.test.quest_describe() is
+ * the certification's, not the player's).
+ *
+ * lf_brain_facts_to_json() writes the facts as the state the decision
+ * model reads.
+ */
+
+#include "brain/lf-brain-private.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "scripting/lf-script-api-private.h"
+
+void
+lf_brain_facts_clear(LfBrainFacts *facts)
+{
+	guint i;
+
+	g_free(facts->location);
+	g_free(facts->region);
+	g_free(facts->name);
+	g_free(facts->class_name);
+	g_free(facts->prompt_quest);
+	g_free(facts->prompt_text);
+	g_free(facts->message);
+	g_free(facts->ending);
+	for (i = 0; i < facts->n_quests; i++) {
+		LfBrainQuest *quest = &facts->quests[i];
+
+		g_free(quest->quest);
+		g_free(quest->title);
+		g_free(quest->journal);
+		g_free(quest->objective);
+		g_free(quest->target);
+		g_free(quest->task);
+		g_free(quest->label);
+	}
+	memset(facts, 0, sizeof *facts);
+}
+
+/* =========================================================================
+ * Around the player
+ * ========================================================================= */
+
+static gfloat
+distance_to(
+	const gfloat *a,
+	const gfloat *b
+){
+	gfloat dx = a[0] - b[0];
+	gfloat dy = a[1] - b[1];
+	gfloat dz = a[2] - b[2];
+
+	return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+/* the living hostile units within the fight radius, nearest first */
+static void
+sense_foes(
+	LfSession           *session,
+	const LfBrainMemory *memory,
+	LfBrainFacts        *facts
+){
+	g_autoptr(GPtrArray) units = NULL;
+	LfTargeting *targeting;
+	gfloat feet[3];
+	guint i;
+
+	lf_session_get_player_position(session, feet);
+	targeting = lf_targeting_attach(session);
+	if (targeting == NULL)
+		return;
+	units = lf_targeting_list_units(targeting);
+	for (i = 0; units != NULL && i < units->len; i++) {
+		LfTargetUnit *unit = g_ptr_array_index(units, i);
+		gboolean immune = FALSE;
+		gfloat d;
+		guint at;
+
+		if (unit->kind == LF_TARGET_KIND_NPC)
+			facts->n_people++;
+		if (unit->kind == LF_TARGET_KIND_ENTITY && unit->id == LF_ENTITY_PLAYER_LOAD_ID)
+			continue;
+		if (unit->reaction != LF_TARGET_REACTION_HOSTILE || unit->dead)
+			continue;
+		/* a foe a fight could not reach is left alone */
+		{
+			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, unit->id);
+
+			const gint64 *until = unit->name != NULL ? g_hash_table_lookup(memory->avoid_names, unit->name) : NULL;
+
+			if (g_hash_table_contains(memory->avoid, key))
+				continue;
+			immune = until != NULL && *until > facts->game_seconds;
+		}
+		d = distance_to(unit->position, feet);
+		if ((gdouble)d > LF_BRAIN_FIGHT_RADIUS)
+			continue;
+		/* insertion by distance into the first LF_BRAIN_MAX_FOES, the
+		 * foes blades hurt before those they do not */
+		at = facts->n_foes;
+		while (at > 0 && (facts->foes[at - 1].immune > immune ||
+		                  (facts->foes[at - 1].immune == immune && facts->foes[at - 1].distance > d)))
+			at--;
+		if (at >= LF_BRAIN_MAX_FOES)
+			continue;
+		if (facts->n_foes < LF_BRAIN_MAX_FOES)
+			facts->n_foes++;
+		memmove(&facts->foes[at + 1], &facts->foes[at],
+		        (facts->n_foes - 1 - at) * sizeof facts->foes[0]);
+		facts->foes[at].id = (gint64)unit->id;
+		g_strlcpy(facts->foes[at].name, unit->name != NULL ? unit->name : "a foe", sizeof facts->foes[at].name);
+		facts->foes[at].distance = d;
+		facts->foes[at].level = unit->level;
+		facts->foes[at].immune = immune;
+	}
+}
+
+/* the bodies and treasure piles with something in them, near */
+static void
+sense_loot(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfLootSystem *loot;
+	gfloat feet[3];
+	guint i;
+
+	facts->nearest_loot = -1.0f;
+	loot = lf_session_get_loot(session);
+	if (loot == NULL)
+		return;
+	lf_session_get_player_position(session, feet);
+	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
+		LfContainer *container = lf_loot_system_get_container(loot, i);
+		LfContainerKind kind;
+		LfItemCollection *items;
+		gfloat position[3];
+		gfloat d;
+
+		if (container == NULL)
+			continue;
+		kind = lf_container_get_kind(container);
+		if (kind != LF_CONTAINER_KIND_CORPSE && kind != LF_CONTAINER_KIND_RANDOM_TREASURE)
+			continue;
+		items = lf_container_get_items(container);
+		if (items == NULL || lf_item_collection_get_count(items) == 0)
+			continue;
+		lf_container_get_position(container, position);
+		d = distance_to(position, feet);
+		if ((gdouble)d > LF_BRAIN_LOOT_RADIUS)
+			continue;
+		facts->n_loot++;
+		if (facts->nearest_loot < 0.0f || d < facts->nearest_loot)
+			facts->nearest_loot = d;
+	}
+}
+
+/* the spellbook and the magicka */
+static void
+sense_spells(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfPlayer *player = lf_session_get_player(session);
+	LfSpellbook *book;
+	guint i;
+
+	if (player == NULL)
+		return;
+	facts->magicka_points = lf_entity_get_magicka(LF_ENTITY(player));
+	book = lf_entity_get_spellbook(LF_ENTITY(player));
+	for (i = 0; book != NULL && i < lf_spellbook_get_count(book) && facts->n_spells < LF_BRAIN_MAX_SPELLS; i++) {
+		LfEffectBundleSettings *spell = lf_spellbook_get_spell(book, i);
+
+		if (spell == NULL || spell->name == NULL)
+			continue;
+		g_strlcpy(facts->spells[facts->n_spells].name, spell->name, sizeof facts->spells[0].name);
+		facts->spells[facts->n_spells].cost = lf_player_actions_get_spell_cost(session, spell);
+		facts->n_spells++;
+	}
+}
+
+/* =========================================================================
+ * The quest log
+ * ========================================================================= */
+
+static void
+sense_quests(
+	LfBrain      *self,
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	g_autoptr(GPtrArray) rows = NULL;
+	LfQuestGuidance *guidance;
+	guint i;
+
+	guidance = lf_quest_guidance_attach(session);
+	if (guidance == NULL)
+		return;
+	facts->focus = lf_quest_guidance_get_focus(guidance);
+	rows = lf_quest_guidance_list(guidance, LF_QUEST_LOG_FILTER_ACTIVE, LF_QUEST_LOG_SORT_STARTED, NULL);
+	for (i = 0; rows != NULL && i < rows->len && facts->n_quests < LF_BRAIN_MAX_QUESTS; i++) {
+		LfQuestLogItem *row = g_ptr_array_index(rows, i);
+		LfBrainQuest *quest = &facts->quests[facts->n_quests++];
+		g_autoptr(LfQuestWaypoint) waypoint = NULL;
+
+		quest->uid = row->uid;
+		quest->quest = g_strdup(row->quest != NULL ? row->quest : "");
+		quest->title = g_strdup(row->title != NULL ? row->title : quest->quest);
+		quest->journal = g_strdup(row->journal != NULL ? lf_quest_journal_without_date(row->journal) : "");
+		quest->distance = -1.0f;
+		quest->map_x = -1;
+		quest->map_y = -1;
+		quest->n_objectives = row->objectives != NULL ? (gint)row->objectives->len : 0;
+		if (quest->n_objectives > 0) {
+			LfQuestObjective *objective = g_ptr_array_index(row->objectives, 0);
+
+			quest->has_objective = TRUE;
+			quest->kind = objective->kind;
+			quest->objective = g_strdup(objective->text != NULL ? objective->text : "");
+			quest->target = g_strdup(objective->target_name != NULL ? objective->target_name : "");
+			quest->task = g_strdup(objective->task != NULL ? objective->task : "");
+			quest->carried = objective->carried;
+		} else {
+			quest->objective = g_strdup("");
+			quest->target = g_strdup("");
+			quest->task = g_strdup("");
+		}
+		waypoint = lf_quest_guidance_get_waypoint(guidance, row->uid);
+		if (waypoint != NULL) {
+			quest->step = waypoint->step;
+			quest->label = g_strdup(waypoint->label);
+			quest->distance = waypoint->distance;
+			quest->map_x = waypoint->map_x;
+			quest->map_y = waypoint->map_y;
+		}
+	}
+	(void)self;
+}
+
+/* the quest items carried that were never read (a letter, a note) */
+static void
+sense_unread(
+	LfBrain      *self,
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfQuestSessionWorld *quest_world;
+	LfItemCollection *items;
+	LfBrainMemory *memory;
+	LfPlayer *player;
+	guint i;
+
+	quest_world = lf_session_get_quest_world(session);
+	player = lf_session_get_player(session);
+	if (quest_world == NULL || player == NULL)
+		return;
+	items = lf_entity_get_items(LF_ENTITY(player));
+	memory = lf_brain_get_memory(self);
+	for (i = 0; items != NULL && i < lf_item_collection_get_count(items) && facts->n_unread < 4; i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		g_autofree gchar *key = NULL;
+
+		if (item == NULL || !lf_quest_session_world_is_quest_item(quest_world, item))
+			continue;
+		key = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)lf_item_get_uid(item));
+		if (g_hash_table_contains(memory->read, key))
+			continue;
+		facts->unread[facts->n_unread++] = (gint64)lf_item_get_uid(item);
+	}
+}
+
+/* =========================================================================
+ * The goal's guild
+ * ========================================================================= */
+
+/* the hall of @faction in this town (its key), else one whose name has @name */
+static gint
+hall_key(
+	LfSession   *session,
+	gint         faction,
+	const gchar *name
+){
+	LfBuildingDirectory *buildings;
+	g_autoptr(GPtrArray) owned = NULL;
+	guint i;
+
+	buildings = lf_session_get_buildings(session);
+	if (buildings == NULL)
+		return LF_BUILDING_KEY_NONE;
+	if (faction > 0) {
+		owned = lf_building_directory_find_by_faction(buildings, faction);
+		for (i = 0; owned != NULL && i < owned->len; i++) {
+			LfBuildingInfo *info = g_ptr_array_index(owned, i);
+
+			if (info->building_type == LF_BUILDING_TYPE_GUILD_HALL ||
+			    info->building_type == LF_BUILDING_TYPE_TEMPLE)
+				return info->key;
+		}
+	}
+	for (i = 0; name != NULL && i < lf_building_directory_get_count(buildings); i++) {
+		const LfBuildingInfo *info = lf_building_directory_get_building(buildings, i);
+		const gchar *display;
+
+		if (info == NULL)
+			continue;
+		display = lf_building_directory_get_display_name(buildings, info->key);
+		if (display != NULL && g_strrstr(display, name) != NULL)
+			return info->key;
+	}
+	return LF_BUILDING_KEY_NONE;
+}
+
+static void
+sense_guild(
+	LfBrain           *self,
+	LfSession         *session,
+	const LfBrainGoal *goal,
+	LfBrainFacts      *facts
+){
+	LfGuildManager *guilds;
+	LfFactionTable *factions;
+	LfBuildingDirectory *buildings;
+	LfWorld *world;
+	LfBuildingKey inside;
+	guint32 letter;
+	gint key;
+
+	(void)self;
+	if (goal->kind != LF_BRAIN_GOAL_GUILD || goal->name == NULL)
+		return;
+	factions = lf_session_get_factions(session);
+	guilds = lf_session_get_guilds(session);
+	if (factions == NULL)
+		return;
+	facts->faction = lf_faction_table_find(factions, goal->name);
+	if (facts->faction <= 0) {
+		facts->faction = 0;
+		return;
+	}
+	facts->reputation = lf_faction_table_get_reputation(factions, facts->faction);
+	if (guilds != NULL) {
+		facts->member = lf_guild_manager_is_member(guilds, facts->faction);
+		facts->rank = facts->member ? lf_guild_manager_get_rank(guilds, facts->faction) : -1;
+		if (lf_brain_goal_by_initiation(goal)) {
+			facts->crime_tally = lf_guild_manager_get_crime_tally(guilds,
+			                                                      g_strrstr(goal->name, "Thieves") != NULL,
+			                                                      &letter);
+			facts->crime_letter = letter > 0;
+		}
+	}
+
+	/* the hall: inside it, and its hours */
+	buildings = lf_session_get_buildings(session);
+	key = hall_key(session, facts->faction, goal->name);
+	world = lf_session_get_world(session);
+	if (world != NULL && lf_world_get_interior(world, &inside, NULL) && buildings != NULL) {
+		gint here = lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record);
+		const LfBuildingInfo *info = lf_building_directory_lookup(buildings, here);
+		const gchar *display = lf_building_directory_get_display_name(buildings, here);
+
+		facts->in_hall = here == key || (info != NULL && info->faction_id == facts->faction) ||
+		                 (display != NULL && g_strrstr(display, goal->name) != NULL);
+	}
+	if (key != LF_BUILDING_KEY_NONE && buildings != NULL)
+		facts->hall_open = lf_building_directory_is_open(buildings, key, lf_session_get_world_time(session));
+	else
+		facts->hall_open = facts->hour >= 11 && facts->hour < 22;
+}
+
+/* =========================================================================
+ * The facts
+ * ========================================================================= */
+
+void
+lf_brain_sense(
+	LfBrain      *self,
+	LfBrainFacts *facts
+){
+	const LfBrainGoal *goal;
+	LfBrainMemory *memory;
+	LfSession *session;
+	LfWorld *world;
+	LfLocation *location;
+	LfWorldTime *clock;
+	LfPlayer *player;
+	LfQuestMachine *machine;
+	gboolean god_mode;
+	guint64 uid;
+	guint i;
+
+	lf_brain_facts_clear(facts);
+	session = lf_brain_get_session(self);
+	goal = lf_brain_get_goal_parsed(self);
+	memory = lf_brain_get_memory(self);
+	facts->location = g_strdup("");
+	facts->region = g_strdup("");
+	facts->name = g_strdup("");
+	facts->class_name = g_strdup("");
+	facts->message = g_strdup(lf_brain_get_last_message(self) != NULL ? lf_brain_get_last_message(self) : "");
+	facts->ending = g_strdup(lf_brain_get_ending(self) != NULL ? lf_brain_get_ending(self) : "");
+	facts->game_completed = lf_brain_get_ending(self) != NULL;
+	facts->nearest_loot = -1.0f;
+	if (session == NULL)
+		return;
+	facts->clock = lf_session_get_time(session);
+	world = lf_session_get_world(session);
+	player = lf_session_get_player(session);
+
+	/* --- before the game: a character to create --- */
+	if (world == NULL || lf_world_get_space(world) == LF_SPACE_NONE || player == NULL) {
+		facts->chargen = lf_session_get_player_name(session) == NULL;
+		return;
+	}
+	facts->have_world = TRUE;
+
+	/* --- the place and the hour --- */
+	facts->space = lf_world_get_space(world);
+	location = lf_world_get_location(world);
+	if (location != NULL) {
+		g_free(facts->location);
+		g_free(facts->region);
+		facts->location = g_strdup(lf_location_get_name(location));
+		facts->region = g_strdup(lf_location_get_region_name(location));
+	}
+	if (!lf_world_get_map_pixel(world, &facts->map_x, &facts->map_y)) {
+		facts->map_x = -1;
+		facts->map_y = -1;
+	}
+	clock = lf_session_get_world_time(session);
+	if (clock != NULL) {
+		facts->hour = lf_world_time_get_hour(clock);
+		facts->game_seconds = (gint64)lf_world_time_to_seconds(clock);
+		facts->day = (gint)(facts->game_seconds / 86400);
+	}
+	facts->night = facts->hour >= 20 || facts->hour < 6;
+
+	/* --- the character --- */
+	g_free(facts->name);
+	g_free(facts->class_name);
+	facts->name = g_strdup(lf_session_get_player_name(session) != NULL ? lf_session_get_player_name(session) : "");
+	facts->class_name = g_strdup(lf_session_get_player_class(session) != NULL ? lf_session_get_player_class(session) : "");
+	facts->level = lf_entity_get_level(LF_ENTITY(player));
+	facts->gold = lf_entity_get_gold(LF_ENTITY(player));
+	facts->dead = lf_entity_is_dead(LF_ENTITY(player));
+	facts->health = lf_entity_get_max_health(LF_ENTITY(player)) > 0 ?
+	                (gdouble)lf_entity_get_health(LF_ENTITY(player)) / lf_entity_get_max_health(LF_ENTITY(player)) : 1.0;
+	facts->fatigue = lf_entity_get_max_fatigue(LF_ENTITY(player)) > 0 ?
+	                 (gdouble)lf_entity_get_fatigue(LF_ENTITY(player)) / lf_entity_get_max_fatigue(LF_ENTITY(player)) : 1.0;
+	facts->magicka = lf_entity_get_max_magicka(LF_ENTITY(player)) > 0 ?
+	                 (gdouble)lf_entity_get_magicka(LF_ENTITY(player)) / lf_entity_get_max_magicka(LF_ENTITY(player)) : 1.0;
+	god_mode = FALSE;
+	g_object_get(lf_session_get_config(session), "debug-god-mode", &god_mode, NULL);
+	facts->god_mode = god_mode;
+
+	/* --- around, the screen, the log --- */
+	sense_foes(session, memory, facts);
+	sense_loot(session, facts);
+	sense_spells(session, facts);
+	{
+		guint64 prompt_uid;
+		guint prompt;
+		const gchar *quest;
+		const gchar *text;
+
+		if (lf_brain_get_prompt(self, &prompt_uid, &prompt, &quest, &text)) {
+			facts->prompt = TRUE;
+			facts->prompt_uid = prompt_uid;
+			facts->prompt_id = prompt;
+			facts->prompt_quest = g_strdup(quest != NULL ? quest : "");
+			facts->prompt_text = g_strdup(text != NULL ? text : "");
+		}
+	}
+	facts->talk_open = lf_session_get_talk(session) != NULL &&
+	                   lf_talk_manager_get_npc(lf_session_get_talk(session)) != NULL;
+	sense_quests(self, session, facts);
+	sense_unread(self, session, facts);
+	sense_guild(self, session, goal, facts);
+	{
+		LfBuildingKey inside;
+		LfBuildingDirectory *buildings = lf_session_get_buildings(session);
+
+		if (lf_world_get_interior(world, &inside, NULL) && buildings != NULL) {
+			const LfBuildingInfo *info = lf_building_directory_lookup(buildings,
+				lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record));
+
+			facts->in_tavern = info != NULL && info->building_type == LF_BUILDING_TYPE_TAVERN;
+		}
+	}
+	facts->in_town = facts->space == LF_SPACE_EXTERIOR && location != NULL &&
+	                 lf_session_get_buildings(session) != NULL &&
+	                 lf_building_directory_get_count(lf_session_get_buildings(session)) > 0;
+
+	/* --- the goal's run --- */
+	uid = memory->goal_uid;
+	if (uid == 0 && goal->kind == LF_BRAIN_GOAL_OPENING) {
+		for (i = 0; i < facts->n_quests; i++)
+			if (g_strcmp0(facts->quests[i].quest, "_BRISIEN") == 0)
+				uid = facts->quests[i].uid;
+	}
+	facts->goal_uid = uid;
+	machine = lf_session_get_quest_machine(session);
+	if (uid != 0) {
+		gboolean success = FALSE;
+
+		if (lf_brain_get_quest_end(self, uid, &success))
+			facts->goal_status = success ? 2 : 3;
+		else if (machine != NULL && lf_quest_machine_get_status(machine, uid) == LF_QUEST_STATUS_ACTIVE)
+			facts->goal_status = 1;
+		/* the opening ends when Brisienna was met: her quest goes quiet */
+		if (goal->kind == LF_BRAIN_GOAL_OPENING && facts->goal_status == 1 && lf_brain_has_met(self, uid))
+			facts->goal_status = 2;
+	}
+}
+
+/* =========================================================================
+ * The state the model reads
+ * ========================================================================= */
+
+static const gchar *
+space_nick(LfSpace space)
+{
+	return lf_enum_to_nick(LF_TYPE_SPACE, (gint)space);
+}
+
+gchar *
+lf_brain_facts_to_json(
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal
+){
+	g_autoptr(JsonBuilder) builder = NULL;
+	g_autoptr(JsonNode) root = NULL;
+	guint i;
+
+	builder = json_builder_new();
+	json_builder_begin_object(builder);
+
+	json_builder_set_member_name(builder, "goal");
+	json_builder_add_string_value(builder, goal->text != NULL ? goal->text : "play");
+
+	json_builder_set_member_name(builder, "player");
+	json_builder_begin_object(builder);
+	json_builder_set_member_name(builder, "name");
+	json_builder_add_string_value(builder, facts->name != NULL ? facts->name : "");
+	json_builder_set_member_name(builder, "class");
+	json_builder_add_string_value(builder, facts->class_name != NULL ? facts->class_name : "");
+	json_builder_set_member_name(builder, "level");
+	json_builder_add_int_value(builder, facts->level);
+	json_builder_set_member_name(builder, "gold");
+	json_builder_add_int_value(builder, facts->gold);
+	json_builder_set_member_name(builder, "health");
+	json_builder_add_double_value(builder, floor(facts->health * 100.0 + 0.5) / 100.0);
+	json_builder_end_object(builder);
+
+	json_builder_set_member_name(builder, "place");
+	json_builder_begin_object(builder);
+	json_builder_set_member_name(builder, "space");
+	json_builder_add_string_value(builder, space_nick(facts->space));
+	json_builder_set_member_name(builder, "location");
+	json_builder_add_string_value(builder, facts->location != NULL ? facts->location : "");
+	json_builder_set_member_name(builder, "region");
+	json_builder_add_string_value(builder, facts->region != NULL ? facts->region : "");
+	json_builder_set_member_name(builder, "hour");
+	json_builder_add_int_value(builder, facts->hour);
+	json_builder_end_object(builder);
+
+	if (facts->n_foes > 0) {
+		json_builder_set_member_name(builder, "foes");
+		json_builder_begin_array(builder);
+		for (i = 0; i < facts->n_foes; i++) {
+			json_builder_begin_object(builder);
+			json_builder_set_member_name(builder, "name");
+			json_builder_add_string_value(builder, facts->foes[i].name);
+			json_builder_set_member_name(builder, "level");
+			json_builder_add_int_value(builder, facts->foes[i].level);
+			json_builder_set_member_name(builder, "metres");
+			json_builder_add_int_value(builder, (gint64)facts->foes[i].distance);
+			if (facts->foes[i].immune) {
+				json_builder_set_member_name(builder, "blades_do_not_hurt");
+				json_builder_add_boolean_value(builder, TRUE);
+			}
+			json_builder_end_object(builder);
+		}
+		json_builder_end_array(builder);
+	}
+
+	json_builder_set_member_name(builder, "quests");
+	json_builder_begin_array(builder);
+	for (i = 0; i < facts->n_quests; i++) {
+		const LfBrainQuest *quest = &facts->quests[i];
+
+		json_builder_begin_object(builder);
+		json_builder_set_member_name(builder, "title");
+		json_builder_add_string_value(builder, quest->title);
+		if (*quest->journal != '\0') {
+			json_builder_set_member_name(builder, "journal");
+			json_builder_add_string_value(builder, quest->journal);
+		}
+		if (quest->has_objective) {
+			json_builder_set_member_name(builder, "objective");
+			json_builder_add_string_value(builder, quest->objective);
+		}
+		json_builder_end_object(builder);
+	}
+	json_builder_end_array(builder);
+
+	if (facts->faction > 0) {
+		json_builder_set_member_name(builder, "guild");
+		json_builder_begin_object(builder);
+		json_builder_set_member_name(builder, "member");
+		json_builder_add_boolean_value(builder, facts->member);
+		json_builder_set_member_name(builder, "reputation");
+		json_builder_add_int_value(builder, facts->reputation);
+		json_builder_end_object(builder);
+	}
+	if (facts->message != NULL && *facts->message != '\0') {
+		json_builder_set_member_name(builder, "last_message");
+		json_builder_add_string_value(builder, facts->message);
+	}
+	json_builder_end_object(builder);
+	root = json_builder_get_root(builder);
+	return json_to_string(root, FALSE);
+}
