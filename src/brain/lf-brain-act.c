@@ -621,6 +621,80 @@ step_summon(
 	return TRUE;
 }
 
+/*
+ * the quest item of run @number where the waypoint's target lies: the
+ * container nearest that spot (its own at an item marker, a body, a
+ * pile), walked to and taken by its id; nothing there: the steps that
+ * look around it instead
+ */
+static gboolean
+step_find_item(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfQuestGuidance *guidance = lf_quest_guidance_attach(session);
+	LfLootSystem *loot = lf_session_get_loot(session);
+	g_autoptr(LfQuestWaypoint) waypoint = NULL;
+	BrainHands *hands = hands_of(self);
+	LfContainer *best = NULL;
+	gfloat best_d = 0.0f;
+	gfloat spot[3];
+	guint i;
+
+	(void)arg;
+	(void)error;
+	waypoint = guidance != NULL ? lf_quest_guidance_get_waypoint(guidance, (guint64)number) : NULL;
+	if (waypoint == NULL || (!waypoint->has_target && !waypoint->has_position) || loot == NULL) {
+		push_command(hands, "loot-all", params_number("radius", 4.0));
+		return TRUE;
+	}
+	memcpy(spot, waypoint->has_target ? waypoint->target : waypoint->position, sizeof spot);
+	for (i = 0; i < lf_loot_system_get_count(loot); i++) {
+		LfContainer *container = lf_loot_system_get_container(loot, i);
+		LfItemCollection *items;
+		gfloat at[3];
+		gfloat d;
+
+		if (container == NULL || lf_container_get_kind(container) == LF_CONTAINER_KIND_SHOP_SHELVES)
+			continue;
+		items = lf_container_get_items(container);
+		if (items == NULL || lf_item_collection_get_count(items) == 0)
+			continue;
+		lf_container_get_position(container, at);
+		d = (at[0] - spot[0]) * (at[0] - spot[0]) + (at[1] - spot[1]) * (at[1] - spot[1]) +
+		    (at[2] - spot[2]) * (at[2] - spot[2]);
+		if (best == NULL || d < best_d) {
+			best = container;
+			best_d = d;
+		}
+	}
+	if (best == NULL || best_d > 9.0f) {
+		push_command(hands, "loot-all", params_number("radius", 4.0));
+		return TRUE;
+	}
+	{
+		BrainStep *walk = g_new0(BrainStep, 1);
+		BrainStep *take = g_new0(BrainStep, 1);
+		gfloat at[3];
+
+		lf_container_get_position(best, at);
+		walk->name = g_strdup("walk-to");
+		walk->params = json_object_new();
+		json_object_set_double_member(walk->params, "x", (gdouble)at[0]);
+		json_object_set_double_member(walk->params, "y", (gdouble)at[1]);
+		json_object_set_double_member(walk->params, "z", (gdouble)at[2]);
+		json_object_set_double_member(walk->params, "tolerance", 1.0);
+		take->name = g_strdup("loot");
+		take->params = params_int("id", (gint64)lf_container_get_load_id(best));
+		g_queue_push_head(&hands->steps, take);
+		g_queue_push_head(&hands->steps, walk);
+	}
+	return TRUE;
+}
+
 /* =========================================================================
  * Building the steps
  * ========================================================================= */
@@ -746,16 +820,10 @@ lf_brain_act(
 	}
 	case LF_BRAIN_ACTION_TAKE: {
 		/* the quest item lies in its own container at an item marker (or
-		 * on a body): up to the waypoint's target, the nearest container
-		 * taken, then what lies around */
-		JsonObject *near = params_string("what", "waypoint");
-
-		json_object_set_double_member(near, "tolerance", 1.0);
+		 * on a body): to the waypoint's target, the container there taken */
 		hands->uid = (guint64)action->number;
 		push_follow(hands, hands->uid);
-		push_command(hands, "approach", near);
-		push_command(hands, "loot", NULL);
-		push_command(hands, "loot-all", params_number("radius", 4.0));
+		push_internal(hands, "find-item", step_find_item, NULL, action->number);
 		break;
 	}
 	case LF_BRAIN_ACTION_DEFEAT:
