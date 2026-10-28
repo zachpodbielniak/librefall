@@ -1039,7 +1039,9 @@ ended(
 		memory->door_fails = 0;
 	/* the waits with nothing to do: only waits that ran count, and the
 	 * goal moving on (an objective played, a trip, a letter) starts over */
-	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+	/* a wait while the goal's run is under way waits for its clock (a
+	 * target out of reach), which is the goal moving on: not idle */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL && self->facts.goal_status != 1)
 		memory->idle_waits++;
 	else if (error == NULL && (counts_tries(action->kind) || action->kind == LF_BRAIN_ACTION_TRAVEL ||
 	                           action->kind == LF_BRAIN_ACTION_READ || action->kind == LF_BRAIN_ACTION_JOIN ||
