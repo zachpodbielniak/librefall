@@ -21,7 +21,7 @@ Every tick of the session (=LF_HOOK_PRE_UPDATE=, after the agent and the control
 
 1. *Poll.*  The action running (a control command answering later: a walk, a rest, a trip) is polled; nothing else happens while it runs.
 2. *Think*, every =brain.think-seconds= of game time:
-   - *sense* (=lf-brain-sense.c=): =LfBrainFacts= from what the player sees: the vitals and the purse, the place and the hour (night: 20:00 .. 6:00), the hostile units within 16 m (the targeting's units: what the control layer's =nearby= lists), the bodies and treasure piles with something in them, the prompt on the screen, the quest log as the player reads it (=LfQuestGuidance=: each run's newest journal step, its first objective and the waypoint to it), the quest items carried and not read, the goal guild's membership, rank, standing, hall and its hours, the crimes an initiation counts;
+   - *sense* (=lf-brain-sense.c=): =LfBrainFacts= from what the player sees: the vitals and the purse, the place and the hour (night: 17:00 .. 6:00, as DFU's IsNight: the undead walk then), the hostile units within 16 m (the targeting's units: what the control layer's =nearby= lists), the bodies and treasure piles with something in them, the prompt on the screen, the quest log as the player reads it (=LfQuestGuidance=: each run's newest journal step, its first objective and the waypoint to it), the quest items carried and not read, the goal guild's membership, rank, standing, hall and its hours, the crimes an initiation counts;
    - *ask* (=lf-brain-ask.c=): what the facts call for ([[file:questions.org][questions.org]]);
    - *decide* (=lf-brain-decide.c=): the table, giving an =LfBrainAction= and the goal's stage;
    - *act* (=lf-brain-act.c=): the action's steps start.

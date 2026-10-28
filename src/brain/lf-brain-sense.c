@@ -839,7 +839,8 @@ lf_brain_sense(
 		facts->game_seconds = (gint64)lf_world_time_to_seconds(clock);
 		facts->day = (gint)(facts->game_seconds / 86400);
 	}
-	facts->night = facts->hour >= 20 || facts->hour < 6;
+	/* DFU IsNight is after 17:00 (the undead walk then): the brain is in by 17:00 */
+	facts->night = facts->hour >= 17 || facts->hour < 6;
 
 	/* --- the character --- */
 	g_free(facts->name);

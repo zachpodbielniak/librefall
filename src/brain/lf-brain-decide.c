@@ -561,7 +561,7 @@ initiation_stages(
 	if (get_to_town(facts, goal, action))
 		return "travel";
 	/* the streets are empty by night: the night in a tavern first */
-	if (facts->hour < 8 || facts->hour >= 18) {
+	if (facts->hour < 8 || facts->hour >= 17) {
 		if (facts->in_tavern) {
 			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 9, "the night in the tavern");
 			return "crimes";
@@ -578,7 +578,7 @@ initiation_stages(
 	if (facts->crime_letter) {
 		g_autofree gchar *why = g_strdup_printf("%s means to write: wait outside by day", goal->name);
 
-		wait_for(facts, memory, MIN(facts->hour + 4, 20), why, action);
+		wait_for(facts, memory, MIN(facts->hour + 4, 17), why, action);
 		return "wait-for-the-letter";
 	}
 	if (judgments->crime == NULL) {
@@ -679,7 +679,7 @@ opening_stages(
 	if (facts->space == LF_SPACE_INTERIOR) {
 		/* sent in by foes about: a stretch indoors before the streets again */
 		if (memory->rest_refused) {
-			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 20),
+			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 17),
 			       "foes about outside: a while in the tavern");
 			return "wait-for-news";
 		}
@@ -690,14 +690,14 @@ opening_stages(
 	 * foes about refuse is standing there instead (no "town" extra, the
 	 * hands' stand), never a tavern */
 	if (!facts->night && facts->space == LF_SPACE_EXTERIOR) {
-		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 20),
+		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 17),
 		       "wait in %s by day for news", lf_brain_goal_town(goal));
 		return "wait-for-news";
 	}
 	{
 		g_autofree gchar *why = g_strdup_printf("wait in %s by day for news", lf_brain_goal_town(goal));
 
-		wait_for(facts, memory, MIN(facts->hour + 4, 20), why, action);
+		wait_for(facts, memory, MIN(facts->hour + 4, 17), why, action);
 	}
 	return "wait-for-news";
 }

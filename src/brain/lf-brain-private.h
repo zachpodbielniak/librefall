@@ -180,7 +180,7 @@ typedef struct {
 	gint     hour;
 	gint     day;             /* game days since the start */
 	gint64   game_seconds;    /* the game clock */
-	gboolean night;           /* the streets are empty and haunted (20:00 .. 6:00) */
+	gboolean night;           /* the streets are empty and haunted (17:00 .. 6:00, DFU IsNight) */
 	gint     map_x;
 	gint     map_y;
 
