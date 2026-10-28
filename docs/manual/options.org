@@ -1188,6 +1188,20 @@ The game playing itself (M22; [[file:headless.org][headless.org]], [[file:../con
 | =autoplay.max-minutes= | =0= | 0 .. 100000 | Stop after this many minutes of simulation (real minutes at time-scale 1); 0: no limit |
 | =autoplay.max-deaths= | =0= | 0 .. 1000 | With =death.mode= respawn or spirit, come back and go on this many times; a death more (and any death with =death.mode= classic) stops it |
 
+** =brain=
+
+The brain (M24; [[file:../brain/brain.org][brain/brain.org]]): a decision model plays towards a goal, =--brain GOAL= or =librefallctl brain start GOAL=.
+
+| Key | Default | Range | Meaning |
+|-----+---------+-------+---------|
+| =brain.provider= | =auto= | typesafe, jev, ollama, laya, auto | The decision model the brain asks: TypeSafe's Jev, a local Ollama model, Laya; auto: Jev when =TYPESAFE_API_KEY= is set, else Ollama |
+| =brain.model= | "" | | The provider's model (=jev-latest=, =jev-1.14.0=, =tev1=); empty: the provider's default |
+| =brain.journal= | "" | | The JSON-lines file every question and answer is appended to; empty: =$XDG_STATE_HOME/librefall/brain.jsonl=; =none=: no journal |
+| =brain.replay= | "" | | A journal the brain answers from instead of a model (replays: =make test-brain-replay=) |
+| =brain.goal= | =play= | | The goal of a start without one: play, opening, guild:NAME, daedra:NAME, mainquest, ending:NAME |
+| =brain.think-seconds= | =0.25= | 0.05 .. 10 | Game seconds between two decisions while nothing the brain started runs |
+| =brain.answer-timeout= | =60= | 1 .. 600 | Real seconds the brain holds the game for an answer it needs |
+
 ** =features=
 
 Optional gameplay features, by id: =true= / =false=, or a mapping with =enabled:= and the feature's own options.  =librefall --list-features= lists them with their state.

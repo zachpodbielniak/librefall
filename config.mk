@@ -20,8 +20,8 @@ PROJECT_ROOT := $(realpath $(CONFIG_MK_PATH))
 # =============================================================================
 
 VERSION_MAJOR := 0
-VERSION_MINOR := 24
-VERSION_MICRO := 18
+VERSION_MINOR := 25
+VERSION_MICRO := 0
 VERSION := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 API_VERSION := 1
 SO_VERSION := 0
@@ -152,6 +152,17 @@ LRG_MAKE_FLAGS := DEBUG=$(DEBUG) SANITIZE=$(SANITIZED) STEAM=0 CAD=0 MCP=0 \
 	MCP_GLIB_DIR=$(MCP_GLIB_DIR) \
 	BUILD_GIR=$(BUILD_GIR) BUILD_EXAMPLES=0 BUILD_TESTS=0
 
+# M24: AI, libregnum's decision models (ai-glib: TypeSafe's Jev, a local
+# Ollama model) for the brain (src/brain/, docs/brain/).  On when the
+# libraries ai-glib builds against are there (Fedora: libsoup3-devel
+# json-glib-devel libxml2-devel libdex-devel gstreamer1-devel
+# gstreamer1-plugins-base-devel); AI=0 turns it off (`brain start` then
+# answers that the build has none).  Passed to the libregnum sub-make and
+# defined as LF_HAVE_AI for librefall's own code.
+AI ?= $(shell $(PKG_CONFIG) --exists libsoup-3.0 json-glib-1.0 libxml-2.0 libdex-1 gstreamer-1.0 \
+	gstreamer-app-1.0 2>/dev/null && echo 1 || echo 0)
+LRG_MAKE_FLAGS += AI=$(AI)
+
 # =============================================================================
 # pkg-config dependencies
 # =============================================================================
@@ -276,6 +287,11 @@ endif
 ifeq ($(HAS_GI),1)
 LRG_FEATURE_CFLAGS += -DLRG_HAS_GI=1 $(shell $(PKG_CONFIG) --cflags girepository-2.0)
 LRG_FEATURE_LIBS += $(shell $(PKG_CONFIG) --libs girepository-2.0)
+endif
+# M24: the brain asks libregnum's decision layer (lrg-decider.h) only in an
+# AI build; without it LfBrain answers "built without decision models".
+ifeq ($(AI),1)
+LRG_FEATURE_CFLAGS += -DLF_HAVE_AI=1
 endif
 
 # =============================================================================

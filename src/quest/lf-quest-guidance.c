@@ -792,6 +792,8 @@ struct _LfQuestGuidance {
 	gboolean          replay;       /* restored prompts are shown again on the next tick */
 	GPtrArray        *sources;      /* LfQuestObjectiveSource (owned refs) */
 	GArray           *source_ids;   /* gulong "changed" handlers, by index */
+	GHashTable       *chosen;       /* M24: uid (gint64 *) -> the objective's text the
+	                                 * waypoint leads to first (lf_quest_guidance_set_objective()) */
 };
 
 G_DEFINE_TYPE(LfQuestGuidance, lf_quest_guidance, G_TYPE_OBJECT)
@@ -875,6 +877,7 @@ lf_quest_guidance_finalize(GObject *object)
 	g_array_unref(self->heralded);
 	g_hash_table_unref(self->reached);
 	g_hash_table_unref(self->in_log);
+	g_hash_table_unref(self->chosen);
 	g_ptr_array_unref(self->sources);
 	g_array_unref(self->source_ids);
 	path_clear(&self->path);
@@ -909,6 +912,7 @@ lf_quest_guidance_init(LfQuestGuidance *self)
 	self->heralded = g_array_new(FALSE, FALSE, sizeof(Pair));
 	self->reached = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	self->in_log = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->chosen = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
 	self->tier = -1;
 	self->sources = g_ptr_array_new_with_free_func(g_object_unref);
 	self->source_ids = g_array_new(FALSE, FALSE, sizeof(gulong));
@@ -2935,6 +2939,64 @@ nearest_sited(
 	return best;
 }
 
+/* M24: the objective chosen for @uid (lf_quest_guidance_set_objective()),
+ * when it is still an objective of the run and has a site */
+static const LfQuestObjective *
+chosen_sited(
+	LfQuestGuidance *self,
+	guint64          uid,
+	GPtrArray       *objectives
+){
+	const gchar *text;
+	gint64 key;
+	guint i;
+
+	key = (gint64)uid;
+	text = g_hash_table_lookup(self->chosen, &key);
+	if (text == NULL)
+		return NULL;
+	for (i = 0; i < objectives->len; i++) {
+		const LfQuestObjective *o = (const LfQuestObjective *)g_ptr_array_index(objectives, i);
+
+		if (o->site.site_kind != LF_QUEST_SITE_NONE && g_strcmp0(o->text, text) == 0)
+			return o;
+	}
+	return NULL;
+}
+
+void
+lf_quest_guidance_set_objective(
+	LfQuestGuidance *self,
+	guint64          uid,
+	const gchar     *text
+){
+	gint64 *key;
+
+	g_return_if_fail(LF_IS_QUEST_GUIDANCE(self));
+
+	key = g_new(gint64, 1);
+	*key = (gint64)uid;
+	if (text == NULL || *text == '\0') {
+		g_hash_table_remove(self->chosen, key);
+		g_free(key);
+		return;
+	}
+	g_hash_table_replace(self->chosen, key, g_strdup(text));
+}
+
+const gchar *
+lf_quest_guidance_get_objective(
+	LfQuestGuidance *self,
+	guint64          uid
+){
+	gint64 key;
+
+	g_return_val_if_fail(LF_IS_QUEST_GUIDANCE(self), NULL);
+
+	key = (gint64)uid;
+	return g_hash_table_lookup(self->chosen, &key);
+}
+
 guint64
 lf_quest_guidance_get_focus(LfQuestGuidance *self)
 {
@@ -2976,7 +3038,9 @@ lf_quest_guidance_get_waypoint(
 	objectives = lf_quest_guidance_get_objectives(self, uid);
 	if (objectives->len == 0)
 		return NULL;
-	o = nearest_sited(self, objectives);
+	o = chosen_sited(self, uid, objectives);
+	if (o == NULL)
+		o = nearest_sited(self, objectives);
 	if (o == NULL)
 		o = (const LfQuestObjective *)g_ptr_array_index(objectives, 0);
 
@@ -3410,6 +3474,7 @@ lf_quest_guidance_reset(LfQuestGuidance *self)
 	g_hash_table_remove_all(self->reached);
 	g_hash_table_remove_all(self->in_log);
 	g_hash_table_remove_all(self->prompts);
+	g_hash_table_remove_all(self->chosen);
 	self->replay = FALSE;
 	self->tier = -1;
 	emit_changed(self);

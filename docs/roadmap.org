@@ -255,6 +255,7 @@ Milestones 1 .. 7 give =v0.1.0=, the whole base game.  The milestones below take
 | M21 | =v0.14.0= | World of Warcraft style play: controllers with a one-click setup, transmog and the appearance collection, the loot filter, WoW style item tooltips that mods extend, photo mode, WoW style death with spirit healers | - |
 | M22 | =v0.15.0= | Headless play, agents and multibox layouts: =--headless=, the command layer, the control socket and =librefallctl=, autoplay, MCP for AI agents and the =/librefall= skill, ISBoxer style layouts for ten boxes on gowl | M16 (multiboxing), M17 (the realm) |
 | M23 | =v0.16.0= | The DFU mod list: player-supplied world packs, and the behaviour mods re-derived as options that default to classic | M9 (world data, =.dfmod=), M13 (raids), M14 (decals, trees), M15 (ships) |
+| M24 | =v0.25.0= | The brain: a decision model (TypeSafe's Jev) plays the game towards a goal, headless and silent, through the player's own paths; its journal-driven tuning loop and replays | M22 (the command layer), libregnum's decision layer |
 
 Nothing here bumps the major version; =v1.0.0= is the user's call.
 
@@ -560,6 +561,20 @@ The names came from Shpan's [[https://www.youtube.com/watch?v=9QDzXSpEM9U][The B
 | U23.6 | Integration: the merges in that order, every target, =v0.16.0= | done |
 
 After =v0.16.0=: =world-pack.dream= is on and mounts the player's DREAM files when they are installed; =video.distant-terrain= is on and draws the horizon ring, brightening a map pixel that holds a location ([[file:world/packs.org][world/packs.org]], [[file:look/world-look.org][look/world-look.org]]).
+
+** Milestone 24: the brain (v0.25.0)
+
+The port of librewow's brain onto libregnum's decision layer (=LrgDecider=, =LrgDecisionBrain=: TypeSafe's Jev, a local Ollama model, a scripted or replayed decider), so a decision model plays librefall towards a goal from a new game, headless and silent: [[file:brain/00_index.org][brain/]].  It reads what the player sees, asks the model what only the game's text decides (the class, a quest's prompt, which objective comes next, which spell harms a foe, the crime a guild counts), decides in a pure table and acts through the control layer's commands and the game's services; the certification harness's actions refuse while it plays.  "Training" is the tuning of the brain against journals of real runs ([[file:brain/training.org][brain/training.org]]); a kept journal replays a run offline.
+
+| Unit | Scope | Status |
+|------+-------+--------|
+| U24.0 | libregnum at 191ffc5 or later with =AI=1= (ai-glib), =LF_HAVE_AI= | done |
+| U24.1 | =LfBrain=: senses, the table, the hands, synchronous questions, the journal and replay, =--brain=, the =brain= command, =lf.brain.*=, =brain.*= | done |
+| U24.2 | The questions (class, prompt, objective, spell, crime, flight) and the quest log's chosen objective (=lf_quest_guidance_set_objective()=) | done |
+| U24.3 | The scenarios (=tests/brain/=, =make test-brain-certify=): all 17 certifications | 4 of 17 pass (the opening, the Fighters Guild on three seeds, the Mages Guild, the Temple); the rest fail on the blockers [[file:brain/scenarios.org][brain/scenarios.org]] lists |
+| U24.4 | The tuning loop (=make brain-train=, =tools/lf-brain-score.sh=) | done |
+| U24.5 | Replays (=make test-brain-replay=, =brain.replay=) | done |
+| U24.6 | The Daedra, the main quest, its saves and the seven endings played by the brain | open: the agent's walks through some dungeons and Castle Daggerfall, coven witches, the guards of crimes ([[file:brain/scenarios.org][brain/scenarios.org]]) |
 
 ** Not planned
 

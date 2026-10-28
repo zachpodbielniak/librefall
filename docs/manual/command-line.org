@@ -120,6 +120,7 @@ The packs librefall can download for you from Nexus Mods with your own account: 
 | =--no-control= | do not open the control socket (=control.enabled=), headless or windowed |
 | =--time-scale S= | run the simulation S times faster (0.05 .. 64). A value outside that range is a usage error (exit 1), not real time and not a clamped speed; =librefallctl time-scale= changes it later |
 | =--autoplay NAME= | let the game play itself once it runs: =grind=, =hunt=, =follow=, =town=, =quest=, =rest=, or a script's path; =autoplay.*= limits it ([[file:headless.org][headless.org]], [[file:../control/autoplay.org][control/autoplay.org]]) |
+| =--brain GOAL= | let the brain (a decision model, =brain.provider=) play towards GOAL: =play=, =opening=, =guild:NAME=, =daedra:NAME=, =mainquest=, =ending:NAME=; without a window or control socket the game quits when it is reached (0) or the brain fails (13) ([[file:../brain/brain.org][brain/brain.org]]) |
 | =--generate-control-reference= | print the control commands' reference (org-mode, [[file:../control/commands.org][control/commands.org]]) and exit |
 
 * AI agents (MCP)
@@ -177,6 +178,7 @@ The tools =librefall-mcp= (the stdio relay: =--instance=, =--socket=, =--list=, 
 | 10 | =--sandbox= (or =sandbox.enabled=) could not be applied: no Landlock with =sandbox.require-landlock=, an unsupported architecture, or =sandbox.bubblewrap=always= without a working =bwrap= (tooling lane) |
 | 11 | =--headless=: the control socket could not be opened (another game uses the instance's name, or the runtime directory is not writable); =--no-control= runs without it (M22) |
 | 12 | =--fetch-assets= or =--install-asset= left a pack uninstalled (no API key, a free account, an archive refused, no network); the message says which ([[file:../assets/fetching.org][assets/fetching.org]]) |
+| 13 | =--brain=: the brain could not start (no decision model in the build and no =brain.replay=, an unknown goal, no character created) or it failed or stopped before its goal; the last line says why ([[file:../brain/brain.org][brain/brain.org]]) |
 | N | a script's =lf.test.quit(N)=, or a =librefallctl quit code=N= |
 
 * Examples
@@ -184,6 +186,7 @@ The tools =librefall-mcp= (the stdio relay: =--instance=, =--socket=, =--list=, 
 #+begin_src sh
 librefall --headless --new-game                       # a game without a window; librefallctl status
 librefall --headless --profile agent-1 --load agent-1 --autoplay grind --time-scale 4
+librefall --no-window --no-sound --new-game --brain "guild:The Fighters Guild"
 librefall --new-game -s control.enabled=true          # a windowed game librefallctl can drive
 librefall                                             # intro, title menu
 librefall --new-game --quick-start                    # straight into Privateer's Hold

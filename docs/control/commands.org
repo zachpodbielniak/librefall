@@ -621,6 +621,19 @@ librefallctl autoplay stop
 
 * control
 
+** =brain=
+
+The brain, a decision model that plays: start [GOAL], stop, status, facts, decisions
+
+| Parameter | Type | Required | Default | Description |
+|-----------+------+----------+---------+-------------|
+| =action= | string | no |  | start, stop, status (default), facts, decisions |
+| =goal= | string | no |  | with start: play, opening, guild:NAME, daedra:NAME, mainquest, ending:NAME |
+
+#+begin_src sh
+librefallctl brain start guild:The Fighters Guild
+#+end_src
+
 ** =info=
 
 The instance: version, pid, headless or windowed, socket, character

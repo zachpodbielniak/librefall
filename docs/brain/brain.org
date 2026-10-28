@@ -1,0 +1,146 @@
+#+title: The brain
+#+description: LfBrain: a decision model plays librefall through the player's own paths; the loop, the table, the hands, the commands and settings
+#+authors: Zach Podbielniak
+#+categories: librefall brain ai m24
+#+created: 2026-10-27T22:00:00-04:00
+#+updated: 2026-10-27T22:00:00-04:00
+#+version: 0.1.0
+
+* What it is
+
+=LfBrain= (=src/brain/=) plays the session's character towards a goal (a guild's first quest, the opening, the main quest, an ending) the way a player does.  It is the port of librewow's brain (=librewow/src/brain/=) onto librefall, on libregnum's decision layer (=src/ai/lrg-decision*.c=, =lrg-decider.c=; =deps/libregnum/docs/modules/ai/decision.org=):
+
+- a *decision model* (=LrgDecider=: TypeSafe's Jev over ai-glib, a local Ollama model, or a scripted one: tests and the replay of a journal) answers typed questions about the game's text: Nouls (a probability that the answer is yes) and Choices (one of named options);
+- *code* decides everything else: =lf_brain_decide()= is a pure table of priorities over the facts the brain sensed, the model's latest answers and the brain's memory of what it tried.
+
+Nothing in the brain learns weights.  Jev is a hosted model and is not trained here; what "training" means for the brain is [[file:training.org][training.org]]: the tuning of its questions, thresholds and rows against journals of real runs.
+
+* The loop
+
+Every tick of the session (=LF_HOOK_PRE_UPDATE=, after the agent and the control layer) while it plays:
+
+1. *Poll.*  The action running (a control command answering later: a walk, a rest, a trip) is polled; nothing else happens while it runs.
+2. *Think*, every =brain.think-seconds= of game time:
+   - *sense* (=lf-brain-sense.c=): =LfBrainFacts= from what the player sees: the vitals and the purse, the place and the hour (night: 20:00 .. 6:00), the hostile units within 16 m (the targeting's units: what the control layer's =nearby= lists), the bodies and treasure piles with something in them, the prompt on the screen, the quest log as the player reads it (=LfQuestGuidance=: each run's newest journal step, its first objective and the waypoint to it), the quest items carried and not read, the goal guild's membership, rank, standing, hall and its hours, the crimes an initiation counts;
+   - *ask* (=lf-brain-ask.c=): what the facts call for ([[file:questions.org][questions.org]]);
+   - *decide* (=lf-brain-decide.c=): the table, giving an =LfBrainAction= and the goal's stage;
+   - *act* (=lf-brain-act.c=): the action's steps start.
+3. *Remember.*  The outcome goes into =LfBrainMemory=: the tries of each objective (by run, task and kind), the foes a fight could not finish (by id, and by name for six game hours: a ghost no blade hurts), the waits with nothing to do, a rest refused in the streets, the people asked for work, the passers-by tried for a crime, the deaths.
+
+The stage changes are saved to the slot =brain= (no foe near, alive): a death loads it.
+
+* Holding the game for an answer
+
+Every question is asked synchronously (=lf_brain_ask_sync()=): the brain asks under its topic and runs the default main context (where ai-glib's HTTP answer lands) until the answer comes or =brain.answer-timeout= real seconds pass.  The session's tick is held meanwhile, so the game time never runs ahead of a decision.  Two things follow:
+
+- the =--no-window --script= loop (=lf_session_run_headless()=), which never iterates a main context itself, still gets its answers;
+- the same answers make the same run: a journal replayed (=brain.replay=, =lf_brain_replay_decider_new()=) plays the run again without the model, deterministically (=--seed=, =--fixed-dt=).
+
+In a windowed game a question holds the frame for its round trip (about 230 ms on Jev, measured by librewow); answers are cached for 30 minutes per identical request (=LrgDecisionBrain=), so a repeated question costs nothing.
+
+* The table
+
+=lf_brain_decide()= reads from the top; the first row that holds decides (=tests/test-brain.c= checks every row):
+
+| Row | When | Action |
+|-----+------+--------|
+| character | no character yet, the session's default "Nameless" one, or the =opening= goal | the model's class for the goal, then =CHARGEN= (at the start, before the first tick) |
+| done / failed | the goal's end state (the run succeeded and the player is a member; the game completed with the goal's ending) | =DONE= / =FAIL= |
+| death | the player is dead | =RELOAD= the slot =brain= (eight times at most, then =FAIL=) |
+| prompt | a quest asks yes or no | =ANSWER= with the model's judgment (yes from 0.5) |
+| weapon-proof foe | the nearest foe's kind needs a metal the weapon in hand is not (=MinMetalToHit=: a werewolf, a ghost) | =CAST= the spell the model names for it, else =BARE= (the weapon away, fists: hands need no metal) four times, then it is left alone |
+| fight | a hostile within 16 m | =FIGHT=, or =FLEE= (the exit) when the model judges the fight lost, inside, out of god mode |
+| re-arm | the weapon was put away for fists and no weapon-proof foe is near | =EQUIP= it |
+| loot | after a fight, bodies or piles within 10 m (twice at most) | =LOOT= |
+| rest | health under 40 %, out of god mode | =REST= until healed |
+| letters | a quest item carried and not read | =READ= (the inventory's use) |
+| stuck | the same failure 40 times in a row | =FAIL= |
+| stalled | 45 game days (or 400 waits) without the goal moving on | =FAIL= |
+| foes about | a rest or a trip was refused for foes about, in a town | =ENTER= a tavern, =WAIT= there (three hours, or to 7:00 by night) |
+| the goal's stages | [[file:goals.org][goals.org]] | =LEAVE=, =TRAVEL=, =WAIT=, =ENTER=, =JOIN=, =ASK_WORK=, =CRIME=, =FOCUS= |
+| the quest stage | the goal's run (or the log's focus) has an objective | below |
+
+The quest stage plays the objective the brain chose of the run: the model's pick from the open objectives with a site and the quest's journal ("which comes next?"), else the quest's work before the return to its questor (foes, items, places, other people, deliveries, then the questor).  The choice goes to the quest log (=lf_quest_guidance_set_objective()=), so the waypoint, the agent and =follow-waypoint= lead to it:
+
+- tried =LF_BRAIN_OBJECTIVE_TRIES= (3) times while the run stays as it is: time passes for it to move (its clocks place people and items later); the tries start over after a wait that ran or when the run's objectives change (the certification's solver does the same), and a trip refused for foes about is no try;
+- no site known yet: time passes;
+- the waypoint's step is a trip, an exit or a door: =FOLLOW= it;
+- the player is there: by the objective's kind, =MEET= (talk to, deliver), =TAKE= (find, get an item), =DEFEAT= (defeat, wound, find a foe, clear a level), =DROP= (leave an item), else =FOLLOW= (a place to be at).
+
+Waiting is the player's: in a town by night, or when foes about refused the last rest in the streets, the brain waits in the nearest tavern; by day outside (a courier finds the player in the streets).
+
+* The hands
+
+An action is a short list of steps (=lf-brain-act.c=), each a command of the control layer (the commands an MCP client plays with: [[file:../control/commands.org][control/commands.org]]) or a game service the player uses from a window:
+
+| Action | Steps |
+|--------+-------|
+| =LEAVE=, =FLEE= | =exit= |
+| =TRAVEL= | =travel place region= (the travel map) |
+| =WAIT= | =rest hours mode=loiter= (refused away from a town: =wait 300=) |
+| =REST= | =rest 12 until-healed= |
+| =FIGHT= | =fight radius=20= |
+| =CAST= | =face FOE=, =cast SPELL target=FOE= |
+| =BARE= | the right hand's weapon put away (=unequip=), =fight radius=20= |
+| =EQUIP= | =equip WEAPON= |
+| =SUMMON= | =approach WITCH=, the coven's Daedra summoning (=lf_daedra_summoning_summon()=: the price paid), the goal's Prince's offer taken (another's refused) |
+| =LOOT= | =loot-all radius=10= |
+| =ENTER= | the nearest door of the building (the guild's hall by its faction or name, =@tavern= any tavern, =@dungeon= the location's dungeon entrance) not failed before: =approach DOOR=, =activate DOOR= |
+| =JOIN= | the guild service's join (=lf_guild_manager_can_join()=, =lf_guild_manager_join()=) |
+| =ASK_WORK= | the first person of the guild's kind with work not asked yet: =approach PERSON=, =quest-accept PERSON QUEST= (its run becomes the goal's) |
+| =CRIME= | the nearest passer-by not tried: =approach=, then the steal mode's click (pickpocketing) or =attack= (murder) |
+| =FOLLOW= | =follow-waypoint quest=UID=; a trip it stops at ("travel: Daggerfall @207,213") goes on through =travel= |
+| =MEET= | =follow-waypoint=, =approach PERSON=, =activate PERSON= (the NPC manager's click in talk mode: what a quest's "clicked npc" waits for; unconsumed it opens the talk) |
+| =TAKE= | =follow-waypoint=, =approach waypoint= (1 m), =loot= (the nearest container: the item's own at its marker), =loot-all radius=4= |
+| =DEFEAT= | =follow-waypoint=, =fight radius=24= |
+| =READ= | the quest world's use of the item (=lf_quest_session_world_use_item()=) |
+| =ANSWER= | the prompt's button (=lf_quest_machine_answer_prompt()=) |
+| =FOCUS= | the quest log's focus (=lf_quest_guidance_set_focus()=) |
+| =RELOAD= | =load brain= |
+
+Retries in the hands: a walk with no path or stuck steps back and aside and walks again (twice); a trip refused "with enemies nearby" turns, runs away for twelve seconds and travels again (three times); a rest refused away from a town lets five game minutes pass instead.  The control layer's =activate= on a person was changed for the brain (and every MCP client): it clicks them through the NPC manager instead of opening the talk directly, so a quest's "clicked npc" sees the click.
+
+The brain never teleports and never sets a quest's task.  While it plays, the certification harness's actions (=lf.test.quest_goto=, =quest_meet=, =quest_defeat=, =quest_take=) refuse, so no run that passes reached for them.  At the start it sets the character's guidance tier to exact (the door, the room, the person: what the waypoint shows) and the agent's travel steps to stop (the brain travels itself).  A session without a control layer (=--no-window --script=) gets one of the brain's own for its play.
+
+* Commands and APIs
+
+| Where | What |
+|-------+------|
+| =--brain GOAL= | plays from the world's start; without a window (or a control socket) the game quits when the brain is done (0) or failed (13) |
+| control and MCP | =brain action=start goal=GOAL=, =brain action=status=, =stop=, =facts=, =decisions= (=librefallctl brain start "guild:The Fighters Guild"=) |
+| Lua | =lf.brain.start([goal])=, =stop()=, =playing()=, =state()=, =goal()=, =stage()=, =message()=, =quest()=, =decisions()=, =questions()=, =decision([n])=, =status()= (YAML), =facts()= (JSON), =journal(path)=, =replay(journal)=, =built_in()= |
+| C | =lf_brain_ensure_for_session()=, =lf_brain_start()=, =lf_brain_stop()=, =lf_brain_set_decider()=, =lf_brain_set_journal()=, =lf_brain_dup_status()=, =lf_brain_dup_facts()=, =lf_brain_run_command()=, =lf_brain_replay_decider_new()= (=src/brain/lf-brain.h=) |
+
+* Settings
+
+| Key | Default | Meaning |
+|-----+---------+---------|
+| =brain.provider= | =auto= | =typesafe= (=jev=), =ollama=, =laya=, =auto= (Jev with =TYPESAFE_API_KEY=, else Ollama) |
+| =brain.model= | "" | the provider's model (=jev-latest=, =jev-1.14.0=, =tev1=); empty: its default |
+| =brain.journal= | "" | the journal file; empty: =$XDG_STATE_HOME/librefall/brain.jsonl=; =none=: none |
+| =brain.replay= | "" | a journal to answer from instead of a model |
+| =brain.goal= | =play= | the goal of a start without one |
+| =brain.think-seconds= | 0.25 | game seconds between two decisions |
+| =brain.answer-timeout= | 60 | real seconds a question may hold the game |
+
+The environment of ai-glib: =TYPESAFE_API_KEY=, =TYPESAFE_BASE_URL=, =TYPESAFE_DEFAULT_MODEL=, =OLLAMA_HOST=, =OLLAMA_API_KEY=.  Every question carries the facts' JSON (the goal, the character, the place, the foes, the quest log's titles, journal steps and objectives): with Jev that text goes to TypeSafe.
+
+* Building
+
+The decision models need libregnum built with =AI=1= (its =deps/ai-glib= submodule).  librefall's =config.mk= turns =AI= on when ai-glib's libraries are there and passes it to libregnum's sub-make; =AI=0= builds without, and the brain then plays only with a replay journal (=brain.replay=) or a decider a test gives it.  Fedora packages: =libsoup3-devel json-glib-devel libxml2-devel libdex-devel gstreamer1-devel gstreamer1-plugins-base-devel=.  libregnum must be at 191ffc5 ("typed questions to decision models") or later.
+
+* Files
+
+| File | What |
+|------+------|
+| =src/brain/lf-brain.h= | the public type and API |
+| =src/brain/lf-brain-private.h= | the facts, judgments, goals, actions, memory, the parts' functions |
+| =src/brain/lf-brain.c= | the object, the tick, the hooks, the synchronous questions, the character's creation, status, commands, the replay decider |
+| =src/brain/lf-brain-sense.c= | the facts, and their JSON for the model |
+| =src/brain/lf-brain-ask.c= | the questions |
+| =src/brain/lf-brain-decide.c= | the goals' parsing and the table |
+| =src/brain/lf-brain-act.c= | the hands |
+| =src/scripting/lf-script-api-brain.c= | =lf.brain.*= |
+| =tests/test-brain.c= | the table, the goals and the replay, without a game or a model |
+| =tests/brain/= | the scenarios ([[file:scenarios.org][scenarios.org]]) |
+| =tools/lf-brain-score.sh= | a training round's scoreboard |

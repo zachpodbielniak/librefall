@@ -1,0 +1,71 @@
+#+title: Training the brain
+#+description: What training means for the brain (a journal-driven tuning loop, not weights), make brain-train, the scoreboard, the replays, what is kept where
+#+authors: Zach Podbielniak
+#+categories: librefall brain ai m24 testing
+#+created: 2026-10-27T22:00:00-04:00
+#+updated: 2026-10-27T22:00:00-04:00
+#+version: 0.1.0
+
+* What is trained
+
+Nothing in the brain has weights.  The decision model is hosted (TypeSafe's Jev) or pulled ready (a local Ollama model); ai-glib never downloads or fits weights.  What gets better from run to run is the brain's own code and wording, against what the model actually answered in real play:
+
+- the *questions*: their wording, their criteria, the state they carry ([[file:questions.org][questions.org]]);
+- the *thresholds*: when an answer counts as yes, when a fight is fled;
+- the *table*: its rows and their order, the memory it reads (the tries of an objective, the foes that cannot be hurt, the waits indoors);
+- the *hands*: the steps an action takes, the skills it lacks.
+
+The loop is the one librewow's brain was tuned with (its =docs/brain/brain.org=): play with the journal on, read where it went wrong, change the brain, play again.
+
+* The loop
+
+#+begin_src sh
+make brain-train BRAIN_ROUNDS=3 BRAIN_SEEDS="1 2 3"
+make brain-train BRAIN_SCENARIOS=tests/brain/brain-opening.lua BRAIN_SEEDS=1
+make test-brain-certify BRAIN_SCENARIOS="tests/brain/brain-guild-fighters.lua" BRAIN_OUT=build/brain-train/try
+#+end_src
+
+Each round runs every scenario ([[file:scenarios.org][scenarios.org]]) for every seed, headless and silent (=--no-window --no-sound=, the isolated XDG directories of =tests/run-parallel.sh=), with the live model, into =build/brain-train/round-TIME-N/=:
+
+| File | What |
+|------+------|
+| =NAME-SEED.jsonl= | the decision journal: one line per question (time, topic, provider, model, elapsed ms, cached, request, response or error) |
+| =NAME-SEED.log= | the run's output: every decision with its reason ("travel Daggerfall: the goal is in Daggerfall"), the stage changes, the scenario's checks |
+| =NAME-SEED.exit= | the run's status (0 passed, 1 failed) |
+| =scoreboard.yaml= | =tools/lf-brain-score.sh=: per run passed, ticks, decisions, questions, last stage, message, the model's answers, errors and mean answer time; the totals |
+
+Reading a failure: the log's last decisions say where the brain stood and what it kept doing (=grep 'brain: ' NAME-SEED.log=); the journal says what the model was asked and what it said (=yq -p json -o y '{"topic": .topic, "a": .response.answers}' NAME-SEED.jsonl=).  The fix goes into the brain (a question's words, a row, a hand), =make tests= keeps the table's tests green, and the next round tells.
+
+The goal of the loop: every scenario passes on three seeds in the same round.
+
+* Replays
+
+The journals of the runs that passed are kept in =BRAIN_JOURNALS= (default =~/.local/state/librefall/brain/=).  =make test-brain-replay= plays every scenario that has one with =brain.replay= set: the brain answers from the journal (=lf_brain_replay_decider_new()=, a scripted =LrgDecider= keyed by the request without its model), so the run needs no model, no network and no key, and with the same seed and step it is the same run: the same ticks, the same decisions.  A replay that asks something the journal never answered fails: the brain changed since, and the scenario goes back through the loop.
+
+The journals hold the game's own text (prompts, journal steps, names), which is the player's data: they stay on the machine and are never committed.
+
+* Measured
+
+| Date | Round | Result |
+|------+-------+--------|
+| 2026-10-27 | the opening, seed 1, Jev (=jev-latest=) | passed: 26 785 ticks, 84 decisions, 5 questions; replayed offline to the same 26 785 ticks |
+| 2026-10-27 | rounds 1 .. 6: the seven guild and opening scenarios, seed 1 | from 1 to 4 passing (fighters, temple, mages, opening); every failure turned into a change listed below |
+| 2026-10-28 | the final round (=make brain-train=): opening, fighters, mages, temple × seeds 1 2 3 | 6 of 12: fighters 3/3 (3 682 .. 22 415 ticks, 4 .. 5 questions), mages 1/3, temple 1/3, opening 1/3; mean answer 159 .. 195 ms |
+| 2026-10-28 | =make test-brain-replay= of the six kept journals, =TYPESAFE_API_KEY= unset | 6 of 6 passed offline |
+
+The final round's failures: mages seeds 2 and 3 ran out of ticks in a dungeon the agent does not walk; temple seed 2 lost the temple's standing on the failures of C0C00Y10 (the quest whose clock ends it at once) before it could join; temple seed 3 played its work to success but the standing it had lost did not come back above the start; opening seed 2 took a click that went into a talk for meeting Brisienna (fixed since: a person is met only when the click is consumed); opening seed 3 found no tavern door streamed in after running from a wraith.
+
+What the first rounds taught the brain (each a change in the code, kept by =tests/test-brain.c=):
+
+- foe ids are unsigned: an avoided foe written signed was never found again, and the brain fought an unreachable Thief forever;
+- a new game resets the character's guidance tier: kept at exact on every think, else the waypoint shows nothing;
+- Daggerfall's streets by night: wraiths no blade hurts, rests and trips refused "with enemies nearby": the nights and the refusals go to a tavern, the days outside (the courier finds the player in the streets);
+- a fight that times out marks its kind as immune to blades (spells next, the model naming the spell), one that finds nothing marks its foe as out of reach;
+- only waits that ran count toward a stall, and the goal moving on starts the count over;
+- the certifications play the guilds with the new game's own character: re-creating it with first biography answers cost the Fighters Guild's reputation.
+- the quest log's waypoint leads to the nearest objective with a site, the questor in town: the brain chooses the objective (the model, else the work first) and tells the log;
+- the control layer's =activate= on a person opened the talk without the NPC manager's click a quest waits for (fixed in the control layer);
+- quest items lie in their own containers at item markers: taken by the container's id at the waypoint's target;
+- a weapon that cannot hurt a kind (=MinMetalToHit=) is the game's rule, read from the foe, not guessed from a fight that ran out; fists need no metal;
+- a full crime tally means the guild will write; the initiation is any quest that starts before the player is a member;
+- runs stopped by a signal quit with 0: a run passes only when its log says the goal was reached.

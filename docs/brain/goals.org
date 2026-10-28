@@ -1,0 +1,67 @@
+#+title: The brain's goals
+#+description: What the brain plays for: play, opening, guild:NAME, daedra:NAME, mainquest, ending:NAME, and the stages of each
+#+authors: Zach Podbielniak
+#+categories: librefall brain ai m24
+#+created: 2026-10-27T22:00:00-04:00
+#+updated: 2026-10-27T22:00:00-04:00
+#+version: 0.1.0
+
+* The form
+
+=KIND[:NAME][@TOWN[,REGION]]=, parsed by =lf_brain_goal_parse()=:
+
+#+begin_example
+play
+opening
+guild:The Fighters Guild
+guild:The Mages Guild@Wayrest,Wayrest
+daedra:Hircine
+mainquest
+ending:blades
+#+end_example
+
+A guild, a Daedra Prince and an ending need their name.  A goal without a town plays in the city of Daggerfall, where every hall the certification visits stands.
+
+* The stages
+
+Each decision names the stage of the goal it serves (=lf.brain.stage()=, the status's =stage=); a new stage saves the game to the slot =brain=.
+
+** opening
+
+The certification's opening (=tests/certify/cert-opening.lua=): the character, Privateer's Hold, Daggerfall, Lady Brisienna.
+
+1. =character=: the classic creation, the model's class for the goal (=lf-brain-ask.c= "class").
+2. =leave-the-hold=: out of Privateer's Hold through its exit (the tutorial's prompts are answered as they come).
+3. =travel=: the trip to Daggerfall.
+4. =wait-for-news=: =_BRISIEN='s timer (one to two weeks) and its courier, who finds the player in the streets by day: the days pass outside (in a tavern while foes about refuse a rest), the nights in a tavern.
+5. =read=: the letter, read as it comes.
+6. =quest=: =_BRISIEN='s objective, through the waypoint to the tavern she waits in, and the click.
+7. =done=: Brisienna was met (her run goes quiet after the brain clicked her).
+
+** guild:NAME
+
+A guild joined at its hall (the Fighters Guild, the Mages Guild, a temple, a knightly order), as =cert.guild_steps()=:
+
+1. =travel=: out of where the player is, the trip to the town.
+2. =wait-for-the-hall=: the hall's hours (=lf_building_directory_is_open()=).
+3. =to-the-hall=: its door, by its faction's building (a guild hall or a temple) or its name.
+4. =join=: the guild service.
+5. =ask-for-work=: the first member (a person of the guild's kind) with work the brain did not ask before; the offer is taken (=quest-accept=) and its run is the goal's.  A run that failed sends the brain to the next member.
+6. =quest=: the run, objective by objective.
+7. =done=: the run succeeded and the player is still a member.
+
+A guild that finds the player (the Thieves Guild, the Dark Brotherhood: =lf_brain_goal_by_initiation()=), as =cert.initiation_steps()=:
+
+1. =travel=, =streets=: the town's streets.
+2. =crimes=: the crime the model says the guild counts (pickpocketing, murder), by day, on passers-by not tried yet, until the guild means to write (=lf_guild_manager_get_crime_tally()=).
+3. =wait-for-the-letter=: outside by day; the quest that starts meanwhile is the initiation.
+4. =read=, =quest=: the letter, the initiation.
+5. =done=: a member.
+
+** daedra:NAME
+
+A Daedra Prince's quest, as =cert-daedra.lua=: the summoner (the Glenmoril Witches always summon Hircine), the coven of the summoner's region nearest the player (=LF_LOCATION_TYPE_COVEN=), the trip there, its dungeon entrance, a witch of the coven and her Daedra summoning (the price from the player's purse), the goal's Prince's offer taken; the quest that starts is the goal's and the quest stage plays it.  Done when it succeeded.  Only Hircine has a summoner the brain knows today.
+
+** mainquest, ending:NAME, play
+
+The log's focus (made the focus when it is not), else its first run with an objective, played by the quest stage; out of Privateer's Hold first, then the goal's town.  =mainquest= and =ending:NAME= are done when the game completes (=LF_HOOK_GAME_COMPLETED=); an ending other than the goal's fails the goal.  The final choice is the prompt the main quest raises, which the model answers for the goal's side.  [[file:scenarios.org][scenarios.org]] says how far each plays today.

@@ -1,0 +1,589 @@
+/*
+ * test-brain.c - the brain's goals, its table and its replay (M24)
+ *
+ * Copyright (C) 2026 Zach Podbielniak
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * No game and no model.  The goals parse ("guild:NAME@TOWN,REGION");
+ * lf_brain_decide() is pure, so its rows are checked from hand-made
+ * facts: a character to create, death, the prompt and its answer,
+ * fights (and the flight the model may advise), loot after a fight,
+ * wounds, letters, a guild's stages (the trip, the hall by day, joining,
+ * the work), an initiation's crimes, the quest stage (the waypoint, the
+ * objective's own action, the tries that let time pass), the opening's
+ * news and the endings; the replay decider answers from a journal.
+ */
+
+#include <librefall.h>
+#include <libregnum.h>
+
+#include <glib/gstdio.h>
+#include <string.h>
+
+#include "brain/lf-brain-private.h"
+
+/* =========================================================================
+ * Fixture: facts, judgments, memory
+ * ========================================================================= */
+
+typedef struct {
+	LfBrainFacts     facts;
+	LfBrainJudgments judgments;
+	LfBrainMemory    memory;
+	LfBrainGoal      goal;
+	LfBrainAction    action;
+} Fx;
+
+/* a character in Daggerfall's streets at noon, in good health */
+static void
+fx_setup(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	memset(&f->facts, 0, sizeof f->facts);
+	memset(&f->judgments, 0, sizeof f->judgments);
+	memset(&f->action, 0, sizeof f->action);
+	lf_brain_judgments_clear(&f->judgments);
+	lf_brain_memory_init(&f->memory);
+	g_assert_true(lf_brain_goal_parse("play", &f->goal, NULL));
+	f->facts.have_world = TRUE;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.location = g_strdup("Daggerfall");
+	f->facts.region = g_strdup("Daggerfall");
+	f->facts.in_town = TRUE;
+	f->facts.hour = 12;
+	f->facts.health = 1.0;
+	f->facts.nearest_loot = -1.0f;
+}
+
+static void
+fx_teardown(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	lf_brain_facts_clear(&f->facts);
+	lf_brain_judgments_clear(&f->judgments);
+	g_clear_pointer(&f->judgments.picks, g_hash_table_unref);
+	lf_brain_memory_clear(&f->memory);
+	lf_brain_goal_clear(&f->goal);
+	lf_brain_action_clear(&f->action);
+}
+
+static void
+set_goal(
+	Fx          *f,
+	const gchar *text
+){
+	lf_brain_goal_clear(&f->goal);
+	g_assert_true(lf_brain_goal_parse(text, &f->goal, NULL));
+}
+
+/* one quest in the log with its first objective */
+static LfBrainQuest *
+add_quest(
+	Fx                   *f,
+	guint64               uid,
+	const gchar          *name,
+	LfQuestObjectiveKind  kind,
+	LfQuestWaypointStep   step
+){
+	LfBrainQuest *quest = &f->facts.quests[f->facts.n_quests++];
+
+	quest->uid = uid;
+	quest->quest = g_strdup(name);
+	quest->title = g_strdup(name);
+	quest->journal = g_strdup("");
+	quest->has_objective = TRUE;
+	quest->kind = kind;
+	quest->objective = g_strdup("Speak with someone");
+	quest->target = g_strdup("Someone");
+	quest->task = g_strdup("S.01");
+	quest->step = step;
+	quest->label = g_strdup("the waypoint");
+	quest->distance = 10.0f;
+	return quest;
+}
+
+static LfBrainActionKind
+decide(Fx *f)
+{
+	(void)lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action);
+	return f->action.kind;
+}
+
+/* =========================================================================
+ * Goals
+ * ========================================================================= */
+
+static void
+test_goal_parse(void)
+{
+	g_autoptr(GError) error = NULL;
+	LfBrainGoal goal;
+
+	g_assert_true(lf_brain_goal_parse("guild:The Fighters Guild@Wayrest,Wayrest", &goal, NULL));
+	g_assert_cmpint(goal.kind, ==, LF_BRAIN_GOAL_GUILD);
+	g_assert_cmpstr(goal.name, ==, "The Fighters Guild");
+	g_assert_cmpstr(lf_brain_goal_town(&goal), ==, "Wayrest");
+	g_assert_cmpstr(lf_brain_goal_region(&goal), ==, "Wayrest");
+	g_assert_false(lf_brain_goal_by_initiation(&goal));
+	lf_brain_goal_clear(&goal);
+
+	g_assert_true(lf_brain_goal_parse("guild:The Thieves Guild", &goal, NULL));
+	g_assert_cmpstr(lf_brain_goal_town(&goal), ==, "Daggerfall");
+	g_assert_true(lf_brain_goal_by_initiation(&goal));
+	lf_brain_goal_clear(&goal);
+
+	g_assert_true(lf_brain_goal_parse(NULL, &goal, NULL));
+	g_assert_cmpint(goal.kind, ==, LF_BRAIN_GOAL_PLAY);
+	lf_brain_goal_clear(&goal);
+
+	g_assert_true(lf_brain_goal_parse("ending:blades", &goal, NULL));
+	g_assert_cmpint(goal.kind, ==, LF_BRAIN_GOAL_ENDING);
+	lf_brain_goal_clear(&goal);
+
+	g_assert_false(lf_brain_goal_parse("guild", &goal, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+	g_clear_error(&error);
+	g_assert_false(lf_brain_goal_parse("conquer", &goal, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+}
+
+/* =========================================================================
+ * The shared rows
+ * ========================================================================= */
+
+static void
+test_character_first(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->facts.chargen = TRUE;
+	/* the class is the model's: asked first */
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_NONE);
+	f->judgments.chargen_class = g_strdup("Mage");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CHARGEN);
+	g_assert_cmpstr(f->action.target, ==, "Mage");
+}
+
+static void
+test_death_reloads(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->facts.dead = TRUE;
+	f->facts.n_foes = 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+	f->memory.reloads = 8;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FAIL);
+}
+
+static void
+test_prompt_answers(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->facts.prompt = TRUE;
+	f->facts.prompt_id = 7;
+	f->facts.prompt_quest = g_strdup("S0000001");
+	f->facts.n_foes = 1;
+	/* the prompt comes before the fight; without its answer: wait */
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_NONE);
+	f->judgments.prompt_id = 7;
+	f->judgments.prompt_yes = 0.9;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ANSWER);
+	g_assert_cmpint(f->action.number, ==, 0);
+	f->judgments.prompt_yes = 0.1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ANSWER);
+	g_assert_cmpint(f->action.number, ==, 1);
+	/* an answer about another prompt is not this one's */
+	f->judgments.prompt_id = 6;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_NONE);
+}
+
+static void
+test_fight_flee_loot_rest(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->facts.n_foes = 1;
+	g_strlcpy(f->facts.foes[0].name, "Rat", sizeof f->facts.foes[0].name);
+	f->facts.foes[0].distance = 5.0f;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FIGHT);
+
+	/* the model advises flight: only inside, and never in god mode */
+	f->judgments.flee = 0.9;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FIGHT);
+	f->facts.space = LF_SPACE_DUNGEON;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FLEE);
+	f->facts.god_mode = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FIGHT);
+	f->facts.god_mode = FALSE;
+
+	/* after the fight: the bodies, twice at most */
+	f->facts.n_foes = 0;
+	f->facts.n_loot = 2;
+	f->memory.fought = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LOOT);
+	f->memory.loots = 2;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LOOT);
+
+	/* wounded: rest */
+	f->facts.health = 0.2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_REST);
+	f->facts.god_mode = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_REST);
+}
+
+static void
+test_letters_read(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->facts.n_unread = 1;
+	f->facts.unread[0] = 4242;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_READ);
+	g_assert_cmpint(f->action.number, ==, 4242);
+}
+
+/* =========================================================================
+ * A guild
+ * ========================================================================= */
+
+static void
+test_guild_stages(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "guild:The Fighters Guild");
+
+	/* in the Hold: out first, then the trip */
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Privateer's Hold");
+	f->facts.space = LF_SPACE_DUNGEON;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
+
+	/* in town: the hall, by day */
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Daggerfall");
+	f->facts.hall_open = FALSE;
+	f->facts.night = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@tavern");
+	f->facts.night = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, 12);
+	f->facts.hall_open = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+
+	/* inside: join, then work */
+	f->facts.in_hall = TRUE;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.faction = 41;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	g_assert_cmpint(f->action.number, ==, 41);
+	f->facts.member = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+
+	/* the work runs: the quest stage */
+	f->facts.goal_uid = 9;
+	f->facts.goal_status = 1;
+	add_quest(f, 9, "M0B00Y00", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
+	g_assert_cmpint(f->action.number, ==, 9);
+
+	/* it succeeded: done */
+	f->facts.goal_status = 2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
+}
+
+static void
+test_initiation_crimes(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "guild:The Thieves Guild");
+	/* which crime: the model's */
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_NONE);
+	f->judgments.crime = g_strdup("pickpocketing");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CRIME);
+	g_assert_cmpstr(f->action.target, ==, "pickpocketing");
+	/* by night the streets are empty */
+	f->facts.hour = 23;
+	f->facts.night = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	/* the guild means to write: wait outside by day */
+	f->facts.hour = 12;
+	f->facts.night = FALSE;
+	f->facts.crime_letter = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* a member: done */
+	f->facts.member = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
+}
+
+/* =========================================================================
+ * The quest stage
+ * ========================================================================= */
+
+static void
+test_quest_objectives(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	quest = add_quest(f, 5, "S0000001", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+	f->facts.focus = 5;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_MEET);
+	quest->kind = LF_QUEST_OBJECTIVE_GET_ITEM;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TAKE);
+	quest->kind = LF_QUEST_OBJECTIVE_DEFEAT;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DEFEAT);
+	quest->step = LF_QUEST_WAYPOINT_STEP_ENTER;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
+	quest->step = LF_QUEST_WAYPOINT_STEP_NONE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+
+	/* not the focus: made the focus first */
+	f->facts.focus = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOCUS);
+	f->facts.focus = 5;
+
+	/* tried enough while the quest stays as it is: time passes */
+	quest->step = LF_QUEST_WAYPOINT_STEP_TARGET;
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("5:S.01:%d", (gint)LF_QUEST_OBJECTIVE_DEFEAT),
+	                     GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
+	g_assert_cmpuint(lf_brain_memory_tries(&f->memory, 5, "S.01", LF_QUEST_OBJECTIVE_DEFEAT), ==,
+	                 LF_BRAIN_OBJECTIVE_TRIES);
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+
+	/* too many waits with nothing to do: the goal fails */
+	f->memory.idle_waits = LF_BRAIN_MAX_IDLE_WAITS;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FAIL);
+}
+
+static void
+test_opening_news(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	set_goal(f, "opening");
+	/* Brisienna's quest without a site: waiting in town by day */
+	quest = add_quest(f, 3, "_BRISIEN", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_NONE);
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* by night in the tavern */
+	f->facts.night = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_tavern = TRUE;
+	f->facts.in_town = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* by day out again */
+	f->facts.night = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	/* the letter told where she is: to her */
+	quest->step = LF_QUEST_WAYPOINT_STEP_ENTER;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
+	/* met: done */
+	f->facts.goal_uid = 3;
+	f->facts.goal_status = 2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
+}
+
+static void
+test_endings(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "ending:blades");
+	f->facts.game_completed = TRUE;
+	f->facts.ending = g_strdup("blades");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
+	g_free(f->facts.ending);
+	f->facts.ending = g_strdup("underking");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FAIL);
+}
+
+/* =========================================================================
+ * The objective to play next
+ * ========================================================================= */
+
+static void
+add_objective(
+	LfBrainQuest         *quest,
+	LfQuestObjectiveKind  kind,
+	const gchar          *text,
+	const gchar          *target,
+	gboolean              sited
+){
+	LfBrainObjective *objective = &quest->objs[quest->n_objs++];
+
+	objective->kind = kind;
+	g_strlcpy(objective->text, text, sizeof objective->text);
+	g_strlcpy(objective->target, target, sizeof objective->target);
+	objective->sited = sited;
+}
+
+static void
+test_pick_objective(void)
+{
+	LfBrainQuest quest;
+
+	memset(&quest, 0, sizeof quest);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_TALK_TO, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DEFEAT, "Defeat Werewolf", "Werewolf", FALSE);
+	/* the foe has no site yet: the questor is all there is */
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 0);
+	/* with a site, the work before the return to the questor */
+	quest.objs[1].sited = TRUE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 1);
+	/* the model's pick wins while it is one of them */
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart"), ==, 0);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Something gone", "Agrywyr Gaerhart"), ==, 1);
+	/* an item before another person, a person before a delivery */
+	add_objective(&quest, LF_QUEST_OBJECTIVE_GET_ITEM, "Get the Ring", "Ring", TRUE);
+	quest.objs[1].sited = FALSE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 2);
+	/* nothing with a site: none */
+	quest.objs[0].sited = FALSE;
+	quest.objs[2].sited = FALSE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, -1);
+}
+
+/* =========================================================================
+ * Replay
+ * ========================================================================= */
+
+typedef struct {
+	GMainLoop    *loop;
+	LrgJudgments *answer;
+	GError       *error;
+} Wait;
+
+static void
+on_decided(
+	GObject      *source,
+	GAsyncResult *result,
+	gpointer      user_data
+){
+	Wait *wait = user_data;
+
+	wait->answer = lrg_decider_decide_finish(LRG_DECIDER(source), result, &wait->error);
+	g_main_loop_quit(wait->loop);
+}
+
+static LrgJudgments *
+decide_now(
+	LrgDecider          *decider,
+	LrgDecisionRequest  *request,
+	GError             **error
+){
+	Wait wait = { NULL, NULL, NULL };
+
+	wait.loop = g_main_loop_new(NULL, FALSE);
+	lrg_decider_decide_async(decider, request, NULL, on_decided, &wait);
+	g_main_loop_run(wait.loop);
+	g_main_loop_unref(wait.loop);
+	if (wait.error != NULL)
+		g_propagate_error(error, wait.error);
+	return wait.answer;
+}
+
+static void
+test_replay(void)
+{
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgDecisionRequest) other = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(LrgJudgments) none = NULL;
+	g_autoptr(GObject) decider = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *request_json = NULL;
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+
+	/* a journal of one question and its answer, as libregnum writes it */
+	request = lrg_decision_request_new();
+	lrg_decision_request_set_state_text(request, "a quest asks: will you help?");
+	g_assert_true(lrg_decision_request_add_noul(request, "yes", "Answer yes?", NULL, NULL, NULL));
+	request_json = lrg_decision_request_dup_json(request, "jev-latest");
+	line = g_strdup_printf("{\"time\":\"2026-10-27T00:00:00Z\",\"topic\":\"prompt\",\"provider\":\"typesafe\","
+	                       "\"model\":\"jev-1.14.0\",\"elapsed_ms\":200,\"cached\":false,\"request\":%s,"
+	                       "\"response\":{\"model\":\"jev-1.14.0\",\"answers\":{\"yes\":{\"type\":\"noul\","
+	                       "\"noul\":0.875}}}}\n", request_json);
+	dir = g_dir_make_tmp("lf-brain-XXXXXX", &error);
+	g_assert_no_error(error);
+	path = g_build_filename(dir, "journal.jsonl", NULL);
+	g_assert_true(g_file_set_contents(path, line, -1, &error));
+
+	decider = lf_brain_replay_decider_new(path, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(decider);
+	g_assert_cmpstr(lrg_decider_get_provider(LRG_DECIDER(decider)), ==, "scripted");
+
+	/* the same request: the journal's answer (the model's name aside) */
+	answer = decide_now(LRG_DECIDER(decider), request, &error);
+	g_assert_no_error(error);
+	g_assert_nonnull(answer);
+	g_assert_cmpfloat_with_epsilon(lrg_judgments_get_noul(answer, "yes"), 0.875, 1e-9);
+
+	/* another request: the replay went another way */
+	other = lrg_decision_request_new();
+	lrg_decision_request_set_state_text(other, "something else");
+	g_assert_true(lrg_decision_request_add_noul(other, "yes", "Answer yes?", NULL, NULL, NULL));
+	none = decide_now(LRG_DECIDER(decider), other, &error);
+	g_assert_null(none);
+	g_assert_nonnull(error);
+	g_clear_error(&error);
+
+	/* an empty journal answers nothing */
+	g_assert_true(g_file_set_contents(path, "\n", -1, NULL));
+	g_assert_null(lf_brain_replay_decider_new(path, &error));
+	g_assert_error(error, LF_ERROR, LF_ERROR_INVALID_DATA);
+
+	g_unlink(path);
+	g_rmdir(dir);
+}
+
+int
+main(
+	int    argc,
+	char **argv
+){
+	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
+
+	g_test_add_func("/brain/goal-parse", test_goal_parse);
+	g_test_add("/brain/character-first", Fx, NULL, fx_setup, test_character_first, fx_teardown);
+	g_test_add("/brain/death-reloads", Fx, NULL, fx_setup, test_death_reloads, fx_teardown);
+	g_test_add("/brain/prompt-answers", Fx, NULL, fx_setup, test_prompt_answers, fx_teardown);
+	g_test_add("/brain/fight-flee-loot-rest", Fx, NULL, fx_setup, test_fight_flee_loot_rest, fx_teardown);
+	g_test_add("/brain/letters-read", Fx, NULL, fx_setup, test_letters_read, fx_teardown);
+	g_test_add("/brain/guild-stages", Fx, NULL, fx_setup, test_guild_stages, fx_teardown);
+	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
+	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
+	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);
+	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
+	g_test_add_func("/brain/pick-objective", test_pick_objective);
+	g_test_add_func("/brain/replay", test_replay);
+	return g_test_run();
+}

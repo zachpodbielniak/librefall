@@ -201,6 +201,48 @@ cmd_info(
 }
 
 /* ------------------------------------------------------------------ */
+/* brain (M24)                                                           */
+/* ------------------------------------------------------------------ */
+
+/* the brain's own commands: start [GOAL], stop, status, facts, decisions */
+static void
+cmd_brain(
+	LrgCommand     *command,
+	LrgCommandCall *call,
+	gpointer        user_data
+){
+	LfControl *self = CTL(user_data);
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *line = NULL;
+	g_autofree gchar *text = NULL;
+	LfSession *session;
+	JsonObject *object;
+	const gchar *action;
+	const gchar *goal;
+
+	(void)command;
+	session = lf_control_get_session(self);
+	if (session == NULL) {
+		lrg_command_call_return_new_error(call, LRG_COMMAND_ERROR_REFUSED, "brain: no game is running");
+		return;
+	}
+	action = lrg_command_call_get_string(call, "action");
+	goal = lrg_command_call_get_string(call, "goal");
+	line = g_strdup_printf("%s%s%s", action != NULL ? action : "status", goal != NULL ? " " : "",
+	                       goal != NULL ? goal : "");
+	text = lf_brain_run_command(lf_brain_ensure_for_session(session), line, &error);
+	if (text == NULL) {
+		lrg_command_call_return_new_error(call, LRG_COMMAND_ERROR_FAILED, "%s", error->message);
+		return;
+	}
+	object = json_object_new();
+	json_object_set_string_member(object, "text", text);
+	json_object_set_string_member(object, "state",
+		lf_enum_to_nick(LF_TYPE_BRAIN_STATE, (gint)lf_brain_get_state(lf_brain_ensure_for_session(session))));
+	lrg_command_call_return_object(call, object);
+}
+
+/* ------------------------------------------------------------------ */
 /* window                                                                */
 
 /* the game's GrlWindow, or NULL headless (and embedded) */
@@ -461,6 +503,14 @@ lf_control_register_session(LfControl *self)
 	lrg_command_param_set_range(param, 0.0, 255.0);
 	add(self, "info", "control", "The instance: version, pid, headless or windowed, socket, character",
 	    cmd_info, "info", LRG_COMMAND_FLAG_READ_ONLY);
+
+	/* --- the brain (M24, docs/brain/) --- */
+	command = add(self, "brain", "control", "The brain, a decision model that plays: start [GOAL], stop, status, "
+	              "facts, decisions", cmd_brain, "brain start guild:The Fighters Guild", LRG_COMMAND_FLAG_NONE);
+	lrg_command_add_param_full(command, "action", LRG_COMMAND_PARAM_STRING, LRG_COMMAND_PARAM_FLAG_NONE,
+	                           "start, stop, status (default), facts, decisions");
+	lrg_command_add_param_full(command, "goal", LRG_COMMAND_PARAM_STRING, LRG_COMMAND_PARAM_FLAG_NONE,
+	                           "with start: play, opening, guild:NAME, daedra:NAME, mainquest, ending:NAME");
 
 	/* --- window (U22.3's multibox layouts implement them on gowl) --- */
 	add(self, "window.info", "window", "The game's window: title, size, position, focus (none headless)",
