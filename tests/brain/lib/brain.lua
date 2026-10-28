@@ -17,7 +17,8 @@
 --
 --   brain.run(goal, opts)   plays @goal; opts:
 --     god_mode   true (default) as the certification: fights never end the run
---     before()   called before the start (gold for a priced service)
+--     before()   called once the brain started (and created its character):
+--                gold for a priced service, a standing to compare with
 --     check()    called when the brain is done: lf.test assertions
 --     limit      ticks the play may take (default 1500000)
 --
@@ -38,12 +39,13 @@ function brain.run(goal, opts)
 	end
 	lf.config_set("debug.god-mode", opts.god_mode ~= false)
 	lf.test.quest_watch()
-	if opts.before ~= nil then
-		opts.before()
-	end
 	local started = lf.test.ticks()
 	lf.log("brain: goal " .. goal)
 	lf.brain.start(goal)
+	-- after the start: the brain may have created the character
+	if opts.before ~= nil then
+		opts.before()
+	end
 
 	function brain_scenario_tick()
 		local state = lf.brain.state()

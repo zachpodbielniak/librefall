@@ -295,6 +295,7 @@ sense_quests(
 			g_strlcpy(mine->text, objective->text != NULL ? objective->text : "", sizeof mine->text);
 			g_strlcpy(mine->target, objective->target_name != NULL ? objective->target_name : "", sizeof mine->target);
 			mine->sited = objective->site.site_kind != LF_QUEST_SITE_NONE;
+			mine->total = objective->total;
 		}
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
@@ -514,32 +515,53 @@ sense_coven(
 		return;
 	faction = lf_faction_table_get_faction(factions, facts->summoner);
 	maps = world != NULL ? lf_world_get_maps(world) : NULL;
-	if (faction == NULL || maps == NULL || faction->region < 0)
+	if (faction == NULL || maps == NULL)
 		return;
-	/* the coven nearest the player in the summoner's region */
-	region = lf_maps_file_get_region(maps, (guint)faction->region, NULL);
-	if (facts->coven[0] == '\0' && region != NULL)
-		g_debug("brain: %s: region %d (%s), %u locations", lf_faction_table_get_name(factions, facts->summoner),
-		        faction->region, lf_region_get_name(region), lf_region_get_location_count(region));
-	for (i = 0; region != NULL && i < lf_region_get_location_count(region); i++) {
-		const LfLocationSummary *summary = lf_region_get_location(region, i);
-		gint64 dx;
-		gint64 dy;
+	/* the coven of the summoner: a coven (an exterior location of type
+	 * coven) named after the witches ("The Glenmoril Witches" keep the
+	 * Glenmorial Coven), else the nearest coven of all */
+	{
+		const gchar *name = lf_faction_table_get_name(factions, facts->summoner);
+		g_autofree gchar *stem = NULL;
+		gboolean named_found = FALSE;
+		guint r;
 
-		if (summary == NULL || summary->name == NULL ||
-		    (summary->location_type != LF_LOCATION_TYPE_COVEN && summary->dungeon_type != LF_DUNGEON_TYPE_COVEN))
-			continue;
-		dx = facts->map_x >= 0 ? summary->map_pixel_x - facts->map_x : 0;
-		dy = facts->map_y >= 0 ? summary->map_pixel_y - facts->map_y : 0;
-		if (dx * dx + dy * dy < best_d) {
-			best_d = dx * dx + dy * dy;
-			g_strlcpy(facts->coven, summary->name, sizeof facts->coven);
-			g_strlcpy(facts->coven_region, lf_region_get_name(region), sizeof facts->coven_region);
+		if (name != NULL && g_str_has_prefix(name, "The "))
+			name += 4;
+		stem = name != NULL ? g_ascii_strdown(name, MIN(strlen(name), (gsize)6)) : g_strdup("");
+		for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+			g_autoptr(LfRegion) one = lf_maps_file_get_region(maps, r, NULL);
+
+			for (i = 0; one != NULL && i < lf_region_get_location_count(one); i++) {
+				const LfLocationSummary *summary = lf_region_get_location(one, i);
+				g_autofree gchar *lower = NULL;
+				gboolean named;
+				gint64 dx;
+				gint64 dy;
+				gint64 d;
+
+				if (summary == NULL || summary->name == NULL || summary->location_type != LF_LOCATION_TYPE_COVEN)
+					continue;
+				lower = g_ascii_strdown(summary->name, -1);
+				named = *stem != '\0' && strstr(lower, stem) != NULL;
+				if (named_found && !named)
+					continue;
+				dx = facts->map_x >= 0 ? summary->map_pixel_x - facts->map_x : 0;
+				dy = facts->map_y >= 0 ? summary->map_pixel_y - facts->map_y : 0;
+				d = dx * dx + dy * dy;
+				if ((named && !named_found) || d < best_d) {
+					best_d = d;
+					named_found = named_found || named;
+					g_strlcpy(facts->coven, summary->name, sizeof facts->coven);
+					g_strlcpy(facts->coven_region, lf_region_get_name(one), sizeof facts->coven_region);
+				}
+			}
 		}
 	}
+	(void)region;
 	/* a witch of the summoner's faction (or one of its own) in this space */
 	npcs = lf_session_get_npcs(session);
-	for (i = 0; npcs != NULL && facts->space != LF_SPACE_EXTERIOR && i < lf_npc_manager_get_count(npcs); i++) {
+	for (i = 0; npcs != NULL && i < lf_npc_manager_get_count(npcs); i++) {
 		LfNpc *npc = lf_npc_manager_get_npc(npcs, i);
 		gint id = npc != NULL ? lf_npc_get_faction_id(npc) : 0;
 
@@ -547,6 +569,93 @@ sense_coven(
 		               lf_faction_table_get_faction_type(factions, id) == LF_FACTION_TYPE_WITCHES_COVEN)) {
 			facts->witch = (gint64)lf_npc_get_load_id(npc);
 			break;
+		}
+	}
+}
+
+/* =========================================================================
+ * Questions and seals
+ * ========================================================================= */
+
+/* the question an action asked and waits for (joined lines) */
+static void
+sense_question(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfMainQuest *main_quest = lf_session_get_main_quest(session);
+	const gchar * const *lines = main_quest != NULL ? lf_main_quest_get_question(main_quest) : NULL;
+	g_autofree gchar *text = NULL;
+
+	if (lines == NULL || lines[0] == NULL)
+		return;
+	text = g_strjoinv(" ", (gchar **)lines);
+	g_strlcpy(facts->question, g_strstrip(text), sizeof facts->question);
+}
+
+/* the chain from @object reaches a door that is locked now */
+static gboolean
+opens_locked_door(
+	LfScene        *scene,
+	LfActionSystem *actions,
+	LfSceneObject  *object
+){
+	guint hops;
+
+	for (hops = 0; object != NULL && hops < 16; hops++) {
+		const LfSceneObjectAction *action = lf_scene_object_get_action(object);
+
+		if (action == NULL || action->next_load_id == 0)
+			return FALSE;
+		object = lf_scene_find_object(scene, action->next_load_id);
+		if (object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR &&
+		    !lf_action_system_is_open(actions, object) && lf_action_system_get_door_lock(actions, object) > 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the nearest action object (not a door) within reach of a walk whose
+ * chain opens a locked door, not tried yet */
+static void
+sense_unlocker(
+	LfBrain      *self,
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfWorld *world = lf_session_get_world(session);
+	LfActionSystem *actions = lf_session_get_action_system(session);
+	LfBrainMemory *memory = lf_brain_get_memory(self);
+	g_autoptr(GArray) refs = NULL;
+	gfloat best_d = -1.0f;
+	gfloat feet[3];
+	guint i;
+
+	if (!memory->seek_unlock || world == NULL || actions == NULL || facts->space == LF_SPACE_EXTERIOR)
+		return;
+	lf_session_get_player_position(session, feet);
+	refs = lf_script_world_collect_objects(world, -1);
+	for (i = 0; i < refs->len; i++) {
+		LfScriptObjectRef *ref = &g_array_index(refs, LfScriptObjectRef, i);
+		g_autofree gchar *key = NULL;
+		gfloat center[3];
+		gfloat d;
+
+		if (lf_scene_object_get_kind(ref->object) == LF_SCENE_OBJECT_KIND_DOOR ||
+		    lf_scene_object_get_action(ref->object) == NULL)
+			continue;
+		key = g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)lf_scene_object_get_load_id(ref->object));
+		if (g_hash_table_contains(memory->asked, key))
+			continue;
+		lf_script_object_center(ref, center);
+		d = sqrtf((center[0] - feet[0]) * (center[0] - feet[0]) + (center[2] - feet[2]) * (center[2] - feet[2]));
+		if (d > 24.0f || fabsf(center[1] - feet[1]) > 6.0f)
+			continue;
+		if (!opens_locked_door(lf_world_get_scene(world), actions, ref->object))
+			continue;
+		if (best_d < 0.0f || d < best_d) {
+			best_d = d;
+			facts->unlocker = (gint64)lf_scene_object_get_load_id(ref->object);
 		}
 	}
 }
@@ -660,6 +769,12 @@ lf_brain_sense(
 	sense_unread(self, session, facts);
 	sense_guild(self, session, goal, facts);
 	sense_coven(self, session, goal, facts);
+	sense_question(session, facts);
+	facts->surrender = lf_brain_get_surrender(self);
+	facts->court = lf_brain_get_court(self);
+	facts->pursued = lf_session_get_crime(session) != NULL &&
+	                 lf_crime_system_get_crime(lf_session_get_crime(session)) != LF_CRIME_NONE;
+	sense_unlocker(self, session, facts);
 	{
 		LfBuildingKey inside;
 		LfBuildingDirectory *buildings = lf_session_get_buildings(session);
@@ -801,6 +916,10 @@ lf_brain_facts_to_json(
 		json_builder_set_member_name(builder, "reputation");
 		json_builder_add_int_value(builder, facts->reputation);
 		json_builder_end_object(builder);
+	}
+	if (facts->question[0] != '\0') {
+		json_builder_set_member_name(builder, "question");
+		json_builder_add_string_value(builder, facts->question);
 	}
 	if (facts->message != NULL && *facts->message != '\0') {
 		json_builder_set_member_name(builder, "last_message");

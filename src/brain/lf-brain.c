@@ -80,6 +80,12 @@ struct _LfBrain {
 	gchar    *prompt_quest;
 	gchar    *prompt_text;
 
+	LfCrimeSystem *crime;      /* the session's, weak: "surrender-asked", "court" */
+	gulong     surrender_handler;
+	gulong     court_handler;
+	gboolean   surrender_asked;
+	gboolean   in_court;
+
 	gchar      *last_message;
 	gchar      *ending;
 	GHashTable *ended;           /* uid string -> GINT_TO_POINTER(success + 1) */
@@ -183,6 +189,12 @@ lf_brain_dispose(GObject *object)
 	LfBrain *self = LF_BRAIN(object);
 
 	disconnect_hooks(self);
+	if (self->crime != NULL) {
+		g_clear_signal_handler(&self->surrender_handler, self->crime);
+		g_clear_signal_handler(&self->court_handler, self->crime);
+		g_object_remove_weak_pointer(G_OBJECT(self->crime), (gpointer *)&self->crime);
+		self->crime = NULL;
+	}
 	release_control(self);
 	drop_questions(self);
 	g_clear_object(&self->decider);
@@ -349,6 +361,77 @@ on_game_completed(
 	self->ending = g_strdup(ending != NULL ? ending : "");
 	g_message("brain: the game completed: %s", self->ending);
 	return FALSE;
+}
+
+static void
+on_surrender_asked(
+	LfCrimeSystem *crime,
+	gint           what,
+	gpointer       user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	(void)crime;
+	(void)what;
+	if (self->state == LF_BRAIN_STATE_PLAYING)
+		self->surrender_asked = TRUE;
+}
+
+static void
+on_court(
+	LfCrimeSystem *crime,
+	gint           what,
+	gpointer       user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	(void)crime;
+	(void)what;
+	if (self->state == LF_BRAIN_STATE_PLAYING) {
+		self->in_court = TRUE;
+		g_message("brain: in court");
+	}
+}
+
+/* the session's law, watched while the brain plays (a headless game has
+ * no window to answer the guards and to hold the court) */
+static void
+watch_law(LfBrain *self)
+{
+	LfCrimeSystem *crime = lf_session_get_crime(self->session);
+
+	if (crime == self->crime)
+		return;
+	if (self->crime != NULL) {
+		g_clear_signal_handler(&self->surrender_handler, self->crime);
+		g_clear_signal_handler(&self->court_handler, self->crime);
+		g_object_remove_weak_pointer(G_OBJECT(self->crime), (gpointer *)&self->crime);
+	}
+	self->crime = crime;
+	if (crime == NULL)
+		return;
+	g_object_add_weak_pointer(G_OBJECT(crime), (gpointer *)&self->crime);
+	self->surrender_handler = g_signal_connect(crime, "surrender-asked", G_CALLBACK(on_surrender_asked), self);
+	self->court_handler = g_signal_connect(crime, "court", G_CALLBACK(on_court), self);
+}
+
+gboolean
+lf_brain_get_surrender(LfBrain *self)
+{
+	return self->surrender_asked;
+}
+
+gboolean
+lf_brain_get_court(LfBrain *self)
+{
+	return self->in_court;
+}
+
+void
+lf_brain_forget_crime_asks(LfBrain *self)
+{
+	self->surrender_asked = FALSE;
+	self->in_court = FALSE;
 }
 
 /* =========================================================================
@@ -724,6 +807,16 @@ ended(
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
 	}
+	/* a walk inside that did not arrive: what opens the locked doors near
+	 * is looked for (sense_unlocker()); an objective played clears it */
+	if (counts_tries(action->kind) && error != NULL && self->facts.space != LF_SPACE_EXTERIOR &&
+	    (strstr(error->message, "timed out") != NULL || strstr(error->message, "stuck") != NULL ||
+	     strstr(error->message, "no path") != NULL))
+		memory->seek_unlock = TRUE;
+	else if (counts_tries(action->kind) && error == NULL)
+		memory->seek_unlock = FALSE;
+	if (action->kind == LF_BRAIN_ACTION_UNLOCK)
+		g_hash_table_add(memory->asked, g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)action->number));
 	/* a door that could not be reached: another one next time */
 	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && lf_brain_act_get_door(self) != 0)
 		g_hash_table_add(memory->asked, g_strdup_printf("door:%" G_GUINT64_FORMAT, lf_brain_act_get_door(self)));
@@ -816,9 +909,14 @@ ended(
 		memory->idle_waits++;
 	else if (error == NULL && (counts_tries(action->kind) || action->kind == LF_BRAIN_ACTION_TRAVEL ||
 	                           action->kind == LF_BRAIN_ACTION_READ || action->kind == LF_BRAIN_ACTION_JOIN ||
-	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER)) {
+	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER ||
+	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
+	                           action->kind == LF_BRAIN_ACTION_UNLOCK)) {
 		memory->idle_waits = 0;
-		memory->idle_since = self->facts.game_seconds;
+		/* the clock now: an action may have passed days (a sentence served) */
+		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?
+		                     (gint64)lf_world_time_to_seconds(lf_session_get_world_time(self->session)) :
+		                     self->facts.game_seconds;
 	}
 	if (action->kind == LF_BRAIN_ACTION_CRIME)
 		memory->crimes++;
@@ -898,6 +996,7 @@ think(LfBrain *self)
 	const gchar *stage;
 
 	keep_exact_tier(self);
+	watch_law(self);
 
 	lf_brain_sense(self, &self->facts);
 	if (self->memory.idle_since < 0 && self->facts.have_world)

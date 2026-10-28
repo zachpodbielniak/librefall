@@ -696,6 +696,68 @@ step_find_item(
 	return TRUE;
 }
 
+/* the guard's question answered (@number 1: surrender) */
+static gboolean
+step_surrender(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfCrimeSystem *crime = lf_session_get_crime(session);
+
+	(void)arg;
+	lf_brain_forget_crime_asks(self);
+	if (crime == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "surrender: no law here");
+		return FALSE;
+	}
+	(void)lf_crime_system_answer_surrender(crime, session, number != 0, error);
+	return error == NULL || *error == NULL;
+}
+
+/* the court: the plea @number, the sentence served */
+static gboolean
+step_court(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfSentence sentence;
+
+	(void)arg;
+	lf_brain_forget_crime_asks(self);
+	memset(&sentence, 0, sizeof sentence);
+	if (!lf_court_sentence(session, (LfCourtPlea)number, &sentence, error))
+		return FALSE;
+	return lf_court_apply(session, &sentence, error);
+}
+
+/* the question's typed answer */
+static gboolean
+step_reply(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfMainQuest *main_quest = lf_session_get_main_quest(lf_brain_get_session(self));
+
+	(void)number;
+	if (main_quest == NULL || lf_main_quest_get_question(main_quest) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "reply: no question waits");
+		return FALSE;
+	}
+	if (!lf_main_quest_answer(main_quest, arg)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "reply: '%s' was not the answer", arg);
+		return FALSE;
+	}
+	return TRUE;
+}
+
 /* =========================================================================
  * Building the steps
  * ========================================================================= */
@@ -740,6 +802,8 @@ lf_brain_act(
 
 		if (action->extra != NULL)
 			json_object_set_string_member(params, "region", action->extra);
+		/* a quest's clock counts the trip: the fastest one (reckless, camping) */
+		json_object_set_string_member(params, "options", "fast,camp");
 		push_command(hands, "travel", params);
 		break;
 	}
@@ -779,6 +843,12 @@ lf_brain_act(
 		JsonObject *params;
 		LfWorldTime *clock = lf_session_get_world_time(lf_brain_get_session(self));
 		gint now = clock != NULL ? lf_world_time_get_hour(clock) : 0;
+
+		/* "stand": a few game seconds where the player is (the guards come) */
+		if (g_strcmp0(action->target, "stand") == 0) {
+			push_command(hands, "wait", params_number("seconds", 20.0));
+			break;
+		}
 
 		hours = ((gint)action->number - now + 24) % 24;
 		if (hours <= 0)
@@ -835,6 +905,22 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_FOCUS:
 		push_internal(hands, "focus", step_focus, NULL, action->number);
+		break;
+	case LF_BRAIN_ACTION_UNLOCK: {
+		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
+
+		push_command(hands, "approach", params_string("what", id));
+		push_command(hands, "activate", params_string("id", id));
+		break;
+	}
+	case LF_BRAIN_ACTION_SURRENDER:
+		push_internal(hands, "surrender", step_surrender, NULL, action->number);
+		break;
+	case LF_BRAIN_ACTION_COURT:
+		push_internal(hands, "court", step_court, NULL, action->number);
+		break;
+	case LF_BRAIN_ACTION_REPLY:
+		push_internal(hands, "reply", step_reply, action->target, 0);
 		break;
 	case LF_BRAIN_ACTION_SUMMON: {
 		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
@@ -925,6 +1011,7 @@ after_follow(
 
 		trip->name = g_strdup("travel");
 		trip->params = params_string("place", message + strlen("travel: "));
+		json_object_set_string_member(trip->params, "options", "fast,camp");
 		g_queue_push_head(&hands->steps, trip);
 	}
 }

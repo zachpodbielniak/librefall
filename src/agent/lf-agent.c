@@ -350,8 +350,8 @@ typedef struct {
 	LfActionSystem *actions;   /* nullable */
 } DoorQuery;
 
-/* the walk grid's door links: action doors the walker can open (a locked
- * closed door is a wall; nobody here picks locks) */
+/* the walk grid's door links: action doors the walker can open (a door
+ * magically held is a wall; a lesser lock is picked or bashed) */
 static gboolean
 door_links(
 	guint64  load_id,
@@ -362,10 +362,28 @@ door_links(
 
 	query = (DoorQuery *)user_data;
 	object = lf_scene_find_object(query->scene, load_id);
-	if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
+	if (object == NULL)
 		return FALSE;
-	return query->actions == NULL || lf_action_system_is_open(query->actions, object) ||
-	       lf_action_system_get_door_lock(query->actions, object) <= 0;
+	/* M24: a moving wall, a trapdoor, a secret door: an action object the
+	 * player opens by using it (the walker uses what it faces when it
+	 * stands stuck), so the way through it is a way */
+	if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION) {
+		g_debug("agent: action %" G_GUINT64_FORMAT " on the way: used to pass", load_id);
+		return TRUE;
+	}
+	if (lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR) {
+		g_debug("agent: link %" G_GUINT64_FORMAT " of kind %d: not passed", load_id,
+		        (gint)lf_scene_object_get_kind(object));
+		return FALSE;
+	}
+	/* M24: a lock below the magic hold is a way too: the walker picks it
+	 * or bashes it in (open_locked_door()) */
+	if (query->actions == NULL || lf_action_system_is_open(query->actions, object) ||
+	    lf_action_system_get_door_lock(query->actions, object) < LF_ACTION_DOOR_MAGIC_LOCK)
+		return TRUE;
+	g_debug("agent: door %" G_GUINT64_FORMAT " locked (%d): a wall", load_id,
+	        lf_action_system_get_door_lock(query->actions, object));
+	return FALSE;
 }
 
 /* asks the grid (inside) or the exterior planner (outside) for a path to
@@ -429,9 +447,35 @@ plan(
 			}
 		}
 	}
+	/* M24: feet off the grid (on a body, a ledge's lip, a step the samples
+	 * skip after a fight): the route from the floor sample nearest them */
+	if (self->path == NULL) {
+		gfloat start[3];
+
+		if (lf_navigator_project_near(grid, feet, goal, GOAL_NEAR_RADIUS, start) &&
+		    (start[0] != feet[0] || start[2] != feet[2])) {
+			gfloat near_goal[3];
+
+			self->path = lf_navigator_find_path(grid, start, goal, 0, door_links, &doors,
+			                                    NULL, &self->path_floats, NULL);
+			if (self->path == NULL &&
+			    lf_navigator_project_near(grid, goal, start, GOAL_NEAR_RADIUS, near_goal)) {
+				self->path = lf_navigator_find_path(grid, start, near_goal, 0, door_links, &doors,
+				                                    NULL, &self->path_floats, NULL);
+				if (self->path != NULL) {
+					self->path = g_renew(gfloat, self->path, self->path_floats + 3);
+					memcpy(&self->path[self->path_floats], goal, sizeof(gfloat) * 3);
+					self->path_floats += 3;
+				}
+			}
+		}
+	}
 	/* an empty result is no route.  Only a goal above the feet is then
 	 * walked straight; the wall under a same-floor goal is not a climb. */
 	if (self->path == NULL || self->path_floats < 3) {
+		g_debug("agent: no route from (%.1f, %.1f, %.1f) region %u to (%.1f, %.1f, %.1f) region %u",
+		        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2], lf_navigator_get_region(grid, feet),
+		        (gdouble)goal[0], (gdouble)goal[1], (gdouble)goal[2], lf_navigator_get_region(grid, goal));
 		g_clear_pointer(&self->path, g_free);
 		self->path_floats = 0;
 		self->path_direct = (goal[1] - feet[1]) > STEP_HEIGHT;
@@ -475,6 +519,72 @@ avoid_yaw(
 	return yaw;
 }
 
+/*
+ * open_locked_door:
+ * M24: a closed door that is locked (below the magic hold) within reach:
+ * a try at its lock in steal mode (the activation's lock picking, one
+ * try per Lockpicking level), then a bash (DaggerfallActionDoor.AttemptBash:
+ * a d100 under 20 minus the lock bursts it open).  TRUE when one was tried.
+ */
+static gboolean
+open_locked_door(LfAgent *self)
+{
+	LfWorld *world = agent_world(self);
+	LfActionSystem *actions = lf_session_get_action_system(self->session);
+	LfActivation *activation = lf_session_get_activation(self->session);
+	LfScene *scene;
+	LfSceneObject *best = NULL;
+	gfloat best_d = DOOR_REACH * 1.5f;
+	gfloat feet[3];
+	guint i;
+
+	if (world == NULL || actions == NULL || (scene = lf_world_get_scene(world)) == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		gfloat at[3];
+		gfloat d;
+		gint lock;
+
+		if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR ||
+		    lf_action_system_is_open(actions, object))
+			continue;
+		lock = lf_action_system_get_door_lock(actions, object);
+		if (lock <= 0 || lock >= LF_ACTION_DOOR_MAGIC_LOCK)
+			continue;
+		lf_scene_object_get_position(object, at);
+		d = flat_distance(feet, at);
+		if (d < best_d) {
+			best_d = d;
+			best = object;
+		}
+	}
+	if (best == NULL)
+		return FALSE;
+	/* the lock picked in steal mode first */
+	if (activation != NULL) {
+		LfActivationMode mode = lf_activation_get_mode(activation);
+		LfActivationResult result;
+
+		memset(&result, 0, sizeof(result));
+		lf_activation_set_mode(activation, LF_ACTIVATION_MODE_STEAL);
+		(void)lf_activation_activate_object(activation, best, &result, NULL);
+		lf_activation_set_mode(activation, mode);
+	}
+	/* then bashed */
+	if (!lf_action_system_is_open(actions, best) && lf_action_system_get_door_lock(actions, best) > 0) {
+		LfRandom *random = lf_session_get_random(self->session);
+
+		(void)lf_action_system_bash_door(actions, best, random != NULL ? lf_random_range_inclusive(random, 1, 100) : 1,
+		                                 NULL);
+	}
+	g_debug("agent: the locked door %" G_GUINT64_FORMAT ": picked or bashed (%s)",
+	        (guint64)lf_scene_object_get_load_id(best),
+	        lf_action_system_get_door_lock(actions, best) > 0 ? "still locked" : "open");
+	return TRUE;
+}
+
 /* tries something when the walker made no progress for a while */
 static void
 unstick(LfAgent *self)
@@ -484,9 +594,11 @@ unstick(LfAgent *self)
 	self->stuck_count++;
 	switch (self->stuck_count % 4) {
 	case 1:
-		/* a closed door (or a lever) in front: open it */
+		/* a closed door (or a lever) in front: open it; a locked one
+		 * near: pick or bash it */
 		memset(&result, 0, sizeof(result));
 		lf_session_activate(self->session, &result, NULL);
+		(void)open_locked_door(self);
 		break;
 	case 2:
 		/* a sill or a low step */
@@ -568,8 +680,16 @@ follow(
 			    corner[1] <= feet[1] + STEP_HEIGHT) {
 				self->climb_time += delta;
 				if (feet[1] > corner[1] + CLIMB_OVERSHOOT || self->climb_time >= CLIMB_GIVE_UP) {
+					/* M24: a climb up a wall the route does not go up: let
+					 * go and count it as stuck (aside, plan again); only
+					 * STUCK_GIVE_UP of them fail the goal */
 					stand(self);
-					finish(self, LF_AGENT_STATUS_FAILED, "stuck");
+					self->climb_time = 0.0;
+					if (self->stuck_count >= STUCK_GIVE_UP) {
+						finish(self, LF_AGENT_STATUS_FAILED, "stuck");
+						return FALSE;
+					}
+					unstick(self);
 					return FALSE;
 				}
 			} else {

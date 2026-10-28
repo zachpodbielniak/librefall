@@ -17,6 +17,8 @@
  *             (a Choice: pickpocketing, murder, none)
  *   flee      the foes near are too much to fight (a Noul; never asked
  *             in god mode)
+ *   reply     a question waiting for a typed answer (a guard's terms, a
+ *             riddle): a Choice of what the game accepts and yes and no
  *   objective which open objective of a quest comes next (a Choice of the
  *             objectives the log knows a site of, with the journal)
  *   spell     which spell harms a foe blades do not (a Choice of the
@@ -351,6 +353,58 @@ ask_objective(
 	g_message("brain: %s: next '%s'", quest->title, pick);
 }
 
+/* --- a question waiting for a typed answer --- */
+
+#define REPLY_QUESTION \
+	"In The Elder Scrolls II: Daggerfall the game asks the player this and waits for a typed answer:\n\n" \
+	"%s\n\nThe player's goal is: %s. Which answer should the player type?"
+
+static void
+ask_reply(
+	LfBrain            *self,
+	LfSession          *session,
+	const LfBrainFacts *facts,
+	const LfBrainGoal  *goal,
+	LfBrainJudgments   *judgments
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GPtrArray) options = NULL;
+	g_autofree gchar *question = NULL;
+	LfMainQuest *main_quest;
+	const gchar * const *accepted;
+	const gchar *pick;
+	guint i;
+
+	if (g_strcmp0(judgments->answer_for, facts->question) == 0 && judgments->answer != NULL)
+		return;
+	/* the options: what the game would take, and a plain yes and no
+	 * (a guard's terms are agreed to or not) */
+	options = g_ptr_array_new_with_free_func(g_free);
+	main_quest = lf_session_get_main_quest(session);
+	accepted = main_quest != NULL ? lf_main_quest_get_answers(main_quest) : NULL;
+	for (i = 0; accepted != NULL && accepted[i] != NULL; i++)
+		if (*accepted[i] != '\0' && !g_ptr_array_find_with_equal_func(options, accepted[i], g_str_equal, NULL))
+			g_ptr_array_add(options, g_strdup(accepted[i]));
+	if (!g_ptr_array_find_with_equal_func(options, "Yes", g_str_equal, NULL))
+		g_ptr_array_add(options, g_strdup("Yes"));
+	if (!g_ptr_array_find_with_equal_func(options, "No", g_str_equal, NULL))
+		g_ptr_array_add(options, g_strdup("No"));
+	g_ptr_array_add(options, NULL);
+	request = new_request(facts, goal);
+	question = g_strdup_printf(REPLY_QUESTION, facts->question, goal->text);
+	g_free(judgments->answer_for);
+	judgments->answer_for = g_strdup(facts->question);
+	g_clear_pointer(&judgments->answer, g_free);
+	if (lrg_decision_request_add_choice(request, "answer", question, (const gchar * const *)options->pdata, NULL,
+	                                    &error))
+		answer = lf_brain_ask_sync(self, "reply", request, &error);
+	pick = answer != NULL ? lrg_judgments_get_choice(answer, "answer") : NULL;
+	judgments->answer = g_strdup(pick != NULL ? pick : "Yes");
+	g_message("brain: '%.60s...': %s", facts->question, judgments->answer);
+}
+
 gboolean
 lf_brain_ask(
 	LfBrain                *self,
@@ -364,6 +418,8 @@ lf_brain_ask(
 		ask_class(self, facts, goal, judgments);
 	if (facts->prompt)
 		ask_prompt(self, facts, goal, judgments);
+	if (facts->question[0] != '\0')
+		ask_reply(self, lf_brain_get_session(self), facts, goal, judgments);
 	if (lf_brain_goal_by_initiation(goal) && !facts->member && facts->goal_uid == 0)
 		ask_crime(self, facts, goal, judgments);
 	if (facts->n_foes > 0 && facts->foes[0].immune)

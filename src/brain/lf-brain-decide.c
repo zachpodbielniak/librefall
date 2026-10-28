@@ -46,6 +46,8 @@ lf_brain_judgments_clear(LfBrainJudgments *judgments)
 		g_hash_table_remove_all(judgments->picks);
 	g_clear_pointer(&judgments->spell_foe, g_free);
 	g_clear_pointer(&judgments->spell, g_free);
+	g_clear_pointer(&judgments->answer_for, g_free);
+	g_clear_pointer(&judgments->answer, g_free);
 	judgments->prompt_yes = -1.0;
 	judgments->prompt_id = 0;
 	judgments->flee = -1.0;
@@ -101,7 +103,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "done", "fail"
 };
 
 const gchar *
@@ -604,20 +606,15 @@ daedra_stages(
 		       goal->name);
 		return "travel";
 	}
-	if (facts->space == LF_SPACE_EXTERIOR) {
-		decide(action, LF_BRAIN_ACTION_ENTER, "@dungeon", NULL, 0, "into %s", facts->coven);
-		return "coven";
-	}
 	if (facts->witch != 0) {
 		decide(action, LF_BRAIN_ACTION_SUMMON, goal->name, NULL, facts->witch, "a witch of %s summons %s",
 		       facts->coven, goal->name);
 		return "summon";
 	}
-	/* an engine gap, not the brain's: the coven's dungeon places none of
-	 * its witches as people to ask (docs/brain/scenarios.org) */
-	if (facts->n_people == 0) {
-		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0,
-		       "blocker: %s holds no witch to ask for the summoning (no person in its dungeon)", facts->coven);
+	/* the witches stand outside their coven; a dungeon of it is entered
+	 * when the coven has one and nobody is about outside */
+	if (facts->space == LF_SPACE_EXTERIOR && facts->n_people == 0 && memory->idle_waits >= 2) {
+		decide(action, LF_BRAIN_ACTION_ENTER, "@dungeon", NULL, 0, "into %s", facts->coven);
 		return "coven";
 	}
 	wait_for(facts, memory, (facts->hour + 6) % 24, "no witch about: time passes", action);
@@ -705,11 +702,20 @@ level_stages(
 	return guild_stages(facts, &level_guild, memory, action);
 }
 
-/* the chosen objective of @quest waits for the player's level */
+/* a quest of the log waits for a level the player has not reached
+ * ("Reach level 3": S0000999 opens the story's chapters by level) */
 static gboolean
-waits_for_level(const LfBrainQuest *quest)
+waits_for_level(const LfBrainFacts *facts)
 {
-	return quest != NULL && quest->has_objective && quest->kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	guint i;
+	guint j;
+
+	for (i = 0; i < facts->n_quests; i++)
+		for (j = 0; j < facts->quests[i].n_objs; j++)
+			if (facts->quests[i].objs[j].kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL &&
+			    facts->quests[i].objs[j].total > facts->level)
+				return TRUE;
+	return FALSE;
 }
 
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
@@ -828,6 +834,38 @@ lf_brain_decide(
 		       judgments->prompt_yes);
 		return "prompt";
 	}
+	/* the law: a guard's "do you surrender?" (the guards of a pursuit
+	 * refuse every trip; the court ends it), then the court's plea */
+	if (facts->court) {
+		decide(action, LF_BRAIN_ACTION_COURT, NULL, NULL, LF_COURT_PLEA_GUILTY,
+		       "in court: guilty, the lighter sentence");
+		return "court";
+	}
+	if (facts->surrender) {
+		decide(action, LF_BRAIN_ACTION_SURRENDER, NULL, NULL, 1, "the guards: surrender, the court ends the pursuit");
+		return "court";
+	}
+	/* pursued in the streets: the guards come; standing lets them ask
+	 * (running only makes them refuse every trip) */
+	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town && facts->n_foes > 0 &&
+	    !lf_brain_goal_by_initiation(goal)) {
+		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
+		return "court";
+	}
+	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town &&
+	    lf_brain_goal_by_initiation(goal) && (facts->crime_letter || facts->goal_uid != 0)) {
+		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
+		return "court";
+	}
+	/* a question waiting for a typed answer (a guard's terms, a riddle) */
+	if (facts->question[0] != '\0') {
+		if (judgments->answer == NULL || g_strcmp0(judgments->answer_for, facts->question) != 0) {
+			decide(action, LF_BRAIN_ACTION_NONE, NULL, NULL, 0, "the answer to the question: asked");
+			return "question";
+		}
+		decide(action, LF_BRAIN_ACTION_REPLY, judgments->answer, NULL, 0, "answered '%s'", judgments->answer);
+		return "question";
+	}
 	/* a foe blades do not touch: the spell the model named, else left alone */
 	if (facts->n_foes > 0 && facts->foes[0].immune) {
 		const LfBrainFoe *foe = &facts->foes[0];
@@ -886,6 +924,13 @@ lf_brain_decide(
 		return "read";
 	}
 
+	/* --- a walk inside failed: the lever, switch or guard near that opens
+	 * the way (an action chain ending at a locked door) --- */
+	if (memory->seek_unlock && facts->unlocker != 0) {
+		decide(action, LF_BRAIN_ACTION_UNLOCK, NULL, NULL, facts->unlocker, "what opens the locked door near");
+		return "unlock";
+	}
+
 	/* --- foes about refused a rest or a trip: indoors until they go --- */
 	if (memory->rest_refused && facts->in_town && facts->space == LF_SPACE_EXTERIOR) {
 		decide(action, LF_BRAIN_ACTION_ENTER, "@tavern", NULL, 0, "foes about refuse a rest or a trip: indoors");
@@ -935,7 +980,7 @@ lf_brain_decide(
 			return opening_stages(facts, goal, memory, quest_by_name(facts, "_BRISIEN"), action);
 		/* a level the story waits for, or the level work running */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY &&
-		    (waits_for_level(quest) || (facts->goal_uid != 0 && facts->goal_status == 1)))
+		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1)))
 			return level_stages(facts, memory, action);
 		if (facts->location != NULL && g_strcmp0(facts->location, "Privateer's Hold") == 0 &&
 		    facts->space != LF_SPACE_EXTERIOR) {

@@ -95,6 +95,7 @@ typedef struct {
 	gchar                text[160];
 	gchar                target[64];
 	gboolean             sited;      /* the log knows where */
+	gint                 total;      /* what its progress counts to (a level to reach), -1 */
 } LfBrainObjective;
 
 /*
@@ -197,6 +198,11 @@ typedef struct {
 	gchar   *prompt_quest;
 	gchar   *prompt_text;
 	gchar   *message;         /* the newest quest message shown, "" */
+	gchar    question[640];   /* a question waiting for a typed answer (a guard's terms, a riddle), "" */
+	gint64   unlocker;        /* an action object near whose chain opens a locked door, 0 none */
+	gboolean surrender;       /* a guard asks "do you surrender?" */
+	gboolean court;           /* the player stands in court */
+	gboolean pursued;         /* the town's guards pursue the player for a crime */
 
 	/* the quest log */
 	guint        n_quests;
@@ -250,6 +256,8 @@ typedef struct {
 	gchar  *crime;            /* "pickpocketing", "murder", "" none: what gets the guild's letter */
 	gchar  *chargen_class;    /* the class picked for the goal, NULL */
 	GHashTable *picks;        /* quest uid (string) -> the objective's text the model put first */
+	gchar  *answer_for;       /* the question the answer is about */
+	gchar  *answer;           /* the typed answer the model picked */
 	gchar  *spell_foe;        /* the foe the spell answer is about */
 	gchar  *spell;            /* the spell that harms it, "" none */
 } LfBrainJudgments;
@@ -288,6 +296,10 @@ typedef enum {
 	LF_BRAIN_ACTION_CRIME,     /* commit the guild's crime once: target the crime */
 	LF_BRAIN_ACTION_FOCUS,     /* make a run the focus: number the run */
 	LF_BRAIN_ACTION_SUMMON,    /* the witch's service: a Daedra summoned (number the witch's id) */
+	LF_BRAIN_ACTION_UNLOCK,    /* the action object (number its id) whose chain opens a locked door */
+	LF_BRAIN_ACTION_REPLY,     /* the question's typed answer (target) */
+	LF_BRAIN_ACTION_SURRENDER, /* the guard's question: number 1 yes, 0 no */
+	LF_BRAIN_ACTION_COURT,     /* the plea (number an LfCourtPlea), the sentence served */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -333,6 +345,7 @@ typedef struct {
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
+	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */
@@ -565,6 +578,17 @@ lf_brain_has_met(
 	LfBrain *self,
 	guint64  uid
 );
+
+/* a guard asked "do you surrender?" / the player stands in court
+ * (lf-brain.c keeps them from the crime system's signals) */
+gboolean
+lf_brain_get_surrender(LfBrain *self);
+
+gboolean
+lf_brain_get_court(LfBrain *self);
+
+void
+lf_brain_forget_crime_asks(LfBrain *self);
 
 /* the ending the game completed with, NULL while it has not */
 const gchar *
