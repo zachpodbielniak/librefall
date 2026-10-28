@@ -59,6 +59,17 @@ In Privateer's Hold the mesh joins 17 of the 33 walking enemies to the player's 
 
 =lf-dump navmesh ARENA2 [--location NAME] [--stats] [--out DIR]= prints the statistics and writes the mesh as Wavefront OBJ (polygons grouped by region, links as lines) for a look in a modelling tool ([[file:../manual/lf-dump.org][manual/lf-dump.org]]).
 
+** Leap links (M24)
+
+After a bake (a cached one too), =lf_nav_mesh_bake()= adds off-mesh links the player can take and the enemies cannot:
+- Every metre along each side of each flat polygon, the point 0.6 m past the side is looked at.  If it has no floor at the polygon's height and a floor 2.5 to 6.6 m below, a link is added from the ledge down to that floor.  Drops up to 2.5 m are the bake's own drop links.
+- The air between must be open for the capsule: no wall at the knee, the chest or the head across its width, and rays down from head height at five points of its footprint must meet the landing first.  Both ends must be static floor, not a lift, a platform or a pillar that moves away.
+- Where a wall rises from the landing to the ledge, a dearer climb link goes back up.  Those links are tagged with a tag the door filter asks about as =LF_NAV_MESH_LEAP_ID=.
+- A drop with no wall to climb back (a balcony over open floor) gets a tag of its own, asked about as =LF_NAV_MESH_DROP_ID=.
+- A planner's =LfNavObjectFunc= answers for both ids.  The enemies' functions look the id up among the scene's objects, find none and never take them.  Only =LfAgent='s second plan does ([[file:../mods/agent.org][mods/agent.org]]).
+- The links join the mesh's regions, so a region number no longer means "reachable on foot": an enemy's search between two such regions runs until the filter has refused every leap.
+- =lf_nav_mesh_get_leap_count()= counts the links, and =tests/test-nav-leaps.c= covers them (Privateer's Hold gets 222).  The search runs after every bake, a cached one too, and is not part of the bake's reported time.
+
 * Why a grid and not LrgNavMesh
 
 libregnum's =LrgNavMesh= links triangles that share complete edges exactly and rejects non-manifold edges; it expects input that "already describes unobstructed walkable surfaces".  Daggerfall dungeons are soups of block models: floors meet in T-junctions, overlap at block seams, run under walls and carry steps, sills and narrow stair treads.  The grid samples that soup per cell instead, needs no topology, and takes the walls and doors from the collision world the enemies move in, so its links match what their capsules meet.

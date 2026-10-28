@@ -4,7 +4,7 @@
 #+categories: librefall mods scripting agent
 #+created: 2026-10-17T20:00:00-04:00
 #+updated: 2026-10-28T12:00:00-04:00
-#+version: 0.2.1
+#+version: 0.3.0
 
 * Purpose
 
@@ -47,7 +47,7 @@ What the walker still cannot reach (the probe's "no path"):
   - The Jubanxia Cavern (=N0000034.RDB=): both quest markers of the block (TEXTURE.199 records 18 and 11, at (44.1, 32, -23.4) and (33.8, 32, -12.8)) lie in a room at 32 m (region 74 of the mesh) that is reached only through a trapdoor.  The trapdoor (rotation 480, load id 8105821521307727475, at (27.2, 38.4, -24.0)) closes a 6.4 m shaft from the 38.4 m floor.  It is opened by a button (=negative-y=, trigger 2, 1874447768383465997, at (41.7, 19.7, -27.5)) in a room at 19.2 m (region 37), which is itself behind the block's lever chain (the pit lift 13302518553021151668 and its four moving pillars).  This is the "follow-waypoint: no path" of the brain's Knights of the Dragon run.  The block's 6.4 m level is the same: no stairs or drops lead there.
   - Privateer's Hold (=S0000999.RDB=): the lower level (y 0 to 7.5 m, region 25) is closed rock all round its ceiling and walls.  The only action objects in it or near it are a walk-into action (=unknown27=, 14161700703360145053) on its floor and the lift (5275427913558477361, translation 224, lever 9433298046032169874) at 26 m.
   - Ruins of Gaercroft's Hold (=W0000025.RDB=): its 0 to 7 m level (region 73) has no stairs or drops either.  The block's way-changers are two teleport pads (15541932233621089238, 10666177183714755000), which lead elsewhere.
-  - Off-mesh links for drops of up to 6.6 m and the climbs back ("leaps", tried in this unit) joined no interior target the walk probe missed.  Once the border pockets were left out, the targets reached barely changed (Gaercroft 98 to 99, Privateer 36 to 37, Jubanxia 85 to 85).  But the one-way drops left the walker in places it could not climb out of (exits from far points 6 of 6 to 3 of 6).  So they were not kept.  Reaching these parts needs a planner that knows which lever moves which object: the action chain is in the data (=lf.world.object_action()='s "next" ids).  That is a separate unit, for the brain or the agent.
+  - Reaching these parts needs a planner that knows which lever moves which object, rides lifts and walks the puzzle's platforms; the second plan below only gets the walker to what one lever, a drop or a climb opens.
 - *The long stair's stringer.*  Privateer's Hold's stairs from the 12.8 m floor up to 25.6 m have 45 degree stringers on their sides; the mesh takes them for floor (50 degrees) where the motor slides (45), and a route hugging the stair's side can still climb and slip off (one walk of 27 in the probe).
 
 The probe (scratch, not a test: seed 1, =--fixed-dt 0.0166=, god mode) walks up to 50 of those targets per dungeon, each from the start with =lf.agent.go_to= (1 m, 180 s), then =lf.agent.exit()= from the six farthest points reached.  Targets reached, all and of those in the start's region of the navigator (=lf.nav.region=), before and after these changes:
@@ -64,6 +64,34 @@ The probe (scratch, not a test: seed 1, =--fixed-dt 0.0166=, god mode) walks up 
 =lf.agent.exit()= walked out from all six far points of Gaercroft's Hold and The Jubanxia Cavern on the mesh, before and after (Privateer's Hold: the probe leaves after its first exit, which succeeds).  The rest is "no path": targets outside the start's region (above).
 
 A second probe (=v0.25.x=, merge 871c2194) leaves out the border pockets and walks every remaining target (bodies and doors) of the interior blocks.  On the mesh it reaches Ruins of Gaercroft's Hold 98 of 106, The Jubanxia Cavern 85 of 118 and Privateer's Hold 36 of 46, with all six exits out.  Every target it misses but one lies behind the mechanisms above; the one is Privateer's Hold's stair stringer.  The walk grid's regions are smaller than the mesh's (its links join floors within a step; the mesh adds drop links off ledges), so the mesh is the brain's navigator (=-s ai.navigation=navmesh=).  The play script =tests/play/m24-dungeon-walk.lua= keeps twelve walks per dungeon of the probe.
+
+** The second plan: leaps and levers (M24)
+
+When the dungeon's own floors have no route to a goal, the walker plans again and then goes for a lever (=src/agent/lf-agent.c=, =plan()=, =find_mechanism()=):
+
+1. *Floors first.*  =plan()= asks the navigator with the door links only.  Every goal, the exit included, is walked this way when it can be.
+2. *Leaps.*  With no route, it plans again with the mesh's leap links (=LF_NAV_MESH_LEAP_ID=, [[file:../entity/navigation.org][entity/navigation.org]]): drops of 2.5 to 6.6 m off a static ledge, each paired with the climb back up the wall below it.  A drop with no wall to climb back (off a balcony over open floor, =LF_NAV_MESH_DROP_ID=) is taken only toward a target: an =lf.agent.go_to= point or a quest waypoint's =target= step, never toward an exit door or a waypoint's corner.  The enemies, the quest guidance and scripts never take either.  On a leap the walker passes the drop's foot or the climb's top only at its height, keeps its plan while it is on the wall (its feet are on no floor), and counts a new height as progress on a climb (a climb that slips back has to beat its best height).
+3. *Levers.*  With no route still, it walks to the lever or button that opens the way, up to four a goal.  A candidate is any action object set off by use whose action chain moves an object (a translation, a rotation, the ±X/Y/Z kinds) or opens a door, and that the walker has not used yet.  Its first choice is one whose moved object stands over the goal's region of the mesh (a trapdoor over the goal's shaft, a lift over its floor, within 7 m); after that, the one whose moved objects lie nearest the goal; then the shortest walk.  The walker walks to the floor within 2.6 m of it (the activation reaches 3.2 m) and uses it as a player in reach does.  It waits while anything moves (at most 15 s), then bakes the space's navigator again where everything now stands (=lf_navigator_forget_for_world()=; the enemies get the new mesh too) and plans the goal afresh.  A lever that opened no way to the goal is used again at once, so the dungeon is left as it was found: in Privateer's Hold the lift's lever, kept thrown, cut off the routes the following walks used.
+4. Otherwise the goal fails "no path" as before.
+
+*Measured* (the interior probe below, border pockets left out, navmesh, seed 1), before and after:
+
+| Dungeon                   | Interior targets before | after      | Exits from far points |
+|---------------------------+-------------------------+------------+-----------------------|
+| The Jubanxia Cavern       | 85 of 118               | 101 of 118 | 6 of 6, both          |
+| Ruins of Gaercroft's Hold | 98 of 106               | 98 of 106  | 6 of 6, both          |
+| Privateer's Hold          | 36 of 46                | 36 of 46   | first exit, both      |
+
+The Jubanxia Cavern's gain is its 6.4 m level, reached by drops and left by its walls.  Of its quest markers (probe rows of their own), (33.8, 32, -12.8) is reached before and after.  The quest room (44.1, 32, -23.4) is not:
+- The walker picks the right button (1874447768383465997: its trapdoor stands over the room's region).
+- Pressed by hand (=lf.world.activate=), the button opens the shaft.  The walker then drops through the hole into the room, and =lf.agent.exit()= from the room climbs the shaft (once on the second try) and walks out.
+- But the button's room at 19.2 m has no floor route, leap or drop from the start: the way to it is the pit's moving lift and pillars, which the walker does not ride.
+
+The other two dungeons gain nothing from the second plan:
+- Privateer's Hold's lower level and Gaercroft's Hold's have no lever on the walker's side whose motion opens them.
+- The two Privateer walks that still fail are the long stair's stringer, below.
+
+The Knights of the Dragon run was not repeated: its target is the quest room.
 
 ** The goals
 

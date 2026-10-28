@@ -34,6 +34,31 @@
 /* the tag of every ladder link */
 #define LADDER_TAG (0x7fffffffu)
 
+/* M24: the tag of every leap link (a drop the player survives and the
+ * climb back up the wall); the door filter asks the caller about
+ * LF_NAV_MESH_LEAP_ID, so only the player's planners take them */
+#define LEAP_TAG (0x7ffffffeu)
+
+/* M24: a leap's drop with no wall to climb back (a balcony's edge): its
+ * own tag, asked about as LF_NAV_MESH_DROP_ID */
+#define DROP_TAG (0x7ffffffdu)
+
+/* leaps: ledges are looked at every LEAP_STEP metres along a polygon's
+ * side, LEAP_OUT past it; a floor LEAP_MIN (the bake's own drops end at
+ * LF_NAV_MESH_MAX_DROP) to LEAP_MAX below (one storey of a dungeon
+ * block, 6.4 m: a fall that hurts a little past 5 m, a climb a player
+ * makes) is a landing when the air between is open.  A leap costs
+ * LEAP_COST plus LEAP_COST_PER_METRE a metre of height, so a walk round
+ * is taken when there is one. */
+#define LEAP_STEP           (1.0f)
+#define LEAP_OUT            (0.6f)
+#define LEAP_WIDTH          (0.35f)
+#define LEAP_MIN            (LF_NAV_MESH_MAX_DROP)
+#define LEAP_MAX            (6.6f)
+#define LEAP_COST           (6.0f)
+#define LEAP_COST_PER_METRE (2.0f)
+#define LEAP_CLIMB_PER_METRE (6.0f)
+
 /* how far below the feet a floor may be (as the grid's PROJECT_DROP) */
 #define PROJECT_DROP (3.0f)
 
@@ -56,6 +81,7 @@ struct _LfNavMesh {
 	guint           n_ladders;
 	gboolean        ladders;
 	GArray         *ladder_ends;    /* gfloat foot[3] top[3] per ladder link */
+	guint           n_leaps;
 };
 
 static void lf_nav_mesh_navigator_init(LfNavigatorInterface *iface);
@@ -299,6 +325,216 @@ lf_nav_mesh_ladder_ends(
 }
 
 /*
+ * leap_open:
+ * Whether the player's capsule (LEAP_WIDTH to either side of the middle)
+ * walks off the ledge at @edge along @normal (flat, unit) and falls
+ * free onto the floor at @landing_y: rays from just inside the ledge out
+ * past LEAP_OUT at LEAP_HEIGHTS above it meet nothing, and rays down
+ * from the head's height at the middle and the four sides of the spot
+ * LEAP_OUT out first meet the landing; both ends are static floor (no
+ * lift, platform or pillar, which move away).
+ */
+static gboolean
+leap_open(
+	LfCollisionWorld *collision,
+	const gfloat     *edge,
+	const gfloat     *normal,
+	gfloat            landing_y
+){
+	static const gfloat heights[3] = { 0.5f, 1.2f, 1.7f };
+	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	static const gfloat spots[5][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f } };
+	gfloat along[2];
+	guint h;
+	guint k;
+
+	/* the side's direction */
+	along[0] = -normal[1];
+	along[1] = normal[0];
+	for (h = 0; h < G_N_ELEMENTS(heights); h++) {
+		for (k = 0; k < 3; k++) {
+			gfloat offset = ((gfloat)k - 1.0f) * LEAP_WIDTH;
+			gfloat origin[3];
+			gfloat direction[3];
+
+			origin[0] = edge[0] - normal[0] * 0.1f + along[0] * offset;
+			origin[1] = edge[1] + heights[h];
+			origin[2] = edge[2] - normal[1] * 0.1f + along[1] * offset;
+			direction[0] = normal[0];
+			direction[1] = 0.0f;
+			direction[2] = normal[1];
+			if (lf_collision_world_raycast(collision, origin, direction, LEAP_OUT + LEAP_WIDTH + 0.1f, NULL))
+				return FALSE;
+		}
+	}
+	for (k = 0; k < G_N_ELEMENTS(spots); k++) {
+		LfCollisionHit hit;
+		gfloat origin[3];
+
+		origin[0] = edge[0] + normal[0] * (LEAP_OUT + spots[k][1] * LEAP_WIDTH) + along[0] * spots[k][0] * LEAP_WIDTH;
+		origin[1] = edge[1] + heights[G_N_ELEMENTS(heights) - 1];
+		origin[2] = edge[2] + normal[1] * (LEAP_OUT + spots[k][1] * LEAP_WIDTH) + along[1] * spots[k][0] * LEAP_WIDTH;
+		if (!lf_collision_world_raycast(collision, origin, down, LEAP_MAX + 3.0f, &hit) ||
+		    fabsf(hit.position[1] - landing_y) > 0.3f || hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE)
+			return FALSE;
+	}
+	/* the ledge itself is the dungeon's floor, not a lift or a pillar
+	 * that moves away */
+	{
+		LfCollisionHit hit;
+		gfloat origin[3];
+
+		origin[0] = edge[0] - normal[0] * 0.3f;
+		origin[1] = edge[1] + 0.5f;
+		origin[2] = edge[2] - normal[1] * 0.3f;
+		if (!lf_collision_world_raycast(collision, origin, down, 1.0f, &hit) ||
+		    hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * leap_wall:
+ * Whether the climb back from @landing is up a wall: rays from the
+ * landing back toward the ledge (against @normal) at every metre from
+ * the knee to a metre under the ledge's height (@height above) meet a
+ * wall within LEAP_OUT + LEAP_WIDTH (a balcony's edge over open floor
+ * is no wall to climb).
+ */
+static gboolean
+leap_wall(
+	LfCollisionWorld *collision,
+	const gfloat     *landing,
+	const gfloat     *normal,
+	gfloat            height
+){
+	gfloat up;
+
+	for (up = 0.5f; up < height - 1.0f; up += 1.0f) {
+		gfloat origin[3];
+		gfloat direction[3];
+
+		origin[0] = landing[0];
+		origin[1] = landing[1] + up;
+		origin[2] = landing[2];
+		direction[0] = -normal[0];
+		direction[1] = 0.0f;
+		direction[2] = -normal[1];
+		if (!lf_collision_world_raycast(collision, origin, direction, LEAP_OUT + LEAP_WIDTH + 0.2f, NULL))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/*
+ * add_leaps:
+ * M24: after a bake, a leap link from every ledge to the floor below it
+ * that the player can drop to and climb back from (LEAP_MIN .. LEAP_MAX
+ * below).  Every LEAP_STEP metres along each side of each flat polygon,
+ * the point LEAP_OUT past the side must have no floor at the polygon's
+ * height, the floor below it must be a polygon, and @collision must
+ * show open air between: no wall from the side out at knee height, and
+ * a ray down from above the ledge meeting the landing first.  One link
+ * per pair of polygons.  Returns the links added.
+ */
+static guint
+add_leaps(
+	LrgNavPolyMesh   *mesh,
+	LfCollisionWorld *collision
+){
+	g_autoptr(GHashTable) pairs = NULL;
+	guint n_polys;
+	guint added;
+	guint p;
+
+	if (collision == NULL)
+		return 0;
+	pairs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	n_polys = lrg_nav_poly_mesh_get_polygon_count(mesh);
+	added = 0;
+	for (p = 0; p < n_polys; p++) {
+		gfloat lo[3];
+		gfloat hi[3];
+		guint side;
+
+		if (!lrg_nav_poly_mesh_get_polygon(mesh, p, lo, hi, NULL, NULL) || hi[1] - lo[1] > 0.05f)
+			continue;
+		for (side = 0; side < 4; side++) {
+			gfloat length;
+			gfloat t;
+
+			/* sides: -X, +X (along Z), -Z, +Z (along X) */
+			length = side < 2 ? hi[2] - lo[2] : hi[0] - lo[0];
+			for (t = MIN(0.5f * LEAP_STEP, length * 0.5f); t < length; t += LEAP_STEP) {
+				static const gfloat same[3] = { 0.1f, LF_NAV_MESH_MAX_CLIMB, 0.1f };
+				gfloat band[3];
+				gfloat edge[3];
+				gfloat out[3];
+				gfloat centre[3];
+				gfloat landing[3];
+				gfloat normal[2];
+				gboolean climb;
+				guint landing_poly;
+				gint64 key;
+				gint64 *stored;
+
+				normal[0] = side == 0 ? -1.0f : side == 1 ? 1.0f : 0.0f;
+				normal[1] = side == 2 ? -1.0f : side == 3 ? 1.0f : 0.0f;
+				edge[0] = side == 0 ? lo[0] : side == 1 ? hi[0] : lo[0] + t;
+				edge[1] = hi[1];
+				edge[2] = side == 2 ? lo[2] : side == 3 ? hi[2] : lo[2] + t;
+				out[0] = edge[0] + normal[0] * LEAP_OUT;
+				out[1] = edge[1];
+				out[2] = edge[2] + normal[1] * LEAP_OUT;
+
+				/* floor out there at this height: not a ledge */
+				if (lrg_nav_poly_mesh_find_nearest(mesh, out, same, NULL, NULL))
+					continue;
+				/* the landing: a floor LEAP_MIN .. LEAP_MAX below */
+				centre[0] = out[0];
+				centre[1] = edge[1] - (LEAP_MIN + LEAP_MAX) * 0.5f;
+				centre[2] = out[2];
+				band[0] = band[2] = 0.3f;
+				band[1] = (LEAP_MAX - LEAP_MIN) * 0.5f;
+				if (!lrg_nav_poly_mesh_find_nearest(mesh, centre, band, landing, &landing_poly) ||
+				    landing_poly == p)
+					continue;
+				/* open air for the capsule: no wall from the side out at
+				 * the knee, the chest and the head, across its width, and
+				 * from head height above the ledge the first thing under
+				 * every corner of its footprint out there is the landing */
+				if (!leap_open(collision, edge, normal, landing[1]))
+					continue;
+				key = ((gint64)p << 32) | (gint64)landing_poly;
+				if (g_hash_table_contains(pairs, &key))
+					continue;
+				stored = g_new(gint64, 1);
+				*stored = key;
+				g_hash_table_add(pairs, stored);
+				/* the start a little inside the ledge's polygon */
+				edge[0] -= normal[0] * 0.1f;
+				edge[2] -= normal[1] * 0.1f;
+				/* down: walked off; up: the wall climbed (dearer: a climb
+				 * slips and is tried again), where there is a wall.  A drop
+				 * with no climb back is a one-way leap of its own tag */
+				climb = leap_wall(collision, landing, normal, edge[1] - landing[1]);
+				if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
+				                               LEAP_COST + LEAP_COST_PER_METRE * (edge[1] - landing[1]),
+				                               climb ? LEAP_TAG : DROP_TAG) != LRG_NAV_POLY_MESH_INVALID)
+					added++;
+				if (climb &&
+				    lrg_nav_poly_mesh_add_link(mesh, landing, edge, FALSE,
+				                               LEAP_COST * 2.0f + LEAP_CLIMB_PER_METRE * (edge[1] - landing[1]),
+				                               LEAP_TAG) != LRG_NAV_POLY_MESH_INVALID)
+					added++;
+			}
+		}
+	}
+	return added;
+}
+
+/*
  * lf_nav_mesh_bake:
  * Builds a fresh libregnum mesh from the inputs of the file comment and
  * swaps it in only when its bake succeeded.
@@ -439,6 +675,7 @@ lf_nav_mesh_bake_with_cache(
 	for (i = 0; i < ladders->len / 6; i++)
 		if (lrg_nav_poly_mesh_get_link_connected(mesh, i))
 			n_ladders++;
+	self->n_leaps = add_leaps(mesh, collision);
 
 	/* --- commit; the ladder switch carries over --- */
 	lrg_nav_poly_mesh_set_tag_enabled(mesh, LADDER_TAG, self->ladders);
@@ -474,6 +711,14 @@ lf_nav_mesh_get_ladder_count(LfNavMesh *self)
 	g_return_val_if_fail(LF_IS_NAV_MESH(self), 0);
 
 	return self->n_ladders;
+}
+
+guint
+lf_nav_mesh_get_leap_count(LfNavMesh *self)
+{
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), 0);
+
+	return self->n_leaps;
 }
 
 static guint32
@@ -705,6 +950,10 @@ door_filter(
 	filter = (DoorFilter *)user_data;
 	if (tag == LADDER_TAG)
 		return TRUE;    /* enabled or not, by the tag's own state */
+	if (tag == LEAP_TAG)
+		return filter->func != NULL && filter->func(LF_NAV_MESH_LEAP_ID, filter->data);
+	if (tag == DROP_TAG)
+		return filter->func != NULL && filter->func(LF_NAV_MESH_DROP_ID, filter->data);
 	if (tag == 0 || tag > filter->self->doors->len)
 		return FALSE;
 	if (filter->func == NULL)
@@ -878,10 +1127,10 @@ lf_nav_mesh_ensure_for_world(
 		return NULL;
 	}
 	g_debug("navigation mesh: baked %u polygons, %u portals, %u links (%u drops), %u doors, "
-	        "%u ladders in %.3f s (bake cache: %u hits, %u misses)",
+	        "%u ladders, %u leaps in %.3f s (bake cache: %u hits, %u misses)",
 	        lrg_nav_poly_mesh_get_polygon_count(mesh->mesh), lrg_nav_poly_mesh_get_portal_count(mesh->mesh),
 	        lrg_nav_poly_mesh_get_link_count(mesh->mesh), lrg_nav_poly_mesh_get_drop_link_count(mesh->mesh),
-	        mesh->doors->len, mesh->n_ladders, lrg_nav_poly_mesh_get_bake_seconds(mesh->mesh),
+	        mesh->doors->len, mesh->n_ladders, mesh->n_leaps, lrg_nav_poly_mesh_get_bake_seconds(mesh->mesh),
 	        lrg_nav_poly_mesh_cache_get_hits(lf_nav_mesh_get_world_cache(world)),
 	        lrg_nav_poly_mesh_cache_get_misses(lf_nav_mesh_get_world_cache(world)));
 	lf_nav_mesh_attach(mesh, collision, scene);
