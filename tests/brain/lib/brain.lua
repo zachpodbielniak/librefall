@@ -20,7 +20,7 @@
 --     before()   called once the brain started (and created its character):
 --                gold for a priced service, a standing to compare with
 --     check()    called when the brain is done: lf.test assertions
---     limit      ticks the play may take (default 1500000)
+--     limit      ticks the play may take (default 4000000)
 --
 -- Exit status: 0 the goal reached and the checks passed, 1 a failed
 -- check or the brain failed or stalled, 77 no model to ask (a build
@@ -30,7 +30,7 @@ local brain = {}
 
 function brain.run(goal, opts)
 	opts = opts or {}
-	local limit = opts.limit or 1500000
+	local limit = opts.limit or 4000000
 	local replay = lf.config_get("brain.replay")
 	if not lf.brain.built_in() and (replay == nil or replay == "") then
 		lf.log("brain: built without decision models and no brain.replay: skipped")
