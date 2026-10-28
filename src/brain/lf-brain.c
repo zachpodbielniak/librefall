@@ -981,8 +981,18 @@ ended(
 	 * (or a walk of the quest) starts over */
 	if (error != NULL && strstr(error->message, "travel") != NULL && strstr(error->message, "enemies nearby") != NULL)
 		memory->trips_blocked++;
-	else if (error == NULL && (action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW))
+	else if (error == NULL && (action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW)) {
 		memory->trips_blocked = 0;
+		g_hash_table_remove_all(memory->blocked_fought);
+	}
+	/* a fight while trips are blocked that did not beat its foe: that foe
+	 * is not fought again until a trip is made */
+	if (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED &&
+	    (action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_BARE ||
+	     action->kind == LF_BRAIN_ACTION_DEFEAT) &&
+	    (error != NULL || lf_brain_act_get_kills(self) == 0) && self->facts.n_foes > 0)
+		g_hash_table_add(memory->blocked_fought,
+		                 g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[0].id));
 	/* the walks to a door in a row that failed: past LF_BRAIN_DOOR_FAILS
 	 * the waits go on where the player stands (lf_brain_decide) */
 	if (action->kind == LF_BRAIN_ACTION_ENTER)

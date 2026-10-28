@@ -66,6 +66,7 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->avoid_names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->bare_tries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	memory->untouchable = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	memory->blocked_fought = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	memory->signatures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->last_failed = g_strdup("");
 	memory->trained_at = -1;
@@ -81,6 +82,7 @@ lf_brain_memory_clear(LfBrainMemory *memory)
 	g_clear_pointer(&memory->avoid_names, g_hash_table_unref);
 	g_clear_pointer(&memory->bare_tries, g_hash_table_unref);
 	g_clear_pointer(&memory->untouchable, g_hash_table_unref);
+	g_clear_pointer(&memory->blocked_fought, g_hash_table_unref);
 	g_clear_pointer(&memory->signatures, g_hash_table_unref);
 	g_clear_pointer(&memory->last_failed, g_free);
 	g_clear_pointer(&memory->questor, g_free);

@@ -353,6 +353,7 @@ typedef struct {
 	GHashTable *avoid;        /* foe ids a fight could not finish (strings) */
 	GHashTable *avoid_names;  /* foe names a fight could not hurt -> game second it ends (gint64 *) */
 	GHashTable *bare_tries;   /* foe id (string) -> fist fights tried (GUINT_TO_POINTER) */
+	GHashTable *blocked_fought; /* foe ids fought (and not beaten) while trips are blocked */
 	GHashTable *untouchable;  /* foe names neither blades nor fists hurt -> game second it ends (gint64 *) */
 	GHashTable *signatures;   /* quest uid (string) -> its open objectives' texts: a change starts its tries over */
 	guint64     stowed;       /* the weapon put away for a fist fight, 0 none */

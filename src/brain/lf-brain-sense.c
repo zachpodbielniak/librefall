@@ -148,7 +148,11 @@ sense_foes(
 
 			const gint64 *never = unit->name != NULL ? g_hash_table_lookup(memory->untouchable, unit->name) : NULL;
 
-			/* trips refused by foes about: none is left alone any more */
+			/* trips refused by foes about: none is left alone any more,
+			 * but each is fought once (one that fight did not beat, out
+			 * of reach, is left alone again until a trip is made) */
+			if (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED && g_hash_table_contains(memory->blocked_fought, key))
+				continue;
 			if (memory->trips_blocked < LF_BRAIN_TRIP_BLOCKED) {
 				if (g_hash_table_contains(memory->avoid, key))
 					continue;
