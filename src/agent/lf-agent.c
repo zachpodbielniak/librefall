@@ -179,6 +179,9 @@ G_DEFINE_ENUM_TYPE(LfAgentTravel, lf_agent_travel,
 	G_DEFINE_ENUM_VALUE(LF_AGENT_TRAVEL_WALK, "walk"),
 	G_DEFINE_ENUM_VALUE(LF_AGENT_TRAVEL_FAST, "fast"))
 
+/* M24: the player held by a paralysis (tick_fight(), on_tick()) */
+static gboolean player_paralyzed(LfAgent *self);
+
 struct _LfAgent {
 	GObject        parent_instance;
 
@@ -1316,6 +1319,18 @@ nearest_foe(LfAgent *self)
 	return best;
 }
 
+/* TRUE while a spell holds the player still (LF_ENTITY_EFFECT_FLAGS_PARALYZED) */
+static gboolean
+player_paralyzed(LfAgent *self)
+{
+	LfPlayer *player;
+	LfEffectManager *effects;
+
+	player = lf_session_get_player(self->session);
+	effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
+}
+
 static void
 tick_fight(
 	LfAgent *self,
@@ -1371,6 +1386,12 @@ tick_fight(
 	 * out of reach (a flyer), much later when the swings only miss --- */
 	lf_session_get_player_position(self->session, feet);
 	lf_entity_get_position(self->foe, position);
+	/* M24: a paralyzed player (a ghost's spell) swings at nothing: the
+	 * clocks wait for the paralysis to end */
+	if (player_paralyzed(self)) {
+		stand(self);
+		return;
+	}
 	self->foe_unhurt += delta;
 	if (flat_distance(feet, position) > SWING_DISTANCE * 1.5f ||
 	    fabsf(position[1] - feet[1]) > FOE_REACH_HEIGHT)
@@ -1505,7 +1526,9 @@ on_tick(
 	delta = lf_hook_event_get_double(event, "delta", lf_session_get_fixed_dt(self->session));
 	if (!isfinite(delta) || delta <= 0.0)
 		delta = 1.0 / 60.0;
-	self->elapsed += delta;
+	/* a paralysis holds the goal's clock too (M24) */
+	if (!player_paralyzed(self))
+		self->elapsed += delta;
 	if (self->elapsed > self->timeout) {
 		finish(self, LF_AGENT_STATUS_FAILED, "timed out");
 		return FALSE;

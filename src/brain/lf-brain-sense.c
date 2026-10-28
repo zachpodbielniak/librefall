@@ -845,6 +845,9 @@ lf_brain_sense(
 	facts->level = lf_entity_get_level(LF_ENTITY(player));
 	facts->gold = lf_entity_get_gold(LF_ENTITY(player));
 	facts->dead = lf_entity_is_dead(LF_ENTITY(player));
+	facts->paralyzed = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                   (lf_effect_manager_get_flags(lf_entity_get_effects(LF_ENTITY(player))) &
+	                    LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
 	facts->health = lf_entity_get_max_health(LF_ENTITY(player)) > 0 ?
 	                (gdouble)lf_entity_get_health(LF_ENTITY(player)) / lf_entity_get_max_health(LF_ENTITY(player)) : 1.0;
 	facts->fatigue = lf_entity_get_max_fatigue(LF_ENTITY(player)) > 0 ?
@@ -960,6 +963,11 @@ lf_brain_facts_to_json(
 	json_builder_add_int_value(builder, facts->gold);
 	json_builder_set_member_name(builder, "health");
 	json_builder_add_double_value(builder, floor(facts->health * 100.0 + 0.5) / 100.0);
+	/* only when it holds: the facts of every other moment stay as they were */
+	if (facts->paralyzed) {
+		json_builder_set_member_name(builder, "paralyzed");
+		json_builder_add_boolean_value(builder, TRUE);
+	}
 	json_builder_end_object(builder);
 
 	json_builder_set_member_name(builder, "place");

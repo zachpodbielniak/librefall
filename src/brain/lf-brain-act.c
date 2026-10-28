@@ -837,6 +837,43 @@ push_follow(
 	push_command(hands, "follow-waypoint", params);
 }
 
+/*
+ * end_stray_talk:
+ * A conversation open while the action does not talk (a click on a
+ * passer-by left open, the walker using the person it faces when it
+ * stands stuck) holds the player and the foes still: it is ended.  The
+ * actions that talk (work asked for, a person met, a prompt or a
+ * question answered, the court) keep theirs.
+ */
+static void
+end_stray_talk(
+	LfBrain    *self,
+	BrainHands *hands
+){
+	LfTalkManager *talk;
+
+	switch (hands->kind) {
+	case LF_BRAIN_ACTION_ASK_WORK:
+	case LF_BRAIN_ACTION_MEET:
+	case LF_BRAIN_ACTION_ANSWER:
+	case LF_BRAIN_ACTION_REPLY:
+	case LF_BRAIN_ACTION_SURRENDER:
+	case LF_BRAIN_ACTION_COURT:
+	case LF_BRAIN_ACTION_CRIME:
+	case LF_BRAIN_ACTION_SUMMON:
+	case LF_BRAIN_ACTION_JOIN:
+	case LF_BRAIN_ACTION_TRAIN:
+		return;
+	default:
+		break;
+	}
+	talk = lf_session_get_talk(lf_brain_get_session(self));
+	if (talk != NULL && lf_talk_manager_get_npc(talk) != NULL) {
+		g_message("brain: a conversation open during %s is ended", lf_brain_action_kind_nick(hands->kind));
+		lf_talk_manager_end(talk);
+	}
+}
+
 gboolean
 lf_brain_act(
 	LfBrain              *self,
@@ -848,6 +885,7 @@ lf_brain_act(
 
 	lf_brain_act_cancel(self);
 	hands->kind = action->kind;
+	end_stray_talk(self, hands);
 	hands->uid = 0;
 	hands->kills = 0;
 	hands->in_town = g_strcmp0(action->extra, "town") == 0;
@@ -1154,6 +1192,7 @@ lf_brain_act_poll(
 ){
 	BrainHands *hands = hands_of(self);
 
+	end_stray_talk(self, hands);
 	for (;;) {
 		if (hands->call != NULL) {
 			if (!lrg_command_call_is_done(hands->call))

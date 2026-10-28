@@ -839,6 +839,16 @@ counts_tries(LfBrainActionKind kind)
 	       kind == LF_BRAIN_ACTION_FOLLOW || kind == LF_BRAIN_ACTION_DROP;
 }
 
+/* a spell holds the player still now (a fight it ended is no foe out of reach) */
+static gboolean
+player_paralyzed(LfBrain *self)
+{
+	LfPlayer *player = self->session != NULL ? lf_session_get_player(self->session) : NULL;
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+
+	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
+}
+
 /* the outcome of the action that ended into the memory */
 static void
 ended(
@@ -900,7 +910,7 @@ ended(
 	/* a fight that did not end: its foes are out of reach (another
 	 * level, behind a wall, flying); they are left alone */
 	if ((action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT) &&
-	    (error != NULL || lf_brain_act_get_kills(self) == 0)) {
+	    (error != NULL || lf_brain_act_get_kills(self) == 0) && !player_paralyzed(self)) {
 		guint i;
 
 		/* a fight that ran out or found nothing to swing at: the foe

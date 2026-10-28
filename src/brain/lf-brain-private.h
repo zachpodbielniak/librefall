@@ -190,6 +190,7 @@ typedef struct {
 	gint     level;
 	gint     gold;
 	gboolean dead;
+	gboolean paralyzed;       /* a spell holds the player still */
 	gdouble  health;          /* 0 .. 1 */
 	gdouble  fatigue;
 	gdouble  magicka;
