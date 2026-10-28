@@ -2515,8 +2515,9 @@ typedef struct {
 	LfActionSystem *actions;   /* nullable */
 } DoorQuery;
 
-/* the walk grid's door links: action doors the walker can open (a locked
- * closed door is a wall; nobody here picks locks) */
+/* the walk grid's door links: action doors the walker can open (a door
+ * magically held is a wall; a lesser lock is picked or bashed) and action
+ * objects it uses to pass (a moving wall) */
 static gboolean
 door_links(
 	guint64  load_id,
@@ -2527,10 +2528,14 @@ door_links(
 
 	query = (DoorQuery *)user_data;
 	object = lf_scene_find_object(query->scene, load_id);
+	if (object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION)
+		return TRUE;
 	if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
 		return FALSE;
+	/* M24: as the agent walks (lf-agent.c door_links()): a lock below the
+	 * magic hold is picked or bashed, so the way goes through it */
 	return query->actions == NULL || lf_action_system_is_open(query->actions, object) ||
-	       lf_action_system_get_door_lock(query->actions, object) <= 0;
+	       lf_action_system_get_door_lock(query->actions, object) < LF_ACTION_DOOR_MAGIC_LOCK;
 }
 
 static gfloat

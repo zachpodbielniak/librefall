@@ -847,13 +847,7 @@ lf_brain_decide(
 	}
 	/* pursued in the streets: the guards come; standing lets them ask
 	 * (running only makes them refuse every trip) */
-	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town && facts->n_foes > 0 &&
-	    !lf_brain_goal_by_initiation(goal)) {
-		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
-		return "court";
-	}
-	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town &&
-	    lf_brain_goal_by_initiation(goal) && (facts->crime_letter || facts->goal_uid != 0)) {
+	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town) {
 		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
 		return "court";
 	}
@@ -978,9 +972,13 @@ lf_brain_decide(
 		/* the story begins with Brisienna */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && quest_by_name(facts, "_BRISIEN") != NULL)
 			return opening_stages(facts, goal, memory, quest_by_name(facts, "_BRISIEN"), action);
-		/* a level the story waits for, or the level work running */
+		/* a level the story waits for, or the level work running; and the
+		 * story's people tried out below level 9 (its chapters open by
+		 * level, S0000999, without saying so): work that levels first */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY &&
-		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1)))
+		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1) ||
+		     (quest != NULL && quest->has_objective && facts->level < 9 &&
+		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)))
 			return level_stages(facts, memory, action);
 		if (facts->location != NULL && g_strcmp0(facts->location, "Privateer's Hold") == 0 &&
 		    facts->space != LF_SPACE_EXTERIOR) {

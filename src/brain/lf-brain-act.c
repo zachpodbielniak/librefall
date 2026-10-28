@@ -344,6 +344,25 @@ candidate:
 		}
 	}
 	if (best == 0) {
+		/* away from the streets (run from a wraith, the town's edge): to
+		 * the middle of the town, then the doors once more */
+		if (hands->retries < 1 && lf_world_get_space(lf_session_get_world(session)) == LF_SPACE_EXTERIOR) {
+			BrainStep *again = g_new0(BrainStep, 1);
+			BrainStep *middle = g_new0(BrainStep, 1);
+			JsonObject *params = json_object_new();
+
+			hands->retries++;
+			again->name = g_strdup("find-door");
+			again->internal = step_find_door;
+			again->arg = g_strdup(arg);
+			again->number = number;
+			json_object_set_boolean_member(params, "town", TRUE);
+			middle->name = g_strdup("exit");
+			middle->params = params;
+			g_queue_push_head(&hands->steps, again);
+			g_queue_push_head(&hands->steps, middle);
+			return TRUE;
+		}
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "enter: no door of %s has streamed in", arg);
 		return FALSE;
 	}
