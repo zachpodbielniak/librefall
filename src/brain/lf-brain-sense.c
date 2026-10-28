@@ -442,7 +442,9 @@ sense_guild(
 			facts->crime_tally = lf_guild_manager_get_crime_tally(guilds,
 			                                                      g_strrstr(goal->name, "Thieves") != NULL,
 			                                                      &letter);
-			facts->crime_letter = letter > 0;
+			/* the guild means to write: its letter has a minute, or the tally is
+			 * full (the certification's rule, cert.crime_step()) */
+			facts->crime_letter = letter > 0 || facts->crime_tally >= 100;
 		}
 	}
 
@@ -462,6 +464,83 @@ sense_guild(
 		facts->hall_open = lf_building_directory_is_open(buildings, key, lf_session_get_world_time(session));
 	else
 		facts->hall_open = facts->hour >= 11 && facts->hour < 22;
+}
+
+/* =========================================================================
+ * A Daedra goal's coven
+ * ========================================================================= */
+
+/* the summoner of @prince: the Glenmoril Witches for Hircine (they always
+ * summon him), else none the brain knows */
+static gint
+summoner_of(
+	LfFactionTable *factions,
+	const gchar    *prince
+){
+	if (prince != NULL && g_ascii_strcasecmp(prince, "Hircine") == 0)
+		return lf_faction_table_find(factions, "The Glenmoril Witches");
+	return 0;
+}
+
+static void
+sense_coven(
+	LfBrain           *self,
+	LfSession         *session,
+	const LfBrainGoal *goal,
+	LfBrainFacts      *facts
+){
+	LfFactionTable *factions = lf_session_get_factions(session);
+	const LfFactionData *faction;
+	LfWorld *world = lf_session_get_world(session);
+	LfMapsFile *maps;
+	LfNpcManager *npcs;
+	g_autoptr(LfRegion) region = NULL;
+	gint64 best_d = G_MAXINT64;
+	guint i;
+
+	(void)self;
+	if (goal->kind != LF_BRAIN_GOAL_DAEDRA || factions == NULL)
+		return;
+	facts->summoner = summoner_of(factions, goal->name);
+	if (facts->summoner <= 0)
+		return;
+	faction = lf_faction_table_get_faction(factions, facts->summoner);
+	maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	if (faction == NULL || maps == NULL || faction->region < 0)
+		return;
+	/* the coven nearest the player in the summoner's region */
+	region = lf_maps_file_get_region(maps, (guint)faction->region, NULL);
+	if (facts->coven[0] == '\0' && region != NULL)
+		g_debug("brain: %s: region %d (%s), %u locations", lf_faction_table_get_name(factions, facts->summoner),
+		        faction->region, lf_region_get_name(region), lf_region_get_location_count(region));
+	for (i = 0; region != NULL && i < lf_region_get_location_count(region); i++) {
+		const LfLocationSummary *summary = lf_region_get_location(region, i);
+		gint64 dx;
+		gint64 dy;
+
+		if (summary == NULL || summary->name == NULL ||
+		    (summary->location_type != LF_LOCATION_TYPE_COVEN && summary->dungeon_type != LF_DUNGEON_TYPE_COVEN))
+			continue;
+		dx = facts->map_x >= 0 ? summary->map_pixel_x - facts->map_x : 0;
+		dy = facts->map_y >= 0 ? summary->map_pixel_y - facts->map_y : 0;
+		if (dx * dx + dy * dy < best_d) {
+			best_d = dx * dx + dy * dy;
+			g_strlcpy(facts->coven, summary->name, sizeof facts->coven);
+			g_strlcpy(facts->coven_region, lf_region_get_name(region), sizeof facts->coven_region);
+		}
+	}
+	/* a witch of the summoner's faction (or one of its own) in this space */
+	npcs = lf_session_get_npcs(session);
+	for (i = 0; npcs != NULL && facts->space != LF_SPACE_EXTERIOR && i < lf_npc_manager_get_count(npcs); i++) {
+		LfNpc *npc = lf_npc_manager_get_npc(npcs, i);
+		gint id = npc != NULL ? lf_npc_get_faction_id(npc) : 0;
+
+		if (id > 0 && (id == facts->summoner || lf_faction_table_get_parent(factions, id) == facts->summoner ||
+		               lf_faction_table_get_faction_type(factions, id) == LF_FACTION_TYPE_WITCHES_COVEN)) {
+			facts->witch = (gint64)lf_npc_get_load_id(npc);
+			break;
+		}
+	}
 }
 
 /* =========================================================================
@@ -572,6 +651,7 @@ lf_brain_sense(
 	sense_quests(self, session, facts);
 	sense_unread(self, session, facts);
 	sense_guild(self, session, goal, facts);
+	sense_coven(self, session, goal, facts);
 	{
 		LfBuildingKey inside;
 		LfBuildingDirectory *buildings = lf_session_get_buildings(session);

@@ -295,8 +295,15 @@ on_quest_started(
 ){
 	LfBrain *self = LF_BRAIN(user_data);
 
-	if (self->state != LF_BRAIN_STATE_PLAYING || self->memory.goal_uid != 0 ||
-	    !lf_brain_goal_by_initiation(&self->goal))
+	if (self->state != LF_BRAIN_STATE_PLAYING || self->memory.goal_uid != 0)
+		return FALSE;
+	/* the quest a summoned Prince gives is the Daedra goal's */
+	if (self->goal.kind == LF_BRAIN_GOAL_DAEDRA && g_strcmp0(self->stage, "summon") == 0) {
+		self->memory.goal_uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
+		g_message("brain: %s: the Prince's quest", lf_hook_event_get_string(event, "quest"));
+		return FALSE;
+	}
+	if (!lf_brain_goal_by_initiation(&self->goal))
 		return FALSE;
 	if (g_strcmp0(self->stage, "wait-for-the-letter") == 0 || g_strcmp0(self->stage, "crimes") == 0) {
 		self->memory.goal_uid = (guint64)lf_hook_event_get_int(event, "uid", 0);
@@ -707,7 +714,16 @@ ended(
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
 	}
-	if (counts_tries(action->kind)) {
+	/* a door that could not be reached: another one next time */
+	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && lf_brain_act_get_door(self) != 0)
+		g_hash_table_add(memory->asked, g_strdup_printf("door:%" G_GUINT64_FORMAT, lf_brain_act_get_door(self)));
+	/* time passed: every objective may be tried again (as the
+	 * certification's solver after each wait) */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+		g_hash_table_remove_all(memory->tries);
+	/* a trip refused for the foes about is not the objective's try */
+	if (counts_tries(action->kind) &&
+	    !(error != NULL && strstr(error->message, "enemies nearby") != NULL)) {
 		guint i;
 
 		for (i = 0; i < self->facts.n_quests; i++) {
@@ -732,8 +748,22 @@ ended(
 		 * nearest is out of reach (another level, behind a wall,
 		 * flying); it is left alone (whether blades hurt a kind is the
 		 * game's rule: lf-brain-sense.c weapon_has_no_effect()) */
-		for (i = 0; i < self->facts.n_foes && i < 1; i++)
+		for (i = 0; i < self->facts.n_foes && i < 1; i++) {
+			const gchar *name = self->facts.foes[i].name;
+			g_autofree gchar *count_key = g_strdup_printf("timeouts:%s", name);
+			guint timeouts = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key)) + 1;
+
 			g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[i].id));
+			/* two of a kind that ran out (a wraith the town sends every
+			 * night): the kind is left alone for six game hours */
+			g_hash_table_replace(memory->bare_tries, g_steal_pointer(&count_key), GUINT_TO_POINTER(timeouts));
+			if (timeouts >= 2) {
+				gint64 *until = g_new(gint64, 1);
+
+				*until = self->facts.game_seconds + 6 * 3600;
+				g_hash_table_replace(memory->untouchable, g_strdup(name), until);
+			}
+		}
 	}
 	/* a cast that found no target in reach: the foe is out of reach */
 	if (action->kind == LF_BRAIN_ACTION_CAST && error != NULL)

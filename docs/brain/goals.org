@@ -58,6 +58,10 @@ A guild that finds the player (the Thieves Guild, the Dark Brotherhood: =lf_brai
 4. =read=, =quest=: the letter, the initiation.
 5. =done=: a member.
 
-** daedra:NAME, mainquest, ending:NAME, play
+** daedra:NAME
+
+A Daedra Prince's quest, as =cert-daedra.lua=: the summoner (the Glenmoril Witches always summon Hircine), the coven of the summoner's region nearest the player (=LF_LOCATION_TYPE_COVEN=), the trip there, its dungeon entrance, a witch of the coven and her Daedra summoning (the price from the player's purse), the goal's Prince's offer taken; the quest that starts is the goal's and the quest stage plays it.  Done when it succeeded.  Only Hircine has a summoner the brain knows today.
+
+** mainquest, ending:NAME, play
 
 The log's focus (made the focus when it is not), else its first run with an objective, played by the quest stage; out of Privateer's Hold first, then the goal's town.  =mainquest= and =ending:NAME= are done when the game completes (=LF_HOOK_GAME_COMPLETED=); an ending other than the goal's fails the goal.  The final choice is the prompt the main quest raises, which the model answers for the goal's side.  [[file:scenarios.org][scenarios.org]] says how far each plays today.

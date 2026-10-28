@@ -14,6 +14,8 @@ The model is asked only what reading the game's text decides (=lf-brain-ask.c=).
 | =prompt= | Noul "should the player answer yes?" over the prompt's own words and the goal | a quest's yes/no question is on the screen | yes from 0.5 | yes |
 | =crime= | Choice: pickpocketing, murder, none | a guild that finds the player is the goal, before its letter | the crime committed; none fails the goal | asked again |
 | =flee= | Noul "too strong to fight on?" | foes near, health under 50 %, inside, out of god mode | flight from 0.7 | fight |
+| =objective= | Choice of the run's open objectives with a site, with its title and journal | a run has two or more | the objective played next (=lf_quest_guidance_set_objective()=) | the work before the questor |
+| =spell= | Choice of the spellbook's spells and none | the nearest foe's kind needs a metal the weapon is not | the spell cast at it | none: fists |
 | =offer= | Noul "does this work serve the goal?" | (=lf_brain_ask_offer()=, for offers with text) | taken from 0.5 | taken |
 
 * Wording
@@ -25,4 +27,4 @@ The questions name the game ("The Elder Scrolls II: Daggerfall"), say what yes a
 
 * Measured
 
-From the first live runs on Jev (=jev-latest=, the opening goal, seed 1): the tutorial's prompts answered yes at 0.77 .. 0.93; a Spellsword picked for the opening.  [[file:training.org][training.org]] keeps the scoreboards.
+From the first live runs on Jev (=jev-latest=): the tutorial's prompts answered yes at 0.61 .. 0.93; Spellsword for the opening (0.73), Healer for the Temple of Kynareth, a Mage for the Mages Guild; Shock for an Imp, a Werewolf and a Mage, none for a Wraith or a Ghost; "Defeat Werewolf at Gondistyr Laboratory" before "Speak with Agrywyr Gaerhart" (the questor); answers in 130 .. 330 ms.  [[file:training.org][training.org]] keeps the scoreboards.

@@ -216,6 +216,12 @@ typedef struct {
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
 	gboolean crime_letter;    /* the guild means to write */
 
+	/* a Daedra goal: the summoner's coven and a witch of it near */
+	gint     summoner;        /* the summoner's faction (the Glenmoril Witches for Hircine), 0 */
+	gchar    coven[64];       /* the nearest coven of the summoner's region, "" none */
+	gchar    coven_region[48];
+	gint64   witch;           /* a person of the summoner's faction in this space, 0 none */
+
 	/* the goal's quests */
 	guint64  goal_uid;        /* the run the goal plays, 0 none yet */
 	gint     goal_status;     /* 0 none, 1 active, 2 succeeded, 3 failed */
@@ -281,6 +287,7 @@ typedef enum {
 	LF_BRAIN_ACTION_DROP,      /* leave the objective's item here; number the run */
 	LF_BRAIN_ACTION_CRIME,     /* commit the guild's crime once: target the crime */
 	LF_BRAIN_ACTION_FOCUS,     /* make a run the focus: number the run */
+	LF_BRAIN_ACTION_SUMMON,    /* the witch's service: a Daedra summoned (number the witch's id) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -497,6 +504,10 @@ lf_brain_act_get_uid(LfBrain *self);
 /* the foes the fights of the last action killed */
 gint64
 lf_brain_act_get_kills(LfBrain *self);
+
+/* the door the last ENTER walked to, 0 none */
+guint64
+lf_brain_act_get_door(LfBrain *self);
 
 /* the control command running, NULL between steps */
 const gchar *

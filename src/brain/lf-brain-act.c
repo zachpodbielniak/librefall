@@ -53,6 +53,7 @@ typedef struct {
 	gint64          kills;     /* what the fights of the action killed */
 	gboolean        in_town;   /* a wait in a town's streets (a refusal goes indoors) */
 	guint           retries;   /* walks retried after "no path" this action */
+	guint64         door;      /* the door the action walks to, 0 none */
 } BrainHands;
 
 #define HANDS_KEY "lf-brain-hands"
@@ -296,13 +297,21 @@ step_find_door(
 	for (i = 0; i < refs->len; i++) {
 		LfScriptObjectRef *ref = &g_array_index(refs, LfScriptObjectRef, i);
 		const LfBuildingKey *key = lf_scene_object_get_building(ref->object);
-		const LfBuildingInfo *info;
-		const gchar *display;
+		const LfBuildingInfo *info = NULL;
+		const gchar *display = NULL;
 		gfloat center[3];
 		gfloat dx;
 		gfloat dz;
 		gint packed;
 
+		/* "@dungeon": the location's dungeon entrance (no building) */
+		if (g_strcmp0(arg, "@dungeon") == 0) {
+			const LfSceneObjectStaticDoor *door = lf_scene_object_get_static_door(ref->object);
+
+			if (door == NULL || door->type != LF_STATIC_DOOR_TYPE_DUNGEON_ENTRANCE)
+				continue;
+			goto candidate;
+		}
 		if (key == NULL)
 			continue;
 		packed = lf_building_directory_make_key(key->block_x, key->block_y, key->record);
@@ -316,6 +325,15 @@ step_find_door(
 		       (info->building_type == LF_BUILDING_TYPE_GUILD_HALL || info->building_type == LF_BUILDING_TYPE_TEMPLE)) ||
 		      (display != NULL && arg != NULL && g_strrstr(display, arg) != NULL)))
 			continue;
+candidate:
+		/* a door the brain could not reach before: another one */
+		{
+			g_autofree gchar *key = g_strdup_printf("door:%" G_GUINT64_FORMAT,
+			                                        (guint64)lf_scene_object_get_load_id(ref->object));
+
+			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key))
+				continue;
+		}
 		lf_script_object_center(ref, center);
 		dx = center[0] - feet[0];
 		dz = center[2] - feet[2];
@@ -329,6 +347,7 @@ step_find_door(
 		return FALSE;
 	}
 	id = g_strdup_printf("%" G_GUINT64_FORMAT, best);
+	hands->door = best;
 	/* walk up to it, then open it: in front of the queue */
 	{
 		BrainStep *open = g_new0(BrainStep, 1);
@@ -547,6 +566,61 @@ step_stow(
 	return TRUE;
 }
 
+/*
+ * the witch @number's service: a Daedra summoned (the cost paid), and
+ * the Prince @arg's offer taken (the session starts its quest); another
+ * Prince's offer is refused
+ */
+static gboolean
+step_summon(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfNpcManager *npcs = lf_session_get_npcs(session);
+	LfFactionTable *factions = lf_session_get_factions(session);
+	LfDaedraSummoning *summoning = lf_daedra_summoning_get_for_session(session);
+	LfWorldTime *clock = lf_session_get_world_time(session);
+	LfDaedraSummoner summoner;
+	const LfDaedra *daedra = NULL;
+	LfDaedraSummonResult result;
+	const gchar *name;
+	LfNpc *witch = NULL;
+	gint cost = 0;
+	guint i;
+
+	for (i = 0; npcs != NULL && i < lf_npc_manager_get_count(npcs); i++) {
+		LfNpc *npc = lf_npc_manager_get_npc(npcs, i);
+
+		if (npc != NULL && (gint64)lf_npc_get_load_id(npc) == number)
+			witch = npc;
+	}
+	if (witch == NULL || summoning == NULL || factions == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "summon: the witch is gone");
+		return FALSE;
+	}
+	summoner.faction_id = lf_npc_get_faction_id(witch);
+	summoner.faction_type = lf_faction_table_get_faction_type(factions, summoner.faction_id);
+	summoner.guild_group = lf_faction_table_get_guild_group(factions, summoner.faction_id);
+	summoner.reputation = lf_faction_table_get_reputation(factions, summoner.faction_id);
+	result = lf_daedra_summoning_summon(summoning, &summoner, clock != NULL ? lf_world_time_get_day_of_year(clock) : 1,
+	                                    LF_DAEDRA_WEATHER_NONE, &daedra, &cost);
+	name = daedra != NULL ? lf_faction_table_get_name(factions, daedra->faction_id) : NULL;
+	g_message("brain: summoning (%d gold): %s%s%s", cost, lf_enum_to_nick(LF_TYPE_DAEDRA_SUMMON_RESULT, (gint)result),
+	          name != NULL ? ": " : "", name != NULL ? name : "");
+	if (result != LF_DAEDRA_SUMMON_OFFERED) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "summon: %s",
+		            lf_enum_to_nick(LF_TYPE_DAEDRA_SUMMON_RESULT, (gint)result));
+		return FALSE;
+	}
+	/* the goal's Prince: yes; another: no (its foes come; fought next) */
+	(void)lf_daedra_summoning_answer(summoning, daedra, summoner.faction_id,
+	                                 name != NULL && arg != NULL && g_strrstr(name, arg) != NULL);
+	return TRUE;
+}
+
 /* =========================================================================
  * Building the steps
  * ========================================================================= */
@@ -579,6 +653,7 @@ lf_brain_act(
 	hands->kills = 0;
 	hands->in_town = g_strcmp0(action->extra, "town") == 0;
 	hands->retries = 0;
+	hands->door = 0;
 	switch (action->kind) {
 	case LF_BRAIN_ACTION_LEAVE:
 	case LF_BRAIN_ACTION_FLEE:
@@ -669,11 +744,20 @@ lf_brain_act(
 		push_command(hands, "activate", named ? params_string("id", action->target) : NULL);
 		break;
 	}
-	case LF_BRAIN_ACTION_TAKE:
+	case LF_BRAIN_ACTION_TAKE: {
+		/* the quest item lies in its own container at an item marker (or
+		 * on a body): up to the waypoint's target, the nearest container
+		 * taken, then what lies around */
+		JsonObject *near = params_string("what", "waypoint");
+
+		json_object_set_double_member(near, "tolerance", 1.0);
 		hands->uid = (guint64)action->number;
 		push_follow(hands, hands->uid);
+		push_command(hands, "approach", near);
+		push_command(hands, "loot", NULL);
 		push_command(hands, "loot-all", params_number("radius", 4.0));
 		break;
+	}
 	case LF_BRAIN_ACTION_DEFEAT:
 		hands->uid = (guint64)action->number;
 		push_follow(hands, hands->uid);
@@ -682,6 +766,13 @@ lf_brain_act(
 	case LF_BRAIN_ACTION_FOCUS:
 		push_internal(hands, "focus", step_focus, NULL, action->number);
 		break;
+	case LF_BRAIN_ACTION_SUMMON: {
+		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
+
+		push_command(hands, "approach", params_string("what", id));
+		push_internal(hands, "summon", step_summon, action->target, action->number);
+		break;
+	}
 	case LF_BRAIN_ACTION_ANSWER:
 		push_internal(hands, "answer", step_answer, NULL, action->number);
 		break;
@@ -829,7 +920,8 @@ lf_brain_act_poll(
 			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries < 2 &&
 			    (g_strcmp0(hands->running, "exit") == 0 || g_strcmp0(hands->running, "follow-waypoint") == 0 ||
 			     g_strcmp0(hands->running, "approach") == 0) &&
-			    strstr(lrg_command_call_get_error(hands->call)->message, "no path") != NULL) {
+			    (strstr(lrg_command_call_get_error(hands->call)->message, "no path") != NULL ||
+			     strstr(lrg_command_call_get_error(hands->call)->message, "stuck") != NULL)) {
 				LrgCommandCall *failed = hands->call;
 				BrainStep *again = g_new0(BrainStep, 1);
 				BrainStep *aside = g_new0(BrainStep, 1);
@@ -914,4 +1006,10 @@ gint64
 lf_brain_act_get_kills(LfBrain *self)
 {
 	return hands_of(self)->kills;
+}
+
+guint64
+lf_brain_act_get_door(LfBrain *self)
+{
+	return hands_of(self)->door;
 }

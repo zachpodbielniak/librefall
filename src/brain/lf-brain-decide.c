@@ -101,7 +101,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "done", "fail"
+	"crime", "focus", "summon", "done", "fail"
 };
 
 const gchar *
@@ -573,6 +573,57 @@ initiation_stages(
 	return "crimes";
 }
 
+/*
+ * daedra_stages:
+ * A Daedra Prince's quest: the coven of the witches who summon it (the
+ * Glenmoril Witches always summon Hircine), its dungeon, one of its
+ * witches and her service, the Prince's offer; then its quest.
+ */
+static const gchar *
+daedra_stages(
+	const LfBrainFacts  *facts,
+	const LfBrainGoal   *goal,
+	const LfBrainMemory *memory,
+	const LfBrainQuest  *quest,
+	LfBrainAction       *action
+){
+	if (quest != NULL && facts->goal_uid != 0 && facts->goal_status == 1) {
+		play_quest(facts, quest, memory, action);
+		return "quest";
+	}
+	if (facts->summoner <= 0 || facts->coven[0] == '\0') {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "no coven summons %s", goal->name);
+		return "coven";
+	}
+	if (g_strcmp0(facts->location, facts->coven) != 0) {
+		if (facts->space != LF_SPACE_EXTERIOR) {
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to travel to %s", facts->coven);
+			return "travel";
+		}
+		decide(action, LF_BRAIN_ACTION_TRAVEL, facts->coven, facts->coven_region, 0, "the coven of %s",
+		       goal->name);
+		return "travel";
+	}
+	if (facts->space == LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_ENTER, "@dungeon", NULL, 0, "into %s", facts->coven);
+		return "coven";
+	}
+	if (facts->witch != 0) {
+		decide(action, LF_BRAIN_ACTION_SUMMON, goal->name, NULL, facts->witch, "a witch of %s summons %s",
+		       facts->coven, goal->name);
+		return "summon";
+	}
+	/* an engine gap, not the brain's: the coven's dungeon places none of
+	 * its witches as people to ask (docs/brain/scenarios.org) */
+	if (facts->n_people == 0) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0,
+		       "blocker: %s holds no witch to ask for the summoning (no person in its dungeon)", facts->coven);
+		return "coven";
+	}
+	wait_for(facts, memory, (facts->hour + 6) % 24, "no witch about: time passes", action);
+	return "coven";
+}
+
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
 static const LfBrainQuest *
 goal_quest(
@@ -822,6 +873,8 @@ lf_brain_decide(
 		return guild_stages(facts, goal, memory, action);
 
 	case LF_BRAIN_GOAL_DAEDRA:
+		return daedra_stages(facts, goal, memory, quest, action);
+
 	case LF_BRAIN_GOAL_MAINQUEST:
 	case LF_BRAIN_GOAL_ENDING:
 	case LF_BRAIN_GOAL_PLAY:
