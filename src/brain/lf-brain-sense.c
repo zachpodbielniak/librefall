@@ -98,13 +98,13 @@ weapon_has_no_effect(
 	mobile = lf_enemy_get_definition(LF_ENEMY(foe));
 	if (mobile == NULL || mobile->min_metal_to_hit == 0)
 		return FALSE;
-	/* the weapon the swings use (the hand in use, a dual wield's), else
-	 * the right hand's */
+	/* the weapon the swings use (the hand in use, a dual wield's); with
+	 * the weapon sheathed, the right hand's, which a swing draws */
 	melee = lf_session_get_melee(session);
 	weapon = melee != NULL ? lf_melee_get_weapon(melee) : NULL;
 	player = lf_session_get_player(session);
 	table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
-	if (weapon == NULL && melee == NULL && table != NULL)
+	if (weapon == NULL && table != NULL)
 		weapon = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
 	if (weapon == NULL)
 		return FALSE;
