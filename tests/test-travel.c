@@ -656,6 +656,16 @@ test_place_pixel(void)
 	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
 	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
 
+	/* the name with its own pixel: that location (a name several regions
+	 * share goes to the one at the pixel) */
+	g_free(docks);
+	docks = g_strdup_printf("%s @%d,%d", LF_TS_TOWN_NAME, LF_TS_TOWN_X, LF_TS_TOWN_Y);
+	g_assert_true(lf_travel_to_place(t.travel, t.session, NULL, docks, &options, &result, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_get_map_pixel(lf_session_get_world(t.session), &x, &y));
+	g_assert_cmpint(x, ==, LF_TS_TOWN_X);
+	g_assert_cmpint(y, ==, LF_TS_TOWN_Y);
+
 	pelt = g_strdup_printf("The Grey Pelt @%d,%d", LF_TS_EMPTY_X, LF_TS_EMPTY_Y);
 	g_assert_true(lf_travel_to_place(t.travel, t.session, NULL, pelt, &options, &result, &error));
 	g_assert_no_error(error);

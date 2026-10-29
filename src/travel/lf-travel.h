@@ -426,7 +426,9 @@ lf_travel_format_destination(
  * lf_travel_to_location() when @place names a location. When it does
  * not, and @place carries a map pixel, lf_travel_plan() to that pixel
  * and lf_travel_execute(). A name that is a location is never replaced
- * by the pixel beside it.
+ * by a different pixel beside it; when the location at that pixel has
+ * the name (a name several regions share: Bleeding Idol of Kynareth),
+ * the pixel's location is the one travelled to.
  *
  * Returns: %TRUE on success; %LF_ERROR_NOT_FOUND when nothing in
  *   @place is a location or a map pixel
