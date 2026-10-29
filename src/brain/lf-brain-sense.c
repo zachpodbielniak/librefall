@@ -140,6 +140,15 @@ sense_foes(
 			continue;
 		if (unit->reaction != LF_TARGET_REACTION_HOSTILE || unit->dead)
 			continue;
+		/* the town's guards are never fought (a blow at one is a new
+		 * crime and another day in court): they are surrendered to */
+		if (unit->kind == LF_TARGET_KIND_ENTITY) {
+			LfEntityManager *manager = lf_session_get_entities(session);
+			LfEntity *entity = manager != NULL ? lf_entity_manager_find(manager, unit->id) : NULL;
+
+			if (entity != NULL && lf_entity_get_team(entity) == LF_MOBILE_TEAM_CITY_WATCH)
+				continue;
+		}
 		/* a foe a fight could not reach is left alone */
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, unit->id);
@@ -580,7 +589,10 @@ sense_guild(
 			                                                      &letter);
 			/* the guild means to write: its letter has a minute, or the tally is
 			 * full (the certification's rule, cert.crime_step()) */
-			facts->crime_letter = letter > 0 || facts->crime_tally >= 100;
+			/* the letter sent already (LF_GUILD_MANAGER_INVITE_SENT): no
+			 * other comes */
+			facts->invite_sent = facts->crime_tally == LF_GUILD_MANAGER_INVITE_SENT && letter == 0;
+			facts->crime_letter = !facts->invite_sent && (letter > 0 || facts->crime_tally >= 100);
 		}
 	}
 

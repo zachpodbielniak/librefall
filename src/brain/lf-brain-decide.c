@@ -608,6 +608,12 @@ initiation_stages(
 		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out into the streets of %s", lf_brain_goal_town(goal));
 		return "streets";
 	}
+	/* its letter came and its initiation ended without the player in
+	 * the guild: the guild writes once */
+	if (facts->invite_sent && (facts->goal_uid == 0 || facts->goal_status == 3)) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%s wrote once and its initiation was lost", goal->name);
+		return "lost";
+	}
 	if (facts->crime_letter) {
 		g_autofree gchar *why = g_strdup_printf("%s means to write: wait outside by day", goal->name);
 

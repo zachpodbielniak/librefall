@@ -55,7 +55,7 @@ A guild that finds the player (the Thieves Guild, the Dark Brotherhood: =lf_brai
 1. =travel=, =streets=: the town's streets.
 2. =crimes=: the crime the model says the guild counts (pickpocketing, murder), by day, on passers-by not tried yet, until the guild means to write (=lf_guild_manager_get_crime_tally()=).
 3. =wait-for-the-letter=: outside by day; the quest that starts meanwhile is the initiation.
-4. =read=, =quest=: the letter, the initiation.
+4. =read=, =quest=: the letter, the initiation.  The town's guards are never fought (a blow at one is another crime and another day in court); the guild writes once, so an initiation that ended without the player in the guild fails the goal (=lost=).
 5. =done=: a member.
 
 ** daedra:NAME

@@ -264,6 +264,7 @@ typedef struct {
 	gboolean in_store;        /* inside a general store or a pawn shop */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
+	gboolean invite_sent;     /* the guild's letter came already (its initiation started once) */
 
 	/* a Daedra goal: the summoner's coven and a witch of it near */
 	gint     summoner;        /* the summoner's faction (the Glenmoril Witches for Hircine), 0 */
