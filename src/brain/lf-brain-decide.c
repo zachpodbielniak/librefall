@@ -572,6 +572,13 @@ guild_stages(
 		       "a lesson at %s toward level %d", goal->name, facts->level + 1);
 		return "train";
 	}
+	/* the level stage with its work still running (a lesson was due but
+	 * none could be had): back to the work, no second one */
+	if (goal == &level_guild && facts->goal_uid != 0 && facts->goal_status == 1 &&
+	    quest_by_uid(facts, facts->goal_uid) != NULL) {
+		play_quest(facts, quest_by_uid(facts, facts->goal_uid), memory, action);
+		return "level-quest";
+	}
 	decide(action, LF_BRAIN_ACTION_ASK_WORK, goal->name, NULL, facts->faction, "work from %s", goal->name);
 	return "ask-for-work";
 }
@@ -812,8 +819,15 @@ level_stages(
 	LfBrainAction       *action
 ){
 	const LfBrainQuest *work = facts->goal_uid != 0 ? quest_by_uid(facts, facts->goal_uid) : NULL;
+	/* (only in the guild's town: no trip back from the work's place) */
+	gboolean lesson_due = facts->member && facts->train_price > 0 && !facts->night &&
+	                      g_strcmp0(facts->location, lf_brain_goal_town(&level_guild)) == 0 &&
+	                      (memory->trained_at < 0 || facts->game_seconds - memory->trained_at >= LF_BRAIN_TRAIN_COOLDOWN) &&
+	                      (facts->train_skill >= 0 || facts->loan == 0 || facts->loot_value >= LF_BRAIN_LOOT_TO_SELL);
 
-	if (work != NULL && facts->goal_status == 1) {
+	/* the work runs, but a lesson is due (the level follows the skills
+	 * far faster than the work's fights): the lesson first, then the work */
+	if (work != NULL && facts->goal_status == 1 && !lesson_due) {
 		play_quest(facts, work, memory, action);
 		return "level-quest";
 	}
