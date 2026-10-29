@@ -88,6 +88,9 @@ G_BEGIN_DECLS
  * gift raises the standing by one with a chance of (2 x gold / |standing|
  * + 1) in 101, so the smallest gifts buy the most standing per gold */
 #define LF_BRAIN_DONATION (1)
+/* stands for pursuing guards that do not come (stuck behind a wall)
+ * before the play goes on (the record stays for the next one met) */
+#define LF_BRAIN_PURSUIT_STANDS (6)
 /* the worth of loot carried that makes a trip to a store worth it */
 #define LF_BRAIN_LOOT_TO_SELL (40)
 /* the game seconds without the goal moving on before it fails (45 days) */
@@ -395,7 +398,8 @@ typedef struct {
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
 	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
-	guint       left_in_vain; /* leaves that went through with the player still inside, in a row */
+	guint       left_in_vain;
+	guint       pursuit_stands; /* stands for guards that did not come, in a row */ /* leaves that went through with the player still inside, in a row */
 	gint        sold_day;
 	guint       store_fails;
 	gboolean    need_gold;    /* a trip was refused for its price (a passage): loot to sell */  /* walks to a store's door that failed today */     /* the game day loot was last sold (once a day), -1 never */

@@ -979,7 +979,8 @@ lf_brain_decide(
 	}
 	/* pursued in the streets: the guards come; standing lets them ask
 	 * (running only makes them refuse every trip) */
-	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town) {
+	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town &&
+	    memory->pursuit_stands < LF_BRAIN_PURSUIT_STANDS) {
 		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
 		return "court";
 	}

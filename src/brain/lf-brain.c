@@ -1045,6 +1045,11 @@ ended(
 	else if ((action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW ||
 	          action->kind == LF_BRAIN_ACTION_SELL) && error == NULL)
 		memory->need_gold = FALSE;
+	/* the stands for guards: counted while the pursuit lasts */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "stand") == 0)
+		memory->pursuit_stands++;
+	else if (!self->facts.pursued || action->kind == LF_BRAIN_ACTION_SURRENDER || action->kind == LF_BRAIN_ACTION_COURT)
+		memory->pursuit_stands = 0;
 	/* the loot sold (or what the store would not take): once a day */
 	if (action->kind == LF_BRAIN_ACTION_SELL)
 		memory->sold_day = self->facts.day;

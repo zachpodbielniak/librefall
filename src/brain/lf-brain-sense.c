@@ -924,8 +924,26 @@ lf_brain_sense(
 	sense_question(session, facts);
 	facts->surrender = lf_brain_get_surrender(self);
 	facts->court = lf_brain_get_court(self);
-	facts->pursued = lf_session_get_crime(session) != NULL &&
-	                 lf_crime_system_get_crime(lf_session_get_crime(session)) != LF_CRIME_NONE;
+	/* a crime on the record and a guard of the watch near (60 m): the
+	 * pursuit (no guard about: the play goes on, the record stays) */
+	facts->pursued = FALSE;
+	if (lf_session_get_crime(session) != NULL &&
+	    lf_crime_system_get_crime(lf_session_get_crime(session)) != LF_CRIME_NONE) {
+		LfEntityManager *manager = lf_session_get_entities(session);
+		gfloat at[3];
+		gfloat here[3];
+		guint e;
+
+		lf_session_get_player_position(session, here);
+		for (e = 0; manager != NULL && e < lf_entity_manager_get_count(manager) && !facts->pursued; e++) {
+			LfEntity *entity = lf_entity_manager_get_entity(manager, e);
+
+			if (entity == NULL || lf_entity_is_dead(entity) || lf_entity_get_team(entity) != LF_MOBILE_TEAM_CITY_WATCH)
+				continue;
+			lf_entity_get_position(entity, at);
+			facts->pursued = distance_to(at, here) <= 60.0f;
+		}
+	}
 	sense_unlocker(self, session, facts);
 	{
 		LfBuildingKey inside;
