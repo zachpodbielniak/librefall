@@ -35,6 +35,15 @@ apply_bow_left_hand(LfSession *self);
 
 /* a step's accumulator may undershoot one fixed dt by rounding noise;
  * this much slack still counts as a full tick */
+
+/* M24: fall_rescue(): how far under the terrain (outside) or under where
+ * it last stood (inside) a falling body is lost, and how deep a floor is
+ * looked for under it inside */
+#define FALL_RESCUE_DEPTH (20.0f)
+#define FALL_RESCUE_PROBE (200.0f)
+/* ... and a move of the feet longer than this (flat, summed axes) in one
+ * tick is a teleport: what was stood on before is forgotten */
+#define FALL_RESCUE_JUMP  (30.0f)
 #define LF_SESSION_DT_EPSILON (1e-9)
 
 /* the headless loop's frame length without a fixed dt (60 Hz) */
@@ -103,6 +112,10 @@ struct _LfSession {
 	LfAmbience          *ambience;    /* owned */
 	LfLighting          *lighting;    /* owned */
 	gboolean             player_dead;
+	gfloat               last_ground[3];   /* M24: where the body last stood (fall_rescue()) */
+	gboolean             has_last_ground;
+	LfSpace              last_ground_space;
+	gfloat               rescue_prev[3];   /* the feet at the last tick */
 
 	/* M5: magic (GPU-free) */
 	LfMagic             *magic;       /* owned */
@@ -2428,6 +2441,73 @@ contact_triggers(
 }
 
 /*
+ * fall_rescue:
+ * M24, DFU's "fell through the world" repositioning.  While the body
+ * stands, its feet are remembered (per space).  A body falling with
+ * nothing under it is put back where it last stood, its fall cleared
+ * (no damage) when it is FALL_RESCUE_DEPTH under where it last stood
+ * with no floor within FALL_RESCUE_PROBE under it, or outside when its
+ * feet are FALL_RESCUE_DEPTH under the terrain's height.  Two
+ * brain runs fell through Daggerfall's street at (700.44, 319.63, -317)
+ * and fell on until a save stored the body 533 m down at 29571 m/s.
+ */
+static void
+fall_rescue(LfSession *self)
+{
+	LfSpace space;
+	gfloat feet[3];
+	gfloat ground;
+	gboolean lost;
+
+	if (self->motor == NULL || self->world == NULL || self->player_dead)
+		return;
+	space = lf_world_get_space(self->world);
+	lf_player_motor_get_position(self->motor, feet);
+	/* another space, or a teleport (a journey's arrival, a door): what
+	 * was stood on before is not this place's */
+	if (space != self->last_ground_space ||
+	    fabsf(feet[0] - self->rescue_prev[0]) + fabsf(feet[2] - self->rescue_prev[2]) > FALL_RESCUE_JUMP)
+		self->has_last_ground = FALSE;
+	memcpy(self->rescue_prev, feet, sizeof(feet));
+	if (lf_player_motor_is_grounded(self->motor)) {
+		memcpy(self->last_ground, feet, sizeof(feet));
+		self->has_last_ground = TRUE;
+		self->last_ground_space = space;
+		return;
+	}
+	lost = FALSE;
+	ground = feet[1];
+	/* anywhere: far under where it stood, with no floor under it (outside,
+	 * a terrain tile whose collision is not there) */
+	{
+		LfCollisionWorld *collision = lf_world_get_collision(self->world);
+
+		lost = collision != NULL && self->has_last_ground &&
+		       feet[1] < self->last_ground[1] - FALL_RESCUE_DEPTH &&
+		       !lf_collision_world_probe_ground(collision, feet, FALL_RESCUE_PROBE, NULL);
+	}
+	/* outside: under the terrain's height */
+	if (!lost && space == LF_SPACE_EXTERIOR) {
+		LfOverworld *overworld = lf_world_get_overworld(self->world);
+
+		lost = overworld != NULL && lf_overworld_get_ground_height(overworld, feet[0], feet[2], &ground) &&
+		       feet[1] < ground - FALL_RESCUE_DEPTH;
+	}
+	if (!lost)
+		return;
+	if (self->has_last_ground) {
+		memcpy(feet, self->last_ground, sizeof(feet));
+	} else {
+		/* outside with nothing remembered: the terrain at this spot */
+		feet[1] = ground;
+	}
+	feet[1] += 0.05f;
+	g_message("the player fell through the world: back at %.2f %.2f %.2f", (gdouble)feet[0], (gdouble)feet[1],
+	          (gdouble)feet[2]);
+	lf_player_motor_set_position(self->motor, feet);
+}
+
+/*
  * run_tick:
  * One simulation tick of @delta seconds, in the documented order:
  * pre-update, motor, world (floating origin follows the motor),
@@ -2481,6 +2561,12 @@ run_tick_body(
 	lf_player_motor_get_position(self->motor, feet);
 	if (lf_world_update(self->world, feet, delta, offset)) {
 		lf_player_motor_translate(self->motor, offset);
+		self->last_ground[0] += offset[0];
+		self->last_ground[1] += offset[1];
+		self->last_ground[2] += offset[2];
+		self->rescue_prev[0] += offset[0];
+		self->rescue_prev[1] += offset[1];
+		self->rescue_prev[2] += offset[2];
 		if (self->entities != NULL)
 			lf_entity_manager_translate(self->entities, offset);
 		if (self->loot != NULL)
@@ -2515,6 +2601,9 @@ run_tick_body(
 		if (self->movement != NULL)
 			lf_movement_lay_inland_water(self->movement, overworld);
 	}
+
+	/* --- M24: a body fallen through the world comes back --- */
+	fall_rescue(self);
 
 	/* --- doors, platforms and their collision --- */
 	lf_action_system_update(self->actions, (gfloat)delta);
