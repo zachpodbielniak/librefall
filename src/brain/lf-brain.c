@@ -1037,6 +1037,12 @@ ended(
 	/* the loot sold (or what the store would not take): once a day */
 	if (action->kind == LF_BRAIN_ACTION_SELL)
 		memory->sold_day = self->facts.day;
+	/* no store's door to be walked to: three tries, then none today */
+	if (action->kind == LF_BRAIN_ACTION_ENTER && g_strcmp0(action->target, "@store") == 0 && error != NULL &&
+	    ++memory->store_fails >= 3) {
+		memory->sold_day = self->facts.day;
+		memory->store_fails = 0;
+	}
 	/* a lesson taken, or refused (too recent, the purse short): the next
 	 * one waits out the trainer's twelve hours */
 	if (action->kind == LF_BRAIN_ACTION_TRAIN)
