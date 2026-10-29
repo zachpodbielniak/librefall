@@ -336,6 +336,18 @@ step_borrow(
 	region = (gint)lf_location_get_region_index(lf_world_get_location(world));
 	if (!lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_LOAN, region, (gint)number, error))
 		return FALSE;
+	/* the loan goes to the account; trips and lessons are paid from the
+	 * purse: it is drawn (a smaller sum when the purse's weight refuses) */
+	{
+		g_autoptr(GError) local = NULL;
+
+		if (!lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, region,
+		                      (gint)number, &local)) {
+			g_clear_error(&local);
+			(void)lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, region,
+			                       (gint)number / 3, &local);
+		}
+	}
 	g_message("brain: borrowed %" G_GINT64_FORMAT " gold", number);
 	return TRUE;
 }
