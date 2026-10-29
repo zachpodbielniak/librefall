@@ -27,6 +27,7 @@
 
 #include "librefall.h"
 #include "magic/effects/lf-effects-b-private.h"
+#include "interact/lf-action-system-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -1867,4 +1868,59 @@ lf_action_system_forget_space(
 	if (g_strcmp0(self->space_key, space_key) == 0)
 		return FALSE;
 	return g_hash_table_remove(self->spaces, space_key);
+}
+
+/* --- M24: the agent's mechanism planner (lf-action-system-private.h) --- */
+
+gint
+lf_action_system_get_rest(
+	LfActionSystem *self,
+	LfSceneObject  *object
+){
+	LfActionEntry *entry;
+
+	g_return_val_if_fail(LF_IS_ACTION_SYSTEM(self), 0);
+	g_return_val_if_fail(LF_IS_SCENE_OBJECT(object), 0);
+
+	entry = entry_lookup(self, object);
+	if (entry == NULL)
+		return 0;
+	if (state_is_playing(entry->action_state))
+		return -1;
+	return entry->action_state == LF_ACTION_STATE_END ? 1 : 0;
+}
+
+gboolean
+lf_action_system_has_entry(
+	LfActionSystem *self,
+	LfSceneObject  *object
+){
+	g_return_val_if_fail(LF_IS_ACTION_SYSTEM(self), FALSE);
+	return entry_lookup(self, object) != NULL;
+}
+
+void
+lf_action_system_set_rest(
+	LfActionSystem *self,
+	LfSceneObject  *object,
+	gboolean        end,
+	gboolean        forget
+){
+	LfActionEntry *entry;
+
+	g_return_if_fail(LF_IS_ACTION_SYSTEM(self));
+	g_return_if_fail(LF_IS_SCENE_OBJECT(object));
+
+	entry = entry_get(self, object);
+	entry->action_state = end ? LF_ACTION_STATE_END : LF_ACTION_STATE_START;
+	entry->action_phase = end ? 1.0f : 0.0f;
+	apply_pose(entry);
+	if (!entry->door_detached && self->collision != NULL)
+		lf_collision_world_update_object(self->collision, object);
+	/* an entry this planner alone made, back at the start: gone */
+	if (forget && !end && entry->activation_count == 0 && entry->door_state == LF_ACTION_STATE_START &&
+	    lf_scene_object_get_door(object) == NULL) {
+		g_hash_table_remove(self->by_object, object);
+		g_ptr_array_remove(self->entries, entry);
+	}
 }

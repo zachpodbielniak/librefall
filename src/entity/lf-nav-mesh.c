@@ -229,6 +229,34 @@ transformed_bounds(
 	}
 }
 
+/* M24: an action model at least this tall is a moving wall to the mesh */
+#define WALL_MIN_HEIGHT (LF_NAV_MESH_AGENT_HEIGHT * 1.5f)
+
+/* whether @object's own action moves it (a sliding or rising wall, a
+ * pillar, a turning door-like slab), as opposed to a lever's throw */
+static gboolean
+moving_wall(LfSceneObject *object)
+{
+	const LfSceneObjectAction *action;
+
+	action = lf_scene_object_get_action(object);
+	if (action == NULL)
+		return FALSE;
+	switch (action->kind) {
+	case LF_ACTION_KIND_TRANSLATION:
+	case LF_ACTION_KIND_POSITIVE_X:
+	case LF_ACTION_KIND_NEGATIVE_X:
+	case LF_ACTION_KIND_POSITIVE_Y:
+	case LF_ACTION_KIND_NEGATIVE_Y:
+	case LF_ACTION_KIND_POSITIVE_Z:
+	case LF_ACTION_KIND_NEGATIVE_Z:
+	case LF_ACTION_KIND_ROTATION:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
 /* ladder triangles grouped into ladders by overlapping bounds */
 typedef struct {
 	gfloat lo[3];
@@ -697,6 +725,26 @@ lf_nav_mesh_bake_with_cache(
 		                                             &transform))
 			lf_scene_object_get_transform(object, &transform);
 		add_transformed(mesh, shape, &transform, TRUE);
+		/* M24: a moving wall (an action model taller than a walker,
+		 * standing where it stands now) is a closed box whose inside the
+		 * heightfield takes for open floor under a roof: the floor at
+		 * its foot is tagged with it, as a doorway, so a path crosses it
+		 * only when the caller allows its load id (the player's agent,
+		 * which uses the wall's lever first; never the enemies) */
+		if (kind == LF_SCENE_OBJECT_KIND_ACTION && moving_wall(object)) {
+			guint64 load_id;
+			gfloat lo[3];
+			gfloat hi[3];
+
+			transformed_bounds(object, &transform, lo, hi);
+			if (hi[1] - lo[1] >= WALL_MIN_HEIGHT) {
+				hi[1] = lo[1] + DOOR_ABOVE;
+				lo[1] -= DOOR_BELOW;
+				load_id = lf_scene_object_get_load_id(object);
+				g_array_append_val(doors, load_id);
+				lrg_nav_poly_mesh_add_area_box(mesh, lo, hi, doors->len);
+			}
+		}
 	}
 
 	/* --- ladders: foot to top --- */

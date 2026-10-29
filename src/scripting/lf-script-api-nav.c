@@ -43,7 +43,9 @@
  * path() takes an optional seventh argument, the samples the search may
  * expand (default 40000): long walks across a big dungeon need more, and
  * an optional eighth, true to cross doors (action doors the walker opens
- * on the way; other scene objects stay walls).
+ * on the way; other scene objects stay walls), and an optional ninth
+ * (M24), true to take the mesh's leap links too (the leaps, steps and
+ * one-way drops the player's agent takes on its second plan).
  */
 
 #include "librefall.h"
@@ -71,15 +73,27 @@ current_grid(
 	return grid;
 }
 
-/* M7 acceptance: a path may cross the scene's action doors */
+/* what a path may cross: the scene's action doors (M7 acceptance), the
+ * mesh's leap links (M24) */
+typedef struct {
+	LfScene  *scene;    /* nullable: no doors */
+	gboolean  leaps;
+} PathLinks;
+
 static gboolean
 door_links(
 	guint64  load_id,
 	gpointer user_data
 ){
+	PathLinks *links;
 	LfSceneObject *object;
 
-	object = lf_scene_find_object((LfScene *)user_data, load_id);
+	links = (PathLinks *)user_data;
+	if (load_id == LF_NAV_MESH_LEAP_ID || load_id == LF_NAV_MESH_DROP_ID)
+		return links->leaps;
+	if (links->scene == NULL)
+		return FALSE;
+	object = lf_scene_find_object(links->scene, load_id);
 	return object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR;
 }
 
@@ -101,7 +115,7 @@ host_nav_path(
 	gfloat goal[3];
 	gdouble max_search;
 	gboolean doors;
-	LfScene *scene;
+	PathLinks links;
 	guint n_floats;
 	guint i;
 
@@ -112,7 +126,7 @@ host_nav_path(
 	 * limit only for exactly 7 arguments searched the default on every
 	 * door-crossing call, including a caller's small cap. */
 	max_search = 0.0;
-	if (!lf_script_check_arity("lf.nav.path", n_args, 6, 8, error) ||
+	if (!lf_script_check_arity("lf.nav.path", n_args, 6, 9, error) ||
 	    !lf_script_require_position("lf.nav.path", args, 0, start, error) ||
 	    !lf_script_require_position("lf.nav.path", args, 3, goal, error) ||
 	    (n_args >= 7 && !lf_script_require_number("lf.nav.path", args, 6, &max_search, error)))
@@ -127,12 +141,13 @@ host_nav_path(
 	grid = current_grid(user_data, "lf.nav.path", error);
 	if (grid == NULL)
 		return TRUE;
-	doors = n_args == 8 && lf_script_value_is_truthy(&args[7]);
-	scene = doors ? lf_world_get_scene(lf_script_api_require_world(LF_SCRIPT_API(user_data),
-	                                                                "lf.nav.path", error)) : NULL;
+	doors = n_args >= 8 && lf_script_value_is_truthy(&args[7]);
+	links.scene = doors ? lf_world_get_scene(lf_script_api_require_world(LF_SCRIPT_API(user_data),
+	                                                                      "lf.nav.path", error)) : NULL;
+	links.leaps = n_args >= 9 && lf_script_value_is_truthy(&args[8]);
 	points = lf_navigator_find_path(grid, start, goal, (guint)max_search,
-	                               scene != NULL ? door_links : NULL, scene, NULL, &n_floats,
-	                               &path_error);
+	                               links.scene != NULL || links.leaps ? door_links : NULL, &links, NULL,
+	                               &n_floats, &path_error);
 	if (points == NULL)
 		return TRUE;
 	out = g_string_new(NULL);

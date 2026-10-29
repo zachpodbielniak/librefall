@@ -31,6 +31,10 @@ Ported from =RDBLayout.AddModels=, =AddActionDoors=, =AddActionDoor=, =AddAction
 
 Privateer's Hold (real data, =make test-arena2=): about 8 200 collision triangles, 5 action models, 58 action doors, 1 exit door, 3 resolved links; the start marker is 0.58 units above the floor.
 
+* Mechanisms between the quest markers (M24)
+
+The brain's level quests put their foes at quest markers, and in some dungeons a marker's part is joined to the entrance only by mechanisms: a moving wall raised by a button on the near side (The Azargoth Web), a teleporter pair (The Citadel of Wickhart, The Haunt of Lithoghan, Dunore Laboratory), lifts called and ridden by buttons on each landing (Dunore Laboratory and The Citadel of Wickhart share the block), the pit's moving pillars of block =N0000034= (Castle Kingwing, The Jubanxia Cavern).  Moving walls are closed boxes: the navigation mesh tags the floor at their foot like a doorway ([[file:../entity/navigation.org][entity/navigation.org]]).  How the player's agent walks through them, and which markers it still misses, is in [[file:../mods/agent.org][mods/agent.org]] ("The mechanism planner").
+
 * Border blocks are sealed pockets (by design)
 
 Border blocks (=B*.RDB=, DFU's =DFBlock.RdbTypes.Border=, "used to seal dungeon") ring a dungeon's interior blocks.  Daggerfall Unity's =GenerateSmallerDungeon= puts any border block of a dungeon on any of the four sides, so a border block is built to fit every side: each edge has its own entrance, and each entrance leads into a small pocket closed off from the others by solid rock.  Only the entrance facing the dungeon meets anything; the pockets behind the other edges (often a whole corridor network with monster markers and doors) can't be walked to, in classic and in Daggerfall Unity alike.  The walls between pockets are in the models themselves, and no object sits in the space between them, so there is no gap for the builder to close.
