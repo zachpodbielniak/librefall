@@ -481,6 +481,37 @@ step_buy_spell(
 	return TRUE;
 }
 
+/* every disease cured by the temple the brain stands in, at its price
+ * (lf_guild_manager_cure(): the guild's service rule, the gold) */
+static gboolean
+step_cure(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfGuildManager *guilds = lf_session_get_guilds(session);
+	LfBuildingDirectory *buildings = lf_session_get_buildings(session);
+	LfWorld *world = lf_session_get_world(session);
+	const LfBuildingInfo *info = NULL;
+	LfBuildingKey inside;
+
+	(void)arg;
+	(void)number;
+	if (world != NULL && buildings != NULL && lf_world_get_interior(world, &inside, NULL))
+		info = lf_building_directory_lookup(buildings,
+			lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record));
+	if (guilds == NULL || info == NULL || info->building_type != LF_BUILDING_TYPE_TEMPLE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "cure: not in a temple");
+		return FALSE;
+	}
+	if (!lf_guild_manager_cure(guilds, session, info->faction_id, info->quality, error))
+		return FALSE;
+	g_message("brain: cured at the temple");
+	return TRUE;
+}
+
 /* a gift at the temple the brain stands in: @arg its name, @number the gold */
 static gboolean
 step_donate(
@@ -630,6 +661,9 @@ step_find_door(
 		 * or a pawn shop (they buy weapons and armour) */
 		if (g_strcmp0(arg, "@tavern") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TAVERN)
+				continue;
+		} else if (g_strcmp0(arg, "@temple") == 0) {
+			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TEMPLE)
 				continue;
 		} else if (g_strcmp0(arg, "@bank") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_BANK)
@@ -1179,6 +1213,7 @@ end_stray_talk(
 	case LF_BRAIN_ACTION_SELL:
 	case LF_BRAIN_ACTION_BORROW:
 	case LF_BRAIN_ACTION_BUY_SPELL:
+	case LF_BRAIN_ACTION_CURE:
 		return;
 	default:
 		break;
@@ -1299,6 +1334,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_BUY_SPELL:
 		push_internal(hands, "buy-spell", step_buy_spell, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_CURE:
+		push_internal(hands, "cure", step_cure, NULL, 0);
 		break;
 	case LF_BRAIN_ACTION_SELL:
 		push_internal(hands, "sell", step_sell, NULL, 0);

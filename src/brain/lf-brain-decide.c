@@ -109,7 +109,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "done", "fail"
 };
 
 const gchar *
@@ -818,6 +818,41 @@ sell_loot(
 }
 
 /*
+ * cure_stages:
+ * A disease carried (a werebeast's bite infects: three days later the
+ * player is a lycanthrope, and the story's people give a beast no
+ * answer): a temple's cure by day, in this town's temple or
+ * Daggerfall's.  Nothing when the purse cannot pay (the loan and the
+ * loot come first) or by night.  TRUE when it decided.
+ */
+static gboolean
+cure_stages(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory,
+	LfBrainAction       *action
+){
+	if (facts->diseases <= 0 || facts->night || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
+	    facts->gold < LF_BRAIN_CURE_PRICE * facts->diseases)
+		return FALSE;
+	if (facts->in_temple) {
+		decide(action, LF_BRAIN_ACTION_CURE, NULL, NULL, 0, "%d diseases: the temple's cure", facts->diseases);
+		return TRUE;
+	}
+	if (facts->space == LF_SPACE_DUNGEON)
+		return FALSE;
+	if (facts->space != LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a temple for a cure");
+		return TRUE;
+	}
+	if (facts->in_town && facts->has_temple) {
+		decide(action, LF_BRAIN_ACTION_ENTER, "@temple", NULL, 0, "a temple for a cure");
+		return TRUE;
+	}
+	decide(action, LF_BRAIN_ACTION_TRAVEL, "Daggerfall", "Daggerfall", 0, "Daggerfall's temples for a cure");
+	return TRUE;
+}
+
+/*
  * levitate_stages:
  * The spell that crosses the Crux, bought where anyone may buy spells
  * (the Mages Guild's "buy-spells-mages", any rank): in its hall the
@@ -1203,6 +1238,12 @@ lf_brain_decide(
 		       "foes about outside: a while in the tavern");
 		return "foes-about";
 	}
+
+	/* --- a disease carried (a werebeast's bite): a temple's cure; the
+	 * story's goals only (a guild's or a Prince's run keeps its clock) --- */
+	if ((goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING) &&
+	    cure_stages(facts, memory, action))
+		return "cure";
 
 	/* --- a trip refused for its price: the loot sold first --- */
 	if (sell_loot(facts, memory, memory->need_gold, "the trip", action))

@@ -99,6 +99,8 @@ G_BEGIN_DECLS
 /* a purse below this after a court's fine takes the region's loan by
  * day, before a trip it cannot pay sends the brain on foot past a clock */
 #define LF_BRAIN_GOLD_RESERVE (200)
+/* the temples' price of a disease's cure (guilds.yaml cure/per-disease) */
+#define LF_BRAIN_CURE_PRICE (250)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -275,6 +277,9 @@ typedef struct {
 	gboolean in_store;        /* inside a general store or a pawn shop */
 	gboolean in_bank;         /* inside a bank */
 	gboolean in_mages_hall;   /* inside a hall of the Mages Guild (it sells spells to anyone) */
+	gboolean in_temple;       /* inside a temple (it cures diseases) */
+	gboolean has_temple;      /* the town the player is in has one */
+	gint     diseases;        /* the diseases the player carries (a lycanthrope's infection is one) */
 	gboolean has_mages_hall;  /* the town the player is in has one */
 	gboolean has_levitate;    /* the spellbook holds a spell that levitates */
 	gint     levitate_price;  /* the Mages Guild's price of the standard Levitate, 0 unknown */
@@ -366,6 +371,7 @@ typedef enum {
 	LF_BRAIN_ACTION_SELL,      /* the unworn weapons and armour carried, sold in the store the player is in */
 	LF_BRAIN_ACTION_BORROW,    /* a loan of the region's bank the player is in (number the gold) */
 	LF_BRAIN_ACTION_BUY_SPELL, /* a standard spell (target its name) bought in the Mages Guild hall the player is in */
+	LF_BRAIN_ACTION_CURE,     /* the temple the player is in cures every disease (its price) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;

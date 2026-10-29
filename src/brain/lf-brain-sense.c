@@ -981,6 +981,7 @@ lf_brain_sense(
 			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
 			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
 			facts->in_bank = info != NULL && info->building_type == LF_BUILDING_TYPE_BANK;
+			facts->in_temple = info != NULL && info->building_type == LF_BUILDING_TYPE_TEMPLE;
 			facts->in_mages_hall = info != NULL && info->building_type == LF_BUILDING_TYPE_GUILD_HALL &&
 			                       info->faction_id == lf_faction_table_find(lf_session_get_factions(session),
 			                                                                 "The Mages Guild");
@@ -998,6 +999,18 @@ lf_brain_sense(
 
 		facts->has_tavern = taverns->len > 0;
 	}
+	/* a temple in this town (it cures diseases) */
+	facts->has_temple = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) temples = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                  LF_BUILDING_TYPE_TEMPLE);
+
+		facts->has_temple = temples->len > 0;
+	}
+	/* the diseases carried (a lycanthrope's infection is one) */
+	facts->diseases = lf_entity_get_effects(LF_ENTITY(player)) != NULL ?
+	                  (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                        LF_BUNDLE_TYPE_DISEASE) : 0;
 	/* a Mages Guild in this town (it sells spells to anyone) */
 	facts->has_mages_hall = FALSE;
 	if (facts->in_town) {

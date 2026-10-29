@@ -699,6 +699,33 @@ test_crux_levitate(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
 }
 
+/* a werebeast's bite on the story's goal: a temple's cure by day */
+static void
+test_disease_cure(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 1000;
+	f->facts.diseases = 1;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.has_temple = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@temple");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_temple = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CURE);
+	/* the purse short of the price: not now */
+	f->facts.gold = LF_BRAIN_CURE_PRICE - 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
+	/* a guild's goal keeps its run's clock */
+	f->facts.gold = 1000;
+	set_goal(f, "guild:The Fighters Guild");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
+}
+
 /* =========================================================================
  * The objective to play next
  * ========================================================================= */
@@ -872,6 +899,7 @@ main(
 	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
+	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();
