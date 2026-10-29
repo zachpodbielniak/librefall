@@ -313,6 +313,33 @@ step_sell(
 	return TRUE;
 }
 
+/* a loan of @number gold from the bank of the region the brain stands in
+ * (the banking window's loan, lf_bank_transact()) */
+static gboolean
+step_borrow(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	LfWorld *world = lf_session_get_world(session);
+	gint region;
+
+	(void)arg;
+	if (economy == NULL || lf_economy_get_bank(economy) == NULL || world == NULL ||
+	    lf_world_get_location(world) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "borrow: no bank here");
+		return FALSE;
+	}
+	region = (gint)lf_location_get_region_index(lf_world_get_location(world));
+	if (!lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_LOAN, region, (gint)number, error))
+		return FALSE;
+	g_message("brain: borrowed %" G_GINT64_FORMAT " gold", number);
+	return TRUE;
+}
+
 /* a gift at the temple the brain stands in: @arg its name, @number the gold */
 static gboolean
 step_donate(
@@ -454,6 +481,9 @@ step_find_door(
 		 * or a pawn shop (they buy weapons and armour) */
 		if (g_strcmp0(arg, "@tavern") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TAVERN)
+				continue;
+		} else if (g_strcmp0(arg, "@bank") == 0) {
+			if (info == NULL || info->building_type != LF_BUILDING_TYPE_BANK)
 				continue;
 		} else if (g_strcmp0(arg, "@store") == 0) {
 			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_GENERAL_STORE &&
@@ -973,6 +1003,7 @@ end_stray_talk(
 	case LF_BRAIN_ACTION_TRAIN:
 	case LF_BRAIN_ACTION_DONATE:
 	case LF_BRAIN_ACTION_SELL:
+	case LF_BRAIN_ACTION_BORROW:
 		return;
 	default:
 		break;
@@ -1093,6 +1124,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_SELL:
 		push_internal(hands, "sell", step_sell, NULL, 0);
+		break;
+	case LF_BRAIN_ACTION_BORROW:
+		push_internal(hands, "borrow", step_borrow, NULL, action->number);
 		break;
 	case LF_BRAIN_ACTION_ASK_WORK:
 		push_internal(hands, "find-work", step_find_work, action->target, action->number);

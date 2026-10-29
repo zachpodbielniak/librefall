@@ -1043,7 +1043,7 @@ ended(
 	if (error != NULL && strstr(error->message, "enough gold") != NULL)
 		memory->need_gold = TRUE;
 	else if ((action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW ||
-	          action->kind == LF_BRAIN_ACTION_SELL) && error == NULL)
+	          action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW) && error == NULL)
 		memory->need_gold = FALSE;
 	/* the stands for guards: counted while the pursuit lasts */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "stand") == 0)
@@ -1102,7 +1102,7 @@ ended(
 	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
 	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
 	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE ||
-	                           action->kind == LF_BRAIN_ACTION_SELL)) {
+	                           action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW)) {
 		memory->idle_waits = 0;
 		/* the clock now: an action may have passed days (a sentence served) */
 		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?

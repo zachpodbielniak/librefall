@@ -108,7 +108,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "done", "fail"
 };
 
 const gchar *
@@ -773,6 +773,33 @@ sell_loot(
 }
 
 /*
+ * borrow_gold:
+ * No loot left to sell and the purse still short (@short_of_gold): a loan
+ * of the region's bank (one a region; none after a default), by day: out
+ * to the streets, the nearest bank, the loan.  TRUE when it decided.
+ */
+static gboolean
+borrow_gold(
+	const LfBrainFacts *facts,
+	gboolean            short_of_gold,
+	LfBrainAction      *action
+){
+	if (!short_of_gold || facts->loan != 0 || facts->night ||
+	    !(facts->in_bank || facts->in_town || facts->space == LF_SPACE_INTERIOR))
+		return FALSE;
+	if (facts->in_bank) {
+		decide(action, LF_BRAIN_ACTION_BORROW, NULL, NULL, LF_BRAIN_LOAN, "a loan of %d gold", LF_BRAIN_LOAN);
+		return TRUE;
+	}
+	if (facts->space != LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a bank");
+		return TRUE;
+	}
+	decide(action, LF_BRAIN_ACTION_ENTER, "@bank", NULL, 0, "a bank for a loan");
+	return TRUE;
+}
+
+/*
  * level_stages:
  * The story waits for a level ("Reach level 3", S0000999): the Fighters
  * Guild's work in Daggerfall, again and again (its run is the brain's
@@ -793,6 +820,9 @@ level_stages(
 	if (sell_loot(facts, memory, facts->member && facts->train_price > 0 && facts->gold < facts->train_price,
 	              "lessons", action))
 		return "sell";
+	if (borrow_gold(facts, facts->member && facts->train_price > 0 && facts->gold < facts->train_price &&
+	                (facts->loot_value < LF_BRAIN_LOOT_TO_SELL || memory->sold_day == facts->day), action))
+		return "borrow";
 	return guild_stages(facts, &level_guild, memory, action);
 }
 
@@ -1087,6 +1117,9 @@ lf_brain_decide(
 	/* --- a trip refused for its price: the loot sold first --- */
 	if (sell_loot(facts, memory, memory->need_gold, "the trip", action))
 		return "sell";
+	if (borrow_gold(facts, memory->need_gold &&
+	                (facts->loot_value < LF_BRAIN_LOOT_TO_SELL || memory->sold_day == facts->day), action))
+		return "borrow";
 
 	/* --- the goal's own stages --- */
 	quest = goal_quest(facts, goal);

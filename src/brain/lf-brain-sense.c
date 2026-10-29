@@ -956,11 +956,22 @@ lf_brain_sense(
 			facts->in_tavern = info != NULL && info->building_type == LF_BUILDING_TYPE_TAVERN;
 			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
 			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
+			facts->in_bank = info != NULL && info->building_type == LF_BUILDING_TYPE_BANK;
 		}
 	}
 	facts->in_town = facts->space == LF_SPACE_EXTERIOR && location != NULL &&
 	                 lf_session_get_buildings(session) != NULL &&
 	                 lf_building_directory_get_count(lf_session_get_buildings(session)) > 0;
+
+	/* --- the region's bank: the loan owed (-1: none to be had) --- */
+	facts->loan = -1;
+	if (lf_session_get_economy(session) != NULL && lf_economy_get_bank(lf_session_get_economy(session)) != NULL &&
+	    world != NULL && lf_world_get_location(world) != NULL) {
+		LfBank *bank = lf_economy_get_bank(lf_session_get_economy(session));
+		gint region = (gint)lf_location_get_region_index(lf_world_get_location(world));
+
+		facts->loan = lf_bank_has_defaulted(bank, region) ? -1 : lf_bank_get_loan(bank, region, NULL);
+	}
 
 	/* --- the goal's run --- */
 	uid = memory->goal_uid;

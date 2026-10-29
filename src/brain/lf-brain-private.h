@@ -93,6 +93,9 @@ G_BEGIN_DECLS
 #define LF_BRAIN_PURSUIT_STANDS (6)
 /* the worth of loot carried that makes a trip to a store worth it */
 #define LF_BRAIN_LOOT_TO_SELL (40)
+/* the loan taken when the purse cannot pay a lesson or a passage and no
+ * loot is left to sell (a level 1 character may borrow 50 000) */
+#define LF_BRAIN_LOAN (3000)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -265,6 +268,8 @@ typedef struct {
 	gint     train_price;     /* the gold a lesson at the goal's guild costs, 0 none */
 	gint     loot_value;      /* the worth of the unworn weapons and armour carried (sellable) */
 	gboolean in_store;        /* inside a general store or a pawn shop */
+	gboolean in_bank;         /* inside a bank */
+	gint     loan;            /* the gold owed to the region's bank, 0 none; -1 no loan to be had (a default) */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
 	gboolean invite_sent;     /* the guild's letter came already (its initiation started once) */
@@ -350,6 +355,7 @@ typedef enum {
 	LF_BRAIN_ACTION_TRAIN,     /* the guild's training: number the LfSkill, extra-less */
 	LF_BRAIN_ACTION_DONATE,    /* a gift to the temple (number the gold): its standing may rise */
 	LF_BRAIN_ACTION_SELL,      /* the unworn weapons and armour carried, sold in the store the player is in */
+	LF_BRAIN_ACTION_BORROW,    /* a loan of the region's bank the player is in (number the gold) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;

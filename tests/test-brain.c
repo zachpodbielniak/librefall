@@ -499,6 +499,11 @@ test_level_lessons(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_SELL);
 	f->facts.in_store = FALSE;
 	f->facts.loot_value = 0;
+	/* no loot left: a loan at a bank */
+	f->facts.in_bank = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BORROW);
+	g_assert_cmpint(f->action.number, ==, LF_BRAIN_LOAN);
+	f->facts.in_bank = FALSE;
 	f->facts.gold = 500;
 	f->facts.train_skill = (gint)LF_SKILL_LONG_BLADE;
 	/* a lesson an hour ago: work instead */
