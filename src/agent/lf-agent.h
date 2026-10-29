@@ -228,6 +228,26 @@ LfAgentTravel
 lf_agent_get_travel(LfAgent *self);
 
 /**
+ * lf_agent_set_flight:
+ * @self: an #LfAgent
+ * @flight: %TRUE when the player may fly
+ * @spell: (nullable): the spell the agent casts to fly (a spellbook
+ *   name; %NULL for "Levitate")
+ *
+ * M24: with flight on, a goal the dungeon's floors, leaps, falls and
+ * mechanisms do not reach is flown to: the agent casts @spell itself
+ * (the player's own cast, its spell points), flies a route through the
+ * space's collision (lf_flight_path_find()) and walks on from where it
+ * lands.  The caller turns it on when the player carries a way to fly.
+ */
+void
+lf_agent_set_flight(
+	LfAgent     *self,
+	gboolean     flight,
+	const gchar *spell
+);
+
+/**
  * lf_agent_set_timeout:
  * @self: an #LfAgent
  * @seconds: game seconds the next goals may take, 0 for

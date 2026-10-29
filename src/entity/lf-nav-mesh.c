@@ -1217,6 +1217,24 @@ lf_nav_mesh_find_floor(
 	return lrg_nav_poly_mesh_find_nearest(self->mesh, point, extents, out, NULL);
 }
 
+gboolean
+lf_nav_mesh_get_floor_point(
+	LfNavMesh *self,
+	guint      index,
+	gfloat    *out
+){
+	gfloat lo[3];
+	gfloat hi[3];
+
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), FALSE);
+	if (!lrg_nav_poly_mesh_get_polygon(self->mesh, index, lo, hi, NULL, NULL))
+		return FALSE;
+	out[0] = (lo[0] + hi[0]) * 0.5f;
+	out[1] = hi[1];
+	out[2] = (lo[2] + hi[2]) * 0.5f;
+	return TRUE;
+}
+
 guint
 lf_nav_mesh_get_block_count(LfNavMesh *self)
 {

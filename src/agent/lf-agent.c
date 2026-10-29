@@ -185,6 +185,28 @@
 /* M24: a corner the walker is held short of within this is passed */
 #define CORNER_SKIP     (0.5f)
 
+/* M24: feet off the mesh (a landing on a ledge it lacks) walk back onto
+ * its nearest floor within this (route()) */
+#define OFF_MESH        (5.0f)
+/* ... else a floor under the ledge they stand on, OFF_MESH_STEP out and
+ * at most OFF_MESH_DROP down */
+#define OFF_MESH_STEP   (1.5f)
+#define OFF_MESH_DROP   (40.0f)
+
+/* M24: a flight's lattice search (lattice points) and how near a waypoint
+ * is passed (metres, 3D) */
+#define FLY_SEARCH      (400000u)
+/* ... a hop's landing among FLY_HOP_CANDIDATES of the mesh's floors,
+ * each FLY_HOP_GAIN nearer the goal than the feet (the reached one
+ * nearest the goal, FLY_HOP_TRIES of them tried); FLY_HOPS a goal */
+#define FLY_HOP_CANDIDATES (1024u)
+#define FLY_HOP_TRIES      (4u)
+#define FLY_HOP_GAIN       (5.0f)
+#define FLY_HOPS           (12u)
+/* ... and the flight's spell takes hold within this (seconds) */
+#define FLY_CAST_WAIT      (3.0)
+#define FLY_REACH       (0.8f)
+
 /* M24: a long fall is taken only with this much health left after it */
 #define FALL_MARGIN     (10)
 
@@ -302,6 +324,14 @@ struct _LfAgent {
 	gboolean       mech_planned;   /* the planner ran for this goal */
 	gboolean       swim_set;       /* M24: the height the swimmer heads for, this tick */
 	gboolean       creep;          /* M24: this tick's walk creeps (off a drop's edge) */
+	gboolean       flight;         /* M24: the player may fly (lf_agent_set_flight()) */
+	gchar         *flight_spell;   /* the spell cast to fly */
+	gfloat        *fly_points;     /* the flight under way, NULL none */
+	guint          fly_count;
+	guint          fly_index;
+	gboolean       fly_tried;      /* a flight was planned for this goal */
+	guint          fly_hops;       /* flights flown for this goal */
+	gdouble        fly_cast;       /* seconds since the flight's spell was cast, 0 none */
 	gfloat         swim_to;
 	guint          mech_count;     /* the walk-on trigger's activations before it was walked onto */
 	gdouble        mech_onto;      /* seconds spent on a walk-on trigger */
@@ -428,6 +458,10 @@ begin(
 	g_hash_table_remove_all(self->tried_walls);
 	g_clear_pointer(&self->mech_plan, g_array_unref);
 	self->mech_planned = FALSE;
+	g_clear_pointer(&self->fly_points, g_free);
+	self->fly_tried = FALSE;
+	self->fly_hops = 0;
+	self->fly_cast = 0.0;
 	self->goal_overhead = FALSE;
 	self->retarget = 0.0;
 	self->pile = 0;
@@ -671,6 +705,47 @@ route(
 					self->path_floats += 3;
 				}
 			}
+		}
+	}
+	/* M24: feet off the mesh after a landing (a ledge the mesh lacks, a
+	 * fall's drift): the nearest floor of any region within OFF_MESH,
+	 * walked to first, and the route from there */
+	if (self->path == NULL && !lf_navigator_project(grid, feet, NULL)) {
+		gfloat start[3];
+		gfloat *rest;
+		guint n;
+
+		/* the floor beside the feet, else one under the ledge they stand
+		 * on, stepped off toward it (a long fall's survival is the
+		 * caller's, as a fall link's) */
+		gboolean found = lf_navigator_project_near(grid, feet, NULL, OFF_MESH, start);
+		guint k;
+
+		for (k = 0; !found && k < 8 && agent_world(self) != NULL &&
+		     lf_world_get_collision(agent_world(self)) != NULL; k++) {
+			static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+			LfCollisionHit hit;
+			gfloat origin[3];
+			gdouble a = (gdouble)k * G_PI / 4.0;
+
+			origin[0] = feet[0] + (gfloat)sin(a) * OFF_MESH_STEP;
+			origin[1] = feet[1] + 0.5f;
+			origin[2] = feet[2] + (gfloat)cos(a) * OFF_MESH_STEP;
+			if (lf_collision_world_raycast(lf_world_get_collision(agent_world(self)), origin, down, OFF_MESH_DROP,
+			                               &hit) &&
+			    hit.position[1] < feet[1] - LF_NAV_MESH_MAX_CLIMB &&
+			    lf_navigator_project(grid, hit.position, start))
+				found = TRUE;
+		}
+		if (found &&
+		    (rest = lf_navigator_find_path(grid, start, goal, 0, door_links, doors, NULL, &n, NULL)) != NULL) {
+			self->path = g_new(gfloat, n + 3);
+			memcpy(self->path, start, sizeof(gfloat) * 3);
+			memcpy(&self->path[3], rest, sizeof(gfloat) * n);
+			self->path_floats = n + 3;
+			g_free(rest);
+			g_debug("agent: off the mesh at %.1f %.1f %.1f: back onto it at %.1f %.1f %.1f", (gdouble)feet[0],
+			        (gdouble)feet[1], (gdouble)feet[2], (gdouble)start[0], (gdouble)start[1], (gdouble)start[2]);
 		}
 	}
 }
@@ -1774,6 +1849,208 @@ climbing_up(LfAgent *self)
 }
 
 /*
+ * plan_flight:
+ * M24: a goal nothing walks to, with flight on: a route through the
+ * space's collision (lf_flight_path_find(), the player's capsule) from
+ * the feet to the goal's floor (or the goal), once a goal.  TRUE when the
+ * flight starts (fly_tick() flies it).
+ */
+static gboolean
+plan_flight(
+	LfAgent      *self,
+	const gfloat *goal
+){
+	g_autoptr(GError) error = NULL;
+	LfWorld *world = agent_world(self);
+	LfCollisionWorld *collision;
+	LfNavigator *grid;
+	gfloat feet[3];
+	gfloat target[3];
+	gfloat *points;
+	guint n;
+
+	self->fly_tried = TRUE;
+	if (!self->flight || world == NULL || (collision = lf_world_get_collision(world)) == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	memcpy(target, goal, sizeof(target));
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid != NULL && !lf_navigator_project_near(grid, goal, NULL, GOAL_NEAR_RADIUS, target))
+		memcpy(target, goal, sizeof(target));
+	target[1] += 0.1f;
+	points = lf_flight_path_find(collision, feet, target, LF_PLAYER_MOTOR_RADIUS, LF_PLAYER_MOTOR_STANDING_HEIGHT,
+	                             0.0f, FLY_SEARCH, &n, NULL);
+	/* not in one flight: a hop to the mesh's floor nearest the goal that
+	 * a flight from here reaches (FLY_HOP_CANDIDATES of them, nearer the
+	 * goal than the feet by FLY_HOP_GAIN), the walk planned from there */
+	if ((points == NULL || n < 6) && grid != NULL && LF_IS_NAV_MESH(grid)) {
+		g_autoptr(GArray) floors = g_array_new(FALSE, FALSE, sizeof(gfloat));
+		g_autofree gboolean *reached = NULL;
+		gfloat here = sqrtf((feet[0] - goal[0]) * (feet[0] - goal[0]) + (feet[1] - goal[1]) * (feet[1] - goal[1]) +
+		                    (feet[2] - goal[2]) * (feet[2] - goal[2]));
+		guint count = lf_navigator_get_node_count(grid);
+		guint i;
+		guint k;
+
+		g_free(points);
+		points = NULL;
+		/* the candidates: every polygon's floor nearer the goal than the
+		 * feet by FLY_HOP_GAIN, thinned to FLY_HOP_CANDIDATES */
+		{
+			guint stride = MAX(1u, count / FLY_HOP_CANDIDATES);
+
+			for (i = 0; i < count; i += stride) {
+				gfloat f[3];
+				gfloat d;
+
+				if (!lf_nav_mesh_get_floor_point(LF_NAV_MESH(grid), i, f))
+					continue;
+				d = sqrtf((f[0] - goal[0]) * (f[0] - goal[0]) + (f[1] - goal[1]) * (f[1] - goal[1]) +
+				          (f[2] - goal[2]) * (f[2] - goal[2]));
+				if (d > here - FLY_HOP_GAIN)
+					continue;
+				f[1] += 0.1f;
+				g_array_append_vals(floors, f, 3);
+			}
+		}
+		if (floors->len > 0) {
+			reached = g_new0(gboolean, floors->len / 3);
+			if (lf_flight_path_reach(collision, feet, (const gfloat *)(gpointer)floors->data, floors->len,
+			                         LF_PLAYER_MOTOR_RADIUS, LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, FLY_SEARCH,
+			                         reached, NULL) > 0) {
+				/* the reached floor nearest the goal first */
+				for (k = 0; k < FLY_HOP_TRIES && points == NULL; k++) {
+					gfloat best_d = G_MAXFLOAT;
+					guint best = G_MAXUINT;
+
+					for (i = 0; i < floors->len / 3; i++) {
+						const gfloat *f = &g_array_index(floors, gfloat, i * 3);
+						gfloat d;
+
+						if (!reached[i])
+							continue;
+						d = sqrtf((f[0] - goal[0]) * (f[0] - goal[0]) + (f[1] - goal[1]) * (f[1] - goal[1]) +
+						          (f[2] - goal[2]) * (f[2] - goal[2]));
+						if (d < best_d) {
+							best_d = d;
+							best = i;
+						}
+					}
+					if (best == G_MAXUINT)
+						break;
+					reached[best] = FALSE;
+					memcpy(target, &g_array_index(floors, gfloat, best * 3), sizeof(target));
+					points = lf_flight_path_find(collision, feet, target, LF_PLAYER_MOTOR_RADIUS,
+					                             LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, FLY_SEARCH, &n, NULL);
+				}
+			}
+		}
+	}
+	if (points == NULL || n < 6) {
+		g_free(points);
+		g_debug("agent: no flight from %.1f %.1f %.1f to %.1f %.1f %.1f", (gdouble)feet[0], (gdouble)feet[1],
+		        (gdouble)feet[2], (gdouble)target[0], (gdouble)target[1], (gdouble)target[2]);
+		return FALSE;
+	}
+	g_clear_pointer(&self->fly_points, g_free);
+	self->fly_points = points;
+	self->fly_count = n / 3;
+	self->fly_index = 1;
+	g_debug("agent: a flight of %u legs to %.1f %.1f %.1f", self->fly_count - 1, (gdouble)target[0],
+	        (gdouble)target[1], (gdouble)target[2]);
+	return TRUE;
+}
+
+/* whether the player levitates now */
+static gboolean
+levitating(LfAgent *self)
+{
+	LfPlayer *player = lf_session_get_player(self->session);
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+
+	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_LEVITATING) != 0;
+}
+
+/*
+ * fly_tick:
+ * One tick of the flight under way: the spell cast first (the player's
+ * own cast; refused, the goal fails "cannot fly"), then the look turned
+ * to the next waypoint, pitch included, and forward; waypoints within
+ * FLY_REACH are passed.  Past the last one the walk takes over from
+ * there.
+ */
+static void
+fly_tick(
+	LfAgent *self,
+	gdouble  delta
+){
+	LfMotorInput input;
+	gfloat feet[3];
+	gdouble dx = 0.0;
+	gdouble dy = 0.0;
+	gdouble dz = 0.0;
+
+	if (!levitating(self)) {
+		g_autoptr(GError) error = NULL;
+		LfEffectBundleSettings *spell;
+
+		/* cast: the effect takes hold within FLY_CAST_WAIT (the cast's
+		 * release), else the flight fails */
+		if (self->fly_cast > 0.0) {
+			self->fly_cast += delta;
+			stand(self);
+			if (self->fly_cast < FLY_CAST_WAIT)
+				return;
+			g_debug("agent: the flight's spell %s did not take hold", self->flight_spell);
+			g_clear_pointer(&self->fly_points, g_free);
+			finish(self, LF_AGENT_STATUS_FAILED, "cannot fly");
+			return;
+		}
+		spell = lf_player_actions_find_spell(self->session, self->flight_spell);
+		if (spell == NULL || !lf_player_actions_cast_spell(self->session, spell, &error)) {
+			g_debug("agent: the flight's spell %s: %s", self->flight_spell,
+			        error != NULL ? error->message : "not in the spellbook");
+			g_clear_pointer(&self->fly_points, g_free);
+			finish(self, LF_AGENT_STATUS_FAILED, "cannot fly");
+			return;
+		}
+		g_debug("agent: %s cast for the flight", self->flight_spell);
+		self->fly_cast = delta;
+		stand(self);
+		return;
+	}
+	self->fly_cast = 0.0;
+	lf_session_get_player_position(self->session, feet);
+	while (self->fly_index < self->fly_count) {
+		const gfloat *w = &self->fly_points[self->fly_index * 3];
+
+		dx = (gdouble)(w[0] - feet[0]);
+		dy = (gdouble)(w[1] - feet[1]);
+		dz = (gdouble)(w[2] - feet[2]);
+		if (sqrt(dx * dx + dy * dy + dz * dz) > (gdouble)FLY_REACH)
+			break;
+		self->fly_index++;
+	}
+	if (self->fly_index >= self->fly_count) {
+		g_debug("agent: the flight landed at %.1f %.1f %.1f", (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2]);
+		g_clear_pointer(&self->fly_points, g_free);
+		/* another hop may follow, FLY_HOPS a goal */
+		if (++self->fly_hops < FLY_HOPS)
+			self->fly_tried = FALSE;
+		/* a new place: its mechanisms are searched afresh */
+		self->mech_planned = FALSE;
+		stand(self);
+		reset_walker(self);
+		return;
+	}
+	lf_session_set_player_look(self->session, (gfloat)(atan2(dx, dz) * 180.0 / G_PI),
+	                           (gfloat)(atan2(dy, sqrt(dx * dx + dz * dz)) * 180.0 / G_PI));
+	memset(&input, 0, sizeof(input));
+	input.forward = 1.0f;
+	lf_session_set_player_input(self->session, &input);
+}
+
+/*
  * follow:
  * One tick of walking towards @goal.  Returns TRUE once within
  * @tolerance (flat) and the step's height; FALSE while walking (and when
@@ -1795,6 +2072,11 @@ follow(
 	/* --- a lever on the way first (M24) --- */
 	if (self->mech != 0 && !self->in_mech) {
 		follow_mechanism(self, run, delta);
+		return FALSE;
+	}
+	/* --- a flight under way (M24) --- */
+	if (self->fly_points != NULL && !self->in_mech) {
+		fly_tick(self, delta);
 		return FALSE;
 	}
 	lf_session_get_player_position(self->session, feet);
@@ -1824,6 +2106,9 @@ follow(
 			stand(self);
 			return FALSE;
 		}
+		/* M24: flight on, where nothing else reaches */
+		if (!self->in_mech && !self->fly_tried && plan_flight(self, goal))
+			return FALSE;
 		if (!self->in_mech && self->mech_tries < MECH_TRIES && find_mechanism(self, goal))
 			return FALSE;
 		finish(self, LF_AGENT_STATUS_FAILED, "no path");
@@ -2824,6 +3109,8 @@ lf_agent_finalize(GObject *object)
 	g_hash_table_unref(self->looted_piles);
 	g_hash_table_unref(self->used_mechs);
 	g_hash_table_unref(self->tried_walls);
+	g_clear_pointer(&self->fly_points, g_free);
+	g_clear_pointer(&self->flight_spell, g_free);
 	g_clear_pointer(&self->mech_plan, g_array_unref);
 	g_hash_table_unref(self->ignored_foes);
 	G_OBJECT_CLASS(lf_agent_parent_class)->finalize(object);
@@ -2878,6 +3165,7 @@ lf_agent_init(LfAgent *self)
 	self->looted_piles = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->used_mechs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->tried_walls = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->flight_spell = g_strdup("Levitate");
 	self->ignored_foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, NULL);
 }
 
@@ -2950,6 +3238,18 @@ lf_agent_set_running(
 ){
 	g_return_if_fail(LF_IS_AGENT(self));
 	self->run = run;
+}
+
+void
+lf_agent_set_flight(
+	LfAgent     *self,
+	gboolean     flight,
+	const gchar *spell
+){
+	g_return_if_fail(LF_IS_AGENT(self));
+	self->flight = flight;
+	g_free(self->flight_spell);
+	self->flight_spell = g_strdup(spell != NULL && *spell != '\0' ? spell : "Levitate");
 }
 
 void

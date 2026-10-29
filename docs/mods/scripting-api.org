@@ -824,6 +824,7 @@ The session's =LfAgent=.  The goal calls start a goal and return =true= (or rais
 | =goal()=, =status()= | =LfAgentGoal= / =LfAgentStatus= nick | =point=, =waypoint=, =fight=, =loot=, =exit=, =town=; =idle=, =running=, =done=, =failed=, =cancelled= |
 | =message()= | string or =nil= | why the last goal failed or how it ended |
 | =set_running(on)=, =set_timeout(seconds)= | =true= | run or walk; game seconds a goal may take (0: 180) |
+| =set_flight(on[, spell])= (M24) | =true= | the player may fly: goals nothing walks to are flown to with the spell (default ="Levitate"=), which the agent casts itself (=lf_agent_set_flight()=, [[file:agent.org][agent.org]]) |
 | =travel_mode([mode])= | the mode nick | what a waypoint step across the map does (G7): =stop= (default: done with "travel: place" or "travel: place @x,y"), =walk= (the road network's route a pixel at a time) or =fast= (an accelerated journey on foot); [[file:../world/exterior-path.org][world/exterior-path.org]] |
 | =looted()=, =kills()= | integers | stacks taken, foes seen dying |
 
