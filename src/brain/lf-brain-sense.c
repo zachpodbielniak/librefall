@@ -1033,8 +1033,13 @@ lf_brain_sense(
 			for (e = 0; spell != NULL && spell->effects != NULL && e < spell->effects->len; e++) {
 				const LfEffectEntry *entry = g_ptr_array_index(spell->effects, e);
 
-				if (entry != NULL && g_strcmp0(entry->key, "Levitate") == 0)
+				if (entry != NULL && g_strcmp0(entry->key, "Levitate") == 0) {
 					facts->has_levitate = TRUE;
+					/* the agent may fly where no walk, fall or mechanism
+					 * reaches (the Crux): it casts this spell itself */
+					if (lf_agent_get_for_session(session) != NULL)
+						lf_agent_set_flight(lf_agent_get_for_session(session), TRUE, spell->name);
+				}
 			}
 		}
 		/* the price looked up only while the Crux's chapter runs */
