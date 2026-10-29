@@ -103,6 +103,19 @@ lf_nav_mesh_find_floor(
 	gfloat       *out
 );
 
+/*
+ * lf_nav_mesh_get_floor_point:
+ * M24: the middle of polygon @index's floor (its box's middle, at its
+ * top), into @out; FALSE past the last polygon.  The agent's flights
+ * choose landings among them.
+ */
+gboolean
+lf_nav_mesh_get_floor_point(
+	LfNavMesh *self,
+	guint      index,
+	gfloat    *out
+);
+
 G_END_DECLS
 
 #endif /* LF_NAV_MESH_PRIVATE_H */
