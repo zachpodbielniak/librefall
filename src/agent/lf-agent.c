@@ -1572,7 +1572,8 @@ exit_door(
 /*
  * go_through:
  * Within DOOR_REACH of @door: face its middle and activate.  TRUE when
- * the activation changed the space (the caller then continues there).
+ * the activation changed the space (the caller then continues there),
+ * or when a locked building's door failed the goal ("locked").
  */
 static gboolean
 go_through(
@@ -1588,6 +1589,31 @@ go_through(
 	memset(&result, 0, sizeof(result));
 	if (!lf_session_activate(self->session, &result, NULL))
 		return FALSE;
+	/* M24: a building whose door is locked now (a house's is always,
+	 * HOUSE1; a quest's residence in a manor): its lock is picked in
+	 * steal mode as a player would (the crime system: one try per
+	 * Lockpicking level, a crime when seen).  Still locked, the goal
+	 * fails "locked" at once instead of standing at the door until it
+	 * times out */
+	if (result.outcome == LF_ACTIVATION_OUTCOME_DOOR_LOCKED &&
+	    lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR) {
+		LfActivation *activation = lf_session_get_activation(self->session);
+
+		if (activation != NULL) {
+			LfActivationMode mode = lf_activation_get_mode(activation);
+
+			lf_activation_set_mode(activation, LF_ACTIVATION_MODE_STEAL);
+			memset(&result, 0, sizeof(result));
+			(void)lf_session_activate(self->session, &result, NULL);
+			lf_activation_set_mode(activation, mode);
+		}
+		if (lf_world_get_space(agent_world(self)) == before &&
+		    result.outcome != LF_ACTIVATION_OUTCOME_ENTERED_BUILDING) {
+			g_debug("agent: the building's door is locked and its lock was not picked");
+			finish(self, LF_AGENT_STATUS_FAILED, "locked");
+			return TRUE;
+		}
+	}
 	return lf_world_get_space(agent_world(self)) != before ||
 	       result.outcome == LF_ACTIVATION_OUTCOME_EXITED ||
 	       result.outcome == LF_ACTIVATION_OUTCOME_ENTERED_BUILDING;
