@@ -397,7 +397,8 @@ typedef struct {
 	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
 	guint       left_in_vain; /* leaves that went through with the player still inside, in a row */
 	gint        sold_day;
-	guint       store_fails;  /* walks to a store's door that failed today */     /* the game day loot was last sold (once a day), -1 never */
+	guint       store_fails;
+	gboolean    need_gold;    /* a trip was refused for its price (a passage): loot to sell */  /* walks to a store's door that failed today */     /* the game day loot was last sold (once a day), -1 never */
 	gint        work_reputation; /* the guild's standing when the brain took its work (G_MININT none) */
 	gboolean    join_refused; /* the guild would not take the player: the standing too low */
 	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */

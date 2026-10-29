@@ -1423,9 +1423,11 @@ lf_brain_act_poll(
 			}
 			/* a trip the purse cannot pay (an inn, a ship's passage): on
 			 * foot and camping, once */
+			/* (the first refusal goes back to the brain, which sells the
+			 * loot it carries first: memory->need_gold) */
 			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "travel") == 0 &&
 			    strstr(lrg_command_call_get_error(hands->call)->message, "enough gold") != NULL &&
-			    hands->retries < 4) {
+			    hands->retries < 4 && lf_brain_get_memory(self)->need_gold) {
 				LrgCommandCall *failed = hands->call;
 				BrainStep *again = g_new0(BrainStep, 1);
 

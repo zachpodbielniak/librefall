@@ -1034,6 +1034,13 @@ ended(
 		else if (action->kind == LF_BRAIN_ACTION_LEAVE && error == NULL)
 			memory->left_in_vain++;
 	}
+	/* a trip refused for its price: the loot is sold before the next
+	 * (lf-brain-decide.c sell_loot()); a trip made or a sale clears it */
+	if (error != NULL && strstr(error->message, "enough gold") != NULL)
+		memory->need_gold = TRUE;
+	else if ((action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW ||
+	          action->kind == LF_BRAIN_ACTION_SELL) && error == NULL)
+		memory->need_gold = FALSE;
 	/* the loot sold (or what the store would not take): once a day */
 	if (action->kind == LF_BRAIN_ACTION_SELL)
 		memory->sold_day = self->facts.day;

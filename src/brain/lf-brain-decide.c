@@ -742,6 +742,37 @@ opening_stages(
 }
 
 /*
+ * sell_loot:
+ * The loot carried (unworn weapons and armour) sold in a store by day,
+ * once a game day, when @short_of_gold (a lesson the purse cannot pay,
+ * a trip's passage refused for its price): out to the streets, the
+ * nearest store, the sale.  TRUE when it decided.
+ */
+static gboolean
+sell_loot(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory,
+	gboolean             short_of_gold,
+	const gchar         *what_for,
+	LfBrainAction       *action
+){
+	if (!short_of_gold || facts->loot_value < LF_BRAIN_LOOT_TO_SELL || facts->night ||
+	    memory->sold_day == facts->day ||
+	    !(facts->in_store || facts->in_town || facts->space == LF_SPACE_INTERIOR))
+		return FALSE;
+	if (facts->in_store) {
+		decide(action, LF_BRAIN_ACTION_SELL, NULL, NULL, 0, "the loot (%d gold) for %s", facts->loot_value, what_for);
+		return TRUE;
+	}
+	if (facts->space != LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a store");
+		return TRUE;
+	}
+	decide(action, LF_BRAIN_ACTION_ENTER, "@store", NULL, 0, "a store for the loot (%d gold)", facts->loot_value);
+	return TRUE;
+}
+
+/*
  * level_stages:
  * The story waits for a level ("Reach level 3", S0000999): the Fighters
  * Guild's work in Daggerfall, again and again (its run is the brain's
@@ -759,22 +790,9 @@ level_stages(
 		play_quest(facts, work, memory, action);
 		return "level-quest";
 	}
-	/* the level stage, the purse short of a lesson: the loot carried
-	 * sold first, in a store by day */
-	if (facts->member && facts->train_price > 0 && facts->gold < facts->train_price &&
-	    facts->loot_value >= LF_BRAIN_LOOT_TO_SELL && !facts->night && memory->sold_day != facts->day &&
-	    (facts->in_store || facts->in_town || facts->space == LF_SPACE_INTERIOR)) {
-		if (facts->in_store) {
-			decide(action, LF_BRAIN_ACTION_SELL, NULL, NULL, 0, "the loot (%d gold) for lessons", facts->loot_value);
-			return "sell";
-		}
-		if (facts->space != LF_SPACE_EXTERIOR) {
-			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a store");
-			return "sell";
-		}
-		decide(action, LF_BRAIN_ACTION_ENTER, "@store", NULL, 0, "a store for the loot (%d gold)", facts->loot_value);
+	if (sell_loot(facts, memory, facts->member && facts->train_price > 0 && facts->gold < facts->train_price,
+	              "lessons", action))
 		return "sell";
-	}
 	return guild_stages(facts, &level_guild, memory, action);
 }
 
@@ -1064,6 +1082,10 @@ lf_brain_decide(
 		       "foes about outside: a while in the tavern");
 		return "foes-about";
 	}
+
+	/* --- a trip refused for its price: the loot sold first --- */
+	if (sell_loot(facts, memory, memory->need_gold, "the trip", action))
+		return "sell";
 
 	/* --- the goal's own stages --- */
 	quest = goal_quest(facts, goal);
