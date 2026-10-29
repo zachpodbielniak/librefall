@@ -70,6 +70,7 @@ After a bake (a cached one too), =lf_nav_mesh_bake()= adds off-mesh links the pl
 - A drop with no wall to climb back (a balcony over open floor) gets a tag of its own, asked about as =LF_NAV_MESH_DROP_ID=.
 - A planner's =LfNavObjectFunc= answers for both ids.  The enemies' functions look the id up among the scene's objects, find none and never take them.  Only =LfAgent='s second plan does ([[file:../mods/agent.org][mods/agent.org]]).
 - The links join the mesh's regions, so a region number no longer means "reachable on foot": an enemy's search between two such regions runs until the filter has refused every leap.
+- A step may start or end on a mover at rest (a lift's platform at its landing, 0.8 m over the floor); leaps may not (v0.25.2).
 - Steps are looked for from the middle of each side outward, leaps from each side's start, one link per pair of polygons either way.
 - =lf_nav_mesh_get_leap_count()= counts the links, and =tests/test-nav-leaps.c= covers them (Privateer's Hold gets 222).  The search runs after every bake, a cached one too, and is not part of the bake's reported time.
 

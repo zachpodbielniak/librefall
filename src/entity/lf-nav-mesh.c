@@ -371,14 +371,15 @@ lf_nav_mesh_ladder_ends(
  * past LEAP_OUT at LEAP_HEIGHTS above it meet nothing, and rays down
  * from the head's height at the middle and the four sides of the spot
  * LEAP_OUT out first meet the landing; both ends are static floor (no
- * lift, platform or pillar, which move away).
+ * lift, platform or pillar, which move away) unless @movers (a step).
  */
 static gboolean
 leap_open(
 	LfCollisionWorld *collision,
 	const gfloat     *edge,
 	const gfloat     *normal,
-	gfloat            landing_y
+	gfloat            landing_y,
+	gboolean          movers
 ){
 	static const gfloat heights[3] = { 0.5f, 1.2f, 1.7f };
 	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
@@ -414,7 +415,8 @@ leap_open(
 		origin[1] = edge[1] + heights[G_N_ELEMENTS(heights) - 1];
 		origin[2] = edge[2] + normal[1] * (LEAP_OUT + spots[k][1] * LEAP_WIDTH) + along[1] * spots[k][0] * LEAP_WIDTH;
 		if (!lf_collision_world_raycast(collision, origin, down, LEAP_MAX + 3.0f, &hit) ||
-		    fabsf(hit.position[1] - landing_y) > 0.3f || hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE)
+		    fabsf(hit.position[1] - landing_y) > 0.3f ||
+		    (!movers && hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE))
 			return FALSE;
 	}
 	/* the ledge itself is the dungeon's floor, not a lift or a pillar
@@ -427,7 +429,7 @@ leap_open(
 		origin[1] = edge[1] + 0.5f;
 		origin[2] = edge[2] - normal[1] * 0.3f;
 		if (!lf_collision_world_raycast(collision, origin, down, 1.0f, &hit) ||
-		    hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE)
+		    (!movers && hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE))
 			return FALSE;
 	}
 	return TRUE;
@@ -581,7 +583,10 @@ add_leaps(
 				 * the knee, the chest and the head, across its width, and
 				 * from head height above the ledge the first thing under
 				 * every corner of its footprint out there is the landing */
-				if (!leap_open(collision, edge, normal, landing[1]))
+				/* M24: a step onto or off a mover at rest (a lift's
+				 * platform waiting at its landing) is a step: the
+				 * mesh is baked again whenever the agent moves one */
+				if (!leap_open(collision, edge, normal, landing[1], pass == 0))
 					continue;
 				key = ((gint64)p << 32) | (gint64)landing_poly;
 				if (g_hash_table_contains(pairs, &key))

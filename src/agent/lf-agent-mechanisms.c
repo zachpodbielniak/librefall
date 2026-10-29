@@ -52,8 +52,11 @@
 /* a trigger set off by standing on it or walking into it: its floor
  * within this of its middle */
 #define WALK_REACH   (1.2f)
-/* a ride's floor: this far inside the mover's top */
-#define RIDE_INSET   (0.5f)
+/* a ride's floor: this far inside the mover's top (the capsule
+ * standing off the landing's edge, which would hold it up) */
+#define RIDE_INSET   (1.0f)
+/* ... and the hand's reach from there (the activation reaches 3.2 m) */
+#define RIDE_REACH   (3.0f)
 /* a use's floor counts as reached within this of the feet (flat) */
 #define AT_HAND      (0.6f)
 
@@ -99,6 +102,7 @@ typedef struct {
 	GArray           *triggers;     /* Trigger */
 	GArray           *nodes;        /* Node */
 	GHashTable       *seen;         /* state keys (owned strings) */
+	GHashTable       *baked;        /* state_key()s baked (owned strings) */
 	LfNavObjectFunc   func;
 	gpointer          data;
 	guint             bakes;
@@ -388,7 +392,7 @@ bake_node(
 			top[2] = CLAMP(middle[2], MIN(mlo[2] + RIDE_INSET, (mlo[2] + mhi[2]) * 0.5f),
 			               MAX(mhi[2] - RIDE_INSET, (mlo[2] + mhi[2]) * 0.5f));
 			if (!lf_navigator_project_near(LF_NAVIGATOR(node->mesh), top, NULL, RIDE_INSET, on) ||
-			    fabsf(on[1] - mhi[1]) > 0.5f || flat_distance(on, middle) > USE_REACH ||
+			    fabsf(on[1] - mhi[1]) > 0.5f || flat_distance(on, middle) > RIDE_REACH ||
 			    fabsf(on[1] + 1.0f - middle[1]) > USE_HEIGHT)
 				continue;
 			node->ride_movers[i] = (gint)m;
@@ -426,6 +430,32 @@ bake_node(
 		g_clear_object(&node->mesh);
 	}
 	return baked;
+}
+
+/* the key of a state before its bake: its rests, its doors, its feet's
+ * metre */
+static gchar *
+state_key(
+	Plan *plan,
+	Node *node
+){
+	GString *key = g_string_new(NULL);
+	GHashTableIter iter;
+	gpointer id;
+	guint64 sum = 0;
+	guint n = 0;
+	guint i;
+
+	for (i = 0; i < plan->movers->len; i++)
+		g_string_append_c(key, node->rest[i] ? '1' : '0');
+	g_hash_table_iter_init(&iter, node->unlocked);
+	while (g_hash_table_iter_next(&iter, &id, NULL)) {
+		sum += *(guint64 *)id;
+		n++;
+	}
+	g_string_append_printf(key, ":%u:%" G_GUINT64_FORMAT "@%d,%d,%d", n, sum, (gint)floorf(node->feet[0]),
+	                       (gint)floorf(node->feet[1]), (gint)floorf(node->feet[2]));
+	return g_string_free(key, FALSE);
 }
 
 /* which triggers' floors (1) and rides (2) @node's feet walk to */
@@ -500,6 +530,7 @@ plan_clear(Plan *plan)
 	g_clear_pointer(&plan->nodes, g_array_unref);
 	g_clear_pointer(&plan->movers, g_ptr_array_unref);
 	g_clear_pointer(&plan->seen, g_hash_table_unref);
+	g_clear_pointer(&plan->baked, g_hash_table_unref);
 	g_free(plan->start_rest);
 	g_free(plan->had_entry);
 }
@@ -556,15 +587,19 @@ lf_agent_plan_mechanisms(
 	plan.scene = lf_world_get_scene(world);
 	plan.collision = lf_world_get_collision(world);
 	if (plan.scene == NULL || plan.collision == NULL ||
-	    (plan.geometry = lf_scene_get_collision_geometry(plan.scene)) == NULL ||
-	    lf_action_system_get_moving_count(actions) > 0)
+	    (plan.geometry = lf_scene_get_collision_geometry(plan.scene)) == NULL)
 		return NULL;
+	if (lf_action_system_get_moving_count(actions) > 0) {
+		g_debug("agent: mechanism plan: not while the dungeon moves");
+		return NULL;
+	}
 	plan.func = func;
 	plan.data = data;
 	plan.movers = g_ptr_array_new();
 	plan.triggers = g_array_new(FALSE, TRUE, sizeof(Trigger));
 	plan.nodes = g_array_new(FALSE, TRUE, sizeof(Node));
 	plan.seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+	plan.baked = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	started = g_get_monotonic_time();
 	collect_triggers(&plan);
 	if (plan.triggers->len == 0) {
@@ -578,6 +613,8 @@ lf_agent_plan_mechanisms(
 		gint rest = lf_action_system_get_rest(actions, mover);
 
 		if (rest < 0) {
+			g_debug("agent: mechanism plan: not while %" G_GUINT64_FORMAT " moves",
+			        lf_scene_object_get_load_id(mover));
 			plan_clear(&plan);
 			return NULL;
 		}
@@ -599,6 +636,7 @@ lf_agent_plan_mechanisms(
 	}
 	compute_reach(&plan, &g_array_index(plan.nodes, Node, 0));
 	g_hash_table_add(plan.seen, node_key(&plan, &g_array_index(plan.nodes, Node, 0)));
+	g_hash_table_add(plan.baked, state_key(&plan, &g_array_index(plan.nodes, Node, 0)));
 
 	/* --- breadth first: each use (from its floor, or riding) of each
 	 * state, the first state that reaches the goal wins --- */
@@ -621,6 +659,10 @@ lf_agent_plan_mechanisms(
 
 			node = &g_array_index(plan.nodes, Node, head);
 			if ((node->reach[t] & option) == 0)
+				continue;
+			/* the use that made this state, made again from where it
+			 * was made, only puts it back */
+			if ((gint)t == node->trigger && option == 1 && !node->rode && !trigger->teleports)
 				continue;
 			memset(&child, 0, sizeof(child));
 			child.rest = g_memdup2(node->rest, plan.movers->len + 1);
@@ -649,6 +691,18 @@ lf_agent_plan_mechanisms(
 			memcpy(child.feet, child.stand, sizeof(child.feet));
 			ride = option == 1 ? node->rides[t] : node->ride_movers[t];
 			child.rode = ride >= 0;
+			/* a state baked already (the same rests, doors and floor
+			 * stood on) is not baked again */
+			{
+				gchar *before = state_key(&plan, &child);
+
+				if (g_hash_table_contains(plan.baked, before)) {
+					g_free(before);
+					node_clear(&child);
+					continue;
+				}
+				g_hash_table_add(plan.baked, before);
+			}
 			if (!bake_node(&plan, &child)) {
 				node_clear(&child);
 				continue;
@@ -669,6 +723,21 @@ lf_agent_plan_mechanisms(
 				}
 			}
 			compute_reach(&plan, &child);
+			/* a use that moved the player nowhere new and opened no
+			 * use the parent lacked is not searched further (the goal
+			 * checked first) */
+			if (!trigger->teleports && ride < 0 && trigger->unlocks->len == 0 &&
+			    memcmp(child.reach, parent->reach, plan.triggers->len) == 0) {
+				if (reaches(&plan, &child, child.feet, goal)) {
+					g_array_append_val(plan.nodes, child);
+					result = steps_to(&plan, (gint)plan.nodes->len - 1);
+					continue;
+				}
+				g_debug("agent: mechanism plan: %u deep, %" G_GUINT64_FORMAT ": nothing new",
+				        child.depth, lf_scene_object_get_load_id(trigger->object));
+				node_clear(&child);
+				continue;
+			}
 			key = node_key(&plan, &child);
 			if (g_hash_table_contains(plan.seen, key)) {
 				g_free(key);
