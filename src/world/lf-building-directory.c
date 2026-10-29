@@ -925,6 +925,26 @@ lf_building_directory_is_open(
 	return type_open_at(info->building_type, (gint)lf_world_time_get_hour(clock));
 }
 
+/* whether the building is a running quest's site in the town the
+ * player is in (lf_quest_machine_is_building_site()) */
+static gboolean
+quest_site(
+	LfSession      *session,
+	LfBuildingInfo *info
+){
+	LfQuestMachine *machine;
+	LfWorld *world;
+	gint map_x;
+	gint map_y;
+
+	machine = session != NULL ? lf_session_get_quest_machine(session) : NULL;
+	world = session != NULL ? lf_session_get_world(session) : NULL;
+	if (machine == NULL || world == NULL)
+		return FALSE;
+	lf_world_get_map_pixel(world, &map_x, &map_y);
+	return lf_quest_machine_is_building_site(machine, map_x, map_y, info->key);
+}
+
 /*
  * unlocked_by_rule:
  * BuildingIsUnlocked: guild halls by the hall's guild (any hour for a
@@ -957,8 +977,11 @@ unlocked_by_rule(
 	}
 	if (type == LF_BUILDING_TYPE_HOUSE2 && info->faction_id != 0)
 		return guilds != NULL && lf_guild_manager_is_member(guilds, info->faction_id);
+	/* PlayerActivate.BuildingIsUnlocked: a house is unlocked while it is
+	 * a running quest's site (the guilds' initiations send the player
+	 * into a residence of a manor or a palace, HOUSE1 never opens) */
 	if (is_residence(type))
-		return type_open_at(type, hour);
+		return type_open_at(type, hour) || quest_site(session, info);
 	if (is_shop(type)) {
 		if (lf_society_holiday_id(lf_world_time_to_classic(clock), town_region(self)) ==
 		    lf_society_holiday_named("suns-rest"))

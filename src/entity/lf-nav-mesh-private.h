@@ -1,5 +1,5 @@
 /*
- * lf-nav-mesh-private.h - the navigation mesh's bake cache
+ * lf-nav-mesh-private.h - the navigation mesh's bake cache and repairs
  *
  * Copyright (C) 2026 Zach Podbielniak
  * SPDX-License-Identifier: AGPL-3.0-or-later
@@ -76,6 +76,17 @@ lf_nav_mesh_ladder_ends(
 	gfloat       *foot,
 	gfloat       *top
 );
+
+/*
+ * lf_nav_mesh_get_block_count:
+ * M24: the portals lf_navigator_block() (the enemies' path repair)
+ * removed since the last bake.  A repair is made for an enemy's capsule
+ * and holds for every walker of the mesh, the player's agent too: the
+ * agent bakes the mesh again when they leave it no route
+ * (src/agent/lf-agent.c, plan()).
+ */
+guint
+lf_nav_mesh_get_block_count(LfNavMesh *self);
 
 G_END_DECLS
 

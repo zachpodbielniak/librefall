@@ -13,6 +13,7 @@ local faction_name = "The Knights of the Dragon"
 local before = 0
 
 brain.run("guild:" .. faction_name, {
+	faction = faction_name,
 	before = function()
 		before = lf.society.reputation(lf.society.faction(faction_name))
 	end,

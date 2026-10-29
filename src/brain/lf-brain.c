@@ -37,6 +37,10 @@
 #define CACHE_SECONDS (1800.0)
 /* the slot the brain saves to at each new stage, and loads after a death */
 #define SAVE_SLOT "brain"
+/* the slot written on entering a dungeon or a building: a player left
+ * where the exit cannot be walked to loads it (LF_BRAIN_ACTION_RELOAD
+ * with this target) */
+#define ENTRY_SLOT "brain-entry"
 
 struct _LfBrain {
 	GObject parent_instance;
@@ -63,6 +67,7 @@ struct _LfBrain {
 	LfBrainGoal       goal;
 	gchar            *message;
 	gchar            *stage;
+	LfSpace           last_space;  /* the space at the last think: an entry is saved */
 	LfBrainFacts      facts;
 	LfBrainJudgments  judgments;
 	LfBrainMemory     memory;
@@ -79,6 +84,12 @@ struct _LfBrain {
 	guint     prompt_id;
 	gchar    *prompt_quest;
 	gchar    *prompt_text;
+
+	LfCrimeSystem *crime;      /* the session's, weak: "surrender-asked", "court" */
+	gulong     surrender_handler;
+	gulong     court_handler;
+	gboolean   surrender_asked;
+	gboolean   in_court;
 
 	gchar      *last_message;
 	gchar      *ending;
@@ -183,6 +194,12 @@ lf_brain_dispose(GObject *object)
 	LfBrain *self = LF_BRAIN(object);
 
 	disconnect_hooks(self);
+	if (self->crime != NULL) {
+		g_clear_signal_handler(&self->surrender_handler, self->crime);
+		g_clear_signal_handler(&self->court_handler, self->crime);
+		g_object_remove_weak_pointer(G_OBJECT(self->crime), (gpointer *)&self->crime);
+		self->crime = NULL;
+	}
 	release_control(self);
 	drop_questions(self);
 	g_clear_object(&self->decider);
@@ -349,6 +366,78 @@ on_game_completed(
 	self->ending = g_strdup(ending != NULL ? ending : "");
 	g_message("brain: the game completed: %s", self->ending);
 	return FALSE;
+}
+
+static void
+on_surrender_asked(
+	LfCrimeSystem *crime,
+	gint           what,
+	gpointer       user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	(void)crime;
+	(void)what;
+	if (self->state == LF_BRAIN_STATE_PLAYING)
+		self->surrender_asked = TRUE;
+}
+
+static void
+on_court(
+	LfCrimeSystem *crime,
+	gint           what,
+	gpointer       user_data
+){
+	LfBrain *self = LF_BRAIN(user_data);
+
+	(void)what;
+	if (self->state == LF_BRAIN_STATE_PLAYING) {
+		self->in_court = TRUE;
+		g_message("brain: in court for %s",
+		          lf_enum_to_nick(LF_TYPE_CRIME, (gint)lf_crime_system_get_crime(crime)) != NULL
+		          ? lf_enum_to_nick(LF_TYPE_CRIME, (gint)lf_crime_system_get_crime(crime)) : "?");
+	}
+}
+
+/* the session's law, watched while the brain plays (a headless game has
+ * no window to answer the guards and to hold the court) */
+static void
+watch_law(LfBrain *self)
+{
+	LfCrimeSystem *crime = lf_session_get_crime(self->session);
+
+	if (crime == self->crime)
+		return;
+	if (self->crime != NULL) {
+		g_clear_signal_handler(&self->surrender_handler, self->crime);
+		g_clear_signal_handler(&self->court_handler, self->crime);
+		g_object_remove_weak_pointer(G_OBJECT(self->crime), (gpointer *)&self->crime);
+	}
+	self->crime = crime;
+	if (crime == NULL)
+		return;
+	g_object_add_weak_pointer(G_OBJECT(crime), (gpointer *)&self->crime);
+	self->surrender_handler = g_signal_connect(crime, "surrender-asked", G_CALLBACK(on_surrender_asked), self);
+	self->court_handler = g_signal_connect(crime, "court", G_CALLBACK(on_court), self);
+}
+
+gboolean
+lf_brain_get_surrender(LfBrain *self)
+{
+	return self->surrender_asked;
+}
+
+gboolean
+lf_brain_get_court(LfBrain *self)
+{
+	return self->in_court;
+}
+
+void
+lf_brain_forget_crime_asks(LfBrain *self)
+{
+	self->surrender_asked = FALSE;
+	self->in_court = FALSE;
 }
 
 /* =========================================================================
@@ -579,6 +668,59 @@ lf_brain_ask_sync(
  * The character
  * ========================================================================= */
 
+#define BIOGRAPHY_QUESTION \
+	"The Elder Scrolls II: Daggerfall's character creation asks this question of the character's " \
+	"past:\n\n%s\n\nThe player's goal is: %s. Which answer helps the goal most (the answers " \
+	"change how guilds, temples, knightly orders and the underworld regard the character)?"
+
+/* the biography answer the model picks (0 without an answer) */
+static guint
+biography_answer(
+	LfBrain   *self,
+	LfChargen *chargen
+){
+	g_autoptr(LrgDecisionRequest) request = NULL;
+	g_autoptr(LrgJudgments) answer = NULL;
+	g_autoptr(GPtrArray) options = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *question = NULL;
+	const gchar *pick;
+	guint q;
+	guint n;
+	guint i;
+
+	if (chargen->biog == NULL)
+		return 0;
+	q = lf_chargen_get_biography_question(chargen);
+	n = lf_biog_file_get_answer_count(chargen->biog, q);
+	if (n < 2)
+		return 0;
+	text = g_strdup_printf("%s %s", lf_biog_file_get_question_line(chargen->biog, q, 0) != NULL ?
+	                       lf_biog_file_get_question_line(chargen->biog, q, 0) : "",
+	                       lf_biog_file_get_question_line(chargen->biog, q, 1) != NULL ?
+	                       lf_biog_file_get_question_line(chargen->biog, q, 1) : "");
+	options = g_ptr_array_new_with_free_func(g_free);
+	for (i = 0; i < n; i++) {
+		const gchar *a = lf_biog_file_get_answer_text(chargen->biog, q, i);
+
+		/* distinct names the model reads: the letter and the words */
+		g_ptr_array_add(options, g_strdup_printf("%c) %s", 'a' + (gint)i, a != NULL ? g_strstrip(g_strdup(a)) : ""));
+	}
+	g_ptr_array_add(options, NULL);
+	request = lrg_decision_request_new();
+	lrg_decision_request_set_state_text(request, self->goal.text);
+	question = g_strdup_printf(BIOGRAPHY_QUESTION, g_strstrip(text), self->goal.text);
+	if (!lrg_decision_request_add_choice(request, "answer", question, (const gchar * const *)options->pdata, NULL,
+	                                     &error))
+		return 0;
+	answer = lf_brain_ask_sync(self, "biography", request, &error);
+	pick = answer != NULL ? lrg_judgments_get_choice(answer, "answer") : NULL;
+	if (pick == NULL || pick[0] < 'a' || (guint)(pick[0] - 'a') >= n)
+		return 0;
+	return (guint)(pick[0] - 'a');
+}
+
 /*
  * create_character:
  * The classic creation as a player clicks through it (the same steps as
@@ -615,8 +757,10 @@ create_character(
 	if (!lf_chargen_select_class(chargen, index, error) ||
 	    !lf_chargen_choose_biography_method(chargen, TRUE, error))
 		return FALSE;
+	/* the biography: each question's answers put to the model with the
+	 * goal (an answer moves reputations: a guild to join, a temple) */
 	for (guard = 0; lf_chargen_get_step(chargen) == LF_CHARGEN_STEP_BIOGRAPHY_QUESTIONS && guard < 20; guard++)
-		if (!lf_chargen_answer_biography_question(chargen, 0, error))
+		if (!lf_chargen_answer_biography_question(chargen, biography_answer(self, chargen), error))
 			return FALSE;
 	name = lf_chargen_random_name(chargen);
 	if (name == NULL)
@@ -670,7 +814,8 @@ record(
 ){
 	g_autofree gchar *line = NULL;
 
-	line = g_strdup_printf("%.1f %s %s", self->facts.clock, self->stage, text);
+	line = g_strdup_printf("%.1f d%d %02dh %s %s", self->facts.clock, self->facts.day, self->facts.hour, self->stage,
+	                       text);
 	g_message("brain: %s", line);
 	g_queue_push_head(&self->decisions, g_steal_pointer(&line));
 	while (g_queue_get_length(&self->decisions) > LF_BRAIN_MAX_DECISIONS)
@@ -700,6 +845,16 @@ counts_tries(LfBrainActionKind kind)
 	       kind == LF_BRAIN_ACTION_FOLLOW || kind == LF_BRAIN_ACTION_DROP;
 }
 
+/* a spell holds the player still now (a fight it ended is no foe out of reach) */
+static gboolean
+player_paralyzed(LfBrain *self)
+{
+	LfPlayer *player = self->session != NULL ? lf_session_get_player(self->session) : NULL;
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+
+	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
+}
+
 /* the outcome of the action that ended into the memory */
 static void
 ended(
@@ -714,16 +869,39 @@ ended(
 		                                         error->message);
 
 		record(self, line);
-		/* the same failure over and over: the goal is stuck on it */
-		if (g_strcmp0(memory->last_failed, error->message) == 0)
-			memory->same_failures++;
-		else
-			memory->same_failures = 1;
-		g_free(memory->last_failed);
-		memory->last_failed = g_strdup(error->message);
+		/* the same failure over and over: the goal is stuck on it (a
+		 * fight that ran out is not: the foe is left alone and the night's
+		 * next undead is another one) */
+		if (!((action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_BARE) &&
+		      strstr(error->message, "timed out") != NULL)) {
+			if (g_strcmp0(memory->last_failed, error->message) == 0)
+				memory->same_failures++;
+			else
+				memory->same_failures = 1;
+			g_free(memory->last_failed);
+			memory->last_failed = g_strdup(error->message);
+		}
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
 	}
+	/* the time let pass for a streak: once at each multiple */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && action->why != NULL && strstr(action->why, "failures in a row") != NULL)
+		memory->streak_waited = memory->fail_streak;
+	/* a wait is no action going through: the streak goes on over it */
+	if (error != NULL)
+		memory->fail_streak++;
+	else if (action->kind != LF_BRAIN_ACTION_NONE && action->kind != LF_BRAIN_ACTION_WAIT)
+		memory->fail_streak = 0;
+	/* a walk inside that did not arrive: what opens the locked doors near
+	 * is looked for (sense_unlocker()); an objective played clears it */
+	if (counts_tries(action->kind) && error != NULL && self->facts.space != LF_SPACE_EXTERIOR &&
+	    (strstr(error->message, "timed out") != NULL || strstr(error->message, "stuck") != NULL ||
+	     strstr(error->message, "no path") != NULL))
+		memory->seek_unlock = TRUE;
+	else if (counts_tries(action->kind) && error == NULL)
+		memory->seek_unlock = FALSE;
+	if (action->kind == LF_BRAIN_ACTION_UNLOCK)
+		g_hash_table_add(memory->asked, g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)action->number));
 	/* a door that could not be reached: another one next time */
 	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && lf_brain_act_get_door(self) != 0)
 		g_hash_table_add(memory->asked, g_strdup_printf("door:%" G_GUINT64_FORMAT, lf_brain_act_get_door(self)));
@@ -751,14 +929,16 @@ ended(
 	/* a fight that did not end: its foes are out of reach (another
 	 * level, behind a wall, flying); they are left alone */
 	if ((action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT) &&
-	    (error != NULL || lf_brain_act_get_kills(self) == 0)) {
+	    (error != NULL || lf_brain_act_get_kills(self) == 0) && !player_paralyzed(self)) {
 		guint i;
 
 		/* a fight that ran out or found nothing to swing at: the foe
 		 * nearest is out of reach (another level, behind a wall,
 		 * flying); it is left alone (whether blades hurt a kind is the
 		 * game's rule: lf-brain-sense.c weapon_has_no_effect()) */
-		for (i = 0; i < self->facts.n_foes && i < 1; i++) {
+		/* every foe the fight faced: the fight goes from one to the next
+		 * within its radius, so none of them was beaten */
+		for (i = 0; i < self->facts.n_foes; i++) {
 			const gchar *name = self->facts.foes[i].name;
 			g_autofree gchar *count_key = g_strdup_printf("timeouts:%s", name);
 			guint timeouts = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key)) + 1;
@@ -795,14 +975,20 @@ ended(
 	}
 	if (action->kind == LF_BRAIN_ACTION_EQUIP)
 		memory->stowed = 0;
+	/* a weapon that would not go in hand is not tried again */
+	if (action->kind == LF_BRAIN_ACTION_EQUIP && error != NULL)
+		g_hash_table_add(memory->asked, g_strdup_printf("equip:%" G_GINT64_FORMAT, action->number));
 	/* met: the click went to the quest (consumed), not into a talk */
 	if (action->kind == LF_BRAIN_ACTION_MEET && error == NULL && lf_brain_act_was_clicked(self))
 		g_hash_table_add(self->met, g_strdup_printf("%" G_GINT64_FORMAT, action->number));
+	/* a fight, or a murder the guild counts: the bodies near are looted
+	 * next (a passer-by's purse pays a ship's passage) */
 	memory->fought = action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT ||
+	                 (action->kind == LF_BRAIN_ACTION_CRIME && error == NULL) ||
 	                 (memory->fought && action->kind == LF_BRAIN_ACTION_LOOT);
 	if (action->kind == LF_BRAIN_ACTION_LOOT)
 		memory->loots++;
-	else if (action->kind == LF_BRAIN_ACTION_FIGHT)
+	else if (action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_CRIME)
 		memory->loots = 0;
 	/* foes about refused a rest or a trip: the next waits go indoors; a
 	 * wait that ran lets the brain out again */
@@ -810,15 +996,118 @@ ended(
 		memory->rest_refused = TRUE;
 	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
 		memory->rest_refused = FALSE;
+	/* the guild's standing when its work was taken: the goal is done
+	 * once a run raised it */
+	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error == NULL && memory->work_reputation == G_MININT)
+		memory->work_reputation = self->facts.reputation;
+	/* a guild that refused the player for the standing: gifts first
+	 * (a temple); a gift or a join that went through starts over */
+	if (action->kind == LF_BRAIN_ACTION_JOIN)
+		memory->join_refused = error != NULL && strstr(error->message, "reputation") != NULL;
+	/* a run's objective tried out and time let pass for it: counted per
+	 * run (lf-brain-decide.c play_quest()) */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && action->why != NULL && action->why[0] == '\'' &&
+	    strstr(action->why, "' tried ") != NULL && strstr(action->why, "time passes for the quest to move") != NULL) {
+		g_autofree gchar *objective = g_strndup(action->why + 1, (gsize)(strstr(action->why, "' tried ") - action->why - 1));
+		g_autofree gchar *key = g_strdup_printf("stall:%s", objective);
+		guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
+
+		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
+	}
+	/* out of a trap through the save at the door: the goal run's
+	 * objective that led in is given up (the brain would only walk back
+	 * into the trap) */
+	if (action->kind == LF_BRAIN_ACTION_RELOAD && error == NULL && g_strcmp0(action->target, "brain-entry") == 0) {
+		guint q;
+
+		for (q = 0; q < self->facts.n_quests; q++) {
+			if (self->facts.quests[q].uid != self->facts.goal_uid || self->facts.quests[q].objective == NULL)
+				continue;
+			g_hash_table_replace(memory->bare_tries, g_strdup_printf("stall:%s", self->facts.quests[q].objective),
+			                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
+		}
+	}
+	/* a leave that went through with the player still inside (the exit
+	 * found nothing to walk to): counted, the stall waits go on inside */
+	{
+		LfWorld *world = lf_session_get_world(self->session);
+		gboolean inside = world != NULL && lf_world_get_space(world) != LF_SPACE_EXTERIOR;
+
+		if (!inside)
+			memory->left_in_vain = 0;
+		else if (action->kind == LF_BRAIN_ACTION_LEAVE && error == NULL)
+			memory->left_in_vain++;
+	}
+	/* a trip refused for its price: the loot is sold before the next
+	 * (lf-brain-decide.c sell_loot()); a trip made or a sale clears it */
+	if (error != NULL && strstr(error->message, "enough gold") != NULL)
+		memory->need_gold = TRUE;
+	else if ((action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW ||
+	          action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW) && error == NULL)
+		memory->need_gold = FALSE;
+	/* the stands for guards: counted while the pursuit lasts */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "stand") == 0)
+		memory->pursuit_stands++;
+	else if (!self->facts.pursued || action->kind == LF_BRAIN_ACTION_SURRENDER || action->kind == LF_BRAIN_ACTION_COURT)
+		memory->pursuit_stands = 0;
+	/* the loot sold (or what the store would not take): once a day */
+	if (action->kind == LF_BRAIN_ACTION_SELL)
+		memory->sold_day = self->facts.day;
+	/* no store's door to be walked to: three tries, then none today */
+	if (action->kind == LF_BRAIN_ACTION_ENTER && g_strcmp0(action->target, "@store") == 0 && error != NULL &&
+	    ++memory->store_fails >= 3) {
+		memory->sold_day = self->facts.day;
+		memory->store_fails = 0;
+	}
+	/* a lesson taken, or refused (too recent, the purse short): the next
+	 * one waits out the trainer's twelve hours */
+	if (action->kind == LF_BRAIN_ACTION_TRAIN)
+		memory->trained_at = self->facts.game_seconds;
+	/* trips refused for foes about: past LF_BRAIN_TRIP_BLOCKED every foe in
+	 * the trip's range is sensed and fought (lf-brain-sense.c); a trip made
+	 * (or a walk of the quest) starts over */
+	if (error != NULL && strstr(error->message, "travel") != NULL && strstr(error->message, "enemies nearby") != NULL)
+		memory->trips_blocked++;
+	else if (error == NULL && (action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW)) {
+		memory->trips_blocked = 0;
+		g_hash_table_remove_all(memory->blocked_fought);
+	}
+	/* a fight while trips are blocked that did not beat its foe: that foe
+	 * is not fought again until a trip is made */
+	if (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED &&
+	    (action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_BARE ||
+	     action->kind == LF_BRAIN_ACTION_DEFEAT) &&
+	    (error != NULL || lf_brain_act_get_kills(self) == 0)) {
+		guint f;
+
+		for (f = 0; f < self->facts.n_foes; f++)
+			g_hash_table_add(memory->blocked_fought,
+			                 g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[f].id));
+	}
+	/* the walks to a door in a row that failed: past LF_BRAIN_DOOR_FAILS
+	 * the waits go on where the player stands (lf_brain_decide) */
+	if (action->kind == LF_BRAIN_ACTION_ENTER)
+		memory->door_fails = error != NULL ? memory->door_fails + 1 : 0;
+	else if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+		memory->door_fails = 0;
 	/* the waits with nothing to do: only waits that ran count, and the
 	 * goal moving on (an objective played, a trip, a letter) starts over */
-	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+	/* a wait while the goal's run is under way waits for its clock (a
+	 * target out of reach), which is the goal moving on: not idle */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL && self->facts.goal_status != 1)
 		memory->idle_waits++;
 	else if (error == NULL && (counts_tries(action->kind) || action->kind == LF_BRAIN_ACTION_TRAVEL ||
 	                           action->kind == LF_BRAIN_ACTION_READ || action->kind == LF_BRAIN_ACTION_JOIN ||
-	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER)) {
+	                           action->kind == LF_BRAIN_ACTION_ASK_WORK || action->kind == LF_BRAIN_ACTION_ANSWER ||
+	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
+	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
+	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE ||
+	                           action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW)) {
 		memory->idle_waits = 0;
-		memory->idle_since = self->facts.game_seconds;
+		/* the clock now: an action may have passed days (a sentence served) */
+		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?
+		                     (gint64)lf_world_time_to_seconds(lf_session_get_world_time(self->session)) :
+		                     self->facts.game_seconds;
 	}
 	if (action->kind == LF_BRAIN_ACTION_CRIME)
 		memory->crimes++;
@@ -829,10 +1118,13 @@ ended(
 		g_hash_table_remove_all(memory->asked);
 }
 
-/* the game saved to the brain's slot at a new stage (a death loads it) */
+/* the game saved to @slot: the brain's at a new stage (a death loads
+ * it), the entry's at the door of a dungeon or building */
 static void
-save_stage(LfBrain *self)
-{
+save_to(
+	LfBrain     *self,
+	const gchar *slot
+){
 	g_autoptr(JsonObject) params = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autoptr(JsonNode) result = NULL;
@@ -840,7 +1132,7 @@ save_stage(LfBrain *self)
 	if (self->facts.n_foes > 0 || self->facts.dead || !self->facts.have_world)
 		return;
 	params = json_object_new();
-	json_object_set_string_member(params, "slot", SAVE_SLOT);
+	json_object_set_string_member(params, "slot", slot);
 	json_object_set_string_member(params, "description", self->stage);
 	result = lf_control_call_sync(self->control, "save", params, &error);
 	if (result == NULL)
@@ -898,6 +1190,7 @@ think(LfBrain *self)
 	const gchar *stage;
 
 	keep_exact_tier(self);
+	watch_law(self);
 
 	lf_brain_sense(self, &self->facts);
 	if (self->memory.idle_since < 0 && self->facts.have_world)
@@ -908,7 +1201,11 @@ think(LfBrain *self)
 	previous = g_strdup(self->stage);
 	set_stage(self, stage);
 	if (g_strcmp0(previous, self->stage) != 0 && g_strcmp0(self->stage, "done") != 0)
-		save_stage(self);
+		save_to(self, SAVE_SLOT);
+	/* just in through a door: the entry, the way out known to work */
+	if (self->facts.have_world && self->facts.space != LF_SPACE_EXTERIOR && self->last_space == LF_SPACE_EXTERIOR)
+		save_to(self, ENTRY_SLOT);
+	self->last_space = self->facts.space;
 	if (self->action.kind == LF_BRAIN_ACTION_NONE)
 		return;
 	self->n_decisions++;

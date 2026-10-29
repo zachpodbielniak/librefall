@@ -9,18 +9,24 @@
  * scripts' latched input, so its own movement wins while a goal runs):
  *
  *   follow()    the shared walker.  Inside (a dungeon or an interior) it
- *               asks the walk grid for a path through the doors (the
- *               grid's door links, as the quest guidance does) and walks
- *               corner by corner.  No route on the same floor fails the
+ *               asks the space's navigator (the walk grid or the
+ *               navigation mesh) for a path through the doors (door
+ *               links, as the quest guidance does) and walks corner by
+ *               corner, turning to the next corner once the capsule
+ *               sees it (M24: lf_agent_sight_clear()), opening a closed
+ *               door ahead before reaching it and leaning off drops
+ *               beside it.  No route on the same floor fails the
  *               goal ("no path") instead of walking into the wall, which
  *               starts a climb; a goal more than STEP_HEIGHT above the
- *               feet is still walked straight so a door on a landing can
- *               be climbed.  A climb or a hang toward a corner that is
- *               not up there stands and fails ("stuck").  Outside it
+ *               feet and within CLIMB_REACH is still walked straight so
+ *               a door on a landing can be climbed.  A climb or a
+ *               hang toward a corner that is not up there stands and
+ *               fails ("stuck").  Outside it
  *               walks straight and casts three rays ahead at knee height,
  *               turning to the freest side when the way is blocked.  No
- *               progress for a second counts as stuck: the agent then
- *               tries, in turn, to open what it faces
+ *               progress for a second counts as stuck: a lesser lock
+ *               ahead is then picked or bashed (not counted), else the
+ *               agent tries, in turn, to open what it faces
  *               (lf_session_activate()), to jump, to step aside and to
  *               plan again; ten stuck seconds fail the goal.
  *   goals       the walker towards a point, the guidance's waypoint, the
@@ -35,6 +41,8 @@
 
 #include "librefall.h"
 #include "agent/lf-agent.h"
+#include "agent/lf-agent-private.h"
+#include "entity/lf-nav-mesh-private.h"
 
 #include <libregnum.h>
 
@@ -47,8 +55,34 @@
 /* hook owner of the agent's handlers */
 #define AGENT_OWNER "agent"
 
-/* a path corner counts as passed within this many metres (flat) */
+/* a path corner counts as passed within this many metres (flat) when
+ * the next one is in the capsule's sight (lf_agent_sight_clear()), within
+ * CORNER_TIGHT whatever lies between: the player's capsule (0.35 m) is
+ * wider than the mesh's erosion (0.2 m), so turning early toward a
+ * corner round a wall end walks the shoulder into the wall (the landing
+ * above Privateer's Hold's first stairs) */
 #define CORNER_REACHED (0.45f)
+#define CORNER_TIGHT   (0.15f)
+
+/* the sight test toward the next corner: rays just over the motor's
+ * step above both ends (a skirting bevel or a kerb taller than a step
+ * stops the capsule: the landing above Privateer's Hold's first stairs)
+ * and at the chest, from the middle and this far to either side (a
+ * little past the capsule's radius, so its shoulders clear) */
+#define SIGHT_LOW    (LF_PLAYER_MOTOR_STEP_HEIGHT + 0.02f)
+#define SIGHT_HIGH   (1.2f)
+#define SIGHT_SIDE   (0.4f)
+
+/* M24: inside, the walker leans away (a sideways input of EDGE_PUSH)
+ * from a drop beside it: the mesh's floor reaches a cell past a ledge
+ * or a stair's edge (the slot beside Privateer's Hold's long stairs),
+ * and a capsule half over an edge cannot take the next riser (it climbs
+ * and slips).  The floor is looked for EDGE_PROBE to either side, from
+ * EDGE_LIFT above the feet down to EDGE_DROP below them. */
+#define EDGE_PROBE (0.4f)
+#define EDGE_LIFT  (0.5f)
+#define EDGE_DROP  (0.6f)
+#define EDGE_PUSH  (0.5f)
 
 /* an exterior corner counts as passed this near (two metre cells) */
 #define EXT_CORNER (1.2f)
@@ -61,6 +95,12 @@
  * is "no path": walking it straight holds forward into the wall and the
  * motor climbs. */
 #define STEP_HEIGHT (2.5f)
+
+/* M24: a goal with no route that is more than STEP_HEIGHT above the
+ * feet is walked straight (climbed) only within this distance (flat):
+ * the door on a landing overhead; one farther off is in another part of
+ * the dungeon, and walking at it holds forward into the nearest wall */
+#define CLIMB_REACH (10.0f)
 
 /* a climb toward a corner no higher than STEP_HEIGHT above the feet is
  * given up once the feet are this far above the corner, or after this
@@ -77,12 +117,46 @@
 #define STUCK_WINDOW   (1.0)
 #define STUCK_GIVE_UP  (10)
 
+/* M24: a lesser lock in the way is picked or bashed at most this often
+ * (a bash a stuck second, DFU's 20 - lock chance per hit; lock 15 is a
+ * twentieth) before the walker counts it as a wall */
+#define BASH_GIVE_UP (150)
+
 /* how far ahead obstacle rays look outside, and at what height */
 #define AVOID_DISTANCE (1.4f)
 #define AVOID_HEIGHT   (0.5f)
 
 /* the agent opens a door or the exit within this distance of it */
 #define DOOR_REACH (2.0f)
+
+/* M24: a closed action door whose slab's middle lies this near ahead
+ * (flat, within DOOR_AHEAD_COS of the way to the corner) is opened
+ * before the walker reaches it, then waited for while it swings: walked
+ * into, a slab starts a climb and an open one is shut again by the
+ * stuck handling's use */
+#define DOOR_AHEAD     (2.4f)
+#define DOOR_AHEAD_COS (0.5f)
+#define DOOR_RETRY     (1.5)
+
+/* M24: a door is opened only with the feet this far beyond the reach of
+ * its swing (the slab's width round its hinge): a slab that swings
+ * through the capsule leaves the player wedged in it.  Closer, the
+ * walker backs off for DOOR_BACK_OFF seconds first. */
+#define DOOR_SWING_CLEAR (LF_PLAYER_MOTOR_RADIUS + 0.15f)
+#define DOOR_BACK_OFF    (0.25)
+#define DOOR_BACK_LIMIT  (1.5)
+
+/* M24: a goal with no route sends the walker to the mechanisms first
+ * (find_mechanism()): at most MECH_TRIES levers or buttons a goal,
+ * each used within MECH_REACH (its middle, flat; the activation reaches
+ * 3.2 m) and waited for while
+ * the dungeon moves, at most MECH_WAIT seconds; a lever's chain is
+ * followed MECH_HOPS objects deep */
+#define MECH_TRIES (4)
+#define MECH_REACH (2.6f)
+#define MECH_WAIT  (15.0)
+#define MECH_HOPS  (16)
+#define MECH_DEPTH (7.0f)
 
 /* a target (person, item, foe) is reached within this distance */
 #define TARGET_REACH (1.6f)
@@ -126,6 +200,9 @@ G_DEFINE_ENUM_TYPE(LfAgentTravel, lf_agent_travel,
 	G_DEFINE_ENUM_VALUE(LF_AGENT_TRAVEL_WALK, "walk"),
 	G_DEFINE_ENUM_VALUE(LF_AGENT_TRAVEL_FAST, "fast"))
 
+/* M24: the player held by a paralysis (tick_fight(), on_tick()) */
+static gboolean player_paralyzed(LfAgent *self);
+
 struct _LfAgent {
 	GObject        parent_instance;
 
@@ -160,9 +237,26 @@ struct _LfAgent {
 	gdouble        progress_time;
 	guint          stuck_count;
 	gdouble        climb_time;     /* seconds climbing or hanging toward a low corner */
+	gfloat         climb_best;     /* the highest feet toward a corner overhead */
 	gdouble        sidestep;       /* seconds left stepping aside */
 	gboolean       jump_next;      /* unstick(): jump on the next step */
 	gfloat         sidestep_dir;   /* -1 left, 1 right */
+	guint          bashes;         /* tries at a lesser lock in this goal */
+	guint64        door_used;      /* the door ahead last opened, 0 none */
+	gdouble        back_off;       /* seconds left backing away from a door */
+	gdouble        backed;         /* seconds backed away from the door ahead */
+	gdouble        door_wait;      /* seconds before it is used again */
+
+	/* --- mechanisms (M24) --- */
+	GHashTable    *used_mechs;     /* load ids (guint64*) of levers the walker used */
+	guint          mech_tries;     /* levers tried in this goal */
+	guint64        mech;           /* the lever walked to, 0 none */
+	gfloat         mech_at[3];     /* the floor it is used from */
+	gint           mech_phase;     /* 1 walking to it, 2 waiting for the motion, 3 for it thrown back */
+	gfloat         mech_goal[3];   /* the goal it is for */
+	gboolean       goal_overhead;  /* a point goal above STEP_HEIGHT: outside, a climb may be the way */
+	gdouble        mech_time;
+	gboolean       in_mech;        /* follow() walking to the lever */
 
 	/* --- fights and loot --- */
 	LfEntity      *foe;            /* owned, nullable */
@@ -237,8 +331,13 @@ reset_walker(LfAgent *self)
 	self->stuck_count = 0;
 	self->climb_time = 0.0;
 	self->sidestep = 0.0;
+	self->door_used = 0;
+	self->door_wait = 0.0;
+	self->back_off = 0.0;
+	self->backed = 0.0;
 	if (self->session != NULL)
 		lf_session_get_player_position(self->session, self->progress_from);
+	self->climb_best = self->progress_from[1];
 }
 
 /* ends the running goal */
@@ -274,6 +373,11 @@ begin(
 	g_clear_pointer(&self->message, g_free);
 	self->elapsed = 0.0;
 	self->journeys = 0;
+	self->bashes = 0;
+	self->mech_tries = 0;
+	self->mech = 0;
+	self->mech_phase = 0;
+	self->goal_overhead = FALSE;
 	self->retarget = 0.0;
 	self->pile = 0;
 	g_hash_table_remove_all(self->ignored_foes);
@@ -348,10 +452,12 @@ stand(LfAgent *self)
 typedef struct {
 	LfScene        *scene;
 	LfActionSystem *actions;   /* nullable */
+	gboolean        leaps;     /* M24: the mesh's leap links may be taken */
+	gboolean        drops;     /* and its one-way drops (a target's walk) */
 } DoorQuery;
 
-/* the walk grid's door links: action doors the walker can open (a locked
- * closed door is a wall; nobody here picks locks) */
+/* the walk grid's door links: action doors the walker can open (a door
+ * magically held is a wall; a lesser lock is picked or bashed) */
 static gboolean
 door_links(
 	guint64  load_id,
@@ -361,11 +467,130 @@ door_links(
 	LfSceneObject *object;
 
 	query = (DoorQuery *)user_data;
+	/* M24: a leap (a drop off a ledge the player survives, the climb
+	 * back up the wall) is a way for the player, on the second plan only
+	 * (plan()) */
+	if (load_id == LF_NAV_MESH_LEAP_ID)
+		return query->leaps;
+	if (load_id == LF_NAV_MESH_DROP_ID)
+		return query->leaps && query->drops;
 	object = lf_scene_find_object(query->scene, load_id);
-	if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
+	if (object == NULL)
 		return FALSE;
-	return query->actions == NULL || lf_action_system_is_open(query->actions, object) ||
-	       lf_action_system_get_door_lock(query->actions, object) <= 0;
+	/* M24: a moving wall, a trapdoor, a secret door: an action object the
+	 * player opens by using it (the walker uses what it faces when it
+	 * stands stuck), so the way through it is a way */
+	if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION) {
+		g_debug("agent: action %" G_GUINT64_FORMAT " on the way: used to pass", load_id);
+		return TRUE;
+	}
+	if (lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR) {
+		g_debug("agent: link %" G_GUINT64_FORMAT " of kind %d: not passed", load_id,
+		        (gint)lf_scene_object_get_kind(object));
+		return FALSE;
+	}
+	/* M24: a lock below the magic hold is a way too: the walker picks it
+	 * or bashes it in (open_locked_door()) */
+	if (query->actions == NULL || lf_action_system_is_open(query->actions, object) ||
+	    lf_action_system_get_door_lock(query->actions, object) < LF_ACTION_DOOR_MAGIC_LOCK)
+		return TRUE;
+	g_debug("agent: door %" G_GUINT64_FORMAT " locked (%d): a wall", load_id,
+	        lf_action_system_get_door_lock(query->actions, object));
+	return FALSE;
+}
+
+/* whether a goal without a route is the climb overhead (CLIMB_REACH) */
+static gboolean
+climb_to(
+	const gfloat *feet,
+	const gfloat *goal
+){
+	return (goal[1] - feet[1]) > STEP_HEIGHT && flat_distance(feet, goal) <= CLIMB_REACH;
+}
+
+/* the navigator's route from @feet to @goal into self->path: straight,
+ * else to the floor beside the goal, else from the floor beside the feet
+ * (plan()) */
+static void
+route(
+	LfAgent      *self,
+	LfNavigator  *grid,
+	const gfloat *feet,
+	const gfloat *goal,
+	DoorQuery    *doors
+){
+	self->path = lf_navigator_find_path(grid, feet, goal, 0, door_links, doors,
+	                                    NULL, &self->path_floats, NULL);
+	if (self->path == NULL) {
+		gfloat near[3];
+
+		/* a goal off the grid (a door in a wall, a person on a table):
+		 * the path goes to the floor beside it, the goal follows */
+		if (lf_navigator_project_near(grid, goal, feet, GOAL_NEAR_RADIUS, near)) {
+			self->path = lf_navigator_find_path(grid, feet, near, 0, door_links, doors,
+			                                    NULL, &self->path_floats, NULL);
+			if (self->path != NULL) {
+				self->path = g_renew(gfloat, self->path, self->path_floats + 3);
+				memcpy(&self->path[self->path_floats], goal, sizeof(gfloat) * 3);
+				self->path_floats += 3;
+			}
+		}
+	}
+	/* M24: feet off the grid (on a body, a ledge's lip, a step the samples
+	 * skip after a fight): the route from the floor sample nearest them */
+	if (self->path == NULL) {
+		gfloat start[3];
+
+		if (lf_navigator_project_near(grid, feet, goal, GOAL_NEAR_RADIUS, start) &&
+		    (start[0] != feet[0] || start[2] != feet[2])) {
+			gfloat near_goal[3];
+
+			self->path = lf_navigator_find_path(grid, start, goal, 0, door_links, doors,
+			                                    NULL, &self->path_floats, NULL);
+			if (self->path == NULL &&
+			    lf_navigator_project_near(grid, goal, start, GOAL_NEAR_RADIUS, near_goal)) {
+				self->path = lf_navigator_find_path(grid, start, near_goal, 0, door_links, doors,
+				                                    NULL, &self->path_floats, NULL);
+				if (self->path != NULL) {
+					self->path = g_renew(gfloat, self->path, self->path_floats + 3);
+					memcpy(&self->path[self->path_floats], goal, sizeof(gfloat) * 3);
+					self->path_floats += 3;
+				}
+			}
+		}
+	}
+}
+
+/* M24: the dungeon's own floors first; the leaps (drops a player
+ * survives, the climbs back, the steps) only when they have no route */
+static void
+route_both(
+	LfAgent      *self,
+	LfNavigator  *grid,
+	const gfloat *feet,
+	const gfloat *goal,
+	DoorQuery    *doors
+){
+	doors->leaps = FALSE;
+	route(self, grid, feet, goal, doors);
+	if (self->path == NULL || self->path_floats < 3) {
+		g_clear_pointer(&self->path, g_free);
+		self->path_floats = 0;
+		doors->leaps = TRUE;
+		route(self, grid, feet, goal, doors);
+		if (self->path != NULL && self->path_floats >= 3)
+			g_debug("agent: no route on the floors; one with leaps (%u corners)", self->path_floats / 3);
+	}
+}
+
+/* M24: whether a drop with no climb back may be on the route: only on
+ * the way to a point a script asked for, never toward an exit door, a
+ * waypoint's corner or a quest's target (the player would be left in a
+ * pit the exit cannot be walked from; the quest's clock ends it instead) */
+static gboolean
+one_way_ok(LfAgent *self)
+{
+	return self->goal == LF_AGENT_GOAL_POINT;
 }
 
 /* asks the grid (inside) or the exterior planner (outside) for a path to
@@ -407,34 +632,41 @@ plan(
 	lf_session_get_player_position(self->session, feet);
 	grid = lf_navigator_ensure_for_world(world, &error);
 	if (grid == NULL) {
-		self->path_direct = (goal[1] - feet[1]) > STEP_HEIGHT;
+		self->path_direct = climb_to(feet, goal);
 		return;
 	}
 	doors.scene = lf_world_get_scene(world);
 	doors.actions = lf_session_get_action_system(self->session);
-	self->path = lf_navigator_find_path(grid, feet, goal, 0, door_links, &doors,
-	                                    NULL, &self->path_floats, NULL);
-	if (self->path == NULL) {
-		gfloat near[3];
-
-		/* a goal off the grid (a door in a wall, a person on a table):
-		 * the path goes to the floor beside it, the goal follows */
-		if (lf_navigator_project_near(grid, goal, feet, GOAL_NEAR_RADIUS, near)) {
-			self->path = lf_navigator_find_path(grid, feet, near, 0, door_links, &doors,
-			                                    NULL, &self->path_floats, NULL);
-			if (self->path != NULL) {
-				self->path = g_renew(gfloat, self->path, self->path_floats + 3);
-				memcpy(&self->path[self->path_floats], goal, sizeof(gfloat) * 3);
-				self->path_floats += 3;
-			}
+	doors.drops = one_way_ok(self);
+	route_both(self, grid, feet, goal, &doors);
+	/* M24: the enemies' path repair (lf_navigator_block()) removes the
+	 * mesh's portals their capsules could not take, for every walker;
+	 * when no route is left while repairs hold, the mesh is baked again
+	 * (a cached bake) without them and asked once more */
+	if ((self->path == NULL || self->path_floats < 3) && LF_IS_NAV_MESH(grid) &&
+	    lf_nav_mesh_get_block_count(LF_NAV_MESH(grid)) > 0) {
+		g_debug("agent: no route while %u portals are repaired away: the mesh baked again",
+		        lf_nav_mesh_get_block_count(LF_NAV_MESH(grid)));
+		g_clear_pointer(&self->path, g_free);
+		self->path_floats = 0;
+		lf_navigator_forget_for_world(world);
+		g_clear_error(&error);
+		grid = lf_navigator_ensure_for_world(world, &error);
+		if (grid == NULL) {
+			self->path_direct = climb_to(feet, goal);
+			return;
 		}
+		route_both(self, grid, feet, goal, &doors);
 	}
 	/* an empty result is no route.  Only a goal above the feet is then
 	 * walked straight; the wall under a same-floor goal is not a climb. */
 	if (self->path == NULL || self->path_floats < 3) {
+		g_debug("agent: no route from (%.1f, %.1f, %.1f) region %u to (%.1f, %.1f, %.1f) region %u",
+		        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2], lf_navigator_get_region(grid, feet),
+		        (gdouble)goal[0], (gdouble)goal[1], (gdouble)goal[2], lf_navigator_get_region(grid, goal));
 		g_clear_pointer(&self->path, g_free);
 		self->path_floats = 0;
-		self->path_direct = (goal[1] - feet[1]) > STEP_HEIGHT;
+		self->path_direct = climb_to(feet, goal);
 	} else {
 		self->path_direct = FALSE;
 	}
@@ -475,6 +707,118 @@ avoid_yaw(
 	return yaw;
 }
 
+/*
+ * open_locked_door:
+ * M24: a closed door that is locked (below the magic hold) within reach:
+ * a try at its lock in steal mode (the activation's lock picking, one
+ * try per Lockpicking level), then a bash (DaggerfallActionDoor.AttemptBash:
+ * a d100 under 20 minus the lock bursts it open).  @toward (nullable):
+ * only a door on that side of the feet.  TRUE when one was tried.
+ */
+static gboolean
+open_locked_door(
+	LfAgent      *self,
+	const gfloat *toward
+){
+	LfWorld *world = agent_world(self);
+	LfActionSystem *actions = lf_session_get_action_system(self->session);
+	LfActivation *activation = lf_session_get_activation(self->session);
+	LfScene *scene;
+	LfSceneObject *best = NULL;
+	gfloat best_d = DOOR_REACH * 1.5f;
+	gfloat feet[3];
+	guint i;
+
+	if (world == NULL || actions == NULL || (scene = lf_world_get_scene(world)) == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		gfloat at[3];
+		gfloat d;
+		gint lock;
+
+		if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR ||
+		    lf_action_system_is_open(actions, object))
+			continue;
+		lock = lf_action_system_get_door_lock(actions, object);
+		if (lock <= 0 || lock >= LF_ACTION_DOOR_MAGIC_LOCK)
+			continue;
+		lf_scene_object_get_position(object, at);
+		d = flat_distance(feet, at);
+		/* only a door ahead, toward the corner walked to: one beside the
+		 * way is not what holds the walker */
+		if (toward != NULL && (at[0] - feet[0]) * (toward[0] - feet[0]) +
+		    (at[2] - feet[2]) * (toward[2] - feet[2]) < 0.0f)
+			continue;
+		if (d < best_d) {
+			best_d = d;
+			best = object;
+		}
+	}
+	if (best == NULL)
+		return FALSE;
+	/* the lock picked in steal mode first */
+	if (activation != NULL) {
+		LfActivationMode mode = lf_activation_get_mode(activation);
+		LfActivationResult result;
+
+		memset(&result, 0, sizeof(result));
+		lf_activation_set_mode(activation, LF_ACTIVATION_MODE_STEAL);
+		(void)lf_activation_activate_object(activation, best, &result, NULL);
+		lf_activation_set_mode(activation, mode);
+	}
+	/* then bashed */
+	if (!lf_action_system_is_open(actions, best) && lf_action_system_get_door_lock(actions, best) > 0) {
+		LfRandom *random = lf_session_get_random(self->session);
+
+		(void)lf_action_system_bash_door(actions, best, random != NULL ? lf_random_range_inclusive(random, 1, 100) : 1,
+		                                 NULL);
+	}
+	g_debug("agent: the locked door %" G_GUINT64_FORMAT ": picked or bashed (%s)",
+	        (guint64)lf_scene_object_get_load_id(best),
+	        lf_action_system_get_door_lock(actions, best) > 0 ? "still locked" : "open");
+	return TRUE;
+}
+
+/* M24: whether an open (or opening) action door stands within DOOR_AHEAD
+ * of the feet in the half the player looks into */
+static gboolean
+open_door_in_front(LfAgent *self)
+{
+	LfWorld *world = agent_world(self);
+	LfScene *scene;
+	gfloat feet[3];
+	gfloat yaw;
+	gfloat pitch;
+	guint i;
+
+	if (world == NULL || (scene = lf_world_get_scene(world)) == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	lf_session_get_player_look(self->session, &yaw, &pitch);
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat mid[3];
+
+		if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR ||
+		    !lf_scene_object_get_open(object))
+			continue;
+		lf_scene_object_get_world_bounds(object, lo, hi);
+		mid[0] = (lo[0] + hi[0]) * 0.5f;
+		mid[1] = lo[1];
+		mid[2] = (lo[2] + hi[2]) * 0.5f;
+		if (flat_distance(feet, mid) > DOOR_AHEAD || fabsf(mid[1] - feet[1]) > STEP_HEIGHT)
+			continue;
+		if ((mid[0] - feet[0]) * sinf(yaw * (gfloat)G_PI / 180.0f) +
+		    (mid[2] - feet[2]) * cosf(yaw * (gfloat)G_PI / 180.0f) > 0.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* tries something when the walker made no progress for a while */
 static void
 unstick(LfAgent *self)
@@ -484,9 +828,15 @@ unstick(LfAgent *self)
 	self->stuck_count++;
 	switch (self->stuck_count % 4) {
 	case 1:
-		/* a closed door (or a lever) in front: open it */
+		/* a closed door (or a lever) in front: open it; a locked one
+		 * near: pick or bash it */
 		memset(&result, 0, sizeof(result));
-		lf_session_activate(self->session, &result, NULL);
+		/* M24: an open door in front is not used: that would shut it
+		 * (the walker is held by its swung slab: stepping aside is
+		 * what gets round it) */
+		if (!open_door_in_front(self))
+			lf_session_activate(self->session, &result, NULL);
+		(void)open_locked_door(self, NULL);
 		break;
 	case 2:
 		/* a sill or a low step */
@@ -503,6 +853,526 @@ unstick(LfAgent *self)
 		self->path_age = REPLAN_SECONDS;
 		break;
 	}
+}
+
+/*
+ * open_door_ahead:
+ * Inside: a closed action door between the feet and @corner within
+ * DOOR_AHEAD (its slab's middle, flat; the feet's floor give or take
+ * STEP_HEIGHT) is opened as the player opens one in reach
+ * (lf_activation_activate_object(), so the hook and the messages run;
+ * a locked one is left to open_locked_door()), and waited for while it
+ * swings.  TRUE while the walker should stand: the door was
+ * just used or is moving.
+ */
+static gboolean
+open_door_ahead(
+	LfAgent      *self,
+	const gfloat *feet,
+	const gfloat *corner,
+	gdouble       delta
+){
+	LfWorld *world = agent_world(self);
+	LfActionSystem *actions = lf_session_get_action_system(self->session);
+	LfActivation *activation = lf_session_get_activation(self->session);
+	LfScene *scene;
+	LfSceneObject *best = NULL;
+	gfloat best_d = DOOR_AHEAD;
+	gfloat way[2];
+	gfloat way_length;
+	guint i;
+
+	if (self->door_wait > 0.0)
+		self->door_wait -= delta;
+	if (world == NULL || actions == NULL || activation == NULL ||
+	    lf_world_get_space(world) == LF_SPACE_EXTERIOR || (scene = lf_world_get_scene(world)) == NULL)
+		return FALSE;
+	way[0] = corner[0] - feet[0];
+	way[1] = corner[2] - feet[2];
+	way_length = sqrtf(way[0] * way[0] + way[1] * way[1]);
+	if (way_length < 1e-3f)
+		return FALSE;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat mid[3];
+		gfloat d;
+
+		if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
+			continue;
+		lf_scene_object_get_position(object, mid);
+		if (flat_distance(feet, mid) > DOOR_AHEAD + 2.0f)
+			continue;
+		lf_scene_object_get_world_bounds(object, lo, hi);
+		mid[0] = (lo[0] + hi[0]) * 0.5f;
+		mid[1] = lo[1];
+		mid[2] = (lo[2] + hi[2]) * 0.5f;
+		d = flat_distance(feet, mid);
+		if (d >= best_d || fabsf(mid[1] - feet[1]) > STEP_HEIGHT)
+			continue;
+		/* ahead: toward the corner, not beside or behind the way */
+		if (d > 1e-3f && ((mid[0] - feet[0]) * way[0] + (mid[2] - feet[2]) * way[1]) / (d * way_length) <
+		    DOOR_AHEAD_COS)
+			continue;
+		/* a swinging door is waited for, whichever way it goes */
+		if (lf_action_system_is_moving(actions, object))
+			return TRUE;
+		/* open, or locked: a lock is open_locked_door()'s (in steal
+		 * mode, then a bash), not a use that only says it is locked */
+		if (lf_scene_object_get_open(object) || lf_action_system_get_door_lock(actions, object) > 0)
+			continue;
+		best_d = d;
+		best = object;
+	}
+	if (best == NULL)
+		return FALSE;
+	/* the same closed door again: a lock (open_locked_door()'s), or
+	 * one that does not open; tried again now and then */
+	if (self->door_used == lf_scene_object_get_load_id(best) && self->door_wait > 0.0)
+		return FALSE;
+	/* inside the slab's swing: back off first, then open it */
+	{
+		gfloat hinge[3];
+		gfloat lo[3];
+		gfloat hi[3];
+
+		lf_scene_object_get_position(best, hinge);
+		lf_scene_object_get_local_bounds(best, lo, hi);
+		if (flat_distance(feet, hinge) < MAX(hi[0] - lo[0], hi[2] - lo[2]) + DOOR_SWING_CLEAR &&
+		    self->backed < DOOR_BACK_LIMIT) {
+			self->back_off = DOOR_BACK_OFF;
+			self->backed += delta;
+			return TRUE;
+		}
+	}
+	self->backed = 0.0;
+	{
+		LfActivationResult result;
+
+		memset(&result, 0, sizeof(result));
+		(void)lf_activation_activate_object(activation, best, &result, NULL);
+	}
+	self->door_used = lf_scene_object_get_load_id(best);
+	/* a door that stays shut is left to the stuck handling a while */
+	self->door_wait = lf_action_system_is_moving(actions, best) ? DOOR_RETRY : DOOR_RETRY * 5.0;
+	g_debug("agent: the door %" G_GUINT64_FORMAT " ahead: opened (%s)", self->door_used,
+	        lf_action_system_is_moving(actions, best) ? "swinging" : "still shut");
+	return lf_action_system_is_moving(actions, best);
+}
+
+/*
+ * lf_agent_sight_clear:
+ * Whether the player's capsule walks straight from @feet to @corner:
+ * rays SIGHT_LOW and SIGHT_HIGH above both ends, from the middle and
+ * SIGHT_SIDE to either side, meet nothing (walls, a bevel, a closed
+ * door, the crest of a ramp all hide the corner).
+ */
+gboolean
+lf_agent_sight_clear(
+	LfCollisionWorld *collision,
+	const gfloat     *feet,
+	const gfloat     *corner
+){
+	static const gfloat heights[2] = { SIGHT_LOW, SIGHT_HIGH };
+	gfloat dx;
+	gfloat dz;
+	gfloat length;
+	guint h;
+	gint k;
+
+	g_return_val_if_fail(LF_IS_COLLISION_WORLD(collision), TRUE);
+
+	dx = corner[0] - feet[0];
+	dz = corner[2] - feet[2];
+	length = sqrtf(dx * dx + dz * dz);
+	if (length < 1e-3f)
+		return TRUE;
+	for (h = 0; h < G_N_ELEMENTS(heights); h++) {
+		for (k = -1; k <= 1; k++) {
+			gfloat origin[3];
+			gfloat direction[3];
+
+			origin[0] = feet[0] + (gfloat)k * (-dz / length) * SIGHT_SIDE;
+			origin[1] = feet[1] + heights[h];
+			origin[2] = feet[2] + (gfloat)k * (dx / length) * SIGHT_SIDE;
+			direction[0] = dx;
+			direction[1] = corner[1] - feet[1];
+			direction[2] = dz;
+			if (lf_collision_world_raycast(collision, origin, direction,
+			                               sqrtf(dx * dx + direction[1] * direction[1] + dz * dz), NULL))
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/*
+ * lf_agent_edge_lean:
+ * The sideways input (positive right) that keeps the capsule on its
+ * floor while it walks along @yaw: EDGE_PUSH away from a side with no
+ * floor under it when the other side has one.
+ */
+gfloat
+lf_agent_edge_lean(
+	LfCollisionWorld *collision,
+	const gfloat     *feet,
+	gdouble           yaw
+){
+	gboolean ground[2];
+	gdouble rad;
+	gint side;
+
+	g_return_val_if_fail(LF_IS_COLLISION_WORLD(collision), 0.0f);
+
+	rad = yaw * G_PI / 180.0;
+	for (side = 0; side < 2; side++) {
+		gfloat sign = side == 0 ? -1.0f : 1.0f;
+		gfloat probe[3];
+
+		/* the motor's right is (-cos, 0, sin) of the yaw */
+		probe[0] = feet[0] - sign * (gfloat)cos(rad) * EDGE_PROBE;
+		probe[1] = feet[1] + EDGE_LIFT;
+		probe[2] = feet[2] + sign * (gfloat)sin(rad) * EDGE_PROBE;
+		ground[side] = lf_collision_world_probe_ground(collision, probe, EDGE_LIFT + EDGE_DROP, NULL);
+	}
+	if (!ground[0] && ground[1])
+		return EDGE_PUSH;
+	if (ground[0] && !ground[1])
+		return -EDGE_PUSH;
+	return 0.0f;
+}
+
+/* =========================================================================
+ * Mechanisms (M24)
+ * ========================================================================= */
+
+static gboolean follow(LfAgent *self, const gfloat *goal, gfloat tolerance, gboolean run, gdouble delta);
+
+/* the middle of an object's box where it stands now */
+static void
+object_middle(
+	LfSceneObject *object,
+	gfloat        *out
+){
+	gfloat lo[3];
+	gfloat hi[3];
+	guint k;
+
+	lf_scene_object_get_world_bounds(object, lo, hi);
+	for (k = 0; k < 3; k++)
+		out[k] = (lo[k] + hi[k]) * 0.5f;
+}
+
+/* whether an action moves its object (a lift, a trapdoor, a moving wall)
+ * or opens a door */
+static gboolean
+moving_action(LfActionKind kind)
+{
+	switch (kind) {
+	case LF_ACTION_KIND_TRANSLATION:
+	case LF_ACTION_KIND_POSITIVE_X:
+	case LF_ACTION_KIND_NEGATIVE_X:
+	case LF_ACTION_KIND_POSITIVE_Y:
+	case LF_ACTION_KIND_NEGATIVE_Y:
+	case LF_ACTION_KIND_POSITIVE_Z:
+	case LF_ACTION_KIND_NEGATIVE_Z:
+	case LF_ACTION_KIND_ROTATION:
+	case LF_ACTION_KIND_UNLOCK_DOOR:
+	case LF_ACTION_KIND_OPEN_DOOR:
+		return TRUE;
+	default:
+		return FALSE;
+	}
+}
+
+/*
+ * chain_reach:
+ * Follows @trigger's action chain (MECH_HOPS deep): TRUE when an object
+ * of it moves or opens a door other than the trigger's own swing, with
+ * the flat distance from @goal to the nearest moved object and whether
+ * one of them stands over the goal's region (*@out_onto).
+ */
+/* whether the goal's region lies under @at (a trapdoor over its shaft,
+ * a lift over its floor), within MECH_DEPTH */
+static gboolean
+over_region(
+	LfNavigator  *grid,
+	const gfloat *at,
+	guint         region
+){
+	gfloat probe[3];
+	gfloat depth;
+
+	if (grid == NULL || region == 0)
+		return FALSE;
+	memcpy(probe, at, sizeof(probe));
+	for (depth = 0.0f; depth <= MECH_DEPTH; depth += 0.5f) {
+		probe[1] = at[1] - depth;
+		if (lf_navigator_get_region(grid, probe) == region)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static gboolean
+chain_reach(
+	LfScene       *scene,
+	LfSceneObject *trigger,
+	const gfloat  *goal,
+	LfNavigator   *grid,
+	guint          goal_region,
+	gboolean      *out_onto,
+	gfloat        *out_distance
+){
+	LfSceneObject *object = trigger;
+	gboolean moves = FALSE;
+	guint hops;
+
+	*out_distance = G_MAXFLOAT;
+	*out_onto = FALSE;
+	for (hops = 0; object != NULL && hops < MECH_HOPS; hops++) {
+		const LfSceneObjectAction *action = lf_scene_object_get_action(object);
+		gfloat at[3];
+
+		if (action == NULL)
+			break;
+		/* a lever's own throw is not the way opened, unless it is the
+		 * only object (a wall that is pushed) */
+		if (moving_action(action->kind) && (object != trigger || action->next_load_id == 0)) {
+			moves = TRUE;
+			object_middle(object, at);
+			*out_distance = MIN(*out_distance, flat_distance(at, goal));
+			if (over_region(grid, at, goal_region))
+				*out_onto = TRUE;
+		}
+		if (action->next_load_id == 0 || action->next_load_id == lf_scene_object_get_load_id(trigger))
+			break;
+		object = lf_scene_find_object(scene, action->next_load_id);
+		if (object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR) {
+			gfloat at2[3];
+
+			moves = TRUE;
+			object_middle(object, at2);
+			*out_distance = MIN(*out_distance, flat_distance(at2, goal));
+			break;
+		}
+	}
+	return moves;
+}
+
+/*
+ * find_mechanism:
+ * A goal with no route: the lever or button (an action object set off
+ * by use, not used by the walker yet) on the walker's side of the
+ * dungeon whose chain moves something, the one whose moved objects lie
+ * nearest the goal first, then the shortest walk; the floor it is used
+ * from in self->mech_at.  FALSE when there is none.
+ */
+static gboolean
+find_mechanism(
+	LfAgent      *self,
+	const gfloat *goal
+){
+	g_autoptr(GError) error = NULL;
+	LfWorld *world = agent_world(self);
+	LfActionSystem *actions = lf_session_get_action_system(self->session);
+	LfNavigator *grid;
+	LfScene *scene;
+	DoorQuery doors;
+	gfloat feet[3];
+	gfloat best_score = G_MAXFLOAT;
+	guint64 best = 0;
+	guint goal_region;
+	guint i;
+
+	if (world == NULL || actions == NULL || (scene = lf_world_get_scene(world)) == NULL ||
+	    lf_world_get_space(world) == LF_SPACE_EXTERIOR)
+		return FALSE;
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	goal_region = lf_navigator_get_region(grid, goal);
+	doors.scene = scene;
+	doors.actions = actions;
+	doors.leaps = TRUE;
+	doors.drops = FALSE;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		g_autofree gfloat *path = NULL;
+		guint64 load_id;
+		gfloat middle[3];
+		gfloat near[3];
+		gfloat to_goal;
+		gfloat length;
+		gfloat score;
+		gboolean onto;
+		guint n;
+		guint k;
+
+		if (object == NULL || lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR ||
+		    lf_scene_object_get_action(object) == NULL ||
+		    !lf_action_system_accepts(actions, object, LF_ACTION_TRIGGER_DIRECT))
+			continue;
+		load_id = lf_scene_object_get_load_id(object);
+		if (g_hash_table_contains(self->used_mechs, &load_id) ||
+		    !chain_reach(scene, object, goal, grid, goal_region, &onto, &to_goal))
+			continue;
+		/* the floor beside it on the walker's side, within an arm's
+		 * reach of its middle */
+		object_middle(object, middle);
+		if (!lf_navigator_project_near(grid, middle, NULL, MECH_REACH, near) ||
+		    fabsf(near[1] + 1.0f - middle[1]) > STEP_HEIGHT) {
+			g_debug("agent:   mechanism %" G_GUINT64_FORMAT ": no floor at hand (%.1f %.1f %.1f)", load_id,
+			        (gdouble)middle[0], (gdouble)middle[1], (gdouble)middle[2]);
+			continue;
+		}
+		path = lf_navigator_find_path(grid, feet, near, 0, door_links, &doors, NULL, &n, NULL);
+		if (path == NULL && flat_distance(feet, near) > MECH_REACH) {
+			g_debug("agent:   mechanism %" G_GUINT64_FORMAT ": no way there", load_id);
+			continue;
+		}
+		length = 0.0f;
+		for (k = 0; path != NULL && k + 6 <= n; k += 3)
+			length += flat_distance(&path[k], &path[k + 3]);
+		g_debug("agent:   mechanism %" G_GUINT64_FORMAT ": onto %d, %.1f m from the goal, %.1f m walk%s",
+		        load_id, onto, (gdouble)to_goal, (gdouble)length, path == NULL ? " (at hand)" : "");
+		/* what opens onto the goal's region first, then the nearest */
+		score = (onto ? 0.0f : 1000.0f + to_goal) + 0.25f * length;
+		if (score < best_score) {
+			best_score = score;
+			best = load_id;
+			memcpy(self->mech_at, near, sizeof(near));
+		}
+	}
+	if (best == 0)
+		return FALSE;
+	self->mech = best;
+	memcpy(self->mech_goal, goal, sizeof(self->mech_goal));
+	self->mech_phase = 1;
+	self->mech_time = 0.0;
+	self->mech_tries++;
+	g_debug("agent: no route; the mechanism %" G_GUINT64_FORMAT " is tried first (%u of %u)", best,
+	        self->mech_tries, MECH_TRIES);
+	return TRUE;
+}
+
+/*
+ * follow_mechanism:
+ * One tick of the walk to the lever (the shared walker toward its
+ * floor), its use (lf_activation_activate_object(), as a player in
+ * reach), and the wait while the dungeon moves.  Then the space's
+ * navigator is baked again where the objects stand now and the goal is
+ * planned afresh.
+ */
+static void
+follow_mechanism(
+	LfAgent  *self,
+	gboolean  run,
+	gdouble   delta
+){
+	LfWorld *world = agent_world(self);
+	LfActionSystem *actions = lf_session_get_action_system(self->session);
+	LfActivation *activation = lf_session_get_activation(self->session);
+	LfSceneObject *object;
+	gfloat middle[3];
+	gfloat feet[3];
+
+	object = world != NULL && lf_world_get_scene(world) != NULL ?
+	         lf_scene_find_object(lf_world_get_scene(world), self->mech) : NULL;
+	if (object == NULL || actions == NULL || activation == NULL) {
+		self->mech = 0;
+		self->mech_phase = 0;
+		return;
+	}
+	object_middle(object, middle);
+	lf_session_get_player_position(self->session, feet);
+	if (self->mech_phase == 1) {
+		gboolean there;
+
+		self->in_mech = TRUE;
+		there = follow(self, self->mech_at, MECH_REACH * 0.5f, run, delta);
+		self->in_mech = FALSE;
+		if (self->status != LF_AGENT_STATUS_RUNNING)
+			return;
+		if (!there && !(flat_distance(feet, middle) <= MECH_REACH && fabsf(feet[1] + 1.0f - middle[1]) < STEP_HEIGHT))
+			return;
+		{
+			LfActivationResult result;
+			guint64 *key;
+
+			stand(self);
+			face(self, middle);
+			memset(&result, 0, sizeof(result));
+			(void)lf_activation_activate_object(activation, object, &result, NULL);
+			key = g_new(guint64, 1);
+			*key = self->mech;
+			g_hash_table_add(self->used_mechs, key);
+			g_debug("agent: the mechanism %" G_GUINT64_FORMAT " used (%s)", self->mech,
+			        lf_enum_to_nick(LF_TYPE_ACTIVATION_OUTCOME, (gint)result.outcome));
+		}
+		self->mech_phase = 2;
+		self->mech_time = 0.0;
+		return;
+	}
+	/* --- the dungeon moving --- */
+	stand(self);
+	self->mech_time += delta;
+	if ((self->mech_time < 0.5 || lf_action_system_get_moving_count(actions) > 0) && self->mech_time < MECH_WAIT)
+		return;
+	lf_navigator_forget_for_world(world);
+	if (self->mech_phase == 2) {
+		/* the way did not open: the lever is thrown back, so the
+		 * dungeon stands as it was found (a lift moved away is a way
+		 * lost) */
+		plan(self, self->mech_goal);
+		if (self->path == NULL && !self->path_direct) {
+			LfActivationResult result;
+
+			memset(&result, 0, sizeof(result));
+			(void)lf_activation_activate_object(activation, object, &result, NULL);
+			g_debug("agent: the mechanism %" G_GUINT64_FORMAT " opened no way: used again", self->mech);
+			self->mech_phase = 3;
+			self->mech_time = 0.0;
+			return;
+		}
+	}
+	self->mech = 0;
+	self->mech_phase = 0;
+	reset_walker(self);
+}
+
+/* M24: the walker is on a leap's climb: the corner it heads for is more
+ * than a drop link's height (LF_NAV_MESH_MAX_DROP) above the one before
+ * it, within LEAP_LEG (flat): a wall the route goes up, not a stair */
+#define LEAP_LEG (1.5f)
+
+static gboolean
+on_climb_leg(LfAgent *self)
+{
+	const gfloat *corner;
+	const gfloat *before;
+
+	if (self->path_direct || self->path == NULL || self->path_index < 3 || self->path_index + 3 > self->path_floats)
+		return FALSE;
+	corner = &self->path[self->path_index];
+	before = &self->path[self->path_index - 3];
+	return corner[1] - before[1] > LF_NAV_MESH_MAX_DROP && flat_distance(corner, before) < LEAP_LEG;
+}
+
+/* on the wall of a leap's climb: the feet are on no floor, so the plan is
+ * kept until the climb ends */
+static gboolean
+climbing_up(LfAgent *self)
+{
+	LfPlayerMotor *motor = lf_session_get_player_motor(self->session);
+	LfMotorMode mode;
+
+	if (motor == NULL || !on_climb_leg(self))
+		return FALSE;
+	mode = lf_player_motor_get_mode(motor);
+	return mode == LF_MOTOR_MODE_CLIMB || mode == LF_MOTOR_MODE_HANG;
 }
 
 /*
@@ -524,6 +1394,11 @@ follow(
 	gdouble yaw;
 	gboolean jump;
 
+	/* --- a lever on the way first (M24) --- */
+	if (self->mech != 0 && !self->in_mech) {
+		follow_mechanism(self, run, delta);
+		return FALSE;
+	}
 	lf_session_get_player_position(self->session, feet);
 	if (flat_distance(feet, goal) <= tolerance && fabsf(feet[1] - goal[1]) < STEP_HEIGHT) {
 		stand(self);
@@ -532,22 +1407,64 @@ follow(
 
 	/* --- the path: planned once, again when stale or the goal moved --- */
 	self->path_age += delta;
-	if ((self->path == NULL && !self->path_direct) || self->path_age >= REPLAN_SECONDS ||
-	    flat_distance(self->path_goal, goal) > REPLAN_MOVED)
+	if ((self->path == NULL && !self->path_direct) ||
+	    ((self->path_age >= REPLAN_SECONDS || flat_distance(self->path_goal, goal) > REPLAN_MOVED) &&
+	     !climbing_up(self)))
 		plan(self, goal);
 	/* plan() cleared path_direct: there is no route and the goal is not a climb */
 	if (!self->path_direct && self->path == NULL) {
+		/* M24: a mechanism may open the way: a lever is walked to and
+		 * used, then the goal planned again (MECH_TRIES a goal) */
+		if (!self->in_mech && self->mech_tries < MECH_TRIES && find_mechanism(self, goal))
+			return FALSE;
 		finish(self, LF_AGENT_STATUS_FAILED, "no path");
 		return FALSE;
 	}
-	while (!self->path_direct && self->path_index + 3 < self->path_floats &&
-	       flat_distance(&self->path[self->path_index], feet) <=
-	       (lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR ? EXT_CORNER : CORNER_REACHED))
+	/* the corner: passed when near; inside, near and the next in sight,
+	 * or at it */
+	while (!self->path_direct && self->path_index + 3 < self->path_floats) {
+		gfloat near;
+
+		near = flat_distance(&self->path[self->path_index], feet);
+		if (lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR) {
+			if (near > EXT_CORNER)
+				break;
+		} else if (near > CORNER_REACHED ||
+		           /* M24: a leap's corner (the top of a climb, the foot of
+		            * a drop) is passed only at its height */
+		           fabsf(self->path[self->path_index + 1] - feet[1]) > LF_NAV_MESH_MAX_DROP ||
+		           (near > CORNER_TIGHT && lf_world_get_collision(agent_world(self)) != NULL &&
+		            !lf_agent_sight_clear(lf_world_get_collision(agent_world(self)), feet,
+		                                  &self->path[self->path_index + 3]))) {
+			break;
+		}
 		self->path_index += 3;
+	}
 	if (self->path_direct)
 		memcpy(corner, goal, sizeof(corner));
 	else
 		memcpy(corner, &self->path[self->path_index], sizeof(corner));
+
+	/* --- a closed door ahead: opened, and waited for while it swings --- */
+	if (lf_world_get_space(agent_world(self)) != LF_SPACE_EXTERIOR &&
+	    open_door_ahead(self, feet, self->path_direct ? goal : corner, delta)) {
+		if (self->back_off > 0.0) {
+			LfMotorInput input;
+
+			/* away from the door, still facing it */
+			self->back_off -= delta;
+			face(self, corner);
+			memset(&input, 0, sizeof(input));
+			input.forward = -1.0f;
+			lf_session_set_player_input(self->session, &input);
+		} else {
+			stand(self);
+			face(self, corner);
+		}
+		self->progress_time = 0.0;
+		memcpy(self->progress_from, feet, sizeof(feet));
+		return FALSE;
+	}
 
 	/* holding a wall whose top is not the goal: forward keeps the climb
 	 * going and the flat stuck test never trips, because the scrape
@@ -561,15 +1478,31 @@ follow(
 		LfMotorMode mode;
 
 		world = agent_world(self);
-		if (world != NULL && lf_world_get_space(world) != LF_SPACE_EXTERIOR) {
+		/* M24: outside too for a walk to a point (walk-to, approach)
+		 * unless the point itself is up there (a door on a landing): a
+		 * walk to a door through a town's streets climbed a house's wall
+		 * and stayed on its top (Daggerfall's streets, "approach: stuck"
+		 * for hours of a brain run).  A waypoint's walk, a fight, the
+		 * loot and the exit keep Daggerfall's climbing outside (Castle
+		 * Daggerfall's landing, tests/play/m8-waypoint.lua) */
+		if (world != NULL && (lf_world_get_space(world) != LF_SPACE_EXTERIOR ||
+		                      (self->goal == LF_AGENT_GOAL_POINT && !self->goal_overhead))) {
 			motor = lf_session_get_player_motor(self->session);
 			mode = motor != NULL ? lf_player_motor_get_mode(motor) : LF_MOTOR_MODE_GROUND;
 			if ((mode == LF_MOTOR_MODE_CLIMB || mode == LF_MOTOR_MODE_HANG) &&
 			    corner[1] <= feet[1] + STEP_HEIGHT) {
 				self->climb_time += delta;
 				if (feet[1] > corner[1] + CLIMB_OVERSHOOT || self->climb_time >= CLIMB_GIVE_UP) {
+					/* M24: a climb up a wall the route does not go up: let
+					 * go and count it as stuck (aside, plan again); only
+					 * STUCK_GIVE_UP of them fail the goal */
 					stand(self);
-					finish(self, LF_AGENT_STATUS_FAILED, "stuck");
+					self->climb_time = 0.0;
+					if (self->stuck_count >= STUCK_GIVE_UP) {
+						finish(self, LF_AGENT_STATUS_FAILED, "stuck");
+						return FALSE;
+					}
+					unstick(self);
 					return FALSE;
 				}
 			} else {
@@ -578,17 +1511,37 @@ follow(
 		}
 	}
 
-	/* --- progress: stuck after a second without a quarter metre --- */
+	/* --- progress: stuck after a second without a quarter metre (M24:
+	 * on a leap's climb, a new height counts too: the wall moves no metre
+	 * flat, and a climb that slips back has to beat its best) --- */
 	self->progress_time += delta;
 	if (self->progress_time >= STUCK_WINDOW) {
-		if (flat_distance(feet, self->progress_from) < STUCK_DISTANCE) {
+		gfloat moved;
+
+		moved = flat_distance(feet, self->progress_from);
+		if (!on_climb_leg(self) || corner[1] <= feet[1] + 1.0f) {
+			self->climb_best = feet[1];
+		} else if (feet[1] > self->climb_best + STUCK_DISTANCE) {
+			moved += feet[1] - self->climb_best;
+			self->climb_best = feet[1];
+		}
+		if (moved < STUCK_DISTANCE &&
+		    self->bashes < BASH_GIVE_UP && open_locked_door(self, corner)) {
+			/* M24: a lesser lock ahead holds the walker: a try at it a
+			 * stuck second (picked once a Lockpicking level, then bashed),
+			 * as a player keeps hitting it; not counted as stuck */
+			self->bashes++;
+		} else if (moved < STUCK_DISTANCE) {
 			if (self->stuck_count >= STUCK_GIVE_UP) {
 				finish(self, LF_AGENT_STATUS_FAILED, "stuck");
 				return FALSE;
 			}
-			g_debug("agent: no progress at %.2f %.2f %.2f towards %.2f %.2f %.2f (corner %u of %u, straight %d)",
+			g_debug("agent: no progress at %.2f %.2f %.2f towards %.2f %.2f %.2f (corner %u of %u, straight %d, %s)",
 			        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2], (gdouble)corner[0], (gdouble)corner[1],
-			        (gdouble)corner[2], self->path_index / 3, self->path_floats / 3, self->path_direct);
+			        (gdouble)corner[2], self->path_index / 3, self->path_floats / 3, self->path_direct,
+			        lf_session_get_player_motor(self->session) != NULL ?
+			        lf_enum_to_nick(LF_TYPE_MOTOR_MODE,
+			                        (gint)lf_player_motor_get_mode(lf_session_get_player_motor(self->session))) : "-");
 			unstick(self);
 		} else if (self->stuck_count > 0) {
 			self->stuck_count--;
@@ -606,6 +1559,13 @@ follow(
 	if (self->sidestep > 0.0) {
 		self->sidestep -= delta;
 		walk_yaw(self, yaw, self->sidestep_dir, run, jump);
+		return FALSE;
+	}
+	/* inside, on a planned route and short of its corner: lean off the
+	 * edges and the walls */
+	if (!self->path_direct && lf_world_get_space(agent_world(self)) != LF_SPACE_EXTERIOR &&
+	    lf_world_get_collision(agent_world(self)) != NULL && flat_distance(feet, corner) > CORNER_REACHED) {
+		walk_yaw(self, yaw, lf_agent_edge_lean(lf_world_get_collision(agent_world(self)), feet, yaw), run, jump);
 		return FALSE;
 	}
 	walk_yaw(self, yaw, 0.0f, run, jump);
@@ -643,7 +1603,8 @@ exit_door(
 /*
  * go_through:
  * Within DOOR_REACH of @door: face its middle and activate.  TRUE when
- * the activation changed the space (the caller then continues there).
+ * the activation changed the space (the caller then continues there),
+ * or when a locked building's door failed the goal ("locked").
  */
 static gboolean
 go_through(
@@ -659,6 +1620,31 @@ go_through(
 	memset(&result, 0, sizeof(result));
 	if (!lf_session_activate(self->session, &result, NULL))
 		return FALSE;
+	/* M24: a building whose door is locked now (a house's is always,
+	 * HOUSE1; a quest's residence in a manor): its lock is picked in
+	 * steal mode as a player would (the crime system: one try per
+	 * Lockpicking level, a crime when seen).  Still locked, the goal
+	 * fails "locked" at once instead of standing at the door until it
+	 * times out */
+	if (result.outcome == LF_ACTIVATION_OUTCOME_DOOR_LOCKED &&
+	    lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR) {
+		LfActivation *activation = lf_session_get_activation(self->session);
+
+		if (activation != NULL) {
+			LfActivationMode mode = lf_activation_get_mode(activation);
+
+			lf_activation_set_mode(activation, LF_ACTIVATION_MODE_STEAL);
+			memset(&result, 0, sizeof(result));
+			(void)lf_session_activate(self->session, &result, NULL);
+			lf_activation_set_mode(activation, mode);
+		}
+		if (lf_world_get_space(agent_world(self)) == before &&
+		    result.outcome != LF_ACTIVATION_OUTCOME_ENTERED_BUILDING) {
+			g_debug("agent: the building's door is locked and its lock was not picked");
+			finish(self, LF_AGENT_STATUS_FAILED, "locked");
+			return TRUE;
+		}
+	}
 	return lf_world_get_space(agent_world(self)) != before ||
 	       result.outcome == LF_ACTIVATION_OUTCOME_EXITED ||
 	       result.outcome == LF_ACTIVATION_OUTCOME_ENTERED_BUILDING;
@@ -673,6 +1659,10 @@ tick_point(
 	LfAgent *self,
 	gdouble  delta
 ){
+	gfloat feet[3];
+
+	lf_session_get_player_position(self->session, feet);
+	self->goal_overhead = self->target[1] > feet[1] + STEP_HEIGHT;
 	if (follow(self, self->target, self->tolerance, self->run, delta))
 		finish(self, LF_AGENT_STATUS_DONE, NULL);
 }
@@ -913,6 +1903,18 @@ nearest_foe(LfAgent *self)
 	return best;
 }
 
+/* TRUE while a spell holds the player still (LF_ENTITY_EFFECT_FLAGS_PARALYZED) */
+static gboolean
+player_paralyzed(LfAgent *self)
+{
+	LfPlayer *player;
+	LfEffectManager *effects;
+
+	player = lf_session_get_player(self->session);
+	effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
+}
+
 static void
 tick_fight(
 	LfAgent *self,
@@ -968,6 +1970,12 @@ tick_fight(
 	 * out of reach (a flyer), much later when the swings only miss --- */
 	lf_session_get_player_position(self->session, feet);
 	lf_entity_get_position(self->foe, position);
+	/* M24: a paralyzed player (a ghost's spell) swings at nothing: the
+	 * clocks wait for the paralysis to end */
+	if (player_paralyzed(self)) {
+		stand(self);
+		return;
+	}
 	self->foe_unhurt += delta;
 	if (flat_distance(feet, position) > SWING_DISTANCE * 1.5f ||
 	    fabsf(position[1] - feet[1]) > FOE_REACH_HEIGHT)
@@ -1102,7 +2110,9 @@ on_tick(
 	delta = lf_hook_event_get_double(event, "delta", lf_session_get_fixed_dt(self->session));
 	if (!isfinite(delta) || delta <= 0.0)
 		delta = 1.0 / 60.0;
-	self->elapsed += delta;
+	/* a paralysis holds the goal's clock too (M24) */
+	if (!player_paralyzed(self))
+		self->elapsed += delta;
 	if (self->elapsed > self->timeout) {
 		finish(self, LF_AGENT_STATUS_FAILED, "timed out");
 		return FALSE;
@@ -1355,6 +2365,7 @@ lf_agent_finalize(GObject *object)
 	g_free(self->path);
 	g_free(self->autoplay_owner);
 	g_hash_table_unref(self->looted_piles);
+	g_hash_table_unref(self->used_mechs);
 	g_hash_table_unref(self->ignored_foes);
 	G_OBJECT_CLASS(lf_agent_parent_class)->finalize(object);
 }
@@ -1406,6 +2417,7 @@ lf_agent_init(LfAgent *self)
 	self->run = TRUE;
 	self->timeout = LF_AGENT_DEFAULT_TIMEOUT;
 	self->looted_piles = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->used_mechs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->ignored_foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, NULL);
 }
 

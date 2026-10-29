@@ -950,6 +950,10 @@ test_machine_main_flow(void)
 
 	/* start-up */
 	ticks(machine, 1);
+	/* M24: the inn is the running quest's site (a house there is unlocked) */
+	g_assert_true(lf_quest_machine_is_building_site(machine, 100 + (gint)inn, 200, -1));
+	g_assert_false(lf_quest_machine_is_building_site(machine, 100 + (gint)inn, 201, -1));
+	g_assert_false(lf_quest_machine_is_building_site(machine, 100 + (gint)inn, 200, 7));
 	lf_tqm_world_assert_logged(world, "give:lantern:-:silently");
 	lf_tqm_world_assert_logged(world, "place:rats:Site-inn:-1");
 	g_assert_true(lf_quest_machine_get_clock(machine, uid, "deadline", &running, &remaining));
@@ -1037,6 +1041,7 @@ test_machine_main_flow(void)
 	g_assert_cmpint(lf_quest_machine_get_status(machine, sub), ==, LF_QUEST_STATUS_ACTIVE);
 	ticks(machine, 3);
 	g_assert_cmpint(lf_quest_machine_get_status(machine, uid), ==, LF_QUEST_STATUS_TOMBSTONED);
+	g_assert_false(lf_quest_machine_is_building_site(machine, 100 + (gint)inn, 200, -1));
 	lf_tqm_world_assert_logged(world, "ended:TQMAIN");
 	lf_tqm_world_assert_logged(world, "talk:rumor:-:-:-:1007");
 	g_assert_cmpuint(lf_quest_machine_find_quest(machine, "TQMAIN"), ==, 0);

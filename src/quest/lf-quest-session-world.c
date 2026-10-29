@@ -2410,9 +2410,13 @@ world_get_travel_minutes(
 	if (self->session == NULL || site->map_x < 0 || site->map_y < 0 ||
 	    !lf_travel_get_player_pixel(self->session, &x, &y))
 		return -1;
+	/* Clock's CalculateTravelTime(position, true, false, false, false,
+	 * false): cautious, camping, on foot (lf_travel_options_init() would
+	 * leave the ship on, whose sea crossings shorten every quest's clock) */
 	lf_travel_options_init(&options);
 	options.speed_cautious = TRUE;
-	options.sleep_inn = TRUE;
+	options.sleep_inn = FALSE;
+	options.travel_ship = FALSE;
 	return lf_travel_time_calculate(maps(self), x, y, site->map_x, site->map_y, &options, NULL);
 }
 
@@ -3906,6 +3910,25 @@ lf_quest_session_world_is_quest_item(
 	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
 
 	return item_resource_of(self, lf_item_get_uid(item), &uid, &resource);
+}
+
+gboolean
+lf_quest_session_world_get_item_run(
+	LfQuestSessionWorld *self,
+	LfItem              *item,
+	guint64             *out_uid
+){
+	guint64 uid;
+	guint resource;
+
+	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	if (!item_resource_of(self, lf_item_get_uid(item), &uid, &resource))
+		return FALSE;
+	if (out_uid != NULL)
+		*out_uid = uid;
+	return TRUE;
 }
 
 /* the entries of a notebook page, each joined with newlines */

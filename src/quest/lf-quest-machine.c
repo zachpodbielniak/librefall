@@ -1768,6 +1768,39 @@ lf_quest_machine_get_binding(
 }
 
 gboolean
+lf_quest_machine_is_building_site(
+	LfQuestMachine *self,
+	gint            map_x,
+	gint            map_y,
+	gint            building
+){
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_MACHINE(self), FALSE);
+
+	for (i = 0; i < self->runs->len; i++) {
+		LfQuestRun *run = (LfQuestRun *)g_ptr_array_index(self->runs, i);
+		guint r;
+
+		if (!run->started || !run->bound || run->complete || run->tombstoned || run->suspended)
+			continue;
+		for (r = 0; r < lf_quest_get_resource_count(run->quest); r++) {
+			const LfQuestBinding *site = &run->resources[r].binding;
+
+			LfQuestResourceKind kind = lf_quest_get_resource(run->quest, r)->kind;
+
+			/* a place, or a person who stands in a building (the house
+			 * the quest put them in) */
+			if ((kind == LF_QUEST_RESOURCE_PLACE || kind == LF_QUEST_RESOURCE_PERSON) &&
+			    site->site_kind == LF_QUEST_SITE_BUILDING && site->building == building &&
+			    site->map_x == map_x && site->map_y == map_y)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+gboolean
 lf_quest_machine_get_clock(
 	LfQuestMachine *self,
 	guint64         uid,

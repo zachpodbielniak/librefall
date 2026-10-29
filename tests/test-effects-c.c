@@ -1136,6 +1136,32 @@ test_diseases_daily(void)
 		check_disease_day((LfDisease)i);
 }
 
+/* a live attribute at 0 kills (DFU UpdateEntityMods), but not a player
+ * in god mode (DFU's SetHealth(0) refuses) */
+static void
+test_disease_god_mode(void)
+{
+	Fx fx;
+	gboolean god;
+	guint i;
+
+	for (god = FALSE; god <= TRUE; god++) {
+		fx_init(&fx);
+		lf_player_set_god_mode(fx.player, god);
+		g_assert_nonnull(fx_assign(&fx, LF_BUNDLE_TYPE_DISEASE, "Disease-Plague"));
+		/* the health kept up: only the attributes drain */
+		for (i = 0; i < 400 && !lf_entity_is_dead(fx.host); i++) {
+			fx_advance(&fx, 1440);
+			lf_entity_set_health(fx.host, 200);
+		}
+		if (god)
+			g_assert_false(lf_entity_is_dead(fx.host));
+		else
+			g_assert_true(lf_entity_is_dead(fx.host));
+		fx_clear(&fx);
+	}
+}
+
 static void
 test_disease_rules(void)
 {
@@ -1764,6 +1790,7 @@ main(
 	g_test_add_func("/effects-c/special/lycanthropy", test_lycanthropy);
 	g_test_add_func("/effects-c/diseases/daily", test_diseases_daily);
 	g_test_add_func("/effects-c/diseases/rules", test_disease_rules);
+	g_test_add_func("/effects-c/diseases/god-mode", test_disease_god_mode);
 	g_test_add_func("/effects-c/diseases/infections", test_infections);
 	g_test_add_func("/effects-c/poisons/all", test_poisons);
 	g_test_add_func("/effects-c/poisons/payloads", test_poison_payloads);

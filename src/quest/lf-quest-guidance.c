@@ -334,7 +334,9 @@ resource_name(
  * placed_site:
  * Where the run put a person, item or foe: the place of its last
  * completed "place npc / item / foe" action; for a person without one,
- * its own binding when that names a site (its home).  FALSE when none.
+ * its own binding when that names a site (its home), once a "create
+ * npc" of them has run (X0C00Y00's contact is created only when its foe
+ * is dead: before that nobody stands there).  FALSE when none.
  */
 static gboolean
 placed_site(
@@ -343,14 +345,19 @@ placed_site(
 	LfQuestBinding *out
 ){
 	const LfQuestBinding *found;
+	gboolean created;
 	guint i;
 
 	found = NULL;
+	created = TRUE;
 	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
 		const LfQuestAction *action;
 		gint place;
 
 		action = lf_quest_get_action(run->quest, i);
+		if (action->op == LF_QUEST_OP_CREATE_NPC && arg_resource(action, 0) == resource &&
+		    !run->actions[action->index].complete)
+			created = FALSE;
 		if (action->op != LF_QUEST_OP_PLACE_NPC && action->op != LF_QUEST_OP_PLACE_ITEM &&
 		    action->op != LF_QUEST_OP_PLACE_FOE)
 			continue;
@@ -362,7 +369,7 @@ placed_site(
 		    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
 			found = &run->resources[place].binding;
 	}
-	if (found == NULL && resource >= 0 &&
+	if (found == NULL && created && resource >= 0 &&
 	    lf_quest_get_resource(run->quest, (guint)resource)->kind == LF_QUEST_RESOURCE_PERSON &&
 	    run->resources[resource].bound &&
 	    run->resources[resource].binding.site_kind != LF_QUEST_SITE_NONE)
@@ -787,6 +794,7 @@ struct _LfQuestGuidance {
 	PathCache         path;
 	LfRoadRoute      *route;        /* the roads' route of the travel step, owned */
 	gint              route_to[2];  /* its destination pixel */
+	gint              no_route[4];  /* from x, y to x, y the roads have no route for (-1: none) */
 	gboolean          roads_tried;  /* lf_journey_ensure_roads() was asked for */
 	GHashTable       *prompts;      /* prompt id (guint) -> PromptText: the open questions' words */
 	gboolean          replay;       /* restored prompts are shown again on the next tick */
@@ -914,6 +922,7 @@ lf_quest_guidance_init(LfQuestGuidance *self)
 	self->in_log = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->chosen = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
 	self->tier = -1;
+	self->no_route[0] = self->no_route[1] = self->no_route[2] = self->no_route[3] = -1;
 	self->sources = g_ptr_array_new_with_free_func(g_object_unref);
 	self->source_ids = g_array_new(FALSE, FALSE, sizeof(gulong));
 }
@@ -2332,6 +2341,12 @@ travel_point(
 			}
 		}
 	}
+	/* a search that found no route (across the sea) is not run again
+	 * from the same pixel to the same goal: it is dear, and the guidance
+	 * asks every tick */
+	if (here == G_MAXUINT && self->route == NULL && self->no_route[0] == px && self->no_route[1] == py &&
+	    self->no_route[2] == site->map_x && self->no_route[3] == site->map_y)
+		return location_point(self, site, out);
 	if (here == G_MAXUINT) {
 		g_autoptr(GError) error = NULL;
 
@@ -2340,8 +2355,13 @@ travel_point(
 		self->route_to[0] = site->map_x;
 		self->route_to[1] = site->map_y;
 		here = 0;
-		if (self->route == NULL)
+		if (self->route == NULL) {
+			self->no_route[0] = px;
+			self->no_route[1] = py;
+			self->no_route[2] = site->map_x;
+			self->no_route[3] = site->map_y;
 			return location_point(self, site, out);
+		}
 	}
 
 	/* --- the next pixel after the player's --- */
@@ -2515,8 +2535,9 @@ typedef struct {
 	LfActionSystem *actions;   /* nullable */
 } DoorQuery;
 
-/* the walk grid's door links: action doors the walker can open (a locked
- * closed door is a wall; nobody here picks locks) */
+/* the walk grid's door links: action doors the walker can open (a door
+ * magically held is a wall; a lesser lock is picked or bashed) and action
+ * objects it uses to pass (a moving wall) */
 static gboolean
 door_links(
 	guint64  load_id,
@@ -2527,10 +2548,14 @@ door_links(
 
 	query = (DoorQuery *)user_data;
 	object = lf_scene_find_object(query->scene, load_id);
+	if (object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION)
+		return TRUE;
 	if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
 		return FALSE;
+	/* M24: as the agent walks (lf-agent.c door_links()): a lock below the
+	 * magic hold is picked or bashed, so the way goes through it */
 	return query->actions == NULL || lf_action_system_is_open(query->actions, object) ||
-	       lf_action_system_get_door_lock(query->actions, object) <= 0;
+	       lf_action_system_get_door_lock(query->actions, object) < LF_ACTION_DOOR_MAGIC_LOCK;
 }
 
 static gfloat

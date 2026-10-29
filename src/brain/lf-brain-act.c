@@ -21,6 +21,7 @@
 
 #include "brain/lf-brain-private.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "scripting/lf-script-api-private.h"
@@ -41,6 +42,7 @@ typedef struct {
 	InternalFunc  internal;
 	gchar        *arg;
 	gint64        number;
+	gboolean      optional;  /* its failure goes on to the next step */
 } BrainStep;
 
 /* the hands' state, object data of the brain */
@@ -55,6 +57,7 @@ typedef struct {
 	guint           retries;   /* walks retried after "no path" this action */
 	guint64         door;      /* the door the action walks to, 0 none */
 	gboolean        clicked;   /* an activate of the action was consumed (a quest's click) */
+	gboolean        optional;  /* the step running may fail (BrainStep.optional) */
 } BrainHands;
 
 #define HANDS_KEY "lf-brain-hands"
@@ -124,6 +127,24 @@ push_internal(
 	step->arg = g_strdup(arg);
 	step->number = number;
 	g_queue_push_tail(&hands->steps, step);
+}
+
+/* as push_internal(), at the head: the step runs next */
+static void
+push_internal_head(
+	BrainHands   *hands,
+	const gchar  *name,
+	InternalFunc  func,
+	const gchar  *arg,
+	gint64        number
+){
+	BrainStep *step = g_new0(BrainStep, 1);
+
+	step->name = g_strdup(name);
+	step->internal = func;
+	step->arg = g_strdup(arg);
+	step->number = number;
+	g_queue_push_head(&hands->steps, step);
 }
 
 static JsonObject *
@@ -221,6 +242,197 @@ step_join(
 	return TRUE;
 }
 
+/* the guild's training service (the guild window's Training button):
+ * @number the skill, @arg the guild's name; the brain stands in its hall */
+static gboolean
+step_train(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	gint faction;
+
+	if (economy == NULL || arg == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "train: no trainer");
+		return FALSE;
+	}
+	faction = lf_faction_table_find(lf_session_get_factions(session), arg);
+	if (!lf_economy_train(economy, (LfSkill)number, faction, error))
+		return FALSE;
+	g_message("brain: trained %s at %s", lf_skill_get_display_name((LfSkill)number), arg);
+	return TRUE;
+}
+
+/* the unworn weapons and armour carried, each sold through the control
+ * layer's "sell" (the store's own price, the trade window's rules); the
+ * weapon put away for a fist fight is kept */
+static gboolean
+step_sell(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	BrainHands *hands = hands_of(self);
+	LfSession *session = lf_brain_get_session(self);
+	LfPlayer *player = lf_session_get_player(session);
+	LfItemCollection *items = player != NULL ? lf_entity_get_items(LF_ENTITY(player)) : NULL;
+	LfEquipTable *table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+	guint queued = 0;
+	guint i;
+
+	(void)arg;
+	(void)number;
+	for (i = 0; items != NULL && table != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		g_autofree gchar *uid = NULL;
+		BrainStep *sell;
+
+		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+			continue;
+		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
+		    (guint64)lf_item_get_uid(item) == lf_brain_get_memory(self)->stowed)
+			continue;
+		uid = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)lf_item_get_uid(item));
+		sell = g_new0(BrainStep, 1);
+		sell->name = g_strdup("sell");
+		sell->params = params_string("item", uid);
+		/* one the store will not take: the next */
+		sell->optional = TRUE;
+		g_queue_push_tail(&hands->steps, sell);
+		queued++;
+	}
+	if (queued == 0) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "sell: nothing the store buys");
+		return FALSE;
+	}
+	g_message("brain: %u pieces to sell", queued);
+	return TRUE;
+}
+
+/* a loan of @number gold from the bank of the region the brain stands in
+ * (the banking window's loan, lf_bank_transact()) */
+static gboolean
+step_borrow(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	LfWorld *world = lf_session_get_world(session);
+	gint region;
+
+	(void)arg;
+	if (economy == NULL || lf_economy_get_bank(economy) == NULL || world == NULL ||
+	    lf_world_get_location(world) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "borrow: no bank here");
+		return FALSE;
+	}
+	region = (gint)lf_location_get_region_index(lf_world_get_location(world));
+	if (!lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_LOAN, region, (gint)number, error))
+		return FALSE;
+	/* the loan goes to the account; trips and lessons are paid from the
+	 * purse: it is drawn (a smaller sum when the purse's weight refuses) */
+	{
+		g_autoptr(GError) local = NULL;
+
+		if (!lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, region,
+		                      (gint)number, &local)) {
+			g_clear_error(&local);
+			(void)lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_WITHDRAW_GOLD, region,
+			                       (gint)number / 3, &local);
+		}
+	}
+	g_message("brain: borrowed %" G_GINT64_FORMAT " gold", number);
+	return TRUE;
+}
+
+/* the run @number's item carried (the one named @arg, else its first)
+ * put down at the player's feet, as the inventory's drop does: the
+ * quest's "dropped at" condition takes it */
+static gboolean
+step_drop(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfQuestSessionWorld *quest_world = lf_session_get_quest_world(session);
+	LfLootSystem *loot = lf_session_get_loot(session);
+	LfPlayer *player = lf_session_get_player(session);
+	LfItemCollection *items = player != NULL ? lf_entity_get_items(LF_ENTITY(player)) : NULL;
+	LfItem *chosen = NULL;
+	gfloat feet[3];
+	guint i;
+
+	for (i = 0; quest_world != NULL && items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		guint64 run = 0;
+		g_autofree gchar *name = NULL;
+
+		if (item == NULL || !lf_quest_session_world_get_item_run(quest_world, item, &run) || run != (guint64)number)
+			continue;
+		name = lf_item_get_name(item);
+		if (chosen == NULL || (arg != NULL && name != NULL && g_strrstr(name, arg) != NULL))
+			chosen = item;
+	}
+	if (chosen == NULL || loot == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "drop: no item of the quest carried");
+		return FALSE;
+	}
+	lf_session_get_player_position(session, feet);
+	if (lf_loot_system_drop(loot, chosen, feet) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "drop: the item would not go down");
+		return FALSE;
+	}
+	g_message("brain: put the quest's item down");
+	return TRUE;
+}
+
+/* a gift at the temple the brain stands in: @arg its name, @number the gold */
+static gboolean
+step_donate(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfGuildManager *guilds = lf_session_get_guilds(session);
+	gint faction;
+
+	if (guilds == NULL || arg == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "donate: no temple");
+		return FALSE;
+	}
+	faction = lf_faction_table_find(lf_session_get_factions(session), arg);
+	if (!lf_guild_manager_donate(guilds, session, faction, (gint)number, error))
+		return FALSE;
+	g_message("brain: gave %" G_GINT64_FORMAT " gold to %s", number, arg);
+	return TRUE;
+}
+
+/* the agent's travel mode (@number an LfAgentTravel): walk the roads
+ * across the map, or stop at a trip for the brain to take */
+static gboolean
+step_travel_mode(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	(void)arg;
+	(void)error;
+	lf_agent_set_travel(lf_agent_ensure_for_session(lf_brain_get_session(self)), (LfAgentTravel)number);
+	return TRUE;
+}
+
 /* answers the prompt the brain holds: @number the button */
 static gboolean
 step_answer(
@@ -286,7 +498,9 @@ step_find_door(
 	BrainHands *hands = hands_of(self);
 	gfloat feet[3];
 	gfloat best_d = -1.0f;
+	gfloat tried_d = -1.0f;
 	guint64 best = 0;
+	guint64 tried = 0;
 	guint i;
 
 	if (lf_session_get_world(session) == NULL || buildings == NULL) {
@@ -318,32 +532,73 @@ step_find_door(
 		packed = lf_building_directory_make_key(key->block_x, key->block_y, key->record);
 		info = lf_building_directory_lookup(buildings, packed);
 		display = lf_building_directory_get_display_name(buildings, packed);
-		/* "@tavern": any tavern, the nearest */
+		/* "@tavern": any tavern, the nearest; "@store": a general store
+		 * or a pawn shop (they buy weapons and armour) */
 		if (g_strcmp0(arg, "@tavern") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TAVERN)
+				continue;
+		} else if (g_strcmp0(arg, "@bank") == 0) {
+			if (info == NULL || info->building_type != LF_BUILDING_TYPE_BANK)
+				continue;
+		} else if (g_strcmp0(arg, "@store") == 0) {
+			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_GENERAL_STORE &&
+			                     info->building_type != LF_BUILDING_TYPE_PAWN_SHOP))
 				continue;
 		} else if (!((info != NULL && number > 0 && info->faction_id == (gint)number &&
 		       (info->building_type == LF_BUILDING_TYPE_GUILD_HALL || info->building_type == LF_BUILDING_TYPE_TEMPLE)) ||
 		      (display != NULL && arg != NULL && g_strrstr(display, arg) != NULL)))
 			continue;
 candidate:
-		/* a door the brain could not reach before: another one */
+		lf_script_object_center(ref, center);
+		dx = center[0] - feet[0];
+		dz = center[2] - feet[2];
+		/* a door the brain could not reach before: another one (the
+		 * nearest of those kept, in case no other is left) */
 		{
 			g_autofree gchar *key = g_strdup_printf("door:%" G_GUINT64_FORMAT,
 			                                        (guint64)lf_scene_object_get_load_id(ref->object));
 
-			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key))
+			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key)) {
+				if (tried_d < 0.0f || dx * dx + dz * dz < tried_d) {
+					tried_d = dx * dx + dz * dz;
+					tried = lf_scene_object_get_load_id(ref->object);
+				}
 				continue;
+			}
 		}
-		lf_script_object_center(ref, center);
-		dx = center[0] - feet[0];
-		dz = center[2] - feet[2];
 		if (best_d < 0.0f || dx * dx + dz * dz < best_d) {
 			best_d = dx * dx + dz * dz;
 			best = lf_scene_object_get_load_id(ref->object);
 		}
 	}
+	/* every door of it tried: the nearest again (a walk that stuck once
+	 * may pass the next time), forgotten as tried */
+	if (best == 0 && tried != 0) {
+		g_autofree gchar *key = g_strdup_printf("door:%" G_GUINT64_FORMAT, (guint64)tried);
+
+		g_hash_table_remove(lf_brain_get_memory(self)->asked, key);
+		best = tried;
+	}
 	if (best == 0) {
+		/* away from the streets (run from a wraith, the town's edge): to
+		 * the middle of the town, then the doors once more */
+		if (hands->retries < 1 && lf_world_get_space(lf_session_get_world(session)) == LF_SPACE_EXTERIOR) {
+			BrainStep *again = g_new0(BrainStep, 1);
+			BrainStep *middle = g_new0(BrainStep, 1);
+			JsonObject *params = json_object_new();
+
+			hands->retries++;
+			again->name = g_strdup("find-door");
+			again->internal = step_find_door;
+			again->arg = g_strdup(arg);
+			again->number = number;
+			json_object_set_boolean_member(params, "town", TRUE);
+			middle->name = g_strdup("exit");
+			middle->params = params;
+			g_queue_push_head(&hands->steps, again);
+			g_queue_push_head(&hands->steps, middle);
+			return TRUE;
+		}
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "enter: no door of %s has streamed in", arg);
 		return FALSE;
 	}
@@ -696,6 +951,68 @@ step_find_item(
 	return TRUE;
 }
 
+/* the guard's question answered (@number 1: surrender) */
+static gboolean
+step_surrender(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfCrimeSystem *crime = lf_session_get_crime(session);
+
+	(void)arg;
+	lf_brain_forget_crime_asks(self);
+	if (crime == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "surrender: no law here");
+		return FALSE;
+	}
+	(void)lf_crime_system_answer_surrender(crime, session, number != 0, error);
+	return error == NULL || *error == NULL;
+}
+
+/* the court: the plea @number, the sentence served */
+static gboolean
+step_court(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfSentence sentence;
+
+	(void)arg;
+	lf_brain_forget_crime_asks(self);
+	memset(&sentence, 0, sizeof sentence);
+	if (!lf_court_sentence(session, (LfCourtPlea)number, &sentence, error))
+		return FALSE;
+	return lf_court_apply(session, &sentence, error);
+}
+
+/* the question's typed answer */
+static gboolean
+step_reply(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfMainQuest *main_quest = lf_session_get_main_quest(lf_brain_get_session(self));
+
+	(void)number;
+	if (main_quest == NULL || lf_main_quest_get_question(main_quest) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "reply: no question waits");
+		return FALSE;
+	}
+	if (!lf_main_quest_answer(main_quest, arg)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "reply: '%s' was not the answer", arg);
+		return FALSE;
+	}
+	return TRUE;
+}
+
 /* =========================================================================
  * Building the steps
  * ========================================================================= */
@@ -713,6 +1030,46 @@ push_follow(
 	push_command(hands, "follow-waypoint", params);
 }
 
+/*
+ * end_stray_talk:
+ * A conversation open while the action does not talk (a click on a
+ * passer-by left open, the walker using the person it faces when it
+ * stands stuck) holds the player and the foes still: it is ended.  The
+ * actions that talk (work asked for, a person met, a prompt or a
+ * question answered, the court) keep theirs.
+ */
+static void
+end_stray_talk(
+	LfBrain    *self,
+	BrainHands *hands
+){
+	LfTalkManager *talk;
+
+	switch (hands->kind) {
+	case LF_BRAIN_ACTION_ASK_WORK:
+	case LF_BRAIN_ACTION_MEET:
+	case LF_BRAIN_ACTION_ANSWER:
+	case LF_BRAIN_ACTION_REPLY:
+	case LF_BRAIN_ACTION_SURRENDER:
+	case LF_BRAIN_ACTION_COURT:
+	case LF_BRAIN_ACTION_CRIME:
+	case LF_BRAIN_ACTION_SUMMON:
+	case LF_BRAIN_ACTION_JOIN:
+	case LF_BRAIN_ACTION_TRAIN:
+	case LF_BRAIN_ACTION_DONATE:
+	case LF_BRAIN_ACTION_SELL:
+	case LF_BRAIN_ACTION_BORROW:
+		return;
+	default:
+		break;
+	}
+	talk = lf_session_get_talk(lf_brain_get_session(self));
+	if (talk != NULL && lf_talk_manager_get_npc(talk) != NULL) {
+		g_message("brain: a conversation open during %s is ended", lf_brain_action_kind_nick(hands->kind));
+		lf_talk_manager_end(talk);
+	}
+}
+
 gboolean
 lf_brain_act(
 	LfBrain              *self,
@@ -724,6 +1081,7 @@ lf_brain_act(
 
 	lf_brain_act_cancel(self);
 	hands->kind = action->kind;
+	end_stray_talk(self, hands);
 	hands->uid = 0;
 	hands->kills = 0;
 	hands->in_town = g_strcmp0(action->extra, "town") == 0;
@@ -740,18 +1098,26 @@ lf_brain_act(
 
 		if (action->extra != NULL)
 			json_object_set_string_member(params, "region", action->extra);
+		/* a quest's clock counts the trip: the fastest one (reckless, camping) */
+		json_object_set_string_member(params, "options", "fast,camp");
 		push_command(hands, "travel", params);
 		break;
 	}
-	case LF_BRAIN_ACTION_FIGHT:
-		push_command(hands, "fight", params_number("radius", LF_BRAIN_FIGHT_RADIUS + 4.0));
+	case LF_BRAIN_ACTION_FIGHT: {
+		/* a strong foe (a Daedroth) takes longer than two minutes; the
+		 * fight goes on while any foe would refuse a trip (its range) */
+		JsonObject *params = params_number("radius", LF_BRAIN_FIGHT_REACH);
+
+		json_object_set_double_member(params, "timeout", 300.0);
+		push_command(hands, "fight", params);
 		break;
+	}
 	case LF_BRAIN_ACTION_LOOT:
 		push_command(hands, "loot-all", params_number("radius", LF_BRAIN_LOOT_RADIUS));
 		break;
 	case LF_BRAIN_ACTION_BARE:
 		push_internal(hands, "stow", step_stow, NULL, 0);
-		push_command(hands, "fight", params_number("radius", LF_BRAIN_FIGHT_RADIUS + 4.0));
+		push_command(hands, "fight", params_number("radius", LF_BRAIN_FIGHT_REACH));
 		break;
 	case LF_BRAIN_ACTION_EQUIP: {
 		g_autofree gchar *uid = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);
@@ -780,6 +1146,12 @@ lf_brain_act(
 		LfWorldTime *clock = lf_session_get_world_time(lf_brain_get_session(self));
 		gint now = clock != NULL ? lf_world_time_get_hour(clock) : 0;
 
+		/* "stand": a few game seconds where the player is (the guards come) */
+		if (g_strcmp0(action->target, "stand") == 0) {
+			push_command(hands, "wait", params_number("seconds", 20.0));
+			break;
+		}
+
 		hours = ((gint)action->number - now + 24) % 24;
 		if (hours <= 0)
 			hours = 1;
@@ -798,6 +1170,18 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_JOIN:
 		push_internal(hands, "join", step_join, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_TRAIN:
+		push_internal(hands, "train", step_train, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_DONATE:
+		push_internal(hands, "donate", step_donate, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_SELL:
+		push_internal(hands, "sell", step_sell, NULL, 0);
+		break;
+	case LF_BRAIN_ACTION_BORROW:
+		push_internal(hands, "borrow", step_borrow, NULL, action->number);
 		break;
 	case LF_BRAIN_ACTION_ASK_WORK:
 		push_internal(hands, "find-work", step_find_work, action->target, action->number);
@@ -836,6 +1220,22 @@ lf_brain_act(
 	case LF_BRAIN_ACTION_FOCUS:
 		push_internal(hands, "focus", step_focus, NULL, action->number);
 		break;
+	case LF_BRAIN_ACTION_UNLOCK: {
+		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
+
+		push_command(hands, "approach", params_string("what", id));
+		push_command(hands, "activate", params_string("id", id));
+		break;
+	}
+	case LF_BRAIN_ACTION_SURRENDER:
+		push_internal(hands, "surrender", step_surrender, NULL, action->number);
+		break;
+	case LF_BRAIN_ACTION_COURT:
+		push_internal(hands, "court", step_court, NULL, action->number);
+		break;
+	case LF_BRAIN_ACTION_REPLY:
+		push_internal(hands, "reply", step_reply, action->target, 0);
+		break;
 	case LF_BRAIN_ACTION_SUMMON: {
 		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
 
@@ -847,9 +1247,13 @@ lf_brain_act(
 		push_internal(hands, "answer", step_answer, NULL, action->number);
 		break;
 	case LF_BRAIN_ACTION_RELOAD:
-		push_command(hands, "load", params_string("slot", "brain"));
+		push_command(hands, "load", params_string("slot", action->target != NULL ? action->target : "brain"));
 		break;
 	case LF_BRAIN_ACTION_DROP:
+		/* to the place first (the objective's waypoint), then the item put down */
+		push_follow(hands, (guint64)action->number);
+		push_internal(hands, "drop", step_drop, action->target, action->number);
+		break;
 	case LF_BRAIN_ACTION_CHARGEN:
 	case LF_BRAIN_ACTION_NONE:
 	case LF_BRAIN_ACTION_DONE:
@@ -895,6 +1299,7 @@ start_next(
 		g_clear_object(&hands->call);
 		g_free(hands->running);
 		hands->running = g_strdup(step->name);
+		hands->optional = step->optional;
 		hands->call = lrg_command_registry_invoke(lf_control_get_registry(control), step->name,
 		                                          (JsonObject *)g_steal_pointer(&step->params), ORIGIN);
 		step_free(step);
@@ -925,8 +1330,68 @@ after_follow(
 
 		trip->name = g_strdup("travel");
 		trip->params = params_string("place", message + strlen("travel: "));
+		json_object_set_string_member(trip->params, "options", "fast,camp");
 		g_queue_push_head(&hands->steps, trip);
 	}
+}
+
+/*
+ * away_from_foes:
+ * The point @distance metres from the feet, straight away from the
+ * hostile enemies within the trip's range (LF_TRAVEL_ENEMY_RANGE,
+ * lf_progression_enemy_near()), their mean position; FALSE when none
+ * is there (an NPC's hostility, a foe not an entity).
+ */
+static gboolean
+away_from_foes(
+	LfSession *session,
+	gfloat     distance,
+	gfloat    *point
+){
+	LfEntityManager *entities = lf_session_get_entities(session);
+	gfloat feet[3];
+	gdouble sx = 0.0;
+	gdouble sz = 0.0;
+	gdouble len;
+	guint n = 0;
+	guint i;
+
+	if (entities == NULL)
+		return FALSE;
+	lf_session_get_player_position(session, feet);
+	for (i = 0; i < lf_entity_manager_get_count(entities); i++) {
+		LfEntity *entity = lf_entity_manager_get_entity(entities, i);
+		gfloat at[3];
+		gdouble dx;
+		gdouble dy;
+		gdouble dz;
+
+		if (entity == NULL || !LF_IS_ENEMY(entity) || lf_entity_is_dead(entity) ||
+		    !lf_enemy_is_hostile(LF_ENEMY(entity)))
+			continue;
+		lf_entity_get_position(entity, at);
+		dx = (gdouble)(at[0] - feet[0]);
+		dy = (gdouble)(at[1] - feet[1]);
+		dz = (gdouble)(at[2] - feet[2]);
+		if (dx * dx + dy * dy + dz * dz > LF_TRAVEL_ENEMY_RANGE * LF_TRAVEL_ENEMY_RANGE)
+			continue;
+		sx += dx;
+		sz += dz;
+		n++;
+	}
+	if (n == 0)
+		return FALSE;
+	len = sqrt(sx * sx + sz * sz);
+	/* right on top of the player: any way out, north */
+	if (len < 0.01) {
+		sx = 0.0;
+		sz = -1.0;
+		len = 1.0;
+	}
+	point[0] = feet[0] - (gfloat)(sx / len) * distance;
+	point[1] = feet[1];
+	point[2] = feet[2] - (gfloat)(sz / len) * distance;
+	return TRUE;
 }
 
 gboolean
@@ -936,6 +1401,7 @@ lf_brain_act_poll(
 ){
 	BrainHands *hands = hands_of(self);
 
+	end_stray_talk(self, hands);
 	for (;;) {
 		if (hands->call != NULL) {
 			if (!lrg_command_call_is_done(hands->call))
@@ -945,17 +1411,66 @@ lf_brain_act_poll(
 			 * town the brain waits indoors next (rest_refused) */
 			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "rest") == 0 &&
 			    hands->kind == LF_BRAIN_ACTION_WAIT && !hands->in_town) {
-				BrainStep *stand = g_new0(BrainStep, 1);
+				gfloat point[3];
 
-				stand->name = g_strdup("wait");
-				stand->params = params_number("seconds", 300.0);
-				g_queue_push_head(&hands->steps, stand);
-				g_clear_object(&hands->call);
-				continue;
+				/* first away from the foes (40, then 60 m: a wraith keeps
+				 * no pace with a runner) and the rest again, twice; then
+				 * standing, which a rest cannot be refused */
+				if (hands->retries < 2 &&
+				    away_from_foes(lf_brain_get_session(self), 40.0f + 20.0f * (gfloat)hands->retries, point)) {
+					LrgCommandCall *failed = hands->call;
+					BrainStep *away = g_new0(BrainStep, 1);
+					BrainStep *again = g_new0(BrainStep, 1);
+
+					hands->retries++;
+					away->name = g_strdup("walk-to");
+					away->params = params_number("x", (gdouble)point[0]);
+					json_object_set_double_member(away->params, "y", (gdouble)point[1]);
+					json_object_set_double_member(away->params, "z", (gdouble)point[2]);
+					json_object_set_double_member(away->params, "tolerance", 4.0);
+					json_object_set_double_member(away->params, "timeout", 40.0);
+					away->optional = TRUE;
+					again->name = g_strdup("rest");
+					again->params = json_object_ref(lrg_command_call_get_params(failed));
+					g_queue_push_head(&hands->steps, again);
+					g_queue_push_head(&hands->steps, away);
+					hands->call = NULL;
+					g_object_unref(failed);
+					continue;
+				} else {
+					BrainStep *stand = g_new0(BrainStep, 1);
+
+					stand->name = g_strdup("wait");
+					stand->params = params_number("seconds", 300.0);
+					g_queue_push_head(&hands->steps, stand);
+					g_clear_object(&hands->call);
+					continue;
+				}
 			}
 			/* a trip refused with enemies nearby (a wraith that shadows
 			 * the player through the streets): run away from them for a
 			 * stretch, then the trip again, three times */
+			/* the trip still refused after three walks away, on a quest's
+			 * way: the waypoint walked instead (the agent's walk mode
+			 * follows the roads a map pixel at a time, which no foe
+			 * about forbids), the trips back on after it */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries == 3 && hands->uid != 0 &&
+			    g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
+				hands->retries++;
+				push_internal_head(hands, "trips", step_travel_mode, NULL, (gint64)LF_AGENT_TRAVEL_STOP);
+				{
+					BrainStep *walk = g_new0(BrainStep, 1);
+
+					walk->name = g_strdup("follow-waypoint");
+					walk->params = params_int("quest", (gint64)hands->uid);
+					json_object_set_double_member(walk->params, "timeout", 1200.0);
+					g_queue_push_head(&hands->steps, walk);
+				}
+				push_internal_head(hands, "walks", step_travel_mode, NULL, (gint64)LF_AGENT_TRAVEL_WALK);
+				g_clear_object(&hands->call);
+				continue;
+			}
 			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries < 3 &&
 			    g_strcmp0(hands->running, "travel") == 0 &&
 			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
@@ -964,22 +1479,56 @@ lf_brain_act_poll(
 				BrainStep *away = g_new0(BrainStep, 1);
 				BrainStep *turn = g_new0(BrainStep, 1);
 
+				gfloat point[3];
+
 				hands->retries++;
 				again->name = g_strdup("travel");
 				again->params = json_object_ref(lrg_command_call_get_params(failed));
-				away->name = g_strdup("move");
-				away->params = params_string("direction", "forward");
-				json_object_set_double_member(away->params, "seconds", 12.0);
-				json_object_set_boolean_member(away->params, "run", TRUE);
-				turn->name = g_strdup("turn");
-				turn->params = params_number("degrees", 180.0);
+				/* a walk planned away from the hostiles that refuse the
+				 * trip (30, 45, 60 m): it may fail, the trip is tried after */
+				if (away_from_foes(lf_brain_get_session(self), 15.0f + 15.0f * (gfloat)hands->retries, point)) {
+					away->name = g_strdup("walk-to");
+					away->params = params_number("x", (gdouble)point[0]);
+					json_object_set_double_member(away->params, "y", (gdouble)point[1]);
+					json_object_set_double_member(away->params, "z", (gdouble)point[2]);
+					json_object_set_double_member(away->params, "tolerance", 4.0);
+					json_object_set_double_member(away->params, "timeout", 40.0);
+					away->optional = TRUE;
+					step_free(turn);
+				} else {
+					away->name = g_strdup("move");
+					away->params = params_string("direction", "forward");
+					json_object_set_double_member(away->params, "seconds", 12.0);
+					json_object_set_boolean_member(away->params, "run", TRUE);
+					turn->name = g_strdup("turn");
+					turn->params = params_number("degrees", 180.0);
+				}
 				g_queue_push_head(&hands->steps, again);
 				g_queue_push_head(&hands->steps, away);
-				/* first away from where it faces (the foe in front), then on */
-				if (hands->retries == 1)
+				/* blind, first away from where it faces (the foe in front), then on */
+				if (!away->optional && hands->retries == 1)
 					g_queue_push_head(&hands->steps, turn);
-				else
+				else if (!away->optional)
 					step_free(turn);
+				hands->call = NULL;
+				g_object_unref(failed);
+				continue;
+			}
+			/* a trip the purse cannot pay (an inn, a ship's passage): on
+			 * foot and camping, once */
+			/* (the first refusal goes back to the brain, which sells the
+			 * loot it carries first: memory->need_gold) */
+			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "enough gold") != NULL &&
+			    hands->retries < 4 && lf_brain_get_memory(self)->need_gold) {
+				LrgCommandCall *failed = hands->call;
+				BrainStep *again = g_new0(BrainStep, 1);
+
+				hands->retries = 4;
+				again->name = g_strdup("travel");
+				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				json_object_set_string_member(again->params, "options", "fast,camp,foot");
+				g_queue_push_head(&hands->steps, again);
 				hands->call = NULL;
 				g_object_unref(failed);
 				continue;
@@ -1013,6 +1562,17 @@ lf_brain_act_poll(
 				g_queue_push_head(&hands->steps, back);
 				hands->call = NULL;
 				g_object_unref(failed);
+				continue;
+			}
+			/* a step that may fail (a walk away from foes): the next one */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->optional) {
+				g_debug("brain: %s failed (%s): on", hands->running,
+				        lrg_command_call_get_error(hands->call)->message);
+				g_clear_object(&hands->call);
+				if (!start_next(self, error))
+					return FALSE;
+				if (hands->call == NULL)
+					return FALSE;
 				continue;
 			}
 			if (lrg_command_call_get_error(hands->call) != NULL) {
@@ -1066,6 +1626,9 @@ lf_brain_act_cancel(LfBrain *self)
 		lrg_command_call_cancel(hands->call);
 	g_clear_object(&hands->call);
 	g_clear_pointer(&hands->running, g_free);
+	/* a walk across the map cut short: the trips are the brain's again */
+	if (lf_brain_get_session(self) != NULL)
+		lf_agent_set_travel(lf_agent_ensure_for_session(lf_brain_get_session(self)), LF_AGENT_TRAVEL_STOP);
 }
 
 guint64

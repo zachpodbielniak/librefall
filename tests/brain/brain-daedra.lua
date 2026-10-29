@@ -14,9 +14,21 @@ local brain = require("lib.brain")
 local QUEST = "X0C00Y00"
 local ARTIFACT = "Hircine's Ring"
 
+-- each try at the summoning is paid, and a failed try calls the coven's
+-- foes: the purse is kept at the price, as cert-daedra.lua keeps it.
+-- The price is 200000 less 1000 per point of the coven's standing
+-- (lf_daedra_summoning_cost()): a coven fought (its witches turned on
+-- the player) asks up to 300000
+function brain_daedra_purse()
+	if lf.items.gold() < 300000 then
+		lf.test.give_gold(300000)
+	end
+end
+
 brain.run("daedra:Hircine", {
 	before = function()
-		lf.test.give_gold(200000)
+		brain_daedra_purse()
+		lf.on("post-update", "brain_daedra_purse")
 	end,
 	check = function()
 		local uid = lf.brain.quest()

@@ -42,18 +42,60 @@ G_BEGIN_DECLS
 #define LF_BRAIN_MAX_DECISIONS (64)
 /* the metres within which a hostile is fought */
 #define LF_BRAIN_FIGHT_RADIUS (16.0)
+/* the radius a fight goes on within: past the trip's own check
+ * (LF_TRAVEL_ENEMY_RANGE), so a fight ended leaves the way clear */
+#define LF_BRAIN_FIGHT_REACH (LF_TRAVEL_ENEMY_RANGE + 2.0)
+/* trips refused for foes about in a row before every hostile within the
+ * trip's range is fought, those left alone included */
+#define LF_BRAIN_TRIP_BLOCKED (2)
 /* the metres within which bodies and treasure are looted */
 #define LF_BRAIN_LOOT_RADIUS (10.0)
 /* a "yes" of the model (lrg-decision.h LRG_JUDGMENT_YES) */
 #define LF_BRAIN_YES (0.7)
 /* the times an objective is tried while the quest stays as it is */
 #define LF_BRAIN_OBJECTIVE_TRIES (3)
+/* the stalls on one run (its objective tried out, time let pass) before
+ * the waits are a whole day each */
+#define LF_BRAIN_STALLS_FOR_DAYS (3)
+/* the stalls (or a trap the save at the door got the player out of)
+ * after which the objective is given up: no more tries, the waits
+ * outside until the quest's clock ends the run */
+#define LF_BRAIN_STALLS_ABANDON (6)
 /* the fist fights tried on one foe before it is left alone */
 #define LF_BRAIN_BARE_TRIES (4)
 /* the same failure in a row before the goal fails on it */
 #define LF_BRAIN_MAX_SAME_FAILURES (40)
+/* the same "stuck" failure outside this many times in a row: a trip
+ * into the town the player is in (again at each multiple) */
+#define LF_BRAIN_UNSTICK_AFTER (8)
+/* failed actions of any kind in a row (two failures taking turns never
+ * count as the same one) before time is let pass: two hours each time */
+#define LF_BRAIN_FAIL_STREAK_WAIT (12)
+/* failed actions in a row (the waits between them did not help: a foe
+ * wedged against the player) before the last stage's save is loaded */
+#define LF_BRAIN_FAIL_STREAK_RELOAD (4 * LF_BRAIN_FAIL_STREAK_WAIT)
+/* "no path" inside this many times in a row: the save at the door is loaded */
+#define LF_BRAIN_TRAPPED (10)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
 #define LF_BRAIN_MAX_IDLE_WAITS (400)
+/* walks to a tavern's door that failed in a row before a wait goes on
+ * where the player stands (undead in the way, no tavern streamed in) */
+#define LF_BRAIN_DOOR_FAILS (3)
+/* the game seconds between two lessons at a guild (lf_economy_train()'s
+ * cooldown, twelve hours) */
+#define LF_BRAIN_TRAIN_COOLDOWN (12 * 3600)
+/* the gold of one gift to a temple that would not take the player: a
+ * gift raises the standing by one with a chance of (2 x gold / |standing|
+ * + 1) in 101, so the smallest gifts buy the most standing per gold */
+#define LF_BRAIN_DONATION (1)
+/* stands for pursuing guards that do not come (stuck behind a wall)
+ * before the play goes on (the record stays for the next one met) */
+#define LF_BRAIN_PURSUIT_STANDS (6)
+/* the worth of loot carried that makes a trip to a store worth it */
+#define LF_BRAIN_LOOT_TO_SELL (40)
+/* the loan taken when the purse cannot pay a lesson or a passage and no
+ * loot is left to sell (a level 1 character may borrow 50 000) */
+#define LF_BRAIN_LOAN (3000)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -95,6 +137,7 @@ typedef struct {
 	gchar                text[160];
 	gchar                target[64];
 	gboolean             sited;      /* the log knows where */
+	gint                 total;      /* what its progress counts to (a level to reach), -1 */
 } LfBrainObjective;
 
 /*
@@ -164,7 +207,7 @@ typedef struct {
 	gint     hour;
 	gint     day;             /* game days since the start */
 	gint64   game_seconds;    /* the game clock */
-	gboolean night;           /* the streets are empty and haunted (20:00 .. 6:00) */
+	gboolean night;           /* the streets are empty and haunted (17:00 .. 6:00, DFU IsNight) */
 	gint     map_x;
 	gint     map_y;
 
@@ -174,6 +217,7 @@ typedef struct {
 	gint     level;
 	gint     gold;
 	gboolean dead;
+	gboolean paralyzed;       /* a spell holds the player still */
 	gdouble  health;          /* 0 .. 1 */
 	gdouble  fatigue;
 	gdouble  magicka;
@@ -197,6 +241,11 @@ typedef struct {
 	gchar   *prompt_quest;
 	gchar   *prompt_text;
 	gchar   *message;         /* the newest quest message shown, "" */
+	gchar    question[640];   /* a question waiting for a typed answer (a guard's terms, a riddle), "" */
+	gint64   unlocker;        /* an action object near whose chain opens a locked door, 0 none */
+	gboolean surrender;       /* a guard asks "do you surrender?" */
+	gboolean court;           /* the player stands in court */
+	gboolean pursued;         /* the town's guards pursue the player for a crime */
 
 	/* the quest log */
 	guint        n_quests;
@@ -214,7 +263,16 @@ typedef struct {
 	gboolean in_hall;         /* inside the goal's guild hall */
 	gboolean hall_open;       /* the hall is open at this hour */
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
+	gint64   pack_weapon;     /* the best melee weapon carried while both hands are empty, 0 none */
+	gboolean temple;          /* the goal's guild is a temple (it takes donations) */
+	gint     train_price;     /* the gold a lesson at the goal's guild costs, 0 none */
+	gint     loot_value;      /* the worth of the unworn weapons and armour carried (sellable) */
+	gboolean in_store;        /* inside a general store or a pawn shop */
+	gboolean in_bank;         /* inside a bank */
+	gint     loan;            /* the gold owed to the region's bank, 0 none; -1 no loan to be had (a default) */
+	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
+	gboolean invite_sent;     /* the guild's letter came already (its initiation started once) */
 
 	/* a Daedra goal: the summoner's coven and a witch of it near */
 	gint     summoner;        /* the summoner's faction (the Glenmoril Witches for Hircine), 0 */
@@ -250,6 +308,8 @@ typedef struct {
 	gchar  *crime;            /* "pickpocketing", "murder", "" none: what gets the guild's letter */
 	gchar  *chargen_class;    /* the class picked for the goal, NULL */
 	GHashTable *picks;        /* quest uid (string) -> the objective's text the model put first */
+	gchar  *answer_for;       /* the question the answer is about */
+	gchar  *answer;           /* the typed answer the model picked */
 	gchar  *spell_foe;        /* the foe the spell answer is about */
 	gchar  *spell;            /* the spell that harms it, "" none */
 } LfBrainJudgments;
@@ -288,6 +348,14 @@ typedef enum {
 	LF_BRAIN_ACTION_CRIME,     /* commit the guild's crime once: target the crime */
 	LF_BRAIN_ACTION_FOCUS,     /* make a run the focus: number the run */
 	LF_BRAIN_ACTION_SUMMON,    /* the witch's service: a Daedra summoned (number the witch's id) */
+	LF_BRAIN_ACTION_UNLOCK,    /* the action object (number its id) whose chain opens a locked door */
+	LF_BRAIN_ACTION_REPLY,     /* the question's typed answer (target) */
+	LF_BRAIN_ACTION_SURRENDER, /* the guard's question: number 1 yes, 0 no */
+	LF_BRAIN_ACTION_COURT,     /* the plea (number an LfCourtPlea), the sentence served */
+	LF_BRAIN_ACTION_TRAIN,     /* the guild's training: number the LfSkill, extra-less */
+	LF_BRAIN_ACTION_DONATE,    /* a gift to the temple (number the gold): its standing may rise */
+	LF_BRAIN_ACTION_SELL,      /* the unworn weapons and armour carried, sold in the store the player is in */
+	LF_BRAIN_ACTION_BORROW,    /* a loan of the region's bank the player is in (number the gold) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -322,6 +390,7 @@ typedef struct {
 	GHashTable *avoid;        /* foe ids a fight could not finish (strings) */
 	GHashTable *avoid_names;  /* foe names a fight could not hurt -> game second it ends (gint64 *) */
 	GHashTable *bare_tries;   /* foe id (string) -> fist fights tried (GUINT_TO_POINTER) */
+	GHashTable *blocked_fought; /* foe ids fought (and not beaten) while trips are blocked */
 	GHashTable *untouchable;  /* foe names neither blades nor fists hurt -> game second it ends (gint64 *) */
 	GHashTable *signatures;   /* quest uid (string) -> its open objectives' texts: a change starts its tries over */
 	guint64     stowed;       /* the weapon put away for a fist fight, 0 none */
@@ -333,10 +402,23 @@ typedef struct {
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
+	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
+	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
+	guint       left_in_vain;
+	guint       pursuit_stands; /* stands for guards that did not come, in a row */ /* leaves that went through with the player still inside, in a row */
+	gint        sold_day;
+	guint       store_fails;
+	gboolean    need_gold;    /* a trip was refused for its price (a passage): loot to sell */  /* walks to a store's door that failed today */     /* the game day loot was last sold (once a day), -1 never */
+	gint        work_reputation; /* the guild's standing when the brain took its work (G_MININT none) */
+	gboolean    join_refused; /* the guild would not take the player: the standing too low */
+	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */
+	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */
 	guint       same_failures; /* that failure, in a row */
+	guint       fail_streak;   /* failed actions of any kind in a row (waits do not break it) */
+	guint       streak_waited; /* the streak time was last let pass at */
 } LfBrainMemory;
 
 void
@@ -565,6 +647,17 @@ lf_brain_has_met(
 	LfBrain *self,
 	guint64  uid
 );
+
+/* a guard asked "do you surrender?" / the player stands in court
+ * (lf-brain.c keeps them from the crime system's signals) */
+gboolean
+lf_brain_get_surrender(LfBrain *self);
+
+gboolean
+lf_brain_get_court(LfBrain *self);
+
+void
+lf_brain_forget_crime_asks(LfBrain *self);
 
 /* the ending the game completed with, NULL while it has not */
 const gchar *

@@ -55,6 +55,8 @@ fx_setup(
 	f->facts.hour = 12;
 	f->facts.health = 1.0;
 	f->facts.nearest_loot = -1.0f;
+	f->facts.train_skill = -1;
+	f->facts.pack_weapon = 0;
 }
 
 static void
@@ -294,6 +296,21 @@ test_guild_stages(
 	f->facts.faction = 41;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
 	g_assert_cmpint(f->action.number, ==, 41);
+	/* a temple that refused the standing: gifts, then the service again */
+	f->memory.join_refused = TRUE;
+	f->facts.temple = TRUE;
+	f->facts.gold = 500;
+	f->facts.reputation = -2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONATE);
+	g_assert_cmpint(f->action.number, ==, LF_BRAIN_DONATION);
+	/* the standing back at 0: the service again */
+	f->facts.reputation = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	f->facts.reputation = -2;
+	f->facts.gold = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	f->memory.join_refused = FALSE;
+	f->facts.temple = FALSE;
 	f->facts.member = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
 
@@ -304,9 +321,200 @@ test_guild_stages(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
 	g_assert_cmpint(f->action.number, ==, 9);
 
-	/* it succeeded: done */
+	/* it succeeded but paid no standing: more work */
+	f->memory.work_reputation = 10;
+	f->facts.reputation = 10;
 	f->facts.goal_status = 2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	/* it succeeded and the standing rose: done */
+	f->facts.reputation = 15;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DONE);
+}
+
+/* foes about sent the brain to a tavern: it waits there; endless waits
+ * there are a stall */
+static void
+test_tavern_wait_ends(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "opening");
+	f->memory.rest_refused = TRUE;
+	f->facts.in_tavern = TRUE;
+	f->facts.space = LF_SPACE_INTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* stalled, even with foes about */
+	f->memory.idle_waits = LF_BRAIN_MAX_IDLE_WAITS;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FAIL);
+}
+
+/* a new character's weapon is in the pack: in hand before the fight */
+static void
+test_weapon_in_hand(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	f->facts.pack_weapon = 97;
+	f->facts.n_foes = 1;
+	g_strlcpy(f->facts.foes[0].name, "Wraith", sizeof f->facts.foes[0].name);
+	f->facts.foes[0].distance = 3.0f;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_EQUIP);
+	g_assert_cmpint(f->action.number, ==, 97);
+	/* in hand: the fight */
+	f->facts.pack_weapon = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FIGHT);
+}
+
+/* the same walk stuck outside again and again: a trip into the town */
+static void
+test_unstick_by_trip(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "guild:The Thieves Guild");
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("approach: stuck");
+	f->memory.same_failures = LF_BRAIN_UNSTICK_AFTER;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
+	/* not every failure: only at each multiple */
+	f->memory.same_failures = LF_BRAIN_UNSTICK_AFTER + 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+	/* indoors it is not a trip */
+	f->memory.same_failures = LF_BRAIN_UNSTICK_AFTER;
+	f->facts.space = LF_SPACE_INTERIOR;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+}
+
+/* failures taking turns: time passes every LF_BRAIN_FAIL_STREAK_WAIT */
+static void
+test_fail_streak_waits(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "guild:The Thieves Guild");
+	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_WAIT;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, 14);
+	/* waited at this streak already: on */
+	f->memory.streak_waited = LF_BRAIN_FAIL_STREAK_WAIT;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
+	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_WAIT + 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
+	/* the waits did not help: the last save */
+	f->memory.fail_streak = LF_BRAIN_FAIL_STREAK_RELOAD;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+}
+
+/* no way out of a dungeon again and again: the save at its door */
+static void
+test_trapped_reloads(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.space = LF_SPACE_DUNGEON;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("exit: no path");
+	f->memory.same_failures = LF_BRAIN_TRAPPED;
+	f->memory.fail_streak = LF_BRAIN_TRAPPED;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+	g_assert_cmpstr(f->action.target, ==, "brain-entry");
+	/* outside it is no trap */
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RELOAD);
+}
+
+/* a run stalled again and again inside: out first, then a day at a time */
+static void
+test_stalled_run_leaves(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+	g_autofree gchar *tries_key = NULL;
+
+	(void)data;
+	set_goal(f, "guild:The Fighters Guild");
+	f->facts.member = TRUE;
+	f->facts.goal_uid = 9;
+	f->facts.goal_status = 1;
+	quest = add_quest(f, 9, "M0B00Y00", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TARGET);
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.in_town = FALSE;
+	tries_key = g_strdup_printf("%" G_GUINT64_FORMAT ":%s:%d", quest->uid, quest->task, (gint)quest->kind);
+	g_hash_table_replace(f->memory.tries, g_steal_pointer(&tries_key), GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, f->facts.hour);
+}
+
+/* the main quest's level gate: a lesson at the Fighters Guild when one
+ * is due, the guild's work between lessons */
+static void
+test_level_lessons(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *story;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	story = add_quest(f, 5, "S0000999", LF_QUEST_OBJECTIVE_CLEAR_LEVEL, LF_QUEST_WAYPOINT_STEP_NONE);
+	story->objs[0].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	story->objs[0].total = 3;
+	story->n_objs = 1;
+	f->facts.level = 1;
+	f->facts.in_hall = TRUE;
+	f->facts.hall_open = TRUE;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.faction = 41;
+	f->facts.member = TRUE;
+	f->facts.train_skill = (gint)LF_SKILL_LONG_BLADE;
+	f->facts.game_seconds = 100000;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAIN);
+	g_assert_cmpint(f->action.number, ==, LF_SKILL_LONG_BLADE);
+
+	/* the purse short of a lesson, loot carried: a store first */
+	f->facts.train_skill = -1;
+	f->facts.train_price = 100;
+	f->facts.gold = 30;
+	f->facts.loot_value = 80;
+	f->facts.in_town = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@store");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_store = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_SELL);
+	f->facts.in_store = FALSE;
+	f->facts.loot_value = 0;
+	/* no loot left: a loan at a bank */
+	f->facts.in_bank = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BORROW);
+	g_assert_cmpint(f->action.number, ==, LF_BRAIN_LOAN);
+	f->facts.in_bank = FALSE;
+	f->facts.gold = 500;
+	f->facts.train_skill = (gint)LF_SKILL_LONG_BLADE;
+	/* a lesson an hour ago: work instead */
+	f->memory.trained_at = f->facts.game_seconds - 3600;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	/* twelve hours on: the next lesson */
+	f->facts.game_seconds += LF_BRAIN_TRAIN_COOLDOWN;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAIN);
+	/* nothing the purse pays for: work */
+	f->facts.train_skill = -1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
 }
 
 static void
@@ -456,9 +664,14 @@ test_pick_objective(void)
 	/* with a site, the work before the return to the questor */
 	quest.objs[1].sited = TRUE;
 	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 1);
-	/* the model's pick wins while it is one of them */
-	g_assert_cmpint(lf_brain_pick_objective(&quest, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart"), ==, 0);
+	/* the model's pick of a lesser kind (the talk before the foe) does
+	 * not win: the foe first */
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart"), ==, 1);
 	g_assert_cmpint(lf_brain_pick_objective(&quest, "Something gone", "Agrywyr Gaerhart"), ==, 1);
+	/* among objectives of the best kind, the model's pick wins */
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DEFEAT, "Defeat Wereboar", "Wereboar", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Defeat Wereboar", "Agrywyr Gaerhart"), ==, 2);
+	quest.n_objs--;
 	/* an item before another person, a person before a delivery */
 	add_objective(&quest, LF_QUEST_OBJECTIVE_GET_ITEM, "Get the Ring", "Ring", TRUE);
 	quest.objs[1].sited = FALSE;
@@ -579,6 +792,13 @@ main(
 	g_test_add("/brain/fight-flee-loot-rest", Fx, NULL, fx_setup, test_fight_flee_loot_rest, fx_teardown);
 	g_test_add("/brain/letters-read", Fx, NULL, fx_setup, test_letters_read, fx_teardown);
 	g_test_add("/brain/guild-stages", Fx, NULL, fx_setup, test_guild_stages, fx_teardown);
+	g_test_add("/brain/tavern-wait-ends", Fx, NULL, fx_setup, test_tavern_wait_ends, fx_teardown);
+	g_test_add("/brain/weapon-in-hand", Fx, NULL, fx_setup, test_weapon_in_hand, fx_teardown);
+	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
+	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
+	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
+	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);
+	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
 	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);

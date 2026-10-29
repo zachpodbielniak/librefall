@@ -46,6 +46,8 @@ lf_brain_judgments_clear(LfBrainJudgments *judgments)
 		g_hash_table_remove_all(judgments->picks);
 	g_clear_pointer(&judgments->spell_foe, g_free);
 	g_clear_pointer(&judgments->spell, g_free);
+	g_clear_pointer(&judgments->answer_for, g_free);
+	g_clear_pointer(&judgments->answer, g_free);
 	judgments->prompt_yes = -1.0;
 	judgments->prompt_id = 0;
 	judgments->flee = -1.0;
@@ -64,8 +66,12 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->avoid_names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->bare_tries = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	memory->untouchable = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	memory->blocked_fought = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	memory->signatures = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	memory->last_failed = g_strdup("");
+	memory->trained_at = -1;
+	memory->work_reputation = G_MININT;
+	memory->sold_day = -1;
 }
 
 void
@@ -78,6 +84,7 @@ lf_brain_memory_clear(LfBrainMemory *memory)
 	g_clear_pointer(&memory->avoid_names, g_hash_table_unref);
 	g_clear_pointer(&memory->bare_tries, g_hash_table_unref);
 	g_clear_pointer(&memory->untouchable, g_hash_table_unref);
+	g_clear_pointer(&memory->blocked_fought, g_hash_table_unref);
 	g_clear_pointer(&memory->signatures, g_hash_table_unref);
 	g_clear_pointer(&memory->last_failed, g_free);
 	g_clear_pointer(&memory->questor, g_free);
@@ -101,7 +108,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "done", "fail"
 };
 
 const gchar *
@@ -264,9 +271,6 @@ lf_brain_pick_objective(
 	gint best_rank = G_MAXINT;
 	guint i;
 
-	for (i = 0; i < quest->n_objs; i++)
-		if (quest->objs[i].sited && pick != NULL && g_strcmp0(quest->objs[i].text, pick) == 0)
-			return (gint)i;
 	for (i = 0; i < quest->n_objs; i++) {
 		gint rank;
 
@@ -278,6 +282,13 @@ lf_brain_pick_objective(
 			best_rank = rank;
 		}
 	}
+	/* the model's pick among the objectives of the best kind (a foe
+	 * before a talk: a quest's person often comes only once the foe is
+	 * dead, X0C00Y00's contact, and a trip to talk first spends the clock) */
+	for (i = 0; pick != NULL && i < quest->n_objs; i++)
+		if (quest->objs[i].sited && g_strcmp0(quest->objs[i].text, pick) == 0 &&
+		    objective_rank(&quest->objs[i], questor) <= best_rank)
+			return (gint)i;
 	return best;
 }
 
@@ -392,13 +403,16 @@ wait_for(
 	const gchar         *why,
 	LfBrainAction       *action
 ){
-	if ((facts->night || memory->rest_refused) && facts->in_town && facts->space == LF_SPACE_EXTERIOR) {
+	gboolean streets = facts->in_town && facts->space == LF_SPACE_EXTERIOR;
+
+	if ((facts->night || memory->rest_refused) && streets && memory->door_fails < LF_BRAIN_DOOR_FAILS) {
 		decide(action, LF_BRAIN_ACTION_ENTER, "@tavern", NULL, 0, "%s: the night in a tavern", why);
 		return;
 	}
-	/* "town": a refused rest in the streets sends the next wait indoors */
+	/* "town": a refused rest in the streets sends the next wait indoors;
+	 * no tavern to reach: time passes where the player stands */
 	decide(action, LF_BRAIN_ACTION_WAIT, NULL,
-	       facts->in_town && facts->space == LF_SPACE_EXTERIOR ? "town" : NULL, hour, "%s", why);
+	       streets && memory->door_fails < LF_BRAIN_DOOR_FAILS ? "town" : NULL, hour, "%s", why);
 }
 
 /*
@@ -427,10 +441,35 @@ play_quest(
 		return;
 	}
 	tries = lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind);
-	if (tries >= LF_BRAIN_OBJECTIVE_TRIES) {
-		g_autofree gchar *why = g_strdup_printf("'%s' tried %u times: time passes for the quest to move",
-		                                        quest->objective, tries);
+	/* given up (stalled too often, or a trap): no more tries, the day's
+	 * waits outside until the run ends */
+	{
+		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
 
+		/* only the goal's own run (guild or level work: its clock ends
+		 * it); the story's steps have no clock and are never given up */
+		if (quest->uid == facts->goal_uid &&
+		    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON)
+			tries = MAX(tries, LF_BRAIN_OBJECTIVE_TRIES);
+	}
+	if (tries >= LF_BRAIN_OBJECTIVE_TRIES) {
+		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
+		g_autofree gchar *why = NULL;
+		guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
+
+		/* stalled on it again and again (a target no walk reaches): out
+		 * of the dungeon first (no rest is had among its foes), then a day
+		 * at a time, so the quest's own clock ends the run sooner; a
+		 * building is no dungeon (by night the waits go back into a tavern) */
+		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS && facts->space == LF_SPACE_DUNGEON && memory->left_in_vain < 2) {
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "'%s' out of reach: out, to wait for the quest's end",
+			       quest->objective);
+			return;
+		}
+		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS)
+			wake = facts->hour;
+		why = g_strdup_printf("'%s' tried %u times: time passes for the quest to move (%u)",
+		                      quest->objective, tries, stalls + 1);
 		wait_for(facts, memory, wake, why, action);
 		return;
 	}
@@ -485,6 +524,12 @@ play_quest(
 	}
 }
 
+/* the guild the main quest's level gates are met in: its work's fights
+ * raise the skills, the rests raise the level, its lessons the skills */
+static const LfBrainGoal level_guild = {
+	LF_BRAIN_GOAL_GUILD, (gchar *)"guild:The Fighters Guild", (gchar *)"The Fighters Guild", NULL, NULL
+};
+
 /*
  * guild_stages:
  * Joining the goal's guild through its service, then its work: the hall
@@ -514,10 +559,31 @@ guild_stages(
 		return "to-the-hall";
 	}
 	if (!facts->member) {
+		/* a temple that would not take the player: gifts until the
+		 * standing rises (Temple donations), then the service again */
+		if (memory->join_refused && facts->temple && facts->reputation < 0 && facts->gold >= LF_BRAIN_DONATION) {
+			decide(action, LF_BRAIN_ACTION_DONATE, goal->name, NULL, LF_BRAIN_DONATION,
+			       "a gift to %s for its standing (%d)", goal->name, facts->reputation);
+			return "donate";
+		}
 		decide(action, LF_BRAIN_ACTION_JOIN, goal->name, NULL, facts->faction, "join %s", goal->name);
 		return "join";
 	}
-	(void)memory;
+	/* the level stage: a lesson first when one is due (a skill of the
+	 * class rises; the level follows the skills) */
+	if (goal == &level_guild && facts->train_skill >= 0 &&
+	    (memory->trained_at < 0 || facts->game_seconds - memory->trained_at >= LF_BRAIN_TRAIN_COOLDOWN)) {
+		decide(action, LF_BRAIN_ACTION_TRAIN, goal->name, NULL, facts->train_skill,
+		       "a lesson at %s toward level %d", goal->name, facts->level + 1);
+		return "train";
+	}
+	/* the level stage with its work still running (a lesson was due but
+	 * none could be had): back to the work, no second one */
+	if (goal == &level_guild && facts->goal_uid != 0 && facts->goal_status == 1 &&
+	    quest_by_uid(facts, facts->goal_uid) != NULL) {
+		play_quest(facts, quest_by_uid(facts, facts->goal_uid), memory, action);
+		return "level-quest";
+	}
 	decide(action, LF_BRAIN_ACTION_ASK_WORK, goal->name, NULL, facts->faction, "work from %s", goal->name);
 	return "ask-for-work";
 }
@@ -540,7 +606,7 @@ initiation_stages(
 	if (get_to_town(facts, goal, action))
 		return "travel";
 	/* the streets are empty by night: the night in a tavern first */
-	if (facts->hour < 8 || facts->hour >= 18) {
+	if (facts->hour < 8 || facts->hour >= 17) {
 		if (facts->in_tavern) {
 			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 9, "the night in the tavern");
 			return "crimes";
@@ -554,10 +620,16 @@ initiation_stages(
 		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out into the streets of %s", lf_brain_goal_town(goal));
 		return "streets";
 	}
+	/* its letter came and its initiation ended without the player in
+	 * the guild: the guild writes once */
+	if (facts->invite_sent && (facts->goal_uid == 0 || facts->goal_status == 3)) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%s wrote once and its initiation was lost", goal->name);
+		return "lost";
+	}
 	if (facts->crime_letter) {
 		g_autofree gchar *why = g_strdup_printf("%s means to write: wait outside by day", goal->name);
 
-		wait_for(facts, memory, MIN(facts->hour + 4, 20), why, action);
+		wait_for(facts, memory, MIN(facts->hour + 4, 17), why, action);
 		return "wait-for-the-letter";
 	}
 	if (judgments->crime == NULL) {
@@ -591,6 +663,12 @@ daedra_stages(
 		play_quest(facts, quest, memory, action);
 		return "quest";
 	}
+	/* the Prince answered once and his quest was lost: he does not answer
+	 * again (DFU's summoned-before) */
+	if (g_strcmp0(memory->last_failed, "summon: summoned-before") == 0 && facts->goal_status != 2) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%s answered once and the quest was lost", goal->name);
+		return "lost";
+	}
 	if (facts->summoner <= 0 || facts->coven[0] == '\0') {
 		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "no coven summons %s", goal->name);
 		return "coven";
@@ -604,20 +682,15 @@ daedra_stages(
 		       goal->name);
 		return "travel";
 	}
-	if (facts->space == LF_SPACE_EXTERIOR) {
-		decide(action, LF_BRAIN_ACTION_ENTER, "@dungeon", NULL, 0, "into %s", facts->coven);
-		return "coven";
-	}
 	if (facts->witch != 0) {
 		decide(action, LF_BRAIN_ACTION_SUMMON, goal->name, NULL, facts->witch, "a witch of %s summons %s",
 		       facts->coven, goal->name);
 		return "summon";
 	}
-	/* an engine gap, not the brain's: the coven's dungeon places none of
-	 * its witches as people to ask (docs/brain/scenarios.org) */
-	if (facts->n_people == 0) {
-		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0,
-		       "blocker: %s holds no witch to ask for the summoning (no person in its dungeon)", facts->coven);
+	/* the witches stand outside their coven; a dungeon of it is entered
+	 * when the coven has one and nobody is about outside */
+	if (facts->space == LF_SPACE_EXTERIOR && facts->n_people == 0 && memory->idle_waits >= 2) {
+		decide(action, LF_BRAIN_ACTION_ENTER, "@dungeon", NULL, 0, "into %s", facts->coven);
 		return "coven";
 	}
 	wait_for(facts, memory, (facts->hour + 6) % 24, "no witch about: time passes", action);
@@ -663,26 +736,86 @@ opening_stages(
 	if (facts->space == LF_SPACE_INTERIOR) {
 		/* sent in by foes about: a stretch indoors before the streets again */
 		if (memory->rest_refused) {
-			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 20),
+			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 17),
 			       "foes about outside: a while in the tavern");
 			return "wait-for-news";
 		}
 		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out into the streets by day for news");
 		return "wait-for-news";
 	}
+	/* by day the courier looks for the player in the streets: a rest the
+	 * foes about refuse is standing there instead (no "town" extra, the
+	 * hands' stand), never a tavern */
+	if (!facts->night && facts->space == LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, MIN(facts->hour + 4, 17),
+		       "wait in %s by day for news", lf_brain_goal_town(goal));
+		return "wait-for-news";
+	}
 	{
 		g_autofree gchar *why = g_strdup_printf("wait in %s by day for news", lf_brain_goal_town(goal));
 
-		wait_for(facts, memory, MIN(facts->hour + 4, 20), why, action);
+		wait_for(facts, memory, MIN(facts->hour + 4, 17), why, action);
 	}
 	return "wait-for-news";
 }
 
-/* the guild the main quest's level gates are met in: its work's fights
- * raise the skills, the rests raise the level */
-static const LfBrainGoal level_guild = {
-	LF_BRAIN_GOAL_GUILD, (gchar *)"guild:The Fighters Guild", (gchar *)"The Fighters Guild", NULL, NULL
-};
+/*
+ * sell_loot:
+ * The loot carried (unworn weapons and armour) sold in a store by day,
+ * once a game day, when @short_of_gold (a lesson the purse cannot pay,
+ * a trip's passage refused for its price): out to the streets, the
+ * nearest store, the sale.  TRUE when it decided.
+ */
+static gboolean
+sell_loot(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory,
+	gboolean             short_of_gold,
+	const gchar         *what_for,
+	LfBrainAction       *action
+){
+	if (!short_of_gold || facts->loot_value < LF_BRAIN_LOOT_TO_SELL || facts->night ||
+	    memory->sold_day == facts->day ||
+	    !(facts->in_store || facts->in_town || facts->space == LF_SPACE_INTERIOR))
+		return FALSE;
+	if (facts->in_store) {
+		decide(action, LF_BRAIN_ACTION_SELL, NULL, NULL, 0, "the loot (%d gold) for %s", facts->loot_value, what_for);
+		return TRUE;
+	}
+	if (facts->space != LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a store");
+		return TRUE;
+	}
+	decide(action, LF_BRAIN_ACTION_ENTER, "@store", NULL, 0, "a store for the loot (%d gold)", facts->loot_value);
+	return TRUE;
+}
+
+/*
+ * borrow_gold:
+ * No loot left to sell and the purse still short (@short_of_gold): a loan
+ * of the region's bank (one a region; none after a default), by day: out
+ * to the streets, the nearest bank, the loan.  TRUE when it decided.
+ */
+static gboolean
+borrow_gold(
+	const LfBrainFacts *facts,
+	gboolean            short_of_gold,
+	LfBrainAction      *action
+){
+	if (!short_of_gold || facts->loan != 0 || facts->night ||
+	    !(facts->in_bank || facts->in_town || facts->space == LF_SPACE_INTERIOR))
+		return FALSE;
+	if (facts->in_bank) {
+		decide(action, LF_BRAIN_ACTION_BORROW, NULL, NULL, LF_BRAIN_LOAN, "a loan of %d gold", LF_BRAIN_LOAN);
+		return TRUE;
+	}
+	if (facts->space != LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a bank");
+		return TRUE;
+	}
+	decide(action, LF_BRAIN_ACTION_ENTER, "@bank", NULL, 0, "a bank for a loan");
+	return TRUE;
+}
 
 /*
  * level_stages:
@@ -697,19 +830,41 @@ level_stages(
 	LfBrainAction       *action
 ){
 	const LfBrainQuest *work = facts->goal_uid != 0 ? quest_by_uid(facts, facts->goal_uid) : NULL;
+	/* (only in the guild's town: no trip back from the work's place) */
+	gboolean lesson_due = facts->member && facts->train_price > 0 && !facts->night &&
+	                      g_strcmp0(facts->location, lf_brain_goal_town(&level_guild)) == 0 &&
+	                      (memory->trained_at < 0 || facts->game_seconds - memory->trained_at >= LF_BRAIN_TRAIN_COOLDOWN) &&
+	                      (facts->train_skill >= 0 || facts->loan == 0 || facts->loot_value >= LF_BRAIN_LOOT_TO_SELL);
 
-	if (work != NULL && facts->goal_status == 1) {
+	/* the work runs, but a lesson is due (the level follows the skills
+	 * far faster than the work's fights): the lesson first, then the work */
+	if (work != NULL && facts->goal_status == 1 && !lesson_due) {
 		play_quest(facts, work, memory, action);
 		return "level-quest";
 	}
+	if (sell_loot(facts, memory, facts->member && facts->train_price > 0 && facts->gold < facts->train_price,
+	              "lessons", action))
+		return "sell";
+	if (borrow_gold(facts, facts->member && facts->train_price > 0 && facts->gold < facts->train_price &&
+	                (facts->loot_value < LF_BRAIN_LOOT_TO_SELL || memory->sold_day == facts->day), action))
+		return "borrow";
 	return guild_stages(facts, &level_guild, memory, action);
 }
 
-/* the chosen objective of @quest waits for the player's level */
+/* a quest of the log waits for a level the player has not reached
+ * ("Reach level 3": S0000999 opens the story's chapters by level) */
 static gboolean
-waits_for_level(const LfBrainQuest *quest)
+waits_for_level(const LfBrainFacts *facts)
 {
-	return quest != NULL && quest->has_objective && quest->kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	guint i;
+	guint j;
+
+	for (i = 0; i < facts->n_quests; i++)
+		for (j = 0; j < facts->quests[i].n_objs; j++)
+			if (facts->quests[i].objs[j].kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL &&
+			    facts->quests[i].objs[j].total > facts->level)
+				return TRUE;
+	return FALSE;
 }
 
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
@@ -778,7 +933,12 @@ lf_brain_decide(
 	case LF_BRAIN_GOAL_OPENING:
 	case LF_BRAIN_GOAL_GUILD:
 	case LF_BRAIN_GOAL_DAEDRA:
-		if (facts->goal_status == 2 && (goal->kind != LF_BRAIN_GOAL_GUILD || facts->member)) {
+		/* a guild joined at its hall: the run succeeded and paid in
+		 * standing (cert.guild_steps()'s "paid"); a run that paid only in
+		 * gold is followed by more work */
+		if (facts->goal_status == 2 && (goal->kind != LF_BRAIN_GOAL_GUILD || facts->member) &&
+		    (goal->kind != LF_BRAIN_GOAL_GUILD || lf_brain_goal_by_initiation(goal) ||
+		     memory->work_reputation == G_MININT || facts->reputation > memory->work_reputation)) {
 			decide(action, LF_BRAIN_ACTION_DONE, NULL, NULL, 0, "'%s' reached", goal->text);
 			return "done";
 		}
@@ -808,6 +968,39 @@ lf_brain_decide(
 		       memory->same_failures);
 		return "stuck";
 	}
+	/* left where the exit cannot be walked to (a fight's chase down a
+	 * pit): the save made at the door, as a player would load one */
+	if (facts->space != LF_SPACE_EXTERIOR && memory->fail_streak >= LF_BRAIN_TRAPPED &&
+	    strstr(memory->last_failed, "no path") != NULL && memory->reloads < 8) {
+		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u failures): the save at the door",
+		       memory->fail_streak);
+		return "trapped";
+	}
+	/* nothing went through for long, the waits between did not help (a
+	 * foe wedged against the player, a corner the walker cannot leave):
+	 * the save of the last stage, as a player would load it */
+	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_RELOAD && memory->reloads < 8) {
+		decide(action, LF_BRAIN_ACTION_RELOAD, NULL, NULL, 0, "%u failures in a row: the last save", memory->fail_streak);
+		return "wedged";
+	}
+	/* failures taking turns, nothing going through: time passes (the
+	 * foes about may go, the passers-by come back) */
+	if (memory->fail_streak >= LF_BRAIN_FAIL_STREAK_WAIT && memory->fail_streak % LF_BRAIN_FAIL_STREAK_WAIT == 0 &&
+	    memory->streak_waited != memory->fail_streak) {
+		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, (facts->hour + 2) % 24,
+		       "%u failures in a row: time passes", memory->fail_streak);
+		return "wait";
+	}
+	/* walks outside that keep ending stuck (a corner of the streets, a
+	 * fence the planner does not see): a trip into the town it is in puts
+	 * the player at its arrival, as a player would */
+	if (memory->same_failures >= LF_BRAIN_UNSTICK_AFTER && memory->same_failures % LF_BRAIN_UNSTICK_AFTER == 0 &&
+	    strstr(memory->last_failed, "stuck") != NULL && facts->space == LF_SPACE_EXTERIOR &&
+	    facts->n_foes == 0 && facts->location != NULL && *facts->location != '\0') {
+		decide(action, LF_BRAIN_ACTION_TRAVEL, facts->location, facts->region, 0,
+		       "stuck %u times: a trip back into %s", memory->same_failures, facts->location);
+		return "unstick";
+	}
 
 	/* --- the shared rows --- */
 	if (facts->dead) {
@@ -827,6 +1020,38 @@ lf_brain_decide(
 		       "%s: %s (%.2f)", facts->prompt_quest, judgments->prompt_yes >= 0.5 ? "yes" : "no",
 		       judgments->prompt_yes);
 		return "prompt";
+	}
+	/* the law: a guard's "do you surrender?" (the guards of a pursuit
+	 * refuse every trip; the court ends it), then the court's plea */
+	if (facts->court) {
+		decide(action, LF_BRAIN_ACTION_COURT, NULL, NULL, LF_COURT_PLEA_GUILTY,
+		       "in court: guilty, the lighter sentence");
+		return "court";
+	}
+	if (facts->surrender) {
+		decide(action, LF_BRAIN_ACTION_SURRENDER, NULL, NULL, 1, "the guards: surrender, the court ends the pursuit");
+		return "court";
+	}
+	/* pursued in the streets: the guards come; standing lets them ask
+	 * (running only makes them refuse every trip) */
+	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town &&
+	    memory->pursuit_stands < LF_BRAIN_PURSUIT_STANDS) {
+		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
+		return "court";
+	}
+	/* a question waiting for a typed answer (a guard's terms, a riddle) */
+	if (facts->question[0] != '\0') {
+		if (judgments->answer == NULL || g_strcmp0(judgments->answer_for, facts->question) != 0) {
+			decide(action, LF_BRAIN_ACTION_NONE, NULL, NULL, 0, "the answer to the question: asked");
+			return "question";
+		}
+		decide(action, LF_BRAIN_ACTION_REPLY, judgments->answer, NULL, 0, "answered '%s'", judgments->answer);
+		return "question";
+	}
+	/* empty hands and a weapon in the pack (a new character): in hand */
+	if (facts->pack_weapon != 0) {
+		decide(action, LF_BRAIN_ACTION_EQUIP, NULL, NULL, facts->pack_weapon, "a weapon from the pack in hand");
+		return "fight";
 	}
 	/* a foe blades do not touch: the spell the model named, else left alone */
 	if (facts->n_foes > 0 && facts->foes[0].immune) {
@@ -886,8 +1111,25 @@ lf_brain_decide(
 		return "read";
 	}
 
+	/* --- a walk inside failed: the lever, switch or guard near that opens
+	 * the way (an action chain ending at a locked door) --- */
+	if (memory->seek_unlock && facts->unlocker != 0) {
+		decide(action, LF_BRAIN_ACTION_UNLOCK, NULL, NULL, facts->unlocker, "what opens the locked door near");
+		return "unlock";
+	}
+
+	/* --- waits that never end (foes about for good, news that never
+	 * comes): the goal is stalled --- */
+	if (memory->idle_waits >= LF_BRAIN_MAX_IDLE_WAITS ||
+	    (memory->idle_since >= 0 && facts->game_seconds - memory->idle_since > LF_BRAIN_MAX_IDLE_SECONDS)) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%u waits, %" G_GINT64_FORMAT " game days, with nothing to do",
+		       memory->idle_waits, memory->idle_since >= 0 ? (facts->game_seconds - memory->idle_since) / 86400 : 0);
+		return "stalled";
+	}
+
 	/* --- foes about refused a rest or a trip: indoors until they go --- */
-	if (memory->rest_refused && facts->in_town && facts->space == LF_SPACE_EXTERIOR) {
+	if (memory->rest_refused && facts->in_town && facts->space == LF_SPACE_EXTERIOR &&
+	    memory->door_fails < LF_BRAIN_DOOR_FAILS) {
 		decide(action, LF_BRAIN_ACTION_ENTER, "@tavern", NULL, 0, "foes about refuse a rest or a trip: indoors");
 		return "foes-about";
 	}
@@ -897,14 +1139,15 @@ lf_brain_decide(
 		return "foes-about";
 	}
 
+	/* --- a trip refused for its price: the loot sold first --- */
+	if (sell_loot(facts, memory, memory->need_gold, "the trip", action))
+		return "sell";
+	if (borrow_gold(facts, memory->need_gold &&
+	                (facts->loot_value < LF_BRAIN_LOOT_TO_SELL || memory->sold_day == facts->day), action))
+		return "borrow";
+
 	/* --- the goal's own stages --- */
 	quest = goal_quest(facts, goal);
-	if (memory->idle_waits >= LF_BRAIN_MAX_IDLE_WAITS ||
-	    (memory->idle_since >= 0 && facts->game_seconds - memory->idle_since > LF_BRAIN_MAX_IDLE_SECONDS)) {
-		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%u waits, %" G_GINT64_FORMAT " game days, with nothing to do",
-		       memory->idle_waits, memory->idle_since >= 0 ? (facts->game_seconds - memory->idle_since) / 86400 : 0);
-		return "stalled";
-	}
 	switch (goal->kind) {
 	case LF_BRAIN_GOAL_OPENING:
 		return opening_stages(facts, goal, memory, quest, action);
@@ -933,9 +1176,13 @@ lf_brain_decide(
 		/* the story begins with Brisienna */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && quest_by_name(facts, "_BRISIEN") != NULL)
 			return opening_stages(facts, goal, memory, quest_by_name(facts, "_BRISIEN"), action);
-		/* a level the story waits for, or the level work running */
+		/* a level the story waits for, or the level work running; and the
+		 * story's people tried out below level 9 (its chapters open by
+		 * level, S0000999, without saying so): work that levels first */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY &&
-		    (waits_for_level(quest) || (facts->goal_uid != 0 && facts->goal_status == 1)))
+		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1) ||
+		     (quest != NULL && quest->has_objective && facts->level < 9 &&
+		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)))
 			return level_stages(facts, memory, action);
 		if (facts->location != NULL && g_strcmp0(facts->location, "Privateer's Hold") == 0 &&
 		    facts->space != LF_SPACE_EXTERIOR) {

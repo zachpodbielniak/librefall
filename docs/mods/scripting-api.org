@@ -127,7 +127,7 @@ The rest of what a player does ([[file:agent.org][agent.org]] has the overview):
 | =buy(what [, count])= | uid or name, 1 .. 100 | goods bought | in the shop the player stands in (=lf_shop_buy()=) |
 | =sell(what)= | a carried item | =true= | =lf_shop_sell()= |
 | =rest(hours [, mode])= | 0 .. 999, =LfRestMode= nick (default =for-hours=) | =true= | =lf_rest_start()=; =lf.progression.resting()= follows it |
-| =travel(place [, region [, options]])= | a location name, =@x,y=, =x,y= or ="name @x,y"=; ="fast,camp,foot"= style options | boolean: interrupted | =lf_travel_to_place()= with the popup's choices changed by the options (=fast= / =cautious=, =camp= / =inn=, =foot= / =ship=); a known location wins over a pixel written beside it |
+| =travel(place [, region [, options]])= | a location name, =@x,y=, =x,y= or ="name @x,y"=; ="fast,camp,foot"= style options | boolean: interrupted | =lf_travel_to_place()= with the popup's choices changed by the options (=fast= / =cautious=, =camp= / =inn=, =foot= / =ship=); a known location wins over a different pixel written beside it; a name several locations share goes to the one at the pixel |
 | =answer(button)= | index, -1 dismisses | boolean | the message box showing (windowed); none showing raises |
 | =message()= | none | its lines, or =nil= | |
 | =play_itself_task(id)= | a task id (=lf.spawn=), 0 for none | =true= | "play itself" ([[file:agent.org][agent.org]]); Lua has =play_itself(fn [, name])= -> the task id |
@@ -153,6 +153,8 @@ Daggerfall has no blocking, so there is no =block()=; levitating is the spell's 
 | =object_action(id)= | load id | ="kind,magnitude,next"=: the RDB action's =LfActionKind= nick, its magnitude (the variable of =set-global-var=) and the next object's load id (0 none); =nil= without an action | M7 |
 | =object_trigger(id)= | load id | the action's classic trigger flags (2 activate, 1 walk on, 3 walk into, 6 activate a door, 8 any, 9 activate or walk into, 10 its action door opened); =nil= without an action | M7 acceptance (the Crux walk) |
 | =object_building(id)= | load id | ="block_x,block_y,record,door_index"= for a building door, else =nil= | |
+| =object_center(id)= | load id | ="x,y,z"=: the middle of the object's box where it stands (engine space) | M24 |
+| =door_front(id [, distance])= | load id, metres (default 0.8) | ="x,y,z"=: a static door's centre moved =distance= along its normal (=lf_scene_object_get_static_door_world()=), where the control layer's =approach= walks a door to; =nil= for another object | M24 |
 | =building_door([index])= | zero-based, default 0 | load id of the index-th static door with a building key, or =nil= | "building 0's door" |
 | =find_door(block_x, block_y, record)= | integers | load id of that building's first door, or =nil= | |
 | =activate(id)= | load id | outcome nick | =lf_activation_activate_object()=: as if in reach, no ray |

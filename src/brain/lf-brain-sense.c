@@ -87,6 +87,7 @@ weapon_has_no_effect(
 	LfPlayer *player;
 	LfEntity *foe;
 	LfItem *weapon;
+	LfMelee *melee;
 
 	if (unit->kind != LF_TARGET_KIND_ENTITY)
 		return FALSE;
@@ -97,9 +98,14 @@ weapon_has_no_effect(
 	mobile = lf_enemy_get_definition(LF_ENEMY(foe));
 	if (mobile == NULL || mobile->min_metal_to_hit == 0)
 		return FALSE;
+	/* the weapon the swings use (the hand in use, a dual wield's); with
+	 * the weapon sheathed, the right hand's, which a swing draws */
+	melee = lf_session_get_melee(session);
+	weapon = melee != NULL ? lf_melee_get_weapon(melee) : NULL;
 	player = lf_session_get_player(session);
 	table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
-	weapon = table != NULL ? lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
+	if (weapon == NULL && table != NULL)
+		weapon = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
 	if (weapon == NULL)
 		return FALSE;
 	return (gint)mobile->min_metal_to_hit > MAX(lf_item_get_material(weapon), 0);
@@ -134,6 +140,15 @@ sense_foes(
 			continue;
 		if (unit->reaction != LF_TARGET_REACTION_HOSTILE || unit->dead)
 			continue;
+		/* the town's guards are never fought (a blow at one is a new
+		 * crime and another day in court): they are surrendered to */
+		if (unit->kind == LF_TARGET_KIND_ENTITY) {
+			LfEntityManager *manager = lf_session_get_entities(session);
+			LfEntity *entity = manager != NULL ? lf_entity_manager_find(manager, unit->id) : NULL;
+
+			if (entity != NULL && lf_entity_get_team(entity) == LF_MOBILE_TEAM_CITY_WATCH)
+				continue;
+		}
 		/* a foe a fight could not reach is left alone */
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, unit->id);
@@ -142,15 +157,22 @@ sense_foes(
 
 			const gint64 *never = unit->name != NULL ? g_hash_table_lookup(memory->untouchable, unit->name) : NULL;
 
-			if (g_hash_table_contains(memory->avoid, key))
+			/* trips refused by foes about: none is left alone any more,
+			 * but each is fought once (one that fight did not beat, out
+			 * of reach, is left alone again until a trip is made) */
+			if (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED && g_hash_table_contains(memory->blocked_fought, key))
 				continue;
-			/* neither blades nor fists hurt its kind: left alone a while */
-			if (never != NULL && *never > facts->game_seconds)
-				continue;
+			if (memory->trips_blocked < LF_BRAIN_TRIP_BLOCKED) {
+				if (g_hash_table_contains(memory->avoid, key))
+					continue;
+				/* neither blades nor fists hurt its kind: left alone a while */
+				if (never != NULL && *never > facts->game_seconds)
+					continue;
+			}
 			immune = (until != NULL && *until > facts->game_seconds) || weapon_has_no_effect(session, unit);
 		}
 		d = distance_to(unit->position, feet);
-		if ((gdouble)d > LF_BRAIN_FIGHT_RADIUS)
+		if ((gdouble)d > (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED ? LF_TRAVEL_ENEMY_RANGE : LF_BRAIN_FIGHT_RADIUS))
 			continue;
 		/* insertion by distance into the first LF_BRAIN_MAX_FOES, the
 		 * foes blades hurt before those they do not */
@@ -295,6 +317,7 @@ sense_quests(
 			g_strlcpy(mine->text, objective->text != NULL ? objective->text : "", sizeof mine->text);
 			g_strlcpy(mine->target, objective->target_name != NULL ? objective->target_name : "", sizeof mine->target);
 			mine->sited = objective->site.site_kind != LF_QUEST_SITE_NONE;
+			mine->total = objective->total;
 		}
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
@@ -407,6 +430,120 @@ hall_key(
 	return LF_BUILDING_KEY_NONE;
 }
 
+/*
+ * sense_pack_weapon:
+ * Both hands empty (a new character: Daggerfall leaves the starting
+ * weapon in the pack) and a melee weapon carried: the best of them, by
+ * metal then by its most damage; 0 none.  A weapon the brain put away
+ * itself (memory->stowed, a foe blades do not hurt) does not count.
+ */
+static void
+sense_pack_weapon(
+	LfSession           *session,
+	const LfBrainMemory *memory,
+	LfBrainFacts        *facts
+){
+	LfItemCollection *items;
+	LfEquipTable *table;
+	LfPlayer *player;
+	gint best_material = -2;
+	gint best_damage = -1;
+	guint i;
+
+	facts->pack_weapon = 0;
+	facts->loot_value = 0;
+	player = lf_session_get_player(session);
+	if (player == NULL)
+		return;
+	table = lf_entity_get_equipment(LF_ENTITY(player));
+	/* the loot a store buys: weapons and armour carried and not worn
+	 * (the weapon put away for a fist fight is kept) */
+	items = lf_entity_get_items(LF_ENTITY(player));
+	for (i = 0; table != NULL && items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+
+		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+			continue;
+		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
+		    (guint64)lf_item_get_uid(item) == memory->stowed)
+			continue;
+		facts->loot_value += MAX(lf_item_get_value(item), 0);
+	}
+	if (memory->stowed != 0)
+		return;
+	if (table == NULL || lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) != NULL ||
+	    lf_equip_table_get_item(table, LF_EQUIP_SLOT_LEFT_HAND) != NULL)
+		return;
+	items = lf_entity_get_items(LF_ENTITY(player));
+	for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		g_autofree gchar *key = NULL;
+		gint material;
+		gint damage;
+
+		if (item == NULL || !lf_item_is_weapon(item) || lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_BOW)
+			continue;
+		key = g_strdup_printf("equip:%" G_GINT64_FORMAT, (gint64)lf_item_get_uid(item));
+		if (g_hash_table_contains(memory->asked, key))
+			continue;
+		material = lf_item_get_material(item);
+		damage = lf_formulas_weapon_template_max_damage(lf_item_get_template_index(item));
+		if (material > best_material || (material == best_material && damage > best_damage)) {
+			best_material = material;
+			best_damage = damage;
+			facts->pack_weapon = (gint64)lf_item_get_uid(item);
+		}
+	}
+}
+
+/*
+ * sense_training:
+ * The lesson a member could take at the guild: the lowest of the
+ * class's primary and major skills the guild teaches, below the
+ * trainer's cap (50), when the purse holds the price; -1 none.
+ */
+static void
+sense_training(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	g_autoptr(GArray) taught = NULL;
+	LfEconomy *economy;
+	LfPlayer *player;
+	LfCareer *career;
+	gint best_value;
+	guint i;
+	guint j;
+
+	facts->train_skill = -1;
+	economy = lf_session_get_economy(session);
+	player = lf_session_get_player(session);
+	if (!facts->member || economy == NULL || player == NULL)
+		return;
+	career = lf_entity_get_career(LF_ENTITY(player));
+	facts->train_price = lf_economy_get_trainer_price(economy, facts->faction);
+	if (career == NULL || lf_entity_get_gold(LF_ENTITY(player)) < facts->train_price)
+		return;
+	taught = lf_economy_get_training_skills(economy, facts->faction);
+	best_value = 50;
+	for (i = 0; i < 6; i++) {
+		LfSkill skill = i < 3 ? career->primary_skills[i] : career->major_skills[i - 3];
+		gint value;
+
+		if ((gint)skill < 0 || (gint)skill >= LF_SKILL_COUNT)
+			continue;
+		for (j = 0; j < taught->len && g_array_index(taught, gint, j) != (gint)skill; j++)
+			;
+		if (j == taught->len)
+			continue;
+		value = lf_entity_get_skill(LF_ENTITY(player), skill);
+		if (value < best_value) {
+			best_value = value;
+			facts->train_skill = (gint)skill;
+		}
+	}
+}
+
 static void
 sense_guild(
 	LfBrain           *self,
@@ -452,8 +589,18 @@ sense_guild(
 			                                                      &letter);
 			/* the guild means to write: its letter has a minute, or the tally is
 			 * full (the certification's rule, cert.crime_step()) */
-			facts->crime_letter = letter > 0 || facts->crime_tally >= 100;
+			/* the letter sent already (LF_GUILD_MANAGER_INVITE_SENT): no
+			 * other comes */
+			facts->invite_sent = facts->crime_tally == LF_GUILD_MANAGER_INVITE_SENT && letter == 0;
+			facts->crime_letter = !facts->invite_sent && (letter > 0 || facts->crime_tally >= 100);
 		}
+	}
+
+	sense_training(session, facts);
+	{
+		LfGuild *guild = guilds != NULL ? lf_guild_manager_get_guild(guilds, facts->faction) : NULL;
+
+		facts->temple = guild != NULL && lf_guild_get_kind(guild) == LF_GUILD_KIND_TEMPLE;
 	}
 
 	/* the hall: inside it, and its hours */
@@ -514,32 +661,53 @@ sense_coven(
 		return;
 	faction = lf_faction_table_get_faction(factions, facts->summoner);
 	maps = world != NULL ? lf_world_get_maps(world) : NULL;
-	if (faction == NULL || maps == NULL || faction->region < 0)
+	if (faction == NULL || maps == NULL)
 		return;
-	/* the coven nearest the player in the summoner's region */
-	region = lf_maps_file_get_region(maps, (guint)faction->region, NULL);
-	if (facts->coven[0] == '\0' && region != NULL)
-		g_debug("brain: %s: region %d (%s), %u locations", lf_faction_table_get_name(factions, facts->summoner),
-		        faction->region, lf_region_get_name(region), lf_region_get_location_count(region));
-	for (i = 0; region != NULL && i < lf_region_get_location_count(region); i++) {
-		const LfLocationSummary *summary = lf_region_get_location(region, i);
-		gint64 dx;
-		gint64 dy;
+	/* the coven of the summoner: a coven (an exterior location of type
+	 * coven) named after the witches ("The Glenmoril Witches" keep the
+	 * Glenmorial Coven), else the nearest coven of all */
+	{
+		const gchar *name = lf_faction_table_get_name(factions, facts->summoner);
+		g_autofree gchar *stem = NULL;
+		gboolean named_found = FALSE;
+		guint r;
 
-		if (summary == NULL || summary->name == NULL ||
-		    (summary->location_type != LF_LOCATION_TYPE_COVEN && summary->dungeon_type != LF_DUNGEON_TYPE_COVEN))
-			continue;
-		dx = facts->map_x >= 0 ? summary->map_pixel_x - facts->map_x : 0;
-		dy = facts->map_y >= 0 ? summary->map_pixel_y - facts->map_y : 0;
-		if (dx * dx + dy * dy < best_d) {
-			best_d = dx * dx + dy * dy;
-			g_strlcpy(facts->coven, summary->name, sizeof facts->coven);
-			g_strlcpy(facts->coven_region, lf_region_get_name(region), sizeof facts->coven_region);
+		if (name != NULL && g_str_has_prefix(name, "The "))
+			name += 4;
+		stem = name != NULL ? g_ascii_strdown(name, MIN(strlen(name), (gsize)6)) : g_strdup("");
+		for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+			g_autoptr(LfRegion) one = lf_maps_file_get_region(maps, r, NULL);
+
+			for (i = 0; one != NULL && i < lf_region_get_location_count(one); i++) {
+				const LfLocationSummary *summary = lf_region_get_location(one, i);
+				g_autofree gchar *lower = NULL;
+				gboolean named;
+				gint64 dx;
+				gint64 dy;
+				gint64 d;
+
+				if (summary == NULL || summary->name == NULL || summary->location_type != LF_LOCATION_TYPE_COVEN)
+					continue;
+				lower = g_ascii_strdown(summary->name, -1);
+				named = *stem != '\0' && strstr(lower, stem) != NULL;
+				if (named_found && !named)
+					continue;
+				dx = facts->map_x >= 0 ? summary->map_pixel_x - facts->map_x : 0;
+				dy = facts->map_y >= 0 ? summary->map_pixel_y - facts->map_y : 0;
+				d = dx * dx + dy * dy;
+				if ((named && !named_found) || d < best_d) {
+					best_d = d;
+					named_found = named_found || named;
+					g_strlcpy(facts->coven, summary->name, sizeof facts->coven);
+					g_strlcpy(facts->coven_region, lf_region_get_name(one), sizeof facts->coven_region);
+				}
+			}
 		}
 	}
+	(void)region;
 	/* a witch of the summoner's faction (or one of its own) in this space */
 	npcs = lf_session_get_npcs(session);
-	for (i = 0; npcs != NULL && facts->space != LF_SPACE_EXTERIOR && i < lf_npc_manager_get_count(npcs); i++) {
+	for (i = 0; npcs != NULL && i < lf_npc_manager_get_count(npcs); i++) {
 		LfNpc *npc = lf_npc_manager_get_npc(npcs, i);
 		gint id = npc != NULL ? lf_npc_get_faction_id(npc) : 0;
 
@@ -547,6 +715,93 @@ sense_coven(
 		               lf_faction_table_get_faction_type(factions, id) == LF_FACTION_TYPE_WITCHES_COVEN)) {
 			facts->witch = (gint64)lf_npc_get_load_id(npc);
 			break;
+		}
+	}
+}
+
+/* =========================================================================
+ * Questions and seals
+ * ========================================================================= */
+
+/* the question an action asked and waits for (joined lines) */
+static void
+sense_question(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfMainQuest *main_quest = lf_session_get_main_quest(session);
+	const gchar * const *lines = main_quest != NULL ? lf_main_quest_get_question(main_quest) : NULL;
+	g_autofree gchar *text = NULL;
+
+	if (lines == NULL || lines[0] == NULL)
+		return;
+	text = g_strjoinv(" ", (gchar **)lines);
+	g_strlcpy(facts->question, g_strstrip(text), sizeof facts->question);
+}
+
+/* the chain from @object reaches a door that is locked now */
+static gboolean
+opens_locked_door(
+	LfScene        *scene,
+	LfActionSystem *actions,
+	LfSceneObject  *object
+){
+	guint hops;
+
+	for (hops = 0; object != NULL && hops < 16; hops++) {
+		const LfSceneObjectAction *action = lf_scene_object_get_action(object);
+
+		if (action == NULL || action->next_load_id == 0)
+			return FALSE;
+		object = lf_scene_find_object(scene, action->next_load_id);
+		if (object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR &&
+		    !lf_action_system_is_open(actions, object) && lf_action_system_get_door_lock(actions, object) > 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the nearest action object (not a door) within reach of a walk whose
+ * chain opens a locked door, not tried yet */
+static void
+sense_unlocker(
+	LfBrain      *self,
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfWorld *world = lf_session_get_world(session);
+	LfActionSystem *actions = lf_session_get_action_system(session);
+	LfBrainMemory *memory = lf_brain_get_memory(self);
+	g_autoptr(GArray) refs = NULL;
+	gfloat best_d = -1.0f;
+	gfloat feet[3];
+	guint i;
+
+	if (!memory->seek_unlock || world == NULL || actions == NULL || facts->space == LF_SPACE_EXTERIOR)
+		return;
+	lf_session_get_player_position(session, feet);
+	refs = lf_script_world_collect_objects(world, -1);
+	for (i = 0; i < refs->len; i++) {
+		LfScriptObjectRef *ref = &g_array_index(refs, LfScriptObjectRef, i);
+		g_autofree gchar *key = NULL;
+		gfloat center[3];
+		gfloat d;
+
+		if (lf_scene_object_get_kind(ref->object) == LF_SCENE_OBJECT_KIND_DOOR ||
+		    lf_scene_object_get_action(ref->object) == NULL)
+			continue;
+		key = g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)lf_scene_object_get_load_id(ref->object));
+		if (g_hash_table_contains(memory->asked, key))
+			continue;
+		lf_script_object_center(ref, center);
+		d = sqrtf((center[0] - feet[0]) * (center[0] - feet[0]) + (center[2] - feet[2]) * (center[2] - feet[2]));
+		if (d > 24.0f || fabsf(center[1] - feet[1]) > 6.0f)
+			continue;
+		if (!opens_locked_door(lf_world_get_scene(world), actions, ref->object))
+			continue;
+		if (best_d < 0.0f || d < best_d) {
+			best_d = d;
+			facts->unlocker = (gint64)lf_scene_object_get_load_id(ref->object);
 		}
 	}
 }
@@ -584,6 +839,7 @@ lf_brain_sense(
 	facts->ending = g_strdup(lf_brain_get_ending(self) != NULL ? lf_brain_get_ending(self) : "");
 	facts->game_completed = lf_brain_get_ending(self) != NULL;
 	facts->nearest_loot = -1.0f;
+	facts->train_skill = -1;
 	if (session == NULL)
 		return;
 	facts->clock = lf_session_get_time(session);
@@ -616,7 +872,8 @@ lf_brain_sense(
 		facts->game_seconds = (gint64)lf_world_time_to_seconds(clock);
 		facts->day = (gint)(facts->game_seconds / 86400);
 	}
-	facts->night = facts->hour >= 20 || facts->hour < 6;
+	/* DFU IsNight is after 17:00 (the undead walk then): the brain is in by 17:00 */
+	facts->night = facts->hour >= 17 || facts->hour < 6;
 
 	/* --- the character --- */
 	g_free(facts->name);
@@ -626,6 +883,9 @@ lf_brain_sense(
 	facts->level = lf_entity_get_level(LF_ENTITY(player));
 	facts->gold = lf_entity_get_gold(LF_ENTITY(player));
 	facts->dead = lf_entity_is_dead(LF_ENTITY(player));
+	facts->paralyzed = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                   (lf_effect_manager_get_flags(lf_entity_get_effects(LF_ENTITY(player))) &
+	                    LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
 	facts->health = lf_entity_get_max_health(LF_ENTITY(player)) > 0 ?
 	                (gdouble)lf_entity_get_health(LF_ENTITY(player)) / lf_entity_get_max_health(LF_ENTITY(player)) : 1.0;
 	facts->fatigue = lf_entity_get_max_fatigue(LF_ENTITY(player)) > 0 ?
@@ -658,8 +918,33 @@ lf_brain_sense(
 	                   lf_talk_manager_get_npc(lf_session_get_talk(session)) != NULL;
 	sense_quests(self, session, facts);
 	sense_unread(self, session, facts);
+	sense_pack_weapon(session, lf_brain_get_memory(self), facts);
 	sense_guild(self, session, goal, facts);
 	sense_coven(self, session, goal, facts);
+	sense_question(session, facts);
+	facts->surrender = lf_brain_get_surrender(self);
+	facts->court = lf_brain_get_court(self);
+	/* a crime on the record and a guard of the watch near (60 m): the
+	 * pursuit (no guard about: the play goes on, the record stays) */
+	facts->pursued = FALSE;
+	if (lf_session_get_crime(session) != NULL &&
+	    lf_crime_system_get_crime(lf_session_get_crime(session)) != LF_CRIME_NONE) {
+		LfEntityManager *manager = lf_session_get_entities(session);
+		gfloat at[3];
+		gfloat here[3];
+		guint e;
+
+		lf_session_get_player_position(session, here);
+		for (e = 0; manager != NULL && e < lf_entity_manager_get_count(manager) && !facts->pursued; e++) {
+			LfEntity *entity = lf_entity_manager_get_entity(manager, e);
+
+			if (entity == NULL || lf_entity_is_dead(entity) || lf_entity_get_team(entity) != LF_MOBILE_TEAM_CITY_WATCH)
+				continue;
+			lf_entity_get_position(entity, at);
+			facts->pursued = distance_to(at, here) <= 60.0f;
+		}
+	}
+	sense_unlocker(self, session, facts);
 	{
 		LfBuildingKey inside;
 		LfBuildingDirectory *buildings = lf_session_get_buildings(session);
@@ -669,11 +954,24 @@ lf_brain_sense(
 				lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record));
 
 			facts->in_tavern = info != NULL && info->building_type == LF_BUILDING_TYPE_TAVERN;
+			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
+			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
+			facts->in_bank = info != NULL && info->building_type == LF_BUILDING_TYPE_BANK;
 		}
 	}
 	facts->in_town = facts->space == LF_SPACE_EXTERIOR && location != NULL &&
 	                 lf_session_get_buildings(session) != NULL &&
 	                 lf_building_directory_get_count(lf_session_get_buildings(session)) > 0;
+
+	/* --- the region's bank: the loan owed (-1: none to be had) --- */
+	facts->loan = -1;
+	if (lf_session_get_economy(session) != NULL && lf_economy_get_bank(lf_session_get_economy(session)) != NULL &&
+	    world != NULL && lf_world_get_location(world) != NULL) {
+		LfBank *bank = lf_economy_get_bank(lf_session_get_economy(session));
+		gint region = (gint)lf_location_get_region_index(lf_world_get_location(world));
+
+		facts->loan = lf_bank_has_defaulted(bank, region) ? -1 : lf_bank_get_loan(bank, region, NULL);
+	}
 
 	/* --- the goal's run --- */
 	uid = memory->goal_uid;
@@ -734,6 +1032,11 @@ lf_brain_facts_to_json(
 	json_builder_add_int_value(builder, facts->gold);
 	json_builder_set_member_name(builder, "health");
 	json_builder_add_double_value(builder, floor(facts->health * 100.0 + 0.5) / 100.0);
+	/* only when it holds: the facts of every other moment stay as they were */
+	if (facts->paralyzed) {
+		json_builder_set_member_name(builder, "paralyzed");
+		json_builder_add_boolean_value(builder, TRUE);
+	}
 	json_builder_end_object(builder);
 
 	json_builder_set_member_name(builder, "place");
@@ -801,6 +1104,10 @@ lf_brain_facts_to_json(
 		json_builder_set_member_name(builder, "reputation");
 		json_builder_add_int_value(builder, facts->reputation);
 		json_builder_end_object(builder);
+	}
+	if (facts->question[0] != '\0') {
+		json_builder_set_member_name(builder, "question");
+		json_builder_add_string_value(builder, facts->question);
 	}
 	if (facts->message != NULL && *facts->message != '\0') {
 		json_builder_set_member_name(builder, "last_message");
