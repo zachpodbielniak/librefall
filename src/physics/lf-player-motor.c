@@ -1910,3 +1910,26 @@ lf_player_motor_get_parkour_progress(LfPlayerMotor *self)
 		return -1.0f;
 	return CLAMP(self->pk_time / self->pk_duration, 0.0f, 1.0f);
 }
+
+gfloat
+lf_player_motor_get_jump_reach(
+	LfPlayerMotor *self,
+	gfloat         rise
+){
+	gfloat up;
+	gfloat across;
+	gfloat disc;
+	gfloat t;
+
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), 0.0f);
+
+	/* the jump's speed up and the run's (and push's) across; the time
+	 * the feet come back down to @rise: up t - g t^2 / 2 = rise */
+	up = jump_speed(self);
+	across = run_speed(self->speed_attribute, self->abilities.running) + LF_PLAYER_MOTOR_JUMP_SPEED * JUMP_FORWARD_PUSH;
+	disc = up * up - 2.0f * LF_PLAYER_MOTOR_GRAVITY * rise;
+	if (disc < 0.0f)
+		return 0.0f;
+	t = (up + sqrtf(disc)) / LF_PLAYER_MOTOR_GRAVITY;
+	return across * t;
+}

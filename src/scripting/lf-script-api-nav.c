@@ -89,7 +89,8 @@ door_links(
 	LfSceneObject *object;
 
 	links = (PathLinks *)user_data;
-	if (load_id == LF_NAV_MESH_LEAP_ID || load_id == LF_NAV_MESH_DROP_ID)
+	if (load_id == LF_NAV_MESH_LEAP_ID || load_id == LF_NAV_MESH_DROP_ID ||
+	    lf_nav_mesh_decode_jump(load_id, NULL, NULL))
 		return links->leaps;
 	if (links->scene == NULL)
 		return FALSE;

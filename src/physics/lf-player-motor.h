@@ -318,6 +318,27 @@ lf_player_motor_get_speed(
 );
 
 /**
+ * lf_player_motor_get_jump_reach:
+ * @self: an #LfPlayerMotor
+ * @rise: the landing's height over the take-off, metres (negative: lower)
+ *
+ * M24: how far (flat, metres, from take-off to landing of the feet) a
+ * running jump carries the player onto a floor @rise above or below:
+ * the run speed and the jump's forward push over the time the jump's
+ * own speed and gravity (lf_player_motor's AcrobatMotor port: the
+ * Jumping skill, athleticism and the Jumping spell included) take to
+ * come down to @rise.  The navigation mesh's jump links are judged by
+ * it (#LF_NAV_MESH_JUMP_ID).
+ *
+ * Returns: the reach, 0 when @rise is above the jump's top
+ */
+gfloat
+lf_player_motor_get_jump_reach(
+	LfPlayerMotor *self,
+	gfloat         rise
+);
+
+/**
  * lf_player_motor_set_speed_attribute:
  * @self: an #LfPlayerMotor
  * @speed: the Speed attribute (1..100; M3 entities set it)

@@ -221,6 +221,32 @@ lf_nav_mesh_set_door_blocked(
 #define LF_NAV_MESH_DROP_ID (G_GUINT64_CONSTANT(0xfffffffffffffffd))
 
 /**
+ * LF_NAV_MESH_JUMP_ID:
+ *
+ * M24: the base of the load ids the door filter (#LfNavObjectFunc) is
+ * asked about for a jump link: a running jump over a gap onto a floor
+ * of about the same height or lower.  The id carries the gap and the
+ * rise (lf_nav_mesh_decode_jump()), so the caller judges it by its own
+ * jump (lf_player_motor_get_jump_reach()); the enemies never take one.
+ */
+#define LF_NAV_MESH_JUMP_ID (G_GUINT64_CONSTANT(0xfffffffff0000000))
+
+/**
+ * lf_nav_mesh_decode_jump:
+ * @load_id: a load id a door filter is asked about
+ * @gap: (out) (optional): the jump's reach needed, flat metres
+ * @rise: (out) (optional): the landing's height over the take-off
+ *
+ * Returns: %TRUE when @load_id is a jump link's (#LF_NAV_MESH_JUMP_ID)
+ */
+gboolean
+lf_nav_mesh_decode_jump(
+	guint64  load_id,
+	gfloat  *gap,
+	gfloat  *rise
+);
+
+/**
  * lf_nav_mesh_get_leap_count:
  * @self: an #LfNavMesh
  *
