@@ -343,6 +343,21 @@ lf_quest_session_world_is_quest_item(
 );
 
 /**
+ * lf_quest_session_world_get_item_run:
+ * @self: an #LfQuestSessionWorld
+ * @item: an item
+ * @out_uid: (out) (optional): the run the item belongs to
+ *
+ * Returns: %TRUE when @item is a running quest's item (@out_uid set)
+ */
+gboolean
+lf_quest_session_world_get_item_run(
+	LfQuestSessionWorld *self,
+	LfItem              *item,
+	guint64             *out_uid
+);
+
+/**
  * lf_quest_session_world_get_notes:
  * @self: an #LfQuestSessionWorld
  *

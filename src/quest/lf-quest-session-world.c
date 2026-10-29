@@ -3908,6 +3908,25 @@ lf_quest_session_world_is_quest_item(
 	return item_resource_of(self, lf_item_get_uid(item), &uid, &resource);
 }
 
+gboolean
+lf_quest_session_world_get_item_run(
+	LfQuestSessionWorld *self,
+	LfItem              *item,
+	guint64             *out_uid
+){
+	guint64 uid;
+	guint resource;
+
+	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	if (!item_resource_of(self, lf_item_get_uid(item), &uid, &resource))
+		return FALSE;
+	if (out_uid != NULL)
+		*out_uid = uid;
+	return TRUE;
+}
+
 /* the entries of a notebook page, each joined with newlines */
 static gchar **
 page(GPtrArray *entries)

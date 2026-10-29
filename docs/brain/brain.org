@@ -101,6 +101,7 @@ An action is a short list of steps (=lf-brain-act.c=), each a command of the con
 | =MEET= | =follow-waypoint=, =approach PERSON=, =activate PERSON= (the NPC manager's click in talk mode: what a quest's "clicked npc" waits for; unconsumed it opens the talk) |
 | =TAKE= | =follow-waypoint=, =approach waypoint= (1 m), =loot= (the nearest container: the item's own at its marker), =loot-all radius=4= |
 | =DEFEAT= | =follow-waypoint=, =fight radius=24= |
+| =DROP= | =follow-waypoint= to the place, then the run's item carried (the one the objective names, else its first) put down at the feet (=lf_loot_system_drop()=, the inventory's drop): the quest's "dropped at" condition takes it |
 | =READ= | the quest world's use of the item (=lf_quest_session_world_use_item()=) |
 | =ANSWER= | the prompt's button (=lf_quest_machine_answer_prompt()=) |
 | =FOCUS= | the quest log's focus (=lf_quest_guidance_set_focus()=) |

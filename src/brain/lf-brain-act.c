@@ -340,6 +340,49 @@ step_borrow(
 	return TRUE;
 }
 
+/* the run @number's item carried (the one named @arg, else its first)
+ * put down at the player's feet, as the inventory's drop does: the
+ * quest's "dropped at" condition takes it */
+static gboolean
+step_drop(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfQuestSessionWorld *quest_world = lf_session_get_quest_world(session);
+	LfLootSystem *loot = lf_session_get_loot(session);
+	LfPlayer *player = lf_session_get_player(session);
+	LfItemCollection *items = player != NULL ? lf_entity_get_items(LF_ENTITY(player)) : NULL;
+	LfItem *chosen = NULL;
+	gfloat feet[3];
+	guint i;
+
+	for (i = 0; quest_world != NULL && items != NULL && i < lf_item_collection_get_count(items); i++) {
+		LfItem *item = lf_item_collection_get_item(items, i);
+		guint64 run = 0;
+		g_autofree gchar *name = NULL;
+
+		if (item == NULL || !lf_quest_session_world_get_item_run(quest_world, item, &run) || run != (guint64)number)
+			continue;
+		name = lf_item_get_name(item);
+		if (chosen == NULL || (arg != NULL && name != NULL && g_strrstr(name, arg) != NULL))
+			chosen = item;
+	}
+	if (chosen == NULL || loot == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "drop: no item of the quest carried");
+		return FALSE;
+	}
+	lf_session_get_player_position(session, feet);
+	if (lf_loot_system_drop(loot, chosen, feet) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED, "drop: the item would not go down");
+		return FALSE;
+	}
+	g_message("brain: put the quest's item down");
+	return TRUE;
+}
+
 /* a gift at the temple the brain stands in: @arg its name, @number the gold */
 static gboolean
 step_donate(
@@ -1195,6 +1238,10 @@ lf_brain_act(
 		push_command(hands, "load", params_string("slot", action->target != NULL ? action->target : "brain"));
 		break;
 	case LF_BRAIN_ACTION_DROP:
+		/* to the place first (the objective's waypoint), then the item put down */
+		push_follow(hands, (guint64)action->number);
+		push_internal(hands, "drop", step_drop, action->target, action->number);
+		break;
 	case LF_BRAIN_ACTION_CHARGEN:
 	case LF_BRAIN_ACTION_NONE:
 	case LF_BRAIN_ACTION_DONE:
