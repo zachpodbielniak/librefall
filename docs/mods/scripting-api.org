@@ -127,7 +127,7 @@ The rest of what a player does ([[file:agent.org][agent.org]] has the overview):
 | =buy(what [, count])= | uid or name, 1 .. 100 | goods bought | in the shop the player stands in (=lf_shop_buy()=) |
 | =sell(what)= | a carried item | =true= | =lf_shop_sell()= |
 | =rest(hours [, mode])= | 0 .. 999, =LfRestMode= nick (default =for-hours=) | =true= | =lf_rest_start()=; =lf.progression.resting()= follows it |
-| =travel(place [, region [, options]])= | a location name, =@x,y=, =x,y= or ="name @x,y"=; ="fast,camp,foot"= style options | boolean: interrupted | =lf_travel_to_place()= with the popup's choices changed by the options (=fast= / =cautious=, =camp= / =inn=, =foot= / =ship=); a known location wins over a pixel written beside it |
+| =travel(place [, region [, options]])= | a location name, =@x,y=, =x,y= or ="name @x,y"=; ="fast,camp,foot"= style options | boolean: interrupted | =lf_travel_to_place()= with the popup's choices changed by the options (=fast= / =cautious=, =camp= / =inn=, =foot= / =ship=); a known location wins over a different pixel written beside it; a name several locations share goes to the one at the pixel |
 | =answer(button)= | index, -1 dismisses | boolean | the message box showing (windowed); none showing raises |
 | =message()= | none | its lines, or =nil= | |
 | =play_itself_task(id)= | a task id (=lf.spawn=), 0 for none | =true= | "play itself" ([[file:agent.org][agent.org]]); Lua has =play_itself(fn [, name])= -> the task id |

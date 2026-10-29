@@ -1061,6 +1061,31 @@ parse_pixel_text(
 	return TRUE;
 }
 
+/* whether the location at map pixel (@x, @y) is called @name */
+static gboolean
+pixel_is_named(
+	LfSession   *session,
+	gint         x,
+	gint         y,
+	const gchar *name
+){
+	g_autoptr(LfRegion) region = NULL;
+	LfWorld *world;
+	LfMapsFile *maps;
+	const LfLocationSummary *summary;
+	guint region_index;
+	guint location_index;
+
+	world = lf_session_get_world(session);
+	maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	if (maps == NULL ||
+	    !lf_maps_file_find_location_at_map_pixel(maps, x, y, &region_index, &location_index, NULL))
+		return FALSE;
+	region = lf_maps_file_get_region(maps, region_index, NULL);
+	summary = region != NULL ? lf_region_get_location(region, location_index) : NULL;
+	return summary != NULL && summary->name != NULL && g_ascii_strcasecmp(summary->name, name) == 0;
+}
+
 /* "name", "@x,y" / "x,y", or "name @x,y" */
 static void
 split_place(
@@ -1139,6 +1164,10 @@ lf_travel_to_place(
 	 * trip, so the pixel is not used in place of a real location */
 	err = error != NULL ? error : &local;
 	split_place(place, &name, &has_pixel, &x, &y);
+	/* a name many locations share (Bleeding Idol of Kynareth stands in
+	 * several regions): the one at the pixel written beside it */
+	if (name != NULL && has_pixel && pixel_is_named(session, x, y, name))
+		g_clear_pointer(&name, g_free);
 	if (name != NULL) {
 		if (lf_travel_to_location(self, session, region_name, name, choices, out_result, err))
 			return TRUE;
