@@ -1023,6 +1023,17 @@ ended(
 			                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
 		}
 	}
+	/* a leave that went through with the player still inside (the exit
+	 * found nothing to walk to): counted, the stall waits go on inside */
+	{
+		LfWorld *world = lf_session_get_world(self->session);
+		gboolean inside = world != NULL && lf_world_get_space(world) != LF_SPACE_EXTERIOR;
+
+		if (!inside)
+			memory->left_in_vain = 0;
+		else if (action->kind == LF_BRAIN_ACTION_LEAVE && error == NULL)
+			memory->left_in_vain++;
+	}
 	/* the loot sold (or what the store would not take): once a day */
 	if (action->kind == LF_BRAIN_ACTION_SELL)
 		memory->sold_day = self->facts.day;

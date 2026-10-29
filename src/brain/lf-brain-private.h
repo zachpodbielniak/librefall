@@ -394,6 +394,7 @@ typedef struct {
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
 	gboolean    seek_unlock;  /* a walk inside failed: a lever or switch near may open the way */
 	gint64      trained_at;   /* the game second of the last lesson (or refusal for too recent), -1 never */
+	guint       left_in_vain; /* leaves that went through with the player still inside, in a row */
 	gint        sold_day;     /* the game day loot was last sold (once a day), -1 never */
 	gint        work_reputation; /* the guild's standing when the brain took its work (G_MININT none) */
 	gboolean    join_refused; /* the guild would not take the player: the standing too low */

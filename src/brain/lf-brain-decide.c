@@ -456,7 +456,7 @@ play_quest(
 		/* stalled on it again and again (a target no walk reaches): out
 		 * of the dungeon first (no rest is had among its foes), then a day
 		 * at a time, so the quest's own clock ends the run sooner */
-		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS && facts->space != LF_SPACE_EXTERIOR) {
+		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS && facts->space != LF_SPACE_EXTERIOR && memory->left_in_vain < 2) {
 			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "'%s' out of reach: out, to wait for the quest's end",
 			       quest->objective);
 			return;
