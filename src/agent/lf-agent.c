@@ -2520,6 +2520,13 @@ on_tick(
 		finish(self, LF_AGENT_STATUS_FAILED, "the session has no world");
 		return FALSE;
 	}
+	/* M24: a dead player walks nowhere: the goal fails "dead" at once,
+	 * instead of standing (the motor takes no input) until "stuck" or
+	 * "timed out" */
+	if (lf_session_is_player_dead(self->session)) {
+		finish(self, LF_AGENT_STATUS_FAILED, "dead");
+		return FALSE;
+	}
 	delta = lf_hook_event_get_double(event, "delta", lf_session_get_fixed_dt(self->session));
 	if (!isfinite(delta) || delta <= 0.0)
 		delta = 1.0 / 60.0;
