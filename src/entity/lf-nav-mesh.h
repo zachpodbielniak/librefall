@@ -203,7 +203,9 @@ lf_nav_mesh_set_door_blocked(
  *
  * The load id the door filter (#LfNavObjectFunc) is asked about for a
  * leap link (M24): a drop of 2.5 to 6.6 m off a ledge onto the floor
- * below, which the player survives, and the climb back up the wall.
+ * below, which the player survives, and the climb back up the wall;
+ * also both ways over a step of 0.42 to 1.2 m the bake joins neither
+ * way (a stair's riser just over the climb).
  * A planner whose function answers %TRUE for it takes leaps (the
  * player's agent and quest guidance); one that looks the id up among
  * the scene's objects finds none and never does (the enemies).

@@ -42,6 +42,7 @@
 #include "librefall.h"
 #include "agent/lf-agent.h"
 #include "agent/lf-agent-private.h"
+#include "entity/lf-nav-mesh-private.h"
 
 #include <libregnum.h>
 
@@ -560,6 +561,28 @@ route(
 	}
 }
 
+/* M24: the dungeon's own floors first; the leaps (drops a player
+ * survives, the climbs back, the steps) only when they have no route */
+static void
+route_both(
+	LfAgent      *self,
+	LfNavigator  *grid,
+	const gfloat *feet,
+	const gfloat *goal,
+	DoorQuery    *doors
+){
+	doors->leaps = FALSE;
+	route(self, grid, feet, goal, doors);
+	if (self->path == NULL || self->path_floats < 3) {
+		g_clear_pointer(&self->path, g_free);
+		self->path_floats = 0;
+		doors->leaps = TRUE;
+		route(self, grid, feet, goal, doors);
+		if (self->path != NULL && self->path_floats >= 3)
+			g_debug("agent: no route on the floors; one with leaps (%u corners)", self->path_floats / 3);
+	}
+}
+
 /* M24: whether a drop with no climb back may be on the route: only on
  * the way to a point a script asked for, never toward an exit door, a
  * waypoint's corner or a quest's target (the player would be left in a
@@ -614,18 +637,26 @@ plan(
 	}
 	doors.scene = lf_world_get_scene(world);
 	doors.actions = lf_session_get_action_system(self->session);
-	/* M24: the dungeon's own floors first; the leaps (drops a player
-	 * survives, the climbs back) only when they have no route */
-	doors.leaps = FALSE;
 	doors.drops = one_way_ok(self);
-	route(self, grid, feet, goal, &doors);
-	if (self->path == NULL || self->path_floats < 3) {
+	route_both(self, grid, feet, goal, &doors);
+	/* M24: the enemies' path repair (lf_navigator_block()) removes the
+	 * mesh's portals their capsules could not take, for every walker;
+	 * when no route is left while repairs hold, the mesh is baked again
+	 * (a cached bake) without them and asked once more */
+	if ((self->path == NULL || self->path_floats < 3) && LF_IS_NAV_MESH(grid) &&
+	    lf_nav_mesh_get_block_count(LF_NAV_MESH(grid)) > 0) {
+		g_debug("agent: no route while %u portals are repaired away: the mesh baked again",
+		        lf_nav_mesh_get_block_count(LF_NAV_MESH(grid)));
 		g_clear_pointer(&self->path, g_free);
 		self->path_floats = 0;
-		doors.leaps = TRUE;
-		route(self, grid, feet, goal, &doors);
-		if (self->path != NULL && self->path_floats >= 3)
-			g_debug("agent: no route on the floors; one with leaps (%u corners)", self->path_floats / 3);
+		lf_navigator_forget_for_world(world);
+		g_clear_error(&error);
+		grid = lf_navigator_ensure_for_world(world, &error);
+		if (grid == NULL) {
+			self->path_direct = climb_to(feet, goal);
+			return;
+		}
+		route_both(self, grid, feet, goal, &doors);
 	}
 	/* an empty result is no route.  Only a goal above the feet is then
 	 * walked straight; the wall under a same-floor goal is not a climb. */
