@@ -336,7 +336,9 @@ resource_name(
  * completed "place npc / item / foe" action; for a person without one,
  * its own binding when that names a site (its home), once a "create
  * npc" of them has run (X0C00Y00's contact is created only when its foe
- * is dead: before that nobody stands there).  FALSE when none.
+ * is dead: before that nobody stands there); for a foe without one that
+ * a "create foe" spawns once a "pc at" sets its task, that place (the
+ * foes come while the player is there: M0B1XY01's den).  FALSE when none.
  */
 static gboolean
 placed_site(
@@ -368,6 +370,26 @@ placed_site(
 		    run->resources[place].bound &&
 		    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
 			found = &run->resources[place].binding;
+	}
+	/* a foe spawned around the player at a place: the place */
+	for (i = 0; found == NULL && resource >= 0 && i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *spawn = lf_quest_get_action(run->quest, i);
+		guint j;
+
+		if (spawn->op != LF_QUEST_OP_CREATE_FOE || arg_resource(spawn, 0) != resource)
+			continue;
+		for (j = 0; found == NULL && j < lf_quest_get_action_count(run->quest); j++) {
+			const LfQuestAction *at = lf_quest_get_action(run->quest, j);
+			gint place;
+
+			if (at->op != LF_QUEST_OP_PC_AT || arg_task(at, 1) != (gint)spawn->task)
+				continue;
+			place = arg_resource(at, 0);
+			if (place >= 0 && (guint)place < lf_quest_get_resource_count(run->quest) &&
+			    run->resources[place].bound &&
+			    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
+				found = &run->resources[place].binding;
+		}
 	}
 	if (found == NULL && created && resource >= 0 &&
 	    lf_quest_get_resource(run->quest, (guint)resource)->kind == LF_QUEST_RESOURCE_PERSON &&
