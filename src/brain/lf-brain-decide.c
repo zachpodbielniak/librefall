@@ -403,9 +403,12 @@ wait_for(
 	const gchar         *why,
 	LfBrainAction       *action
 ){
-	gboolean streets = facts->in_town && facts->space == LF_SPACE_EXTERIOR;
+	/* the streets of a town with a tavern to go into (a dungeon's few
+	 * houses have none: a refused rest there is walked away from, then
+	 * stood out, by the hands) */
+	gboolean streets = facts->in_town && facts->has_tavern && facts->space == LF_SPACE_EXTERIOR;
 
-	if ((facts->night || memory->rest_refused) && streets && facts->has_tavern &&
+	if ((facts->night || memory->rest_refused) && streets &&
 	    memory->door_fails < LF_BRAIN_DOOR_FAILS) {
 		decide(action, LF_BRAIN_ACTION_ENTER, "@tavern", NULL, 0, "%s: the night in a tavern", why);
 		return;

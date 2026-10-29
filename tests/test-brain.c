@@ -615,6 +615,8 @@ test_opening_news(
 	/* a dungeon's few houses have no tavern: the night where it stands */
 	f->facts.has_tavern = FALSE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* not a "town" wait: the hands walk a refused rest away from the foes */
+	g_assert_null(f->action.extra);
 	f->facts.has_tavern = TRUE;
 	f->facts.space = LF_SPACE_INTERIOR;
 	f->facts.in_tavern = TRUE;
