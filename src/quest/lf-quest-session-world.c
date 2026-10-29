@@ -2410,9 +2410,13 @@ world_get_travel_minutes(
 	if (self->session == NULL || site->map_x < 0 || site->map_y < 0 ||
 	    !lf_travel_get_player_pixel(self->session, &x, &y))
 		return -1;
+	/* Clock's CalculateTravelTime(position, true, false, false, false,
+	 * false): cautious, camping, on foot (lf_travel_options_init() would
+	 * leave the ship on, whose sea crossings shorten every quest's clock) */
 	lf_travel_options_init(&options);
 	options.speed_cautious = TRUE;
-	options.sleep_inn = TRUE;
+	options.sleep_inn = FALSE;
+	options.travel_ship = FALSE;
 	return lf_travel_time_calculate(maps(self), x, y, site->map_x, site->map_y, &options, NULL);
 }
 
