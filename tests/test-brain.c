@@ -664,9 +664,14 @@ test_pick_objective(void)
 	/* with a site, the work before the return to the questor */
 	quest.objs[1].sited = TRUE;
 	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, "Agrywyr Gaerhart"), ==, 1);
-	/* the model's pick wins while it is one of them */
-	g_assert_cmpint(lf_brain_pick_objective(&quest, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart"), ==, 0);
+	/* the model's pick of a lesser kind (the talk before the foe) does
+	 * not win: the foe first */
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Speak with Agrywyr Gaerhart", "Agrywyr Gaerhart"), ==, 1);
 	g_assert_cmpint(lf_brain_pick_objective(&quest, "Something gone", "Agrywyr Gaerhart"), ==, 1);
+	/* among objectives of the best kind, the model's pick wins */
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DEFEAT, "Defeat Wereboar", "Wereboar", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Defeat Wereboar", "Agrywyr Gaerhart"), ==, 2);
+	quest.n_objs--;
 	/* an item before another person, a person before a delivery */
 	add_objective(&quest, LF_QUEST_OBJECTIVE_GET_ITEM, "Get the Ring", "Ring", TRUE);
 	quest.objs[1].sited = FALSE;

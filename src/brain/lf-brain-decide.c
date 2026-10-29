@@ -271,9 +271,6 @@ lf_brain_pick_objective(
 	gint best_rank = G_MAXINT;
 	guint i;
 
-	for (i = 0; i < quest->n_objs; i++)
-		if (quest->objs[i].sited && pick != NULL && g_strcmp0(quest->objs[i].text, pick) == 0)
-			return (gint)i;
 	for (i = 0; i < quest->n_objs; i++) {
 		gint rank;
 
@@ -285,6 +282,13 @@ lf_brain_pick_objective(
 			best_rank = rank;
 		}
 	}
+	/* the model's pick among the objectives of the best kind (a foe
+	 * before a talk: a quest's person often comes only once the foe is
+	 * dead, X0C00Y00's contact, and a trip to talk first spends the clock) */
+	for (i = 0; pick != NULL && i < quest->n_objs; i++)
+		if (quest->objs[i].sited && g_strcmp0(quest->objs[i].text, pick) == 0 &&
+		    objective_rank(&quest->objs[i], questor) <= best_rank)
+			return (gint)i;
 	return best;
 }
 
