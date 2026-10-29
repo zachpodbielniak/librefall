@@ -347,6 +347,30 @@ sense_quests(
 				break;
 			}
 		}
+		/* a person in a building of this town whose doors are locked
+		 * now (a guild hall by night to a low rank): its lock is never
+		 * picked for a talk, time passes until it opens */
+		if (waypoint != NULL && row->objectives != NULL &&
+		    (quest->kind == LF_QUEST_OBJECTIVE_TALK_TO || quest->kind == LF_QUEST_OBJECTIVE_DELIVER)) {
+			LfBuildingDirectory *buildings = lf_session_get_buildings(session);
+			LfWorldTime *clock = lf_session_get_world_time(session);
+			LfWorld *world = lf_session_get_world(session);
+			gint map_x;
+			gint map_y;
+
+			for (j = 0; buildings != NULL && clock != NULL && world != NULL && j < row->objectives->len; j++) {
+				LfQuestObjective *objective = g_ptr_array_index(row->objectives, j);
+
+				if (g_strcmp0(objective->text, quest->objective) != 0)
+					continue;
+				if (objective->site.site_kind == LF_QUEST_SITE_BUILDING && objective->site.building >= 0 &&
+				    lf_world_get_map_pixel(world, &map_x, &map_y) &&
+				    map_x == objective->site.map_x && map_y == objective->site.map_y)
+					quest->site_locked = lf_building_directory_is_door_locked(buildings,
+						lf_session_get_hooks(session), objective->site.building, clock);
+				break;
+			}
+		}
 		if (waypoint != NULL) {
 			quest->step = waypoint->step;
 			quest->label = g_strdup(waypoint->label);

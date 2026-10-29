@@ -162,6 +162,7 @@ typedef struct {
 	gint                  map_x;
 	gint                  map_y;
 	gboolean              carried;     /* a delivery's item is carried */
+	gboolean              site_locked; /* a person's building in this town is locked at this hour (a hall by night) */
 	guint                 n_objs;      /* every objective, the waypoint's chosen among them */
 	LfBrainObjective      objs[LF_BRAIN_MAX_OBJECTIVES];
 } LfBrainQuest;

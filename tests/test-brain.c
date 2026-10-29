@@ -567,6 +567,16 @@ test_quest_objectives(
 	quest->step = LF_QUEST_WAYPOINT_STEP_NONE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
 
+	/* a person behind doors locked at this hour: no lock picked, time passes */
+	quest->kind = LF_QUEST_OBJECTIVE_TALK_TO;
+	quest->step = LF_QUEST_WAYPOINT_STEP_ENTER;
+	quest->site_locked = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	quest->step = LF_QUEST_WAYPOINT_STEP_TARGET;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_MEET);
+	quest->site_locked = FALSE;
+	quest->kind = LF_QUEST_OBJECTIVE_DEFEAT;
+
 	/* not the focus: made the focus first */
 	f->facts.focus = 0;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOCUS);

@@ -473,6 +473,15 @@ play_quest(
 		wait_for(facts, memory, wake, why, action);
 		return;
 	}
+	/* the person's building is locked at this hour: a lock picked for a
+	 * talk is a crime (breaking and entering), so time passes until noon */
+	if (quest->site_locked &&
+	    (quest->step == LF_QUEST_WAYPOINT_STEP_EXIT || quest->step == LF_QUEST_WAYPOINT_STEP_ENTER)) {
+		g_autofree gchar *why = g_strdup_printf("'%s': the doors are locked: wait for noon", quest->objective);
+
+		wait_for(facts, memory, 12, why, action);
+		return;
+	}
 	switch (quest->step) {
 	case LF_QUEST_WAYPOINT_STEP_TRAVEL:
 	case LF_QUEST_WAYPOINT_STEP_EXIT:
