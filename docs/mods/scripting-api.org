@@ -153,6 +153,8 @@ Daggerfall has no blocking, so there is no =block()=; levitating is the spell's 
 | =object_action(id)= | load id | ="kind,magnitude,next"=: the RDB action's =LfActionKind= nick, its magnitude (the variable of =set-global-var=) and the next object's load id (0 none); =nil= without an action | M7 |
 | =object_trigger(id)= | load id | the action's classic trigger flags (2 activate, 1 walk on, 3 walk into, 6 activate a door, 8 any, 9 activate or walk into, 10 its action door opened); =nil= without an action | M7 acceptance (the Crux walk) |
 | =object_building(id)= | load id | ="block_x,block_y,record,door_index"= for a building door, else =nil= | |
+| =object_center(id)= | load id | ="x,y,z"=: the middle of the object's box where it stands (engine space) | M24 |
+| =door_front(id [, distance])= | load id, metres (default 0.8) | ="x,y,z"=: a static door's centre moved =distance= along its normal (=lf_scene_object_get_static_door_world()=), where the control layer's =approach= walks a door to; =nil= for another object | M24 |
 | =building_door([index])= | zero-based, default 0 | load id of the index-th static door with a building key, or =nil= | "building 0's door" |
 | =find_door(block_x, block_y, record)= | integers | load id of that building's first door, or =nil= | |
 | =activate(id)= | load id | outcome nick | =lf_activation_activate_object()=: as if in reach, no ray |

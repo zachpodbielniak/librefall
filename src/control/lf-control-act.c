@@ -144,6 +144,9 @@ find_npc(
 	return best;
 }
 
+/* a static door is approached this far in front of its face (metres) */
+#define APPROACH_DOOR_OUT (0.8f)
+
 /*
  * where @what is: an entity (foe, ally), a person, a scene object (a
  * door, a lever) by load id, or "waypoint" (the focused quest's next
@@ -187,6 +190,21 @@ resolve_point(
 	id = lf_control_parse_id(what, &end);
 	world = lf_session_get_world(session);
 	if (end != what && *end == '\0' && world != NULL && lf_script_world_find_object(world, id, &ref)) {
+		gfloat centre[3];
+		gfloat normal[3];
+		guint k;
+
+		/* M24: a static door (a house's, the dungeon's exit) is walked
+		 * to in front of it, on the side its normal faces, as arrivals
+		 * are placed: the centre of its trigger box lies in the wall or
+		 * inside, metres off the street, and a walk there climbed the
+		 * house (Daggerfall's streets, "approach: stuck") */
+		if (lf_scene_object_get_kind(ref.object) == LF_SCENE_OBJECT_KIND_STATIC_DOOR &&
+		    lf_scene_object_get_static_door_world(ref.object, centre, normal)) {
+			for (k = 0; k < 3; k++)
+				out[k] = centre[k] + ref.origin[k] + normal[k] * APPROACH_DOOR_OUT;
+			return TRUE;
+		}
 		lf_script_object_center(&ref, out);
 		return TRUE;
 	}
