@@ -981,6 +981,9 @@ lf_brain_sense(
 			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
 			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
 			facts->in_bank = info != NULL && info->building_type == LF_BUILDING_TYPE_BANK;
+			facts->in_mages_hall = info != NULL && info->building_type == LF_BUILDING_TYPE_GUILD_HALL &&
+			                       info->faction_id == lf_faction_table_find(lf_session_get_factions(session),
+			                                                                 "The Mages Guild");
 		}
 	}
 	facts->in_town = facts->space == LF_SPACE_EXTERIOR && location != NULL &&
@@ -994,6 +997,42 @@ lf_brain_sense(
 		                                                                  LF_BUILDING_TYPE_TAVERN);
 
 		facts->has_tavern = taverns->len > 0;
+	}
+	/* a Mages Guild in this town (it sells spells to anyone) */
+	facts->has_mages_hall = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) halls = lf_building_directory_find_by_faction(lf_session_get_buildings(session),
+			lf_faction_table_find(lf_session_get_factions(session), "The Mages Guild"));
+
+		facts->has_mages_hall = halls != NULL && halls->len > 0;
+	}
+	/* the spell that crosses the Mantellan Crux: in the book, else its price */
+	facts->has_levitate = FALSE;
+	facts->levitate_price = 0;
+	{
+		LfSpellbook *book = lf_entity_get_spellbook(LF_ENTITY(player));
+		guint s;
+
+		for (s = 0; book != NULL && s < lf_spellbook_get_count(book) && !facts->has_levitate; s++) {
+			LfEffectBundleSettings *spell = lf_spellbook_get_spell(book, s);
+			guint e;
+
+			for (e = 0; spell != NULL && spell->effects != NULL && e < spell->effects->len; e++) {
+				const LfEffectEntry *entry = g_ptr_array_index(spell->effects, e);
+
+				if (entry != NULL && g_strcmp0(entry->key, "Levitate") == 0)
+					facts->has_levitate = TRUE;
+			}
+		}
+		/* the price looked up only while the Crux's chapter runs */
+		for (s = 0; !facts->has_levitate && s < facts->n_quests; s++) {
+			if (g_strcmp0(facts->quests[s].quest, "S0000016") == 0) {
+				g_autoptr(LfEffectBundleSettings) spell = NULL;
+
+				spell = lf_brain_standard_spell(session, "Levitate", &facts->levitate_price);
+				break;
+			}
+		}
 	}
 
 	/* --- the region's bank: the loan owed (-1: none to be had) --- */

@@ -1105,7 +1105,8 @@ ended(
 	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
 	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
 	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE ||
-	                           action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW)) {
+	                           action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW ||
+	                           action->kind == LF_BRAIN_ACTION_BUY_SPELL)) {
 		memory->idle_waits = 0;
 		/* the clock now: an action may have passed days (a sentence served) */
 		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?

@@ -395,6 +395,92 @@ step_drop(
 	return TRUE;
 }
 
+/* the Mages Guild's price factor: four times the casting cost (the
+ * spellbook window's buy mode) */
+#define BRAIN_SPELL_PRICE_FACTOR (4)
+
+LfEffectBundleSettings *
+lf_brain_standard_spell(
+	LfSession   *session,
+	const gchar *effect_key,
+	gint        *price
+){
+	LfMagic *magic = lf_session_get_magic(session);
+	LfEffectRegistry *registry = magic != NULL ? lf_magic_get_registry(magic) : NULL;
+	LfSpellsStd *spells = magic != NULL ? lf_magic_get_spells(magic) : NULL;
+	LfPlayer *player = lf_session_get_player(session);
+	guint i;
+
+	if (price != NULL)
+		*price = 0;
+	if (registry == NULL || spells == NULL || player == NULL)
+		return NULL;
+	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+		const LfSpellRecord *record = lf_spells_std_get_record(spells, i);
+		g_autoptr(LfEffectBundleSettings) spell = NULL;
+		gint points = 0;
+		guint j;
+
+		if (record == NULL || record->name == NULL || record->name[0] == '!')
+			continue;
+		spell = lf_effect_registry_spell_to_bundle_settings(registry, record, LF_BUNDLE_TYPE_SPELL, NULL);
+		if (spell == NULL || spell->effects == NULL)
+			continue;
+		for (j = 0; j < spell->effects->len; j++) {
+			const LfEffectEntry *entry = g_ptr_array_index(spell->effects, j);
+
+			if (entry != NULL && g_strcmp0(entry->key, effect_key) == 0)
+				break;
+		}
+		/* the one effect alone (not a bundle that also harms) */
+		if (j == spell->effects->len || spell->effects->len != 1)
+			continue;
+		lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &points);
+		if (price != NULL)
+			*price = points * BRAIN_SPELL_PRICE_FACTOR;
+		return (LfEffectBundleSettings *)g_steal_pointer(&spell);
+	}
+	return NULL;
+}
+
+/* the standard spell @arg names an effect of (Levitate) bought in the
+ * Mages Guild hall the brain stands in: the guild's own service rule
+ * (lf_guild_manager_check_service(): "buy-spells-mages" is open to
+ * anyone), the gold taken, the spell in the book */
+static gboolean
+step_buy_spell(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfGuildManager *guilds = lf_session_get_guilds(session);
+	LfPlayer *player = lf_session_get_player(session);
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	gint faction;
+	gint price;
+
+	(void)number;
+	faction = lf_faction_table_find(lf_session_get_factions(session), "The Mages Guild");
+	if (guilds == NULL || player == NULL ||
+	    !lf_guild_manager_check_service(guilds, session, faction, LF_GUILD_SERVICE_BUY_SPELLS_MAGES, error))
+		return FALSE;
+	spell = lf_brain_standard_spell(session, arg, &price);
+	if (spell == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-spell: no standard spell of %s", arg);
+		return FALSE;
+	}
+	if (lf_entity_get_gold(LF_ENTITY(player)) < price) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "buy-spell: %s costs %d gold", spell->name, price);
+		return FALSE;
+	}
+	lf_entity_set_gold(LF_ENTITY(player), lf_entity_get_gold(LF_ENTITY(player)) - price);
+	lf_spellbook_add_spell(lf_entity_get_spellbook(LF_ENTITY(player)), spell);
+	g_message("brain: bought %s for %d gold", spell->name, price);
+	return TRUE;
+}
+
 /* a gift at the temple the brain stands in: @arg its name, @number the gold */
 static gboolean
 step_donate(
@@ -1092,6 +1178,7 @@ end_stray_talk(
 	case LF_BRAIN_ACTION_DONATE:
 	case LF_BRAIN_ACTION_SELL:
 	case LF_BRAIN_ACTION_BORROW:
+	case LF_BRAIN_ACTION_BUY_SPELL:
 		return;
 	default:
 		break;
@@ -1209,6 +1296,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_DONATE:
 		push_internal(hands, "donate", step_donate, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_BUY_SPELL:
+		push_internal(hands, "buy-spell", step_buy_spell, action->target, action->number);
 		break;
 	case LF_BRAIN_ACTION_SELL:
 		push_internal(hands, "sell", step_sell, NULL, 0);

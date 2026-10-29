@@ -665,6 +665,40 @@ test_endings(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FAIL);
 }
 
+/* the Crux's chapter: Levitate from the Mages Guild first (by day) */
+static void
+test_crux_levitate(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.levitate_price = 400;
+	(void)add_quest(f, 16, "S0000016", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 16;
+	/* in town without a hall: to Daggerfall's */
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	/* a hall here: in */
+	f->facts.has_mages_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "The Mages Guild");
+	/* inside: bought */
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Levitate");
+	/* the purse short: the quest goes on */
+	f->facts.gold = 100;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+	/* in the book: the quest */
+	f->facts.gold = 5000;
+	f->facts.has_levitate = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+}
+
 /* =========================================================================
  * The objective to play next
  * ========================================================================= */
@@ -837,6 +871,7 @@ main(
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
 	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
+	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();

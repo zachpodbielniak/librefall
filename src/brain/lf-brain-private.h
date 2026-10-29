@@ -274,6 +274,10 @@ typedef struct {
 	gint     loot_value;      /* the worth of the unworn weapons and armour carried (sellable) */
 	gboolean in_store;        /* inside a general store or a pawn shop */
 	gboolean in_bank;         /* inside a bank */
+	gboolean in_mages_hall;   /* inside a hall of the Mages Guild (it sells spells to anyone) */
+	gboolean has_mages_hall;  /* the town the player is in has one */
+	gboolean has_levitate;    /* the spellbook holds a spell that levitates */
+	gint     levitate_price;  /* the Mages Guild's price of the standard Levitate, 0 unknown */
 	gint     loan;            /* the gold owed to the region's bank, 0 none; -1 no loan to be had (a default) */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
@@ -361,6 +365,7 @@ typedef enum {
 	LF_BRAIN_ACTION_DONATE,    /* a gift to the temple (number the gold): its standing may rise */
 	LF_BRAIN_ACTION_SELL,      /* the unworn weapons and armour carried, sold in the store the player is in */
 	LF_BRAIN_ACTION_BORROW,    /* a loan of the region's bank the player is in (number the gold) */
+	LF_BRAIN_ACTION_BUY_SPELL, /* a standard spell (target its name) bought in the Mages Guild hall the player is in */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -662,6 +667,20 @@ lf_brain_get_surrender(LfBrain *self);
 
 gboolean
 lf_brain_get_court(LfBrain *self);
+
+/*
+ * lf_brain_standard_spell:
+ * The standard spell (SPELLS.STD) whose effects hold @effect_key
+ * ("Levitate"), as the Mages Guild sells it, with its price there in
+ * @price (four times the player's casting cost); NULL when none.
+ * Returns: (transfer full) (nullable): the spell
+ */
+LfEffectBundleSettings *
+lf_brain_standard_spell(
+	LfSession   *session,
+	const gchar *effect_key,
+	gint        *price
+);
 
 void
 lf_brain_forget_crime_asks(LfBrain *self);

@@ -109,7 +109,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "done", "fail"
 };
 
 const gchar *
@@ -818,6 +818,41 @@ sell_loot(
 }
 
 /*
+ * levitate_stages:
+ * The spell that crosses the Crux, bought where anyone may buy spells
+ * (the Mages Guild's "buy-spells-mages", any rank): in its hall the
+ * purchase; out of the building, into the town's hall; without one in
+ * this town, Daggerfall's.  Nothing when the spellbook has it, or the
+ * purse cannot pay (the loot and the loan come first, as for a trip),
+ * or by night (the halls are shut).  TRUE when it decided.
+ */
+static gboolean
+levitate_stages(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory,
+	LfBrainAction       *action
+){
+	if (facts->has_levitate || facts->night || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
+	    (facts->levitate_price > 0 && facts->gold < facts->levitate_price))
+		return FALSE;
+	if (facts->in_mages_hall) {
+		decide(action, LF_BRAIN_ACTION_BUY_SPELL, "Levitate", NULL, facts->levitate_price,
+		       "Levitate for the Crux (%d gold)", facts->levitate_price);
+		return TRUE;
+	}
+	if (facts->space != LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to the Mages Guild for Levitate");
+		return TRUE;
+	}
+	if (facts->in_town && facts->has_mages_hall) {
+		decide(action, LF_BRAIN_ACTION_ENTER, "The Mages Guild", NULL, 0, "the Mages Guild for Levitate");
+		return TRUE;
+	}
+	decide(action, LF_BRAIN_ACTION_TRAVEL, "Daggerfall", "Daggerfall", 0, "Daggerfall's Mages Guild for Levitate");
+	return TRUE;
+}
+
+/*
  * borrow_gold:
  * No loot left to sell and the purse still short (@short_of_gold): a loan
  * of the region's bank (one a region; none after a default), by day: out
@@ -1223,6 +1258,11 @@ lf_brain_decide(
 			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out of Privateer's Hold");
 			return "leave-the-hold";
 		}
+		/* the Mantellan Crux (S0000016) is crossed with Levitate: the
+		 * spell from a Mages Guild, by day, before the Crux */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && quest_by_name(facts, "S0000016") != NULL &&
+		    levitate_stages(facts, memory, action))
+			return "levitate";
 		if (quest != NULL) {
 			if (facts->focus != quest->uid) {
 				decide(action, LF_BRAIN_ACTION_FOCUS, quest->title, NULL, (gint64)quest->uid,
