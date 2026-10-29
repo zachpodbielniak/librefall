@@ -253,7 +253,7 @@ struct _LfAgent {
 	gfloat         mech_at[3];     /* the floor it is used from */
 	gint           mech_phase;     /* 1 walking to it, 2 waiting for the motion, 3 for it thrown back */
 	gfloat         mech_goal[3];   /* the goal it is for */
-	gboolean       goal_overhead;  /* the goal's door or target is above STEP_HEIGHT (a climb is the way) */
+	gboolean       goal_overhead;  /* a point goal above STEP_HEIGHT: outside, a climb may be the way */
 	gdouble        mech_time;
 	gboolean       in_mech;        /* follow() walking to the lever */
 
@@ -1447,10 +1447,15 @@ follow(
 		LfMotorMode mode;
 
 		world = agent_world(self);
-		/* M24: outside too: a walk to a door through a town's streets
-		 * climbed a house's wall and stayed on it (Daggerfall's streets,
-		 * "approach: stuck" for hours of a brain run) */
-		if (world != NULL) {
+		/* M24: outside too for a walk to a point (walk-to, approach)
+		 * unless the point itself is up there (a door on a landing): a
+		 * walk to a door through a town's streets climbed a house's wall
+		 * and stayed on its top (Daggerfall's streets, "approach: stuck"
+		 * for hours of a brain run).  A waypoint's walk, a fight, the
+		 * loot and the exit keep Daggerfall's climbing outside (Castle
+		 * Daggerfall's landing, tests/play/m8-waypoint.lua) */
+		if (world != NULL && (lf_world_get_space(world) != LF_SPACE_EXTERIOR ||
+		                      (self->goal == LF_AGENT_GOAL_POINT && !self->goal_overhead))) {
 			motor = lf_session_get_player_motor(self->session);
 			mode = motor != NULL ? lf_player_motor_get_mode(motor) : LF_MOTOR_MODE_GROUND;
 			if ((mode == LF_MOTOR_MODE_CLIMB || mode == LF_MOTOR_MODE_HANG) &&
@@ -1741,8 +1746,6 @@ tick_waypoint(
 		return;
 	}
 	lf_session_get_player_position(self->session, feet);
-	self->goal_overhead = (waypoint->has_target && waypoint->target[1] > feet[1] + STEP_HEIGHT) ||
-	                      (waypoint->has_position && waypoint->position[1] > feet[1] + STEP_HEIGHT);
 
 	switch (waypoint->step) {
 	case LF_QUEST_WAYPOINT_STEP_HERE:
