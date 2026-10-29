@@ -25,7 +25,7 @@ The work splits in two:
 | Opcode | Objective (=LfQuestObjectiveKind=) | Site | Words |
 |--------+-------------------------------------+------+-------|
 | =pc at PLACE set TASK= (in a set task, not complete, =TASK= unset and never set while the guidance watched) | =go-to= | the place | "Go to The Dirty Pit in Daggerfall" |
-| =clicked npc PERSON= | =talk-to= (muted persons skipped) | where the person stands | "Speak with Lady Brisienna at ..." |
+| =clicked npc PERSON= | =talk-to= (muted persons skipped) | where the person stands: the place of their last "place npc", else their home, but only once a "create npc" of them has run when the quest has one (=X0C00Y00='s contact is created when its foe is dead; until then the objective has no site) | "Speak with Lady Brisienna at ..." |
 | =toting ITEM and PERSON clicked= | =deliver= (=carried= when the item is in the inventory) | the person's | "Bring the letter to ... at ..." |
 | =clicked item ITEM= (left out while carried) | =find-item= | where the item was placed | "Find ... at ..." |
 | =have ITEM set TASK= (in a set task, not carried) | =get-item= | where it was placed | "Obtain ..." |

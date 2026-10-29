@@ -334,7 +334,9 @@ resource_name(
  * placed_site:
  * Where the run put a person, item or foe: the place of its last
  * completed "place npc / item / foe" action; for a person without one,
- * its own binding when that names a site (its home).  FALSE when none.
+ * its own binding when that names a site (its home), once a "create
+ * npc" of them has run (X0C00Y00's contact is created only when its foe
+ * is dead: before that nobody stands there).  FALSE when none.
  */
 static gboolean
 placed_site(
@@ -343,14 +345,19 @@ placed_site(
 	LfQuestBinding *out
 ){
 	const LfQuestBinding *found;
+	gboolean created;
 	guint i;
 
 	found = NULL;
+	created = TRUE;
 	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
 		const LfQuestAction *action;
 		gint place;
 
 		action = lf_quest_get_action(run->quest, i);
+		if (action->op == LF_QUEST_OP_CREATE_NPC && arg_resource(action, 0) == resource &&
+		    !run->actions[action->index].complete)
+			created = FALSE;
 		if (action->op != LF_QUEST_OP_PLACE_NPC && action->op != LF_QUEST_OP_PLACE_ITEM &&
 		    action->op != LF_QUEST_OP_PLACE_FOE)
 			continue;
@@ -362,7 +369,7 @@ placed_site(
 		    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
 			found = &run->resources[place].binding;
 	}
-	if (found == NULL && resource >= 0 &&
+	if (found == NULL && created && resource >= 0 &&
 	    lf_quest_get_resource(run->quest, (guint)resource)->kind == LF_QUEST_RESOURCE_PERSON &&
 	    run->resources[resource].bound &&
 	    run->resources[resource].binding.site_kind != LF_QUEST_SITE_NONE)
