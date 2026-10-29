@@ -60,7 +60,7 @@ A guild that finds the player (the Thieves Guild, the Dark Brotherhood: =lf_brai
 
 ** daedra:NAME
 
-A Daedra Prince's quest, as =cert-daedra.lua=: the summoner (the Glenmoril Witches always summon Hircine), the coven of the summoner's region nearest the player (=LF_LOCATION_TYPE_COVEN=), the trip there, its dungeon entrance, a witch of the coven and her Daedra summoning (the price from the player's purse), the goal's Prince's offer taken; the quest that starts is the goal's and the quest stage plays it.  Done when it succeeded.  Only Hircine has a summoner the brain knows today.
+A Daedra Prince's quest, as =cert-daedra.lua=: the summoner (the Glenmoril Witches always summon Hircine), the coven of the summoner's region nearest the player (=LF_LOCATION_TYPE_COVEN=), the trip there, its dungeon entrance, a witch of the coven and her Daedra summoning (the price from the player's purse), the goal's Prince's offer taken; the quest that starts is the goal's and the quest stage plays it.  Done when it succeeded.  Only Hircine has a summoner the brain knows today.  The Prince answers once: when his quest was lost, the next summoning says "summoned-before" and the goal fails (=lost=).
 
 ** mainquest, ending:NAME, play
 

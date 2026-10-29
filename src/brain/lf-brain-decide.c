@@ -658,6 +658,12 @@ daedra_stages(
 		play_quest(facts, quest, memory, action);
 		return "quest";
 	}
+	/* the Prince answered once and his quest was lost: he does not answer
+	 * again (DFU's summoned-before) */
+	if (g_strcmp0(memory->last_failed, "summon: summoned-before") == 0 && facts->goal_status != 2) {
+		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "%s answered once and the quest was lost", goal->name);
+		return "lost";
+	}
 	if (facts->summoner <= 0 || facts->coven[0] == '\0') {
 		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "no coven summons %s", goal->name);
 		return "coven";
