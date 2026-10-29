@@ -13,6 +13,10 @@
  * the ids are no scene object) finds no route between the levels; one
  * that takes leaps goes down and back up the wall, and with drops too
  * from the balcony to the floor under it and back by the wall.
+ *
+ * Steps: a dais whose top slopes from 0.9 m down to 0.5 m over the
+ * floor, too high to walk up (the climb is 0.42 m).  The bake drops off
+ * it one way only; the step links take the player's planner both ways.
  */
 
 #include <librefall.h>
@@ -133,6 +137,49 @@ test_leaps(void)
 	g_assert_true(routed(mesh, under, upper, &all));
 }
 
+static void
+test_steps(void)
+{
+	g_autoptr(LfCollisionGeometry) g = NULL;
+	g_autoptr(LfCollisionWorld) collision = NULL;
+	g_autoptr(LfNavMesh) mesh = NULL;
+	g_autoptr(GError) error = NULL;
+	gfloat top[3] = { 3.0f, 0.7f, 2.0f };
+	gfloat floor_[3] = { 3.0f, 0.0f, 8.0f };
+	Ask none = { FALSE, FALSE };
+	Ask leaps = { TRUE, FALSE };
+
+	g = lf_collision_geometry_new();
+	/* the floor and its walls */
+	box(g, -1.0f, -1.0f, -1.0f, 11.0f, 0.0f, 13.0f);
+	box(g, -2.0f, 0.0f, -2.0f, -1.0f, 4.0f, 14.0f);
+	box(g, 11.0f, 0.0f, -2.0f, 12.0f, 4.0f, 14.0f);
+	box(g, -1.0f, 0.0f, -2.0f, 11.0f, 4.0f, -1.0f);
+	box(g, -1.0f, 0.0f, 13.0f, 11.0f, 4.0f, 14.0f);
+	/* the dais: x 0..6, z 0..4, its top 0.9 m at the back down to 0.5 m
+	 * at the front, a riser of 0.5 m to the floor */
+	tri(g, 0.0f, 0.9f, 0.0f, 6.0f, 0.5f, 4.0f, 6.0f, 0.9f, 0.0f);
+	tri(g, 0.0f, 0.9f, 0.0f, 0.0f, 0.5f, 4.0f, 6.0f, 0.5f, 4.0f);
+	tri(g, 0.0f, 0.0f, 4.0f, 6.0f, 0.5f, 4.0f, 0.0f, 0.5f, 4.0f);
+	tri(g, 0.0f, 0.0f, 4.0f, 6.0f, 0.0f, 4.0f, 6.0f, 0.5f, 4.0f);
+	tri(g, 0.0f, 0.0f, 0.0f, 0.0f, 0.9f, 0.0f, 0.0f, 0.5f, 4.0f);
+	tri(g, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 4.0f, 0.0f, 0.0f, 4.0f);
+	tri(g, 6.0f, 0.0f, 0.0f, 6.0f, 0.5f, 4.0f, 6.0f, 0.9f, 0.0f);
+	tri(g, 6.0f, 0.0f, 0.0f, 6.0f, 0.0f, 4.0f, 6.0f, 0.5f, 4.0f);
+	collision = lf_collision_world_new();
+	g_assert_true(lf_collision_world_set_static(collision, g, &error));
+	g_assert_no_error(error);
+	mesh = lf_nav_mesh_new();
+	g_assert_true(lf_nav_mesh_bake(mesh, g, collision, NULL, &error));
+	g_assert_no_error(error);
+
+	/* the enemies: off the dais (the bake's drop) but never up it */
+	g_assert_false(routed(mesh, floor_, top, &none));
+	/* the player: up the step and down */
+	g_assert_true(routed(mesh, floor_, top, &leaps));
+	g_assert_true(routed(mesh, top, floor_, &leaps));
+}
+
 int
 main(
 	int    argc,
@@ -140,5 +187,6 @@ main(
 ){
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 	g_test_add_func("/nav-leaps/links", test_leaps);
+	g_test_add_func("/nav-leaps/steps", test_steps);
 	return g_test_run();
 }

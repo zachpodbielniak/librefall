@@ -59,6 +59,16 @@
 #define LEAP_COST_PER_METRE (2.0f)
 #define LEAP_CLIMB_PER_METRE (6.0f)
 
+/* M24: steps.  A stair riser a little over LF_NAV_MESH_MAX_CLIMB (a
+ * sloped tread's low end over the next floor) is neither walked (the
+ * climb is measured on the real heights) nor dropped (the bake's drops
+ * are measured in whole layers), so the floors of some stairs have no
+ * way between them.  A floor STEP_MIN .. STEP_MAX below any polygon's
+ * side (flat or not) is a step: leap links both ways, as a leap of no
+ * height (the player climbs the riser: the motor steps 0.4 m). */
+#define STEP_MIN            (LF_NAV_MESH_MAX_CLIMB)
+#define STEP_MAX            (1.2f)
+
 /* how far below the feet a floor may be (as the grid's PROJECT_DROP) */
 #define PROJECT_DROP (3.0f)
 
@@ -82,6 +92,7 @@ struct _LfNavMesh {
 	gboolean        ladders;
 	GArray         *ladder_ends;    /* gfloat foot[3] top[3] per ladder link */
 	guint           n_leaps;
+	guint           n_blocks;       /* portals the walkers' path repair removed */
 };
 
 static void lf_nav_mesh_navigator_init(LfNavigatorInterface *iface);
@@ -431,9 +442,10 @@ leap_wall(
  * add_leaps:
  * M24: after a bake, a leap link from every ledge to the floor below it
  * that the player can drop to and climb back from (LEAP_MIN .. LEAP_MAX
- * below).  Every LEAP_STEP metres along each side of each flat polygon,
- * the point LEAP_OUT past the side must have no floor at the polygon's
- * height, the floor below it must be a polygon, and @collision must
+ * below), and both ways over every step (STEP_MIN .. STEP_MAX below).
+ * Every LEAP_STEP metres along each side of each polygon (leaps: of each
+ * flat one), the point LEAP_OUT past the side must have no floor at the
+ * side's height, the floor below it must be a polygon, and @collision must
  * show open air between: no wall from the side out at knee height, and
  * a ray down from above the ledge meeting the landing first.  One link
  * per pair of polygons.  Returns the links added.
@@ -456,17 +468,27 @@ add_leaps(
 	for (p = 0; p < n_polys; p++) {
 		gfloat lo[3];
 		gfloat hi[3];
+		gboolean flat;
+		guint pass;
 		guint side;
 
-		if (!lrg_nav_poly_mesh_get_polygon(mesh, p, lo, hi, NULL, NULL) || hi[1] - lo[1] > 0.05f)
+		if (!lrg_nav_poly_mesh_get_polygon(mesh, p, lo, hi, NULL, NULL))
 			continue;
-		for (side = 0; side < 4; side++) {
+		flat = hi[1] - lo[1] <= 0.05f;
+		/* pass 0: steps, from every polygon, looked for from the middle
+		 * of each side outward (a stair's link in the middle of the
+		 * flight, clear of the walls); pass 1: leaps, from the flat
+		 * polygons, from each side's start */
+		for (pass = 0; pass < 2; pass++)
+		for (side = 0; side < 4 && (pass == 0 || flat); side++) {
 			gfloat length;
-			gfloat t;
+			guint n_samples;
+			guint i;
 
 			/* sides: -X, +X (along Z), -Z, +Z (along X) */
 			length = side < 2 ? hi[2] - lo[2] : hi[0] - lo[0];
-			for (t = MIN(0.5f * LEAP_STEP, length * 0.5f); t < length; t += LEAP_STEP) {
+			n_samples = (guint)ceilf(length / LEAP_STEP) * 2u + 1u;
+			for (i = 0; i < n_samples; i++) {
 				static const gfloat same[3] = { 0.1f, LF_NAV_MESH_MAX_CLIMB, 0.1f };
 				gfloat band[3];
 				gfloat edge[3];
@@ -478,12 +500,37 @@ add_leaps(
 				guint landing_poly;
 				gint64 key;
 				gint64 *stored;
+				gfloat t;
+
+				if (pass == 0)
+					t = length * 0.5f + (gfloat)((i + 1u) / 2u) * LEAP_STEP * ((i & 1u) ? 1.0f : -1.0f);
+				else
+					t = MIN(0.5f * LEAP_STEP, length * 0.5f) + (gfloat)i * LEAP_STEP;
+				if (t <= 0.0f || t >= length)
+					continue;
 
 				normal[0] = side == 0 ? -1.0f : side == 1 ? 1.0f : 0.0f;
 				normal[1] = side == 2 ? -1.0f : side == 3 ? 1.0f : 0.0f;
 				edge[0] = side == 0 ? lo[0] : side == 1 ? hi[0] : lo[0] + t;
 				edge[1] = hi[1];
 				edge[2] = side == 2 ? lo[2] : side == 3 ? hi[2] : lo[2] + t;
+				/* a sloped polygon's side: its height there, from the
+				 * surface a little inside */
+				if (!flat) {
+					gfloat inside[3];
+					gfloat span[3];
+					gfloat surface[3];
+					guint at;
+
+					inside[0] = edge[0] - normal[0] * 0.1f;
+					inside[1] = (lo[1] + hi[1]) * 0.5f;
+					inside[2] = edge[2] - normal[1] * 0.1f;
+					span[0] = span[2] = 0.05f;
+					span[1] = (hi[1] - lo[1]) * 0.5f + 0.1f;
+					if (!lrg_nav_poly_mesh_find_nearest(mesh, inside, span, surface, &at) || at != p)
+						continue;
+					edge[1] = surface[1];
+				}
 				out[0] = edge[0] + normal[0] * LEAP_OUT;
 				out[1] = edge[1];
 				out[2] = edge[2] + normal[1] * LEAP_OUT;
@@ -491,14 +538,16 @@ add_leaps(
 				/* floor out there at this height: not a ledge */
 				if (lrg_nav_poly_mesh_find_nearest(mesh, out, same, NULL, NULL))
 					continue;
-				/* the landing: a floor LEAP_MIN .. LEAP_MAX below */
+				/* the landing: a step's floor STEP_MIN .. STEP_MAX below,
+				 * or a leap's LEAP_MIN .. LEAP_MAX below */
 				centre[0] = out[0];
-				centre[1] = edge[1] - (LEAP_MIN + LEAP_MAX) * 0.5f;
+				centre[1] = pass == 0 ? edge[1] - (STEP_MIN + STEP_MAX) * 0.5f :
+				                        edge[1] - (LEAP_MIN + LEAP_MAX) * 0.5f;
 				centre[2] = out[2];
 				band[0] = band[2] = 0.3f;
-				band[1] = (LEAP_MAX - LEAP_MIN) * 0.5f;
+				band[1] = pass == 0 ? (STEP_MAX - STEP_MIN) * 0.5f : (LEAP_MAX - LEAP_MIN) * 0.5f;
 				if (!lrg_nav_poly_mesh_find_nearest(mesh, centre, band, landing, &landing_poly) ||
-				    landing_poly == p)
+				    landing_poly == p || (pass == 0 && edge[1] - landing[1] <= STEP_MIN))
 					continue;
 				/* open air for the capsule: no wall from the side out at
 				 * the knee, the chest and the head, across its width, and
@@ -676,6 +725,7 @@ lf_nav_mesh_bake_with_cache(
 		if (lrg_nav_poly_mesh_get_link_connected(mesh, i))
 			n_ladders++;
 	self->n_leaps = add_leaps(mesh, collision);
+	self->n_blocks = 0;
 
 	/* --- commit; the ladder switch carries over --- */
 	lrg_nav_poly_mesh_set_tag_enabled(mesh, LADDER_TAG, self->ladders);
@@ -849,6 +899,13 @@ project_poly(
 			return TRUE;
 	}
 	return FALSE;
+}
+
+guint
+lf_nav_mesh_get_block_count(LfNavMesh *self)
+{
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), 0);
+	return self->n_blocks;
 }
 
 static LfNavigatorKind
@@ -1029,7 +1086,10 @@ mesh_block(
 	self = LF_NAV_MESH(navigator);
 	if (!project_poly(self, from, p, NULL))
 		return FALSE;
-	return lrg_nav_poly_mesh_block_portal(self->mesh, p, toward);
+	if (!lrg_nav_poly_mesh_block_portal(self->mesh, p, toward))
+		return FALSE;
+	self->n_blocks++;
+	return TRUE;
 }
 
 static void
