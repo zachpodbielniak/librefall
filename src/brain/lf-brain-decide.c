@@ -811,11 +811,14 @@ sell_loot(
  */
 static gboolean
 borrow_gold(
-	const LfBrainFacts *facts,
-	gboolean            short_of_gold,
-	LfBrainAction      *action
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory,
+	gboolean             short_of_gold,
+	LfBrainAction       *action
 ){
+	/* the bank's doors failed in a row (shut at this hour): not now */
 	if (!short_of_gold || facts->loan != 0 || facts->night ||
+	    (!facts->in_bank && memory->door_fails >= LF_BRAIN_DOOR_FAILS) ||
 	    !(facts->in_bank || facts->in_town || facts->space == LF_SPACE_INTERIOR))
 		return FALSE;
 	if (facts->in_bank) {
@@ -858,7 +861,7 @@ level_stages(
 	if (sell_loot(facts, memory, facts->member && facts->train_price > 0 && facts->gold < facts->train_price,
 	              "lessons", action))
 		return "sell";
-	if (borrow_gold(facts, facts->member && facts->train_price > 0 && facts->gold < facts->train_price &&
+	if (borrow_gold(facts, memory, facts->member && facts->train_price > 0 && facts->gold < facts->train_price &&
 	                (facts->loot_value < LF_BRAIN_LOOT_TO_SELL || memory->sold_day == facts->day), action))
 		return "borrow";
 	return guild_stages(facts, &level_guild, memory, action);
@@ -1155,7 +1158,7 @@ lf_brain_decide(
 	/* --- a trip refused for its price: the loot sold first --- */
 	if (sell_loot(facts, memory, memory->need_gold, "the trip", action))
 		return "sell";
-	if (borrow_gold(facts, memory->need_gold &&
+	if (borrow_gold(facts, memory, memory->need_gold &&
 	                (facts->loot_value < LF_BRAIN_LOOT_TO_SELL || memory->sold_day == facts->day), action))
 		return "borrow";
 

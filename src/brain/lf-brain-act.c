@@ -478,6 +478,14 @@ step_focus(
 	return TRUE;
 }
 
+static gboolean
+step_check_entered(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+);
+
 /*
  * the door of the building @arg names (a hall of the goal's guild): the
  * nearest static door of the active space whose building's name has
@@ -608,13 +616,38 @@ candidate:
 	{
 		BrainStep *open = g_new0(BrainStep, 1);
 		BrainStep *walk = g_new0(BrainStep, 1);
+		BrainStep *check = g_new0(BrainStep, 1);
 
+		check->name = g_strdup("entered");
+		check->internal = step_check_entered;
 		open->name = g_strdup("activate");
 		open->params = params_string("id", id);
 		walk->name = g_strdup("approach");
 		walk->params = params_string("what", id);
+		g_queue_push_head(&hands->steps, check);
 		g_queue_push_head(&hands->steps, open);
 		g_queue_push_head(&hands->steps, walk);
+	}
+	return TRUE;
+}
+
+/* after a door's activation: still in the streets (a bank or a shop
+ * shut at this hour, a door that kept its lock) is a failed entry, never
+ * a success the brain enters again and again */
+static gboolean
+step_check_entered(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfWorld *world = lf_session_get_world(lf_brain_get_session(self));
+
+	(void)arg;
+	(void)number;
+	if (world != NULL && lf_world_get_space(world) == LF_SPACE_EXTERIOR) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "enter: the door stayed shut");
+		return FALSE;
 	}
 	return TRUE;
 }
