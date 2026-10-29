@@ -296,6 +296,39 @@ arg_task(
 	return action->args[i].index;
 }
 
+/* a task whose setting changes nothing in the quest: no action names it
+ * (a "when", a "clear", a "pc at"'s set) and its own actions only speak
+ * or play a sound (O0A0AL00's "injured foe": a line of the guard's, not
+ * a step of the initiation) */
+static gboolean
+task_inert(
+	LfQuestRun *run,
+	guint       task
+){
+	gboolean speaks;
+	guint i;
+	guint j;
+
+	/* a task without actions of its own may be read by name (the main
+	 * quest's "S.03"): only one that speaks and does nothing else is inert */
+	speaks = FALSE;
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *other = lf_quest_get_action(run->quest, i);
+		const LfQuestOpInfo *info = lf_quest_op_get_info(other->op);
+
+		for (j = 0; j < other->n_args; j++)
+			if (other->args[j].kind == LF_QUEST_ARG_TASK && other->args[j].index == (gint)task)
+				return FALSE;
+		if (other->task != task || info->is_condition)
+			continue;
+		if (other->op != LF_QUEST_OP_SAY && other->op != LF_QUEST_OP_PLAY_SOUND &&
+		    other->op != LF_QUEST_OP_PLAY_SOUND_ONCE)
+			return FALSE;
+		speaks = TRUE;
+	}
+	return speaks;
+}
+
 /* a resource of the run of @kind that is bound and neither hidden nor destroyed */
 static gboolean
 resource_usable(
@@ -581,8 +614,9 @@ objective_for(
 		}
 	}
 
-	/* --- conditions of a task not set yet --- */
-	if (task_set)
+	/* --- conditions of a task not set yet (and one that would change
+	 * something in the quest) --- */
+	if (task_set || task_inert(run, task))
 		return NULL;
 	o = NULL;
 	switch (action->op) {

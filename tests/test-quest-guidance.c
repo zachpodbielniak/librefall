@@ -108,6 +108,36 @@ static const gchar *quest_errand =
 	"\tclicked item _comb_ saying 1011\n"
 	"\tend quest\n";
 
+/* the errand with a second condition on the comb that only speaks
+ * (O0A0AL00's "injured foe ... say"): no objective of its own */
+static const gchar *quest_chatter =
+	"Quest: TQCHATTR\n"
+	"QRC:\n"
+	"\n"
+	"QuestLogEntry:  [1010]\n"
+	"%qdt: Fetch the silver comb from the old well before the frost.\n"
+	"\n"
+	"Message:  1011\n"
+	"Here it is.\n"
+	"\n"
+	"QBN:\n"
+	"Item _comb_ trinket\n"
+	"Place _well_ remote tavern\n"
+	"Foe _rat_ is 1 Rat\n"
+	"\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\tplace item _comb_ at _well_\n"
+	"\tplace foe _rat_ at _well_\n"
+	"\n"
+	"_chat_ task:\n"
+	"\tinjured _rat_\n"
+	"\tsay 1011\n"
+	"\n"
+	"_found_ task:\n"
+	"\tclicked item _comb_ saying 1011\n"
+	"\tend quest\n";
+
 /* a story quest by name (the main quest's prefix) */
 static const gchar *quest_story =
 	"Quest: S0000123\n"
@@ -237,6 +267,25 @@ test_objectives_item(void)
 	lf_tqm_world_set_held(world, uid, (guint)comb, TRUE);
 	objectives = lf_quest_objectives_collect(machine, uid);
 	g_assert_cmpuint(objectives->len, ==, 0);
+}
+
+/* a condition whose task only speaks is no objective */
+static void
+test_objectives_inert(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	uid = start_text(machine, quest_chatter);
+	ticks(machine, 2);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 1);
+	g_assert_cmpint(((const LfQuestObjective *)g_ptr_array_index(objectives, 0))->kind, ==,
+	                LF_QUEST_OBJECTIVE_FIND_ITEM);
 }
 
 /* an invented quest asking for an individual at court and a level (M8 U8.9) */
@@ -1482,6 +1531,7 @@ main(
 	g_test_add_func("/quest-guidance/objectives/collect", test_objectives_collect);
 	g_test_add_func("/quest-guidance/objectives/item", test_objectives_item);
 	g_test_add_func("/quest-guidance/objectives/reached", test_objectives_reached);
+	g_test_add_func("/quest-guidance/objectives/inert", test_objectives_inert);
 	g_test_add_func("/quest-guidance/objectives/court", test_objectives_court);
 	g_test_add_func("/quest-guidance/objectives/court-gate", test_objectives_court_gate);
 	g_test_add_func("/quest-guidance/log/filters", test_log_filters);
