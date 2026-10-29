@@ -850,6 +850,78 @@ host_world_object_building(
 }
 
 /*
+ * lf.world.object_center(id) -> "x,y,z": the middle of the object's box
+ * where it stands (what the control layer's approach walks to for most
+ * objects)
+ */
+static gboolean
+host_world_object_center(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfScriptObjectRef ref;
+	LfWorld *world;
+	gfloat centre[3];
+
+	(void)scripting;
+	if (!lf_script_check_arity("lf.world.object_center", n_args, 1, 1, error))
+		return FALSE;
+	world = require_world(user_data, "lf.world.object_center", error);
+	if (world == NULL || !require_object(world, "lf.world.object_center", args, 0, &ref, error))
+		return FALSE;
+	lf_script_object_center(&ref, centre);
+	g_value_init(return_value, G_TYPE_STRING);
+	g_value_take_string(return_value, g_strdup_printf("%.3f,%.3f,%.3f", (gdouble)centre[0], (gdouble)centre[1],
+	                                                  (gdouble)centre[2]));
+	return TRUE;
+}
+
+/*
+ * lf.world.door_front(id [, distance]) -> "x,y,z": a static door's
+ * centre moved @distance (default 0.8 m) along its normal, the spot in
+ * front of it the control layer's approach walks to; nil for an object
+ * that is no static door
+ */
+static gboolean
+host_world_door_front(
+	LrgScripting  *scripting,
+	guint          n_args,
+	const GValue  *args,
+	GValue        *return_value,
+	gpointer       user_data,
+	GError       **error
+){
+	LfScriptObjectRef ref;
+	LfWorld *world;
+	gfloat centre[3];
+	gfloat normal[3];
+	gdouble distance;
+	guint k;
+
+	(void)scripting;
+	distance = 0.8;
+	if (!lf_script_check_arity("lf.world.door_front", n_args, 1, 2, error) ||
+	    (n_args == 2 && !lf_script_require_number("lf.world.door_front", args, 1, &distance, error)))
+		return FALSE;
+	world = require_world(user_data, "lf.world.door_front", error);
+	if (world == NULL || !require_object(world, "lf.world.door_front", args, 0, &ref, error))
+		return FALSE;
+	if (lf_scene_object_get_kind(ref.object) != LF_SCENE_OBJECT_KIND_STATIC_DOOR ||
+	    !lf_scene_object_get_static_door_world(ref.object, centre, normal))
+		return TRUE;
+	for (k = 0; k < 3; k++)
+		centre[k] += ref.origin[k] + normal[k] * (gfloat)distance;
+	g_value_init(return_value, G_TYPE_STRING);
+	g_value_take_string(return_value, g_strdup_printf("%.3f,%.3f,%.3f", (gdouble)centre[0], (gdouble)centre[1],
+	                                                  (gdouble)centre[2]));
+	return TRUE;
+}
+
+/*
  * lf.world.building_door(index) -> load id of the index-th static door
  * with a building key in the active space ("building 0's door"), or nil
  */
@@ -1324,6 +1396,8 @@ const LfHostFunction lf_script_api_world_functions[] = {
 	{ "lf_world_object_action", host_world_object_action },
 	{ "lf_world_object_trigger", host_world_object_trigger },
 	{ "lf_world_object_building", host_world_object_building },
+	{ "lf_world_object_center", host_world_object_center },
+	{ "lf_world_door_front", host_world_door_front },
 	{ "lf_world_building_door", host_world_building_door },
 	{ "lf_world_find_door", host_world_find_door },
 	{ "lf_world_activate", host_world_activate },

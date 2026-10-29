@@ -253,6 +253,7 @@ struct _LfAgent {
 	gfloat         mech_at[3];     /* the floor it is used from */
 	gint           mech_phase;     /* 1 walking to it, 2 waiting for the motion, 3 for it thrown back */
 	gfloat         mech_goal[3];   /* the goal it is for */
+	gboolean       goal_overhead;  /* the goal's door or target is above STEP_HEIGHT (a climb is the way) */
 	gdouble        mech_time;
 	gboolean       in_mech;        /* follow() walking to the lever */
 
@@ -375,6 +376,7 @@ begin(
 	self->mech_tries = 0;
 	self->mech = 0;
 	self->mech_phase = 0;
+	self->goal_overhead = FALSE;
 	self->retarget = 0.0;
 	self->pile = 0;
 	g_hash_table_remove_all(self->ignored_foes);
@@ -1445,7 +1447,10 @@ follow(
 		LfMotorMode mode;
 
 		world = agent_world(self);
-		if (world != NULL && lf_world_get_space(world) != LF_SPACE_EXTERIOR) {
+		/* M24: outside too: a walk to a door through a town's streets
+		 * climbed a house's wall and stayed on it (Daggerfall's streets,
+		 * "approach: stuck" for hours of a brain run) */
+		if (world != NULL) {
 			motor = lf_session_get_player_motor(self->session);
 			mode = motor != NULL ? lf_player_motor_get_mode(motor) : LF_MOTOR_MODE_GROUND;
 			if ((mode == LF_MOTOR_MODE_CLIMB || mode == LF_MOTOR_MODE_HANG) &&
@@ -1495,9 +1500,12 @@ follow(
 				finish(self, LF_AGENT_STATUS_FAILED, "stuck");
 				return FALSE;
 			}
-			g_debug("agent: no progress at %.2f %.2f %.2f towards %.2f %.2f %.2f (corner %u of %u, straight %d)",
+			g_debug("agent: no progress at %.2f %.2f %.2f towards %.2f %.2f %.2f (corner %u of %u, straight %d, %s)",
 			        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2], (gdouble)corner[0], (gdouble)corner[1],
-			        (gdouble)corner[2], self->path_index / 3, self->path_floats / 3, self->path_direct);
+			        (gdouble)corner[2], self->path_index / 3, self->path_floats / 3, self->path_direct,
+			        lf_session_get_player_motor(self->session) != NULL ?
+			        lf_enum_to_nick(LF_TYPE_MOTOR_MODE,
+			                        (gint)lf_player_motor_get_mode(lf_session_get_player_motor(self->session))) : "-");
 			unstick(self);
 		} else if (self->stuck_count > 0) {
 			self->stuck_count--;
@@ -1589,6 +1597,10 @@ tick_point(
 	LfAgent *self,
 	gdouble  delta
 ){
+	gfloat feet[3];
+
+	lf_session_get_player_position(self->session, feet);
+	self->goal_overhead = self->target[1] > feet[1] + STEP_HEIGHT;
 	if (follow(self, self->target, self->tolerance, self->run, delta))
 		finish(self, LF_AGENT_STATUS_DONE, NULL);
 }
@@ -1729,6 +1741,8 @@ tick_waypoint(
 		return;
 	}
 	lf_session_get_player_position(self->session, feet);
+	self->goal_overhead = (waypoint->has_target && waypoint->target[1] > feet[1] + STEP_HEIGHT) ||
+	                      (waypoint->has_position && waypoint->position[1] > feet[1] + STEP_HEIGHT);
 
 	switch (waypoint->step) {
 	case LF_QUEST_WAYPOINT_STEP_HERE:
