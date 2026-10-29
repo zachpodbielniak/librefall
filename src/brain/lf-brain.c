@@ -390,11 +390,12 @@ on_court(
 ){
 	LfBrain *self = LF_BRAIN(user_data);
 
-	(void)crime;
 	(void)what;
 	if (self->state == LF_BRAIN_STATE_PLAYING) {
 		self->in_court = TRUE;
-		g_message("brain: in court");
+		g_message("brain: in court for %s",
+		          lf_enum_to_nick(LF_TYPE_CRIME, (gint)lf_crime_system_get_crime(crime)) != NULL
+		          ? lf_enum_to_nick(LF_TYPE_CRIME, (gint)lf_crime_system_get_crime(crime)) : "?");
 	}
 }
 
