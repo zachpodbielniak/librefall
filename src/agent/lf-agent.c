@@ -184,6 +184,16 @@
 
 /* M24: a corner the walker is held short of within this is passed */
 #define CORNER_SKIP     (0.5f)
+
+/* M24: a long fall is taken only with this much health left after it */
+#define FALL_MARGIN     (10)
+
+/* M24: a drop's edge is walked off creeping (DROP_CREEP of the forward
+ * input, no run) within DROP_NEAR (flat) of its foot, when the foot is
+ * more than LEAP_LEAST below the feet */
+#define DROP_CREEP      (0.2f)
+#define DROP_NEAR       (2.0f)
+#define LEAP_LEAST      (2.5f)
 #define WALL_AHEAD      (2.5f)
 #define WALL_MARGIN     (0.3f)
 
@@ -291,6 +301,7 @@ struct _LfAgent {
 	guint          mech_step;      /* the use under way */
 	gboolean       mech_planned;   /* the planner ran for this goal */
 	gboolean       swim_set;       /* M24: the height the swimmer heads for, this tick */
+	gboolean       creep;          /* M24: this tick's walk creeps (off a drop's edge) */
 	gfloat         swim_to;
 	guint          mech_count;     /* the walk-on trigger's activations before it was walked onto */
 	gdouble        mech_onto;      /* seconds spent on a walk-on trigger */
@@ -500,9 +511,9 @@ walk_yaw(
 
 	lf_session_set_player_look(self->session, (gfloat)yaw, 0.0f);
 	memset(&input, 0, sizeof(input));
-	input.forward = 1.0f;
+	input.forward = self->creep ? DROP_CREEP : 1.0f;
 	input.right = right;
-	input.run = run;
+	input.run = run && !self->creep;
 	input.jump = jump;
 	/* M24: swimming, the body rises or dives toward the way's height
 	 * (a passage under a wall, a ledge out of the pool) */
@@ -543,6 +554,7 @@ typedef struct {
 	gboolean        leaps;     /* M24: the mesh's leap links may be taken */
 	gboolean        drops;     /* and its one-way drops (a target's walk) */
 	gboolean        walls;     /* M24: through a moving wall (its lever used first) */
+	LfSession      *session;   /* M24: the player, who judges long falls */
 } DoorQuery;
 
 /* the walk grid's door links: action doors the walker can open (a door
@@ -563,6 +575,21 @@ door_links(
 		return query->leaps;
 	if (load_id == LF_NAV_MESH_DROP_ID)
 		return query->leaps && query->drops;
+	/* M24: a long fall (one way, like a drop): taken when the landing is
+	 * survived, in god mode or with FALL_MARGIN of health left after
+	 * lf_formulas_fall_damage() */
+	{
+		gfloat height;
+
+		if (lf_nav_mesh_decode_fall(load_id, &height)) {
+			LfPlayer *player = lf_session_get_player(query->session);
+
+			if (!query->leaps || !query->drops || player == NULL)
+				return FALSE;
+			return lf_player_get_god_mode(player) ||
+			       lf_formulas_fall_damage(height) + FALL_MARGIN < lf_entity_get_health(LF_ENTITY(player));
+		}
+	}
 	object = lf_scene_find_object(query->scene, load_id);
 	if (object == NULL)
 		return FALSE;
@@ -723,6 +750,7 @@ plan(
 		return;
 	}
 	doors.scene = lf_world_get_scene(world);
+	doors.session = self->session;
 	doors.actions = lf_session_get_action_system(self->session);
 	doors.drops = one_way_ok(self);
 	/* M24: walking to a lever, the route keeps off moving walls (the
@@ -1285,6 +1313,7 @@ find_mechanism(
 	lf_session_get_player_position(self->session, feet);
 	goal_region = lf_navigator_get_region(grid, goal);
 	doors.scene = scene;
+	doors.session = self->session;
 	doors.actions = actions;
 	doors.leaps = TRUE;
 	doors.drops = FALSE;
@@ -1402,6 +1431,7 @@ plan_mechanisms(
 		return FALSE;
 	lf_session_get_player_position(self->session, feet);
 	doors.scene = lf_world_get_scene(world);
+	doors.session = self->session;
 	doors.actions = actions;
 	doors.leaps = TRUE;
 	doors.drops = one_way_ok(self);
@@ -1660,6 +1690,7 @@ wall_ahead(
 	if (grid == NULL)
 		return FALSE;
 	doors.scene = scene;
+	doors.session = self->session;
 	doors.actions = actions;
 	doors.leaps = TRUE;
 	doors.drops = FALSE;
@@ -1940,6 +1971,12 @@ follow(
 		self->progress_time = 0.0;
 		memcpy(self->progress_from, feet, sizeof(feet));
 	}
+
+	/* --- M24: off a drop's edge (its foot more than a leap's least
+	 * height below, within DROP_NEAR), creeping: there is no steering in
+	 * the air, and a run carried the body metres past a long fall's
+	 * landing --- */
+	self->creep = !self->path_direct && corner[1] < feet[1] - LEAP_LEAST && flat_distance(feet, corner) < DROP_NEAR;
 
 	/* --- steer (swimming: toward the corner's height) --- */
 	self->swim_set = !self->path_direct;

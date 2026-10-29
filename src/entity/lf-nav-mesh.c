@@ -54,6 +54,21 @@
  * walked before fail (The Azargoth Web, Dunore Laboratory); see
  * docs/entity/navigation.org, "Jump links".  3 turns them on. */
 #define JUMP_PASSES     (2u)
+
+/* M24: long falls (pass 3): a floor LEAP_MAX .. FALL_MAX below a flat
+ * polygon's ledge, open air down to it: a one-way link tagged
+ * FALL_TAG_BASE | height decimetres, asked about as LF_NAV_MESH_FALL_ID
+ * with the same low bits; dear (FALL_COST, FALL_COST_PER_METRE), so a walk
+ * or a leap wins whenever there is one */
+#define FALL_MAX            (40.0f)
+#define FALL_TAG_BASE       (0x7ffe0000u)
+#define FALL_COST           (60.0f)
+#define FALL_COST_PER_METRE (5.0f)
+/* ... and its landing must take the body anywhere FALL_DRIFT_STEP ..
+ * FALL_DRIFT out (fall_clear()) */
+#define FALL_DRIFT_STEP     (0.6f)
+#define FALL_DRIFT          (3.0f)
+#define FALL_SIDE           (0.8f)
 #define JUMP_TAG_BASE   (0x7fff0000u)
 #define JUMP_TAG_MASK   (0xffff0000u)
 #define JUMP_MIN_GAP    (0.8f)
@@ -398,7 +413,8 @@ leap_open(
 	const gfloat     *edge,
 	const gfloat     *normal,
 	gfloat            landing_y,
-	gboolean          movers
+	gboolean          movers,
+	gfloat            deepest
 ){
 	static const gfloat heights[3] = { 0.5f, 1.2f, 1.7f };
 	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
@@ -433,7 +449,7 @@ leap_open(
 		origin[0] = edge[0] + normal[0] * (LEAP_OUT + spots[k][1] * LEAP_WIDTH) + along[0] * spots[k][0] * LEAP_WIDTH;
 		origin[1] = edge[1] + heights[G_N_ELEMENTS(heights) - 1];
 		origin[2] = edge[2] + normal[1] * (LEAP_OUT + spots[k][1] * LEAP_WIDTH) + along[1] * spots[k][0] * LEAP_WIDTH;
-		if (!lf_collision_world_raycast(collision, origin, down, LEAP_MAX + 3.0f, &hit) ||
+		if (!lf_collision_world_raycast(collision, origin, down, deepest + 3.0f, &hit) ||
 		    fabsf(hit.position[1] - landing_y) > 0.3f ||
 		    (!movers && hit.object_load_id != LF_SCENE_OBJECT_LOAD_ID_NONE))
 			return FALSE;
@@ -495,6 +511,18 @@ jump_tag(
 	gint  rise_dm
 ){
 	return JUMP_TAG_BASE | ((guint32)MIN(gap_dm, 255u) << 8) | (guint32)(CLAMP(rise_dm, -127, 127) + 128);
+}
+
+gboolean
+lf_nav_mesh_decode_fall(
+	guint64  load_id,
+	gfloat  *height
+){
+	if ((load_id & ~G_GUINT64_CONSTANT(0xffff)) != LF_NAV_MESH_FALL_ID)
+		return FALSE;
+	if (height != NULL)
+		*height = (gfloat)(load_id & 0xffffu) * 0.1f;
+	return TRUE;
 }
 
 gboolean
@@ -614,6 +642,44 @@ add_jump(
 }
 
 /*
+ * fall_clear:
+ * M24: a long fall's landing is as wide as the body's drift: rays down
+ * from @edge's height at FALL_DRIFT_STEP .. FALL_DRIFT out along
+ * @normal, at the middle and to either side, all meet the
+ * floor at @landing_y (within 0.3 m) first (FALL_SIDE to either side).  A body walked off an edge
+ * keeps its ground speed in the air: off a 40 m fall it lands metres out.
+ */
+static gboolean
+fall_clear(
+	LfCollisionWorld *collision,
+	const gfloat     *edge,
+	const gfloat     *normal,
+	gfloat            landing_y
+){
+	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	gfloat along[2];
+	gfloat d;
+	gint k;
+
+	along[0] = -normal[1];
+	along[1] = normal[0];
+	for (d = FALL_DRIFT_STEP; d <= FALL_DRIFT + 1e-3f; d += FALL_DRIFT_STEP) {
+		for (k = -1; k <= 1; k++) {
+			LfCollisionHit hit;
+			gfloat origin[3];
+
+			origin[0] = edge[0] + normal[0] * d + along[0] * (gfloat)k * FALL_SIDE;
+			origin[1] = edge[1] + 0.5f;
+			origin[2] = edge[2] + normal[1] * d + along[1] * (gfloat)k * FALL_SIDE;
+			if (!lf_collision_world_raycast(collision, origin, down, FALL_MAX + 1.0f, &hit) ||
+			    fabsf(hit.position[1] - landing_y) > 0.3f)
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/*
  * add_leaps:
  * M24: after a bake, a leap link from every ledge to the floor below it
  * that the player can drop to and climb back from (LEAP_MIN .. LEAP_MAX
@@ -653,9 +719,10 @@ add_leaps(
 		/* pass 0: steps, from every polygon, looked for from the middle
 		 * of each side outward (a stair's link in the middle of the
 		 * flight, clear of the walls); pass 1: leaps, from the flat
-		 * polygons, from each side's start */
-		for (pass = 0; pass < JUMP_PASSES; pass++)
-		for (side = 0; side < 4 && (pass != 1 || flat); side++) {
+		 * polygons, from each side's start; pass 2: jumps (off,
+		 * JUMP_PASSES); pass 3: long falls, as the leaps */
+		for (pass = 0; pass < 4; pass++)
+		for (side = 0; side < 4 && (pass == 0 || pass == 2 || flat) && (pass != 2 || JUMP_PASSES > 2u); side++) {
 			gfloat length;
 			guint n_samples;
 			guint i;
@@ -677,7 +744,7 @@ add_leaps(
 				gint64 *stored;
 				gfloat t;
 
-				if (pass != 1)
+				if (pass == 0 || pass == 2)
 					t = length * 0.5f + (gfloat)((i + 1u) / 2u) * LEAP_STEP * ((i & 1u) ? 1.0f : -1.0f);
 				else
 					t = MIN(0.5f * LEAP_STEP, length * 0.5f) + (gfloat)i * LEAP_STEP;
@@ -723,13 +790,32 @@ add_leaps(
 				 * or a leap's LEAP_MIN .. LEAP_MAX below */
 				centre[0] = out[0];
 				centre[1] = pass == 0 ? edge[1] - (STEP_MIN + STEP_MAX) * 0.5f :
+				            pass == 3 ? edge[1] - (LEAP_MAX + FALL_MAX) * 0.5f :
 				                        edge[1] - (LEAP_MIN + LEAP_MAX) * 0.5f;
 				centre[2] = out[2];
 				band[0] = band[2] = 0.3f;
-				band[1] = pass == 0 ? (STEP_MAX - STEP_MIN) * 0.5f : (LEAP_MAX - LEAP_MIN) * 0.5f;
-				if (!lrg_nav_poly_mesh_find_nearest(mesh, centre, band, landing, &landing_poly) ||
-				    landing_poly == p || (pass == 0 && edge[1] - landing[1] <= STEP_MIN))
+				band[1] = pass == 0 ? (STEP_MAX - STEP_MIN) * 0.5f :
+				          pass == 3 ? (FALL_MAX - LEAP_MAX) * 0.5f : (LEAP_MAX - LEAP_MIN) * 0.5f;
+				/* a long fall lands on the first thing under the ledge's
+				 * edge out there, when that is the mesh's floor */
+				if (pass == 3) {
+					static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+					static const gfloat snap[3] = { 0.3f, 0.5f, 0.3f };
+					LfCollisionHit hit;
+					gfloat origin[3];
+
+					origin[0] = out[0];
+					origin[1] = edge[1] + 0.5f;
+					origin[2] = out[2];
+					if (!lf_collision_world_raycast(collision, origin, down, FALL_MAX + 0.5f, &hit) ||
+					    edge[1] - hit.position[1] <= LEAP_MAX ||
+					    !lrg_nav_poly_mesh_find_nearest(mesh, hit.position, snap, landing, &landing_poly) ||
+					    landing_poly == p)
+						continue;
+				} else if (!lrg_nav_poly_mesh_find_nearest(mesh, centre, band, landing, &landing_poly) ||
+				           landing_poly == p || (pass == 0 && edge[1] - landing[1] <= STEP_MIN)) {
 					continue;
+				}
 				/* open air for the capsule: no wall from the side out at
 				 * the knee, the chest and the head, across its width, and
 				 * from head height above the ledge the first thing under
@@ -737,7 +823,7 @@ add_leaps(
 				/* M24: a step onto or off a mover at rest (a lift's
 				 * platform waiting at its landing) is a step: the
 				 * mesh is baked again whenever the agent moves one */
-				if (!leap_open(collision, edge, normal, landing[1], pass == 0))
+				if (!leap_open(collision, edge, normal, landing[1], pass == 0, pass == 3 ? FALL_MAX : LEAP_MAX))
 					continue;
 				key = ((gint64)p << 32) | (gint64)landing_poly;
 				if (g_hash_table_contains(pairs, &key))
@@ -748,6 +834,21 @@ add_leaps(
 				/* the start a little inside the ledge's polygon */
 				edge[0] -= normal[0] * 0.1f;
 				edge[2] -= normal[1] * 0.1f;
+				/* M24: pass 3, a long fall: one way, its height in its tag
+				 * (the caller judges the landing), dear */
+				if (pass == 3) {
+					gfloat height = edge[1] - landing[1];
+
+					if (!fall_clear(collision, edge, normal, landing[1]))
+						continue;
+
+					if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
+					                               FALL_COST + FALL_COST_PER_METRE * height,
+					                               FALL_TAG_BASE | (guint32)MIN(ceilf(height * 10.0f), 65535.0f)) !=
+					    LRG_NAV_POLY_MESH_INVALID)
+						added++;
+					continue;
+				}
 				/* down: walked off; up: the wall climbed (dearer: a climb
 				 * slips and is tried again), where there is a wall.  A drop
 				 * with no climb back is a one-way leap of its own tag */
@@ -1226,6 +1327,8 @@ door_filter(
 		return filter->func != NULL && filter->func(LF_NAV_MESH_LEAP_ID, filter->data);
 	if (tag == DROP_TAG)
 		return filter->func != NULL && filter->func(LF_NAV_MESH_DROP_ID, filter->data);
+	if ((tag & JUMP_TAG_MASK) == FALL_TAG_BASE)
+		return filter->func != NULL && filter->func(LF_NAV_MESH_FALL_ID | (guint64)(tag & 0xffffu), filter->data);
 	if ((tag & JUMP_TAG_MASK) == JUMP_TAG_BASE && tag < LEAP_TAG - 1u)
 		return filter->func != NULL && filter->func(LF_NAV_MESH_JUMP_ID | (guint64)(tag & 0xffffu), filter->data);
 	if (tag == 0 || tag > filter->self->doors->len)
