@@ -169,6 +169,16 @@
 #define MECH_PLAN_BAKES (48u)
 #define MECH_ONTO       (3.0)
 #define MECH_ON         (0.3f)
+
+/* M24: a swimmer heads for its corner's floor this much higher, within
+ * SWIM_BAND before it rises or dives */
+#define SWIM_ABOVE      (0.3f)
+#define SWIM_BAND       (0.25f)
+#define SWIM_AHEAD      (1.5f)
+#define SWIM_DEEP       (7.5f)
+
+/* M24: a corner the walker is held short of within this is passed */
+#define CORNER_SKIP     (0.5f)
 #define WALL_AHEAD      (2.5f)
 #define WALL_MARGIN     (0.3f)
 
@@ -275,6 +285,8 @@ struct _LfAgent {
 	GArray        *mech_plan;      /* LfAgentMechStep: the planner's uses (M24), NULL none */
 	guint          mech_step;      /* the use under way */
 	gboolean       mech_planned;   /* the planner ran for this goal */
+	gboolean       swim_set;       /* M24: the height the swimmer heads for, this tick */
+	gfloat         swim_to;
 	guint          mech_count;     /* the walk-on trigger's activations before it was walked onto */
 	gdouble        mech_onto;      /* seconds spent on a walk-on trigger */
 
@@ -436,6 +448,40 @@ face(
 	                           (gfloat)(atan2(dy, sqrt(dx * dx + dz * dz)) * 180.0 / G_PI));
 }
 
+/* M24: the mesh's floor SWIM_AHEAD ahead of @feet toward @corner (as
+ * deep as SWIM_DEEP below the feet), the corner's own height without one */
+static gfloat
+swim_floor_ahead(
+	LfAgent      *self,
+	const gfloat *feet,
+	const gfloat *corner
+){
+	g_autoptr(GError) error = NULL;
+	LfNavigator *grid;
+	gfloat dx;
+	gfloat dz;
+	gfloat length;
+	gfloat drop;
+
+	grid = agent_world(self) != NULL ? lf_navigator_ensure_for_world(agent_world(self), &error) : NULL;
+	dx = corner[0] - feet[0];
+	dz = corner[2] - feet[2];
+	length = sqrtf(dx * dx + dz * dz);
+	if (grid == NULL || length < 1e-3f)
+		return corner[1];
+	for (drop = 0.0f; drop <= SWIM_DEEP; drop += 2.5f) {
+		gfloat probe[3];
+		gfloat floor[3];
+
+		probe[0] = feet[0] + dx / length * MIN(SWIM_AHEAD, length);
+		probe[1] = feet[1] - drop;
+		probe[2] = feet[2] + dz / length * MIN(SWIM_AHEAD, length);
+		if (lf_navigator_project(grid, probe, floor))
+			return floor[1];
+	}
+	return corner[1];
+}
+
 /* walks along the yaw (degrees) this tick, optionally running and jumping */
 static void
 walk_yaw(
@@ -453,6 +499,20 @@ walk_yaw(
 	input.right = right;
 	input.run = run;
 	input.jump = jump;
+	/* M24: swimming, the body rises or dives toward the way's height
+	 * (a passage under a wall, a ledge out of the pool) */
+	if (self->swim_set) {
+		LfPlayerMotor *motor = lf_session_get_player_motor(self->session);
+		gfloat feet[3];
+
+		lf_session_get_player_position(self->session, feet);
+		if (motor != NULL && lf_player_motor_get_mode(motor) == LF_MOTOR_MODE_SWIM) {
+			if (feet[1] < self->swim_to - SWIM_BAND)
+				input.up = 1.0f;
+			else if (feet[1] > self->swim_to + SWIM_BAND)
+				input.up = -1.0f;
+		}
+	}
 	lf_session_set_player_input(self->session, &input);
 }
 
@@ -477,6 +537,7 @@ typedef struct {
 	LfActionSystem *actions;   /* nullable */
 	gboolean        leaps;     /* M24: the mesh's leap links may be taken */
 	gboolean        drops;     /* and its one-way drops (a target's walk) */
+	gboolean        walls;     /* M24: through a moving wall (its lever used first) */
 } DoorQuery;
 
 /* the walk grid's door links: action doors the walker can open (a door
@@ -503,10 +564,8 @@ door_links(
 	/* M24: a moving wall, a trapdoor, a secret door: an action object the
 	 * player opens by using it (the walker uses what it faces when it
 	 * stands stuck), so the way through it is a way */
-	if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION) {
-		g_debug("agent: action %" G_GUINT64_FORMAT " on the way: used to pass", load_id);
-		return TRUE;
-	}
+	if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION)
+		return query->walls;
 	if (lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR) {
 		g_debug("agent: link %" G_GUINT64_FORMAT " of kind %d: not passed", load_id,
 		        (gint)lf_scene_object_get_kind(object));
@@ -661,6 +720,9 @@ plan(
 	doors.scene = lf_world_get_scene(world);
 	doors.actions = lf_session_get_action_system(self->session);
 	doors.drops = one_way_ok(self);
+	/* M24: walking to a lever, the route keeps off moving walls (the
+	 * lever is what opens them) */
+	doors.walls = !self->in_mech;
 	route_both(self, grid, feet, goal, &doors);
 	/* M24: the enemies' path repair (lf_navigator_block()) removes the
 	 * mesh's portals their capsules could not take, for every walker;
@@ -1221,6 +1283,7 @@ find_mechanism(
 	doors.actions = actions;
 	doors.leaps = TRUE;
 	doors.drops = FALSE;
+	doors.walls = FALSE;
 	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
 		LfSceneObject *object = lf_scene_get_object(scene, i);
 		g_autofree gfloat *path = NULL;
@@ -1323,9 +1386,12 @@ plan_mechanisms(
 	DoorQuery doors;
 	gfloat feet[3];
 
-	self->mech_planned = TRUE;
 	if (world == NULL || actions == NULL || lf_world_get_space(world) == LF_SPACE_EXTERIOR)
 		return FALSE;
+	/* the dungeon still moving (a lift settling): asked again later */
+	if (lf_action_system_get_moving_count(actions) > 0)
+		return FALSE;
+	self->mech_planned = TRUE;
 	grid = lf_navigator_ensure_for_world(world, &error);
 	if (grid == NULL || !LF_IS_NAV_MESH(grid))
 		return FALSE;
@@ -1334,6 +1400,7 @@ plan_mechanisms(
 	doors.actions = actions;
 	doors.leaps = TRUE;
 	doors.drops = one_way_ok(self);
+	doors.walls = FALSE;
 	g_clear_pointer(&self->mech_plan, g_array_unref);
 	self->mech_plan = lf_agent_plan_mechanisms(world, actions, feet, goal, door_links, &doors, MECH_PLAN_BAKES);
 	if (self->mech_plan == NULL)
@@ -1591,6 +1658,7 @@ wall_ahead(
 	doors.actions = actions;
 	doors.leaps = TRUE;
 	doors.drops = FALSE;
+	doors.walls = FALSE;
 	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
 		LfSceneObject *object = lf_scene_get_object(scene, i);
 		g_autofree gfloat *path = NULL;
@@ -1714,6 +1782,12 @@ follow(
 	if (!self->path_direct && self->path == NULL) {
 		/* M24: a mechanism may open the way: a lever is walked to and
 		 * used, then the goal planned again (MECH_TRIES a goal) */
+		/* the planner waits while the dungeon moves (a lift settling) */
+		if (!self->in_mech && !self->mech_planned && lf_session_get_action_system(self->session) != NULL &&
+		    lf_action_system_get_moving_count(lf_session_get_action_system(self->session)) > 0) {
+			stand(self);
+			return FALSE;
+		}
 		if (!self->in_mech && self->mech_tries < MECH_TRIES && find_mechanism(self, goal))
 			return FALSE;
 		finish(self, LF_AGENT_STATUS_FAILED, "no path");
@@ -1834,6 +1908,15 @@ follow(
 			 * stuck second (picked once a Lockpicking level, then bashed),
 			 * as a player keeps hitting it; not counted as stuck */
 			self->bashes++;
+		} else if (moved < STUCK_DISTANCE && !self->path_direct && self->path_index + 3 < self->path_floats &&
+		           flat_distance(feet, corner) < CORNER_SKIP && fabsf(corner[1] - feet[1]) < LF_NAV_MESH_MAX_CLIMB &&
+		           !on_climb_leg(self)) {
+			/* M24: held just short of a corner (a prop's foot the mesh
+			 * counts as floor and the capsule does not reach): the
+			 * corner is passed and the next one walked to */
+			g_debug("agent: held %.2f m short of corner %u: passed", (gdouble)flat_distance(feet, corner),
+			        self->path_index / 3);
+			self->path_index += 3;
 		} else if (moved < STUCK_DISTANCE) {
 			if (self->stuck_count >= STUCK_GIVE_UP) {
 				finish(self, LF_AGENT_STATUS_FAILED, "stuck");
@@ -1853,7 +1936,17 @@ follow(
 		memcpy(self->progress_from, feet, sizeof(feet));
 	}
 
-	/* --- steer --- */
+	/* --- steer (swimming: toward the corner's height) --- */
+	self->swim_set = !self->path_direct;
+	self->swim_to = corner[1] + SWIM_ABOVE;
+	if (self->swim_set) {
+		LfPlayerMotor *motor = lf_session_get_player_motor(self->session);
+
+		/* under water, the floor a little ahead decides first (a
+		 * passage under a wall lies lower than the corner beyond) */
+		if (motor != NULL && lf_player_motor_get_mode(motor) == LF_MOTOR_MODE_SWIM)
+			self->swim_to = MIN(self->swim_to, swim_floor_ahead(self, feet, corner) + SWIM_ABOVE);
+	}
 	yaw = atan2((gdouble)(corner[0] - feet[0]), (gdouble)(corner[2] - feet[2])) * 180.0 / G_PI;
 	if (self->path_direct && lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR)
 		yaw = avoid_yaw(self, yaw);

@@ -19,13 +19,29 @@
 --    joined to the rest by a teleporter pair only (the planner's use);
 --    then out, by the teleporter back.
 -- 3. Dunore Laboratory, (39.0, 19.8, -35.2): a lift ridden down: the
---    button of the upper landing is pressed from the lift's platform.
+--    button of the upper landing is pressed from the lift's platform;
+--    out by calling it back from below and riding it up (v0.25.2).
+-- 4. Dunore Laboratory, (42.8, 39.2, -23.2): another lift called down by
+--    the button of its lower landing, then ridden up; out by riding it
+--    down (v0.25.2).
+-- 5. The Citadel of Wickhart, (94.0, 39.2, -23.2): the same lift in
+--    Wickhart's copy of the block (v0.25.2).
+-- 6. The Haunt of Lithoghan, (40.4, 7.2, -128.4): the way runs under
+--    water through a passage below a wall: the swimmer dives to the
+--    floor ahead and climbs out beyond (v0.25.2).
+-- 7. The Haunt of Lithoghan, (-38.2, 32.6, -145.6): a teleporter, then a
+--    room whose prop's foot holds the walker short of a corner (the
+--    corner is passed) (v0.25.2).
 -- Quits 0 when every walk arrived.
 
 local CASES = {
 	{ "The Azargoth Web", 30.4, 1.1, 47.5, true },
 	{ "The Citadel of Wickhart", 15.6, 1.0, -27.6, true },
-	{ "Dunore Laboratory", 39.0, 19.8, -35.2, false },
+	{ "Dunore Laboratory", 39.0, 19.8, -35.2, true },
+	{ "Dunore Laboratory", 42.8, 39.2, -23.2, true },
+	{ "The Citadel of Wickhart", 94.0, 39.2, -23.2, true },
+	{ "The Haunt of Lithoghan", 40.4, 7.2, -128.4, true },
+	{ "The Haunt of Lithoghan", -38.2, 32.6, -145.6, true },
 }
 
 lf.config_set("debug.god-mode", true)
