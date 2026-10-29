@@ -980,11 +980,14 @@ ended(
 	/* met: the click went to the quest (consumed), not into a talk */
 	if (action->kind == LF_BRAIN_ACTION_MEET && error == NULL && lf_brain_act_was_clicked(self))
 		g_hash_table_add(self->met, g_strdup_printf("%" G_GINT64_FORMAT, action->number));
+	/* a fight, or a murder the guild counts: the bodies near are looted
+	 * next (a passer-by's purse pays a ship's passage) */
 	memory->fought = action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_DEFEAT ||
+	                 (action->kind == LF_BRAIN_ACTION_CRIME && error == NULL) ||
 	                 (memory->fought && action->kind == LF_BRAIN_ACTION_LOOT);
 	if (action->kind == LF_BRAIN_ACTION_LOOT)
 		memory->loots++;
-	else if (action->kind == LF_BRAIN_ACTION_FIGHT)
+	else if (action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_CRIME)
 		memory->loots = 0;
 	/* foes about refused a rest or a trip: the next waits go indoors; a
 	 * wait that ran lets the brain out again */

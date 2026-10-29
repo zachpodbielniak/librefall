@@ -86,7 +86,7 @@ An action is a short list of steps (=lf-brain-act.c=), each a command of the con
 | =BARE= | the right hand's weapon put away (=unequip=), =fight radius=20= |
 | =EQUIP= | =equip WEAPON=: the weapon the brain put away, or, with both hands empty (Daggerfall leaves a new character's weapon in the pack), the best melee weapon carried (metal, then most damage) before any fight; one that will not go in hand is not tried again |
 | =SUMMON= | =approach WITCH=, the coven's Daedra summoning (=lf_daedra_summoning_summon()=: the price paid), the goal's Prince's offer taken (another's refused) |
-| =LOOT= | =loot-all radius=10= |
+| =LOOT= | =loot-all radius=10= (after a fight, and after a murder the guild counts: a passer-by's purse) |
 | =ENTER= | the nearest door of the building (the guild's hall by its faction or name, =@tavern= any tavern, =@dungeon= the location's dungeon entrance) not failed before (every one failed: the nearest again, a hall with one door): =approach DOOR=, =activate DOOR= |
 | =JOIN= | the guild service's join (=lf_guild_manager_can_join()=, =lf_guild_manager_join()=) |
 | =SELL= (also before a trip refused for its price, a ship's passage: the first refusal sells the loot, the next goes on foot) | in a general store or pawn shop: =sell ITEM= for each unworn weapon and piece of armour carried (one the store refuses is passed over) |
