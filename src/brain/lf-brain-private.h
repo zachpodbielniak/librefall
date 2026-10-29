@@ -96,6 +96,9 @@ G_BEGIN_DECLS
 /* the loan taken when the purse cannot pay a lesson or a passage and no
  * loot is left to sell (a level 1 character may borrow 50 000) */
 #define LF_BRAIN_LOAN (3000)
+/* a purse below this after a court's fine takes the region's loan by
+ * day, before a trip it cannot pay sends the brain on foot past a clock */
+#define LF_BRAIN_GOLD_RESERVE (200)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -400,6 +403,7 @@ typedef struct {
 	gint64      idle_since;   /* the game second the goal last moved on, -1 not yet */
 	guint       crimes;       /* crimes committed for the goal */
 	guint       loots;        /* loots since the last fight */
+	guint       sentenced;    /* court sentences served (their fines empty the purse) */
 	guint       reloads;
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */

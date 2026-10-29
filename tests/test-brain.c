@@ -517,6 +517,13 @@ test_level_lessons(
 	/* nothing the purse pays for: work */
 	f->facts.train_skill = -1;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	/* a small purse alone takes no loan; after a court's fine it does */
+	f->facts.gold = LF_BRAIN_GOLD_RESERVE - 1;
+	f->facts.in_bank = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	f->memory.sentenced = 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BORROW);
+	f->facts.in_bank = FALSE;
 }
 
 static void

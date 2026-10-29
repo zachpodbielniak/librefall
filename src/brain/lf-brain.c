@@ -1045,6 +1045,9 @@ ended(
 	else if ((action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW ||
 	          action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW) && error == NULL)
 		memory->need_gold = FALSE;
+	/* a sentence served: its fine (LF_BRAIN_GOLD_RESERVE) */
+	if (action->kind == LF_BRAIN_ACTION_COURT && error == NULL)
+		memory->sentenced++;
 	/* the stands for guards: counted while the pursuit lasts */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "stand") == 0)
 		memory->pursuit_stands++;

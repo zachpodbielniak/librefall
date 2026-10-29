@@ -1161,6 +1161,10 @@ lf_brain_decide(
 	if (borrow_gold(facts, memory, memory->need_gold &&
 	                (facts->loot_value < LF_BRAIN_LOOT_TO_SELL || memory->sold_day == facts->day), action))
 		return "borrow";
+	/* a purse the court's fines emptied: the loan before it is needed (a
+	 * new character's purse is small too, and needs none) */
+	if (borrow_gold(facts, memory, memory->sentenced > 0 && facts->gold < LF_BRAIN_GOLD_RESERVE, action))
+		return "borrow";
 
 	/* --- the goal's own stages --- */
 	quest = goal_quest(facts, goal);
