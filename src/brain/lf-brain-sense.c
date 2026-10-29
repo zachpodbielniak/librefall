@@ -986,6 +986,15 @@ lf_brain_sense(
 	facts->in_town = facts->space == LF_SPACE_EXTERIOR && location != NULL &&
 	                 lf_session_get_buildings(session) != NULL &&
 	                 lf_building_directory_get_count(lf_session_get_buildings(session)) > 0;
+	/* a town with a tavern to spend the night in (a dungeon's few
+	 * houses have none: the waits there go on where the player stands) */
+	facts->has_tavern = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) taverns = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                  LF_BUILDING_TYPE_TAVERN);
+
+		facts->has_tavern = taverns->len > 0;
+	}
 
 	/* --- the region's bank: the loan owed (-1: none to be had) --- */
 	facts->loan = -1;

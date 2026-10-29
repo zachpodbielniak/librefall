@@ -52,6 +52,7 @@ fx_setup(
 	f->facts.location = g_strdup("Daggerfall");
 	f->facts.region = g_strdup("Daggerfall");
 	f->facts.in_town = TRUE;
+	f->facts.has_tavern = TRUE;
 	f->facts.hour = 12;
 	f->facts.health = 1.0;
 	f->facts.nearest_loot = -1.0f;
@@ -490,6 +491,7 @@ test_level_lessons(
 	f->facts.gold = 30;
 	f->facts.loot_value = 80;
 	f->facts.in_town = TRUE;
+	f->facts.has_tavern = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
 	f->facts.space = LF_SPACE_EXTERIOR;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
@@ -610,6 +612,10 @@ test_opening_news(
 	/* by night in the tavern */
 	f->facts.night = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	/* a dungeon's few houses have no tavern: the night where it stands */
+	f->facts.has_tavern = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.has_tavern = TRUE;
 	f->facts.space = LF_SPACE_INTERIOR;
 	f->facts.in_tavern = TRUE;
 	f->facts.in_town = FALSE;

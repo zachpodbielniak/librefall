@@ -263,6 +263,7 @@ typedef struct {
 	gboolean can_join;
 	gboolean in_hall;         /* inside the goal's guild hall */
 	gboolean hall_open;       /* the hall is open at this hour */
+	gboolean has_tavern;      /* the town the player is in has a tavern */
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
 	gint64   pack_weapon;     /* the best melee weapon carried while both hands are empty, 0 none */
 	gboolean temple;          /* the goal's guild is a temple (it takes donations) */
