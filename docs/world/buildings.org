@@ -52,9 +52,10 @@ The anchors follow the exterior automap's layout (64 pixels per block, north up)
 - guild halls: open hours, or any hour for a member whose rank has =HallAccessAnytime= (attached: the session's guilds);
 - the second residence type with an owner faction (the thieves' and assassins' houses): members of that guild only;
 - residences, public buildings: open hours; shops closed on Sun's Rest;
+- a residence (=HOUSE1= .. =HOUSE4=) that is a running quest's site in this town, a place or the house a quest's person stands in (=lf_quest_machine_is_building_site()=, attached: the session's quest machine and the world's map pixel): open at any hour.  =HOUSE1='s doors never open by the hours.  Without this rule, the guilds' initiations (the Thieves Guild's =O0A0AL00=, the Dark Brotherhood's =L0A01L00=, "Go to The Mastersly Residence in Gaering Palace") left the player at a locked door until the brain's walk timed out (M24);
 - the player's ship: when the bank says the player owns one (attached).
 
-The decision's fields are =building-key=, =building-type= (nick), =building-name=, =hour= and =locked= (the rule's verdict); =allow= opens the doors, =deny= locks them.  The door activation itself (lock picking, trespassing, the =enter-building= hook's =building-name=) is U6.6's.  DFU also opens the player's own house and the buildings of active quests: quests answer through the decision hook (U6.7), the bank keys houses by region only (U6.5).
+The decision's fields are =building-key=, =building-type= (nick), =building-name=, =hour= and =locked= (the rule's verdict); =allow= opens the doors, =deny= locks them.  The door activation itself (lock picking, trespassing, the =enter-building= hook's =building-name=) is U6.6's.  DFU also opens the player's own house and the buildings of active quests: quests' houses by the rule above (M24), the bank keys houses by region only (U6.5).
 
 * Discovery and the town map
 

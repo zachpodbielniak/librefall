@@ -523,6 +523,27 @@ lf_quest_machine_get_binding(
 );
 
 /**
+ * lf_quest_machine_is_building_site:
+ * @self: an #LfQuestMachine
+ * @map_x: map pixel x of the town
+ * @map_y: map pixel y of the town
+ * @building: a packed building key (lf_building_directory_make_key())
+ *
+ * Whether a running quest (started, not ended) has a place, or a person
+ * standing in a building, bound to that building.  Daggerfall Unity unlocks a house that is an active
+ * quest's site (PlayerActivate.BuildingIsUnlocked).
+ *
+ * Returns: %TRUE when the building is a running quest's site
+ */
+gboolean
+lf_quest_machine_is_building_site(
+	LfQuestMachine *self,
+	gint            map_x,
+	gint            map_y,
+	gint            building
+);
+
+/**
  * lf_quest_machine_get_clock:
  * @self: an #LfQuestMachine
  * @uid: a quest run
