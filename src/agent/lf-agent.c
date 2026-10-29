@@ -129,6 +129,11 @@
 /* the agent opens a door or the exit within this distance of it */
 #define DOOR_REACH (2.0f)
 
+/* M24: a static door's middle stands DOOR_MIDDLE over its floor; it is
+ * used from within DOOR_RISE of that floor */
+#define DOOR_MIDDLE (1.1f)
+#define DOOR_RISE   (1.2f)
+
 /* M24: a closed action door whose slab's middle lies this near ahead
  * (flat, within DOOR_AHEAD_COS of the way to the corner) is opened
  * before the walker reaches it, then waited for while it swings: walked
@@ -2089,6 +2094,7 @@ tick_exit(
 ){
 	LfSpace space;
 	gfloat door[3];
+	gfloat floor[3];
 	gfloat feet[3];
 
 	space = lf_world_get_space(agent_world(self));
@@ -2115,14 +2121,25 @@ tick_exit(
 		return;
 	}
 	lf_session_get_player_position(self->session, feet);
-	if (flat_distance(feet, door) <= DOOR_REACH) {
+	/* M24: the door's floor (its middle stands DOOR_MIDDLE over it): the
+	 * walk heads there and the door is used from that floor only, not
+	 * from a gallery above it (the player stood over a guild hall's
+	 * door, the walk "arrived" within its 2.5 m of height, the use from
+	 * up there met nothing, until the goal timed out) */
+	memcpy(floor, door, sizeof(floor));
+	floor[1] = door[1] - DOOR_MIDDLE;
+	if (flat_distance(feet, door) <= DOOR_REACH && fabsf(feet[1] - floor[1]) < DOOR_RISE) {
 		if (go_through(self, door))
 			reset_walker(self);
 		else
-			follow(self, door, 0.6f, FALSE, delta);
+			follow(self, floor, 0.6f, FALSE, delta);
 		return;
 	}
-	follow(self, door, DOOR_REACH * 0.8f, self->run, delta);
+	if (follow(self, floor, DOOR_REACH * 0.8f, self->run, delta) && fabsf(feet[1] - floor[1]) >= DOOR_RISE) {
+		/* "there" by the walk's own measure, but on another floor */
+		reset_walker(self);
+		self->path_age = REPLAN_SECONDS;
+	}
 }
 
 /*
