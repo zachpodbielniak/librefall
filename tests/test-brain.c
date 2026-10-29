@@ -310,6 +310,15 @@ test_guild_stages(
 	f->facts.reputation = -2;
 	f->facts.gold = 0;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	/* a guild that refused the standing: its non-members' work; none
+	 * today, time passes; the standing back, the join again */
+	f->facts.temple = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	f->memory.work_failed_day = f->facts.day;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.reputation = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	f->memory.work_failed_day = -1;
 	f->memory.join_refused = FALSE;
 	f->facts.temple = FALSE;
 	f->facts.member = TRUE;

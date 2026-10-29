@@ -72,6 +72,7 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->trained_at = -1;
 	memory->work_reputation = G_MININT;
 	memory->sold_day = -1;
+	memory->work_failed_day = -1;
 }
 
 void
@@ -578,6 +579,19 @@ guild_stages(
 			decide(action, LF_BRAIN_ACTION_DONATE, goal->name, NULL, LF_BRAIN_DONATION,
 			       "a gift to %s for its standing (%d)", goal->name, facts->reputation);
 			return "donate";
+		}
+		/* a guild that would not take the player (its standing fell with
+		 * a failed run): its work for non-members raises the standing;
+		 * nobody with work today, a day passes */
+		if (memory->join_refused && !facts->temple && facts->reputation < 0) {
+			if (memory->work_failed_day == facts->day) {
+				wait_for(facts, memory, (facts->hour + 8) % 24, "no work for a non-member today: time passes",
+				         action);
+				return "wait-for-work";
+			}
+			decide(action, LF_BRAIN_ACTION_ASK_WORK, goal->name, NULL, facts->faction,
+			       "work from %s for its standing (%d)", goal->name, facts->reputation);
+			return "ask-for-work";
 		}
 		decide(action, LF_BRAIN_ACTION_JOIN, goal->name, NULL, facts->faction, "join %s", goal->name);
 		return "join";

@@ -1116,9 +1116,11 @@ ended(
 		memory->crimes++;
 	if (action->kind == LF_BRAIN_ACTION_RELOAD)
 		memory->reloads++;
-	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error != NULL)
+	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error != NULL) {
 		/* nobody left with work: everyone may be asked again later */
 		g_hash_table_remove_all(memory->asked);
+		memory->work_failed_day = self->facts.day;
+	}
 }
 
 /* the game saved to @slot: the brain's at a new stage (a death loads
