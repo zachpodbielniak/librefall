@@ -61,6 +61,7 @@ box(
 typedef struct {
 	gboolean leaps;
 	gboolean drops;
+	gfloat   fall;      /* the highest long fall taken, 0 none */
 } Ask;
 
 static gboolean
@@ -74,6 +75,12 @@ ask(
 		return a->leaps;
 	if (load_id == LF_NAV_MESH_DROP_ID)
 		return a->leaps && a->drops;
+	{
+		gfloat height;
+
+		if (lf_nav_mesh_decode_fall(load_id, &height))
+			return height <= a->fall;
+	}
 	return FALSE;
 }
 
@@ -102,9 +109,9 @@ test_leaps(void)
 	gfloat lower[3] = { 10.0f, 0.0f, 3.0f };
 	gfloat balcony[3] = { 3.0f, 4.0f, 14.0f };
 	gfloat under[3] = { 3.0f, 0.0f, 19.0f };
-	Ask none = { FALSE, FALSE };
-	Ask leaps = { TRUE, FALSE };
-	Ask all = { TRUE, TRUE };
+	Ask none = { FALSE, FALSE, 0.0f };
+	Ask leaps = { TRUE, FALSE, 0.0f };
+	Ask all = { TRUE, TRUE, 0.0f };
 
 	g = lf_collision_geometry_new();
 	/* the lower floor and its walls far off */
@@ -146,8 +153,8 @@ test_steps(void)
 	g_autoptr(GError) error = NULL;
 	gfloat top[3] = { 3.0f, 0.7f, 2.0f };
 	gfloat floor_[3] = { 3.0f, 0.0f, 8.0f };
-	Ask none = { FALSE, FALSE };
-	Ask leaps = { TRUE, FALSE };
+	Ask none = { FALSE, FALSE, 0.0f };
+	Ask leaps = { TRUE, FALSE, 0.0f };
 
 	g = lf_collision_geometry_new();
 	/* the floor and its walls */
@@ -180,6 +187,49 @@ test_steps(void)
 	g_assert_true(routed(mesh, top, floor_, &leaps));
 }
 
+/*
+ * M24: long falls.  A pillar 20 m tall in a wide hall: its top's edge
+ * falls onto the floor (no wall to climb back), a one-way link whose id
+ * carries its height (lf_nav_mesh_decode_fall()).  A planner that takes
+ * falls up to 25 m goes down; one up to 15 m, or one that takes leaps
+ * only, does not; nobody comes back up.
+ */
+static void
+test_falls(void)
+{
+	g_autoptr(LfCollisionGeometry) g = NULL;
+	g_autoptr(LfCollisionWorld) collision = NULL;
+	g_autoptr(LfNavMesh) mesh = NULL;
+	g_autoptr(GError) error = NULL;
+	gfloat top[3] = { 2.0f, 20.0f, 2.0f };
+	gfloat floor_[3] = { 12.0f, 0.0f, 2.0f };
+	Ask leaps = { TRUE, TRUE, 0.0f };
+	Ask low = { TRUE, TRUE, 15.0f };
+	Ask high = { TRUE, TRUE, 25.0f };
+
+	g = lf_collision_geometry_new();
+	/* the hall's floor, far walls */
+	box(g, -10.0f, -1.0f, -10.0f, 20.0f, 0.0f, 14.0f);
+	box(g, -11.0f, 0.0f, -11.0f, -10.0f, 30.0f, 15.0f);
+	box(g, 20.0f, 0.0f, -11.0f, 21.0f, 30.0f, 15.0f);
+	box(g, -10.0f, 0.0f, -11.0f, 20.0f, 30.0f, -10.0f);
+	box(g, -10.0f, 0.0f, 14.0f, 20.0f, 30.0f, 15.0f);
+	/* the pillar: a 4 m square column 20 m tall, its side a smooth wall
+	 * a climb would not be modelled on (no climb back: one way) */
+	box(g, 0.0f, 0.0f, 0.0f, 4.0f, 20.0f, 4.0f);
+	collision = lf_collision_world_new();
+	g_assert_true(lf_collision_world_set_static(collision, g, &error));
+	g_assert_no_error(error);
+	mesh = lf_nav_mesh_new();
+	g_assert_true(lf_nav_mesh_bake(mesh, g, collision, NULL, &error));
+	g_assert_no_error(error);
+
+	g_assert_false(routed(mesh, top, floor_, &leaps));
+	g_assert_false(routed(mesh, top, floor_, &low));
+	g_assert_true(routed(mesh, top, floor_, &high));
+	g_assert_false(routed(mesh, floor_, top, &high));
+}
+
 int
 main(
 	int    argc,
@@ -188,5 +238,6 @@ main(
 	g_test_init(&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
 	g_test_add_func("/nav-leaps/links", test_leaps);
 	g_test_add_func("/nav-leaps/steps", test_steps);
+	g_test_add_func("/nav-leaps/falls", test_falls);
 	return g_test_run();
 }
