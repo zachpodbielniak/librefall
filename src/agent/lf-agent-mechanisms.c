@@ -391,8 +391,15 @@ bake_node(
 			top[1] = mhi[1] + 0.1f;
 			top[2] = CLAMP(middle[2], MIN(mlo[2] + RIDE_INSET, (mlo[2] + mhi[2]) * 0.5f),
 			               MAX(mhi[2] - RIDE_INSET, (mlo[2] + mhi[2]) * 0.5f));
-			if (!lf_navigator_project_near(LF_NAVIGATOR(node->mesh), top, NULL, RIDE_INSET, on) ||
-			    fabsf(on[1] - mhi[1]) > 0.5f || flat_distance(on, middle) > RIDE_REACH ||
+			{
+				gfloat extents[3];
+
+				extents[0] = extents[2] = RIDE_INSET;
+				extents[1] = 0.3f;
+				if (!lf_nav_mesh_find_floor(node->mesh, top, extents, on))
+					continue;
+			}
+			if (fabsf(on[1] - mhi[1]) > 0.5f || flat_distance(on, middle) > RIDE_REACH ||
 			    fabsf(on[1] + 1.0f - middle[1]) > USE_HEIGHT)
 				continue;
 			node->ride_movers[i] = (gint)m;

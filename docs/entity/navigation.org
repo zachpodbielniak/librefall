@@ -74,6 +74,12 @@ After a bake (a cached one too), =lf_nav_mesh_bake()= adds off-mesh links the pl
 - Steps are looked for from the middle of each side outward, leaps from each side's start, one link per pair of polygons either way.
 - =lf_nav_mesh_get_leap_count()= counts the links, and =tests/test-nav-leaps.c= covers them (Privateer's Hold gets 222).  The search runs after every bake, a cached one too, and is not part of the bake's reported time.
 
+** Jump links (M24, built, off)
+
+=add_jump()= (=lf-nav-mesh.c=) finds, from a ledge (no floor 0.6 m out at its height), the first floor straight out 0.8 to 5 m away, 4 m below to 0.6 m above, with open air across at the knee, chest and head (=jump_open()=); a mover at rest may be either end.  The one-way link's tag carries the gap and the rise in decimetres, asked about as =LF_NAV_MESH_JUMP_ID= with the same low bits (=lf_nav_mesh_decode_jump()=), so a caller judges it by its own jump: =lf_player_motor_get_jump_reach()= is the run speed (plus the jump's forward push) over the time the motor's jump speed and gravity take to come down to the rise (a new character: 3.18 m level, 4.31 m onto a floor 1 m lower).  =lf.nav.path()='s =leaps= argument takes them.
+
+The pass is off (=JUMP_PASSES= 2): links join the mesh's regions, and the agent's projections of a goal or a lever onto the floor "in the feet's region" then pick floors only a jump reaches; with the links on and the agent refusing them, The Azargoth Web's (8.8, 13.8, -16.0) went from reached to "no path".  With the agent taking them as a third plan (after the floors and the leaps), routes changed in Dunore Laboratory and Castle Wooding and their walks failed at edges a jump's rays had passed (a low parapet under the 0.5 m ray).  Before the pass goes on: a region number that ignores jump links (or projections that do not use regions), a parapet ray, and a jumping walker confirmed in play.
+
 * Why a grid and not LrgNavMesh
 
 libregnum's =LrgNavMesh= links triangles that share complete edges exactly and rejects non-manifold edges; it expects input that "already describes unobstructed walkable surfaces".  Daggerfall dungeons are soups of block models: floors meet in T-junctions, overlap at block seams, run under walls and carry steps, sills and narrow stair treads.  The grid samples that soup per cell instead, needs no topology, and takes the walls and doors from the collision world the enemies move in, so its links match what their capsules meet.

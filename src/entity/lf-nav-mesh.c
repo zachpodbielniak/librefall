@@ -43,6 +43,25 @@
  * own tag, asked about as LF_NAV_MESH_DROP_ID */
 #define DROP_TAG (0x7ffffffdu)
 
+/* M24: jump links: tags JUMP_TAG_BASE | gap decimetres << 8 | rise
+ * decimetres + 128 (jump_tag()), asked about as LF_NAV_MESH_JUMP_ID with
+ * the same low bits.  A gap JUMP_MIN_GAP .. JUMP_MAX_GAP out (sampled
+ * every JUMP_GAP_STEP), a landing JUMP_MAX_DROP below to JUMP_MAX_RISE
+ * above the take-off; the caller's own jump decides which it takes. */
+/* pass 2 (the jumps) is off: the links join the mesh's regions, and the
+ * agent's floor projections (lf_navigator_project_near() in the feet's
+ * region) then pick floors only a jump reaches, so routes the agent
+ * walked before fail (The Azargoth Web, Dunore Laboratory); see
+ * docs/entity/navigation.org, "Jump links".  3 turns them on. */
+#define JUMP_PASSES     (2u)
+#define JUMP_TAG_BASE   (0x7fff0000u)
+#define JUMP_TAG_MASK   (0xffff0000u)
+#define JUMP_MIN_GAP    (0.8f)
+#define JUMP_MAX_GAP    (5.0f)
+#define JUMP_GAP_STEP   (0.2f)
+#define JUMP_MAX_RISE   (0.6f)
+#define JUMP_MAX_DROP   (4.0f)
+
 /* leaps: ledges are looked at every LEAP_STEP metres along a polygon's
  * side, LEAP_OUT past it; a floor LEAP_MIN (the bake's own drops end at
  * LF_NAV_MESH_MAX_DROP) to LEAP_MAX below (one storey of a dungeon
@@ -468,6 +487,132 @@ leap_wall(
 	return TRUE;
 }
 
+/* the tag of a jump link with @gap_dm decimetres to reach and @rise_dm
+ * of rise (-127 .. 127) */
+static guint32
+jump_tag(
+	guint gap_dm,
+	gint  rise_dm
+){
+	return JUMP_TAG_BASE | ((guint32)MIN(gap_dm, 255u) << 8) | (guint32)(CLAMP(rise_dm, -127, 127) + 128);
+}
+
+gboolean
+lf_nav_mesh_decode_jump(
+	guint64  load_id,
+	gfloat  *gap,
+	gfloat  *rise
+){
+	if ((load_id & ~G_GUINT64_CONSTANT(0xffff)) != LF_NAV_MESH_JUMP_ID)
+		return FALSE;
+	if (gap != NULL)
+		*gap = (gfloat)((load_id >> 8) & 0xffu) * 0.1f;
+	if (rise != NULL)
+		*rise = (gfloat)((gint)(load_id & 0xffu) - 128) * 0.1f;
+	return TRUE;
+}
+
+/*
+ * jump_open:
+ * Whether the capsule flies from @edge along @normal to @landing (flat
+ * @gap away): rays across from just inside the ledge at the knee, the
+ * chest and the head over the higher of both ends, across the
+ * capsule's width, meet nothing on the way.
+ */
+static gboolean
+jump_open(
+	LfCollisionWorld *collision,
+	const gfloat     *edge,
+	const gfloat     *normal,
+	const gfloat     *landing,
+	gfloat            gap
+){
+	static const gfloat heights[3] = { 0.5f, 1.2f, 1.7f };
+	gfloat along[2];
+	gfloat base;
+	guint h;
+	guint k;
+
+	along[0] = -normal[1];
+	along[1] = normal[0];
+	base = MAX(edge[1], landing[1]);
+	for (h = 0; h < G_N_ELEMENTS(heights); h++) {
+		for (k = 0; k < 3; k++) {
+			gfloat offset = ((gfloat)k - 1.0f) * LEAP_WIDTH;
+			gfloat origin[3];
+			gfloat direction[3];
+
+			origin[0] = edge[0] - normal[0] * 0.1f + along[0] * offset;
+			origin[1] = base + heights[h];
+			origin[2] = edge[2] - normal[1] * 0.1f + along[1] * offset;
+			direction[0] = normal[0];
+			direction[1] = 0.0f;
+			direction[2] = normal[1];
+			if (lf_collision_world_raycast(collision, origin, direction, gap + 0.1f, NULL))
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+/*
+ * add_jump:
+ * M24: from the ledge at @edge (a side of polygon @p, no floor LEAP_OUT
+ * out at its height), the nearest floor straight out JUMP_MIN_GAP ..
+ * JUMP_MAX_GAP away and JUMP_MAX_DROP below to JUMP_MAX_RISE above it,
+ * of another polygon, with open air across: a one-way jump link tagged
+ * with the gap and the rise (jump_tag()).  A mover at rest may be either
+ * end (a row of step blocks).  TRUE when a link was added.
+ */
+static gboolean
+add_jump(
+	LrgNavPolyMesh   *mesh,
+	LfCollisionWorld *collision,
+	GHashTable       *pairs,
+	guint             p,
+	const gfloat     *ledge,
+	const gfloat     *normal
+){
+	gfloat d;
+
+	for (d = JUMP_MIN_GAP; d <= JUMP_MAX_GAP; d += JUMP_GAP_STEP) {
+		gfloat centre[3];
+		gfloat band[3];
+		gfloat landing[3];
+		gfloat edge[3];
+		gint64 key;
+		gint64 *stored;
+		guint landing_poly;
+
+		centre[0] = ledge[0] + normal[0] * d;
+		centre[1] = ledge[1] + (JUMP_MAX_RISE - JUMP_MAX_DROP) * 0.5f;
+		centre[2] = ledge[2] + normal[1] * d;
+		band[0] = band[2] = JUMP_GAP_STEP * 0.6f;
+		band[1] = (JUMP_MAX_RISE + JUMP_MAX_DROP) * 0.5f;
+		if (!lrg_nav_poly_mesh_find_nearest(mesh, centre, band, landing, &landing_poly))
+			continue;
+		/* the first floor out is the landing: itself, or nothing */
+		if (landing_poly == p)
+			return FALSE;
+		key = ((gint64)p << 32) | (gint64)landing_poly;
+		if (g_hash_table_contains(pairs, &key))
+			return FALSE;
+		if (!jump_open(collision, ledge, normal, landing, d))
+			return FALSE;
+		stored = g_new(gint64, 1);
+		*stored = key;
+		g_hash_table_add(pairs, stored);
+		memcpy(edge, ledge, sizeof(edge));
+		edge[0] -= normal[0] * 0.1f;
+		edge[2] -= normal[1] * 0.1f;
+		return lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE, LEAP_COST + d,
+		                                  jump_tag((guint)ceilf(d * 10.0f),
+		                                           (gint)floorf((landing[1] - edge[1]) * 10.0f + 0.5f))) !=
+		       LRG_NAV_POLY_MESH_INVALID;
+	}
+	return FALSE;
+}
+
 /*
  * add_leaps:
  * M24: after a bake, a leap link from every ledge to the floor below it
@@ -509,8 +654,8 @@ add_leaps(
 		 * of each side outward (a stair's link in the middle of the
 		 * flight, clear of the walls); pass 1: leaps, from the flat
 		 * polygons, from each side's start */
-		for (pass = 0; pass < 2; pass++)
-		for (side = 0; side < 4 && (pass == 0 || flat); side++) {
+		for (pass = 0; pass < JUMP_PASSES; pass++)
+		for (side = 0; side < 4 && (pass != 1 || flat); side++) {
 			gfloat length;
 			guint n_samples;
 			guint i;
@@ -532,7 +677,7 @@ add_leaps(
 				gint64 *stored;
 				gfloat t;
 
-				if (pass == 0)
+				if (pass != 1)
 					t = length * 0.5f + (gfloat)((i + 1u) / 2u) * LEAP_STEP * ((i & 1u) ? 1.0f : -1.0f);
 				else
 					t = MIN(0.5f * LEAP_STEP, length * 0.5f) + (gfloat)i * LEAP_STEP;
@@ -568,6 +713,12 @@ add_leaps(
 				/* floor out there at this height: not a ledge */
 				if (lrg_nav_poly_mesh_find_nearest(mesh, out, same, NULL, NULL))
 					continue;
+				/* M24: pass 2, a running jump over the gap */
+				if (pass == 2) {
+					if (add_jump(mesh, collision, pairs, p, edge, normal))
+						added++;
+					continue;
+				}
 				/* the landing: a step's floor STEP_MIN .. STEP_MAX below,
 				 * or a leap's LEAP_MIN .. LEAP_MAX below */
 				centre[0] = out[0];
@@ -954,6 +1105,17 @@ project_poly(
 	return FALSE;
 }
 
+gboolean
+lf_nav_mesh_find_floor(
+	LfNavMesh    *self,
+	const gfloat *point,
+	const gfloat *extents,
+	gfloat       *out
+){
+	g_return_val_if_fail(LF_IS_NAV_MESH(self), FALSE);
+	return lrg_nav_poly_mesh_find_nearest(self->mesh, point, extents, out, NULL);
+}
+
 guint
 lf_nav_mesh_get_block_count(LfNavMesh *self)
 {
@@ -1064,6 +1226,8 @@ door_filter(
 		return filter->func != NULL && filter->func(LF_NAV_MESH_LEAP_ID, filter->data);
 	if (tag == DROP_TAG)
 		return filter->func != NULL && filter->func(LF_NAV_MESH_DROP_ID, filter->data);
+	if ((tag & JUMP_TAG_MASK) == JUMP_TAG_BASE && tag < LEAP_TAG - 1u)
+		return filter->func != NULL && filter->func(LF_NAV_MESH_JUMP_ID | (guint64)(tag & 0xffffu), filter->data);
 	if (tag == 0 || tag > filter->self->doors->len)
 		return FALSE;
 	if (filter->func == NULL)

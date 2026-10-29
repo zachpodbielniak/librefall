@@ -88,6 +88,21 @@ lf_nav_mesh_ladder_ends(
 guint
 lf_nav_mesh_get_block_count(LfNavMesh *self);
 
+/*
+ * lf_nav_mesh_find_floor:
+ * M24: the nearest point of the mesh's floor within @extents (half
+ * sizes) of @point, into @out; FALSE without one.  The mechanism planner
+ * asks for a mover's top this way (a hollow mover's inside is floor to
+ * the heightfield too, and a wider projection finds that first).
+ */
+gboolean
+lf_nav_mesh_find_floor(
+	LfNavMesh    *self,
+	const gfloat *point,
+	const gfloat *extents,
+	gfloat       *out
+);
+
 G_END_DECLS
 
 #endif /* LF_NAV_MESH_PRIVATE_H */
