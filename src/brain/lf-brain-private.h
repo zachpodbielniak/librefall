@@ -380,7 +380,7 @@ typedef enum {
 	LF_BRAIN_ACTION_BORROW,    /* a loan of the region's bank the player is in (number the gold) */
 	LF_BRAIN_ACTION_BUY_SPELL, /* a standard spell (target its name) bought in the Mages Guild hall the player is in */
 	LF_BRAIN_ACTION_CURE,     /* the temple the player is in cures every disease (its price) */
-	LF_BRAIN_ACTION_BUY_WEAPON, /* the cheapest weapon of material number or better in the shop the player is in, bought and held */
+	LF_BRAIN_ACTION_BUY_WEAPON, /* the best weapon (the kind in hand, the hardest blow) of material number or better in the shop the player is in, bought and held */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;

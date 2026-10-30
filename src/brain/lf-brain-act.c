@@ -396,8 +396,9 @@ step_drop(
 	return TRUE;
 }
 
-/* in the shop the brain stands in, the cheapest weapon (no bow) of
- * material @number or better the purse pays for, keeping
+/* in the shop the brain stands in, the weapon (no bow) of material
+ * @number or better the purse pays for (the kind in hand, then the
+ * hardest blow, then the lower price), keeping
  * LF_BRAIN_WEAPON_GOLD / 2 back; bought (the shop's own rules,
  * lf_shop_buy()) and then held (the "equip" command next) */
 static gboolean
@@ -415,11 +416,22 @@ step_buy_weapon(
 	LfShop *shop;
 	LfItem *best = NULL;
 	gint best_price = G_MAXINT;
+	gint best_score = -1;
+	gint held_type = -1;
 	gint key;
 	gint gold;
 	guint i;
 
 	(void)arg;
+	/* the kind of weapon in hand: its skill is the one trained */
+	{
+		LfPlayer *player = lf_session_get_player(session);
+		LfEquipTable *table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+		LfItem *held = table != NULL ? lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
+
+		if (held != NULL && lf_item_is_weapon(held))
+			held_type = (gint)lf_item_get_weapon_type(held);
+	}
 	key = lf_economy_current_building_key(session);
 	shop = key != LF_BUILDING_KEY_NONE && economy != NULL ? lf_economy_get_shop(economy, key) : NULL;
 	if (shop == NULL) {
@@ -437,9 +449,20 @@ step_buy_weapon(
 			continue;
 		price = lf_trade_get_price(session, item, LF_TRADE_MODE_BUY, lf_shop_get_quality(shop),
 		                           lf_shop_get_guild_faction(shop));
-		if (price < best_price && price <= gold - LF_BRAIN_WEAPON_GOLD / 2) {
-			best = item;
-			best_price = price;
+		if (price > gold - LF_BRAIN_WEAPON_GOLD / 2)
+			continue;
+		/* the kind in hand first (its trained skill), then the hardest
+		 * blow, then the lower price: a dagger for 12 gold took the place
+		 * of a longsword before */
+		{
+			gint score = ((gint)lf_item_get_weapon_type(item) == held_type ? 1000 : 0) +
+			             lf_formulas_weapon_template_max_damage(lf_item_get_template_index(item));
+
+			if (score > best_score || (score == best_score && price < best_price)) {
+				best = item;
+				best_price = price;
+				best_score = score;
+			}
 		}
 	}
 	if (best == NULL) {

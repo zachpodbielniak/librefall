@@ -883,7 +883,7 @@ cure_stages(
  * weapon_stages:
  * A foe met that the weapon cannot hurt (a wraith, a werebeast: silver
  * at the least, MinMetalToHit) and a purse for better: by day, in a town
- * with a smith or a store, the shop and the cheapest weapon of that
+ * with a smith or a store, the shop and the best weapon of that
  * material or better (once a day; a shop without one ends the day's
  * try).  TRUE when it decided.
  */
