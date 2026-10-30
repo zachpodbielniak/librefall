@@ -560,8 +560,11 @@ guild_stages(
 	if (get_to_town(facts, goal, action))
 		return "travel";
 	if (!facts->in_hall) {
-		if (!facts->hall_open) {
-			g_autofree gchar *why = g_strdup_printf("%s is closed: wait for noon", goal->name);
+		/* by night a walk to the door that failed (the streets' ghosts in
+		 * the way, blades do not touch them) waits for the day as well */
+		if (!facts->hall_open || (facts->night && memory->door_fails > 0)) {
+			g_autofree gchar *why = g_strdup_printf(facts->hall_open ? "%s by night: wait for noon"
+			                                                         : "%s is closed: wait for noon", goal->name);
 
 			wait_for(facts, memory, 12, why, action);
 			return "wait-for-the-hall";

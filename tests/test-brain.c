@@ -290,6 +290,15 @@ test_guild_stages(
 	f->facts.hall_open = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
 	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+	/* open by night, but a walk to its door failed: the night in a tavern */
+	f->facts.night = TRUE;
+	f->memory.door_fails = 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@tavern");
+	f->facts.night = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+	f->memory.door_fails = 0;
 
 	/* inside: join, then work */
 	f->facts.in_hall = TRUE;
