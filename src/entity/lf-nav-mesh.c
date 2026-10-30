@@ -92,6 +92,8 @@
 #define LEAP_COST           (6.0f)
 #define LEAP_COST_PER_METRE (2.0f)
 #define LEAP_CLIMB_PER_METRE (6.0f)
+/* M24: the tallest climb back a leap's drop counts on (two ways) */
+#define LEAP_SURE_CLIMB     (4.0f)
 
 /* M24: steps.  A stair riser a little over LF_NAV_MESH_MAX_CLIMB (a
  * sloped tread's low end over the next floor) is neither walked (the
@@ -852,7 +854,24 @@ add_leaps(
 				/* down: walked off; up: the wall climbed (dearer: a climb
 				 * slips and is tried again), where there is a wall.  A drop
 				 * with no climb back is a one-way leap of its own tag */
+				/* M24: a climb taller than LEAP_SURE_CLIMB is no sure way
+				 * back (a player of little Climbing falls from it again and
+				 * again: a pit of Ruins of Copperhart Orchard held two brain
+				 * runs for days): its drop is one way, which walks to an
+				 * exit, a waypoint or a quest's target never take; the climb
+				 * itself stays, for a player already down there */
 				climb = leap_wall(collision, landing, normal, edge[1] - landing[1]);
+				if (climb && edge[1] - landing[1] > LEAP_SURE_CLIMB) {
+					if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
+					                               LEAP_COST + LEAP_COST_PER_METRE * (edge[1] - landing[1]),
+					                               DROP_TAG) != LRG_NAV_POLY_MESH_INVALID)
+						added++;
+					if (lrg_nav_poly_mesh_add_link(mesh, landing, edge, FALSE,
+					                               LEAP_COST * 2.0f + LEAP_CLIMB_PER_METRE * (edge[1] - landing[1]),
+					                               LEAP_TAG) != LRG_NAV_POLY_MESH_INVALID)
+						added++;
+					continue;
+				}
 				if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
 				                               LEAP_COST + LEAP_COST_PER_METRE * (edge[1] - landing[1]),
 				                               climb ? LEAP_TAG : DROP_TAG) != LRG_NAV_POLY_MESH_INVALID)
