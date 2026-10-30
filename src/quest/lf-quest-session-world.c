@@ -47,6 +47,12 @@
 #include <stdio.h>
 #include <string.h>
 
+/* M24: a quest foe's spawn (spawn_point()): this far from the player,
+ * short of a wall by SPAWN_WALL_GAP, at least SPAWN_MIN out */
+#define SPAWN_DISTANCE (5.0f)
+#define SPAWN_WALL_GAP (0.8f)
+#define SPAWN_MIN      (1.5f)
+
 #define HOOK_OWNER "quest-session-world"
 
 /* mixed into the session seed for the world's own stream ("QUEST") */
@@ -2610,12 +2616,51 @@ spawn_point(
 	guint                index,
 	gfloat              *feet
 ){
-	gfloat angle;
+	LfCollisionWorld *collision;
+	gfloat player[3];
+	guint k;
 
-	lf_session_get_player_position(self->session, feet);
-	angle = (gfloat)index * 1.3f;
-	feet[0] += 5.0f * cosf(angle);
-	feet[2] += 5.0f * sinf(angle);
+	lf_session_get_player_position(self->session, player);
+	collision = lf_session_get_world(self->session) != NULL
+	            ? lf_world_get_collision(lf_session_get_world(self->session)) : NULL;
+	/* M24: in the player's sight, on a floor: SPAWN_DISTANCE out along
+	 * the foe's angle, short of the first wall at the waist, on the floor
+	 * below; another angle when that leaves under SPAWN_MIN (a house's
+	 * small room).  A fixed 5 m put a rat quest's rats and bats in the
+	 * walls of Daggerfall's houses, where no swing or walk reached them */
+	for (k = 0; collision != NULL && k < 8; k++) {
+		LfCollisionHit hit;
+		gfloat angle = (gfloat)index * 1.3f + (gfloat)k * 0.785f;
+		gfloat from[3];
+		gfloat direction[3];
+		gfloat reach = SPAWN_DISTANCE;
+		gfloat probe[3];
+		gfloat height;
+
+		from[0] = player[0];
+		from[1] = player[1] + 1.0f;
+		from[2] = player[2];
+		direction[0] = cosf(angle);
+		direction[1] = 0.0f;
+		direction[2] = sinf(angle);
+		if (lf_collision_world_raycast(collision, from, direction, SPAWN_DISTANCE, &hit))
+			reach = MIN(SPAWN_DISTANCE, hit.distance - SPAWN_WALL_GAP);
+		if (reach < SPAWN_MIN)
+			continue;
+		probe[0] = player[0] + direction[0] * reach;
+		probe[1] = player[1] + 1.0f;
+		probe[2] = player[2] + direction[2] * reach;
+		if (!lf_collision_world_probe_ground(collision, probe, 3.0f, &height) || fabsf(height - player[1]) > 1.5f)
+			continue;
+		feet[0] = probe[0];
+		feet[1] = height;
+		feet[2] = probe[2];
+		return;
+	}
+	/* no collision (tests) or nowhere clear: as before */
+	memcpy(feet, player, sizeof(gfloat) * 3);
+	feet[0] += SPAWN_DISTANCE * cosf((gfloat)index * 1.3f);
+	feet[2] += SPAWN_DISTANCE * sinf((gfloat)index * 1.3f);
 }
 
 /*
