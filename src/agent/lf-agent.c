@@ -198,6 +198,18 @@
  * mapped floor near their own height first (lifted_start()) */
 #define LIFTED          (1.0f)
 
+/* M24: a goal off the mesh this near (flat) and within this height of
+ * the feet, in plain sight, is walked straight (near_in_sight()) */
+#define NEAR_SIGHT      (8.0f)
+#define NEAR_SIGHT_RISE (1.5f)
+
+static gboolean
+near_in_sight(
+	LfWorld      *world,
+	const gfloat *feet,
+	const gfloat *goal
+);
+
 /* M24: a flight's lattice search (lattice points) and how near a waypoint
  * is passed (metres, 3D) */
 #define FLY_SEARCH      (400000u)
@@ -927,10 +939,65 @@ plan(
 		        (gdouble)goal[0], (gdouble)goal[1], (gdouble)goal[2], lf_navigator_get_region(grid, goal));
 		g_clear_pointer(&self->path, g_free);
 		self->path_floats = 0;
-		self->path_direct = climb_to(feet, goal);
+		self->path_direct = climb_to(feet, goal) || near_in_sight(world, feet, goal);
 	} else {
 		self->path_direct = FALSE;
 	}
+}
+
+/*
+ * near_in_sight:
+ * M24: a goal off the mesh but near and in plain sight on about the
+ * feet's floor (a rat a house's "create foe" put beside a bed, a spot the
+ * bake's walls ate): nothing at the knee or the chest between, within
+ * NEAR_SIGHT flat and NEAR_SIGHT_RISE up or down.  It is walked straight
+ * (the fight's "no path" stood 5 m from the rat until the quest ended).
+ */
+static gboolean
+near_in_sight(
+	LfWorld      *world,
+	const gfloat *feet,
+	const gfloat *goal
+){
+	static const gfloat heights[] = { 0.5f, 1.2f };
+	LfCollisionWorld *collision;
+	guint i;
+
+	collision = world != NULL ? lf_world_get_collision(world) : NULL;
+	if (collision == NULL || flat_distance(feet, goal) > NEAR_SIGHT || fabsf(goal[1] - feet[1]) > NEAR_SIGHT_RISE)
+		return FALSE;
+	/* a floor under the goal (nothing to walk to over a void) */
+	{
+		gfloat probe[3];
+		gfloat ground;
+
+		probe[0] = goal[0];
+		probe[1] = goal[1] + 1.0f;
+		probe[2] = goal[2];
+		if (!lf_collision_world_probe_ground(collision, probe, 2.0f, &ground) || fabsf(ground - goal[1]) > 0.5f)
+			return FALSE;
+	}
+	for (i = 0; i < G_N_ELEMENTS(heights); i++) {
+		gfloat from[3];
+		gfloat direction[3];
+		gfloat length;
+
+		from[0] = feet[0];
+		from[1] = feet[1] + heights[i];
+		from[2] = feet[2];
+		direction[0] = goal[0] - feet[0];
+		direction[1] = goal[1] - feet[1];
+		direction[2] = goal[2] - feet[2];
+		length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+		if (length < 0.1f)
+			return TRUE;
+		direction[0] /= length;
+		direction[1] /= length;
+		direction[2] /= length;
+		if (lf_collision_world_raycast(collision, from, direction, length, NULL))
+			return FALSE;
+	}
+	return TRUE;
 }
 
 /*
