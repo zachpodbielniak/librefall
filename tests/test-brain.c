@@ -791,6 +791,25 @@ test_better_weapon(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
 }
 
+/* a story chapter running (S0000001) is played before S0000999's courts */
+static void
+test_story_chapter_first(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	(void)add_quest(f, 25, "S0000001", LF_QUEST_OBJECTIVE_GET_ITEM, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 4;
+	/* the chapter is taken up first */
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOCUS);
+	g_assert_cmpint(f->action.number, ==, 25);
+	f->facts.focus = 25;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
+}
+
 /* =========================================================================
  * The objective to play next
  * ========================================================================= */
@@ -966,6 +985,7 @@ main(
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
+	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();

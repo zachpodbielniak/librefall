@@ -1048,6 +1048,18 @@ goal_quest(
 		return quest_by_name(facts, "_BRISIEN");
 	case LF_BRAIN_GOAL_MAINQUEST:
 	case LF_BRAIN_GOAL_ENDING:
+		/* a chapter of the story running (S0000001, the missing prince,
+		 * after Lhotun's audience) before S0000999's list of the courts
+		 * to visit, the newest first: the brain met Lhotun again and
+		 * again while the chapter he gave waited */
+		for (i = facts->n_quests; i > 0; i--) {
+			const LfBrainQuest *chapter = &facts->quests[i - 1];
+
+			if (chapter->has_objective && g_str_has_prefix(chapter->quest, "S0000") &&
+			    g_strcmp0(chapter->quest, "S0000999") != 0)
+				return chapter;
+		}
+		/* fall through */
 	case LF_BRAIN_GOAL_DAEDRA:
 	case LF_BRAIN_GOAL_PLAY:
 		/* the focus, else the first run of the log with an objective */
