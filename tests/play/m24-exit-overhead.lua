@@ -14,6 +14,10 @@
 -- 1. Daggerfall, then the Fighters Guild hall (block 3, 5, record 11).
 -- 2. The player is put on the gallery spot (the test's setup, not the
 --    walk) and lf.agent.exit() walks down and out.
+-- 3. Back in, the player is put on the hall's stairs at (-2.76, 2.80,
+--    -1.24), which the mesh lacks: the floor 2.8 m under the feet is not
+--    walked toward (the brain pushed into the stairs until reloaded); the
+--    route starts from the gallery at the feet's height (lifted_start()).
 -- Quits 0 outside.
 
 lf.config_set("debug.god-mode", true)
@@ -34,5 +38,16 @@ lf.spawn(function()
 	lf.log(string.format("exit-overhead: exit %s %s, %s", tostring(ok), tostring((lf.agent.message())), lf.world.space()))
 	lf.test.assert(ok, "out of the hall (" .. tostring((lf.agent.message())) .. ")")
 	lf.test.assert_eq(lf.world.space(), "exterior", "outside")
+	-- the hall's stairs, which the mesh lacks: the floor 2.8 m under the
+	-- feet cannot be walked to; the route starts from the gallery
+	lf.test.assert(lf.world.enter_building(3, 5, 11), "into the hall again")
+	lf.wait(2)
+	lf.player.teleport(-2.76, 2.90, -1.24)
+	lf.wait(1)
+	lf.log(string.format("exit-overhead: on the stairs at (%.2f,%.2f,%.2f)", lf.player.x(), lf.player.y(), lf.player.z()))
+	ok = lf.agent.exit()
+	lf.log(string.format("exit-overhead: exit %s %s, %s", tostring(ok), tostring((lf.agent.message())), lf.world.space()))
+	lf.test.assert(ok, "out of the hall from the stairs (" .. tostring((lf.agent.message())) .. ")")
+	lf.test.assert_eq(lf.world.space(), "exterior", "outside again")
 	lf.test.quit(0)
 end)

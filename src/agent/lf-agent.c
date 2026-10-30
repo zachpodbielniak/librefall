@@ -193,6 +193,11 @@
 #define OFF_MESH_STEP   (1.5f)
 #define OFF_MESH_DROP   (40.0f)
 
+/* M24: feet this far over the floor they project onto stand on something
+ * the mesh lacks (a guild hall's stairs, a shelf): the route starts from a
+ * mapped floor near their own height first (lifted_start()) */
+#define LIFTED          (1.0f)
+
 /* M24: a flight's lattice search (lattice points) and how near a waypoint
  * is passed (metres, 3D) */
 #define FLY_SEARCH      (400000u)
@@ -659,6 +664,49 @@ climb_to(
 /* the navigator's route from @feet to @goal into self->path: straight,
  * else to the floor beside the goal, else from the floor beside the feet
  * (plan()) */
+/*
+ * lifted_start:
+ * Feet more than LIFTED over the floor below them (stairs the mesh lacks:
+ * the Daggerfall Fighters Guild's, between its hall and gallery): a
+ * mapped floor within LIFTED of their own height, the nearest of eight
+ * directions 1 .. OFF_MESH out, in @start.  The path then walks straight
+ * there (the stairs are walkable; only the mesh lacks them) instead of
+ * toward the floor under the feet, which the player cannot reach.
+ */
+static gboolean
+lifted_start(
+	LfNavigator  *grid,
+	const gfloat *feet,
+	gfloat       *start
+){
+	gfloat below[3];
+	gfloat best_d;
+	gfloat r;
+	guint k;
+
+	if (!lf_navigator_project(grid, feet, below) || feet[1] - below[1] <= LIFTED)
+		return FALSE;
+	best_d = -1.0f;
+	for (r = 1.0f; r <= OFF_MESH && best_d < 0.0f; r += 1.0f) {
+		for (k = 0; k < 8; k++) {
+			gdouble a = (gdouble)k * G_PI / 4.0;
+			gfloat probe[3];
+			gfloat floor[3];
+
+			probe[0] = feet[0] + (gfloat)sin(a) * r;
+			probe[1] = feet[1] + LIFTED;
+			probe[2] = feet[2] + (gfloat)cos(a) * r;
+			if (!lf_navigator_project(grid, probe, floor) || fabsf(floor[1] - feet[1]) > LIFTED)
+				continue;
+			if (best_d < 0.0f || r < best_d) {
+				best_d = r;
+				memcpy(start, floor, sizeof(gfloat) * 3);
+			}
+		}
+	}
+	return best_d >= 0.0f;
+}
+
 static void
 route(
 	LfAgent      *self,
@@ -667,6 +715,26 @@ route(
 	const gfloat *goal,
 	DoorQuery    *doors
 ){
+	gfloat lifted[3];
+
+	/* M24: feet over a floor they cannot reach: from a floor at their height */
+	if (lifted_start(grid, feet, lifted)) {
+		gfloat *rest;
+		guint n;
+
+		rest = lf_navigator_find_path(grid, lifted, goal, 0, door_links, doors, NULL, &n, NULL);
+		if (rest != NULL) {
+			self->path = g_new(gfloat, n + 3);
+			memcpy(self->path, lifted, sizeof(gfloat) * 3);
+			memcpy(&self->path[3], rest, sizeof(gfloat) * n);
+			self->path_floats = n + 3;
+			g_free(rest);
+			g_debug("agent: over a floor the mesh reaches not at %.1f %.1f %.1f: from %.1f %.1f %.1f",
+			        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2],
+			        (gdouble)lifted[0], (gdouble)lifted[1], (gdouble)lifted[2]);
+			return;
+		}
+	}
 	self->path = lf_navigator_find_path(grid, feet, goal, 0, door_links, doors,
 	                                    NULL, &self->path_floats, NULL);
 	if (self->path == NULL) {
