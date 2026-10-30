@@ -744,6 +744,11 @@ candidate:
 		open->params = params_string("id", id);
 		walk->name = g_strdup("approach");
 		walk->params = params_string("what", id);
+		/* a walk held short of the door (a guild hall's door box lies
+		 * metres behind its wall: Daggerfall's Fighters Guild) still
+		 * tries the door from there; the activation's reach decides and
+		 * "entered" fails the step when nothing opened */
+		walk->optional = TRUE;
 		g_queue_push_head(&hands->steps, check);
 		g_queue_push_head(&hands->steps, open);
 		g_queue_push_head(&hands->steps, walk);

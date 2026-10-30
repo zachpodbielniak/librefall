@@ -726,6 +726,10 @@ test_disease_cure(
 	f->facts.space = LF_SPACE_INTERIOR;
 	f->facts.in_temple = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CURE);
+	/* refused today (its price): not asked again today */
+	f->memory.cure_refused_day = f->facts.day;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
+	f->memory.cure_refused_day = -1;
 	/* the purse short of the price: not now */
 	f->facts.gold = LF_BRAIN_CURE_PRICE - 1;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);

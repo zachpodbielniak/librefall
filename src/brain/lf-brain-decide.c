@@ -74,6 +74,7 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->sold_day = -1;
 	memory->work_failed_day = -1;
 	memory->cure_day = -1;
+	memory->cure_refused_day = -1;
 }
 
 void
@@ -842,6 +843,10 @@ cure_stages(
 	 * day): the goal goes on for two days before the next try */
 	if (!facts->in_temple && memory->cure_day >= 0 && facts->day - memory->cure_day < 2 &&
 	    facts->day != memory->cure_day)
+		return FALSE;
+	/* the cure refused in a temple today (its price is more than the
+	 * purse: a temple's quality and the holidays set it): not again today */
+	if (facts->in_temple && memory->cure_refused_day == facts->day)
 		return FALSE;
 	if (facts->in_temple) {
 		decide(action, LF_BRAIN_ACTION_CURE, NULL, NULL, 0, "%d diseases: the temple's cure", facts->diseases);
