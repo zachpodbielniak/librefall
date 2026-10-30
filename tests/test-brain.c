@@ -864,6 +864,12 @@ test_pick_objective(void)
 	quest.objs[0].sited = FALSE;
 	quest.objs[2].sited = FALSE;
 	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, -1);
+	/* deliveries to two people: the one the journal names first */
+	memset(&quest, 0, sizeof quest);
+	quest.journal = (gchar *)"Prince Lhotun of Sentinel has asked me to find his brother; Queen Akorithi is his mother.";
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Queen Akorithi", "Queen Akorithi", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Prince Lhotun", "Prince Lhotun", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Akorithi", NULL), ==, 1);
 }
 
 /* =========================================================================

@@ -287,6 +287,29 @@ lf_brain_pick_objective(
 			best_rank = rank;
 		}
 	}
+	/* deliveries to more than one person: the one the journal names
+	 * first, who asked for it ("Prince Lhotun of Sentinel has asked
+	 * me..."): S0000001's parchment taken to Queen Akorithi first failed
+	 * the chapter, the certification hands it to Lhotun */
+	if (best >= 0 && quest->objs[best].kind == LF_QUEST_OBJECTIVE_DELIVER && quest->journal != NULL) {
+		const gchar *earliest = NULL;
+		gint named = -1;
+
+		for (i = 0; i < quest->n_objs; i++) {
+			const gchar *at;
+
+			if (!quest->objs[i].sited || quest->objs[i].kind != LF_QUEST_OBJECTIVE_DELIVER ||
+			    quest->objs[i].target[0] == '\0')
+				continue;
+			at = strstr(quest->journal, quest->objs[i].target);
+			if (at != NULL && (earliest == NULL || at < earliest)) {
+				earliest = at;
+				named = (gint)i;
+			}
+		}
+		if (named >= 0)
+			return named;
+	}
 	/* the model's pick among the objectives of the best kind (a foe
 	 * before a talk: a quest's person often comes only once the foe is
 	 * dead, X0C00Y00's contact, and a trip to talk first spends the clock) */
