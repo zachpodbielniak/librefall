@@ -488,6 +488,9 @@ step_buy_weapon(
 	return TRUE;
 }
 
+/* a trip the foes about keep refusing, on no quest's way: a walk this far away from them */
+#define LONG_WALK_AWAY (150.0f)
+
 /* the Mages Guild's price factor: four times the casting cost (the
  * spellbook window's buy mode) */
 #define BRAIN_SPELL_PRICE_FACTOR (4)
@@ -1737,6 +1740,37 @@ lf_brain_act_poll(
 				push_internal_head(hands, "walks", step_travel_mode, NULL, (gint64)LF_AGENT_TRAVEL_WALK);
 				g_clear_object(&hands->call);
 				continue;
+			}
+			/* ... and on no quest's way (the trip to the goal's town): a
+			 * long walk away from them, LONG_WALK_AWAY, then the trip once
+			 * more (a centaur out of reach in the wilderness refused 115
+			 * trips in a row; no foe about holds a player far off) */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries == 3 && hands->uid == 0 &&
+			    g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
+				LrgCommandCall *failed = hands->call;
+				gfloat point[3];
+
+				hands->retries++;
+				if (away_from_foes(lf_brain_get_session(self), LONG_WALK_AWAY, point)) {
+					BrainStep *again = g_new0(BrainStep, 1);
+					BrainStep *away = g_new0(BrainStep, 1);
+
+					again->name = g_strdup("travel");
+					again->params = json_object_ref(lrg_command_call_get_params(failed));
+					away->name = g_strdup("walk-to");
+					away->params = params_number("x", (gdouble)point[0]);
+					json_object_set_double_member(away->params, "y", (gdouble)point[1]);
+					json_object_set_double_member(away->params, "z", (gdouble)point[2]);
+					json_object_set_double_member(away->params, "tolerance", 6.0);
+					json_object_set_double_member(away->params, "timeout", 240.0);
+					away->optional = TRUE;
+					g_queue_push_head(&hands->steps, again);
+					g_queue_push_head(&hands->steps, away);
+					hands->call = NULL;
+					g_object_unref(failed);
+					continue;
+				}
 			}
 			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries < 3 &&
 			    g_strcmp0(hands->running, "travel") == 0 &&
