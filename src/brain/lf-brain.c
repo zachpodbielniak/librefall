@@ -1045,6 +1045,9 @@ ended(
 	else if ((action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW ||
 	          action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW) && error == NULL)
 		memory->need_gold = FALSE;
+	/* a trip for a temple's cure: the day it set out (cure_stages()) */
+	if (action->why != NULL && strstr(action->why, "for a cure") != NULL && memory->cure_day != self->facts.day)
+		memory->cure_day = self->facts.day;
 	/* a sentence served: its fine (LF_BRAIN_GOLD_RESERVE) */
 	if (action->kind == LF_BRAIN_ACTION_COURT && error == NULL)
 		memory->sentenced++;

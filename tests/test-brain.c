@@ -720,8 +720,17 @@ test_disease_cure(
 	/* the purse short of the price: not now */
 	f->facts.gold = LF_BRAIN_CURE_PRICE - 1;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
-	/* a guild's goal keeps its run's clock */
+	/* set out yesterday and not cured: the goal goes on today */
 	f->facts.gold = 1000;
+	f->facts.in_temple = FALSE;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->memory.cure_day = f->facts.day;
+	f->facts.day += 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_ENTER);
+	f->facts.day += 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	f->memory.cure_day = -1;
+	/* a guild's goal keeps its run's clock */
 	set_goal(f, "guild:The Fighters Guild");
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
 }

@@ -416,6 +416,7 @@ typedef struct {
 	guint       loots;        /* loots since the last fight */
 	guint       sentenced;    /* court sentences served (their fines empty the purse) */
 	gint        work_failed_day; /* the day nobody of the guild had work for the player */
+	gint        cure_day;     /* the day the brain last set out for a temple's cure, -1 */
 	guint       reloads;
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
