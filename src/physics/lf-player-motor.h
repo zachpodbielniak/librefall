@@ -292,6 +292,18 @@ gboolean
 lf_player_motor_is_grounded(LfPlayerMotor *self);
 
 /**
+ * lf_player_motor_is_wedged:
+ * @self: an #LfPlayerMotor
+ *
+ * M24: a body whose fall the collision stopped with no walkable floor
+ * under it (a roof's slope against a wall) stands there; this says so.
+ *
+ * Returns: %TRUE when standing only because the body is wedged
+ */
+gboolean
+lf_player_motor_is_wedged(LfPlayerMotor *self);
+
+/**
  * lf_player_motor_get_velocity:
  * @self: an #LfPlayerMotor
  * @velocity: (out caller-allocates) (array fixed-size=3): units per second
