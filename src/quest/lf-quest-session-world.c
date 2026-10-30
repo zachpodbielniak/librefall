@@ -1967,7 +1967,9 @@ adopt_site(
 /*
  * home_site:
  * AssignHomeTown: questors and individuals at home live where the
- * player is; individuals elsewhere wait for "place npc"; everyone else
+ * player is (an individual whose court the main quest's table knows,
+ * there: lf_main_quest_get_court()); individuals elsewhere wait for
+ * "place npc"; everyone else
  * gets a local or remote building of their career's type (a palace for a
  * noble), else a house.
  */
@@ -1987,6 +1989,26 @@ home_site(
 
 	location = current_location(self);
 	if (individual) {
+		gint map_x;
+		gint map_y;
+		guint court_region;
+		guint court_index;
+
+		/* M24: an individual at home whose court the main quest's table
+		 * knows (Nulfaga in Shedungent, the royals in their palaces)
+		 * lives there, not where the player happens to be: S0000005
+		 * sent the brain to speak with Nulfaga in Daggerfall's castle,
+		 * where she never was */
+		if (r->person_at_home && lf_main_quest_get_court(binding->faction_id, &map_x, &map_y) &&
+		    maps(self) != NULL &&
+		    lf_maps_file_find_location_at_map_pixel(maps(self), map_x, map_y, &court_region, &court_index, NULL)) {
+			g_autoptr(LfLocation) court = lf_maps_file_get_location(maps(self), court_region, court_index, NULL);
+
+			if (court != NULL) {
+				bind_location_full(binding, LF_QUEST_SITE_DUNGEON, court, TRUE);
+				return;
+			}
+		}
 		if (r->person_at_home && location != NULL)
 			bind_location_full(binding, LF_QUEST_SITE_EXTERIOR, location, TRUE);
 		return;
