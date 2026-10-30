@@ -1144,8 +1144,13 @@ lf_brain_decide(
 	}
 	/* left where the exit cannot be walked to (a fight's chase down a
 	 * pit): the save made at the door, as a player would load one */
+	/* (in a dungeon a walk that ends stuck as well: a pit whose only way
+	 * out is a climb the player keeps falling from; the stage's save lay
+	 * in the pit, six reloads of it went nowhere) */
 	if (facts->space != LF_SPACE_EXTERIOR && memory->fail_streak >= LF_BRAIN_TRAPPED &&
-	    strstr(memory->last_failed, "no path") != NULL && memory->reloads < 8) {
+	    (strstr(memory->last_failed, "no path") != NULL ||
+	     (facts->space == LF_SPACE_DUNGEON && strstr(memory->last_failed, "stuck") != NULL)) &&
+	    memory->reloads < 8) {
 		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u failures): the save at the door",
 		       memory->fail_streak);
 		return "trapped";

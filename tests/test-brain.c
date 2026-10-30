@@ -444,6 +444,11 @@ test_trapped_reloads(
 	f->memory.fail_streak = LF_BRAIN_TRAPPED;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
 	g_assert_cmpstr(f->action.target, ==, "brain-entry");
+	/* a walk that ends stuck in a dungeon (a pit's climb) is a trap too */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("exit: stuck");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+	g_assert_cmpstr(f->action.target, ==, "brain-entry");
 	/* outside it is no trap */
 	f->facts.space = LF_SPACE_EXTERIOR;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RELOAD);
