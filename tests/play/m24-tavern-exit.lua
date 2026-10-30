@@ -16,6 +16,8 @@
 --    west of its door record (the test's setup, not a walk).
 -- 2. In through lf.world.enter_building() and out through lf.world.exit().
 -- 3. Outside, never in the pen, and a walk away from the tavern works.
+-- 4. The Feather and Goat (6, 6, 16), the same tavern elsewhere in town:
+--    entered from 16 .. 20 m off, out never in its closed yard.
 -- Quits 0 when every exit is free.
 
 lf.config_set("debug.god-mode", true)
@@ -46,6 +48,23 @@ lf.spawn(function()
 		lf.test.assert_eq(lf.world.space(), "exterior", "outside")
 		lf.test.assert(not in_pen(lf.player.x(), lf.player.z()), "not in the pen of the tavern's walls")
 	end
+	-- The Feather and Goat (block 6, 6, record 16), the same tavern: its
+	-- door faces a closed yard (x 685 .. 699, z -640 .. -626); going in from
+	-- farther off (8 .. 32 m), the way out fell in the yard
+	for _, side in ipairs({ { 697.6 + 20.0, -630.4 }, { 697.6 - 16.0, -630.4 + 9.0 } }) do
+		lf.player.teleport(side[1], 321.0, side[2])
+		lf.wait(0.5)
+		lf.test.assert(lf.world.enter_building(6, 6, 16), "into The Feather and Goat")
+		lf.wait(0.5)
+		lf.world.exit()
+		lf.wait(0.5)
+		lf.log(string.format("tavern-exit: Feather and Goat from (%.1f,%.1f), out at (%.2f,%.2f)", side[1], side[2],
+		                     lf.player.x(), lf.player.z()))
+		lf.test.assert(not (lf.player.x() > 685 and lf.player.x() < 699 and lf.player.z() > -640 and
+		                    lf.player.z() < -626), "not in The Feather and Goat's yard")
+	end
+	lf.player.teleport(697.47, 320.5, -313.24)
+	lf.wait(0.5)
 	lf.agent.set_timeout(90)
 	local ok = lf.agent.go_to(697.47, 319.63, -313.24, 2.0)
 	lf.test.assert(ok, "a walk away from the tavern (" .. tostring((lf.agent.message())) .. ")")

@@ -1963,7 +1963,7 @@ capture_return(
 		 * point fell in a closed pen of its walls nobody could leave):
 		 * back where the player stood, facing away from the door */
 		if (self->has_feet && self->collision != NULL &&
-		    hypotf(self->feet[0] - centre[0], self->feet[2] - centre[2]) < DOOR_NEAR_DISTANCE) {
+		    hypotf(self->feet[0] - centre[0], self->feet[2] - centre[2]) < DOOR_NEAR_DISTANCE * 4.0f) {
 			gfloat from[3];
 			gfloat direction[3];
 			gfloat length;
