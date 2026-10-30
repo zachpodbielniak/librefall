@@ -101,6 +101,8 @@ G_BEGIN_DECLS
 #define LF_BRAIN_GOLD_RESERVE (200)
 /* the temples' price of a disease's cure (guilds.yaml cure/per-disease) */
 #define LF_BRAIN_CURE_PRICE (250)
+/* the days the brain sets out for a cure before it pauses two days */
+#define LF_BRAIN_CURE_TRIES (3)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -418,6 +420,7 @@ typedef struct {
 	gint        work_failed_day; /* the day nobody of the guild had work for the player */
 	gint        cure_day;     /* the day the brain last set out for a temple's cure, -1 */
 	gint        cure_refused_day; /* the day a temple refused the cure (its price), -1 */
+	guint       cure_tries;   /* the days set out for a cure since the last one (0 when well) */
 	guint       reloads;
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */

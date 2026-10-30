@@ -738,11 +738,22 @@ test_disease_cure(
 	f->facts.in_temple = FALSE;
 	f->facts.space = LF_SPACE_EXTERIOR;
 	f->memory.cure_day = f->facts.day;
+	/* one day out: the next day tries again */
+	f->memory.cure_tries = 1;
 	f->facts.day += 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	/* three days out: two days to the goal */
+	f->memory.cure_tries = LF_BRAIN_CURE_TRIES;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_ENTER);
 	f->facts.day += 1;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
 	f->memory.cure_day = -1;
+	f->memory.cure_tries = 0;
+	/* by night in a town with a temple: the morning is waited for */
+	f->facts.night = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@tavern");
+	f->facts.night = FALSE;
 	/* a guild's goal keeps its run's clock */
 	set_goal(f, "guild:The Fighters Guild");
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);

@@ -1049,8 +1049,12 @@ ended(
 	if (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)
 		memory->cure_refused_day = self->facts.day;
 	if (((action->why != NULL && strstr(action->why, "for a cure") != NULL) ||
-	     (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)) && memory->cure_day != self->facts.day)
+	     (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)) && memory->cure_day != self->facts.day) {
 		memory->cure_day = self->facts.day;
+		memory->cure_tries++;
+	}
+	if (self->facts.diseases <= 0)
+		memory->cure_tries = 0;
 	/* a sentence served: its fine (LF_BRAIN_GOLD_RESERVE) */
 	if (action->kind == LF_BRAIN_ACTION_COURT && error == NULL)
 		memory->sentenced++;

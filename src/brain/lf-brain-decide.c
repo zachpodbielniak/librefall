@@ -836,14 +836,25 @@ cure_stages(
 	const LfBrainMemory *memory,
 	LfBrainAction       *action
 ){
-	if (facts->diseases <= 0 || facts->night || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
+	if (facts->diseases <= 0 || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
 	    facts->gold < LF_BRAIN_CURE_PRICE * facts->diseases)
 		return FALSE;
-	/* set out for a cure and none had (a temple shut, the trip lost the
-	 * day): the goal goes on for two days before the next try */
-	if (!facts->in_temple && memory->cure_day >= 0 && facts->day - memory->cure_day < 2 &&
-	    facts->day != memory->cure_day)
+	/* set out for a cure on LF_BRAIN_CURE_TRIES days and none had (a
+	 * temple shut, the trips lost the days): the goal goes on for two
+	 * days before the next try */
+	if (!facts->in_temple && memory->cure_tries >= LF_BRAIN_CURE_TRIES && memory->cure_day >= 0 &&
+	    facts->day - memory->cure_day < 2 && facts->day != memory->cure_day)
 		return FALSE;
+	/* by night the temples are shut: in a town that has one, the morning
+	 * is waited for (a bite becomes a curse in three days; the goal's
+	 * work would take the player away first) */
+	if (facts->night) {
+		if ((facts->in_town && facts->has_temple) || facts->in_tavern) {
+			wait_for(facts, memory, 8, "the temple by day for a cure", action);
+			return TRUE;
+		}
+		return FALSE;
+	}
 	/* the cure refused in a temple today (its price is more than the
 	 * purse: a temple's quality and the holidays set it): not again today */
 	if (facts->in_temple && memory->cure_refused_day == facts->day)
