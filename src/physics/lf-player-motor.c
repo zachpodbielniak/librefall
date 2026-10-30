@@ -60,6 +60,11 @@
 #define CROUCH_BASE           (50.0f)
 /* FrictionMotor: diagonal input is scaled to keep the speed */
 #define DIAGONAL_FACTOR       (0.7071f)
+/* M24: a fall that moved the body down less than WEDGED_SHARE of the
+ * motion asked is held: the body stands (wedged) */
+#define WEDGED_SHARE          (0.1f)
+/* M24: the fastest a body falls (metres a second) */
+#define TERMINAL_SPEED        (50.0f)
 /* AcrobatMotor: a jump needs this long on the ground first */
 #define JUMP_MIN_GROUNDED     (0.1f)
 /* AcrobatMotor.crouchingJumpDelta */
@@ -883,6 +888,8 @@ lf_player_motor_step(
 	/* M7 acceptance: this step's contacts, filled by lf_motor_move() */
 	self->contact_ground = LF_SCENE_OBJECT_LOAD_ID_NONE;
 	self->contact_wall = LF_SCENE_OBJECT_LOAD_ID_NONE;
+	/* M24: set by the ground lane's landing, when it is wedged */
+	self->wedged = FALSE;
 
 	/* sanitise the intent */
 	in = *input;
@@ -1066,11 +1073,29 @@ lf_player_motor_step(
 	} else {
 		self->move[1] -= LF_PLAYER_MOTOR_GRAVITY * delta;
 	}
+	/* M24: a fall's speed is capped (TERMINAL_SPEED): a body the collision
+	 * held still kept gaining speed, 284 km/s after hours, and a move of
+	 * kilometres a tick is one the controller does not make (the street
+	 * at Daggerfall's (700.44, -316.80): the body hung there for good) */
+	self->move[1] = MAX(self->move[1], -TERMINAL_SPEED);
 	for (k = 0; k < 3; k++)
 		motion[k] = self->move[k] * delta;
 
 	lf_motor_move(self, motion, LF_PLAYER_MOTOR_STEP_HEIGHT,
 	              was_grounded && !jumped, &move);
+
+	/*
+	 * M24: wedged.  A body whose fall the collision stops dead (no
+	 * walkable floor under it, only steep faces: a roof's slope against a
+	 * wall, a V between two slopes) stands there, as Unity's controller
+	 * counts any contact below as ground: it walks, jumps and climbs out
+	 * instead of hanging in the air, falling for ever (Daggerfall's
+	 * street at (700.44, 326.65, -316.80), a gutter 7 m up).
+	 */
+	self->wedged = !move.grounded && motion[1] < 0.0f &&
+	               start[1] - self->feet[1] < -motion[1] * WEDGED_SHARE;
+	if (self->wedged)
+		move.grounded = TRUE;
 
 	/* movement lane: water walking stands on the surface */
 	if (lf_motor_water_walk_clamp(self, start)) {
@@ -1251,6 +1276,14 @@ lf_player_motor_is_grounded(LfPlayerMotor *self)
 	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
 
 	return self->grounded && !self->noclip;
+}
+
+gboolean
+lf_player_motor_is_wedged(LfPlayerMotor *self)
+{
+	g_return_val_if_fail(LF_IS_PLAYER_MOTOR(self), FALSE);
+
+	return self->grounded && self->wedged && !self->noclip;
 }
 
 void
