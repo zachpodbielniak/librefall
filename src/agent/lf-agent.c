@@ -142,6 +142,8 @@
 #define DOOR_AHEAD     (2.4f)
 #define DOOR_AHEAD_COS (0.5f)
 #define DOOR_RETRY     (1.5)
+/* M24: seconds a goal waits on swinging doors before it walks on */
+#define DOOR_SWING_WAIT (3.0)
 
 /* M24: a door is opened only with the feet this far beyond the reach of
  * its swing (the slab's width round its hinge): a slab that swings
@@ -323,6 +325,7 @@ struct _LfAgent {
 	guint64        door_used;      /* the door ahead last opened, 0 none */
 	gdouble        back_off;       /* seconds left backing away from a door */
 	gdouble        backed;         /* seconds backed away from the door ahead */
+	gdouble        swing_wait;     /* seconds waited on swinging doors this goal (DOOR_SWING_WAIT) */
 	gdouble        door_wait;      /* seconds before it is used again */
 
 	/* --- mechanisms (M24) --- */
@@ -467,6 +470,7 @@ begin(
 	self->status = LF_AGENT_STATUS_RUNNING;
 	g_clear_pointer(&self->message, g_free);
 	self->elapsed = 0.0;
+	self->swing_wait = 0.0;
 	self->journeys = 0;
 	self->bashes = 0;
 	self->mech_tries = 0;
@@ -1243,9 +1247,16 @@ open_door_ahead(
 		if (d > 1e-3f && ((mid[0] - feet[0]) * way[0] + (mid[2] - feet[2]) * way[1]) / (d * way_length) <
 		    DOOR_AHEAD_COS)
 			continue;
-		/* a swinging door is waited for, whichever way it goes */
-		if (lf_action_system_is_moving(actions, object))
-			return TRUE;
+		/* a swinging door is waited for, whichever way it goes, a
+		 * while: one that never comes to rest (its swing blocked by the
+		 * player, a guild hall's door in Wayrest) held the exit until it
+		 * timed out; past DOOR_SWING_WAIT it is walked on as open */
+		if (lf_action_system_is_moving(actions, object)) {
+			self->swing_wait += delta;
+			if (self->swing_wait < DOOR_SWING_WAIT)
+				return TRUE;
+			continue;
+		}
 		/* open, or locked: a lock is open_locked_door()'s (in steal
 		 * mode, then a bash), not a use that only says it is locked */
 		if (lf_scene_object_get_open(object) || lf_action_system_get_door_lock(actions, object) > 0)
