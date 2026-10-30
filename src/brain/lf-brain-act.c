@@ -20,6 +20,7 @@
  */
 
 #include "brain/lf-brain-private.h"
+#include "economy/lf-economy-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -395,6 +396,75 @@ step_drop(
 	return TRUE;
 }
 
+/* in the shop the brain stands in, the cheapest weapon (no bow) of
+ * material @number or better the purse pays for, keeping
+ * LF_BRAIN_WEAPON_GOLD / 2 back; bought (the shop's own rules,
+ * lf_shop_buy()) and then held (the "equip" command next) */
+static gboolean
+step_buy_weapon(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	BrainHands *hands = hands_of(self);
+	g_autoptr(GPtrArray) basket = NULL;
+	LfItemCollection *stock;
+	LfShop *shop;
+	LfItem *best = NULL;
+	gint best_price = G_MAXINT;
+	gint key;
+	gint gold;
+	guint i;
+
+	(void)arg;
+	key = lf_economy_current_building_key(session);
+	shop = key != LF_BUILDING_KEY_NONE && economy != NULL ? lf_economy_get_shop(economy, key) : NULL;
+	if (shop == NULL) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-weapon: not in a shop");
+		return FALSE;
+	}
+	gold = lf_economy_gold_amount(session);
+	stock = lf_shop_get_stock(shop, session);
+	for (i = 0; stock != NULL && i < lf_item_collection_get_count(stock); i++) {
+		LfItem *item = lf_item_collection_get_item(stock, i);
+		gint price;
+
+		if (item == NULL || !lf_item_is_weapon(item) || lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_BOW ||
+		    lf_item_get_material(item) < (gint)number)
+			continue;
+		price = lf_trade_get_price(session, item, LF_TRADE_MODE_BUY, lf_shop_get_quality(shop),
+		                           lf_shop_get_guild_faction(shop));
+		if (price < best_price && price <= gold - LF_BRAIN_WEAPON_GOLD / 2) {
+			best = item;
+			best_price = price;
+		}
+	}
+	if (best == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-weapon: no weapon of material %d the purse pays for",
+		            (gint)number);
+		return FALSE;
+	}
+	basket = g_ptr_array_new();
+	g_ptr_array_add(basket, best);
+	if (!lf_shop_buy(shop, session, basket, error))
+		return FALSE;
+	{
+		g_autofree gchar *name = lf_item_get_name(best);
+		g_autofree gchar *uid = g_strdup_printf("%" G_GUINT64_FORMAT, lf_item_get_uid(best));
+		BrainStep *equip = g_new0(BrainStep, 1);
+
+		g_message("brain: bought %s (material %d) for %d gold", name != NULL ? name : "a weapon",
+		          lf_item_get_material(best), best_price);
+		equip->name = g_strdup("equip");
+		equip->params = params_string("item", uid);
+		g_queue_push_head(&hands->steps, equip);
+	}
+	return TRUE;
+}
+
 /* the Mages Guild's price factor: four times the casting cost (the
  * spellbook window's buy mode) */
 #define BRAIN_SPELL_PRICE_FACTOR (4)
@@ -661,6 +731,10 @@ step_find_door(
 		 * or a pawn shop (they buy weapons and armour) */
 		if (g_strcmp0(arg, "@tavern") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TAVERN)
+				continue;
+		} else if (g_strcmp0(arg, "@weapons") == 0) {
+			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_WEAPON_SMITH &&
+			                     info->building_type != LF_BUILDING_TYPE_GENERAL_STORE))
 				continue;
 		} else if (g_strcmp0(arg, "@temple") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TEMPLE)
@@ -1219,6 +1293,7 @@ end_stray_talk(
 	case LF_BRAIN_ACTION_BORROW:
 	case LF_BRAIN_ACTION_BUY_SPELL:
 	case LF_BRAIN_ACTION_CURE:
+	case LF_BRAIN_ACTION_BUY_WEAPON:
 		return;
 	default:
 		break;
@@ -1342,6 +1417,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_CURE:
 		push_internal(hands, "cure", step_cure, NULL, 0);
+		break;
+	case LF_BRAIN_ACTION_BUY_WEAPON:
+		push_internal(hands, "buy-weapon", step_buy_weapon, NULL, action->number);
 		break;
 	case LF_BRAIN_ACTION_SELL:
 		push_internal(hands, "sell", step_sell, NULL, 0);

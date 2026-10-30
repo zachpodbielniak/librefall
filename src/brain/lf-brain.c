@@ -1048,6 +1048,9 @@ ended(
 	/* a trip for a temple's cure: the day it set out (cure_stages()) */
 	if (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)
 		memory->cure_refused_day = self->facts.day;
+	/* a shop tried for a better weapon: once a day */
+	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON)
+		memory->weapon_day = self->facts.day;
 	if (((action->why != NULL && strstr(action->why, "for a cure") != NULL) ||
 	     (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)) && memory->cure_day != self->facts.day) {
 		memory->cure_day = self->facts.day;
@@ -1209,6 +1212,9 @@ think(LfBrain *self)
 	watch_law(self);
 
 	lf_brain_sense(self, &self->facts);
+	/* the best material a foe met needed: remembered for the next shop */
+	if (self->facts.need_metal > self->memory.need_metal)
+		self->memory.need_metal = self->facts.need_metal;
 	if (self->memory.idle_since < 0 && self->facts.have_world)
 		self->memory.idle_since = self->facts.game_seconds;
 	forget_moved_tries(self);

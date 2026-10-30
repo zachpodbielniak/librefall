@@ -75,6 +75,8 @@ lf_brain_memory_init(LfBrainMemory *memory)
 	memory->work_failed_day = -1;
 	memory->cure_day = -1;
 	memory->cure_refused_day = -1;
+	memory->need_metal = 0;
+	memory->weapon_day = -1;
 }
 
 void
@@ -111,7 +113,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "done", "fail"
 };
 
 const gchar *
@@ -878,6 +880,41 @@ cure_stages(
 }
 
 /*
+ * weapon_stages:
+ * A foe met that the weapon cannot hurt (a wraith, a werebeast: silver
+ * at the least, MinMetalToHit) and a purse for better: by day, in a town
+ * with a smith or a store, the shop and the cheapest weapon of that
+ * material or better (once a day; a shop without one ends the day's
+ * try).  TRUE when it decided.
+ */
+static gboolean
+weapon_stages(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory,
+	LfBrainAction       *action
+){
+	if (memory->need_metal <= 0 || facts->weapon_material >= memory->need_metal || facts->night ||
+	    facts->gold < LF_BRAIN_WEAPON_GOLD || memory->weapon_day == facts->day ||
+	    memory->door_fails >= LF_BRAIN_DOOR_FAILS)
+		return FALSE;
+	if (facts->in_shop) {
+		decide(action, LF_BRAIN_ACTION_BUY_WEAPON, NULL, NULL, memory->need_metal,
+		       "a weapon its foes feel (material %d)", memory->need_metal);
+		return TRUE;
+	}
+	if (facts->space == LF_SPACE_DUNGEON || !(facts->in_town || facts->space == LF_SPACE_INTERIOR))
+		return FALSE;
+	if (facts->space != LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a shop for a better weapon");
+		return TRUE;
+	}
+	if (!facts->has_weapon_shop)
+		return FALSE;
+	decide(action, LF_BRAIN_ACTION_ENTER, "@weapons", NULL, 0, "a shop for a better weapon");
+	return TRUE;
+}
+
+/*
  * levitate_stages:
  * The spell that crosses the Crux, bought where anyone may buy spells
  * (the Mages Guild's "buy-spells-mages", any rank): in its hall the
@@ -1269,6 +1306,10 @@ lf_brain_decide(
 	if ((goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING) &&
 	    cure_stages(facts, memory, action))
 		return "cure";
+
+	/* --- a foe the weapon cannot hurt: one of a better material --- */
+	if (weapon_stages(facts, memory, action))
+		return "weapon";
 
 	/* --- a trip refused for its price: the loot sold first --- */
 	if (sell_loot(facts, memory, memory->need_gold, "the trip", action))

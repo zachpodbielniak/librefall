@@ -759,6 +759,38 @@ test_disease_cure(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
 }
 
+/* a foe the weapon cannot hurt (a wraith: silver): a better weapon by day */
+static void
+test_better_weapon(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 2000;
+	f->facts.weapon_material = 0;
+	f->memory.need_metal = 2;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.has_weapon_shop = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@weapons");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_shop = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
+	g_assert_cmpint(f->action.number, ==, 2);
+	/* tried today: not again */
+	f->memory.weapon_day = f->facts.day;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+	f->memory.weapon_day = -1;
+	/* the purse short, or the weapon good enough: nothing */
+	f->facts.gold = LF_BRAIN_WEAPON_GOLD - 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+	f->facts.gold = 2000;
+	f->facts.weapon_material = 2;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+}
+
 /* =========================================================================
  * The objective to play next
  * ========================================================================= */
@@ -933,6 +965,7 @@ main(
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
+	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();

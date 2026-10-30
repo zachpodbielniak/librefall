@@ -103,6 +103,8 @@ G_BEGIN_DECLS
 #define LF_BRAIN_CURE_PRICE (250)
 /* the days the brain sets out for a cure before it pauses two days */
 #define LF_BRAIN_CURE_TRIES (3)
+/* the purse a weapon of a better material is shopped for with (and kept after) */
+#define LF_BRAIN_WEAPON_GOLD (400)
 /* the game seconds without the goal moving on before it fails (45 days) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
 
@@ -280,6 +282,10 @@ typedef struct {
 	gboolean in_bank;         /* inside a bank */
 	gboolean in_mages_hall;   /* inside a hall of the Mages Guild (it sells spells to anyone) */
 	gboolean in_temple;       /* inside a temple (it cures diseases) */
+	gboolean in_shop;         /* inside a shop (it sells weapons: a smith, a store, a pawn shop) */
+	gboolean has_weapon_shop; /* the town the player is in has a weapon smith or a store */
+	gint     weapon_material; /* the material of the weapon the swings use, -1 none */
+	gint     need_metal;      /* the material a hostile foe near needs that the weapon is not, 0 none */
 	gboolean has_temple;      /* the town the player is in has one */
 	gint     diseases;        /* the diseases the player carries (a lycanthrope's infection is one) */
 	gboolean has_mages_hall;  /* the town the player is in has one */
@@ -374,6 +380,7 @@ typedef enum {
 	LF_BRAIN_ACTION_BORROW,    /* a loan of the region's bank the player is in (number the gold) */
 	LF_BRAIN_ACTION_BUY_SPELL, /* a standard spell (target its name) bought in the Mages Guild hall the player is in */
 	LF_BRAIN_ACTION_CURE,     /* the temple the player is in cures every disease (its price) */
+	LF_BRAIN_ACTION_BUY_WEAPON, /* the cheapest weapon of material number or better in the shop the player is in, bought and held */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -421,6 +428,8 @@ typedef struct {
 	gint        cure_day;     /* the day the brain last set out for a temple's cure, -1 */
 	gint        cure_refused_day; /* the day a temple refused the cure (its price), -1 */
 	guint       cure_tries;   /* the days set out for a cure since the last one (0 when well) */
+	gint        need_metal;   /* the best material a foe met needed (a wraith's silver), 0 none */
+	gint        weapon_day;   /* the day a shop was tried for such a weapon, -1 */
 	guint       reloads;
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */

@@ -111,6 +111,26 @@ weapon_has_no_effect(
 	return (gint)mobile->min_metal_to_hit > MAX(lf_item_get_material(weapon), 0);
 }
 
+/* the material @unit's kind needs to be hurt (MinMetalToHit), 0 any */
+static gint
+foe_min_metal(
+	LfSession          *session,
+	const LfTargetUnit *unit
+){
+	LfEntityManager *entities;
+	LfEntity *foe;
+	const LfMobileEnemy *mobile;
+
+	if (unit->kind != LF_TARGET_KIND_ENTITY)
+		return 0;
+	entities = lf_session_get_entities(session);
+	foe = entities != NULL ? lf_entity_manager_find(entities, unit->id) : NULL;
+	if (foe == NULL || !LF_IS_ENEMY(foe))
+		return 0;
+	mobile = lf_enemy_get_definition(LF_ENEMY(foe));
+	return mobile != NULL ? (gint)mobile->min_metal_to_hit : 0;
+}
+
 /* the living hostile units within the fight radius, nearest first */
 static void
 sense_foes(
@@ -170,6 +190,9 @@ sense_foes(
 					continue;
 			}
 			immune = (until != NULL && *until > facts->game_seconds) || weapon_has_no_effect(session, unit);
+			/* the material its kind needs, when the weapon is not it */
+			if (weapon_has_no_effect(session, unit))
+				facts->need_metal = MAX(facts->need_metal, foe_min_metal(session, unit));
 		}
 		d = distance_to(unit->position, feet);
 		if ((gdouble)d > (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED ? LF_TRAVEL_ENEMY_RANGE : LF_BRAIN_FIGHT_RADIUS))
@@ -982,6 +1005,9 @@ lf_brain_sense(
 			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
 			facts->in_bank = info != NULL && info->building_type == LF_BUILDING_TYPE_BANK;
 			facts->in_temple = info != NULL && info->building_type == LF_BUILDING_TYPE_TEMPLE;
+			facts->in_shop = info != NULL && (info->building_type == LF_BUILDING_TYPE_WEAPON_SMITH ||
+			                                  info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
+			                                  info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
 			facts->in_mages_hall = info != NULL && info->building_type == LF_BUILDING_TYPE_GUILD_HALL &&
 			                       info->faction_id == lf_faction_table_find(lf_session_get_factions(session),
 			                                                                 "The Mages Guild");
@@ -998,6 +1024,26 @@ lf_brain_sense(
 		                                                                  LF_BUILDING_TYPE_TAVERN);
 
 		facts->has_tavern = taverns->len > 0;
+	}
+	/* a weapon smith or a store in this town */
+	facts->has_weapon_shop = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) smiths = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                 LF_BUILDING_TYPE_WEAPON_SMITH);
+		g_autoptr(GPtrArray) stores = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                 LF_BUILDING_TYPE_GENERAL_STORE);
+
+		facts->has_weapon_shop = smiths->len > 0 || stores->len > 0;
+	}
+	/* the material of the weapon the swings use */
+	{
+		LfMelee *melee = lf_session_get_melee(session);
+		LfItem *weapon = melee != NULL ? lf_melee_get_weapon(melee) : NULL;
+		LfEquipTable *table = lf_entity_get_equipment(LF_ENTITY(player));
+
+		if (weapon == NULL && table != NULL)
+			weapon = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
+		facts->weapon_material = weapon != NULL ? MAX(lf_item_get_material(weapon), 0) : -1;
 	}
 	/* a temple in this town (it cures diseases) */
 	facts->has_temple = FALSE;
