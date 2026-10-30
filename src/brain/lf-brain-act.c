@@ -1735,6 +1735,9 @@ lf_brain_act_poll(
 				hands->retries++;
 				again->name = g_strdup(hands->running);
 				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				/* a walk that may fail (to a door: the door is tried from
+				 * where it ends) stays one that may */
+				again->optional = hands->optional;
 				aside->name = g_strdup("move");
 				aside->params = params_string("direction", hands->retries % 2 == 1 ? "left" : "right");
 				json_object_set_double_member(aside->params, "seconds", 0.8);
