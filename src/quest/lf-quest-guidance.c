@@ -436,6 +436,37 @@ placed_site(
 	return TRUE;
 }
 
+/* an item's site: the place of its last completed "place item" (not a
+ * person's home: only an item the quest put somewhere) */
+static gboolean
+placed_item_site(
+	LfQuestRun     *run,
+	gint            item,
+	LfQuestBinding *out
+){
+	const LfQuestBinding *found = NULL;
+	guint i;
+
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *action = lf_quest_get_action(run->quest, i);
+		gint place;
+
+		if (action->op != LF_QUEST_OP_PLACE_ITEM || !run->actions[action->index].complete ||
+		    arg_resource(action, 0) != item)
+			continue;
+		place = arg_resource(action, 1);
+		if (place >= 0 && (guint)place < lf_quest_get_resource_count(run->quest) &&
+		    run->resources[place].bound &&
+		    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
+			found = &run->resources[place].binding;
+	}
+	if (found == NULL)
+		return FALSE;
+	lf_quest_binding_clear(out);
+	binding_copy_into(out, found);
+	return TRUE;
+}
+
 /* a place's site, from its own binding */
 static gboolean
 place_site(
@@ -636,6 +667,24 @@ objective_for(
 		if (!resource_usable(run, a, LF_QUEST_RESOURCE_ITEM) ||
 		    !resource_usable(run, b, LF_QUEST_RESOURCE_PERSON))
 			return NULL;
+		/* M24: the item not carried yet and placed somewhere by the quest
+		 * (S0000017: Queen Akorithi's painting in Castle Wayrest): it is
+		 * found there first; the delivery follows once it is carried */
+		if (!lf_quest_world_player_has_item(machine->world, run->quest, run->uid, (guint)a)) {
+			LfQuestBinding where;
+
+			lf_quest_binding_init(&where, NULL);
+			if (placed_item_site(run, a, &where)) {
+				o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_FIND_ITEM);
+				o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+				o->target_name = g_strdup(resource_name(run, a));
+				lf_quest_binding_clear(&o->site);
+				binding_copy_into(&o->site, &where);
+				lf_quest_binding_clear(&where);
+				break;
+			}
+			lf_quest_binding_clear(&where);
+		}
 		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DELIVER);
 		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)b)->name);
 		o->target_name = g_strdup(resource_name(run, b));

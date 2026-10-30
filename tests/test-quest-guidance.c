@@ -1157,6 +1157,17 @@ test_session_town(
 	g_assert_true(lf_quest_guidance_is_tracked(f->guidance, uid));
 	g_assert_cmpuint(lf_quest_guidance_get_focus(f->guidance), ==, uid);
 
+	/* the note lies at the house first (placed there, not carried): found there */
+	w = lf_quest_guidance_get_waypoint(f->guidance, 0);
+	g_assert_nonnull(w);
+	g_assert_cmpint(w->kind, ==, LF_QUEST_OBJECTIVE_FIND_ITEM);
+	g_assert_cmpstr(w->label, ==, home->name);
+	g_clear_pointer(&w, lf_quest_waypoint_free);
+	/* carried: the delivery */
+	lf_quest_world_give_item(lf_quest_machine_get_world(f->machine), lf_quest_machine_get_quest(f->machine, uid), uid,
+	                         (guint)lf_quest_find_resource(lf_quest_machine_get_quest(f->machine, uid), "note"), -1,
+	                         LF_QUEST_GIVE_PC_SILENTLY);
+
 	/* outside in the town: the inn's door */
 	w = lf_quest_guidance_get_waypoint(f->guidance, 0);
 	g_assert_nonnull(w);
