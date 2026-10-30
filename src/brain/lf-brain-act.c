@@ -1675,6 +1675,25 @@ lf_brain_act_poll(
 				g_object_unref(failed);
 				continue;
 			}
+			/* a trip refused indoors (the waypoint's exit said done, the
+			 * player still inside): out on foot first, then the trip, once */
+			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "indoors") != NULL &&
+			    hands->retries < 3) {
+				LrgCommandCall *failed = hands->call;
+				BrainStep *out = g_new0(BrainStep, 1);
+				BrainStep *again = g_new0(BrainStep, 1);
+
+				hands->retries = 3;
+				out->name = g_strdup("exit");
+				again->name = g_strdup("travel");
+				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				g_queue_push_head(&hands->steps, again);
+				g_queue_push_head(&hands->steps, out);
+				hands->call = NULL;
+				g_object_unref(failed);
+				continue;
+			}
 			/* a trip the purse cannot pay (an inn, a ship's passage): on
 			 * foot and camping, once */
 			/* (the first refusal goes back to the brain, which sells the
