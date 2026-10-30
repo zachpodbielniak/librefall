@@ -105,8 +105,9 @@ G_BEGIN_DECLS
 #define LF_BRAIN_CURE_TRIES (3)
 /* the purse a weapon of a better material is shopped for with (and kept after) */
 #define LF_BRAIN_WEAPON_GOLD (400)
-/* the game seconds without the goal moving on before it fails (45 days) */
-#define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
+/* the game seconds without the goal moving on before it fails (90 days: a
+ * guild run given up waits for its clock, a round trip times 2.5) */
+#define LF_BRAIN_MAX_IDLE_SECONDS (90 * 86400)
 
 /*
  * LfBrainGoalKind:
