@@ -1142,7 +1142,7 @@ fresh_chapter(
 	 * parchment waited in the pack while a guild run went on, the tries
 	 * spent on meeting him "tomorrow" still counted) */
 	return open_chapter(facts, quest) &&
-	       (quest->carried ||
+	       (quest->carried || quest->holds_item ||
 	        lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) < LF_BRAIN_OBJECTIVE_TRIES);
 }
 

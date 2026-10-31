@@ -978,6 +978,11 @@ test_chapter_before_level_work(
 	f->facts.goal_status = 1;
 	chapter->carried = TRUE;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* the item of another of its deliveries (the objective played is
+	 * still the meeting): the chapter too */
+	chapter->carried = FALSE;
+	chapter->holds_item = TRUE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
 }
 
 /* =========================================================================

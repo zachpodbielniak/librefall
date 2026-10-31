@@ -342,6 +342,12 @@ sense_quests(
 			mine->sited = objective->site.site_kind != LF_QUEST_SITE_NONE;
 			mine->total = objective->total;
 		}
+		for (j = 0; row->objectives != NULL && j < row->objectives->len; j++) {
+			LfQuestObjective *objective = g_ptr_array_index(row->objectives, j);
+
+			if (objective->kind == LF_QUEST_OBJECTIVE_DELIVER && objective->carried)
+				quest->holds_item = TRUE;
+		}
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
 			const gchar *pick = judgments != NULL && judgments->picks != NULL ?
