@@ -3998,6 +3998,33 @@ lf_quest_session_world_get_item_run(
 	return TRUE;
 }
 
+gboolean
+lf_quest_session_world_is_delivery_item(
+	LfQuestSessionWorld *self,
+	LfItem              *item
+){
+	LfQuest *quest;
+	guint64 uid;
+	guint resource;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	if (!item_resource_of(self, lf_item_get_uid(item), &uid, &resource))
+		return FALSE;
+	quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+	for (i = 0; quest != NULL && i < lf_quest_get_action_count(quest); i++) {
+		const LfQuestAction *action = lf_quest_get_action(quest, i);
+
+		if (action != NULL && action->op == LF_QUEST_OP_TOTING_ITEM_AND_CLICKED_NPC && action->n_args > 0 &&
+		    (action->args[0].kind == LF_QUEST_ARG_ITEM || action->args[0].kind == LF_QUEST_ARG_RESOURCE) &&
+		    action->args[0].index == (gint)resource)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the entries of a notebook page, each joined with newlines */
 static gchar **
 page(GPtrArray *entries)

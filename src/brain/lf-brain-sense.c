@@ -435,6 +435,11 @@ sense_unread(
 
 		if (item == NULL || !lf_quest_session_world_is_quest_item(quest_world, item))
 			continue;
+		/* an item to be carried to someone is not opened: Helseth's
+		 * courier watches the sealed parchment being used, and its
+		 * delivery then turns Lord Castellian and his men on the player */
+		if (lf_quest_session_world_is_delivery_item(quest_world, item))
+			continue;
 		key = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)lf_item_get_uid(item));
 		if (g_hash_table_contains(memory->read, key))
 			continue;
