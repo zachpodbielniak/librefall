@@ -828,6 +828,12 @@ candidate:
 		{
 			g_autofree gchar *key = g_strdup_printf("door:%" G_GUINT64_FORMAT,
 			                                        (guint64)lf_scene_object_get_load_id(ref->object));
+			g_autofree gchar *trap = g_strdup_printf("trap:%" G_GUINT64_FORMAT,
+			                                         (guint64)lf_scene_object_get_load_id(ref->object));
+
+			/* a building whose exit walled the player in: never again */
+			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, trap))
+				continue;
 
 			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key)) {
 				if (tried_d < 0.0f || dx * dx + dz * dz < tried_d) {

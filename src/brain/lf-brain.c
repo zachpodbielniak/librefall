@@ -856,6 +856,18 @@ player_paralyzed(LfBrain *self)
 	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
 }
 
+/* the memory's asked keys but the walled-in buildings' ("trap:") */
+static gboolean
+not_a_trap(
+	gpointer key,
+	gpointer value,
+	gpointer user_data
+){
+	(void)value;
+	(void)user_data;
+	return !g_str_has_prefix((const gchar *)key, "trap:");
+}
+
 /* the outcome of the action that ended into the memory */
 static void
 ended(
@@ -910,6 +922,13 @@ ended(
 		memory->seek_unlock = FALSE;
 	if (action->kind == LF_BRAIN_ACTION_UNLOCK)
 		g_hash_table_add(memory->asked, g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)action->number));
+	/* the building last entered; walled in since (its exit let the
+	 * player out into a closed yard: The Feather and Goat in Daggerfall,
+	 * the nearest tavern to the castle, every night), never again */
+	if (action->kind == LF_BRAIN_ACTION_ENTER && error == NULL && lf_brain_act_get_door(self) != 0)
+		memory->last_door = lf_brain_act_get_door(self);
+	if (g_strcmp0(self->stage, "walled-in") == 0 && memory->last_door != 0)
+		g_hash_table_add(memory->asked, g_strdup_printf("trap:%" G_GUINT64_FORMAT, memory->last_door));
 	/* a door that could not be reached: another one next time */
 	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && lf_brain_act_get_door(self) != 0)
 		g_hash_table_add(memory->asked, g_strdup_printf("door:%" G_GUINT64_FORMAT, lf_brain_act_get_door(self)));
@@ -1152,8 +1171,9 @@ ended(
 	if (action->kind == LF_BRAIN_ACTION_RELOAD)
 		memory->reloads++;
 	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error != NULL) {
-		/* nobody left with work: everyone may be asked again later */
-		g_hash_table_remove_all(memory->asked);
+		/* nobody left with work: everyone may be asked again later (the
+		 * buildings that walled the player in are kept) */
+		g_hash_table_foreach_remove(memory->asked, not_a_trap, NULL);
 		memory->work_failed_day = self->facts.day;
 	}
 }
