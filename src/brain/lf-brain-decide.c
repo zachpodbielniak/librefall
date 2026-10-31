@@ -545,8 +545,10 @@ play_quest(
 			       quest->objective);
 			return;
 		}
+		/* (a day: the same hour came out as one hour's wait, a given-up
+		 * guild run waited out hour by hour, 173 times) */
 		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS)
-			wake = facts->hour;
+			wake = (facts->hour + 23) % 24;
 		why = g_strdup_printf("'%s' tried %u times: time passes for the quest to move (%u)",
 		                      quest->objective, tries, stalls + 1);
 		wait_for(facts, memory, wake, why, action);
