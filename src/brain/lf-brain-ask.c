@@ -92,6 +92,28 @@ static const gchar *const class_descriptions[] = {
 	"In The Elder Scrolls II: Daggerfall a member of %s offers the player this work:\n\n%s\n\n" \
 	"The player's goal is: %s. Does taking this work serve the goal?"
 
+/*
+ * goal_words:
+ * The goal as the questions put it: the story's goals spelled out (the
+ * bare "ending:orsinium" made the model refuse Sentinel's queen her
+ * chapter, which every ending needs; the chapter then never moved).
+ * Returns: (transfer full): the words
+ */
+static gchar *
+goal_words(const LfBrainGoal *goal)
+{
+	if (goal->kind == LF_BRAIN_GOAL_MAINQUEST)
+		return g_strdup("the main quest of Daggerfall played through to its end: every chapter of the story is "
+		                "taken on, whoever of the royal courts or the story's people asks");
+	if (goal->kind == LF_BRAIN_GOAL_ENDING)
+		return g_strdup_printf("the main quest of Daggerfall played through to the %s ending: every chapter of "
+		                       "the story is taken on, whoever of the royal courts or the story's people asks "
+		                       "(every ending needs all of them); the side is chosen only at the very end, by "
+		                       "who is given the Mantella (%s)", goal->name != NULL ? goal->name : "chosen",
+		                       goal->text);
+	return g_strdup(goal->text);
+}
+
 /* a request over the facts' state */
 static LrgDecisionRequest *
 new_request(
@@ -120,12 +142,14 @@ ask_class(
 	g_autoptr(LrgJudgments) answer = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 	const gchar *pick;
 
 	if (judgments->chargen_class != NULL)
 		return;
 	request = new_request(facts, goal);
-	question = g_strdup_printf(CLASS_QUESTION, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(CLASS_QUESTION, words);
 	if (!lrg_decision_request_add_choice(request, "class", question, classes, class_descriptions, &error)) {
 		g_warning("brain: class: %s", error->message);
 		judgments->chargen_class = g_strdup("Spellsword");
@@ -153,11 +177,13 @@ ask_prompt(
 	g_autoptr(LrgJudgments) answer = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 
 	if (judgments->prompt_id == facts->prompt_id && judgments->prompt_yes >= 0.0)
 		return;
 	request = new_request(facts, goal);
-	question = g_strdup_printf(PROMPT_QUESTION, facts->prompt_text, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(PROMPT_QUESTION, facts->prompt_text, words);
 	if (!lrg_decision_request_add_noul(request, "yes", question, PROMPT_YES, PROMPT_NO, &error)) {
 		g_warning("brain: prompt: %s", error->message);
 		return;
@@ -372,6 +398,7 @@ ask_reply(
 	g_autoptr(GError) error = NULL;
 	g_autoptr(GPtrArray) options = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 	LfMainQuest *main_quest;
 	const gchar * const *accepted;
 	const gchar *pick;
@@ -407,7 +434,8 @@ ask_reply(
 	}
 	g_ptr_array_add(options, NULL);
 	request = new_request(facts, goal);
-	question = g_strdup_printf(REPLY_QUESTION, facts->question, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(REPLY_QUESTION, facts->question, words);
 	g_free(judgments->answer_for);
 	judgments->answer_for = g_strdup(facts->question);
 	g_clear_pointer(&judgments->answer, g_free);
@@ -460,10 +488,12 @@ lf_brain_ask_offer(
 	g_autoptr(LrgJudgments) answer = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 	gdouble yes;
 
 	request = new_request(facts, goal);
-	question = g_strdup_printf(OFFER_QUESTION, goal->name != NULL ? goal->name : "a guild", offer, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(OFFER_QUESTION, goal->name != NULL ? goal->name : "a guild", offer, words);
 	if (!lrg_decision_request_add_noul(request, "take", question,
 	                                   "the work is the guild's own and the goal is to play it",
 	                                   "the work works against the goal", &error))
