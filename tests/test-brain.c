@@ -709,9 +709,10 @@ test_crux_levitate(
 	f->facts.in_mages_hall = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
 	g_assert_cmpstr(f->action.target, ==, "Levitate");
-	/* the purse short: the quest goes on */
+	/* the purse short: the gold first, not the quest's trip */
 	f->facts.gold = 100;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_FOLLOW);
 	/* in the book: the quest */
 	f->facts.gold = 5000;
 	f->facts.has_levitate = TRUE;

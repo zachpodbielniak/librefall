@@ -1482,6 +1482,18 @@ lf_brain_decide(
 		/* the Mantellan Crux (S0000016) is crossed with Levitate, and
 		 * Shedungent's door (S0000005) lies high on Nulfaga's tower: the
 		 * spell from a Mages Guild, by day, before either */
+		/* ... and the purse short of its price: the gold first (the
+		 * loot, a loan, else the guild's paid work); trips to the site
+		 * without the spell only empty the purse (a run went to and fro
+		 * between Daggerfall and Shedungent until it had nothing left) */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_levitate(facts) && !facts->has_levitate &&
+		    facts->levitate_price > 0 && facts->gold < facts->levitate_price) {
+			if (sell_loot(facts, memory, TRUE, "Levitate", action))
+				return "sell";
+			if (borrow_gold(facts, memory, TRUE, action))
+				return "borrow";
+			return level_stages(facts, memory, action);
+		}
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_levitate(facts) &&
 		    levitate_stages(facts, memory, action))
 			return "levitate";
