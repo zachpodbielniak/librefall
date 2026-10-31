@@ -286,6 +286,7 @@ typedef struct {
 	gint     reputation;
 	gboolean can_join;
 	gboolean beast_form;      /* a lycanthrope in beast form (nobody answers it) */
+	gboolean full_moon;       /* a moon is full: a lycanthrope's beast takes over every round */
 	gdouble  encumbrance;     /* the weight carried over the most the player carries (1: full) */
 	gboolean in_hall;         /* inside the goal's guild hall */
 	gboolean has_hall;        /* the town the player is in has the guild's hall */

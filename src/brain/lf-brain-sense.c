@@ -511,6 +511,9 @@ sense_pack_weapon(
 		return;
 	facts->encumbrance = lf_session_get_progression(session) != NULL ?
 	                     lf_progression_get_encumbrance_ratio(lf_session_get_progression(session)) : 0.0;
+	facts->full_moon = lf_session_get_world_time(session) != NULL &&
+	                   (lf_world_time_get_lunar_phase(lf_session_get_world_time(session), TRUE) == LF_LUNAR_PHASE_FULL ||
+	                    lf_world_time_get_lunar_phase(lf_session_get_world_time(session), FALSE) == LF_LUNAR_PHASE_FULL);
 	facts->beast_form = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
 	                    lf_curses_is_transformed(lf_entity_get_effects(LF_ENTITY(player)));
 	table = lf_entity_get_equipment(LF_ENTITY(player));

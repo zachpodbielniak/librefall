@@ -1377,7 +1377,7 @@ lf_brain_decide(
 	/* a lycanthrope in beast form: back to the human form first, nobody
 	 * answers the beast ("You get no response": a run met a queen who
 	 * turned it away for days, a werewolf by day) */
-	if (facts->beast_form) {
+	if (facts->beast_form && !facts->full_moon) {
 		decide(action, LF_BRAIN_ACTION_HUMAN_FORM, NULL, NULL, 0, "back to the human form");
 		return "human-form";
 	}
@@ -1494,6 +1494,14 @@ lf_brain_decide(
 	if (borrow_gold(facts, memory, memory->sentenced > 0 && facts->gold < LF_BRAIN_GOLD_RESERVE, action))
 		return "borrow";
 
+	/* --- a full moon: the beast takes over every round (a run changed
+	 * back hundreds of times in an hour); its fights go on, the rest
+	 * waits for the moon to wane, nobody answers the beast --- */
+	if (facts->beast_form && facts->full_moon) {
+		wait_for(facts, memory, (facts->hour + 6) % 24, "a full moon: the beast's hours pass", action);
+		return "full-moon";
+	}
+
 	/* --- the goal's own stages --- */
 	quest = goal_quest(facts, goal, memory);
 	switch (goal->kind) {
@@ -1534,8 +1542,30 @@ lf_brain_decide(
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && !open_chapter(facts, quest) &&
 		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
-		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)))
-			return level_stages(facts, memory, action);
+		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES))) {
+			const gchar *stage = level_stages(facts, memory, action);
+
+			/* why a chapter waits (the journal's line for the tuning) */
+			if (is_chapter(quest))
+				g_message("brain: the level work before %s ('%s'): level wait %d, guild run %d, tried out %d",
+				          quest->quest, quest->objective != NULL ? quest->objective : "", waits_for_level(facts),
+				          facts->goal_uid != 0 && facts->goal_status == 1,
+				          quest->has_objective && facts->level < 9 &&
+				          lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES);
+			else {
+				guint c;
+
+				for (c = 0; c < facts->n_quests; c++)
+					if (open_chapter(facts, &facts->quests[c]))
+						g_message("brain: the level work before the open %s ('%s', item held %d, tried %u): "
+						          "playing %s", facts->quests[c].quest, facts->quests[c].objective != NULL ?
+						          facts->quests[c].objective : "", facts->quests[c].holds_item,
+						          lf_brain_memory_tries(memory, facts->quests[c].uid, facts->quests[c].task,
+						                                facts->quests[c].kind),
+						          quest != NULL ? quest->quest : "no quest");
+			}
+			return stage;
+		}
 		/* out of the start's dungeon, unless a quest's work lies in it
 		 * (S0000013, Aubk-i's parchment there: a run walked out of the
 		 * Hold the moment it got in, until the chapter's clock ran out) */

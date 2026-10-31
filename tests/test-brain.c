@@ -766,6 +766,10 @@ test_beast_and_walled_in(
 	f->facts.in_town = TRUE;
 	f->facts.beast_form = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_HUMAN_FORM);
+	/* a full moon: the beast stays, time passes */
+	f->facts.full_moon = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.full_moon = FALSE;
 	f->facts.beast_form = FALSE;
 	/* the pack full: the loot is left */
 	f->facts.n_loot = 2;
