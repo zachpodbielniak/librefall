@@ -479,7 +479,7 @@ test_stalled_run_leaves(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
 	f->facts.space = LF_SPACE_EXTERIOR;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
-	g_assert_cmpint(f->action.number, ==, f->facts.hour);
+	g_assert_cmpint(f->action.number, ==, (f->facts.hour + 23) % 24);
 }
 
 /* the main quest's level gate: a lesson at the Fighters Guild when one
