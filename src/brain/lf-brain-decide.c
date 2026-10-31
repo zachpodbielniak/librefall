@@ -1105,6 +1105,23 @@ waits_for_level(const LfBrainFacts *facts)
 	return FALSE;
 }
 
+/* the level work's run given up (its objective stalled on
+ * LF_BRAIN_STALLS_ABANDON times: a wereboar no walk reaches); it no
+ * longer holds the story back while its clock runs out */
+static gboolean
+work_given_up(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory
+){
+	const LfBrainQuest *work = facts->goal_uid != 0 ? quest_by_uid(facts, facts->goal_uid) : NULL;
+	g_autofree gchar *key = NULL;
+
+	if (work == NULL || work->objective == NULL)
+		return FALSE;
+	key = g_strdup_printf("stall:%s", work->objective);
+	return GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON;
+}
+
 /* a chapter of the story (S0000xxx but S0000999's list of the courts) */
 static gboolean
 is_chapter(const LfBrainQuest *quest)
@@ -1169,7 +1186,11 @@ goal_quest(
 			if (fresh_chapter(facts, &facts->quests[i - 1], memory))
 				return &facts->quests[i - 1];
 	}
-	if (facts->goal_uid != 0) {
+	/* (on the story's goals not a level work's run given up: an open
+	 * chapter goes on while its clock runs out) */
+	if (facts->goal_uid != 0 &&
+	    !((goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING) &&
+	      work_given_up(facts, memory))) {
 		quest = quest_by_uid(facts, facts->goal_uid);
 		if (quest != NULL)
 			return quest;
@@ -1545,7 +1566,7 @@ lf_brain_decide(
 		 * tomorrow" sent a run 60 days on foot to Daggerfall's guild and
 		 * back, and the courier's clock ran out) */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && !open_chapter(facts, quest) &&
-		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1) ||
+		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1 && !work_given_up(facts, memory)) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES))) {
 			const gchar *stage = level_stages(facts, memory, action);

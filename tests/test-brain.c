@@ -992,6 +992,16 @@ test_chapter_before_level_work(
 	chapter->objs[chapter->n_objs].total = 9;
 	chapter->n_objs++;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* nothing in hand, tried out, the guild run going: the run first;
+	 * that run given up (stalled six times): the chapter again */
+	chapter->holds_item = FALSE;
+	chapter->n_objs--;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	g_free(f->facts.quests[1].objective);
+	f->facts.quests[1].objective = g_strdup("Go to the lair");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Go to the lair"),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
 }
 
 /* =========================================================================
