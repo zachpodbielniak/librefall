@@ -1002,8 +1002,11 @@ lf_brain_sense(
 				lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record));
 
 			facts->in_tavern = info != NULL && info->building_type == LF_BUILDING_TYPE_TAVERN;
-			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
-			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
+			/* a shop that buys weapons and armour both (shops.yaml's
+			 * "buys": a general store takes no armour) */
+			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_PAWN_SHOP ||
+			                                   info->building_type == LF_BUILDING_TYPE_ARMORER ||
+			                                   info->building_type == LF_BUILDING_TYPE_WEAPON_SMITH);
 			facts->in_bank = info != NULL && info->building_type == LF_BUILDING_TYPE_BANK;
 			facts->in_temple = info != NULL && info->building_type == LF_BUILDING_TYPE_TEMPLE;
 			facts->in_shop = info != NULL && (info->building_type == LF_BUILDING_TYPE_WEAPON_SMITH ||

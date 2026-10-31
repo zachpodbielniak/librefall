@@ -220,6 +220,7 @@ lf_brain_finalize(GObject *object)
 	lf_brain_facts_clear(&self->facts);
 	lf_brain_judgments_clear(&self->judgments);
 	g_clear_pointer(&self->judgments.picks, g_hash_table_unref);
+	g_clear_pointer(&self->judgments.wrong, g_ptr_array_unref);
 	lf_brain_memory_clear(&self->memory);
 	lf_brain_action_clear(&self->action);
 	g_queue_clear_full(&self->decisions, g_free);
@@ -1108,6 +1109,15 @@ ended(
 		memory->door_fails = 0;
 	/* the waits with nothing to do: only waits that ran count, and the
 	 * goal moving on (an objective played, a trip, a letter) starts over */
+	/* an answer the game refused (Shedungent's door: "Command me and
+	 * entry shall be yours", whose answer is "shut up"; the model said
+	 * "Yes" and the brain typed it at the door again and again): not
+	 * offered for that question again, and the question asked anew */
+	if (action->kind == LF_BRAIN_ACTION_REPLY && error != NULL && self->judgments.answer != NULL) {
+		if (self->judgments.wrong != NULL)
+			g_ptr_array_add(self->judgments.wrong, g_strdup(self->judgments.answer));
+		g_clear_pointer(&self->judgments.answer, g_free);
+	}
 	/* a wait while the goal's run is under way waits for its clock (a
 	 * target out of reach), which is the goal moving on: not idle */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL && self->facts.goal_status != 1)

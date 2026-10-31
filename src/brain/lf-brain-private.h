@@ -333,6 +333,7 @@ typedef struct {
 	GHashTable *picks;        /* quest uid (string) -> the objective's text the model put first */
 	gchar  *answer_for;       /* the question the answer is about */
 	gchar  *answer;           /* the typed answer the model picked */
+	GPtrArray *wrong;         /* answers to answer_for the game refused: not offered again */
 	gchar  *spell_foe;        /* the foe the spell answer is about */
 	gchar  *spell;            /* the spell that harms it, "" none */
 } LfBrainJudgments;

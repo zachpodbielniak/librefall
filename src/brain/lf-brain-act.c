@@ -768,8 +768,10 @@ step_find_door(
 		packed = lf_building_directory_make_key(key->block_x, key->block_y, key->record);
 		info = lf_building_directory_lookup(buildings, packed);
 		display = lf_building_directory_get_display_name(buildings, packed);
-		/* "@tavern": any tavern, the nearest; "@store": a general store
-		 * or a pawn shop (they buy weapons and armour) */
+		/* "@tavern": any tavern, the nearest; "@store": a pawn shop, an
+		 * armourer or a weapon smith (they buy weapons and armour; a
+		 * general store takes no armour: a run carried 119 pieces of it
+		 * into one every day, sold nothing, and could not pay a trip) */
 		if (g_strcmp0(arg, "@tavern") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TAVERN)
 				continue;
@@ -784,8 +786,9 @@ step_find_door(
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_BANK)
 				continue;
 		} else if (g_strcmp0(arg, "@store") == 0) {
-			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_GENERAL_STORE &&
-			                     info->building_type != LF_BUILDING_TYPE_PAWN_SHOP))
+			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_PAWN_SHOP &&
+			                     info->building_type != LF_BUILDING_TYPE_ARMORER &&
+			                     info->building_type != LF_BUILDING_TYPE_WEAPON_SMITH))
 				continue;
 		} else if (!((info != NULL && number > 0 && info->faction_id == (gint)number &&
 		       (info->building_type == LF_BUILDING_TYPE_GUILD_HALL || info->building_type == LF_BUILDING_TYPE_TEMPLE)) ||

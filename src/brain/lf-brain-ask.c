@@ -379,7 +379,10 @@ ask_reply(
 
 	if (g_strcmp0(judgments->answer_for, facts->question) == 0 && judgments->answer != NULL)
 		return;
-	/* the options: what the game would take, and a plain yes and no
+	/* a new question: the answers refused for the last one do not count */
+	if (g_strcmp0(judgments->answer_for, facts->question) != 0 && judgments->wrong != NULL)
+		g_ptr_array_set_size(judgments->wrong, 0);
+	/* the options: what the game would take, else a plain yes and no
 	 * (a guard's terms are agreed to or not) */
 	options = g_ptr_array_new_with_free_func(g_free);
 	main_quest = lf_session_get_main_quest(session);
@@ -387,10 +390,21 @@ ask_reply(
 	for (i = 0; accepted != NULL && accepted[i] != NULL; i++)
 		if (*accepted[i] != '\0' && !g_ptr_array_find_with_equal_func(options, accepted[i], g_str_equal, NULL))
 			g_ptr_array_add(options, g_strdup(accepted[i]));
-	if (!g_ptr_array_find_with_equal_func(options, "Yes", g_str_equal, NULL))
+	/* a plain yes and no only where the game names no answer of its own
+	 * (a riddle's answers stand alone: Shedungent's door was told "Yes",
+	 * then "No", before its "shut up") */
+	if (options->len == 0) {
 		g_ptr_array_add(options, g_strdup("Yes"));
-	if (!g_ptr_array_find_with_equal_func(options, "No", g_str_equal, NULL))
 		g_ptr_array_add(options, g_strdup("No"));
+	}
+	/* the answers the game refused for this question: not again */
+	for (i = 0; judgments->wrong != NULL && i < judgments->wrong->len; i++) {
+		guint at;
+
+		if (options->len > 1 &&
+		    g_ptr_array_find_with_equal_func(options, g_ptr_array_index(judgments->wrong, i), g_str_equal, &at))
+			g_ptr_array_remove_index(options, at);
+	}
 	g_ptr_array_add(options, NULL);
 	request = new_request(facts, goal);
 	question = g_strdup_printf(REPLY_QUESTION, facts->question, goal->text);
@@ -401,7 +415,7 @@ ask_reply(
 	                                    &error))
 		answer = lf_brain_ask_sync(self, "reply", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "answer") : NULL;
-	judgments->answer = g_strdup(pick != NULL ? pick : "Yes");
+	judgments->answer = g_strdup(pick != NULL ? pick : (const gchar *)g_ptr_array_index(options, 0));
 	g_message("brain: '%.60s...': %s", facts->question, judgments->answer);
 }
 

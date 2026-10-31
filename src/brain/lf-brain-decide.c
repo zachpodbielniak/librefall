@@ -48,6 +48,11 @@ lf_brain_judgments_clear(LfBrainJudgments *judgments)
 	g_clear_pointer(&judgments->spell, g_free);
 	g_clear_pointer(&judgments->answer_for, g_free);
 	g_clear_pointer(&judgments->answer, g_free);
+	/* the refused answers: a list kept as the picks are */
+	if (judgments->wrong == NULL)
+		judgments->wrong = g_ptr_array_new_with_free_func(g_free);
+	else
+		g_ptr_array_set_size(judgments->wrong, 0);
 	judgments->prompt_yes = -1.0;
 	judgments->prompt_id = 0;
 	judgments->flee = -1.0;
@@ -971,7 +976,8 @@ weapon_stages(
  * purchase; out of the building, into the town's hall; without one in
  * this town, Daggerfall's.  Nothing when the spellbook has it, or the
  * purse cannot pay (the loot and the loan come first, as for a trip),
- * or by night (the halls are shut).  TRUE when it decided.
+ * or by night away from a town with a hall; in one, its hours (11 ..
+ * 23) are waited for.  TRUE when it decided.
  */
 static gboolean
 levitate_stages(
@@ -979,8 +985,14 @@ levitate_stages(
 	const LfBrainMemory *memory,
 	LfBrainAction       *action
 ){
-	if (facts->has_levitate || facts->night || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
+	/* the halls keep 11 .. 23 (BUILDINGS: every guild hall's hours) */
+	gboolean shut = facts->hour < 11 || facts->hour >= 22;
+
+	if (facts->has_levitate || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
 	    (facts->levitate_price > 0 && facts->gold < facts->levitate_price))
+		return FALSE;
+	/* out of a town by night: the chapter goes on until a town's day */
+	if (facts->night && !(facts->in_town && facts->has_mages_hall) && !facts->in_mages_hall)
 		return FALSE;
 	if (facts->in_mages_hall) {
 		decide(action, LF_BRAIN_ACTION_BUY_SPELL, "Levitate", NULL, facts->levitate_price,
@@ -992,6 +1004,12 @@ levitate_stages(
 		return TRUE;
 	}
 	if (facts->in_town && facts->has_mages_hall) {
+		/* its door shut before 11 (a run tried it at 10, three times,
+		 * and gave the spell up): the hall's hours waited for */
+		if (shut) {
+			wait_for(facts, memory, 12, "the Mages Guild is shut: wait for noon, for Levitate", action);
+			return TRUE;
+		}
 		decide(action, LF_BRAIN_ACTION_ENTER, "The Mages Guild", NULL, 0, "the Mages Guild for Levitate");
 		return TRUE;
 	}

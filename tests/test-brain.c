@@ -699,6 +699,11 @@ test_crux_levitate(
 	f->facts.has_mages_hall = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
 	g_assert_cmpstr(f->action.target, ==, "The Mages Guild");
+	/* before the hall opens (11): its hours waited for, not its door tried */
+	f->facts.hour = 10;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_FOLLOW);
+	f->facts.hour = 13;
 	/* inside: bought */
 	f->facts.space = LF_SPACE_INTERIOR;
 	f->facts.in_mages_hall = TRUE;
