@@ -907,8 +907,12 @@ ended(
 	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && lf_brain_act_get_door(self) != 0)
 		g_hash_table_add(memory->asked, g_strdup_printf("door:%" G_GUINT64_FORMAT, lf_brain_act_get_door(self)));
 	/* time passed: every objective may be tried again (as the
-	 * certification's solver after each wait) */
-	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+	 * certification's solver after each wait); not a wait for a hall's
+	 * hours (the guild's, the Mages Guild's for Levitate), which is the
+	 * level work's own: a run met a queen who turned it away three times,
+	 * went to the guild, waited for noon, and met her again, for days */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL &&
+	    g_strcmp0(self->stage, "wait-for-the-hall") != 0 && g_strcmp0(self->stage, "levitate") != 0)
 		g_hash_table_remove_all(memory->tries);
 	/* a trip refused for the foes about is not the objective's try */
 	if (counts_tries(action->kind) &&
