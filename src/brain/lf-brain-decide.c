@@ -1126,6 +1126,11 @@ open_chapter(
 
 	if (!is_chapter(quest) || !quest->has_objective)
 		return FALSE;
+	/* an item of its deliveries in the pack: the delivery is played now,
+	 * whatever level a later step waits for (Helseth's courier lists a
+	 * level beyond the parchment, and the run went to the guild with it) */
+	if (quest->holds_item || quest->carried)
+		return TRUE;
 	for (j = 0; j < quest->n_objs; j++)
 		if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL && quest->objs[j].total > facts->level)
 			return FALSE;

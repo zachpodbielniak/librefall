@@ -987,6 +987,11 @@ test_chapter_before_level_work(
 	chapter->carried = FALSE;
 	chapter->holds_item = TRUE;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* ... with a later step waiting for a level */
+	chapter->objs[chapter->n_objs].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	chapter->objs[chapter->n_objs].total = 9;
+	chapter->n_objs++;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
 }
 
 /* =========================================================================
