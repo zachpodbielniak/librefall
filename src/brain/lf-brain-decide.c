@@ -383,6 +383,27 @@ quest_by_name(
 	return NULL;
 }
 
+/* a quest's objective names @place (an objective's text "... at @place") */
+static gboolean
+work_in(
+	const LfBrainFacts *facts,
+	const gchar        *place
+){
+	guint i;
+	guint k;
+
+	for (i = 0; i < facts->n_quests; i++) {
+		const LfBrainQuest *q = &facts->quests[i];
+
+		if (q->objective != NULL && strstr(q->objective, place) != NULL)
+			return TRUE;
+		for (k = 0; k < q->n_objs; k++)
+			if (strstr(q->objs[k].text, place) != NULL)
+				return TRUE;
+	}
+	return FALSE;
+}
+
 gboolean
 lf_brain_needs_levitate(const LfBrainFacts *facts)
 {
@@ -1406,8 +1427,11 @@ lf_brain_decide(
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)))
 			return level_stages(facts, memory, action);
+		/* out of the start's dungeon, unless a quest's work lies in it
+		 * (S0000013, Aubk-i's parchment there: a run walked out of the
+		 * Hold the moment it got in, until the chapter's clock ran out) */
 		if (facts->location != NULL && g_strcmp0(facts->location, "Privateer's Hold") == 0 &&
-		    facts->space != LF_SPACE_EXTERIOR) {
+		    facts->space != LF_SPACE_EXTERIOR && !work_in(facts, "Privateer's Hold")) {
 			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out of Privateer's Hold");
 			return "leave-the-hold";
 		}

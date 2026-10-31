@@ -713,6 +713,29 @@ test_crux_levitate(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
 }
 
+/* the story in Privateer's Hold: out of it, unless a quest's work lies
+ * there (S0000013, the parchment in the Hold) */
+static void
+test_hold_work(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *q;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.location = g_strdup("Privateer's Hold");
+	f->facts.space = LF_SPACE_DUNGEON;
+	q = add_quest(f, 13, "S0000013", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_HERE);
+	f->facts.focus = 13;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	g_free(q->objective);
+	q->objective = g_strdup("Find Parchment at Privateer's Hold");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
+}
+
 /* Nulfaga's chapter (S0000005): Shedungent's door is high up, Levitate
  * first too */
 static void
@@ -1017,6 +1040,7 @@ main(
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
+	g_test_add("/brain/hold-work", Fx, NULL, fx_setup, test_hold_work, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
