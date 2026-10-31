@@ -663,6 +663,9 @@ sense_guild(
 		facts->in_hall = here == key || (info != NULL && info->faction_id == facts->faction) ||
 		                 (display != NULL && g_strrstr(display, name) != NULL);
 	}
+	/* the town the player is in (its streets or a building) has the hall: a
+	 * dungeon's location has none */
+	facts->has_hall = key != LF_BUILDING_KEY_NONE && facts->space != LF_SPACE_DUNGEON;
 	if (key != LF_BUILDING_KEY_NONE && buildings != NULL)
 		facts->hall_open = lf_building_directory_is_open(buildings, key, lf_session_get_world_time(session));
 	else

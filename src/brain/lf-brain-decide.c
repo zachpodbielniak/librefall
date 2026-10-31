@@ -615,7 +615,13 @@ guild_stages(
 	const LfBrainMemory *memory,
 	LfBrainAction       *action
 ){
-	if (get_to_town(facts, goal, action))
+	/* the level work in any town with the guild's hall (one guild, its
+	 * halls in every city): a run walked 16 days between Wayrest's court
+	 * and Daggerfall's hall, again and again, without the gold for the
+	 * crossing */
+	if (!(goal == &level_guild && (facts->in_hall || (facts->has_hall && (facts->in_town ||
+	                                                                     facts->space == LF_SPACE_INTERIOR)))) &&
+	    get_to_town(facts, goal, action))
 		return "travel";
 	if (!facts->in_hall) {
 		/* by night a walk to the door that failed (the streets' ghosts in
@@ -1064,7 +1070,7 @@ level_stages(
 	const LfBrainQuest *work = facts->goal_uid != 0 ? quest_by_uid(facts, facts->goal_uid) : NULL;
 	/* (only in the guild's town: no trip back from the work's place) */
 	gboolean lesson_due = facts->member && facts->train_price > 0 && !facts->night &&
-	                      g_strcmp0(facts->location, lf_brain_goal_town(&level_guild)) == 0 &&
+	                      (facts->in_hall || (facts->has_hall && (facts->in_town || facts->space == LF_SPACE_INTERIOR))) &&
 	                      (memory->trained_at < 0 || facts->game_seconds - memory->trained_at >= LF_BRAIN_TRAIN_COOLDOWN) &&
 	                      (facts->train_skill >= 0 || facts->loan == 0 || facts->loot_value >= LF_BRAIN_LOOT_TO_SELL);
 

@@ -272,6 +272,7 @@ typedef struct {
 	gint     reputation;
 	gboolean can_join;
 	gboolean in_hall;         /* inside the goal's guild hall */
+	gboolean has_hall;        /* the town the player is in has the guild's hall */
 	gboolean hall_open;       /* the hall is open at this hour */
 	gboolean has_tavern;      /* the town the player is in has a tavern */
 	gint     crime_tally;     /* toward the guild's letter (initiation) */

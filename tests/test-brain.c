@@ -719,6 +719,35 @@ test_crux_levitate(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
 }
 
+/* the level work in a town with the Fighters Guild's hall: there, not
+ * back to Daggerfall's */
+static void
+test_level_work_here(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 3;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_CLEAR_LEVEL, LF_QUEST_WAYPOINT_STEP_NONE);
+	f->facts.quests[0].objs[0].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	f->facts.quests[0].objs[0].total = 5;
+	f->facts.quests[0].n_objs = 1;
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Wayrest");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.faction = 41;
+	f->facts.member = TRUE;
+	f->facts.hall_open = TRUE;
+	/* no hall here: the trip to Daggerfall's */
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	/* Wayrest's hall: in */
+	f->facts.has_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+}
+
 /* the story in Privateer's Hold: out of it, unless a quest's work lies
  * there (S0000013, the parchment in the Hold) */
 static void
@@ -1092,6 +1121,7 @@ main(
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
 	g_test_add("/brain/hold-work", Fx, NULL, fx_setup, test_hold_work, fx_teardown);
+	g_test_add("/brain/level-work-here", Fx, NULL, fx_setup, test_level_work_here, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
