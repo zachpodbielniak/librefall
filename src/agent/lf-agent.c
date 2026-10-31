@@ -129,6 +129,9 @@
 /* the agent opens a door or the exit within this distance of it */
 #define DOOR_REACH (2.0f)
 
+/* M24: a flight to a door high on its wall ends this far out from it */
+#define DOOR_FRONT (1.0f)
+
 /* M24: a static door's middle stands DOOR_MIDDLE over its floor; it is
  * used from within DOOR_RISE of that floor */
 #define DOOR_MIDDLE (1.1f)
@@ -2107,6 +2110,34 @@ plan_flight(
 	return TRUE;
 }
 
+/*
+ * fly_to_door:
+ * A flight (plan_flight()) to the eyes' height before @door, DOOR_FRONT
+ * out from it toward @feet, which stand under it: the door is then
+ * tried from the air (tick_waypoint()).  FALSE when there is no flight.
+ */
+static gboolean
+fly_to_door(
+	LfAgent      *self,
+	const gfloat *feet,
+	const gfloat *door
+){
+	gfloat front[3];
+	gfloat dx;
+	gfloat dz;
+	gfloat length;
+
+	dx = feet[0] - door[0];
+	dz = feet[2] - door[2];
+	length = sqrtf(dx * dx + dz * dz);
+	if (length < 0.01f)
+		return FALSE;
+	front[0] = door[0] + dx / length * DOOR_FRONT;
+	front[1] = door[1] - (LF_PLAYER_MOTOR_STANDING_HEIGHT - LF_PLAYER_MOTOR_EYE_OFFSET);
+	front[2] = door[2] + dz / length * DOOR_FRONT;
+	return plan_flight(self, front);
+}
+
 /* whether the player levitates now */
 static gboolean
 levitating(LfAgent *self)
@@ -2714,8 +2745,15 @@ tick_waypoint(
 		/* outside the position is a corner of the planned path, the door is the target */
 		memcpy(door, waypoint->has_target ? waypoint->target : waypoint->position, sizeof(door));
 		if (waypoint->has_position && flat_distance(feet, door) <= DOOR_REACH) {
-			if (!go_through(self, door))
-				follow(self, door, 0.6f, FALSE, delta);
+			/* M24: a flight under way to the door is flown first */
+			if (self->fly_points == NULL && go_through(self, door))
+				return;
+			/* M24: a door high on its wall (Shedungent's, four metres
+			 * up Nulfaga's tower) is flown up to where flight is on */
+			if (self->fly_points == NULL && !self->fly_tried && door[1] > feet[1] + STEP_HEIGHT &&
+			    fly_to_door(self, feet, door))
+				return;
+			follow(self, door, 0.6f, FALSE, delta);
 			return;
 		}
 		/* the batch 3 integration: a corner over the walker's head (the

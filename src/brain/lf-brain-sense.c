@@ -1088,14 +1088,12 @@ lf_brain_sense(
 				}
 			}
 		}
-		/* the price looked up only while the Crux's chapter runs */
-		for (s = 0; !facts->has_levitate && s < facts->n_quests; s++) {
-			if (g_strcmp0(facts->quests[s].quest, "S0000016") == 0) {
-				g_autoptr(LfEffectBundleSettings) spell = NULL;
+		/* the price looked up only while a chapter that needs it runs
+		 * (lf_brain_needs_levitate()) */
+		if (!facts->has_levitate && lf_brain_needs_levitate(facts)) {
+			g_autoptr(LfEffectBundleSettings) spell = NULL;
 
-				spell = lf_brain_standard_spell(session, "Levitate", &facts->levitate_price);
-				break;
-			}
+			spell = lf_brain_standard_spell(session, "Levitate", &facts->levitate_price);
 		}
 	}
 

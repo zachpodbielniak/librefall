@@ -383,6 +383,12 @@ quest_by_name(
 	return NULL;
 }
 
+gboolean
+lf_brain_needs_levitate(const LfBrainFacts *facts)
+{
+	return quest_by_name(facts, "S0000016") != NULL || quest_by_name(facts, "S0000005") != NULL;
+}
+
 /* the player stands in (or outside) the goal's town */
 static gboolean
 in_goal_town(
@@ -939,7 +945,7 @@ weapon_stages(
 
 /*
  * levitate_stages:
- * The spell that crosses the Crux, bought where anyone may buy spells
+ * The spell that crosses the Crux and reaches Shedungent's door, bought where anyone may buy spells
  * (the Mages Guild's "buy-spells-mages", any rank): in its hall the
  * purchase; out of the building, into the town's hall; without one in
  * this town, Daggerfall's.  Nothing when the spellbook has it, or the
@@ -957,7 +963,7 @@ levitate_stages(
 		return FALSE;
 	if (facts->in_mages_hall) {
 		decide(action, LF_BRAIN_ACTION_BUY_SPELL, "Levitate", NULL, facts->levitate_price,
-		       "Levitate for the Crux (%d gold)", facts->levitate_price);
+		       "Levitate for the story's heights (%d gold)", facts->levitate_price);
 		return TRUE;
 	}
 	if (facts->space != LF_SPACE_EXTERIOR) {
@@ -1405,9 +1411,10 @@ lf_brain_decide(
 			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out of Privateer's Hold");
 			return "leave-the-hold";
 		}
-		/* the Mantellan Crux (S0000016) is crossed with Levitate: the
-		 * spell from a Mages Guild, by day, before the Crux */
-		if (goal->kind != LF_BRAIN_GOAL_PLAY && quest_by_name(facts, "S0000016") != NULL &&
+		/* the Mantellan Crux (S0000016) is crossed with Levitate, and
+		 * Shedungent's door (S0000005) lies high on Nulfaga's tower: the
+		 * spell from a Mages Guild, by day, before either */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_levitate(facts) &&
 		    levitate_stages(facts, memory, action))
 			return "levitate";
 		if (quest != NULL) {

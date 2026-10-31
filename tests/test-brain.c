@@ -713,6 +713,28 @@ test_crux_levitate(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
 }
 
+/* Nulfaga's chapter (S0000005): Shedungent's door is high up, Levitate
+ * first too */
+static void
+test_shedungent_levitate(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.levitate_price = 400;
+	(void)add_quest(f, 5, "S0000005", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 5;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Levitate");
+	f->facts.has_levitate = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+}
+
 /* a werebeast's bite on the story's goal: a temple's cure by day */
 static void
 test_disease_cure(
@@ -994,6 +1016,7 @@ main(
 	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
+	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);

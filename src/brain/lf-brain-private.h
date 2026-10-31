@@ -468,6 +468,12 @@ lf_brain_memory_tries(
 	LfQuestObjectiveKind kind
 );
 
+/* the story's chapters whose site is reached only by levitating (the
+ * Mantellan Crux, S0000016; Shedungent's door high on Nulfaga's tower,
+ * S0000005): TRUE for one running in @facts */
+gboolean
+lf_brain_needs_levitate(const LfBrainFacts *facts);
+
 /* --- goals (lf-brain-decide.c) --- */
 
 gboolean
