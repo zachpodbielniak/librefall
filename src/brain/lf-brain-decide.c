@@ -1431,7 +1431,8 @@ lf_brain_decide(
 		decide(action, LF_BRAIN_ACTION_EQUIP, NULL, NULL, (gint64)memory->stowed, "the weapon back in hand");
 		return "fight";
 	}
-	if (facts->n_loot > 0 && memory->fought && memory->loots < 2) {
+	/* (not past LF_BRAIN_LOOT_LOAD: the pack full, the loot is left) */
+	if (facts->n_loot > 0 && memory->fought && memory->loots < 2 && facts->encumbrance < LF_BRAIN_LOOT_LOAD) {
 		decide(action, LF_BRAIN_ACTION_LOOT, NULL, NULL, 0, "%u bodies or piles near", facts->n_loot);
 		return "loot";
 	}

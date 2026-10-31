@@ -61,6 +61,11 @@ G_BEGIN_DECLS
 /* stalls on one objective before the next pick leaves it out while
  * another of its quest is open (lf-brain-ask.c ask_objective()) */
 #define LF_BRAIN_STALLS_SWITCH (2)
+
+/* the load past which the brain loots no more (encumbrance ratio): a run
+ * carried 1558 items, 34 times the most it could, and no weapon it bought
+ * fitted in the pack */
+#define LF_BRAIN_LOOT_LOAD (0.9)
 /* the stalls (or a trap the save at the door got the player out of)
  * after which the objective is given up: no more tries, the waits
  * outside until the quest's clock ends the run */
@@ -280,6 +285,7 @@ typedef struct {
 	gint     reputation;
 	gboolean can_join;
 	gboolean beast_form;      /* a lycanthrope in beast form (nobody answers it) */
+	gdouble  encumbrance;     /* the weight carried over the most the player carries (1: full) */
 	gboolean in_hall;         /* inside the goal's guild hall */
 	gboolean has_hall;        /* the town the player is in has the guild's hall */
 	gboolean hall_open;       /* the hall is open at this hour */

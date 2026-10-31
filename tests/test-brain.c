@@ -767,6 +767,14 @@ test_beast_and_walled_in(
 	f->facts.beast_form = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_HUMAN_FORM);
 	f->facts.beast_form = FALSE;
+	/* the pack full: the loot is left */
+	f->facts.n_loot = 2;
+	f->memory.fought = TRUE;
+	f->facts.encumbrance = 1.2;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LOOT);
+	f->facts.encumbrance = 0.2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LOOT);
+	f->facts.n_loot = 0;
 	f->memory.street_stuck = LF_BRAIN_STREET_STUCK;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
 	g_assert_cmpstr(f->action.target, ==, "Daggerfall");

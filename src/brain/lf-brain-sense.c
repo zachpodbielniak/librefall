@@ -503,6 +503,8 @@ sense_pack_weapon(
 	player = lf_session_get_player(session);
 	if (player == NULL)
 		return;
+	facts->encumbrance = lf_session_get_progression(session) != NULL ?
+	                     lf_progression_get_encumbrance_ratio(lf_session_get_progression(session)) : 0.0;
 	facts->beast_form = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
 	                    lf_curses_is_transformed(lf_entity_get_effects(LF_ENTITY(player)));
 	table = lf_entity_get_equipment(LF_ENTITY(player));
