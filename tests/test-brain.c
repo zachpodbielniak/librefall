@@ -860,6 +860,26 @@ test_story_chapter_first(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
 }
 
+/* a chapter with a fresh objective before the level work's running run
+ * (S0000002, Helseth's courier, while a Fighters Guild run went on) */
+static void
+test_chapter_before_level_work(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 5;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	(void)add_quest(f, 30, "M0B30Y08", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	(void)add_quest(f, 25, "S0000002", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.goal_uid = 30;
+	f->facts.goal_status = 1;
+	f->facts.focus = 25;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
+	g_assert_cmpint(f->action.number, ==, 25);
+}
+
 /* =========================================================================
  * The objective to play next
  * ========================================================================= */
@@ -1044,6 +1064,7 @@ main(
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
+	g_test_add("/brain/chapter-before-level-work", Fx, NULL, fx_setup, test_chapter_before_level_work, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();

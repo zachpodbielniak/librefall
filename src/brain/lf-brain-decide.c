@@ -1079,15 +1079,42 @@ waits_for_level(const LfBrainFacts *facts)
 	return FALSE;
 }
 
+/* a chapter of the story (S0000xxx but S0000999's list of the courts) */
+static gboolean
+is_chapter(const LfBrainQuest *quest)
+{
+	return quest != NULL && g_str_has_prefix(quest->quest, "S0000") && g_strcmp0(quest->quest, "S0000999") != 0;
+}
+
+/* a chapter whose objective has not been tried LF_BRAIN_OBJECTIVE_TRIES
+ * times: its clock runs, it is played before any level work */
+static gboolean
+fresh_chapter(
+	const LfBrainQuest  *quest,
+	const LfBrainMemory *memory
+){
+	return is_chapter(quest) && quest->has_objective &&
+	       lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) < LF_BRAIN_OBJECTIVE_TRIES;
+}
+
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
 static const LfBrainQuest *
 goal_quest(
-	const LfBrainFacts *facts,
-	const LfBrainGoal  *goal
+	const LfBrainFacts  *facts,
+	const LfBrainGoal   *goal,
+	const LfBrainMemory *memory
 ){
 	const LfBrainQuest *quest;
 	guint i;
 
+	/* the story's goals: a chapter with a fresh objective before the
+	 * level work's run (S0000002, Helseth's courier: the parchment waited
+	 * while the guild's run went on, until the chapter's clock ran out) */
+	if (goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING) {
+		for (i = facts->n_quests; i > 0; i--)
+			if (fresh_chapter(&facts->quests[i - 1], memory))
+				return &facts->quests[i - 1];
+	}
 	if (facts->goal_uid != 0) {
 		quest = quest_by_uid(facts, facts->goal_uid);
 		if (quest != NULL)
@@ -1105,8 +1132,7 @@ goal_quest(
 		for (i = facts->n_quests; i > 0; i--) {
 			const LfBrainQuest *chapter = &facts->quests[i - 1];
 
-			if (chapter->has_objective && g_str_has_prefix(chapter->quest, "S0000") &&
-			    g_strcmp0(chapter->quest, "S0000999") != 0)
+			if (chapter->has_objective && is_chapter(chapter))
 				return chapter;
 		}
 		/* fall through */
@@ -1390,7 +1416,7 @@ lf_brain_decide(
 		return "borrow";
 
 	/* --- the goal's own stages --- */
-	quest = goal_quest(facts, goal);
+	quest = goal_quest(facts, goal, memory);
 	switch (goal->kind) {
 	case LF_BRAIN_GOAL_OPENING:
 		return opening_stages(facts, goal, memory, quest, action);
@@ -1422,7 +1448,7 @@ lf_brain_decide(
 		/* a level the story waits for, or the level work running; and the
 		 * story's people tried out below level 9 (its chapters open by
 		 * level, S0000999, without saying so): work that levels first */
-		if (goal->kind != LF_BRAIN_GOAL_PLAY &&
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && !fresh_chapter(quest, memory) &&
 		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)))
