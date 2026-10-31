@@ -1059,6 +1059,17 @@ test_pick_objective(void)
 	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Queen Akorithi", "Queen Akorithi", TRUE);
 	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Prince Lhotun", "Prince Lhotun", TRUE);
 	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Akorithi", NULL), ==, 1);
+	/* deliveries whose item is not carried yet, a talk open: the talk,
+	 * whatever the pick (Helseth's "meet me tomorrow" before the parchment
+	 * he had not given) */
+	memset(&quest, 0, sizeof quest);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_TALK_TO, "Speak with Prince Helseth", "Prince Helseth", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Prince Helseth", "Prince Helseth", TRUE);
+	quest.objs[1].undone = TRUE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Prince Helseth", NULL), ==, 0);
+	/* only such a delivery: it all the same */
+	quest.objs[0].sited = FALSE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, 1);
 }
 
 /* =========================================================================

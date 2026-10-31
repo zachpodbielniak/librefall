@@ -271,6 +271,18 @@ objective_rank(
 	}
 }
 
+/* an objective with a site that is not a delivery waiting for its item */
+static gboolean
+has_actionable(const LfBrainQuest *quest)
+{
+	guint i;
+
+	for (i = 0; i < quest->n_objs; i++)
+		if (quest->objs[i].sited && !quest->objs[i].undone)
+			return TRUE;
+	return FALSE;
+}
+
 gint
 lf_brain_pick_objective(
 	const LfBrainQuest *quest,
@@ -284,7 +296,9 @@ lf_brain_pick_objective(
 	for (i = 0; i < quest->n_objs; i++) {
 		gint rank;
 
-		if (!quest->objs[i].sited)
+		/* (a delivery without its item: nothing to do for it yet, unless
+		 * nothing else has a site) */
+		if (!quest->objs[i].sited || (quest->objs[i].undone && has_actionable(quest)))
 			continue;
 		rank = objective_rank(&quest->objs[i], questor);
 		if (rank < best_rank) {
@@ -304,7 +318,7 @@ lf_brain_pick_objective(
 			const gchar *at;
 
 			if (!quest->objs[i].sited || quest->objs[i].kind != LF_QUEST_OBJECTIVE_DELIVER ||
-			    quest->objs[i].target[0] == '\0')
+			    quest->objs[i].undone || quest->objs[i].target[0] == '\0')
 				continue;
 			at = strstr(quest->journal, quest->objs[i].target);
 			if (at != NULL && (earliest == NULL || at < earliest)) {
@@ -319,7 +333,8 @@ lf_brain_pick_objective(
 	 * before a talk: a quest's person often comes only once the foe is
 	 * dead, X0C00Y00's contact, and a trip to talk first spends the clock) */
 	for (i = 0; pick != NULL && i < quest->n_objs; i++)
-		if (quest->objs[i].sited && g_strcmp0(quest->objs[i].text, pick) == 0 &&
+		if (quest->objs[i].sited && !(quest->objs[i].undone && has_actionable(quest)) &&
+		    g_strcmp0(quest->objs[i].text, pick) == 0 &&
 		    objective_rank(&quest->objs[i], questor) <= best_rank)
 			return (gint)i;
 	return best;

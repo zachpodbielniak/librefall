@@ -341,6 +341,7 @@ sense_quests(
 			g_strlcpy(mine->target, objective->target_name != NULL ? objective->target_name : "", sizeof mine->target);
 			mine->sited = objective->site.site_kind != LF_QUEST_SITE_NONE;
 			mine->total = objective->total;
+			mine->undone = objective->kind == LF_QUEST_OBJECTIVE_DELIVER && !objective->carried;
 		}
 		for (j = 0; row->objectives != NULL && j < row->objectives->len; j++) {
 			LfQuestObjective *objective = g_ptr_array_index(row->objectives, j);
