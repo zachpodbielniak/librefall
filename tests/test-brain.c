@@ -938,6 +938,12 @@ test_chapter_before_level_work(
 	g_hash_table_replace(f->memory.tries, g_strdup_printf("25:S.01:%d", (gint)LF_QUEST_OBJECTIVE_DELIVER),
 	                     GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* tried out with a guild run going, the delivery's item in the pack:
+	 * the chapter still */
+	f->facts.goal_uid = 30;
+	f->facts.goal_status = 1;
+	chapter->carried = TRUE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
 }
 
 /* =========================================================================

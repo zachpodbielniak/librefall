@@ -1138,8 +1138,12 @@ fresh_chapter(
 	const LfBrainQuest  *quest,
 	const LfBrainMemory *memory
 ){
+	/* its delivery's item in the pack counts as fresh too (Helseth's
+	 * parchment waited in the pack while a guild run went on, the tries
+	 * spent on meeting him "tomorrow" still counted) */
 	return open_chapter(facts, quest) &&
-	       lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) < LF_BRAIN_OBJECTIVE_TRIES;
+	       (quest->carried ||
+	        lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) < LF_BRAIN_OBJECTIVE_TRIES);
 }
 
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
