@@ -1339,6 +1339,13 @@ lf_brain_decide(
 			wait_for(facts, memory, 8, "walled in by night: the morning, for a trip to the gate", action);
 			return "walled-in";
 		}
+		/* the trip refused for foes about, out of the fight's reach: time
+		 * passes before the next try (forty refusals failed a run) */
+		if (memory->same_failures >= 3 && strstr(memory->last_failed, "enemies nearby") != NULL) {
+			wait_for(facts, memory, (facts->hour + 3) % 24, "walled in, the trip refused for foes about: time passes",
+			         action);
+			return "walled-in";
+		}
 		decide(action, LF_BRAIN_ACTION_TRAVEL, facts->location, facts->region, 0,
 		       "walled in (%u walks stuck): a trip to %s's gate", memory->street_stuck, facts->location);
 		return "walled-in";
