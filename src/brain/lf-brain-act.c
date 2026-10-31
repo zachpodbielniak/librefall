@@ -831,8 +831,10 @@ candidate:
 			g_autofree gchar *trap = g_strdup_printf("trap:%" G_GUINT64_FORMAT,
 			                                         (guint64)lf_scene_object_get_load_id(ref->object));
 
-			/* a building whose exit walled the player in: never again */
-			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, trap))
+			/* a building whose exit walled the player in: never again
+			 * when any of its kind will do ("@tavern"); a building
+			 * named (the goal guild's hall) is the only one */
+			if (arg != NULL && arg[0] == '@' && g_hash_table_contains(lf_brain_get_memory(self)->asked, trap))
 				continue;
 
 			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key)) {
