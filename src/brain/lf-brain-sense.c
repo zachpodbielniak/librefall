@@ -504,12 +504,13 @@ sense_pack_weapon(
 		return;
 	table = lf_entity_get_equipment(LF_ENTITY(player));
 	/* the loot a store buys: weapons and armour carried and not worn
-	 * (the weapon put away for a fist fight is kept) */
+	 * (the weapon put away for a fist fight is kept), none stolen
+	 * (lf_brain_sellable()) */
 	items = lf_entity_get_items(LF_ENTITY(player));
 	for (i = 0; table != NULL && items != NULL && i < lf_item_collection_get_count(items); i++) {
 		LfItem *item = lf_item_collection_get_item(items, i);
 
-		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+		if (!lf_brain_sellable(session, item))
 			continue;
 		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
 		    (guint64)lf_item_get_uid(item) == memory->stowed)

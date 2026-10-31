@@ -696,6 +696,19 @@ gboolean
 lf_brain_get_court(LfBrain *self);
 
 /*
+ * lf_brain_sellable:
+ * Whether a store buys @item from the player as loot: a weapon or a
+ * piece of armour, not stolen (law.stolen-goods: refused, and the
+ * merchant may call the watch), cursed, locked or a quest's.  Worn
+ * items and the stowed weapon are the caller's to skip.
+ */
+gboolean
+lf_brain_sellable(
+	LfSession *session,
+	LfItem    *item
+);
+
+/*
  * lf_brain_standard_spell:
  * The standard spell (SPELLS.STD) whose effects hold @effect_key
  * ("Levitate"), as the Mages Guild sells it, with its price there in

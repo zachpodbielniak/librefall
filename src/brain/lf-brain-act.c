@@ -267,6 +267,21 @@ step_train(
 	return TRUE;
 }
 
+gboolean
+lf_brain_sellable(
+	LfSession *session,
+	LfItem    *item
+){
+	LfLaw *law;
+
+	if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+		return FALSE;
+	if (lf_item_get_group(item) == LF_ITEM_GROUP_QUEST_ITEMS || lf_item_is_cursed(item) || lf_item_is_locked(item))
+		return FALSE;
+	law = session != NULL ? lf_law_get_for_session(session) : NULL;
+	return law == NULL || !lf_law_is_stolen(law, item);
+}
+
 /* the unworn weapons and armour carried, each sold through the control
  * layer's "sell" (the store's own price, the trade window's rules); the
  * weapon put away for a fist fight is kept */
@@ -292,7 +307,7 @@ step_sell(
 		g_autofree gchar *uid = NULL;
 		BrainStep *sell;
 
-		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+		if (!lf_brain_sellable(session, item))
 			continue;
 		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
 		    (guint64)lf_item_get_uid(item) == lf_brain_get_memory(self)->stowed)
@@ -1889,8 +1904,13 @@ lf_brain_act_poll(
 			}
 			/* a step that may fail (a walk away from foes): the next one */
 			if (lrg_command_call_get_error(hands->call) != NULL && hands->optional) {
-				g_debug("brain: %s failed (%s): on", hands->running,
-				        lrg_command_call_get_error(hands->call)->message);
+				/* a piece the store refused is in the journal: a run sold
+				 * nothing for days with 17030 gold of loot in the pack */
+				if (g_strcmp0(hands->running, "sell") == 0)
+					g_message("brain: sell failed (%s)", lrg_command_call_get_error(hands->call)->message);
+				else
+					g_debug("brain: %s failed (%s): on", hands->running,
+					        lrg_command_call_get_error(hands->call)->message);
 				g_clear_object(&hands->call);
 				if (!start_next(self, error))
 					return FALSE;
