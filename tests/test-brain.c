@@ -880,17 +880,26 @@ test_chapter_before_level_work(
 	Fx            *f,
 	gconstpointer  data
 ){
+	LfBrainQuest *chapter;
+
 	(void)data;
 	set_goal(f, "mainquest");
 	f->facts.level = 5;
 	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
 	(void)add_quest(f, 30, "M0B30Y08", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
-	(void)add_quest(f, 25, "S0000002", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	chapter = add_quest(f, 25, "S0000002", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TRAVEL);
 	f->facts.goal_uid = 30;
 	f->facts.goal_status = 1;
 	f->facts.focus = 25;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
 	g_assert_cmpint(f->action.number, ==, 25);
+	/* a chapter that waits for a level ("Queen Akorithi awaits", "Reach
+	 * level 7"): the level work's run first */
+	chapter->objs[chapter->n_objs].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	chapter->objs[chapter->n_objs].total = 7;
+	chapter->n_objs++;
+	(void)decide(f);
+	g_assert_cmpint(f->action.number, !=, 25);
 }
 
 /* =========================================================================

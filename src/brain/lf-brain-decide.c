@@ -1110,11 +1110,22 @@ is_chapter(const LfBrainQuest *quest)
  * times: its clock runs, it is played before any level work */
 static gboolean
 fresh_chapter(
+	const LfBrainFacts  *facts,
 	const LfBrainQuest  *quest,
 	const LfBrainMemory *memory
 ){
-	return is_chapter(quest) && quest->has_objective &&
-	       lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) < LF_BRAIN_OBJECTIVE_TRIES;
+	guint j;
+
+	if (!is_chapter(quest) || !quest->has_objective ||
+	    lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)
+		return FALSE;
+	/* a chapter that waits for a level ("Queen Akorithi awaits": its
+	 * deliveries listed ahead of "Reach level 7") is not played before it:
+	 * its people turn the player away until then */
+	for (j = 0; j < quest->n_objs; j++)
+		if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL && quest->objs[j].total > facts->level)
+			return FALSE;
+	return TRUE;
 }
 
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
@@ -1132,7 +1143,7 @@ goal_quest(
 	 * while the guild's run went on, until the chapter's clock ran out) */
 	if (goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING) {
 		for (i = facts->n_quests; i > 0; i--)
-			if (fresh_chapter(&facts->quests[i - 1], memory))
+			if (fresh_chapter(facts, &facts->quests[i - 1], memory))
 				return &facts->quests[i - 1];
 	}
 	if (facts->goal_uid != 0) {
@@ -1468,7 +1479,7 @@ lf_brain_decide(
 		/* a level the story waits for, or the level work running; and the
 		 * story's people tried out below level 9 (its chapters open by
 		 * level, S0000999, without saying so): work that levels first */
-		if (goal->kind != LF_BRAIN_GOAL_PLAY && !fresh_chapter(quest, memory) &&
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && !fresh_chapter(facts, quest, memory) &&
 		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)))
