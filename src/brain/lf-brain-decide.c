@@ -913,8 +913,10 @@ cure_stages(
 		return FALSE;
 	}
 	/* the cure refused in a temple today (its price is more than the
-	 * purse: a temple's quality and the holidays set it): not again today */
-	if (facts->in_temple && memory->cure_refused_day == facts->day)
+	 * purse: a temple's quality and the holidays set it): not again
+	 * today, nor a walk back into it (a run went in and out of a temple
+	 * thousands of times in an hour) */
+	if (memory->cure_refused_day == facts->day)
 		return FALSE;
 	if (facts->in_temple) {
 		decide(action, LF_BRAIN_ACTION_CURE, NULL, NULL, 0, "%d diseases: the temple's cure", facts->diseases);
