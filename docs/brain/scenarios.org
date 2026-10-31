@@ -8,7 +8,7 @@
 
 * What they are
 
-Each =tests/brain/*.lua= names a goal and the checks of one certification ([[file:../testing/certification.org][testing/certification.org]]): the brain plays the goal from a new game, and when it says it is done the scenario checks the same end states.  The scenario plays nothing itself: the harness's actions refuse while the brain plays, and no task is set by hand.  The shared driver is =tests/brain/lib/brain.lua= (=brain.run(goal, opts)=: god mode as the certification, a =before()= for a service's price, the =check()=, a tick limit); =tests/brain/run-scenario.sh= runs one item (=SCRIPT:SEED=) live or as a replay.
+Each =tests/brain/*.lua= names a goal and the checks of one certification ([[file:../testing/certification.org][testing/certification.org]]): the brain plays the goal from a new game, and when it says it is done the scenario checks the same end states.  The scenario plays nothing itself: the harness's actions refuse while the brain plays, and no task is set by hand.  The shared driver is =tests/brain/lib/brain.lua= (=brain.run(goal, opts)=: god mode as the certification, a =before()= for a service's price, the =check()=, a tick limit: 80 million for the story's goals, whose runs passed 20 million still playing the later chapters, 20 million for the others); =tests/brain/run-scenario.sh= runs one item (=SCRIPT:SEED=) live or as a replay.
 
 #+begin_src sh
 make test-brain-certify                                            # every scenario, seed 1, live model

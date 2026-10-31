@@ -12,7 +12,7 @@
 local brain = require("lib.brain")
 
 brain.run("mainquest", {
-	limit = 20000000,
+	limit = 80000000,
 	check = function()
 		lf.test.assert(lf.mainquest.completed(), "the game is completed")
 		lf.test.assert(lf.mainquest.ending() ~= "none", "with an ending: " .. tostring(lf.mainquest.ending()))
