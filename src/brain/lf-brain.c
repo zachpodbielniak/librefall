@@ -888,6 +888,13 @@ ended(
 	/* the time let pass for a streak: once at each multiple */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && action->why != NULL && strstr(action->why, "failures in a row") != NULL)
 		memory->streak_waited = memory->fail_streak;
+	/* walks in the streets that ended stuck (a closed yard): counted until
+	 * a walk or a trip arrives (lf_brain_decide()'s "walled-in") */
+	if (counts_tries(action->kind) && error != NULL && self->facts.space == LF_SPACE_EXTERIOR &&
+	    self->facts.in_town && (strstr(error->message, "stuck") != NULL || strstr(error->message, "no path") != NULL))
+		memory->street_stuck++;
+	else if (error == NULL && (counts_tries(action->kind) || action->kind == LF_BRAIN_ACTION_TRAVEL))
+		memory->street_stuck = 0;
 	/* a wait is no action going through: the streak goes on over it */
 	if (error != NULL)
 		memory->fail_streak++;

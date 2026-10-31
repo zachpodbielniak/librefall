@@ -57,6 +57,10 @@ G_BEGIN_DECLS
 /* the stalls on one run (its objective tried out, time let pass) before
  * the waits are a whole day each */
 #define LF_BRAIN_STALLS_FOR_DAYS (3)
+
+/* stalls on one objective before the next pick leaves it out while
+ * another of its quest is open (lf-brain-ask.c ask_objective()) */
+#define LF_BRAIN_STALLS_SWITCH (2)
 /* the stalls (or a trap the save at the door got the player out of)
  * after which the objective is given up: no more tries, the waits
  * outside until the quest's clock ends the run */
@@ -76,6 +80,10 @@ G_BEGIN_DECLS
 #define LF_BRAIN_FAIL_STREAK_RELOAD (4 * LF_BRAIN_FAIL_STREAK_WAIT)
 /* "no path" inside this many times in a row: the save at the door is loaded */
 #define LF_BRAIN_TRAPPED (10)
+
+/* walks in a town's streets that failed stuck in a row before a trip to
+ * the town itself sets the player down at its gate */
+#define LF_BRAIN_STREET_STUCK (4)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
 #define LF_BRAIN_MAX_IDLE_WAITS (400)
 /* walks to a tavern's door that failed in a row before a wait goes on
@@ -271,6 +279,7 @@ typedef struct {
 	gint     rank;
 	gint     reputation;
 	gboolean can_join;
+	gboolean beast_form;      /* a lycanthrope in beast form (nobody answers it) */
 	gboolean in_hall;         /* inside the goal's guild hall */
 	gboolean has_hall;        /* the town the player is in has the guild's hall */
 	gboolean hall_open;       /* the hall is open at this hour */
@@ -384,6 +393,7 @@ typedef enum {
 	LF_BRAIN_ACTION_BUY_SPELL, /* a standard spell (target its name) bought in the Mages Guild hall the player is in */
 	LF_BRAIN_ACTION_CURE,     /* the temple the player is in cures every disease (its price) */
 	LF_BRAIN_ACTION_BUY_WEAPON, /* the best weapon (the kind in hand, the hardest blow) of material number or better in the shop the player is in, bought and held */
+	LF_BRAIN_ACTION_HUMAN_FORM, /* a lycanthrope in beast form changes back (nobody talks to the beast) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -434,6 +444,7 @@ typedef struct {
 	gint        need_metal;   /* the best material a foe met needed (a wraith's silver), 0 none */
 	gint        weapon_day;   /* the day a shop was tried for such a weapon, -1 */
 	guint       reloads;
+	guint       street_stuck; /* walks in a town's streets that ended stuck or with no path since one arrived (LF_BRAIN_STREET_STUCK) */
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */

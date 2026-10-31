@@ -340,17 +340,38 @@ ask_objective(
 	g_autofree gchar *question = NULL;
 	g_autofree gchar *key = NULL;
 	g_autofree gchar *sig_key = NULL;
+	const LfBrainMemory *memory = lf_brain_get_memory(self);
 	const gchar *pick;
+	guint pass;
 	guint i;
 
 	options = g_ptr_array_new();
 	signature = g_string_new(NULL);
-	for (i = 0; i < quest->n_objs; i++) {
-		if (!quest->objs[i].sited ||
-		    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
-			continue;
-		g_ptr_array_add(options, (gpointer)quest->objs[i].text);
-		g_string_append_printf(signature, "%s\n", quest->objs[i].text);
+	/* an objective stalled on LF_BRAIN_STALLS_SWITCH times (time let pass
+	 * for it and nothing moved: a queen talked to whose talk opens nothing
+	 * yet) is left out while another is open; the list changed, the model
+	 * is asked again */
+	for (pass = 0; pass < 2 && options->len < 2; pass++) {
+		g_ptr_array_set_size(options, 0);
+		g_string_truncate(signature, 0);
+		for (i = 0; i < quest->n_objs; i++) {
+			g_autofree gchar *stall_key = g_strdup_printf("stall:%s", quest->objs[i].text);
+
+			if (!quest->objs[i].sited ||
+			    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
+				continue;
+			if (pass == 0 && memory != NULL &&
+			    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) >= LF_BRAIN_STALLS_SWITCH)
+				continue;
+			g_ptr_array_add(options, (gpointer)quest->objs[i].text);
+			g_string_append_printf(signature, "%s\n", quest->objs[i].text);
+		}
+		/* one left: it is the pick, no question */
+		if (pass == 0 && options->len == 1 && quest->n_objs > 1) {
+			key = g_strdup_printf("%" G_GUINT64_FORMAT, quest->uid);
+			g_hash_table_replace(judgments->picks, g_strdup(key), g_strdup(g_ptr_array_index(options, 0)));
+			return;
+		}
 	}
 	if (options->len < 2)
 		return;

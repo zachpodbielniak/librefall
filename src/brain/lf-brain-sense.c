@@ -499,9 +499,12 @@ sense_pack_weapon(
 
 	facts->pack_weapon = 0;
 	facts->loot_value = 0;
+	facts->beast_form = FALSE;
 	player = lf_session_get_player(session);
 	if (player == NULL)
 		return;
+	facts->beast_form = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                    lf_curses_is_transformed(lf_entity_get_effects(LF_ENTITY(player)));
 	table = lf_entity_get_equipment(LF_ENTITY(player));
 	/* the loot a store buys: weapons and armour carried and not worn
 	 * (the weapon put away for a fist fight is kept), none stolen
@@ -519,6 +522,38 @@ sense_pack_weapon(
 	}
 	if (memory->stowed != 0)
 		return;
+	/* a weapon in hand that a foe met does not feel (a wraith wants
+	 * silver) while one that it does is carried: that one in hand (a run
+	 * carried a silver battle axe, an elven mace and a mithril broadsword
+	 * past a wraith that blocked every trip for days, trying to buy one) */
+	if (table != NULL && memory->need_metal > 0 &&
+	    (lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) != NULL ||
+	     lf_equip_table_get_item(table, LF_EQUIP_SLOT_LEFT_HAND) != NULL)) {
+		LfItem *held = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
+		gint held_material = held != NULL && lf_item_is_weapon(held) ? lf_item_get_material(held) : -1;
+
+		if (held_material >= memory->need_metal)
+			return;
+		for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+			LfItem *item = lf_item_collection_get_item(items, i);
+			g_autofree gchar *key = NULL;
+			gint damage;
+
+			if (item == NULL || !lf_item_is_weapon(item) || lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_BOW ||
+			    lf_item_get_material(item) < memory->need_metal ||
+			    lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE)
+				continue;
+			key = g_strdup_printf("equip:%" G_GINT64_FORMAT, (gint64)lf_item_get_uid(item));
+			if (g_hash_table_contains(memory->asked, key))
+				continue;
+			damage = lf_formulas_weapon_template_max_damage(lf_item_get_template_index(item));
+			if (damage > best_damage) {
+				best_damage = damage;
+				facts->pack_weapon = (gint64)lf_item_get_uid(item);
+			}
+		}
+		return;
+	}
 	if (table == NULL || lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) != NULL ||
 	    lf_equip_table_get_item(table, LF_EQUIP_SLOT_LEFT_HAND) != NULL)
 		return;

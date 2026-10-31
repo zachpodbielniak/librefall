@@ -118,7 +118,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "human-form", "done", "fail"
 };
 
 const gchar *
@@ -1280,6 +1280,28 @@ lf_brain_decide(
 		       memory->fail_streak);
 		return "trapped";
 	}
+	/* in a town's streets, the walks ending stuck or with no path (a
+	 * closed yard behind The Feather and Goat in Daggerfall, where its
+	 * exit leaves a player who went in from the yard; its low wall is no
+	 * way the walker finds): a trip to the town itself, as a player would
+	 * take one, sets the player down at its gate */
+	if (facts->n_foes == 0 &&
+	    ((facts->space == LF_SPACE_EXTERIOR && facts->in_town) || facts->in_tavern) && facts->location != NULL &&
+	    *facts->location != '\0' && memory->street_stuck >= LF_BRAIN_STREET_STUCK) {
+		/* by night the streets' ghosts refuse the trip: the morning first,
+		 * in the tavern */
+		if (facts->night && facts->in_tavern) {
+			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 8, "walled in by night: the morning, for a trip to the gate");
+			return "walled-in";
+		}
+		if (facts->night) {
+			wait_for(facts, memory, 8, "walled in by night: the morning, for a trip to the gate", action);
+			return "walled-in";
+		}
+		decide(action, LF_BRAIN_ACTION_TRAVEL, facts->location, facts->region, 0,
+		       "walled in (%u walks stuck): a trip to %s's gate", memory->street_stuck, facts->location);
+		return "walled-in";
+	}
 	/* nothing went through for long, the waits between did not help (a
 	 * foe wedged against the player, a corner the walker cannot leave):
 	 * the save of the last stage, as a player would load it */
@@ -1351,6 +1373,13 @@ lf_brain_decide(
 		}
 		decide(action, LF_BRAIN_ACTION_REPLY, judgments->answer, NULL, 0, "answered '%s'", judgments->answer);
 		return "question";
+	}
+	/* a lycanthrope in beast form: back to the human form first, nobody
+	 * answers the beast ("You get no response": a run met a queen who
+	 * turned it away for days, a werewolf by day) */
+	if (facts->beast_form) {
+		decide(action, LF_BRAIN_ACTION_HUMAN_FORM, NULL, NULL, 0, "back to the human form");
+		return "human-form";
 	}
 	/* empty hands and a weapon in the pack (a new character): in hand */
 	if (facts->pack_weapon != 0) {

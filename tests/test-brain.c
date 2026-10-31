@@ -748,6 +748,32 @@ test_level_work_here(
 	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
 }
 
+/* a lycanthrope in beast form changes back first; walled in a town's
+ * streets, a trip to its gate (by night the morning first) */
+static void
+test_beast_and_walled_in(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_ENTER);
+	f->facts.focus = 4;
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Daggerfall");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.beast_form = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_HUMAN_FORM);
+	f->facts.beast_form = FALSE;
+	f->memory.street_stuck = LF_BRAIN_STREET_STUCK;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
+	f->facts.night = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+}
+
 /* the story in Privateer's Hold: out of it, unless a quest's work lies
  * there (S0000013, the parchment in the Hold) */
 static void
@@ -1128,6 +1154,7 @@ main(
 	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
 	g_test_add("/brain/hold-work", Fx, NULL, fx_setup, test_hold_work, fx_teardown);
 	g_test_add("/brain/level-work-here", Fx, NULL, fx_setup, test_level_work_here, fx_teardown);
+	g_test_add("/brain/beast-and-walled-in", Fx, NULL, fx_setup, test_beast_and_walled_in, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);

@@ -592,6 +592,31 @@ step_buy_spell(
 	return TRUE;
 }
 
+/* a lycanthrope's change back to the human form (DFU MorphSelf) */
+static gboolean
+step_human_form(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfPlayer *player = lf_session_get_player(lf_brain_get_session(self));
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+
+	(void)arg;
+	(void)number;
+	if (effects == NULL || !lf_curses_is_transformed(effects)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "human-form: not in beast form");
+		return FALSE;
+	}
+	if (!lf_curses_shapechange(effects, FALSE)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "human-form: the change did not take");
+		return FALSE;
+	}
+	g_message("brain: back to the human form");
+	return TRUE;
+}
+
 /* every disease cured by the temple the brain stands in, at its price
  * (lf_guild_manager_cure(): the guild's service rule, the gold) */
 static gboolean
@@ -1458,6 +1483,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_BUY_SPELL:
 		push_internal(hands, "buy-spell", step_buy_spell, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_HUMAN_FORM:
+		push_internal(hands, "human-form", step_human_form, NULL, 0);
 		break;
 	case LF_BRAIN_ACTION_CURE:
 		push_internal(hands, "cure", step_cure, NULL, 0);
