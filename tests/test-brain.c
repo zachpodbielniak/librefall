@@ -900,6 +900,15 @@ test_chapter_before_level_work(
 	chapter->n_objs++;
 	(void)decide(f);
 	g_assert_cmpint(f->action.number, !=, 25);
+	/* an open chapter tried out, no level work running: time passes
+	 * where the player is (Helseth's "meet me tomorrow"), no trip to the
+	 * guild's town */
+	chapter->n_objs--;
+	f->facts.goal_uid = 0;
+	f->facts.goal_status = 0;
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("25:S.01:%d", (gint)LF_QUEST_OBJECTIVE_DELIVER),
+	                     GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
 }
 
 /* =========================================================================

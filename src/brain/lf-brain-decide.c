@@ -1108,24 +1108,32 @@ is_chapter(const LfBrainQuest *quest)
 
 /* a chapter whose objective has not been tried LF_BRAIN_OBJECTIVE_TRIES
  * times: its clock runs, it is played before any level work */
+/* a chapter with an objective, not waiting for a level ("Queen Akorithi
+ * awaits": its deliveries listed ahead of "Reach level 7" are not played
+ * before it, its people turn the player away until then) */
+static gboolean
+open_chapter(
+	const LfBrainFacts *facts,
+	const LfBrainQuest *quest
+){
+	guint j;
+
+	if (!is_chapter(quest) || !quest->has_objective)
+		return FALSE;
+	for (j = 0; j < quest->n_objs; j++)
+		if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL && quest->objs[j].total > facts->level)
+			return FALSE;
+	return TRUE;
+}
+
 static gboolean
 fresh_chapter(
 	const LfBrainFacts  *facts,
 	const LfBrainQuest  *quest,
 	const LfBrainMemory *memory
 ){
-	guint j;
-
-	if (!is_chapter(quest) || !quest->has_objective ||
-	    lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)
-		return FALSE;
-	/* a chapter that waits for a level ("Queen Akorithi awaits": its
-	 * deliveries listed ahead of "Reach level 7") is not played before it:
-	 * its people turn the player away until then */
-	for (j = 0; j < quest->n_objs; j++)
-		if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL && quest->objs[j].total > facts->level)
-			return FALSE;
-	return TRUE;
+	return open_chapter(facts, quest) &&
+	       lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) < LF_BRAIN_OBJECTIVE_TRIES;
 }
 
 /* the goal's run (the guild's work, the initiation, the letter's quest) */
@@ -1479,7 +1487,11 @@ lf_brain_decide(
 		/* a level the story waits for, or the level work running; and the
 		 * story's people tried out below level 9 (its chapters open by
 		 * level, S0000999, without saying so): work that levels first */
-		if (goal->kind != LF_BRAIN_GOAL_PLAY && !fresh_chapter(facts, quest, memory) &&
+		/* an open chapter tried out is not sent to the level work (its
+		 * stalls let time pass where the player is: Helseth's "meet me
+		 * tomorrow" sent a run 60 days on foot to Daggerfall's guild and
+		 * back, and the courier's clock ran out) */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && !open_chapter(facts, quest) &&
 		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES)))
