@@ -308,6 +308,7 @@ typedef struct {
 	gint     need_metal;      /* the material a hostile foe near needs that the weapon is not, 0 none */
 	gboolean has_temple;      /* the town the player is in has one */
 	gint     diseases;        /* the diseases the player carries (a lycanthrope's infection is one) */
+	gint     poisons;         /* the poisons working on the player (a trap's, a foe's blade) */
 	gboolean has_mages_hall;  /* the town the player is in has one */
 	gboolean has_levitate;    /* the spellbook holds a spell that levitates */
 	gint     levitate_price;  /* the Mages Guild's price of the standard Levitate, 0 unknown */

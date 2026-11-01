@@ -27,7 +27,7 @@ Every tick of the session (=LF_HOOK_PRE_UPDATE=, after the agent and the control
    - *act* (=lf-brain-act.c=): the action's steps start.
 3. *Remember.*  The outcome goes into =LfBrainMemory=: the tries of each objective (by run, task and kind), the foes a fight could not finish (by id, and by name for six game hours: a ghost no blade hurts), the waits with nothing to do, a rest refused in the streets, the people asked for work, the passers-by tried for a crime, the deaths.
 
-The stage changes are saved to the slot =brain= (no foe near, alive): a death loads it.
+The stage changes are saved to the slot =brain= (no foe near, alive, no poison working): a death loads it.  A poison is never saved: in Direnni Tower a trap's three poisons were saved on a player with 4 of 11 health, and every load died within seconds.  The entry save (=brain-entry=) follows the same rule.
 
 * Holding the game for an answer
 

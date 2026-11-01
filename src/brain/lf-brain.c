@@ -1189,7 +1189,10 @@ ended(
 }
 
 /* the game saved to @slot: the brain's at a new stage (a death loads
- * it), the entry's at the door of a dungeon or building */
+ * it), the entry's at the door of a dungeon or building.  Never with a
+ * foe near, dead, or poisoned: in Direnni Tower a trap's three poisons
+ * were saved working on a player with 4 of 11 health, and every load
+ * died within seconds and loaded the same save again */
 static void
 save_to(
 	LfBrain     *self,
@@ -1199,7 +1202,7 @@ save_to(
 	g_autoptr(GError) error = NULL;
 	g_autoptr(JsonNode) result = NULL;
 
-	if (self->facts.n_foes > 0 || self->facts.dead || !self->facts.have_world)
+	if (self->facts.n_foes > 0 || self->facts.dead || self->facts.poisons > 0 || !self->facts.have_world)
 		return;
 	params = json_object_new();
 	json_object_set_string_member(params, "slot", slot);

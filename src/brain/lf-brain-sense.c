@@ -1116,6 +1116,10 @@ lf_brain_sense(
 	facts->diseases = lf_entity_get_effects(LF_ENTITY(player)) != NULL ?
 	                  (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
 	                                                        LF_BUNDLE_TYPE_DISEASE) : 0;
+	/* the poisons working (a save taken under them may load a death) */
+	facts->poisons = lf_entity_get_effects(LF_ENTITY(player)) != NULL ?
+	                 (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                       LF_BUNDLE_TYPE_POISON) : 0;
 	/* a Mages Guild in this town (it sells spells to anyone) */
 	facts->has_mages_hall = FALSE;
 	if (facts->in_town) {
