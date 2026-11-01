@@ -503,6 +503,9 @@ step_buy_weapon(
 	return TRUE;
 }
 
+/* the longest loiter a wait asks for at once (enhancements.loiter-limit-hours' default) */
+#define WAIT_TURN (3)
+
 /* a trip the foes about keep refusing, on no quest's way: a walk this far away from them */
 #define LONG_WALK_AWAY (150.0f)
 
@@ -1467,9 +1470,18 @@ lf_brain_act(
 		hours = ((gint)action->number - now + 24) % 24;
 		if (hours <= 0)
 			hours = 1;
-		params = params_int("hours", hours);
-		json_object_set_string_member(params, "mode", "loiter");
-		push_command(hands, "rest", params);
+		/* loitering stops at its limit (three hours, DFU's enhancement):
+		 * the hours asked for in turns of at most WAIT_TURN, so a day's
+		 * wait is a day (a stalled objective was tried again every three
+		 * hours, each try a dungeon's mechanism search) */
+		while (hours > 0) {
+			gint turn = MIN(hours, WAIT_TURN);
+
+			params = params_int("hours", turn);
+			json_object_set_string_member(params, "mode", "loiter");
+			push_command(hands, "rest", params);
+			hours -= turn;
+		}
 		break;
 	}
 	case LF_BRAIN_ACTION_READ:

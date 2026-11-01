@@ -81,7 +81,7 @@ An action is a short list of steps (=lf-brain-act.c=), each a command of the con
 |--------+-------|
 | =LEAVE=, =FLEE= | =exit= |
 | =TRAVEL= | =travel place region= (the travel map) |
-| =WAIT= | =rest hours mode=loiter= (refused away from a town: =wait 300=) |
+| =WAIT= | =rest hours mode=loiter=, in turns of at most three hours (loitering stops at =enhancements.loiter-limit-hours=: a day's wait was three hours, and a stalled objective was tried again after each) (refused away from a town: =wait 300=) |
 | =REST= | =rest 12 until-healed= |
 | =FIGHT= | =fight radius=20= |
 | =CAST= | =face FOE=, =cast SPELL target=FOE= |
