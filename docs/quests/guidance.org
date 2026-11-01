@@ -41,7 +41,7 @@ Sites: places as bound; a person, item or foe where the run's last completed =pl
 
 * The log
 
-A condition whose task changes nothing in the quest is no objective: no other action names the task (a "when", a "clear", a "pc at"'s set) and it has actions of its own that all only speak or play a sound (a task without actions may be read by name, as the main quest's =S.03=; =O0A0AL00='s "injured foe" is a line of the guard's, not a step of the initiation).
+A condition whose task changes nothing in the quest is no objective: no other action names the task (a "when", a "clear", a "pc at"'s set) and it has actions of its own that all only speak or play a sound, or a condition carrying its own message and nothing more (a task without actions may be read by name, as the main quest's =S.03=; =O0A0AL00='s "injured foe" is a line of the guard's, not a step of the initiation; =S0000002='s "injured _battlemage_ saying 1025" too).  A muted person is never an objective's person: a muted person ignores clicks (=S0000002= mutes Helseth and King Eadwyre once the reply is delivered, and the brain took the parchment to Eadwyre a hundred times).
 
 The log lists every active run (started, not finished, not a held offer) that has a journal step, or an objective that is more than being somewhere (a person to speak with, an item, a foe), so the story's background watchers (=S0000999= before it logs, =S0000977= waiting for the player in Daggerfall by night) stay out of it, while Brisienna's letter quest, whose journal step is removed once the Hold is left, stays in with "Speak with Lady Brisienna".  =lf_quest_guidance_list(filter, sort, search)= gives =LfQuestLogItem= rows:
 

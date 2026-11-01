@@ -297,9 +297,9 @@ arg_task(
 }
 
 /* a task whose setting changes nothing in the quest: no action names it
- * (a "when", a "clear", a "pc at"'s set) and its own actions only speak
- * or play a sound (O0A0AL00's "injured foe": a line of the guard's, not
- * a step of the initiation) */
+ * (a "when", a "clear", a "pc at"'s set) and its own actions, or its
+ * conditions' messages, only speak or play a sound (O0A0AL00's "injured
+ * foe": a line of the guard's, not a step of the initiation) */
 static gboolean
 task_inert(
 	LfQuestRun *run,
@@ -319,8 +319,15 @@ task_inert(
 		for (j = 0; j < other->n_args; j++)
 			if (other->args[j].kind == LF_QUEST_ARG_TASK && other->args[j].index == (gint)task)
 				return FALSE;
-		if (other->task != task || info->is_condition)
+		if (other->task != task)
 			continue;
+		/* a condition's own message ("injured _foe_ saying 1025", S0000002's
+		 * battlemage and knights, whose task does nothing more) speaks too */
+		if (info->is_condition) {
+			if (other->message != 0)
+				speaks = TRUE;
+			continue;
+		}
 		if (other->op != LF_QUEST_OP_SAY && other->op != LF_QUEST_OP_PLAY_SOUND &&
 		    other->op != LF_QUEST_OP_PLAY_SOUND_ONCE)
 			return FALSE;
@@ -342,6 +349,12 @@ resource_usable(
 		return FALSE;
 	r = lf_quest_get_resource(run->quest, (guint)resource);
 	if (r->kind != kind)
+		return FALSE;
+	/* M24: a muted person ignores clicks (QuestResource.SetPlayerClicked),
+	 * so nothing asked of them can be done: S0000002 mutes Helseth and
+	 * King Eadwyre once the reply is delivered, and the brain went on
+	 * taking the parchment to Eadwyre a hundred times */
+	if (kind == LF_QUEST_RESOURCE_PERSON && (run->resources[resource].flags & LF_QUEST_RESOURCE_FLAG_MUTED) != 0)
 		return FALSE;
 	return (run->resources[resource].flags &
 	        (LF_QUEST_RESOURCE_FLAG_HIDDEN | LF_QUEST_RESOURCE_FLAG_DESTROYED)) == 0;

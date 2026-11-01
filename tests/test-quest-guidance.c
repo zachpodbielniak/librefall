@@ -323,6 +323,51 @@ test_objectives_two_items(void)
 	g_assert_true(((const LfQuestObjective *)g_ptr_array_index(objectives, 0))->carried);
 }
 
+/* the courier delivered: the innkeeper muted (a muted person ignores
+ * clicks), and a foe's wound that only speaks (S0000002's battlemage) */
+static const gchar *quest_courier_done =
+	"Quest: TQCOURDN\n"
+	"QRC:\n"
+	"\n"
+	"QuestLogEntry:  [1010]\n"
+	"%qdt: Carry the letter to the innkeeper.\n"
+	"\n"
+	"Message:  1011\n"
+	"Ouch.\n"
+	"\n"
+	"QBN:\n"
+	"Item _plain_ letter\n"
+	"Person _p_ group Innkeeper\n"
+	"Foe _mage_ is 1 Rat\n"
+	"\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\tmute npc _p_\n"
+	"\n"
+	"_given_ task:\n"
+	"\ttoting _plain_ and _p_ clicked\n"
+	"\tend quest\n"
+	"\n"
+	"_hurt_ task:\n"
+	"\tinjured _mage_ saying 1011\n";
+
+/* nothing to do: the muted person's delivery and the speaking wound */
+static void
+test_objectives_muted(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	uid = start_text(machine, quest_courier_done);
+	ticks(machine, 2);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 0);
+}
+
 /* a condition whose task only speaks is no objective */
 static void
 test_objectives_inert(void)
@@ -1596,6 +1641,7 @@ main(
 	g_test_add_func("/quest-guidance/objectives/collect", test_objectives_collect);
 	g_test_add_func("/quest-guidance/objectives/item", test_objectives_item);
 	g_test_add_func("/quest-guidance/objectives/two-items", test_objectives_two_items);
+	g_test_add_func("/quest-guidance/objectives/muted", test_objectives_muted);
 	g_test_add_func("/quest-guidance/objectives/reached", test_objectives_reached);
 	g_test_add_func("/quest-guidance/objectives/inert", test_objectives_inert);
 	g_test_add_func("/quest-guidance/objectives/court", test_objectives_court);
