@@ -1139,6 +1139,18 @@ work_given_up(
 	return GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON;
 }
 
+/* whether the log knows where any of @quest's objectives is */
+static gboolean
+any_sited(const LfBrainQuest *quest)
+{
+	guint j;
+
+	for (j = 0; j < quest->n_objs; j++)
+		if (quest->objs[j].sited)
+			return TRUE;
+	return FALSE;
+}
+
 /* a chapter of the story (S0000xxx but S0000999's list of the courts) */
 static gboolean
 is_chapter(const LfBrainQuest *quest)
@@ -1654,7 +1666,12 @@ lf_brain_decide(
 		    levitate_stages(facts, memory, action))
 			return "levitate";
 		if (quest != NULL) {
-			if (facts->focus != quest->uid) {
+			/* the guidance's focus is the first tracked run with a sited
+			 * objective: a run with none is never the focus, and is
+			 * played as it is (S0000004 in Scourg Barrow: the King of
+			 * Worms is the layout's own, not placed; the brain focused
+			 * on it every tick, 200 000 times) */
+			if (facts->focus != quest->uid && any_sited(quest)) {
 				decide(action, LF_BRAIN_ACTION_FOCUS, quest->title, NULL, (gint64)quest->uid,
 				       "follow %s", quest->title);
 				return "quest";

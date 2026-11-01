@@ -106,6 +106,10 @@ add_quest(
 	quest->step = step;
 	quest->label = g_strdup("the waypoint");
 	quest->distance = 10.0f;
+	/* the log lists the objective, and knows where it is */
+	quest->objs[0].kind = kind;
+	quest->objs[0].sited = TRUE;
+	quest->n_objs = 1;
 	return quest;
 }
 
@@ -609,9 +613,14 @@ test_quest_objectives(
 	quest->site_locked = FALSE;
 	quest->kind = LF_QUEST_OBJECTIVE_DEFEAT;
 
-	/* not the focus: made the focus first */
+	/* not the focus: made the focus first, when the log knows where an
+	 * objective is (the guidance's focus is only ever such a run) */
 	f->facts.focus = 0;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOCUS);
+	/* ... else played as it is (the King of Worms, the layout's own) */
+	quest->objs[0].sited = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DEFEAT);
+	quest->objs[0].sited = TRUE;
 	f->facts.focus = 5;
 
 	/* tried enough while the quest stays as it is: time passes */
