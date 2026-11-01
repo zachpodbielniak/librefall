@@ -1317,10 +1317,10 @@ lf_brain_decide(
 	 * in the pit, six reloads of it went nowhere) */
 	if (facts->space != LF_SPACE_EXTERIOR && memory->fail_streak >= LF_BRAIN_TRAPPED &&
 	    (strstr(memory->last_failed, "no path") != NULL ||
-	     (facts->space == LF_SPACE_DUNGEON && (strstr(memory->last_failed, "stuck") != NULL ||
-	                                           /* (an exit walk that times out again and again:
-	                                            * Evelyrrya Cultus held a run 92 tries) */
-	                                           strstr(memory->last_failed, "timed out") != NULL))) &&
+	     (facts->space == LF_SPACE_DUNGEON && strstr(memory->last_failed, "stuck") != NULL) ||
+	     /* (an exit walk that times out again and again, in a dungeon or a
+	      * building: Evelyrrya Cultus held a run 92 tries, a building 36) */
+	     strstr(memory->last_failed, "exit: timed out") != NULL) &&
 	    memory->reloads < 8) {
 		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u failures): the save at the door",
 		       memory->fail_streak);
