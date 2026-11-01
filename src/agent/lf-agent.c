@@ -180,6 +180,19 @@
 #define MECH_ONTO       (3.0)
 #define MECH_ON         (0.3f)
 
+/* M24: a used mechanism whose object opened a gap in the floor (a tomb's
+ * lid over a shaft, Scourg Barrow's way down) with no route on the mesh:
+ * the box it filled is searched every GAP_STEP for a fall at least
+ * LEAP_LEAST below the feet and at most GAP_FALL, GAP_CLEAR wide every
+ * way; the walker gets within GAP_NEAR (flat) of its middle on the mesh,
+ * then walks into it, climbing a rim in the way (a held walk into a wall
+ * climbs it; a jump against it only hops), for at most GAP_JUMP seconds */
+#define GAP_STEP        (0.25f)
+#define GAP_FALL        (12.0f)
+#define GAP_CLEAR       (0.15f)
+#define GAP_NEAR        (2.5f)
+#define GAP_JUMP        (8.0)
+
 /* M24: a swimmer heads for its corner's floor this much higher, within
  * SWIM_BAND before it rises or dives */
 #define SWIM_ABOVE      (0.3f)
@@ -337,7 +350,12 @@ struct _LfAgent {
 	guint          mech_tries;     /* levers tried in this goal */
 	guint64        mech;           /* the lever walked to, 0 none */
 	gfloat         mech_at[3];     /* the floor it is used from */
-	gint           mech_phase;     /* 1 walking to it, 2 waiting for the motion, 3 for it thrown back */
+	gint           mech_phase;     /* 1 walking to it, 2 waiting for the motion, 3 for it thrown back,
+	                                * 4 walking to a gap it opened, 5 jumping into it */
+	gfloat         mech_lo[3];     /* the box it filled before its use */
+	gfloat         mech_hi[3];
+	gfloat         drop_at[3];     /* the gap's middle (phases 4, 5) */
+	gfloat         drop_from;      /* the feet's height when the jump began */
 	gfloat         mech_goal[3];   /* the goal it is for */
 	gboolean       goal_overhead;  /* a point goal above STEP_HEIGHT: outside, a climb may be the way */
 	gdouble        mech_time;
@@ -1674,6 +1692,111 @@ plan_mechanisms(
 	return TRUE;
 }
 
+/* whether a thin ray down from @x, @top, @z lands on a floor LEAP_LEAST
+ * to GAP_FALL below @feet_y; the landing in @out_land */
+static gboolean
+falls_through(
+	LfCollisionWorld *collision,
+	gfloat            x,
+	gfloat            top,
+	gfloat            z,
+	gfloat            feet_y,
+	gfloat           *out_land
+){
+	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+	LfCollisionHit hit;
+	gfloat origin[3];
+
+	origin[0] = x;
+	origin[1] = top;
+	origin[2] = z;
+	if (!lf_collision_world_raycast(collision, origin, down, top - feet_y + GAP_FALL, &hit))
+		return FALSE;
+	if (hit.position[1] > feet_y - LEAP_LEAST || hit.position[1] < feet_y - GAP_FALL)
+		return FALSE;
+	if (out_land != NULL)
+		memcpy(out_land, hit.position, sizeof(gfloat) * 3);
+	return TRUE;
+}
+
+/*
+ * find_gap:
+ * M24: the mechanism used opened no route on the mesh, but its object
+ * may have uncovered a gap the mesh's samples are too coarse to see (a
+ * tomb's lid over a shaft barely wider than a walker): the box the
+ * object filled before its use (self->mech_lo, mech_hi) is searched for
+ * a point a walker falls through, GAP_CLEAR clear every way, landing on
+ * a floor from which the goal has a route.  The most open one is kept
+ * in self->drop_at.  FALSE when there is none.
+ */
+static gboolean
+find_gap(
+	LfAgent      *self,
+	const gfloat *goal
+){
+	g_autoptr(GError) error = NULL;
+	LfWorld *world = agent_world(self);
+	LfCollisionWorld *collision;
+	LfNavigator *grid;
+	gfloat feet[3];
+	gfloat top;
+	gfloat x;
+	gfloat z;
+	gint best_open = -1;
+
+	if (world == NULL || (collision = lf_world_get_collision(world)) == NULL)
+		return FALSE;
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	top = self->mech_hi[1] + 0.5f;
+	for (x = self->mech_lo[0]; x <= self->mech_hi[0]; x += GAP_STEP) {
+		for (z = self->mech_lo[2]; z <= self->mech_hi[2]; z += GAP_STEP) {
+			g_autofree gfloat *rest = NULL;
+			gfloat land[3];
+			gfloat floor[3];
+			gint open;
+			gint k;
+			guint n;
+
+			if (!falls_through(collision, x, top, z, feet[1], land))
+				continue;
+			/* clear GAP_CLEAR every way, then counted how far beyond */
+			if (!falls_through(collision, x - GAP_CLEAR, top, z, feet[1], NULL) ||
+			    !falls_through(collision, x + GAP_CLEAR, top, z, feet[1], NULL) ||
+			    !falls_through(collision, x, top, z - GAP_CLEAR, feet[1], NULL) ||
+			    !falls_through(collision, x, top, z + GAP_CLEAR, feet[1], NULL))
+				continue;
+			open = 0;
+			for (k = 0; k < 8; k++) {
+				gdouble a = (gdouble)k * G_PI / 4.0;
+
+				if (falls_through(collision, x + (gfloat)sin(a) * GAP_CLEAR * 2.0f, top,
+				                  z + (gfloat)cos(a) * GAP_CLEAR * 2.0f, feet[1], NULL))
+					open++;
+			}
+			if (open <= best_open)
+				continue;
+			/* the landing must lead to the goal */
+			if (!lf_navigator_project_near(grid, land, NULL, 1.0f, floor))
+				continue;
+			if (lf_navigator_get_region(grid, floor) != lf_navigator_get_region(grid, goal) &&
+			    (rest = lf_navigator_find_path(grid, floor, goal, 0, NULL, NULL, NULL, &n, NULL)) == NULL)
+				continue;
+			best_open = open;
+			self->drop_at[0] = x;
+			self->drop_at[1] = feet[1];
+			self->drop_at[2] = z;
+		}
+	}
+	if (best_open < 0)
+		return FALSE;
+	g_debug("agent: the mechanism %" G_GUINT64_FORMAT " opened a gap at (%.1f %.1f %.1f): walked into",
+	        self->mech, (gdouble)self->drop_at[0], (gdouble)self->drop_at[1], (gdouble)self->drop_at[2]);
+	return TRUE;
+}
+
 /*
  * follow_mechanism:
  * One tick of the walk to the lever (the shared walker toward its
@@ -1744,6 +1867,7 @@ follow_mechanism(
 
 			stand(self);
 			face(self, middle);
+			lf_scene_object_get_world_bounds(object, self->mech_lo, self->mech_hi);
 			memset(&result, 0, sizeof(result));
 			(void)lf_activation_activate_object(activation, object, &result, NULL);
 			key = g_new(guint64, 1);
@@ -1753,6 +1877,61 @@ follow_mechanism(
 			        lf_enum_to_nick(LF_TYPE_ACTIVATION_OUTCOME, (gint)result.outcome));
 		}
 		self->mech_phase = 2;
+		self->mech_time = 0.0;
+		return;
+	}
+	/* --- M24: into a gap it opened: the floor beside it, then over the rim --- */
+	if (self->mech_phase == 4) {
+		gfloat near[3];
+		g_autoptr(GError) error = NULL;
+		LfNavigator *grid = world != NULL ? lf_navigator_ensure_for_world(world, &error) : NULL;
+
+		if (grid == NULL || !lf_navigator_project_near(grid, self->drop_at, feet, GAP_NEAR, near))
+			memcpy(near, feet, sizeof(near));
+		self->in_mech = TRUE;
+		(void)follow(self, near, 0.4f, run, delta);
+		self->in_mech = FALSE;
+		if (self->status != LF_AGENT_STATUS_RUNNING)
+			return;
+		if (flat_distance(feet, near) > 0.6f)
+			return;
+		self->mech_phase = 5;
+		self->mech_time = 0.0;
+		self->drop_from = feet[1];
+		return;
+	}
+	if (self->mech_phase == 5) {
+		self->mech_time += delta;
+		if (feet[1] < self->drop_from - LEAP_LEAST) {
+			LfPlayerMotor *motor = lf_session_get_player_motor(self->session);
+
+			/* fell through: once landed, the goal afresh from the floor
+			 * below */
+			stand(self);
+			if (motor != NULL && !lf_player_motor_is_grounded(motor) && self->mech_time < GAP_JUMP * 2.0)
+				return;
+			g_debug("agent: into the gap of %" G_GUINT64_FORMAT ": landed at %.1f", self->mech, (gdouble)feet[1]);
+			stand(self);
+			self->mech = 0;
+			self->mech_phase = 0;
+			reset_walker(self);
+			return;
+		}
+		if (self->mech_time < GAP_JUMP) {
+			face(self, self->drop_at);
+			walk_yaw(self, atan2((gdouble)(self->drop_at[0] - feet[0]), (gdouble)(self->drop_at[2] - feet[2])) *
+			         180.0 / G_PI, 0.0f, FALSE, FALSE);
+			return;
+		}
+		/* never fell: the lever is thrown back, as below */
+		{
+			LfActivationResult result;
+
+			memset(&result, 0, sizeof(result));
+			(void)lf_activation_activate_object(activation, object, &result, NULL);
+		}
+		g_debug("agent: the gap of %" G_GUINT64_FORMAT " was not reached: used again", self->mech);
+		self->mech_phase = 3;
 		self->mech_time = 0.0;
 		return;
 	}
@@ -1781,6 +1960,12 @@ follow_mechanism(
 		 * dungeon stands as it was found (a lift moved away is a way
 		 * lost) */
 		plan(self, self->mech_goal);
+		if (self->path == NULL && !self->path_direct && find_gap(self, self->mech_goal)) {
+			self->mech_phase = 4;
+			self->mech_time = 0.0;
+			reset_walker(self);
+			return;
+		}
 		if (self->path == NULL && !self->path_direct) {
 			LfActivationResult result;
 
