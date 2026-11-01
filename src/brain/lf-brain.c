@@ -954,6 +954,16 @@ ended(
 				guint tries = GPOINTER_TO_UINT(g_hash_table_lookup(memory->tries, key));
 
 				g_hash_table_replace(memory->tries, g_steal_pointer(&key), GUINT_TO_POINTER(tries + 1));
+				/* a court of S0000999's list tried out: a stall of its own
+				 * (the level work takes the waits over, so none counted, and
+				 * a run met Prince Lhotun 125 times while Medora waited) */
+				if (tries + 1 == LF_BRAIN_OBJECTIVE_TRIES && g_strcmp0(quest->quest, "S0000999") == 0 &&
+				    quest->objective != NULL) {
+					g_autofree gchar *stall = g_strdup_printf("stall:%s", quest->objective);
+					guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall));
+
+					g_hash_table_replace(memory->bare_tries, g_steal_pointer(&stall), GUINT_TO_POINTER(stalls + 1));
+				}
 			}
 		}
 	}
