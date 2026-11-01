@@ -2789,7 +2789,17 @@ reachable_way(
 	LfActionSystem *actions = lf_session_get_action_system(session);
 	LfWorld *world = lf_session_get_world(session);
 	LfScene *scene = world != NULL ? lf_world_get_scene(world) : NULL;
-	LfSceneObject *object = scene != NULL ? lf_scene_find_object(scene, load_id) : NULL;
+	LfSceneObject *object;
+
+	/* the mesh's own links: the strict pass walks only; the lax one
+	 * also leaps and jumps; never a one-way drop or a long fall, which
+	 * an approach to a person does not take and which may leave the
+	 * player no way back */
+	if (load_id == LF_NAV_MESH_DROP_ID || lf_nav_mesh_decode_fall(load_id, NULL))
+		return FALSE;
+	if (load_id == LF_NAV_MESH_LEAP_ID || lf_nav_mesh_decode_jump(load_id, NULL, NULL))
+		return query->locks;
+	object = scene != NULL ? lf_scene_find_object(scene, load_id) : NULL;
 
 	if (object == NULL || actions == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
 		return TRUE;
