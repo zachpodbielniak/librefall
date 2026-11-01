@@ -65,6 +65,7 @@ struct _LfTqmWorld {
 	gint             at_type_p2;
 
 	GHashTable      *held;              /* "uid:item" items the player carries */
+	GHashTable      *names;             /* symbol -> the name it binds to, else "<Prefix>-<symbol>" */
 	GPtrArray       *log;               /* strings, see the header */
 	guint            last_prompt;
 };
@@ -91,6 +92,15 @@ lf_tqm_world_set_held(
 	guint64     uid,
 	guint       item,
 	gboolean    held
+);
+
+/* binds every resource of the symbol @symbol to @name (two letters of
+ * one name, as Daggerfall's item names are) */
+void
+lf_tqm_world_name(
+	LfTqmWorld  *self,
+	const gchar *symbol,
+	const gchar *name
 );
 
 /* number of log entries starting with @prefix */

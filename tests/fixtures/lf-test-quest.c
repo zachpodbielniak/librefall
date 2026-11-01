@@ -28,6 +28,7 @@ lf_tqm_world_finalize(GObject *object)
 	self = LF_TQM_WORLD(object);
 	g_hash_table_unref(self->reputation);
 	g_hash_table_unref(self->held);
+	g_hash_table_unref(self->names);
 	g_ptr_array_unref(self->log);
 	G_OBJECT_CLASS(lf_tqm_world_parent_class)->finalize(object);
 }
@@ -51,6 +52,7 @@ lf_tqm_world_init(LfTqmWorld *self)
 		self->attributes[i] = 40;
 	self->gold = 100;
 	self->reputation = g_hash_table_new(g_direct_hash, g_direct_equal);
+	self->names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 	for (i = 0; i < 4; i++)
 		self->environment[i] = -1;
 	self->in_town = TRUE;
@@ -118,6 +120,15 @@ lf_tqm_world_go_nowhere(LfTqmWorld *self)
 	self->here_kind = LF_QUEST_SITE_NONE;
 	self->here_x = -1;
 	self->here_y = -1;
+}
+
+void
+lf_tqm_world_name(
+	LfTqmWorld  *self,
+	const gchar *symbol,
+	const gchar *name
+){
+	g_hash_table_replace(self->names, g_strdup(symbol), g_strdup(name));
 }
 
 void
@@ -325,7 +336,10 @@ w_bind_resource(
 		return FALSE;
 	}
 	g_free(binding->name);
-	binding->name = g_strdup_printf("%s-%s", prefix, r->name);
+	if (g_hash_table_contains(self->names, r->name))
+		binding->name = g_strdup((const gchar *)g_hash_table_lookup(self->names, r->name));
+	else
+		binding->name = g_strdup_printf("%s-%s", prefix, r->name);
 	return TRUE;
 }
 

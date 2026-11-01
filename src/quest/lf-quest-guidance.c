@@ -552,7 +552,10 @@ word_objective(LfQuestObjective *o)
 	}
 }
 
-/* the list holds an objective of the kind and resources already */
+/* the list holds an objective of the kind and resources already.  A
+ * delivery of two items of one name (S0000002: Helseth gives one of two
+ * parchments, each with its own "toting ... and clicked") is carried
+ * when either is: the one listed first is marked so */
 static gboolean
 objective_known(
 	GPtrArray              *list,
@@ -561,14 +564,17 @@ objective_known(
 	guint i;
 
 	for (i = 0; i < list->len; i++) {
-		const LfQuestObjective *o;
+		LfQuestObjective *o;
 
-		o = (const LfQuestObjective *)g_ptr_array_index(list, i);
+		o = (LfQuestObjective *)g_ptr_array_index(list, i);
 		/* court objectives (no resource) differ by their individual */
 		if (o->kind == objective->kind && g_strcmp0(o->resource, objective->resource) == 0 &&
 		    g_strcmp0(o->item, objective->item) == 0 &&
-		    (o->resource != NULL || o->site.faction_id == objective->site.faction_id))
+		    (o->resource != NULL || o->site.faction_id == objective->site.faction_id)) {
+			if (objective->carried)
+				o->carried = TRUE;
 			return TRUE;
+		}
 	}
 	return FALSE;
 }
