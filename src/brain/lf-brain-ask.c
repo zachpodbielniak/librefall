@@ -363,7 +363,11 @@ ask_objective(
 			if (!quest->objs[i].sited || quest->objs[i].undone ||
 			    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
 				continue;
-			if (pass == 0 && memory != NULL &&
+			/* (only S0000999's list of the courts, whose objectives stand
+			 * alone: a chapter's steps go in their order, and a run left
+			 * Nulfaga for Queen Aubk-i, whose talk before Nulfaga's is
+			 * cleared, 110 times) */
+			if (pass == 0 && memory != NULL && g_strcmp0(quest->quest, "S0000999") == 0 &&
 			    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) >= LF_BRAIN_STALLS_SWITCH)
 				continue;
 			g_ptr_array_add(options, (gpointer)quest->objs[i].text);
