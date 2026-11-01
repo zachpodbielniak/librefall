@@ -349,7 +349,7 @@ struct _LfAgent {
 	gdouble        door_wait;      /* seconds before it is used again */
 
 	/* --- mechanisms (M24) --- */
-	GHashTable    *used_mechs;     /* load ids (guint64*) of levers the walker used */
+	GHashTable    *used_mechs;     /* load ids (guint64*) of levers the walker used, this goal */
 	GHashTable    *tried_walls;    /* moving walls (guint64*) gone for this goal (wall_ahead()) */
 	guint          mech_tries;     /* levers tried in this goal */
 	guint64        mech;           /* the lever walked to, 0 none */
@@ -502,6 +502,10 @@ begin(
 	self->mech_tries = 0;
 	self->mech = 0;
 	self->mech_phase = 0;
+	/* M24: the levers used are a goal's: kept for the agent's life, the
+	 * tomb's lid of Scourg Barrow, used on one visit, was never tried on
+	 * the next, and every walk to the King of Worms was "no path" */
+	g_hash_table_remove_all(self->used_mechs);
 	g_hash_table_remove_all(self->tried_walls);
 	g_clear_pointer(&self->mech_plan, g_array_unref);
 	self->mech_planned = FALSE;
