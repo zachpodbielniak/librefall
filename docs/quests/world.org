@@ -77,6 +77,8 @@ Two implementations exist:
 | macros                         | the quest's own ("%qdt" the day the quest started, the pronouns "%g", "%g1", "%g2", "%g2self", "%g3" of its first bound person), then the session's =LfMacros= (=lf_macros_resolve()=), then "%pcn" / "%pcf" |
 | escort faces, foe AI orders    | requests                                                                   |
 
+In a dungeon, =enhancements.reachable-quest-items= (on by default; a librefall deviation) puts a placed item at the first of its item markers, from the one Daggerfall picks on, that the player can walk to from where they stand on arrival (=reachable_marker()=: =lf_navigator_find_path()= with no door crossed that a lock holds, then, failing that, with lesser locks to pick or bash; a door held by magic, a lock of =LF_ACTION_DOOR_MAGIC_LOCK= (20) or more, is never crossed: only an Open spell of that level opens it).  With seed 1 the Underking's agent's item (=S0000010=) fell behind such a door in Castle Llugwych and every brain run stopped there; it now lies at marker 3 of 4 (=tests/play/m24-reachable-quest-item.lua=).  Off, the marker Daggerfall picks is kept.
+
 ** Places
 
 =bind_resource= realises a Place (Daggerfall Unity's =Place.SetResource=):

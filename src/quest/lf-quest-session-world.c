@@ -2769,6 +2769,94 @@ site_markers(
 	return out;
 }
 
+/* the reachable_way() test's session and how lax it is */
+typedef struct {
+	LfSession *session;
+	gboolean   locks;     /* a lesser lock may be picked or bashed on the way */
+} ReachQuery;
+
+/* a way the player may walk on the way to an item's marker: no door held
+ * by magic (a lock of LF_ACTION_DOOR_MAGIC_LOCK or more opens only to an
+ * Open spell of that level), and on the strict pass no locked door at
+ * all; a lever, a leap or a drop is the player's */
+static gboolean
+reachable_way(
+	guint64  load_id,
+	gpointer user_data
+){
+	ReachQuery *query = (ReachQuery *)user_data;
+	LfSession *session = query->session;
+	LfActionSystem *actions = lf_session_get_action_system(session);
+	LfWorld *world = lf_session_get_world(session);
+	LfScene *scene = world != NULL ? lf_world_get_scene(world) : NULL;
+	LfSceneObject *object = scene != NULL ? lf_scene_find_object(scene, load_id) : NULL;
+
+	if (object == NULL || actions == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
+		return TRUE;
+	return lf_action_system_is_open(actions, object) ||
+	       lf_action_system_get_door_lock(actions, object) < (query->locks ? LF_ACTION_DOOR_MAGIC_LOCK : 1);
+}
+
+/*
+ * reachable_marker:
+ * enhancements.reachable-quest-items: from @index on, the first of
+ * @markers the player can walk to from where they stand in the dungeon
+ * (a run's cloak lay in Castle Llugwych behind a door held by magic, a
+ * lock 20 that only a level 20 Open spell opens, and the story stopped
+ * there); @index itself when none is, or the walk is not known.
+ */
+static guint
+reachable_marker(
+	LfQuestSessionWorld  *self,
+	const LfQuestBinding *site,
+	GArray               *markers,
+	guint                 index
+){
+	g_autoptr(GError) error = NULL;
+	gboolean enabled = TRUE;
+	LfNavigator *navigator;
+	LfWorld *world;
+	gfloat feet[3];
+	guint pass;
+	guint k;
+
+	if (self->session == NULL || site->site_kind != LF_QUEST_SITE_DUNGEON || markers->len < 2)
+		return index;
+	g_object_get(lf_session_get_config(self->session), "enhancements-reachable-quest-items", &enabled, NULL);
+	world = lf_session_get_world(self->session);
+	if (!enabled || world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON)
+		return index;
+	navigator = lf_navigator_ensure_for_world(world, &error);
+	if (navigator == NULL)
+		return index;
+	lf_session_get_player_position(self->session, feet);
+	/* first a marker behind no locked door at all (a lesser lock is
+	 * picked or bashed by luck: a run's walk to marker 1 of Castle
+	 * Llugwych stood at one for minutes), then one behind lesser locks */
+	for (pass = 0; pass < 2; pass++) {
+		ReachQuery query;
+
+		query.session = self->session;
+		query.locks = pass == 1;
+		for (k = 0; k < markers->len; k++) {
+			guint at = (index + k) % markers->len;
+			g_autoptr(GError) none = NULL;
+			g_autofree gfloat *path = NULL;
+			guint n = 0;
+
+			path = lf_navigator_find_path(navigator, feet, g_array_index(markers, LfQuestMarker, at).position, 0,
+			                              reachable_way, &query, NULL, &n, &none);
+			if (path != NULL) {
+				if (at != index)
+					g_debug("quest: item marker %u of %u is out of the player's way; marker %u instead%s", index,
+					        markers->len, at, pass == 1 ? " (behind a lesser lock)" : "");
+				return at;
+			}
+		}
+	}
+	return index;
+}
+
 /*
  * where_to_put:
  * QuestMarker selection: marker @marker of the site's (or, -1, the
@@ -2793,6 +2881,8 @@ where_to_put(
 		return;
 	}
 	index = marker >= 0 ? (guint)marker % markers->len : spread % markers->len;
+	if (items)
+		index = reachable_marker(self, site, markers, index);
 	grounded(self, g_array_index(markers, LfQuestMarker, index).position,
 	         site->site_kind == LF_QUEST_SITE_BUILDING, feet);
 }
