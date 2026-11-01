@@ -177,6 +177,10 @@
  * search may bake; seconds the walker keeps walking onto a trigger the
  * feet set off before it gives up on it */
 #define MECH_PLAN_BAKES (48u)
+/* ... and the plans a goal may drop when the walk to a use lost its
+ * route (a climb let go, a trap's fall): the planner runs again from
+ * where the walker landed */
+#define MECH_REPLANS    (3u)
 #define MECH_ONTO       (3.0)
 #define MECH_ON         (0.3f)
 
@@ -363,6 +367,7 @@ struct _LfAgent {
 	GArray        *mech_plan;      /* LfAgentMechStep: the planner's uses (M24), NULL none */
 	guint          mech_step;      /* the use under way */
 	gboolean       mech_planned;   /* the planner ran for this goal */
+	guint          mech_replans;   /* plans dropped for a walk that lost its route, this goal */
 	gboolean       swim_set;       /* M24: the height the swimmer heads for, this tick */
 	gboolean       creep;          /* M24: this tick's walk creeps (off a drop's edge) */
 	gboolean       flight;         /* M24: the player may fly (lf_agent_set_flight()) */
@@ -500,6 +505,7 @@ begin(
 	g_hash_table_remove_all(self->tried_walls);
 	g_clear_pointer(&self->mech_plan, g_array_unref);
 	self->mech_planned = FALSE;
+	self->mech_replans = 0;
 	g_clear_pointer(&self->fly_points, g_free);
 	self->fly_tried = FALSE;
 	self->fly_hops = 0;
@@ -2473,6 +2479,21 @@ follow(
 			return FALSE;
 		if (!self->in_mech && self->mech_tries < MECH_TRIES && find_mechanism(self, goal))
 			return FALSE;
+		/* M24: the walk to a planned use lost its route (in Direnni
+		 * Tower a climb let go and the walker fell to a floor below):
+		 * the plan is dropped and the planner runs from here */
+		if (self->in_mech && self->mech_plan != NULL && self->mech_replans < MECH_REPLANS) {
+			self->mech_replans++;
+			g_debug("agent: the walk to the mechanism %" G_GUINT64_FORMAT " lost its route: planned again (%u of %u)",
+			        self->mech, self->mech_replans, MECH_REPLANS);
+			g_clear_pointer(&self->mech_plan, g_array_unref);
+			self->mech = 0;
+			self->mech_phase = 0;
+			self->mech_planned = FALSE;
+			stand(self);
+			reset_walker(self);
+			return FALSE;
+		}
 		finish(self, LF_AGENT_STATUS_FAILED, "no path");
 		return FALSE;
 	}
