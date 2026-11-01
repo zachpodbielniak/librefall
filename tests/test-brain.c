@@ -848,6 +848,25 @@ test_shedungent_levitate(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
 }
 
+/* Morgiah's letter (S0000004): Scourg Barrow's shaft is flown back up */
+static void
+test_scourg_levitate(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.levitate_price = 400;
+	(void)add_quest(f, 4, "S0000004", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 4;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_true(lf_brain_needs_levitate(&f->facts));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+}
+
 /* a werebeast's bite on the story's goal: a temple's cure by day */
 static void
 test_disease_cure(
@@ -1212,6 +1231,7 @@ main(
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
+	g_test_add("/brain/scourg-levitate", Fx, NULL, fx_setup, test_scourg_levitate, fx_teardown);
 	g_test_add("/brain/hold-work", Fx, NULL, fx_setup, test_hold_work, fx_teardown);
 	g_test_add("/brain/level-work-here", Fx, NULL, fx_setup, test_level_work_here, fx_teardown);
 	g_test_add("/brain/beast-and-walled-in", Fx, NULL, fx_setup, test_beast_and_walled_in, fx_teardown);

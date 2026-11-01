@@ -427,7 +427,11 @@ work_in(
 gboolean
 lf_brain_needs_levitate(const LfBrainFacts *facts)
 {
-	return quest_by_name(facts, "S0000016") != NULL || quest_by_name(facts, "S0000005") != NULL;
+	/* the Crux, Shedungent's door, and Scourg Barrow (S0000004: the way
+	 * to the King of Worms is a shaft under a tomb, no way back up on
+	 * foot; the agent flies back up it) */
+	return quest_by_name(facts, "S0000016") != NULL || quest_by_name(facts, "S0000005") != NULL ||
+	       quest_by_name(facts, "S0000004") != NULL;
 }
 
 /* the player stands in (or outside) the goal's town */

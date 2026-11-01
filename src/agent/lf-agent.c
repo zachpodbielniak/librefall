@@ -196,6 +196,11 @@
 #define GAP_CLEAR       (0.15f)
 #define GAP_NEAR        (2.5f)
 #define GAP_JUMP        (8.0)
+/* ... the gaps fallen through are kept (GAPS_KEPT of them) for a flight
+ * back up (gap_flight()): GAP_OVER over the floor beside it, the rim
+ * cleared */
+#define GAPS_KEPT       (8u)
+#define GAP_OVER        (2.0f)
 
 /* M24: a swimmer heads for its corner's floor this much higher, within
  * SWIM_BAND before it rises or dives */
@@ -303,6 +308,20 @@ G_DEFINE_ENUM_TYPE(LfAgentTravel, lf_agent_travel,
 /* M24: the player held by a paralysis (tick_fight(), on_tick()) */
 static gboolean player_paralyzed(LfAgent *self);
 
+/* M24: a gap fallen through (find_gap()): where, from and to */
+typedef struct {
+	gchar  *location;  /* the dungeon's name */
+	gfloat  rim[3];    /* the floor beside it the walker went in from */
+	gfloat  gap[3];    /* its middle, at the rim's height */
+	gfloat  land[3];   /* where the walker landed */
+} AgentGap;
+
+static void
+agent_gap_clear(gpointer data)
+{
+	g_free(((AgentGap *)data)->location);
+}
+
 struct _LfAgent {
 	GObject        parent_instance;
 
@@ -360,6 +379,10 @@ struct _LfAgent {
 	gfloat         mech_hi[3];
 	gfloat         drop_at[3];     /* the gap's middle (phases 4, 5) */
 	gfloat         drop_from;      /* the feet's height when the jump began */
+	gfloat         drop_rim[3];    /* the floor beside the gap the walker went in from */
+	GArray        *gaps;           /* AgentGap: the gaps fallen through, for a flight back up */
+	gboolean       gap_walk;       /* walking to a gap's landing for the flight up */
+	gfloat         gap_to[3];      /* that landing */
 	gfloat         mech_goal[3];   /* the goal it is for */
 	gboolean       goal_overhead;  /* a point goal above STEP_HEIGHT: outside, a climb may be the way */
 	gdouble        mech_time;
@@ -507,6 +530,7 @@ begin(
 	 * the next, and every walk to the King of Worms was "no path" */
 	g_hash_table_remove_all(self->used_mechs);
 	g_hash_table_remove_all(self->tried_walls);
+	self->gap_walk = FALSE;
 	g_clear_pointer(&self->mech_plan, g_array_unref);
 	self->mech_planned = FALSE;
 	self->mech_replans = 0;
@@ -1807,6 +1831,110 @@ find_gap(
 	return TRUE;
 }
 
+/* the name of the dungeon the walker is in, NULL outside one */
+static const gchar *
+dungeon_name(LfAgent *self)
+{
+	LfWorld *world = agent_world(self);
+
+	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON || lf_world_get_location(world) == NULL)
+		return NULL;
+	return lf_location_get_name(lf_world_get_location(world));
+}
+
+/* M24: a gap fallen through, kept for a flight back up (gap_flight()) */
+static void
+remember_gap(
+	LfAgent      *self,
+	const gfloat *land
+){
+	AgentGap gap;
+
+	if (dungeon_name(self) == NULL)
+		return;
+	if (self->gaps->len >= GAPS_KEPT)
+		g_array_remove_index(self->gaps, 0);
+	memset(&gap, 0, sizeof(gap));
+	gap.location = g_strdup(dungeon_name(self));
+	memcpy(gap.rim, self->drop_rim, sizeof(gap.rim));
+	memcpy(gap.gap, self->drop_at, sizeof(gap.gap));
+	memcpy(gap.land, land, sizeof(gap.land));
+	g_array_append_val(self->gaps, gap);
+}
+
+/*
+ * gap_flight:
+ * M24: a goal with no route, flight on: a gap this dungeon's walker fell
+ * through from the goal's side (Scourg Barrow's tomb shaft, one way on
+ * foot: no climb gets out of it, and the flight search's lattice is too
+ * coarse for it) is flown back up: over its landing, straight up through
+ * it to GAP_OVER over the rim, across to the floor it was entered from.
+ * FALSE when no kept gap serves.
+ */
+static gboolean
+gap_flight(
+	LfAgent      *self,
+	const gfloat *goal
+){
+	g_autoptr(GError) error = NULL;
+	LfWorld *world = agent_world(self);
+	const gchar *here = dungeon_name(self);
+	LfNavigator *grid;
+	gfloat feet[3];
+	guint feet_region;
+	guint i;
+
+	if (!self->flight || here == NULL || world == NULL ||
+	    (grid = lf_navigator_ensure_for_world(world, &error)) == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	feet_region = lf_navigator_get_region(grid, feet);
+	for (i = self->gaps->len; i > 0; i--) {
+		const AgentGap *gap = &g_array_index(self->gaps, AgentGap, i - 1);
+		g_autofree gfloat *rest = NULL;
+		gfloat *points;
+		guint n;
+
+		if (g_strcmp0(gap->location, here) != 0 || feet_region == 0 ||
+		    lf_navigator_get_region(grid, gap->land) != feet_region)
+			continue;
+		if (lf_navigator_get_region(grid, gap->rim) != lf_navigator_get_region(grid, goal) &&
+		    (rest = lf_navigator_find_path(grid, gap->rim, goal, 0, NULL, NULL, NULL, &n, NULL)) == NULL)
+			continue;
+		/* away from its landing: walked there first, then flown */
+		if (flat_distance(feet, gap->land) > 1.0f || fabsf(feet[1] - gap->land[1]) > STEP_HEIGHT) {
+			self->gap_walk = TRUE;
+			memcpy(self->gap_to, gap->land, sizeof(self->gap_to));
+			g_debug("agent: to the landing of the gap at %.1f %.1f %.1f, to fly back up it", (gdouble)gap->gap[0],
+			        (gdouble)gap->gap[1], (gdouble)gap->gap[2]);
+			return TRUE;
+		}
+		self->fly_tried = TRUE;
+		/* the feet, over the landing, up the gap, over the rim, down */
+		points = g_new(gfloat, 15);
+		memcpy(&points[0], feet, sizeof(gfloat) * 3);
+		points[3] = gap->land[0];
+		points[4] = feet[1] + 0.5f;
+		points[5] = gap->land[2];
+		points[6] = gap->gap[0];
+		points[7] = gap->rim[1] + GAP_OVER;
+		points[8] = gap->gap[2];
+		points[9] = gap->rim[0];
+		points[10] = gap->rim[1] + GAP_OVER;
+		points[11] = gap->rim[2];
+		memcpy(&points[12], gap->rim, sizeof(gfloat) * 3);
+		points[13] += 0.1f;
+		g_clear_pointer(&self->fly_points, g_free);
+		self->fly_points = points;
+		self->fly_count = 5;
+		self->fly_index = 1;
+		g_debug("agent: a flight back up the gap at %.1f %.1f %.1f", (gdouble)gap->gap[0], (gdouble)gap->gap[1],
+		        (gdouble)gap->gap[2]);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /*
  * follow_mechanism:
  * One tick of the walk to the lever (the shared walker toward its
@@ -1908,6 +2036,7 @@ follow_mechanism(
 		self->mech_phase = 5;
 		self->mech_time = 0.0;
 		self->drop_from = feet[1];
+		memcpy(self->drop_rim, feet, sizeof(self->drop_rim));
 		return;
 	}
 	if (self->mech_phase == 5) {
@@ -1921,6 +2050,7 @@ follow_mechanism(
 			if (motor != NULL && !lf_player_motor_is_grounded(motor) && self->mech_time < GAP_JUMP * 2.0)
 				return;
 			g_debug("agent: into the gap of %" G_GUINT64_FORMAT ": landed at %.1f", self->mech, (gdouble)feet[1]);
+			remember_gap(self, feet);
 			stand(self);
 			self->mech = 0;
 			self->mech_phase = 0;
@@ -2451,6 +2581,21 @@ follow(
 		fly_tick(self, delta);
 		return FALSE;
 	}
+	/* --- M24: to a gap's landing, then the flight back up it --- */
+	if (self->gap_walk && !self->in_mech) {
+		gboolean there;
+
+		self->in_mech = TRUE;
+		there = follow(self, self->gap_to, 0.5f, run, delta);
+		self->in_mech = FALSE;
+		if (self->status != LF_AGENT_STATUS_RUNNING || !there)
+			return FALSE;
+		self->gap_walk = FALSE;
+		if (!gap_flight(self, goal) || self->fly_points == NULL)
+			self->fly_tried = TRUE;
+		reset_walker(self);
+		return FALSE;
+	}
 	lf_session_get_player_position(self->session, feet);
 	if (flat_distance(feet, goal) <= tolerance && fabsf(feet[1] - goal[1]) < STEP_HEIGHT) {
 		stand(self);
@@ -2479,7 +2624,7 @@ follow(
 			return FALSE;
 		}
 		/* M24: flight on, where nothing else reaches */
-		if (!self->in_mech && !self->fly_tried && plan_flight(self, goal))
+		if (!self->in_mech && !self->fly_tried && (gap_flight(self, goal) || plan_flight(self, goal)))
 			return FALSE;
 		if (!self->in_mech && self->mech_tries < MECH_TRIES && find_mechanism(self, goal))
 			return FALSE;
@@ -3502,6 +3647,7 @@ lf_agent_finalize(GObject *object)
 	g_free(self->autoplay_owner);
 	g_hash_table_unref(self->looted_piles);
 	g_hash_table_unref(self->used_mechs);
+	g_array_unref(self->gaps);
 	g_hash_table_unref(self->tried_walls);
 	g_clear_pointer(&self->fly_points, g_free);
 	g_clear_pointer(&self->flight_spell, g_free);
@@ -3558,6 +3704,8 @@ lf_agent_init(LfAgent *self)
 	self->timeout = LF_AGENT_DEFAULT_TIMEOUT;
 	self->looted_piles = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->used_mechs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->gaps = g_array_new(FALSE, TRUE, sizeof(AgentGap));
+	g_array_set_clear_func(self->gaps, agent_gap_clear);
 	self->tried_walls = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->flight_spell = g_strdup("Levitate");
 	self->ignored_foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, NULL);

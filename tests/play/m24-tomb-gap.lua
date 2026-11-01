@@ -13,7 +13,9 @@
 -- 1. A new game (seed 1); S0000004 started and the Parchment given (S.05).
 -- 2. Into Scourg Barrow; the agent walks to the King of Worms.
 -- 3. He is clicked: the Parchment is delivered (task S.03).
--- Quits 0 when it is.
+-- 4. Out again: the shaft is one way on foot; with Levitate the agent
+--    walks to its landing and flies back up it, then to the exit.
+-- Quits 0 when the player stands outside.
 
 lf.config_set("debug.god-mode", true)
 lf.config_set("ai.navigation", "navmesh")
@@ -41,5 +43,15 @@ lf.spawn(function()
 	lf.test.assert(lf.npc.click(KING), "the King of Worms clicked")
 	lf.wait(2)
 	lf.test.assert(lf.quest.task(uid, "S.03"), "the Parchment delivered")
+	lf.magic.learn(4)
+	lf.agent.set_flight(true)
+	lf.agent.set_timeout(600)
+	lf.agent.exit()
+	local t = 0
+	while lf.agent.busy() and t < 650 do
+		lf.wait(1)
+		t = t + 1
+	end
+	lf.test.assert_eq(lf.world.space(), "exterior", "out of Scourg Barrow (" .. tostring((lf.agent.message())) .. ")")
 	lf.test.quit(0)
 end)
