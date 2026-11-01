@@ -368,6 +368,50 @@ test_objectives_muted(void)
 	g_assert_cmpuint(objectives->len, ==, 0);
 }
 
+/* a letter for a story individual never placed: their court */
+static const gchar *quest_court_letter =
+	"Quest: TQCOURLT\n"
+	"QRC:\n"
+	"\n"
+	"QuestLogEntry:  [1010]\n"
+	"%qdt: Take the letter back to the knight.\n"
+	"\n"
+	"QBN:\n"
+	"Item _plain_ letter\n"
+	"Person _knight_ named Sir_Testalot male\n"
+	"\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\n"
+	"_given_ task:\n"
+	"\ttoting _plain_ and _knight_ clicked\n"
+	"\tend quest\n";
+
+/* the delivery's site is the individual's court (S0000004's parchment
+ * back to Princess Morgiah had none) */
+static void
+test_objectives_court_delivery(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	const LfQuestObjective *o;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	uid = start_text(machine, quest_court_letter);
+	ticks(machine, 2);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 1);
+	o = (const LfQuestObjective *)g_ptr_array_index(objectives, 0);
+	g_assert_cmpint(o->kind, ==, LF_QUEST_OBJECTIVE_DELIVER);
+	g_assert_cmpint(o->site.site_kind, ==, LF_QUEST_SITE_DUNGEON);
+	g_assert_cmpint(o->site.faction_id, ==, 500);
+	g_assert_cmpint(o->site.map_x, ==, 207);
+	g_assert_cmpint(o->site.map_y, ==, 213);
+}
+
 /* a condition whose task only speaks is no objective */
 static void
 test_objectives_inert(void)
@@ -1642,6 +1686,7 @@ main(
 	g_test_add_func("/quest-guidance/objectives/item", test_objectives_item);
 	g_test_add_func("/quest-guidance/objectives/two-items", test_objectives_two_items);
 	g_test_add_func("/quest-guidance/objectives/muted", test_objectives_muted);
+	g_test_add_func("/quest-guidance/objectives/court-delivery", test_objectives_court_delivery);
 	g_test_add_func("/quest-guidance/objectives/reached", test_objectives_reached);
 	g_test_add_func("/quest-guidance/objectives/inert", test_objectives_inert);
 	g_test_add_func("/quest-guidance/objectives/court", test_objectives_court);

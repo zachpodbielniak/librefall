@@ -442,6 +442,24 @@ placed_site(
 	    run->resources[resource].bound &&
 	    run->resources[resource].binding.site_kind != LF_QUEST_SITE_NONE)
 		found = &run->resources[resource].binding;
+	/* M24: a story individual never placed holds court where the main
+	 * quest's table says (S0000004's parchment back to Princess Morgiah:
+	 * "has no site yet", and the brain waited for days) */
+	if (found == NULL && created && resource >= 0 &&
+	    lf_quest_get_resource(run->quest, (guint)resource)->kind == LF_QUEST_RESOURCE_PERSON) {
+		gint faction = lf_quest_get_resource(run->quest, (guint)resource)->person_faction;
+		gint map_x;
+		gint map_y;
+
+		if (faction > 0 && lf_main_quest_get_court(faction, &map_x, &map_y)) {
+			lf_quest_binding_clear(out);
+			out->site_kind = LF_QUEST_SITE_DUNGEON;
+			out->map_x = map_x;
+			out->map_y = map_y;
+			out->faction_id = faction;
+			return TRUE;
+		}
+	}
 	if (found == NULL)
 		return FALSE;
 	lf_quest_binding_clear(out);
