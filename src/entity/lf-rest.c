@@ -410,6 +410,13 @@ pass_hour(
 			finish(self, LF_REST_END_REASON_HEALED);
 			return TRUE;
 		}
+		/* never more than the rest window's hours: a player who cannot
+		 * heal to full (a drained maximum, a curse) rested on an hour a
+		 * tick, and a brain run lost 765 days in a five-minute walk */
+		if (self->hours_passed >= LF_REST_MAX_HOURS) {
+			finish(self, LF_REST_END_REASON_FINISHED);
+			return TRUE;
+		}
 		break;
 	case LF_REST_MODE_LOITER:
 	default:

@@ -292,6 +292,18 @@ gboolean
 lf_player_motor_is_grounded(LfPlayerMotor *self);
 
 /**
+ * lf_player_motor_is_wedged:
+ * @self: an #LfPlayerMotor
+ *
+ * M24: a body whose fall the collision stopped with no walkable floor
+ * under it (a roof's slope against a wall) stands there; this says so.
+ *
+ * Returns: %TRUE when standing only because the body is wedged
+ */
+gboolean
+lf_player_motor_is_wedged(LfPlayerMotor *self);
+
+/**
  * lf_player_motor_get_velocity:
  * @self: an #LfPlayerMotor
  * @velocity: (out caller-allocates) (array fixed-size=3): units per second
@@ -315,6 +327,27 @@ gfloat
 lf_player_motor_get_speed(
 	LfPlayerMotor *self,
 	LfMotorState   state
+);
+
+/**
+ * lf_player_motor_get_jump_reach:
+ * @self: an #LfPlayerMotor
+ * @rise: the landing's height over the take-off, metres (negative: lower)
+ *
+ * M24: how far (flat, metres, from take-off to landing of the feet) a
+ * running jump carries the player onto a floor @rise above or below:
+ * the run speed and the jump's forward push over the time the jump's
+ * own speed and gravity (lf_player_motor's AcrobatMotor port: the
+ * Jumping skill, athleticism and the Jumping spell included) take to
+ * come down to @rise.  The navigation mesh's jump links are judged by
+ * it (#LF_NAV_MESH_JUMP_ID).
+ *
+ * Returns: the reach, 0 when @rise is above the jump's top
+ */
+gfloat
+lf_player_motor_get_jump_reach(
+	LfPlayerMotor *self,
+	gfloat         rise
 );
 
 /**

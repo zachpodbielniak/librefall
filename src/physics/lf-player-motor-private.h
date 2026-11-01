@@ -59,6 +59,7 @@ struct _LfPlayerMotor {
 	gfloat            grounded_time;
 	gboolean          jumping;
 	gboolean          falling;
+	gboolean          wedged;  /* M24: held up by steep faces only (stands) */
 	gfloat            fall_start;
 	gfloat            last_fall;
 	gboolean          running;

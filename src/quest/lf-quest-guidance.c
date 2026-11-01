@@ -296,6 +296,39 @@ arg_task(
 	return action->args[i].index;
 }
 
+/* a task whose setting changes nothing in the quest: no action names it
+ * (a "when", a "clear", a "pc at"'s set) and its own actions only speak
+ * or play a sound (O0A0AL00's "injured foe": a line of the guard's, not
+ * a step of the initiation) */
+static gboolean
+task_inert(
+	LfQuestRun *run,
+	guint       task
+){
+	gboolean speaks;
+	guint i;
+	guint j;
+
+	/* a task without actions of its own may be read by name (the main
+	 * quest's "S.03"): only one that speaks and does nothing else is inert */
+	speaks = FALSE;
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *other = lf_quest_get_action(run->quest, i);
+		const LfQuestOpInfo *info = lf_quest_op_get_info(other->op);
+
+		for (j = 0; j < other->n_args; j++)
+			if (other->args[j].kind == LF_QUEST_ARG_TASK && other->args[j].index == (gint)task)
+				return FALSE;
+		if (other->task != task || info->is_condition)
+			continue;
+		if (other->op != LF_QUEST_OP_SAY && other->op != LF_QUEST_OP_PLAY_SOUND &&
+		    other->op != LF_QUEST_OP_PLAY_SOUND_ONCE)
+			return FALSE;
+		speaks = TRUE;
+	}
+	return speaks;
+}
+
 /* a resource of the run of @kind that is bound and neither hidden nor destroyed */
 static gboolean
 resource_usable(
@@ -336,7 +369,9 @@ resource_name(
  * completed "place npc / item / foe" action; for a person without one,
  * its own binding when that names a site (its home), once a "create
  * npc" of them has run (X0C00Y00's contact is created only when its foe
- * is dead: before that nobody stands there).  FALSE when none.
+ * is dead: before that nobody stands there); for a foe without one that
+ * a "create foe" spawns once a "pc at" sets its task, that place (the
+ * foes come while the player is there: M0B1XY01's den).  FALSE when none.
  */
 static gboolean
 placed_site(
@@ -369,11 +404,62 @@ placed_site(
 		    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
 			found = &run->resources[place].binding;
 	}
+	/* a foe spawned around the player at a place: the place */
+	for (i = 0; found == NULL && resource >= 0 && i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *spawn = lf_quest_get_action(run->quest, i);
+		guint j;
+
+		if (spawn->op != LF_QUEST_OP_CREATE_FOE || arg_resource(spawn, 0) != resource)
+			continue;
+		for (j = 0; found == NULL && j < lf_quest_get_action_count(run->quest); j++) {
+			const LfQuestAction *at = lf_quest_get_action(run->quest, j);
+			gint place;
+
+			if (at->op != LF_QUEST_OP_PC_AT || arg_task(at, 1) != (gint)spawn->task)
+				continue;
+			place = arg_resource(at, 0);
+			if (place >= 0 && (guint)place < lf_quest_get_resource_count(run->quest) &&
+			    run->resources[place].bound &&
+			    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
+				found = &run->resources[place].binding;
+		}
+	}
 	if (found == NULL && created && resource >= 0 &&
 	    lf_quest_get_resource(run->quest, (guint)resource)->kind == LF_QUEST_RESOURCE_PERSON &&
 	    run->resources[resource].bound &&
 	    run->resources[resource].binding.site_kind != LF_QUEST_SITE_NONE)
 		found = &run->resources[resource].binding;
+	if (found == NULL)
+		return FALSE;
+	lf_quest_binding_clear(out);
+	binding_copy_into(out, found);
+	return TRUE;
+}
+
+/* an item's site: the place of its last completed "place item" (not a
+ * person's home: only an item the quest put somewhere) */
+static gboolean
+placed_item_site(
+	LfQuestRun     *run,
+	gint            item,
+	LfQuestBinding *out
+){
+	const LfQuestBinding *found = NULL;
+	guint i;
+
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *action = lf_quest_get_action(run->quest, i);
+		gint place;
+
+		if (action->op != LF_QUEST_OP_PLACE_ITEM || !run->actions[action->index].complete ||
+		    arg_resource(action, 0) != item)
+			continue;
+		place = arg_resource(action, 1);
+		if (place >= 0 && (guint)place < lf_quest_get_resource_count(run->quest) &&
+		    run->resources[place].bound &&
+		    run->resources[place].binding.site_kind != LF_QUEST_SITE_NONE)
+			found = &run->resources[place].binding;
+	}
 	if (found == NULL)
 		return FALSE;
 	lf_quest_binding_clear(out);
@@ -559,8 +645,9 @@ objective_for(
 		}
 	}
 
-	/* --- conditions of a task not set yet --- */
-	if (task_set)
+	/* --- conditions of a task not set yet (and one that would change
+	 * something in the quest) --- */
+	if (task_set || task_inert(run, task))
 		return NULL;
 	o = NULL;
 	switch (action->op) {
@@ -580,6 +667,24 @@ objective_for(
 		if (!resource_usable(run, a, LF_QUEST_RESOURCE_ITEM) ||
 		    !resource_usable(run, b, LF_QUEST_RESOURCE_PERSON))
 			return NULL;
+		/* M24: the item not carried yet and placed somewhere by the quest
+		 * (S0000017: Queen Akorithi's painting in Castle Wayrest): it is
+		 * found there first; the delivery follows once it is carried */
+		if (!lf_quest_world_player_has_item(machine->world, run->quest, run->uid, (guint)a)) {
+			LfQuestBinding where;
+
+			lf_quest_binding_init(&where, NULL);
+			if (placed_item_site(run, a, &where)) {
+				o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_FIND_ITEM);
+				o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+				o->target_name = g_strdup(resource_name(run, a));
+				lf_quest_binding_clear(&o->site);
+				binding_copy_into(&o->site, &where);
+				lf_quest_binding_clear(&where);
+				break;
+			}
+			lf_quest_binding_clear(&where);
+		}
 		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DELIVER);
 		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)b)->name);
 		o->target_name = g_strdup(resource_name(run, b));

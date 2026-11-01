@@ -1957,6 +1957,37 @@ capture_return(
 		point[2] = centre[2] + outward[2] * BUILDING_EXIT_DISTANCE;
 		settle_exterior(self, point);
 		yaw = yaw_of(outward[0], outward[2]);
+		/* M24: a point the player could not walk to from where they
+		 * stood (The Bat and Wolf in Daggerfall: its door record lies
+		 * inside the building, behind the face the player uses, and the
+		 * point fell in a closed pen of its walls nobody could leave):
+		 * back where the player stood, facing away from the door */
+		if (self->has_feet && self->collision != NULL &&
+		    hypotf(self->feet[0] - centre[0], self->feet[2] - centre[2]) < DOOR_NEAR_DISTANCE * 4.0f) {
+			gfloat from[3];
+			gfloat direction[3];
+			gfloat length;
+
+			/* a door used from near it only (a door of a neighbouring
+			 * pixel's town, used from afar, keeps its own way out); at
+			 * the waist, so a step or the door's sill is no wall */
+			from[0] = self->feet[0];
+			from[1] = self->feet[1] + 1.0f;
+			from[2] = self->feet[2];
+			direction[0] = point[0] - from[0];
+			direction[1] = point[1] + 1.0f - from[1];
+			direction[2] = point[2] - from[2];
+			length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+			if (length > 1e-3f) {
+				direction[0] /= length;
+				direction[1] /= length;
+				direction[2] /= length;
+				if (lf_collision_world_raycast(self->collision, from, direction, length, NULL)) {
+					copy3(point, self->feet);
+					yaw = yaw_of(self->feet[0] - centre[0], self->feet[2] - centre[2]);
+				}
+			}
+		}
 	} else if (self->has_feet) {
 		copy3(point, self->feet);
 		yaw = self->has_arrival ? self->arrival.yaw : YAW_NORTH;

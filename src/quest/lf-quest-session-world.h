@@ -343,6 +343,21 @@ lf_quest_session_world_is_quest_item(
 );
 
 /**
+ * lf_quest_session_world_is_delivery_item:
+ * @self: an #LfQuestSessionWorld
+ * @item: an item
+ *
+ * Returns: %TRUE when @item is a running quest's item that the quest
+ *   wants carried to a person (a "toting item and clicked npc"), such as
+ *   a courier's sealed parchment, which its quest may watch being used
+ */
+gboolean
+lf_quest_session_world_is_delivery_item(
+	LfQuestSessionWorld *self,
+	LfItem              *item
+);
+
+/**
  * lf_quest_session_world_get_item_run:
  * @self: an #LfQuestSessionWorld
  * @item: an item

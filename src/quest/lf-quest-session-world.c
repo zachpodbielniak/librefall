@@ -47,6 +47,12 @@
 #include <stdio.h>
 #include <string.h>
 
+/* M24: a quest foe's spawn (spawn_point()): this far from the player,
+ * short of a wall by SPAWN_WALL_GAP, at least SPAWN_MIN out */
+#define SPAWN_DISTANCE (5.0f)
+#define SPAWN_WALL_GAP (0.8f)
+#define SPAWN_MIN      (1.5f)
+
 #define HOOK_OWNER "quest-session-world"
 
 /* mixed into the session seed for the world's own stream ("QUEST") */
@@ -1961,7 +1967,9 @@ adopt_site(
 /*
  * home_site:
  * AssignHomeTown: questors and individuals at home live where the
- * player is; individuals elsewhere wait for "place npc"; everyone else
+ * player is (an individual whose court the main quest's table knows,
+ * there: lf_main_quest_get_court()); individuals elsewhere wait for
+ * "place npc"; everyone else
  * gets a local or remote building of their career's type (a palace for a
  * noble), else a house.
  */
@@ -1981,6 +1989,26 @@ home_site(
 
 	location = current_location(self);
 	if (individual) {
+		gint map_x;
+		gint map_y;
+		guint court_region;
+		guint court_index;
+
+		/* M24: an individual at home whose court the main quest's table
+		 * knows (Nulfaga in Shedungent, the royals in their palaces)
+		 * lives there, not where the player happens to be: S0000005
+		 * sent the brain to speak with Nulfaga in Daggerfall's castle,
+		 * where she never was */
+		if (r->person_at_home && lf_main_quest_get_court(binding->faction_id, &map_x, &map_y) &&
+		    maps(self) != NULL &&
+		    lf_maps_file_find_location_at_map_pixel(maps(self), map_x, map_y, &court_region, &court_index, NULL)) {
+			g_autoptr(LfLocation) court = lf_maps_file_get_location(maps(self), court_region, court_index, NULL);
+
+			if (court != NULL) {
+				bind_location_full(binding, LF_QUEST_SITE_DUNGEON, court, TRUE);
+				return;
+			}
+		}
 		if (r->person_at_home && location != NULL)
 			bind_location_full(binding, LF_QUEST_SITE_EXTERIOR, location, TRUE);
 		return;
@@ -2610,12 +2638,51 @@ spawn_point(
 	guint                index,
 	gfloat              *feet
 ){
-	gfloat angle;
+	LfCollisionWorld *collision;
+	gfloat player[3];
+	guint k;
 
-	lf_session_get_player_position(self->session, feet);
-	angle = (gfloat)index * 1.3f;
-	feet[0] += 5.0f * cosf(angle);
-	feet[2] += 5.0f * sinf(angle);
+	lf_session_get_player_position(self->session, player);
+	collision = lf_session_get_world(self->session) != NULL
+	            ? lf_world_get_collision(lf_session_get_world(self->session)) : NULL;
+	/* M24: in the player's sight, on a floor: SPAWN_DISTANCE out along
+	 * the foe's angle, short of the first wall at the waist, on the floor
+	 * below; another angle when that leaves under SPAWN_MIN (a house's
+	 * small room).  A fixed 5 m put a rat quest's rats and bats in the
+	 * walls of Daggerfall's houses, where no swing or walk reached them */
+	for (k = 0; collision != NULL && k < 8; k++) {
+		LfCollisionHit hit;
+		gfloat angle = (gfloat)index * 1.3f + (gfloat)k * 0.785f;
+		gfloat from[3];
+		gfloat direction[3];
+		gfloat reach = SPAWN_DISTANCE;
+		gfloat probe[3];
+		gfloat height;
+
+		from[0] = player[0];
+		from[1] = player[1] + 1.0f;
+		from[2] = player[2];
+		direction[0] = cosf(angle);
+		direction[1] = 0.0f;
+		direction[2] = sinf(angle);
+		if (lf_collision_world_raycast(collision, from, direction, SPAWN_DISTANCE, &hit))
+			reach = MIN(SPAWN_DISTANCE, hit.distance - SPAWN_WALL_GAP);
+		if (reach < SPAWN_MIN)
+			continue;
+		probe[0] = player[0] + direction[0] * reach;
+		probe[1] = player[1] + 1.0f;
+		probe[2] = player[2] + direction[2] * reach;
+		if (!lf_collision_world_probe_ground(collision, probe, 3.0f, &height) || fabsf(height - player[1]) > 1.5f)
+			continue;
+		feet[0] = probe[0];
+		feet[1] = height;
+		feet[2] = probe[2];
+		return;
+	}
+	/* no collision (tests) or nowhere clear: as before */
+	memcpy(feet, player, sizeof(gfloat) * 3);
+	feet[0] += SPAWN_DISTANCE * cosf((gfloat)index * 1.3f);
+	feet[2] += SPAWN_DISTANCE * sinf((gfloat)index * 1.3f);
 }
 
 /*
@@ -3929,6 +3996,33 @@ lf_quest_session_world_get_item_run(
 	if (out_uid != NULL)
 		*out_uid = uid;
 	return TRUE;
+}
+
+gboolean
+lf_quest_session_world_is_delivery_item(
+	LfQuestSessionWorld *self,
+	LfItem              *item
+){
+	LfQuest *quest;
+	guint64 uid;
+	guint resource;
+	guint i;
+
+	g_return_val_if_fail(LF_IS_QUEST_SESSION_WORLD(self), FALSE);
+	g_return_val_if_fail(LF_IS_ITEM(item), FALSE);
+
+	if (!item_resource_of(self, lf_item_get_uid(item), &uid, &resource))
+		return FALSE;
+	quest = self->machine != NULL ? lf_quest_machine_get_quest(self->machine, uid) : NULL;
+	for (i = 0; quest != NULL && i < lf_quest_get_action_count(quest); i++) {
+		const LfQuestAction *action = lf_quest_get_action(quest, i);
+
+		if (action != NULL && action->op == LF_QUEST_OP_TOTING_ITEM_AND_CLICKED_NPC && action->n_args > 0 &&
+		    (action->args[0].kind == LF_QUEST_ARG_ITEM || action->args[0].kind == LF_QUEST_ARG_RESOURCE) &&
+		    action->args[0].index == (gint)resource)
+			return TRUE;
+	}
+	return FALSE;
 }
 
 /* the entries of a notebook page, each joined with newlines */

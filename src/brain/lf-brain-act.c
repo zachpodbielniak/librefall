@@ -20,6 +20,7 @@
  */
 
 #include "brain/lf-brain-private.h"
+#include "economy/lf-economy-private.h"
 
 #include <math.h>
 #include <string.h>
@@ -266,6 +267,21 @@ step_train(
 	return TRUE;
 }
 
+gboolean
+lf_brain_sellable(
+	LfSession *session,
+	LfItem    *item
+){
+	LfLaw *law;
+
+	if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+		return FALSE;
+	if (lf_item_get_group(item) == LF_ITEM_GROUP_QUEST_ITEMS || lf_item_is_cursed(item) || lf_item_is_locked(item))
+		return FALSE;
+	law = session != NULL ? lf_law_get_for_session(session) : NULL;
+	return law == NULL || !lf_law_is_stolen(law, item);
+}
+
 /* the unworn weapons and armour carried, each sold through the control
  * layer's "sell" (the store's own price, the trade window's rules); the
  * weapon put away for a fist fight is kept */
@@ -291,7 +307,7 @@ step_sell(
 		g_autofree gchar *uid = NULL;
 		BrainStep *sell;
 
-		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+		if (!lf_brain_sellable(session, item))
 			continue;
 		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
 		    (guint64)lf_item_get_uid(item) == lf_brain_get_memory(self)->stowed)
@@ -395,6 +411,246 @@ step_drop(
 	return TRUE;
 }
 
+/* in the shop the brain stands in, the weapon (no bow) of material
+ * @number or better the purse pays for (the kind in hand, then the
+ * hardest blow, then the lower price), keeping
+ * LF_BRAIN_WEAPON_GOLD / 2 back; bought (the shop's own rules,
+ * lf_shop_buy()) and then held (the "equip" command next) */
+static gboolean
+step_buy_weapon(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	BrainHands *hands = hands_of(self);
+	g_autoptr(GPtrArray) basket = NULL;
+	LfItemCollection *stock;
+	LfShop *shop;
+	LfItem *best = NULL;
+	gint best_price = G_MAXINT;
+	gint best_score = -1;
+	gint held_type = -1;
+	gint key;
+	gint gold;
+	guint i;
+
+	(void)arg;
+	/* the kind of weapon in hand: its skill is the one trained */
+	{
+		LfPlayer *player = lf_session_get_player(session);
+		LfEquipTable *table = player != NULL ? lf_entity_get_equipment(LF_ENTITY(player)) : NULL;
+		LfItem *held = table != NULL ? lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) : NULL;
+
+		if (held != NULL && lf_item_is_weapon(held))
+			held_type = (gint)lf_item_get_weapon_type(held);
+	}
+	key = lf_economy_current_building_key(session);
+	shop = key != LF_BUILDING_KEY_NONE && economy != NULL ? lf_economy_get_shop(economy, key) : NULL;
+	if (shop == NULL) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-weapon: not in a shop");
+		return FALSE;
+	}
+	gold = lf_economy_gold_amount(session);
+	stock = lf_shop_get_stock(shop, session);
+	for (i = 0; stock != NULL && i < lf_item_collection_get_count(stock); i++) {
+		LfItem *item = lf_item_collection_get_item(stock, i);
+		gint price;
+
+		if (item == NULL || !lf_item_is_weapon(item) || lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_BOW ||
+		    lf_item_get_material(item) < (gint)number)
+			continue;
+		price = lf_trade_get_price(session, item, LF_TRADE_MODE_BUY, lf_shop_get_quality(shop),
+		                           lf_shop_get_guild_faction(shop));
+		if (price > gold - LF_BRAIN_WEAPON_GOLD / 2)
+			continue;
+		/* the kind in hand first (its trained skill), then the hardest
+		 * blow, then the lower price: a dagger for 12 gold took the place
+		 * of a longsword before */
+		{
+			gint score = ((gint)lf_item_get_weapon_type(item) == held_type ? 1000 : 0) +
+			             lf_formulas_weapon_template_max_damage(lf_item_get_template_index(item));
+
+			if (score > best_score || (score == best_score && price < best_price)) {
+				best = item;
+				best_price = price;
+				best_score = score;
+			}
+		}
+	}
+	if (best == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-weapon: no weapon of material %d the purse pays for",
+		            (gint)number);
+		return FALSE;
+	}
+	basket = g_ptr_array_new();
+	g_ptr_array_add(basket, best);
+	if (!lf_shop_buy(shop, session, basket, error))
+		return FALSE;
+	{
+		g_autofree gchar *name = lf_item_get_name(best);
+		g_autofree gchar *uid = g_strdup_printf("%" G_GUINT64_FORMAT, lf_item_get_uid(best));
+		BrainStep *equip = g_new0(BrainStep, 1);
+
+		g_message("brain: bought %s (material %d) for %d gold", name != NULL ? name : "a weapon",
+		          lf_item_get_material(best), best_price);
+		equip->name = g_strdup("equip");
+		equip->params = params_string("item", uid);
+		g_queue_push_head(&hands->steps, equip);
+	}
+	return TRUE;
+}
+
+/* the longest loiter a wait asks for at once (enhancements.loiter-limit-hours' default) */
+#define WAIT_TURN (3)
+
+/* a trip the foes about keep refusing, on no quest's way: a walk this far away from them */
+#define LONG_WALK_AWAY (150.0f)
+
+/* the Mages Guild's price factor: four times the casting cost (the
+ * spellbook window's buy mode) */
+#define BRAIN_SPELL_PRICE_FACTOR (4)
+
+LfEffectBundleSettings *
+lf_brain_standard_spell(
+	LfSession   *session,
+	const gchar *effect_key,
+	gint        *price
+){
+	LfMagic *magic = lf_session_get_magic(session);
+	LfEffectRegistry *registry = magic != NULL ? lf_magic_get_registry(magic) : NULL;
+	LfSpellsStd *spells = magic != NULL ? lf_magic_get_spells(magic) : NULL;
+	LfPlayer *player = lf_session_get_player(session);
+	guint i;
+
+	if (price != NULL)
+		*price = 0;
+	if (registry == NULL || spells == NULL || player == NULL)
+		return NULL;
+	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
+		const LfSpellRecord *record = lf_spells_std_get_record(spells, i);
+		g_autoptr(LfEffectBundleSettings) spell = NULL;
+		gint points = 0;
+		guint j;
+
+		if (record == NULL || record->name == NULL || record->name[0] == '!')
+			continue;
+		spell = lf_effect_registry_spell_to_bundle_settings(registry, record, LF_BUNDLE_TYPE_SPELL, NULL);
+		if (spell == NULL || spell->effects == NULL)
+			continue;
+		for (j = 0; j < spell->effects->len; j++) {
+			const LfEffectEntry *entry = g_ptr_array_index(spell->effects, j);
+
+			if (entry != NULL && g_strcmp0(entry->key, effect_key) == 0)
+				break;
+		}
+		/* the one effect alone (not a bundle that also harms) */
+		if (j == spell->effects->len || spell->effects->len != 1)
+			continue;
+		lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &points);
+		if (price != NULL)
+			*price = points * BRAIN_SPELL_PRICE_FACTOR;
+		return (LfEffectBundleSettings *)g_steal_pointer(&spell);
+	}
+	return NULL;
+}
+
+/* the standard spell @arg names an effect of (Levitate) bought in the
+ * Mages Guild hall the brain stands in: the guild's own service rule
+ * (lf_guild_manager_check_service(): "buy-spells-mages" is open to
+ * anyone), the gold taken, the spell in the book */
+static gboolean
+step_buy_spell(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfGuildManager *guilds = lf_session_get_guilds(session);
+	LfPlayer *player = lf_session_get_player(session);
+	g_autoptr(LfEffectBundleSettings) spell = NULL;
+	gint faction;
+	gint price;
+
+	(void)number;
+	faction = lf_faction_table_find(lf_session_get_factions(session), "The Mages Guild");
+	if (guilds == NULL || player == NULL ||
+	    !lf_guild_manager_check_service(guilds, session, faction, LF_GUILD_SERVICE_BUY_SPELLS_MAGES, error))
+		return FALSE;
+	spell = lf_brain_standard_spell(session, arg, &price);
+	if (spell == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-spell: no standard spell of %s", arg);
+		return FALSE;
+	}
+	if (lf_entity_get_gold(LF_ENTITY(player)) < price) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "buy-spell: %s costs %d gold", spell->name, price);
+		return FALSE;
+	}
+	lf_entity_set_gold(LF_ENTITY(player), lf_entity_get_gold(LF_ENTITY(player)) - price);
+	lf_spellbook_add_spell(lf_entity_get_spellbook(LF_ENTITY(player)), spell);
+	g_message("brain: bought %s for %d gold", spell->name, price);
+	return TRUE;
+}
+
+/* a lycanthrope's change back to the human form (DFU MorphSelf) */
+static gboolean
+step_human_form(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfPlayer *player = lf_session_get_player(lf_brain_get_session(self));
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+
+	(void)arg;
+	(void)number;
+	if (effects == NULL || !lf_curses_is_transformed(effects)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "human-form: not in beast form");
+		return FALSE;
+	}
+	if (!lf_curses_shapechange(effects, FALSE)) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "human-form: the change did not take");
+		return FALSE;
+	}
+	g_message("brain: back to the human form");
+	return TRUE;
+}
+
+/* every disease cured by the temple the brain stands in, at its price
+ * (lf_guild_manager_cure(): the guild's service rule, the gold) */
+static gboolean
+step_cure(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfGuildManager *guilds = lf_session_get_guilds(session);
+	LfBuildingDirectory *buildings = lf_session_get_buildings(session);
+	LfWorld *world = lf_session_get_world(session);
+	const LfBuildingInfo *info = NULL;
+	LfBuildingKey inside;
+
+	(void)arg;
+	(void)number;
+	if (world != NULL && buildings != NULL && lf_world_get_interior(world, &inside, NULL))
+		info = lf_building_directory_lookup(buildings,
+			lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record));
+	if (guilds == NULL || info == NULL || info->building_type != LF_BUILDING_TYPE_TEMPLE) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "cure: not in a temple");
+		return FALSE;
+	}
+	if (!lf_guild_manager_cure(guilds, session, info->faction_id, info->quality, error))
+		return FALSE;
+	g_message("brain: cured at the temple");
+	return TRUE;
+}
+
 /* a gift at the temple the brain stands in: @arg its name, @number the gold */
 static gboolean
 step_donate(
@@ -478,6 +734,14 @@ step_focus(
 	return TRUE;
 }
 
+static gboolean
+step_check_entered(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+);
+
 /*
  * the door of the building @arg names (a hall of the goal's guild): the
  * nearest static door of the active space whose building's name has
@@ -532,17 +796,27 @@ step_find_door(
 		packed = lf_building_directory_make_key(key->block_x, key->block_y, key->record);
 		info = lf_building_directory_lookup(buildings, packed);
 		display = lf_building_directory_get_display_name(buildings, packed);
-		/* "@tavern": any tavern, the nearest; "@store": a general store
-		 * or a pawn shop (they buy weapons and armour) */
+		/* "@tavern": any tavern, the nearest; "@store": a pawn shop, an
+		 * armourer or a weapon smith (they buy weapons and armour; a
+		 * general store takes no armour: a run carried 119 pieces of it
+		 * into one every day, sold nothing, and could not pay a trip) */
 		if (g_strcmp0(arg, "@tavern") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TAVERN)
+				continue;
+		} else if (g_strcmp0(arg, "@weapons") == 0) {
+			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_WEAPON_SMITH &&
+			                     info->building_type != LF_BUILDING_TYPE_GENERAL_STORE))
+				continue;
+		} else if (g_strcmp0(arg, "@temple") == 0) {
+			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TEMPLE)
 				continue;
 		} else if (g_strcmp0(arg, "@bank") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_BANK)
 				continue;
 		} else if (g_strcmp0(arg, "@store") == 0) {
-			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_GENERAL_STORE &&
-			                     info->building_type != LF_BUILDING_TYPE_PAWN_SHOP))
+			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_PAWN_SHOP &&
+			                     info->building_type != LF_BUILDING_TYPE_ARMORER &&
+			                     info->building_type != LF_BUILDING_TYPE_WEAPON_SMITH))
 				continue;
 		} else if (!((info != NULL && number > 0 && info->faction_id == (gint)number &&
 		       (info->building_type == LF_BUILDING_TYPE_GUILD_HALL || info->building_type == LF_BUILDING_TYPE_TEMPLE)) ||
@@ -557,6 +831,14 @@ candidate:
 		{
 			g_autofree gchar *key = g_strdup_printf("door:%" G_GUINT64_FORMAT,
 			                                        (guint64)lf_scene_object_get_load_id(ref->object));
+			g_autofree gchar *trap = g_strdup_printf("trap:%" G_GUINT64_FORMAT,
+			                                         (guint64)lf_scene_object_get_load_id(ref->object));
+
+			/* a building whose exit walled the player in: never again
+			 * when any of its kind will do ("@tavern"); a building
+			 * named (the goal guild's hall) is the only one */
+			if (arg != NULL && arg[0] == '@' && g_hash_table_contains(lf_brain_get_memory(self)->asked, trap))
+				continue;
 
 			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key)) {
 				if (tried_d < 0.0f || dx * dx + dz * dz < tried_d) {
@@ -608,13 +890,43 @@ candidate:
 	{
 		BrainStep *open = g_new0(BrainStep, 1);
 		BrainStep *walk = g_new0(BrainStep, 1);
+		BrainStep *check = g_new0(BrainStep, 1);
 
+		check->name = g_strdup("entered");
+		check->internal = step_check_entered;
 		open->name = g_strdup("activate");
 		open->params = params_string("id", id);
 		walk->name = g_strdup("approach");
 		walk->params = params_string("what", id);
+		/* a walk held short of the door (a guild hall's door box lies
+		 * metres behind its wall: Daggerfall's Fighters Guild) still
+		 * tries the door from there; the activation's reach decides and
+		 * "entered" fails the step when nothing opened */
+		walk->optional = TRUE;
+		g_queue_push_head(&hands->steps, check);
 		g_queue_push_head(&hands->steps, open);
 		g_queue_push_head(&hands->steps, walk);
+	}
+	return TRUE;
+}
+
+/* after a door's activation: still in the streets (a bank or a shop
+ * shut at this hour, a door that kept its lock) is a failed entry, never
+ * a success the brain enters again and again */
+static gboolean
+step_check_entered(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfWorld *world = lf_session_get_world(lf_brain_get_session(self));
+
+	(void)arg;
+	(void)number;
+	if (world != NULL && lf_world_get_space(world) == LF_SPACE_EXTERIOR) {
+		g_set_error_literal(error, LF_ERROR, LF_ERROR_NOT_ALLOWED, "enter: the door stayed shut");
+		return FALSE;
 	}
 	return TRUE;
 }
@@ -1059,6 +1371,9 @@ end_stray_talk(
 	case LF_BRAIN_ACTION_DONATE:
 	case LF_BRAIN_ACTION_SELL:
 	case LF_BRAIN_ACTION_BORROW:
+	case LF_BRAIN_ACTION_BUY_SPELL:
+	case LF_BRAIN_ACTION_CURE:
+	case LF_BRAIN_ACTION_BUY_WEAPON:
 		return;
 	default:
 		break;
@@ -1155,9 +1470,18 @@ lf_brain_act(
 		hours = ((gint)action->number - now + 24) % 24;
 		if (hours <= 0)
 			hours = 1;
-		params = params_int("hours", hours);
-		json_object_set_string_member(params, "mode", "loiter");
-		push_command(hands, "rest", params);
+		/* loitering stops at its limit (three hours, DFU's enhancement):
+		 * the hours asked for in turns of at most WAIT_TURN, so a day's
+		 * wait is a day (a stalled objective was tried again every three
+		 * hours, each try a dungeon's mechanism search) */
+		while (hours > 0) {
+			gint turn = MIN(hours, WAIT_TURN);
+
+			params = params_int("hours", turn);
+			json_object_set_string_member(params, "mode", "loiter");
+			push_command(hands, "rest", params);
+			hours -= turn;
+		}
 		break;
 	}
 	case LF_BRAIN_ACTION_READ:
@@ -1176,6 +1500,18 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_DONATE:
 		push_internal(hands, "donate", step_donate, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_BUY_SPELL:
+		push_internal(hands, "buy-spell", step_buy_spell, action->target, action->number);
+		break;
+	case LF_BRAIN_ACTION_HUMAN_FORM:
+		push_internal(hands, "human-form", step_human_form, NULL, 0);
+		break;
+	case LF_BRAIN_ACTION_CURE:
+		push_internal(hands, "cure", step_cure, NULL, 0);
+		break;
+	case LF_BRAIN_ACTION_BUY_WEAPON:
+		push_internal(hands, "buy-weapon", step_buy_weapon, NULL, action->number);
 		break;
 	case LF_BRAIN_ACTION_SELL:
 		push_internal(hands, "sell", step_sell, NULL, 0);
@@ -1471,6 +1807,37 @@ lf_brain_act_poll(
 				g_clear_object(&hands->call);
 				continue;
 			}
+			/* ... and on no quest's way (the trip to the goal's town): a
+			 * long walk away from them, LONG_WALK_AWAY, then the trip once
+			 * more (a centaur out of reach in the wilderness refused 115
+			 * trips in a row; no foe about holds a player far off) */
+			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries == 3 && hands->uid == 0 &&
+			    g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
+				LrgCommandCall *failed = hands->call;
+				gfloat point[3];
+
+				hands->retries++;
+				if (away_from_foes(lf_brain_get_session(self), LONG_WALK_AWAY, point)) {
+					BrainStep *again = g_new0(BrainStep, 1);
+					BrainStep *away = g_new0(BrainStep, 1);
+
+					again->name = g_strdup("travel");
+					again->params = json_object_ref(lrg_command_call_get_params(failed));
+					away->name = g_strdup("walk-to");
+					away->params = params_number("x", (gdouble)point[0]);
+					json_object_set_double_member(away->params, "y", (gdouble)point[1]);
+					json_object_set_double_member(away->params, "z", (gdouble)point[2]);
+					json_object_set_double_member(away->params, "tolerance", 6.0);
+					json_object_set_double_member(away->params, "timeout", 240.0);
+					away->optional = TRUE;
+					g_queue_push_head(&hands->steps, again);
+					g_queue_push_head(&hands->steps, away);
+					hands->call = NULL;
+					g_object_unref(failed);
+					continue;
+				}
+			}
 			if (lrg_command_call_get_error(hands->call) != NULL && hands->retries < 3 &&
 			    g_strcmp0(hands->running, "travel") == 0 &&
 			    strstr(lrg_command_call_get_error(hands->call)->message, "enemies nearby") != NULL) {
@@ -1514,6 +1881,25 @@ lf_brain_act_poll(
 				g_object_unref(failed);
 				continue;
 			}
+			/* a trip refused indoors (the waypoint's exit said done, the
+			 * player still inside): out on foot first, then the trip, once */
+			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "travel") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "indoors") != NULL &&
+			    hands->retries < 3) {
+				LrgCommandCall *failed = hands->call;
+				BrainStep *out = g_new0(BrainStep, 1);
+				BrainStep *again = g_new0(BrainStep, 1);
+
+				hands->retries = 3;
+				out->name = g_strdup("exit");
+				again->name = g_strdup("travel");
+				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				g_queue_push_head(&hands->steps, again);
+				g_queue_push_head(&hands->steps, out);
+				hands->call = NULL;
+				g_object_unref(failed);
+				continue;
+			}
 			/* a trip the purse cannot pay (an inn, a ship's passage): on
 			 * foot and camping, once */
 			/* (the first refusal goes back to the brain, which sells the
@@ -1550,6 +1936,9 @@ lf_brain_act_poll(
 				hands->retries++;
 				again->name = g_strdup(hands->running);
 				again->params = json_object_ref(lrg_command_call_get_params(failed));
+				/* a walk that may fail (to a door: the door is tried from
+				 * where it ends) stays one that may */
+				again->optional = hands->optional;
 				aside->name = g_strdup("move");
 				aside->params = params_string("direction", hands->retries % 2 == 1 ? "left" : "right");
 				json_object_set_double_member(aside->params, "seconds", 0.8);
@@ -1566,8 +1955,13 @@ lf_brain_act_poll(
 			}
 			/* a step that may fail (a walk away from foes): the next one */
 			if (lrg_command_call_get_error(hands->call) != NULL && hands->optional) {
-				g_debug("brain: %s failed (%s): on", hands->running,
-				        lrg_command_call_get_error(hands->call)->message);
+				/* a piece the store refused is in the journal: a run sold
+				 * nothing for days with 17030 gold of loot in the pack */
+				if (g_strcmp0(hands->running, "sell") == 0)
+					g_message("brain: sell failed (%s)", lrg_command_call_get_error(hands->call)->message);
+				else
+					g_debug("brain: %s failed (%s): on", hands->running,
+					        lrg_command_call_get_error(hands->call)->message);
 				g_clear_object(&hands->call);
 				if (!start_next(self, error))
 					return FALSE;

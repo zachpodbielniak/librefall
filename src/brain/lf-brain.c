@@ -220,6 +220,7 @@ lf_brain_finalize(GObject *object)
 	lf_brain_facts_clear(&self->facts);
 	lf_brain_judgments_clear(&self->judgments);
 	g_clear_pointer(&self->judgments.picks, g_hash_table_unref);
+	g_clear_pointer(&self->judgments.wrong, g_ptr_array_unref);
 	lf_brain_memory_clear(&self->memory);
 	lf_brain_action_clear(&self->action);
 	g_queue_clear_full(&self->decisions, g_free);
@@ -855,6 +856,18 @@ player_paralyzed(LfBrain *self)
 	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
 }
 
+/* the memory's asked keys but the walled-in buildings' ("trap:") */
+static gboolean
+not_a_trap(
+	gpointer key,
+	gpointer value,
+	gpointer user_data
+){
+	(void)value;
+	(void)user_data;
+	return !g_str_has_prefix((const gchar *)key, "trap:");
+}
+
 /* the outcome of the action that ended into the memory */
 static void
 ended(
@@ -887,6 +900,13 @@ ended(
 	/* the time let pass for a streak: once at each multiple */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && action->why != NULL && strstr(action->why, "failures in a row") != NULL)
 		memory->streak_waited = memory->fail_streak;
+	/* walks in the streets that ended stuck (a closed yard): counted until
+	 * a walk or a trip arrives (lf_brain_decide()'s "walled-in") */
+	if (counts_tries(action->kind) && error != NULL && self->facts.space == LF_SPACE_EXTERIOR &&
+	    self->facts.in_town && (strstr(error->message, "stuck") != NULL || strstr(error->message, "no path") != NULL))
+		memory->street_stuck++;
+	else if (error == NULL && (counts_tries(action->kind) || action->kind == LF_BRAIN_ACTION_TRAVEL))
+		memory->street_stuck = 0;
 	/* a wait is no action going through: the streak goes on over it */
 	if (error != NULL)
 		memory->fail_streak++;
@@ -902,12 +922,23 @@ ended(
 		memory->seek_unlock = FALSE;
 	if (action->kind == LF_BRAIN_ACTION_UNLOCK)
 		g_hash_table_add(memory->asked, g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)action->number));
+	/* the building last entered; walled in since (its exit let the
+	 * player out into a closed yard: The Feather and Goat in Daggerfall,
+	 * the nearest tavern to the castle, every night), never again */
+	if (action->kind == LF_BRAIN_ACTION_ENTER && error == NULL && lf_brain_act_get_door(self) != 0)
+		memory->last_door = lf_brain_act_get_door(self);
+	if (g_strcmp0(self->stage, "walled-in") == 0 && memory->last_door != 0)
+		g_hash_table_add(memory->asked, g_strdup_printf("trap:%" G_GUINT64_FORMAT, memory->last_door));
 	/* a door that could not be reached: another one next time */
 	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && lf_brain_act_get_door(self) != 0)
 		g_hash_table_add(memory->asked, g_strdup_printf("door:%" G_GUINT64_FORMAT, lf_brain_act_get_door(self)));
 	/* time passed: every objective may be tried again (as the
-	 * certification's solver after each wait) */
-	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL)
+	 * certification's solver after each wait); not a wait for a hall's
+	 * hours (the guild's, the Mages Guild's for Levitate), which is the
+	 * level work's own: a run met a queen who turned it away three times,
+	 * went to the guild, waited for noon, and met her again, for days */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL &&
+	    g_strcmp0(self->stage, "wait-for-the-hall") != 0 && g_strcmp0(self->stage, "levitate") != 0)
 		g_hash_table_remove_all(memory->tries);
 	/* a trip refused for the foes about is not the objective's try */
 	if (counts_tries(action->kind) &&
@@ -1045,6 +1076,22 @@ ended(
 	else if ((action->kind == LF_BRAIN_ACTION_TRAVEL || action->kind == LF_BRAIN_ACTION_FOLLOW ||
 	          action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW) && error == NULL)
 		memory->need_gold = FALSE;
+	/* a trip for a temple's cure: the day it set out (cure_stages()) */
+	if (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)
+		memory->cure_refused_day = self->facts.day;
+	/* a shop tried for a better weapon: once a day */
+	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON)
+		memory->weapon_day = self->facts.day;
+	if (((action->why != NULL && strstr(action->why, "for a cure") != NULL) ||
+	     (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)) && memory->cure_day != self->facts.day) {
+		memory->cure_day = self->facts.day;
+		memory->cure_tries++;
+	}
+	if (self->facts.diseases <= 0)
+		memory->cure_tries = 0;
+	/* a sentence served: its fine (LF_BRAIN_GOLD_RESERVE) */
+	if (action->kind == LF_BRAIN_ACTION_COURT && error == NULL)
+		memory->sentenced++;
 	/* the stands for guards: counted while the pursuit lasts */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "stand") == 0)
 		memory->pursuit_stands++;
@@ -1092,6 +1139,15 @@ ended(
 		memory->door_fails = 0;
 	/* the waits with nothing to do: only waits that ran count, and the
 	 * goal moving on (an objective played, a trip, a letter) starts over */
+	/* an answer the game refused (Shedungent's door: "Command me and
+	 * entry shall be yours", whose answer is "shut up"; the model said
+	 * "Yes" and the brain typed it at the door again and again): not
+	 * offered for that question again, and the question asked anew */
+	if (action->kind == LF_BRAIN_ACTION_REPLY && error != NULL && self->judgments.answer != NULL) {
+		if (self->judgments.wrong != NULL)
+			g_ptr_array_add(self->judgments.wrong, g_strdup(self->judgments.answer));
+		g_clear_pointer(&self->judgments.answer, g_free);
+	}
 	/* a wait while the goal's run is under way waits for its clock (a
 	 * target out of reach), which is the goal moving on: not idle */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && error == NULL && self->facts.goal_status != 1)
@@ -1102,7 +1158,8 @@ ended(
 	                           action->kind == LF_BRAIN_ACTION_COURT || action->kind == LF_BRAIN_ACTION_REPLY ||
 	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
 	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE ||
-	                           action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW)) {
+	                           action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW ||
+	                           action->kind == LF_BRAIN_ACTION_BUY_SPELL || action->kind == LF_BRAIN_ACTION_CURE)) {
 		memory->idle_waits = 0;
 		/* the clock now: an action may have passed days (a sentence served) */
 		memory->idle_since = lf_session_get_world_time(self->session) != NULL ?
@@ -1113,9 +1170,12 @@ ended(
 		memory->crimes++;
 	if (action->kind == LF_BRAIN_ACTION_RELOAD)
 		memory->reloads++;
-	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error != NULL)
-		/* nobody left with work: everyone may be asked again later */
-		g_hash_table_remove_all(memory->asked);
+	if (action->kind == LF_BRAIN_ACTION_ASK_WORK && error != NULL) {
+		/* nobody left with work: everyone may be asked again later (the
+		 * buildings that walled the player in are kept) */
+		g_hash_table_foreach_remove(memory->asked, not_a_trap, NULL);
+		memory->work_failed_day = self->facts.day;
+	}
 }
 
 /* the game saved to @slot: the brain's at a new stage (a death loads
@@ -1193,6 +1253,9 @@ think(LfBrain *self)
 	watch_law(self);
 
 	lf_brain_sense(self, &self->facts);
+	/* the best material a foe met needed: remembered for the next shop */
+	if (self->facts.need_metal > self->memory.need_metal)
+		self->memory.need_metal = self->facts.need_metal;
 	if (self->memory.idle_since < 0 && self->facts.have_world)
 		self->memory.idle_since = self->facts.game_seconds;
 	forget_moved_tries(self);

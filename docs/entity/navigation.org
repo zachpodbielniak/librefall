@@ -21,6 +21,7 @@
 - the space's static triangles (=lf_scene_get_collision_geometry()=): water surfaces are left out (pools are walked on their floors, as the grid does); triangles tagged =LF_COLLISION_TAG_LADDER= only obstruct, and each ladder (its triangles grouped by overlapping bounds) becomes a two-way link from its foot to its top;
 - the collision of the scene's action models and containers at the pose the collision world holds now: platforms, bridges and the Mantellan Crux's walkways are floors, as for the grid; =lf_navigator_forget_for_world()= rebakes after a lever;
 - each action door, not rasterised (an open door would wall off the side it swung to), but an area box around its closed slab (=lf_scene_object_get_start_transform()= and its bounds, 0.3 m wider each side, 0.6 m below and above its bottom): the doorway becomes polygons tagged with the door, which a path crosses only when the caller's =LfNavObjectFunc= allows the door's load id (the enemy AI: open, or closed and unlocked for enemies that open doors), never without one.  =lf_nav_mesh_set_door_blocked()= closes a door for every query without a rebake (a dynamic obstacle).
+- M24: each moving wall (an action model at least 1.5 m tall whose own action moves it), where it stands at the bake: an area box over the floor at its foot, tagged like a doorway.  The model is a closed box, and the heightfield took its inside for open floor under a roof; the tag makes the caller decide (the enemies' filters refuse it, the player's agent goes for the wall's lever, [[file:../mods/agent.org][mods/agent.org]]).
 
 | Constant | Value | Meaning |
 |----------+-------+---------|
@@ -69,8 +70,20 @@ After a bake (a cached one too), =lf_nav_mesh_bake()= adds off-mesh links the pl
 - A drop with no wall to climb back (a balcony over open floor) gets a tag of its own, asked about as =LF_NAV_MESH_DROP_ID=.
 - A planner's =LfNavObjectFunc= answers for both ids.  The enemies' functions look the id up among the scene's objects, find none and never take them.  Only =LfAgent='s second plan does ([[file:../mods/agent.org][mods/agent.org]]).
 - The links join the mesh's regions, so a region number no longer means "reachable on foot": an enemy's search between two such regions runs until the filter has refused every leap.
+- A step may start or end on a mover at rest (a lift's platform at its landing, 0.8 m over the floor); leaps may not (v0.25.2).
+- A leap taller than 4 m (=LEAP_SURE_CLIMB=) is no sure way back: a player of little Climbing falls from the climb again and again (a pit of Ruins of Copperhart Orchard held two brain runs for days).  Its drop is tagged a one-way drop, which the agent's walks to an exit, a waypoint or a quest target never take; the climb up keeps its leap link, for a player who is already down there (v0.25.2).
 - Steps are looked for from the middle of each side outward, leaps from each side's start, one link per pair of polygons either way.
 - =lf_nav_mesh_get_leap_count()= counts the links, and =tests/test-nav-leaps.c= covers them (Privateer's Hold gets 222).  The search runs after every bake, a cached one too, and is not part of the bake's reported time.
+
+** Long falls (M24, v0.25.2)
+
+A fourth pass of =add_leaps()= links a flat polygon's ledge to the first thing under it 0.6 m out, when that is the mesh's floor 6.6 to 40 m down: a one-way link, dear (60 plus 5 a metre, so a walk or a leap wins), whose tag carries the height in decimetres, asked about as =LF_NAV_MESH_FALL_ID= with the same low bits (=lf_nav_mesh_decode_fall()=).  The landing must be as wide as the body's drift: rays down at 0.6 to 3 m out, at the middle and 0.8 m to either side, all meet the same floor (=fall_clear()=), because a body walked off an edge keeps its ground speed in the air.  The enemies never take one; the player's agent takes one in god mode, or when =lf_formulas_fall_damage()= (DFU's =5 × (height − 5)=) leaves it 10 health, and walks the last 2 m to a drop's edge at a fifth of its speed, not running.  =tests/test-nav-leaps.c= (=/nav-leaps/falls=) keeps a 20 m pillar's fall.
+
+** Jump links (M24, built, off)
+
+=add_jump()= (=lf-nav-mesh.c=) finds, from a ledge (no floor 0.6 m out at its height), the first floor straight out 0.8 to 5 m away, 4 m below to 0.6 m above, with open air across at the knee, chest and head (=jump_open()=); a mover at rest may be either end.  The one-way link's tag carries the gap and the rise in decimetres, asked about as =LF_NAV_MESH_JUMP_ID= with the same low bits (=lf_nav_mesh_decode_jump()=), so a caller judges it by its own jump: =lf_player_motor_get_jump_reach()= is the run speed (plus the jump's forward push) over the time the motor's jump speed and gravity take to come down to the rise (a new character: 3.18 m level, 4.31 m onto a floor 1 m lower).  =lf.nav.path()='s =leaps= argument takes them.
+
+The pass is off (=JUMP_PASSES= 2): links join the mesh's regions, and the agent's projections of a goal or a lever onto the floor "in the feet's region" then pick floors only a jump reaches; with the links on and the agent refusing them, The Azargoth Web's (8.8, 13.8, -16.0) went from reached to "no path".  With the agent taking them as a third plan (after the floors and the leaps), routes changed in Dunore Laboratory and Castle Wooding and their walks failed at edges a jump's rays had passed (a low parapet under the 0.5 m ray).  Before the pass goes on: a region number that ignores jump links (or projections that do not use regions), a parapet ray, and a jumping walker confirmed in play.
 
 * Why a grid and not LrgNavMesh
 

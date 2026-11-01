@@ -824,6 +824,7 @@ The session's =LfAgent=.  The goal calls start a goal and return =true= (or rais
 | =goal()=, =status()= | =LfAgentGoal= / =LfAgentStatus= nick | =point=, =waypoint=, =fight=, =loot=, =exit=, =town=; =idle=, =running=, =done=, =failed=, =cancelled= |
 | =message()= | string or =nil= | why the last goal failed or how it ended |
 | =set_running(on)=, =set_timeout(seconds)= | =true= | run or walk; game seconds a goal may take (0: 180) |
+| =set_flight(on[, spell])= (M24) | =true= | the player may fly: goals nothing walks to are flown to with the spell (default ="Levitate"=), which the agent casts itself (=lf_agent_set_flight()=, [[file:agent.org][agent.org]]) |
 | =travel_mode([mode])= | the mode nick | what a waypoint step across the map does (G7): =stop= (default: done with "travel: place" or "travel: place @x,y"), =walk= (the road network's route a pixel at a time) or =fast= (an accelerated journey on foot); [[file:../world/exterior-path.org][world/exterior-path.org]] |
 | =looted()=, =kills()= | integers | stacks taken, foes seen dying |
 
@@ -1647,7 +1648,7 @@ Every function except =fly_path= and =fly_reach= asks the space's navigator (=lf
 
 | Function | Returns |
 |----------+---------|
-| =path(x, y, z, x2, y2, z2[, max_search[, doors]])= | the navigator's waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path); =max_search= (M7 acceptance) the nodes the search may expand (grid samples, default 40000; mesh polygons, default 20000; at most 10000000), =doors= true to cross action doors (the walker opens them) |
+| =path(x, y, z, x2, y2, z2[, max_search[, doors[, leaps]]])= | the navigator's waypoints "x,y,z,..." between two feet positions, or =nil= (no grid outside, no path); =max_search= (M7 acceptance) the nodes the search may expand (grid samples, default 40000; mesh polygons, default 20000; at most 10000000), =doors= true to cross action doors (the walker opens them); =leaps= (M24, ninth) true to take the mesh's leap links too (leaps, steps, one-way drops and jump links: the agent's second plan) |
 | =samples()= | walkable samples of the current space's grid (polygons of its mesh), 0 without one |
 | =kind()= | ="grid"= or ="navmesh"=, the navigator the space uses now, =nil= without one (M12) |
 | =project(x, y, z)= | "x,y,z" of the floor sample under a feet position (a metre sideways, 0.42 above, 3 below), =nil= without one (M7 acceptance) |

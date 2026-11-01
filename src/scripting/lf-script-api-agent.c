@@ -20,6 +20,8 @@
  *   stop()                                 cancel the goal
  *   busy() -> bool, goal() -> nick, status() -> nick, message() -> string|nil
  *   set_running(on), set_timeout(seconds)
+ *   set_flight(on[, spell])                fly where nothing else reaches
+ *                                          (M24; spell default "Levitate")
  *   travel_mode([mode]) -> nick            what a waypoint step across the
  *                                          map does: "stop" (default),
  *                                          "walk", "fast"
@@ -249,6 +251,20 @@ AGENT_HOST(host_agent_set_running)
 	return TRUE;
 }
 
+AGENT_HOST(host_agent_set_flight)
+{
+	LfAgent *agent;
+
+	(void)scripting;
+	agent = require_agent(user_data, "lf.agent.set_flight", n_args, 1, 2, error);
+	if (agent == NULL)
+		return FALSE;
+	lf_agent_set_flight(agent, lf_script_value_is_truthy(&args[0]),
+	                    n_args >= 2 && G_VALUE_HOLDS_STRING(&args[1]) ? g_value_get_string(&args[1]) : NULL);
+	lf_script_return_boolean(return_value, TRUE);
+	return TRUE;
+}
+
 AGENT_HOST(host_agent_set_timeout)
 {
 	LfAgent *agent;
@@ -328,6 +344,7 @@ const LfHostFunction lf_script_api_agent_functions[] = {
 	{ "lf_agent_status", host_agent_status },
 	{ "lf_agent_message", host_agent_message },
 	{ "lf_agent_set_running", host_agent_set_running },
+	{ "lf_agent_set_flight", host_agent_set_flight },
 	{ "lf_agent_set_timeout", host_agent_set_timeout },
 	{ "lf_agent_travel_mode", host_agent_travel_mode },
 	{ "lf_agent_looted", host_agent_looted },

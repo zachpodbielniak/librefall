@@ -519,6 +519,12 @@ plan_grid(
 
 	min_x = MIN(feet[0], target[0]) - margin;
 	min_z = MIN(feet[2], target[2]) - margin;
+	/* M24: the grid aligned on the feet, so the start cell's centre is
+	 * where the walker stands: a cell centre up to a metre off could lie
+	 * in the wall beside the feet (a door's alcove in Daggerfall), every
+	 * edge from it then hit that wall and the search ended at once */
+	min_x = feet[0] - ceilf((feet[0] - min_x) / EXT_CELL) * EXT_CELL;
+	min_z = feet[2] - ceilf((feet[2] - min_z) / EXT_CELL) * EXT_CELL;
 	memset(&p, 0, sizeof(p));
 	p.stats = *out_stats;
 	p.width = (gint)ceilf((MAX(feet[0], target[0]) + margin - min_x) / EXT_CELL) + 1;

@@ -26,10 +26,10 @@ The work splits in two:
 |--------+-------------------------------------+------+-------|
 | =pc at PLACE set TASK= (in a set task, not complete, =TASK= unset and never set while the guidance watched) | =go-to= | the place | "Go to The Dirty Pit in Daggerfall" |
 | =clicked npc PERSON= | =talk-to= (muted persons skipped) | where the person stands: the place of their last "place npc", else their home, but only once a "create npc" of them has run when the quest has one (=X0C00Y00='s contact is created when its foe is dead; until then the objective has no site) | "Speak with Lady Brisienna at ..." |
-| =toting ITEM and PERSON clicked= | =deliver= (=carried= when the item is in the inventory) | the person's | "Bring the letter to ... at ..." |
+| =toting ITEM and PERSON clicked= | =deliver= (=carried= when the item is in the inventory); while the item is not carried and a "place item" put it somewhere, =find-item= there first (=S0000017=: Queen Akorithi's painting in Castle Wayrest; v0.25.2) | the person's (the item's place while it is found) | "Bring the letter to ... at ..." / "Find Painting at ..." |
 | =clicked item ITEM= (left out while carried) | =find-item= | where the item was placed | "Find ... at ..." |
 | =have ITEM set TASK= (in a set task, not carried) | =get-item= | where it was placed | "Obtain ..." |
-| =killed N FOE= | =defeat=, progress =count= / =total= (the foe's kills) | where the foe was placed | "Defeat ... at ..." |
+| =killed N FOE= | =defeat=, progress =count= / =total= (the foe's kills) | where the foe was placed; a foe no "place foe" put anywhere that a "create foe" spawns once a "pc at" sets its task is sited at that place (=M0B1XY01=: the foes come while the player is in the den) | "Defeat ... at ..." |
 | =injured FOE= / =clicked foe FOE= | =wound= / =find-foe= | the foe's | "Wound ...", "Find ..." |
 | =dropped ITEM at PLACE= | =leave-item= | the place | "Leave ... at ..." |
 | =level N completed= (the player's level, Daggerfall Unity =LevelCompleted=) | =clear-level=, progress =count= (the level now) / =total= (=N=) | - | "Reach level 5" |
@@ -40,6 +40,8 @@ Conditions of a task are alternatives (the machine sets the task on the first th
 Sites: places as bound; a person, item or foe where the run's last completed =place npc / item / foe= put it, else (persons) its own binding when that names a site.  Attached to a session, =lf_quest_guidance_get_objectives()= replaces them with what the quest world actually did (=LfQswPerson= sites, =LfQswPlacement= sites; [[file:world.org][world.org]]).  Names are the bound names; the words are our own English.
 
 * The log
+
+A condition whose task changes nothing in the quest is no objective: no other action names the task (a "when", a "clear", a "pc at"'s set) and it has actions of its own that all only speak or play a sound (a task without actions may be read by name, as the main quest's =S.03=; =O0A0AL00='s "injured foe" is a line of the guard's, not a step of the initiation).
 
 The log lists every active run (started, not finished, not a held offer) that has a journal step, or an objective that is more than being somewhere (a person to speak with, an item, a foe), so the story's background watchers (=S0000999= before it logs, =S0000977= waiting for the player in Daggerfall by night) stay out of it, while Brisienna's letter quest, whose journal step is removed once the Hold is left, stays in with "Speak with Lady Brisienna".  =lf_quest_guidance_list(filter, sort, search)= gives =LfQuestLogItem= rows:
 

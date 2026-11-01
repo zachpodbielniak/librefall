@@ -707,6 +707,7 @@ test_rest_heals(
 	gint medical;
 	gint medical_uses;
 	gint health;
+	guint i;
 
 	(void)data;
 	rest = lf_session_get_rest(t->session);
@@ -762,6 +763,17 @@ test_rest_heals(
 	g_assert_cmpint(log.reason, ==, LF_REST_END_REASON_HEALED);
 	g_assert_cmpint(log.hours, ==, 0);
 
+	/* never healed (the health knocked back every hour): it ends after
+	 * the rest window's hours all the same */
+	g_assert_true(lf_rest_start(rest, t->session, LF_REST_MODE_UNTIL_HEALED, 0, &error));
+	for (i = 0; i < LF_REST_MAX_HOURS + 10 && lf_rest_is_resting(rest); i++) {
+		lf_entity_set_health(entity, 1);
+		step_ticks(t, (guint)(LF_REST_HOUR_SECONDS / TICK) + 1);
+	}
+	g_assert_false(lf_rest_is_resting(rest));
+	g_assert_cmpint(log.reason, ==, LF_REST_END_REASON_FINISHED);
+	g_assert_cmpint(log.hours, ==, LF_REST_MAX_HOURS);
+
 	/* --- for hours: exactly the hours, recovering --- */
 	lf_entity_set_health(entity, 1);
 	health = 1;
@@ -786,7 +798,7 @@ test_rest_heals(
 	g_assert_cmpstr(log.end_reason, ==, "cancelled");
 	/* cancelling when nothing runs does nothing */
 	lf_rest_cancel(rest);
-	g_assert_cmpuint(log.finished, ==, 4);
+	g_assert_cmpuint(log.finished, ==, 5);
 
 	rest_log_clear(&log);
 }

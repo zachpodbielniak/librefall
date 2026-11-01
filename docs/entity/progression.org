@@ -108,7 +108,7 @@ While resting the session does not step the motor (the player stays put) nor =lf
 1. =lf_world_time_raise_time(3600)=; the session emits =time-of-day= after the tick;
 2. a hostile enemy within 25 m ends the rest (=interrupted=);
 3. unless loitering, =lf_progression_recover(60, TRUE)= (=TickVitals=): health by =FormulaHelper.CalculateHealthRecoveryRate= (Medical, Endurance, maximum health; rapid healing as the career's flags say: always, in daylight outside, or in darkness and inside), fatigue by an eighth of the maximum, spell points by an eighth unless the career does not regenerate them, one Medical use;
-4. the end test: =for-hours= and =loiter= when the hours have passed (=finished=, or =loiter-limit= for a shortened loiter), =until-healed= when health, fatigue and spell points (unless they do not regenerate) are full (=healed=).
+4. the end test: =for-hours= and =loiter= when the hours have passed (=finished=, or =loiter-limit= for a shortened loiter), =until-healed= when health, fatigue and spell points (unless they do not regenerate) are full (=healed=), else after =LF_REST_MAX_HOURS= (99) hours (=finished=: a player who cannot heal to full, a drained maximum or a curse, rested on an hour a tick, and a brain run lost 765 days in a five-minute walk).
 
 A rest until healed that finds the player healed ends at once with 0 hours; a player who dies while resting ends it as =interrupted=.  =lf_rest_cancel()= ends it as =cancelled= (the stop button, the window closing).
 

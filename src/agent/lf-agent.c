@@ -129,6 +129,14 @@
 /* the agent opens a door or the exit within this distance of it */
 #define DOOR_REACH (2.0f)
 
+/* M24: a flight to a door high on its wall ends this far out from it */
+#define DOOR_FRONT (1.0f)
+
+/* M24: a static door's middle stands DOOR_MIDDLE over its floor; it is
+ * used from within DOOR_RISE of that floor */
+#define DOOR_MIDDLE (1.1f)
+#define DOOR_RISE   (1.2f)
+
 /* M24: a closed action door whose slab's middle lies this near ahead
  * (flat, within DOOR_AHEAD_COS of the way to the corner) is opened
  * before the walker reaches it, then waited for while it swings: walked
@@ -137,6 +145,8 @@
 #define DOOR_AHEAD     (2.4f)
 #define DOOR_AHEAD_COS (0.5f)
 #define DOOR_RETRY     (1.5)
+/* M24: seconds a goal waits on swinging doors before it walks on */
+#define DOOR_SWING_WAIT (3.0)
 
 /* M24: a door is opened only with the feet this far beyond the reach of
  * its swing (the slab's width round its hinge): a slab that swings
@@ -157,6 +167,79 @@
 #define MECH_WAIT  (15.0)
 #define MECH_HOPS  (16)
 #define MECH_DEPTH (7.0f)
+
+/* M24: moving walls (wall_ahead()): an action model at least
+ * WALL_MIN_HEIGHT tall (as lf-nav-mesh.c tags), across the way within
+ * WALL_AHEAD of the feet, its box WALL_MARGIN wider */
+#define WALL_MIN_HEIGHT (1.5f)
+
+/* M24: the mechanism planner (lf-agent-mechanisms.c): the meshes one
+ * search may bake; seconds the walker keeps walking onto a trigger the
+ * feet set off before it gives up on it */
+#define MECH_PLAN_BAKES (48u)
+#define MECH_ONTO       (3.0)
+#define MECH_ON         (0.3f)
+
+/* M24: a swimmer heads for its corner's floor this much higher, within
+ * SWIM_BAND before it rises or dives */
+#define SWIM_ABOVE      (0.3f)
+#define SWIM_BAND       (0.25f)
+#define SWIM_AHEAD      (1.5f)
+#define SWIM_DEEP       (7.5f)
+
+/* M24: a corner the walker is held short of within this is passed */
+#define CORNER_SKIP     (0.5f)
+
+/* M24: feet off the mesh (a landing on a ledge it lacks) walk back onto
+ * its nearest floor within this (route()) */
+#define OFF_MESH        (5.0f)
+/* ... else a floor under the ledge they stand on, OFF_MESH_STEP out and
+ * at most OFF_MESH_DROP down */
+#define OFF_MESH_STEP   (1.5f)
+#define OFF_MESH_DROP   (40.0f)
+
+/* M24: feet this far over the floor they project onto stand on something
+ * the mesh lacks (a guild hall's stairs, a shelf): the route starts from a
+ * mapped floor near their own height first (lifted_start()) */
+#define LIFTED          (1.0f)
+
+/* M24: a goal off the mesh this near (flat) and within this height of
+ * the feet, in plain sight, is walked straight (near_in_sight()) */
+#define NEAR_SIGHT      (8.0f)
+#define NEAR_SIGHT_RISE (1.5f)
+
+static gboolean
+near_in_sight(
+	LfWorld      *world,
+	const gfloat *feet,
+	const gfloat *goal
+);
+
+/* M24: a flight's lattice search (lattice points) and how near a waypoint
+ * is passed (metres, 3D) */
+#define FLY_SEARCH      (400000u)
+/* ... a hop's landing among FLY_HOP_CANDIDATES of the mesh's floors,
+ * each FLY_HOP_GAIN nearer the goal than the feet (the reached one
+ * nearest the goal, FLY_HOP_TRIES of them tried); FLY_HOPS a goal */
+#define FLY_HOP_CANDIDATES (1024u)
+#define FLY_HOP_TRIES      (4u)
+#define FLY_HOP_GAIN       (5.0f)
+#define FLY_HOPS           (12u)
+/* ... and the flight's spell takes hold within this (seconds) */
+#define FLY_CAST_WAIT      (3.0)
+#define FLY_REACH       (0.8f)
+
+/* M24: a long fall is taken only with this much health left after it */
+#define FALL_MARGIN     (10)
+
+/* M24: a drop's edge is walked off creeping (DROP_CREEP of the forward
+ * input, no run) within DROP_NEAR (flat) of its foot, when the foot is
+ * more than LEAP_LEAST below the feet */
+#define DROP_CREEP      (0.2f)
+#define DROP_NEAR       (2.0f)
+#define LEAP_LEAST      (2.5f)
+#define WALL_AHEAD      (2.5f)
+#define WALL_MARGIN     (0.3f)
 
 /* a target (person, item, foe) is reached within this distance */
 #define TARGET_REACH (1.6f)
@@ -245,10 +328,12 @@ struct _LfAgent {
 	guint64        door_used;      /* the door ahead last opened, 0 none */
 	gdouble        back_off;       /* seconds left backing away from a door */
 	gdouble        backed;         /* seconds backed away from the door ahead */
+	gdouble        swing_wait;     /* seconds waited on swinging doors this goal (DOOR_SWING_WAIT) */
 	gdouble        door_wait;      /* seconds before it is used again */
 
 	/* --- mechanisms (M24) --- */
 	GHashTable    *used_mechs;     /* load ids (guint64*) of levers the walker used */
+	GHashTable    *tried_walls;    /* moving walls (guint64*) gone for this goal (wall_ahead()) */
 	guint          mech_tries;     /* levers tried in this goal */
 	guint64        mech;           /* the lever walked to, 0 none */
 	gfloat         mech_at[3];     /* the floor it is used from */
@@ -257,6 +342,22 @@ struct _LfAgent {
 	gboolean       goal_overhead;  /* a point goal above STEP_HEIGHT: outside, a climb may be the way */
 	gdouble        mech_time;
 	gboolean       in_mech;        /* follow() walking to the lever */
+	GArray        *mech_plan;      /* LfAgentMechStep: the planner's uses (M24), NULL none */
+	guint          mech_step;      /* the use under way */
+	gboolean       mech_planned;   /* the planner ran for this goal */
+	gboolean       swim_set;       /* M24: the height the swimmer heads for, this tick */
+	gboolean       creep;          /* M24: this tick's walk creeps (off a drop's edge) */
+	gboolean       flight;         /* M24: the player may fly (lf_agent_set_flight()) */
+	gchar         *flight_spell;   /* the spell cast to fly */
+	gfloat        *fly_points;     /* the flight under way, NULL none */
+	guint          fly_count;
+	guint          fly_index;
+	gboolean       fly_tried;      /* a flight was planned for this goal */
+	guint          fly_hops;       /* flights flown for this goal */
+	gdouble        fly_cast;       /* seconds since the flight's spell was cast, 0 none */
+	gfloat         swim_to;
+	guint          mech_count;     /* the walk-on trigger's activations before it was walked onto */
+	gdouble        mech_onto;      /* seconds spent on a walk-on trigger */
 
 	/* --- fights and loot --- */
 	LfEntity      *foe;            /* owned, nullable */
@@ -372,11 +473,19 @@ begin(
 	self->status = LF_AGENT_STATUS_RUNNING;
 	g_clear_pointer(&self->message, g_free);
 	self->elapsed = 0.0;
+	self->swing_wait = 0.0;
 	self->journeys = 0;
 	self->bashes = 0;
 	self->mech_tries = 0;
 	self->mech = 0;
 	self->mech_phase = 0;
+	g_hash_table_remove_all(self->tried_walls);
+	g_clear_pointer(&self->mech_plan, g_array_unref);
+	self->mech_planned = FALSE;
+	g_clear_pointer(&self->fly_points, g_free);
+	self->fly_tried = FALSE;
+	self->fly_hops = 0;
+	self->fly_cast = 0.0;
 	self->goal_overhead = FALSE;
 	self->retarget = 0.0;
 	self->pile = 0;
@@ -413,6 +522,40 @@ face(
 	                           (gfloat)(atan2(dy, sqrt(dx * dx + dz * dz)) * 180.0 / G_PI));
 }
 
+/* M24: the mesh's floor SWIM_AHEAD ahead of @feet toward @corner (as
+ * deep as SWIM_DEEP below the feet), the corner's own height without one */
+static gfloat
+swim_floor_ahead(
+	LfAgent      *self,
+	const gfloat *feet,
+	const gfloat *corner
+){
+	g_autoptr(GError) error = NULL;
+	LfNavigator *grid;
+	gfloat dx;
+	gfloat dz;
+	gfloat length;
+	gfloat drop;
+
+	grid = agent_world(self) != NULL ? lf_navigator_ensure_for_world(agent_world(self), &error) : NULL;
+	dx = corner[0] - feet[0];
+	dz = corner[2] - feet[2];
+	length = sqrtf(dx * dx + dz * dz);
+	if (grid == NULL || length < 1e-3f)
+		return corner[1];
+	for (drop = 0.0f; drop <= SWIM_DEEP; drop += 2.5f) {
+		gfloat probe[3];
+		gfloat floor[3];
+
+		probe[0] = feet[0] + dx / length * MIN(SWIM_AHEAD, length);
+		probe[1] = feet[1] - drop;
+		probe[2] = feet[2] + dz / length * MIN(SWIM_AHEAD, length);
+		if (lf_navigator_project(grid, probe, floor))
+			return floor[1];
+	}
+	return corner[1];
+}
+
 /* walks along the yaw (degrees) this tick, optionally running and jumping */
 static void
 walk_yaw(
@@ -426,10 +569,24 @@ walk_yaw(
 
 	lf_session_set_player_look(self->session, (gfloat)yaw, 0.0f);
 	memset(&input, 0, sizeof(input));
-	input.forward = 1.0f;
+	input.forward = self->creep ? DROP_CREEP : 1.0f;
 	input.right = right;
-	input.run = run;
+	input.run = run && !self->creep;
 	input.jump = jump;
+	/* M24: swimming, the body rises or dives toward the way's height
+	 * (a passage under a wall, a ledge out of the pool) */
+	if (self->swim_set) {
+		LfPlayerMotor *motor = lf_session_get_player_motor(self->session);
+		gfloat feet[3];
+
+		lf_session_get_player_position(self->session, feet);
+		if (motor != NULL && lf_player_motor_get_mode(motor) == LF_MOTOR_MODE_SWIM) {
+			if (feet[1] < self->swim_to - SWIM_BAND)
+				input.up = 1.0f;
+			else if (feet[1] > self->swim_to + SWIM_BAND)
+				input.up = -1.0f;
+		}
+	}
 	lf_session_set_player_input(self->session, &input);
 }
 
@@ -454,6 +611,8 @@ typedef struct {
 	LfActionSystem *actions;   /* nullable */
 	gboolean        leaps;     /* M24: the mesh's leap links may be taken */
 	gboolean        drops;     /* and its one-way drops (a target's walk) */
+	gboolean        walls;     /* M24: through a moving wall (its lever used first) */
+	LfSession      *session;   /* M24: the player, who judges long falls */
 } DoorQuery;
 
 /* the walk grid's door links: action doors the walker can open (a door
@@ -474,16 +633,29 @@ door_links(
 		return query->leaps;
 	if (load_id == LF_NAV_MESH_DROP_ID)
 		return query->leaps && query->drops;
+	/* M24: a long fall (one way, like a drop): taken when the landing is
+	 * survived, in god mode or with FALL_MARGIN of health left after
+	 * lf_formulas_fall_damage() */
+	{
+		gfloat height;
+
+		if (lf_nav_mesh_decode_fall(load_id, &height)) {
+			LfPlayer *player = lf_session_get_player(query->session);
+
+			if (!query->leaps || !query->drops || player == NULL)
+				return FALSE;
+			return lf_player_get_god_mode(player) ||
+			       lf_formulas_fall_damage(height) + FALL_MARGIN < lf_entity_get_health(LF_ENTITY(player));
+		}
+	}
 	object = lf_scene_find_object(query->scene, load_id);
 	if (object == NULL)
 		return FALSE;
 	/* M24: a moving wall, a trapdoor, a secret door: an action object the
 	 * player opens by using it (the walker uses what it faces when it
 	 * stands stuck), so the way through it is a way */
-	if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION) {
-		g_debug("agent: action %" G_GUINT64_FORMAT " on the way: used to pass", load_id);
-		return TRUE;
-	}
+	if (lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_ACTION)
+		return query->walls;
 	if (lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR) {
 		g_debug("agent: link %" G_GUINT64_FORMAT " of kind %d: not passed", load_id,
 		        (gint)lf_scene_object_get_kind(object));
@@ -511,6 +683,49 @@ climb_to(
 /* the navigator's route from @feet to @goal into self->path: straight,
  * else to the floor beside the goal, else from the floor beside the feet
  * (plan()) */
+/*
+ * lifted_start:
+ * Feet more than LIFTED over the floor below them (stairs the mesh lacks:
+ * the Daggerfall Fighters Guild's, between its hall and gallery): a
+ * mapped floor within LIFTED of their own height, the nearest of eight
+ * directions 1 .. OFF_MESH out, in @start.  The path then walks straight
+ * there (the stairs are walkable; only the mesh lacks them) instead of
+ * toward the floor under the feet, which the player cannot reach.
+ */
+static gboolean
+lifted_start(
+	LfNavigator  *grid,
+	const gfloat *feet,
+	gfloat       *start
+){
+	gfloat below[3];
+	gfloat best_d;
+	gfloat r;
+	guint k;
+
+	if (!lf_navigator_project(grid, feet, below) || feet[1] - below[1] <= LIFTED)
+		return FALSE;
+	best_d = -1.0f;
+	for (r = 1.0f; r <= OFF_MESH && best_d < 0.0f; r += 1.0f) {
+		for (k = 0; k < 8; k++) {
+			gdouble a = (gdouble)k * G_PI / 4.0;
+			gfloat probe[3];
+			gfloat floor[3];
+
+			probe[0] = feet[0] + (gfloat)sin(a) * r;
+			probe[1] = feet[1] + LIFTED;
+			probe[2] = feet[2] + (gfloat)cos(a) * r;
+			if (!lf_navigator_project(grid, probe, floor) || fabsf(floor[1] - feet[1]) > LIFTED)
+				continue;
+			if (best_d < 0.0f || r < best_d) {
+				best_d = r;
+				memcpy(start, floor, sizeof(gfloat) * 3);
+			}
+		}
+	}
+	return best_d >= 0.0f;
+}
+
 static void
 route(
 	LfAgent      *self,
@@ -519,6 +734,26 @@ route(
 	const gfloat *goal,
 	DoorQuery    *doors
 ){
+	gfloat lifted[3];
+
+	/* M24: feet over a floor they cannot reach: from a floor at their height */
+	if (lifted_start(grid, feet, lifted)) {
+		gfloat *rest;
+		guint n;
+
+		rest = lf_navigator_find_path(grid, lifted, goal, 0, door_links, doors, NULL, &n, NULL);
+		if (rest != NULL) {
+			self->path = g_new(gfloat, n + 3);
+			memcpy(self->path, lifted, sizeof(gfloat) * 3);
+			memcpy(&self->path[3], rest, sizeof(gfloat) * n);
+			self->path_floats = n + 3;
+			g_free(rest);
+			g_debug("agent: over a floor the mesh reaches not at %.1f %.1f %.1f: from %.1f %.1f %.1f",
+			        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2],
+			        (gdouble)lifted[0], (gdouble)lifted[1], (gdouble)lifted[2]);
+			return;
+		}
+	}
 	self->path = lf_navigator_find_path(grid, feet, goal, 0, door_links, doors,
 	                                    NULL, &self->path_floats, NULL);
 	if (self->path == NULL) {
@@ -557,6 +792,47 @@ route(
 					self->path_floats += 3;
 				}
 			}
+		}
+	}
+	/* M24: feet off the mesh after a landing (a ledge the mesh lacks, a
+	 * fall's drift): the nearest floor of any region within OFF_MESH,
+	 * walked to first, and the route from there */
+	if (self->path == NULL && !lf_navigator_project(grid, feet, NULL)) {
+		gfloat start[3];
+		gfloat *rest;
+		guint n;
+
+		/* the floor beside the feet, else one under the ledge they stand
+		 * on, stepped off toward it (a long fall's survival is the
+		 * caller's, as a fall link's) */
+		gboolean found = lf_navigator_project_near(grid, feet, NULL, OFF_MESH, start);
+		guint k;
+
+		for (k = 0; !found && k < 8 && agent_world(self) != NULL &&
+		     lf_world_get_collision(agent_world(self)) != NULL; k++) {
+			static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+			LfCollisionHit hit;
+			gfloat origin[3];
+			gdouble a = (gdouble)k * G_PI / 4.0;
+
+			origin[0] = feet[0] + (gfloat)sin(a) * OFF_MESH_STEP;
+			origin[1] = feet[1] + 0.5f;
+			origin[2] = feet[2] + (gfloat)cos(a) * OFF_MESH_STEP;
+			if (lf_collision_world_raycast(lf_world_get_collision(agent_world(self)), origin, down, OFF_MESH_DROP,
+			                               &hit) &&
+			    hit.position[1] < feet[1] - LF_NAV_MESH_MAX_CLIMB &&
+			    lf_navigator_project(grid, hit.position, start))
+				found = TRUE;
+		}
+		if (found &&
+		    (rest = lf_navigator_find_path(grid, start, goal, 0, door_links, doors, NULL, &n, NULL)) != NULL) {
+			self->path = g_new(gfloat, n + 3);
+			memcpy(self->path, start, sizeof(gfloat) * 3);
+			memcpy(&self->path[3], rest, sizeof(gfloat) * n);
+			self->path_floats = n + 3;
+			g_free(rest);
+			g_debug("agent: off the mesh at %.1f %.1f %.1f: back onto it at %.1f %.1f %.1f", (gdouble)feet[0],
+			        (gdouble)feet[1], (gdouble)feet[2], (gdouble)start[0], (gdouble)start[1], (gdouble)start[2]);
 		}
 	}
 }
@@ -636,8 +912,12 @@ plan(
 		return;
 	}
 	doors.scene = lf_world_get_scene(world);
+	doors.session = self->session;
 	doors.actions = lf_session_get_action_system(self->session);
 	doors.drops = one_way_ok(self);
+	/* M24: walking to a lever, the route keeps off moving walls (the
+	 * lever is what opens them) */
+	doors.walls = !self->in_mech;
 	route_both(self, grid, feet, goal, &doors);
 	/* M24: the enemies' path repair (lf_navigator_block()) removes the
 	 * mesh's portals their capsules could not take, for every walker;
@@ -666,10 +946,65 @@ plan(
 		        (gdouble)goal[0], (gdouble)goal[1], (gdouble)goal[2], lf_navigator_get_region(grid, goal));
 		g_clear_pointer(&self->path, g_free);
 		self->path_floats = 0;
-		self->path_direct = climb_to(feet, goal);
+		self->path_direct = climb_to(feet, goal) || near_in_sight(world, feet, goal);
 	} else {
 		self->path_direct = FALSE;
 	}
+}
+
+/*
+ * near_in_sight:
+ * M24: a goal off the mesh but near and in plain sight on about the
+ * feet's floor (a rat a house's "create foe" put beside a bed, a spot the
+ * bake's walls ate): nothing at the knee or the chest between, within
+ * NEAR_SIGHT flat and NEAR_SIGHT_RISE up or down.  It is walked straight
+ * (the fight's "no path" stood 5 m from the rat until the quest ended).
+ */
+static gboolean
+near_in_sight(
+	LfWorld      *world,
+	const gfloat *feet,
+	const gfloat *goal
+){
+	static const gfloat heights[] = { 0.5f, 1.2f };
+	LfCollisionWorld *collision;
+	guint i;
+
+	collision = world != NULL ? lf_world_get_collision(world) : NULL;
+	if (collision == NULL || flat_distance(feet, goal) > NEAR_SIGHT || fabsf(goal[1] - feet[1]) > NEAR_SIGHT_RISE)
+		return FALSE;
+	/* a floor under the goal (nothing to walk to over a void) */
+	{
+		gfloat probe[3];
+		gfloat ground;
+
+		probe[0] = goal[0];
+		probe[1] = goal[1] + 1.0f;
+		probe[2] = goal[2];
+		if (!lf_collision_world_probe_ground(collision, probe, 2.0f, &ground) || fabsf(ground - goal[1]) > 0.5f)
+			return FALSE;
+	}
+	for (i = 0; i < G_N_ELEMENTS(heights); i++) {
+		gfloat from[3];
+		gfloat direction[3];
+		gfloat length;
+
+		from[0] = feet[0];
+		from[1] = feet[1] + heights[i];
+		from[2] = feet[2];
+		direction[0] = goal[0] - feet[0];
+		direction[1] = goal[1] - feet[1];
+		direction[2] = goal[2] - feet[2];
+		length = sqrtf(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+		if (length < 0.1f)
+			return TRUE;
+		direction[0] /= length;
+		direction[1] /= length;
+		direction[2] /= length;
+		if (lf_collision_world_raycast(collision, from, direction, length, NULL))
+			return FALSE;
+	}
+	return TRUE;
 }
 
 /*
@@ -915,9 +1250,16 @@ open_door_ahead(
 		if (d > 1e-3f && ((mid[0] - feet[0]) * way[0] + (mid[2] - feet[2]) * way[1]) / (d * way_length) <
 		    DOOR_AHEAD_COS)
 			continue;
-		/* a swinging door is waited for, whichever way it goes */
-		if (lf_action_system_is_moving(actions, object))
-			return TRUE;
+		/* a swinging door is waited for, whichever way it goes, a
+		 * while: one that never comes to rest (its swing blocked by the
+		 * player, a guild hall's door in Wayrest) held the exit until it
+		 * timed out; past DOOR_SWING_WAIT it is walked on as open */
+		if (lf_action_system_is_moving(actions, object)) {
+			self->swing_wait += delta;
+			if (self->swing_wait < DOOR_SWING_WAIT)
+				return TRUE;
+			continue;
+		}
 		/* open, or locked: a lock is open_locked_door()'s (in steal
 		 * mode, then a bash), not a use that only says it is locked */
 		if (lf_scene_object_get_open(object) || lf_action_system_get_door_lock(actions, object) > 0)
@@ -1195,9 +1537,11 @@ find_mechanism(
 	lf_session_get_player_position(self->session, feet);
 	goal_region = lf_navigator_get_region(grid, goal);
 	doors.scene = scene;
+	doors.session = self->session;
 	doors.actions = actions;
 	doors.leaps = TRUE;
 	doors.drops = FALSE;
+	doors.walls = FALSE;
 	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
 		LfSceneObject *object = lf_scene_get_object(scene, i);
 		g_autofree gfloat *path = NULL;
@@ -1258,6 +1602,78 @@ find_mechanism(
 	return TRUE;
 }
 
+/* M24: the planner's use under way rides a mover (a lift) */
+static gboolean
+riding_step(LfAgent *self)
+{
+	return self->mech_plan != NULL && g_array_index(self->mech_plan, LfAgentMechStep, self->mech_step).rides;
+}
+
+/* M24: the planner's use under way becomes the walker's mechanism */
+static void
+load_step(LfAgent *self)
+{
+	const LfAgentMechStep *step = &g_array_index(self->mech_plan, LfAgentMechStep, self->mech_step);
+
+	self->mech = step->trigger;
+	memcpy(self->mech_at, step->stand, sizeof(self->mech_at));
+	self->mech_phase = 1;
+	self->mech_time = 0.0;
+	self->mech_onto = 0.0;
+	g_debug("agent: mechanism plan: use %u of %u, %" G_GUINT64_FORMAT " from (%.1f %.1f %.1f)%s%s%s",
+	        self->mech_step + 1, self->mech_plan->len, step->trigger, (gdouble)step->stand[0],
+	        (gdouble)step->stand[1], (gdouble)step->stand[2], step->walk_on ? ", walked onto" : "",
+	        step->teleports ? ", teleports" : "", step->rides ? ", rides" : "");
+}
+
+/*
+ * plan_mechanisms:
+ * M24: a goal with no route on the mesh: the mechanism planner
+ * (lf_agent_plan_mechanisms()) searches the uses that open one, once a
+ * goal; found, the walker makes them in order (follow_mechanism()).
+ */
+static gboolean
+plan_mechanisms(
+	LfAgent      *self,
+	const gfloat *goal
+){
+	g_autoptr(GError) error = NULL;
+	LfWorld *world = agent_world(self);
+	LfActionSystem *actions = lf_session_get_action_system(self->session);
+	LfNavigator *grid;
+	DoorQuery doors;
+	gfloat feet[3];
+
+	if (world == NULL || actions == NULL || lf_world_get_space(world) == LF_SPACE_EXTERIOR)
+		return FALSE;
+	/* the dungeon still moving (a lift settling): asked again later */
+	if (lf_action_system_get_moving_count(actions) > 0)
+		return FALSE;
+	self->mech_planned = TRUE;
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid == NULL || !LF_IS_NAV_MESH(grid))
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	doors.scene = lf_world_get_scene(world);
+	doors.session = self->session;
+	doors.actions = actions;
+	doors.leaps = TRUE;
+	doors.drops = one_way_ok(self);
+	doors.walls = FALSE;
+	g_clear_pointer(&self->mech_plan, g_array_unref);
+	self->mech_plan = lf_agent_plan_mechanisms(world, actions, feet, goal, door_links, &doors, MECH_PLAN_BAKES);
+	if (self->mech_plan == NULL)
+		return FALSE;
+	if (self->mech_plan->len == 0) {
+		g_clear_pointer(&self->mech_plan, g_array_unref);
+		return FALSE;
+	}
+	self->mech_step = 0;
+	memcpy(self->mech_goal, goal, sizeof(self->mech_goal));
+	load_step(self);
+	return TRUE;
+}
+
 /*
  * follow_mechanism:
  * One tick of the walk to the lever (the shared walker toward its
@@ -1292,11 +1708,35 @@ follow_mechanism(
 		gboolean there;
 
 		self->in_mech = TRUE;
-		there = follow(self, self->mech_at, MECH_REACH * 0.5f, run, delta);
+		/* a ride's floor is the mover's top: walked onto, not near */
+		there = follow(self, self->mech_at, riding_step(self) ? MECH_ON : MECH_REACH * 0.5f, run, delta);
 		self->in_mech = FALSE;
 		if (self->status != LF_AGENT_STATUS_RUNNING)
 			return;
-		if (!there && !(flat_distance(feet, middle) <= MECH_REACH && fabsf(feet[1] + 1.0f - middle[1]) < STEP_HEIGHT))
+		/* M24: a trigger the feet set off (a plate, a teleporter walked
+		 * into): walked onto, its middle, until it ran */
+		if (self->mech_plan != NULL &&
+		    g_array_index(self->mech_plan, LfAgentMechStep, self->mech_step).walk_on) {
+			if (!there && self->mech_onto == 0.0)
+				return;
+			if (self->mech_onto == 0.0)
+				self->mech_count = lf_action_system_get_activation_count(actions, object);
+			self->mech_onto += delta;
+			if (lf_action_system_get_activation_count(actions, object) == self->mech_count &&
+			    self->mech_onto < MECH_ONTO) {
+				face(self, middle);
+				walk_yaw(self, atan2((gdouble)(middle[0] - feet[0]), (gdouble)(middle[2] - feet[2])) * 180.0 / G_PI,
+				         0.0f, FALSE, FALSE);
+				return;
+			}
+			g_debug("agent: the mechanism %" G_GUINT64_FORMAT " walked onto (%s)", self->mech,
+			        lf_action_system_get_activation_count(actions, object) != self->mech_count ? "it ran" : "nothing");
+			self->mech_phase = 2;
+			self->mech_time = 0.0;
+			return;
+		}
+		if (!there && (riding_step(self) ||
+		               !(flat_distance(feet, middle) <= MECH_REACH && fabsf(feet[1] + 1.0f - middle[1]) < STEP_HEIGHT)))
 			return;
 		{
 			LfActivationResult result;
@@ -1322,6 +1762,20 @@ follow_mechanism(
 	if ((self->mech_time < 0.5 || lf_action_system_get_moving_count(actions) > 0) && self->mech_time < MECH_WAIT)
 		return;
 	lf_navigator_forget_for_world(world);
+	/* M24: the planner's uses: the next one, else the goal afresh */
+	if (self->mech_plan != NULL) {
+		self->mech_step++;
+		if (self->mech_step < self->mech_plan->len) {
+			load_step(self);
+			reset_walker(self);
+			return;
+		}
+		g_clear_pointer(&self->mech_plan, g_array_unref);
+		self->mech = 0;
+		self->mech_phase = 0;
+		reset_walker(self);
+		return;
+	}
 	if (self->mech_phase == 2) {
 		/* the way did not open: the lever is thrown back, so the
 		 * dungeon stands as it was found (a lift moved away is a way
@@ -1341,6 +1795,174 @@ follow_mechanism(
 	self->mech = 0;
 	self->mech_phase = 0;
 	reset_walker(self);
+}
+
+/* whether @trigger's action chain (MECH_HOPS deep) sets off @target */
+static gboolean
+chain_contains(
+	LfScene       *scene,
+	LfSceneObject *trigger,
+	guint64        target
+){
+	LfSceneObject *object = trigger;
+	guint hops;
+
+	for (hops = 0; object != NULL && hops < MECH_HOPS; hops++) {
+		const LfSceneObjectAction *action = lf_scene_object_get_action(object);
+
+		if (action == NULL || action->next_load_id == 0 ||
+		    action->next_load_id == lf_scene_object_get_load_id(trigger))
+			return FALSE;
+		if (action->next_load_id == target)
+			return TRUE;
+		object = lf_scene_find_object(scene, action->next_load_id);
+	}
+	return FALSE;
+}
+
+/* whether @object is a wall its own action moves (lf-nav-mesh.c tags
+ * the floor at its foot as a doorway) */
+static gboolean
+moving_wall(LfSceneObject *object)
+{
+	const LfSceneObjectAction *action = lf_scene_object_get_action(object);
+	gfloat lo[3];
+	gfloat hi[3];
+
+	if (lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_ACTION || action == NULL ||
+	    !moving_action(action->kind) || action->kind == LF_ACTION_KIND_UNLOCK_DOOR ||
+	    action->kind == LF_ACTION_KIND_OPEN_DOOR)
+		return FALSE;
+	lf_scene_object_get_world_bounds(object, lo, hi);
+	return hi[1] - lo[1] >= WALL_MIN_HEIGHT;
+}
+
+/*
+ * wall_ahead:
+ * M24: a moving wall standing across the way from @feet to @corner
+ * within WALL_AHEAD (its box, flat, WALL_MARGIN wider; its foot at the
+ * feet's floor give or take STEP_HEIGHT), not tried yet this goal: the
+ * walker goes for what moves it, the wall itself when a player in reach
+ * sets it off, else the nearest lever or button on the walker's side
+ * whose action chain reaches it (follow_mechanism(): walked to, used,
+ * the motion waited for, the mesh baked again).  TRUE when a mechanism
+ * was taken on.
+ */
+static gboolean
+wall_ahead(
+	LfAgent      *self,
+	const gfloat *feet,
+	const gfloat *corner,
+	const gfloat *goal
+){
+	g_autoptr(GError) error = NULL;
+	LfWorld *world = agent_world(self);
+	LfActionSystem *actions = lf_session_get_action_system(self->session);
+	LfNavigator *grid;
+	LfScene *scene;
+	LfSceneObject *wall = NULL;
+	DoorQuery doors;
+	gfloat best_length = G_MAXFLOAT;
+	guint64 best = 0;
+	guint64 wall_id;
+	guint64 *key;
+	guint i;
+
+	if (world == NULL || actions == NULL || (scene = lf_world_get_scene(world)) == NULL ||
+	    lf_world_get_space(world) == LF_SPACE_EXTERIOR)
+		return FALSE;
+	/* --- the wall across the way --- */
+	for (i = 0; i < lf_scene_get_object_count(scene) && wall == NULL; i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat t;
+		guint64 id;
+
+		if (object == NULL || !moving_wall(object))
+			continue;
+		id = lf_scene_object_get_load_id(object);
+		if (g_hash_table_contains(self->tried_walls, &id) || lf_action_system_is_moving(actions, object))
+			continue;
+		lf_scene_object_get_world_bounds(object, lo, hi);
+		if (fabsf(lo[1] - feet[1]) > STEP_HEIGHT * 0.5f)
+			continue;
+		/* the segment's samples, every 0.2 m up to WALL_AHEAD */
+		for (t = 0.0f; t <= 1.0f; t += 0.05f) {
+			gfloat p[2];
+
+			p[0] = feet[0] + (corner[0] - feet[0]) * t;
+			p[1] = feet[2] + (corner[2] - feet[2]) * t;
+			if (flat_distance(feet, (const gfloat[3]){ p[0], feet[1], p[1] }) > WALL_AHEAD)
+				break;
+			if (p[0] >= lo[0] - WALL_MARGIN && p[0] <= hi[0] + WALL_MARGIN &&
+			    p[1] >= lo[2] - WALL_MARGIN && p[1] <= hi[2] + WALL_MARGIN) {
+				wall = object;
+				break;
+			}
+		}
+	}
+	if (wall == NULL)
+		return FALSE;
+	wall_id = lf_scene_object_get_load_id(wall);
+	key = g_new(guint64, 1);
+	*key = wall_id;
+	g_hash_table_add(self->tried_walls, key);
+
+	/* --- what moves it: itself in reach, else a lever on this side --- */
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid == NULL)
+		return FALSE;
+	doors.scene = scene;
+	doors.session = self->session;
+	doors.actions = actions;
+	doors.leaps = TRUE;
+	doors.drops = FALSE;
+	doors.walls = FALSE;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		g_autofree gfloat *path = NULL;
+		gfloat middle[3];
+		gfloat near[3];
+		gfloat length;
+		guint64 id;
+		guint n;
+		guint k;
+
+		if (object == NULL || lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_DOOR ||
+		    lf_scene_object_get_action(object) == NULL ||
+		    !lf_action_system_accepts(actions, object, LF_ACTION_TRIGGER_DIRECT))
+			continue;
+		id = lf_scene_object_get_load_id(object);
+		if (object != wall && !chain_contains(scene, object, wall_id))
+			continue;
+		object_middle(object, middle);
+		if (!lf_navigator_project_near(grid, middle, feet, MECH_REACH, near) ||
+		    fabsf(near[1] + 1.0f - middle[1]) > STEP_HEIGHT)
+			continue;
+		path = lf_navigator_find_path(grid, feet, near, 0, door_links, &doors, NULL, &n, NULL);
+		if (path == NULL && flat_distance(feet, near) > MECH_REACH)
+			continue;
+		length = 0.0f;
+		for (k = 0; path != NULL && k + 6 <= n; k += 3)
+			length += flat_distance(&path[k], &path[k + 3]);
+		if (length < best_length) {
+			best_length = length;
+			best = id;
+			memcpy(self->mech_at, near, sizeof(near));
+		}
+	}
+	if (best == 0) {
+		g_debug("agent: the moving wall %" G_GUINT64_FORMAT " ahead: nothing on this side moves it", wall_id);
+		return FALSE;
+	}
+	self->mech = best;
+	memcpy(self->mech_goal, goal, sizeof(self->mech_goal));
+	self->mech_phase = 1;
+	self->mech_time = 0.0;
+	g_debug("agent: the moving wall %" G_GUINT64_FORMAT " ahead: the mechanism %" G_GUINT64_FORMAT
+	        " moves it (%.1f m walk)", wall_id, best, (gdouble)best_length);
+	return TRUE;
 }
 
 /* M24: the walker is on a leap's climb: the corner it heads for is more
@@ -1376,6 +1998,236 @@ climbing_up(LfAgent *self)
 }
 
 /*
+ * plan_flight:
+ * M24: a goal nothing walks to, with flight on: a route through the
+ * space's collision (lf_flight_path_find(), the player's capsule) from
+ * the feet to the goal's floor (or the goal), once a goal.  TRUE when the
+ * flight starts (fly_tick() flies it).
+ */
+static gboolean
+plan_flight(
+	LfAgent      *self,
+	const gfloat *goal
+){
+	g_autoptr(GError) error = NULL;
+	LfWorld *world = agent_world(self);
+	LfCollisionWorld *collision;
+	LfNavigator *grid;
+	gfloat feet[3];
+	gfloat target[3];
+	gfloat *points;
+	guint n;
+
+	self->fly_tried = TRUE;
+	if (!self->flight || world == NULL || (collision = lf_world_get_collision(world)) == NULL)
+		return FALSE;
+	lf_session_get_player_position(self->session, feet);
+	memcpy(target, goal, sizeof(target));
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid != NULL && !lf_navigator_project_near(grid, goal, NULL, GOAL_NEAR_RADIUS, target))
+		memcpy(target, goal, sizeof(target));
+	target[1] += 0.1f;
+	points = lf_flight_path_find(collision, feet, target, LF_PLAYER_MOTOR_RADIUS, LF_PLAYER_MOTOR_STANDING_HEIGHT,
+	                             0.0f, FLY_SEARCH, &n, NULL);
+	/* not in one flight: a hop to the mesh's floor nearest the goal that
+	 * a flight from here reaches (FLY_HOP_CANDIDATES of them, nearer the
+	 * goal than the feet by FLY_HOP_GAIN), the walk planned from there */
+	if ((points == NULL || n < 6) && grid != NULL && LF_IS_NAV_MESH(grid)) {
+		g_autoptr(GArray) floors = g_array_new(FALSE, FALSE, sizeof(gfloat));
+		g_autofree gboolean *reached = NULL;
+		gfloat here = sqrtf((feet[0] - goal[0]) * (feet[0] - goal[0]) + (feet[1] - goal[1]) * (feet[1] - goal[1]) +
+		                    (feet[2] - goal[2]) * (feet[2] - goal[2]));
+		guint count = lf_navigator_get_node_count(grid);
+		guint i;
+		guint k;
+
+		g_free(points);
+		points = NULL;
+		/* the candidates: every polygon's floor nearer the goal than the
+		 * feet by FLY_HOP_GAIN, thinned to FLY_HOP_CANDIDATES */
+		{
+			guint stride = MAX(1u, count / FLY_HOP_CANDIDATES);
+
+			for (i = 0; i < count; i += stride) {
+				gfloat f[3];
+				gfloat d;
+
+				if (!lf_nav_mesh_get_floor_point(LF_NAV_MESH(grid), i, f))
+					continue;
+				d = sqrtf((f[0] - goal[0]) * (f[0] - goal[0]) + (f[1] - goal[1]) * (f[1] - goal[1]) +
+				          (f[2] - goal[2]) * (f[2] - goal[2]));
+				if (d > here - FLY_HOP_GAIN)
+					continue;
+				f[1] += 0.1f;
+				g_array_append_vals(floors, f, 3);
+			}
+		}
+		if (floors->len > 0) {
+			reached = g_new0(gboolean, floors->len / 3);
+			if (lf_flight_path_reach(collision, feet, (const gfloat *)(gpointer)floors->data, floors->len,
+			                         LF_PLAYER_MOTOR_RADIUS, LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, FLY_SEARCH,
+			                         reached, NULL) > 0) {
+				/* the reached floor nearest the goal first */
+				for (k = 0; k < FLY_HOP_TRIES && points == NULL; k++) {
+					gfloat best_d = G_MAXFLOAT;
+					guint best = G_MAXUINT;
+
+					for (i = 0; i < floors->len / 3; i++) {
+						const gfloat *f = &g_array_index(floors, gfloat, i * 3);
+						gfloat d;
+
+						if (!reached[i])
+							continue;
+						d = sqrtf((f[0] - goal[0]) * (f[0] - goal[0]) + (f[1] - goal[1]) * (f[1] - goal[1]) +
+						          (f[2] - goal[2]) * (f[2] - goal[2]));
+						if (d < best_d) {
+							best_d = d;
+							best = i;
+						}
+					}
+					if (best == G_MAXUINT)
+						break;
+					reached[best] = FALSE;
+					memcpy(target, &g_array_index(floors, gfloat, best * 3), sizeof(target));
+					points = lf_flight_path_find(collision, feet, target, LF_PLAYER_MOTOR_RADIUS,
+					                             LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, FLY_SEARCH, &n, NULL);
+				}
+			}
+		}
+	}
+	if (points == NULL || n < 6) {
+		g_free(points);
+		g_debug("agent: no flight from %.1f %.1f %.1f to %.1f %.1f %.1f", (gdouble)feet[0], (gdouble)feet[1],
+		        (gdouble)feet[2], (gdouble)target[0], (gdouble)target[1], (gdouble)target[2]);
+		return FALSE;
+	}
+	g_clear_pointer(&self->fly_points, g_free);
+	self->fly_points = points;
+	self->fly_count = n / 3;
+	self->fly_index = 1;
+	g_debug("agent: a flight of %u legs to %.1f %.1f %.1f", self->fly_count - 1, (gdouble)target[0],
+	        (gdouble)target[1], (gdouble)target[2]);
+	return TRUE;
+}
+
+/*
+ * fly_to_door:
+ * A flight (plan_flight()) to the eyes' height before @door, DOOR_FRONT
+ * out from it toward @feet, which stand under it: the door is then
+ * tried from the air (tick_waypoint()).  FALSE when there is no flight.
+ */
+static gboolean
+fly_to_door(
+	LfAgent      *self,
+	const gfloat *feet,
+	const gfloat *door
+){
+	gfloat front[3];
+	gfloat dx;
+	gfloat dz;
+	gfloat length;
+
+	dx = feet[0] - door[0];
+	dz = feet[2] - door[2];
+	length = sqrtf(dx * dx + dz * dz);
+	if (length < 0.01f)
+		return FALSE;
+	front[0] = door[0] + dx / length * DOOR_FRONT;
+	front[1] = door[1] - (LF_PLAYER_MOTOR_STANDING_HEIGHT - LF_PLAYER_MOTOR_EYE_OFFSET);
+	front[2] = door[2] + dz / length * DOOR_FRONT;
+	return plan_flight(self, front);
+}
+
+/* whether the player levitates now */
+static gboolean
+levitating(LfAgent *self)
+{
+	LfPlayer *player = lf_session_get_player(self->session);
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+
+	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_LEVITATING) != 0;
+}
+
+/*
+ * fly_tick:
+ * One tick of the flight under way: the spell cast first (the player's
+ * own cast; refused, the goal fails "cannot fly"), then the look turned
+ * to the next waypoint, pitch included, and forward; waypoints within
+ * FLY_REACH are passed.  Past the last one the walk takes over from
+ * there.
+ */
+static void
+fly_tick(
+	LfAgent *self,
+	gdouble  delta
+){
+	LfMotorInput input;
+	gfloat feet[3];
+	gdouble dx = 0.0;
+	gdouble dy = 0.0;
+	gdouble dz = 0.0;
+
+	if (!levitating(self)) {
+		g_autoptr(GError) error = NULL;
+		LfEffectBundleSettings *spell;
+
+		/* cast: the effect takes hold within FLY_CAST_WAIT (the cast's
+		 * release), else the flight fails */
+		if (self->fly_cast > 0.0) {
+			self->fly_cast += delta;
+			stand(self);
+			if (self->fly_cast < FLY_CAST_WAIT)
+				return;
+			g_debug("agent: the flight's spell %s did not take hold", self->flight_spell);
+			g_clear_pointer(&self->fly_points, g_free);
+			finish(self, LF_AGENT_STATUS_FAILED, "cannot fly");
+			return;
+		}
+		spell = lf_player_actions_find_spell(self->session, self->flight_spell);
+		if (spell == NULL || !lf_player_actions_cast_spell(self->session, spell, &error)) {
+			g_debug("agent: the flight's spell %s: %s", self->flight_spell,
+			        error != NULL ? error->message : "not in the spellbook");
+			g_clear_pointer(&self->fly_points, g_free);
+			finish(self, LF_AGENT_STATUS_FAILED, "cannot fly");
+			return;
+		}
+		g_debug("agent: %s cast for the flight", self->flight_spell);
+		self->fly_cast = delta;
+		stand(self);
+		return;
+	}
+	self->fly_cast = 0.0;
+	lf_session_get_player_position(self->session, feet);
+	while (self->fly_index < self->fly_count) {
+		const gfloat *w = &self->fly_points[self->fly_index * 3];
+
+		dx = (gdouble)(w[0] - feet[0]);
+		dy = (gdouble)(w[1] - feet[1]);
+		dz = (gdouble)(w[2] - feet[2]);
+		if (sqrt(dx * dx + dy * dy + dz * dz) > (gdouble)FLY_REACH)
+			break;
+		self->fly_index++;
+	}
+	if (self->fly_index >= self->fly_count) {
+		g_debug("agent: the flight landed at %.1f %.1f %.1f", (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2]);
+		g_clear_pointer(&self->fly_points, g_free);
+		/* another hop may follow, FLY_HOPS a goal */
+		if (++self->fly_hops < FLY_HOPS)
+			self->fly_tried = FALSE;
+		/* a new place: its mechanisms are searched afresh */
+		self->mech_planned = FALSE;
+		stand(self);
+		reset_walker(self);
+		return;
+	}
+	lf_session_set_player_look(self->session, (gfloat)(atan2(dx, dz) * 180.0 / G_PI),
+	                           (gfloat)(atan2(dy, sqrt(dx * dx + dz * dz)) * 180.0 / G_PI));
+	memset(&input, 0, sizeof(input));
+	input.forward = 1.0f;
+	lf_session_set_player_input(self->session, &input);
+}
+
+/*
  * follow:
  * One tick of walking towards @goal.  Returns TRUE once within
  * @tolerance (flat) and the step's height; FALSE while walking (and when
@@ -1399,6 +2251,11 @@ follow(
 		follow_mechanism(self, run, delta);
 		return FALSE;
 	}
+	/* --- a flight under way (M24) --- */
+	if (self->fly_points != NULL && !self->in_mech) {
+		fly_tick(self, delta);
+		return FALSE;
+	}
 	lf_session_get_player_position(self->session, feet);
 	if (flat_distance(feet, goal) <= tolerance && fabsf(feet[1] - goal[1]) < STEP_HEIGHT) {
 		stand(self);
@@ -1411,10 +2268,24 @@ follow(
 	    ((self->path_age >= REPLAN_SECONDS || flat_distance(self->path_goal, goal) > REPLAN_MOVED) &&
 	     !climbing_up(self)))
 		plan(self, goal);
+	/* M24: no route on the mesh (the goal overhead included, which is
+	 * otherwise climbed straight): the mechanism planner first */
+	if (self->path == NULL && !self->in_mech && !self->mech_planned && self->mech == 0 &&
+	    lf_world_get_space(agent_world(self)) != LF_SPACE_EXTERIOR && plan_mechanisms(self, goal))
+		return FALSE;
 	/* plan() cleared path_direct: there is no route and the goal is not a climb */
 	if (!self->path_direct && self->path == NULL) {
 		/* M24: a mechanism may open the way: a lever is walked to and
 		 * used, then the goal planned again (MECH_TRIES a goal) */
+		/* the planner waits while the dungeon moves (a lift settling) */
+		if (!self->in_mech && !self->mech_planned && lf_session_get_action_system(self->session) != NULL &&
+		    lf_action_system_get_moving_count(lf_session_get_action_system(self->session)) > 0) {
+			stand(self);
+			return FALSE;
+		}
+		/* M24: flight on, where nothing else reaches */
+		if (!self->in_mech && !self->fly_tried && plan_flight(self, goal))
+			return FALSE;
 		if (!self->in_mech && self->mech_tries < MECH_TRIES && find_mechanism(self, goal))
 			return FALSE;
 		finish(self, LF_AGENT_STATUS_FAILED, "no path");
@@ -1444,6 +2315,10 @@ follow(
 		memcpy(corner, goal, sizeof(corner));
 	else
 		memcpy(corner, &self->path[self->path_index], sizeof(corner));
+
+	/* --- a moving wall ahead (M24): what moves it is gone for first --- */
+	if (!self->in_mech && !self->path_direct && wall_ahead(self, feet, corner, goal))
+		return FALSE;
 
 	/* --- a closed door ahead: opened, and waited for while it swings --- */
 	if (lf_world_get_space(agent_world(self)) != LF_SPACE_EXTERIOR &&
@@ -1531,6 +2406,15 @@ follow(
 			 * stuck second (picked once a Lockpicking level, then bashed),
 			 * as a player keeps hitting it; not counted as stuck */
 			self->bashes++;
+		} else if (moved < STUCK_DISTANCE && !self->path_direct && self->path_index + 3 < self->path_floats &&
+		           flat_distance(feet, corner) < CORNER_SKIP && fabsf(corner[1] - feet[1]) < LF_NAV_MESH_MAX_CLIMB &&
+		           !on_climb_leg(self)) {
+			/* M24: held just short of a corner (a prop's foot the mesh
+			 * counts as floor and the capsule does not reach): the
+			 * corner is passed and the next one walked to */
+			g_debug("agent: held %.2f m short of corner %u: passed", (gdouble)flat_distance(feet, corner),
+			        self->path_index / 3);
+			self->path_index += 3;
 		} else if (moved < STUCK_DISTANCE) {
 			if (self->stuck_count >= STUCK_GIVE_UP) {
 				finish(self, LF_AGENT_STATUS_FAILED, "stuck");
@@ -1550,7 +2434,23 @@ follow(
 		memcpy(self->progress_from, feet, sizeof(feet));
 	}
 
-	/* --- steer --- */
+	/* --- M24: off a drop's edge (its foot more than a leap's least
+	 * height below, within DROP_NEAR), creeping: there is no steering in
+	 * the air, and a run carried the body metres past a long fall's
+	 * landing --- */
+	self->creep = !self->path_direct && corner[1] < feet[1] - LEAP_LEAST && flat_distance(feet, corner) < DROP_NEAR;
+
+	/* --- steer (swimming: toward the corner's height) --- */
+	self->swim_set = !self->path_direct;
+	self->swim_to = corner[1] + SWIM_ABOVE;
+	if (self->swim_set) {
+		LfPlayerMotor *motor = lf_session_get_player_motor(self->session);
+
+		/* under water, the floor a little ahead decides first (a
+		 * passage under a wall lies lower than the corner beyond) */
+		if (motor != NULL && lf_player_motor_get_mode(motor) == LF_MOTOR_MODE_SWIM)
+			self->swim_to = MIN(self->swim_to, swim_floor_ahead(self, feet, corner) + SWIM_ABOVE);
+	}
 	yaw = atan2((gdouble)(corner[0] - feet[0]), (gdouble)(corner[2] - feet[2])) * 180.0 / G_PI;
 	if (self->path_direct && lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR)
 		yaw = avoid_yaw(self, yaw);
@@ -1693,6 +2593,7 @@ tick_exit(
 ){
 	LfSpace space;
 	gfloat door[3];
+	gfloat floor[3];
 	gfloat feet[3];
 
 	space = lf_world_get_space(agent_world(self));
@@ -1719,14 +2620,25 @@ tick_exit(
 		return;
 	}
 	lf_session_get_player_position(self->session, feet);
-	if (flat_distance(feet, door) <= DOOR_REACH) {
+	/* M24: the door's floor (its middle stands DOOR_MIDDLE over it): the
+	 * walk heads there and the door is used from that floor only, not
+	 * from a gallery above it (the player stood over a guild hall's
+	 * door, the walk "arrived" within its 2.5 m of height, the use from
+	 * up there met nothing, until the goal timed out) */
+	memcpy(floor, door, sizeof(floor));
+	floor[1] = door[1] - DOOR_MIDDLE;
+	if (flat_distance(feet, door) <= DOOR_REACH && fabsf(feet[1] - floor[1]) < DOOR_RISE) {
 		if (go_through(self, door))
 			reset_walker(self);
 		else
-			follow(self, door, 0.6f, FALSE, delta);
+			follow(self, floor, 0.6f, FALSE, delta);
 		return;
 	}
-	follow(self, door, DOOR_REACH * 0.8f, self->run, delta);
+	if (follow(self, floor, DOOR_REACH * 0.8f, self->run, delta) && fabsf(feet[1] - floor[1]) >= DOOR_RISE) {
+		/* "there" by the walk's own measure, but on another floor */
+		reset_walker(self);
+		self->path_age = REPLAN_SECONDS;
+	}
 }
 
 /*
@@ -1833,8 +2745,15 @@ tick_waypoint(
 		/* outside the position is a corner of the planned path, the door is the target */
 		memcpy(door, waypoint->has_target ? waypoint->target : waypoint->position, sizeof(door));
 		if (waypoint->has_position && flat_distance(feet, door) <= DOOR_REACH) {
-			if (!go_through(self, door))
-				follow(self, door, 0.6f, FALSE, delta);
+			/* M24: a flight under way to the door is flown first */
+			if (self->fly_points == NULL && go_through(self, door))
+				return;
+			/* M24: a door high on its wall (Shedungent's, four metres
+			 * up Nulfaga's tower) is flown up to where flight is on */
+			if (self->fly_points == NULL && !self->fly_tried && door[1] > feet[1] + STEP_HEIGHT &&
+			    fly_to_door(self, feet, door))
+				return;
+			follow(self, door, 0.6f, FALSE, delta);
 			return;
 		}
 		/* the batch 3 integration: a corner over the walker's head (the
@@ -2107,6 +3026,13 @@ on_tick(
 		finish(self, LF_AGENT_STATUS_FAILED, "the session has no world");
 		return FALSE;
 	}
+	/* M24: a dead player walks nowhere: the goal fails "dead" at once,
+	 * instead of standing (the motor takes no input) until "stuck" or
+	 * "timed out" */
+	if (lf_session_is_player_dead(self->session)) {
+		finish(self, LF_AGENT_STATUS_FAILED, "dead");
+		return FALSE;
+	}
 	delta = lf_hook_event_get_double(event, "delta", lf_session_get_fixed_dt(self->session));
 	if (!isfinite(delta) || delta <= 0.0)
 		delta = 1.0 / 60.0;
@@ -2366,6 +3292,10 @@ lf_agent_finalize(GObject *object)
 	g_free(self->autoplay_owner);
 	g_hash_table_unref(self->looted_piles);
 	g_hash_table_unref(self->used_mechs);
+	g_hash_table_unref(self->tried_walls);
+	g_clear_pointer(&self->fly_points, g_free);
+	g_clear_pointer(&self->flight_spell, g_free);
+	g_clear_pointer(&self->mech_plan, g_array_unref);
 	g_hash_table_unref(self->ignored_foes);
 	G_OBJECT_CLASS(lf_agent_parent_class)->finalize(object);
 }
@@ -2418,6 +3348,8 @@ lf_agent_init(LfAgent *self)
 	self->timeout = LF_AGENT_DEFAULT_TIMEOUT;
 	self->looted_piles = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	self->used_mechs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->tried_walls = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	self->flight_spell = g_strdup("Levitate");
 	self->ignored_foes = g_hash_table_new_full(g_direct_hash, g_direct_equal, g_object_unref, NULL);
 }
 
@@ -2490,6 +3422,18 @@ lf_agent_set_running(
 ){
 	g_return_if_fail(LF_IS_AGENT(self));
 	self->run = run;
+}
+
+void
+lf_agent_set_flight(
+	LfAgent     *self,
+	gboolean     flight,
+	const gchar *spell
+){
+	g_return_if_fail(LF_IS_AGENT(self));
+	self->flight = flight;
+	g_free(self->flight_spell);
+	self->flight_spell = g_strdup(spell != NULL && *spell != '\0' ? spell : "Levitate");
 }
 
 void

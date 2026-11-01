@@ -92,6 +92,28 @@ static const gchar *const class_descriptions[] = {
 	"In The Elder Scrolls II: Daggerfall a member of %s offers the player this work:\n\n%s\n\n" \
 	"The player's goal is: %s. Does taking this work serve the goal?"
 
+/*
+ * goal_words:
+ * The goal as the questions put it: the story's goals spelled out (the
+ * bare "ending:orsinium" made the model refuse Sentinel's queen her
+ * chapter, which every ending needs; the chapter then never moved).
+ * Returns: (transfer full): the words
+ */
+static gchar *
+goal_words(const LfBrainGoal *goal)
+{
+	if (goal->kind == LF_BRAIN_GOAL_MAINQUEST)
+		return g_strdup("the main quest of Daggerfall played through to its end: every chapter of the story is "
+		                "taken on, whoever of the royal courts or the story's people asks");
+	if (goal->kind == LF_BRAIN_GOAL_ENDING)
+		return g_strdup_printf("the main quest of Daggerfall played through to the %s ending: every chapter of "
+		                       "the story is taken on, whoever of the royal courts or the story's people asks "
+		                       "(every ending needs all of them); the side is chosen only at the very end, by "
+		                       "who is given the Mantella (%s)", goal->name != NULL ? goal->name : "chosen",
+		                       goal->text);
+	return g_strdup(goal->text);
+}
+
 /* a request over the facts' state */
 static LrgDecisionRequest *
 new_request(
@@ -120,12 +142,14 @@ ask_class(
 	g_autoptr(LrgJudgments) answer = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 	const gchar *pick;
 
 	if (judgments->chargen_class != NULL)
 		return;
 	request = new_request(facts, goal);
-	question = g_strdup_printf(CLASS_QUESTION, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(CLASS_QUESTION, words);
 	if (!lrg_decision_request_add_choice(request, "class", question, classes, class_descriptions, &error)) {
 		g_warning("brain: class: %s", error->message);
 		judgments->chargen_class = g_strdup("Spellsword");
@@ -153,11 +177,13 @@ ask_prompt(
 	g_autoptr(LrgJudgments) answer = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 
 	if (judgments->prompt_id == facts->prompt_id && judgments->prompt_yes >= 0.0)
 		return;
 	request = new_request(facts, goal);
-	question = g_strdup_printf(PROMPT_QUESTION, facts->prompt_text, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(PROMPT_QUESTION, facts->prompt_text, words);
 	if (!lrg_decision_request_add_noul(request, "yes", question, PROMPT_YES, PROMPT_NO, &error)) {
 		g_warning("brain: prompt: %s", error->message);
 		return;
@@ -314,17 +340,41 @@ ask_objective(
 	g_autofree gchar *question = NULL;
 	g_autofree gchar *key = NULL;
 	g_autofree gchar *sig_key = NULL;
+	const LfBrainMemory *memory = lf_brain_get_memory(self);
 	const gchar *pick;
+	guint pass;
 	guint i;
 
 	options = g_ptr_array_new();
 	signature = g_string_new(NULL);
-	for (i = 0; i < quest->n_objs; i++) {
-		if (!quest->objs[i].sited ||
-		    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
-			continue;
-		g_ptr_array_add(options, (gpointer)quest->objs[i].text);
-		g_string_append_printf(signature, "%s\n", quest->objs[i].text);
+	/* an objective stalled on LF_BRAIN_STALLS_SWITCH times (time let pass
+	 * for it and nothing moved: a queen talked to whose talk opens nothing
+	 * yet) is left out while another is open; the list changed, the model
+	 * is asked again */
+	for (pass = 0; pass < 2 && options->len < 2; pass++) {
+		g_ptr_array_set_size(options, 0);
+		g_string_truncate(signature, 0);
+		for (i = 0; i < quest->n_objs; i++) {
+			g_autofree gchar *stall_key = g_strdup_printf("stall:%s", quest->objs[i].text);
+
+			/* a delivery without its item is no step to take yet (it
+			 * left Helseth's "meet me tomorrow" for a parchment he had
+			 * not given) */
+			if (!quest->objs[i].sited || quest->objs[i].undone ||
+			    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
+				continue;
+			if (pass == 0 && memory != NULL &&
+			    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) >= LF_BRAIN_STALLS_SWITCH)
+				continue;
+			g_ptr_array_add(options, (gpointer)quest->objs[i].text);
+			g_string_append_printf(signature, "%s\n", quest->objs[i].text);
+		}
+		/* one left: it is the pick, no question */
+		if (pass == 0 && options->len == 1 && quest->n_objs > 1) {
+			key = g_strdup_printf("%" G_GUINT64_FORMAT, quest->uid);
+			g_hash_table_replace(judgments->picks, g_strdup(key), g_strdup(g_ptr_array_index(options, 0)));
+			return;
+		}
 	}
 	if (options->len < 2)
 		return;
@@ -372,6 +422,7 @@ ask_reply(
 	g_autoptr(GError) error = NULL;
 	g_autoptr(GPtrArray) options = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 	LfMainQuest *main_quest;
 	const gchar * const *accepted;
 	const gchar *pick;
@@ -379,7 +430,10 @@ ask_reply(
 
 	if (g_strcmp0(judgments->answer_for, facts->question) == 0 && judgments->answer != NULL)
 		return;
-	/* the options: what the game would take, and a plain yes and no
+	/* a new question: the answers refused for the last one do not count */
+	if (g_strcmp0(judgments->answer_for, facts->question) != 0 && judgments->wrong != NULL)
+		g_ptr_array_set_size(judgments->wrong, 0);
+	/* the options: what the game would take, else a plain yes and no
 	 * (a guard's terms are agreed to or not) */
 	options = g_ptr_array_new_with_free_func(g_free);
 	main_quest = lf_session_get_main_quest(session);
@@ -387,13 +441,25 @@ ask_reply(
 	for (i = 0; accepted != NULL && accepted[i] != NULL; i++)
 		if (*accepted[i] != '\0' && !g_ptr_array_find_with_equal_func(options, accepted[i], g_str_equal, NULL))
 			g_ptr_array_add(options, g_strdup(accepted[i]));
-	if (!g_ptr_array_find_with_equal_func(options, "Yes", g_str_equal, NULL))
+	/* a plain yes and no only where the game names no answer of its own
+	 * (a riddle's answers stand alone: Shedungent's door was told "Yes",
+	 * then "No", before its "shut up") */
+	if (options->len == 0) {
 		g_ptr_array_add(options, g_strdup("Yes"));
-	if (!g_ptr_array_find_with_equal_func(options, "No", g_str_equal, NULL))
 		g_ptr_array_add(options, g_strdup("No"));
+	}
+	/* the answers the game refused for this question: not again */
+	for (i = 0; judgments->wrong != NULL && i < judgments->wrong->len; i++) {
+		guint at;
+
+		if (options->len > 1 &&
+		    g_ptr_array_find_with_equal_func(options, g_ptr_array_index(judgments->wrong, i), g_str_equal, &at))
+			g_ptr_array_remove_index(options, at);
+	}
 	g_ptr_array_add(options, NULL);
 	request = new_request(facts, goal);
-	question = g_strdup_printf(REPLY_QUESTION, facts->question, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(REPLY_QUESTION, facts->question, words);
 	g_free(judgments->answer_for);
 	judgments->answer_for = g_strdup(facts->question);
 	g_clear_pointer(&judgments->answer, g_free);
@@ -401,7 +467,7 @@ ask_reply(
 	                                    &error))
 		answer = lf_brain_ask_sync(self, "reply", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "answer") : NULL;
-	judgments->answer = g_strdup(pick != NULL ? pick : "Yes");
+	judgments->answer = g_strdup(pick != NULL ? pick : (const gchar *)g_ptr_array_index(options, 0));
 	g_message("brain: '%.60s...': %s", facts->question, judgments->answer);
 }
 
@@ -446,10 +512,12 @@ lf_brain_ask_offer(
 	g_autoptr(LrgJudgments) answer = NULL;
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *question = NULL;
+	g_autofree gchar *words = NULL;
 	gdouble yes;
 
 	request = new_request(facts, goal);
-	question = g_strdup_printf(OFFER_QUESTION, goal->name != NULL ? goal->name : "a guild", offer, goal->text);
+	words = goal_words(goal);
+	question = g_strdup_printf(OFFER_QUESTION, goal->name != NULL ? goal->name : "a guild", offer, words);
 	if (!lrg_decision_request_add_noul(request, "take", question,
 	                                   "the work is the guild's own and the goal is to play it",
 	                                   "the work works against the goal", &error))

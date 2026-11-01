@@ -356,7 +356,8 @@ test_quest_log(
 	/* a click on the third row selects the town quest */
 	g_assert_true(lf_ui_button_click(LF_UI_BUTTON(lf_ui_manager_get_frame(ui, "QuestLogWindowRow2")), 0));
 	g_assert_cmpuint(lf_ui_quest_log_window_get_selected(ui), ==, town);
-	g_assert_nonnull(strstr(details(ui), "Bring"));
+	/* its note still lies at the house: found there first */
+	g_assert_nonnull(strstr(details(ui), "Find"));
 	/* the exact tier: the distance to the inn's door follows the first objective */
 	g_assert_nonnull(strstr(details(ui), " m]"));
 
@@ -526,6 +527,10 @@ test_hud(
 	/* off by default: nothing shows */
 	town = start(f, "TQTOWN");
 	run(f, 12);
+	/* the note in hand (it lies at the house first): the delivery, the inn's door */
+	lf_quest_world_give_item(lf_quest_machine_get_world(f->machine), lf_quest_machine_get_quest(f->machine, town), town,
+	                         (guint)lf_quest_find_resource(lf_quest_machine_get_quest(f->machine, town), "note"), -1,
+	                         LF_QUEST_GIVE_PC_SILENTLY);
 	g_assert_true(lf_ui_guidance_update(ui, 0.5));
 	g_assert_null(lf_ui_guidance_get_tracker_text(ui));
 	g_assert_null(lf_ui_guidance_get_herald_text(ui));

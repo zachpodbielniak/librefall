@@ -52,6 +52,7 @@ fx_setup(
 	f->facts.location = g_strdup("Daggerfall");
 	f->facts.region = g_strdup("Daggerfall");
 	f->facts.in_town = TRUE;
+	f->facts.has_tavern = TRUE;
 	f->facts.hour = 12;
 	f->facts.health = 1.0;
 	f->facts.nearest_loot = -1.0f;
@@ -289,6 +290,15 @@ test_guild_stages(
 	f->facts.hall_open = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
 	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+	/* open by night, but a walk to its door failed: the night in a tavern */
+	f->facts.night = TRUE;
+	f->memory.door_fails = 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@tavern");
+	f->facts.night = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+	f->memory.door_fails = 0;
 
 	/* inside: join, then work */
 	f->facts.in_hall = TRUE;
@@ -309,6 +319,15 @@ test_guild_stages(
 	f->facts.reputation = -2;
 	f->facts.gold = 0;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	/* a guild that refused the standing: its non-members' work; none
+	 * today, time passes; the standing back, the join again */
+	f->facts.temple = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	f->memory.work_failed_day = f->facts.day;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.reputation = 0;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_JOIN);
+	f->memory.work_failed_day = -1;
 	f->memory.join_refused = FALSE;
 	f->facts.temple = FALSE;
 	f->facts.member = TRUE;
@@ -425,6 +444,11 @@ test_trapped_reloads(
 	f->memory.fail_streak = LF_BRAIN_TRAPPED;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
 	g_assert_cmpstr(f->action.target, ==, "brain-entry");
+	/* a walk that ends stuck in a dungeon (a pit's climb) is a trap too */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("exit: stuck");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+	g_assert_cmpstr(f->action.target, ==, "brain-entry");
 	/* outside it is no trap */
 	f->facts.space = LF_SPACE_EXTERIOR;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RELOAD);
@@ -455,7 +479,7 @@ test_stalled_run_leaves(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
 	f->facts.space = LF_SPACE_EXTERIOR;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
-	g_assert_cmpint(f->action.number, ==, f->facts.hour);
+	g_assert_cmpint(f->action.number, ==, (f->facts.hour + 23) % 24);
 }
 
 /* the main quest's level gate: a lesson at the Fighters Guild when one
@@ -490,6 +514,7 @@ test_level_lessons(
 	f->facts.gold = 30;
 	f->facts.loot_value = 80;
 	f->facts.in_town = TRUE;
+	f->facts.has_tavern = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
 	f->facts.space = LF_SPACE_EXTERIOR;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
@@ -515,6 +540,13 @@ test_level_lessons(
 	/* nothing the purse pays for: work */
 	f->facts.train_skill = -1;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	/* a small purse alone takes no loan; after a court's fine it does */
+	f->facts.gold = LF_BRAIN_GOLD_RESERVE - 1;
+	f->facts.in_bank = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	f->memory.sentenced = 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BORROW);
+	f->facts.in_bank = FALSE;
 }
 
 static void
@@ -567,6 +599,16 @@ test_quest_objectives(
 	quest->step = LF_QUEST_WAYPOINT_STEP_NONE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
 
+	/* a person behind doors locked at this hour: no lock picked, time passes */
+	quest->kind = LF_QUEST_OBJECTIVE_TALK_TO;
+	quest->step = LF_QUEST_WAYPOINT_STEP_ENTER;
+	quest->site_locked = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	quest->step = LF_QUEST_WAYPOINT_STEP_TARGET;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_MEET);
+	quest->site_locked = FALSE;
+	quest->kind = LF_QUEST_OBJECTIVE_DEFEAT;
+
 	/* not the focus: made the focus first */
 	f->facts.focus = 0;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOCUS);
@@ -600,6 +642,12 @@ test_opening_news(
 	/* by night in the tavern */
 	f->facts.night = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	/* a dungeon's few houses have no tavern: the night where it stands */
+	f->facts.has_tavern = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* not a "town" wait: the hands walk a refused rest away from the foes */
+	g_assert_null(f->action.extra);
+	f->facts.has_tavern = TRUE;
 	f->facts.space = LF_SPACE_INTERIOR;
 	f->facts.in_tavern = TRUE;
 	f->facts.in_town = FALSE;
@@ -629,6 +677,331 @@ test_endings(
 	g_free(f->facts.ending);
 	f->facts.ending = g_strdup("underking");
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FAIL);
+}
+
+/* the Crux's chapter: Levitate from the Mages Guild first (by day) */
+static void
+test_crux_levitate(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.levitate_price = 400;
+	(void)add_quest(f, 16, "S0000016", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 16;
+	/* in town without a hall: to Daggerfall's */
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	/* a hall here: in */
+	f->facts.has_mages_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "The Mages Guild");
+	/* before the hall opens (11): its hours waited for, not its door tried */
+	f->facts.hour = 10;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_FOLLOW);
+	f->facts.hour = 13;
+	/* inside: bought */
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Levitate");
+	/* the purse short: the gold first, not the quest's trip */
+	f->facts.gold = 100;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_FOLLOW);
+	/* in the book: the quest */
+	f->facts.gold = 5000;
+	f->facts.has_levitate = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+}
+
+/* the level work in a town with the Fighters Guild's hall: there, not
+ * back to Daggerfall's */
+static void
+test_level_work_here(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 3;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_CLEAR_LEVEL, LF_QUEST_WAYPOINT_STEP_NONE);
+	f->facts.quests[0].objs[0].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	f->facts.quests[0].objs[0].total = 5;
+	f->facts.quests[0].n_objs = 1;
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Wayrest");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.faction = 41;
+	f->facts.member = TRUE;
+	f->facts.hall_open = TRUE;
+	/* no hall here: the trip to Daggerfall's */
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	/* Wayrest's hall: in */
+	f->facts.has_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+}
+
+/* a lycanthrope in beast form changes back first; walled in a town's
+ * streets, a trip to its gate (by night the morning first) */
+static void
+test_beast_and_walled_in(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_ENTER);
+	f->facts.focus = 4;
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Daggerfall");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.beast_form = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_HUMAN_FORM);
+	/* a full moon: the beast stays, time passes */
+	f->facts.full_moon = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.full_moon = FALSE;
+	f->facts.beast_form = FALSE;
+	/* the pack full: the loot is left */
+	f->facts.n_loot = 2;
+	f->memory.fought = TRUE;
+	f->facts.encumbrance = 1.2;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LOOT);
+	f->facts.encumbrance = 0.2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LOOT);
+	f->facts.n_loot = 0;
+	f->memory.street_stuck = LF_BRAIN_STREET_STUCK;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
+	f->facts.night = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+}
+
+/* the story in Privateer's Hold: out of it, unless a quest's work lies
+ * there (S0000013, the parchment in the Hold) */
+static void
+test_hold_work(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *q;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.location = g_strdup("Privateer's Hold");
+	f->facts.space = LF_SPACE_DUNGEON;
+	q = add_quest(f, 13, "S0000013", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_HERE);
+	f->facts.focus = 13;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	g_free(q->objective);
+	q->objective = g_strdup("Find Parchment at Privateer's Hold");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
+}
+
+/* Nulfaga's chapter (S0000005): Shedungent's door is high up, Levitate
+ * first too */
+static void
+test_shedungent_levitate(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.levitate_price = 400;
+	(void)add_quest(f, 5, "S0000005", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 5;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Levitate");
+	f->facts.has_levitate = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+}
+
+/* a werebeast's bite on the story's goal: a temple's cure by day */
+static void
+test_disease_cure(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 1000;
+	f->facts.diseases = 1;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.has_temple = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@temple");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_temple = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CURE);
+	/* refused today (its price): not asked again today */
+	f->memory.cure_refused_day = f->facts.day;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
+	/* nor walked back into from the streets that day */
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_temple = FALSE;
+	(void)decide(f);
+	g_assert_cmpstr(f->action.target, !=, "@temple");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_temple = TRUE;
+	f->memory.cure_refused_day = -1;
+	/* the purse short of the price: not now */
+	f->facts.gold = LF_BRAIN_CURE_PRICE - 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
+	/* set out yesterday and not cured: the goal goes on today */
+	f->facts.gold = 1000;
+	f->facts.in_temple = FALSE;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->memory.cure_day = f->facts.day;
+	/* one day out: the next day tries again */
+	f->memory.cure_tries = 1;
+	f->facts.day += 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	/* three days out: two days to the goal */
+	f->memory.cure_tries = LF_BRAIN_CURE_TRIES;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_ENTER);
+	f->facts.day += 1;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	f->memory.cure_day = -1;
+	f->memory.cure_tries = 0;
+	/* by night in a town with a temple: the morning is waited for */
+	f->facts.night = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@tavern");
+	f->facts.night = FALSE;
+	/* a guild's goal keeps its run's clock */
+	set_goal(f, "guild:The Fighters Guild");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_CURE);
+}
+
+/* a foe the weapon cannot hurt (a wraith: silver): a better weapon by day */
+static void
+test_better_weapon(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 2000;
+	f->facts.weapon_material = 0;
+	f->memory.need_metal = 2;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.has_weapon_shop = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@weapons");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_shop = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
+	g_assert_cmpint(f->action.number, ==, 2);
+	/* tried today: not again */
+	f->memory.weapon_day = f->facts.day;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+	f->memory.weapon_day = -1;
+	/* the purse short, or the weapon good enough: nothing */
+	f->facts.gold = LF_BRAIN_WEAPON_GOLD - 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+	f->facts.gold = 2000;
+	f->facts.weapon_material = 2;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+}
+
+/* a story chapter running (S0000001) is played before S0000999's courts */
+static void
+test_story_chapter_first(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	(void)add_quest(f, 25, "S0000001", LF_QUEST_OBJECTIVE_GET_ITEM, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 4;
+	/* the chapter is taken up first */
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOCUS);
+	g_assert_cmpint(f->action.number, ==, 25);
+	f->facts.focus = 25;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
+}
+
+/* a chapter with a fresh objective before the level work's running run
+ * (S0000002, Helseth's courier, while a Fighters Guild run went on) */
+static void
+test_chapter_before_level_work(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *chapter;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 5;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	(void)add_quest(f, 30, "M0B30Y08", LF_QUEST_OBJECTIVE_GO_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	chapter = add_quest(f, 25, "S0000002", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.goal_uid = 30;
+	f->facts.goal_status = 1;
+	f->facts.focus = 25;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
+	g_assert_cmpint(f->action.number, ==, 25);
+	/* a chapter that waits for a level ("Queen Akorithi awaits", "Reach
+	 * level 7"): the level work's run first */
+	chapter->objs[chapter->n_objs].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	chapter->objs[chapter->n_objs].total = 7;
+	chapter->n_objs++;
+	(void)decide(f);
+	g_assert_cmpint(f->action.number, !=, 25);
+	/* an open chapter tried out, no level work running: time passes
+	 * where the player is (Helseth's "meet me tomorrow"), no trip to the
+	 * guild's town */
+	chapter->n_objs--;
+	f->facts.goal_uid = 0;
+	f->facts.goal_status = 0;
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("25:S.01:%d", (gint)LF_QUEST_OBJECTIVE_DELIVER),
+	                     GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* tried out with a guild run going, the delivery's item in the pack:
+	 * the chapter still */
+	f->facts.goal_uid = 30;
+	f->facts.goal_status = 1;
+	chapter->carried = TRUE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* the item of another of its deliveries (the objective played is
+	 * still the meeting): the chapter too */
+	chapter->carried = FALSE;
+	chapter->holds_item = TRUE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* ... with a later step waiting for a level */
+	chapter->objs[chapter->n_objs].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
+	chapter->objs[chapter->n_objs].total = 9;
+	chapter->n_objs++;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* nothing in hand, tried out, the guild run going: the run first;
+	 * that run given up (stalled six times): the chapter again */
+	chapter->holds_item = FALSE;
+	chapter->n_objs--;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	g_free(f->facts.quests[1].objective);
+	f->facts.quests[1].objective = g_strdup("Go to the lair");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Go to the lair"),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
 }
 
 /* =========================================================================
@@ -680,6 +1053,23 @@ test_pick_objective(void)
 	quest.objs[0].sited = FALSE;
 	quest.objs[2].sited = FALSE;
 	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, -1);
+	/* deliveries to two people: the one the journal names first */
+	memset(&quest, 0, sizeof quest);
+	quest.journal = (gchar *)"Prince Lhotun of Sentinel has asked me to find his brother; Queen Akorithi is his mother.";
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Queen Akorithi", "Queen Akorithi", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Prince Lhotun", "Prince Lhotun", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Akorithi", NULL), ==, 1);
+	/* deliveries whose item is not carried yet, a talk open: the talk,
+	 * whatever the pick (Helseth's "meet me tomorrow" before the parchment
+	 * he had not given) */
+	memset(&quest, 0, sizeof quest);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_TALK_TO, "Speak with Prince Helseth", "Prince Helseth", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Prince Helseth", "Prince Helseth", TRUE);
+	quest.objs[1].undone = TRUE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Prince Helseth", NULL), ==, 0);
+	/* only such a delivery: it all the same */
+	quest.objs[0].sited = FALSE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, 1);
 }
 
 /* =========================================================================
@@ -803,6 +1193,15 @@ main(
 	g_test_add("/brain/quest-objectives", Fx, NULL, fx_setup, test_quest_objectives, fx_teardown);
 	g_test_add("/brain/opening-news", Fx, NULL, fx_setup, test_opening_news, fx_teardown);
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
+	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
+	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
+	g_test_add("/brain/hold-work", Fx, NULL, fx_setup, test_hold_work, fx_teardown);
+	g_test_add("/brain/level-work-here", Fx, NULL, fx_setup, test_level_work_here, fx_teardown);
+	g_test_add("/brain/beast-and-walled-in", Fx, NULL, fx_setup, test_beast_and_walled_in, fx_teardown);
+	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
+	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
+	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
+	g_test_add("/brain/chapter-before-level-work", Fx, NULL, fx_setup, test_chapter_before_level_work, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();

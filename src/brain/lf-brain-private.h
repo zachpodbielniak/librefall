@@ -57,6 +57,15 @@ G_BEGIN_DECLS
 /* the stalls on one run (its objective tried out, time let pass) before
  * the waits are a whole day each */
 #define LF_BRAIN_STALLS_FOR_DAYS (3)
+
+/* stalls on one objective before the next pick leaves it out while
+ * another of its quest is open (lf-brain-ask.c ask_objective()) */
+#define LF_BRAIN_STALLS_SWITCH (2)
+
+/* the load past which the brain loots no more (encumbrance ratio): a run
+ * carried 1558 items, 34 times the most it could, and no weapon it bought
+ * fitted in the pack */
+#define LF_BRAIN_LOOT_LOAD (0.9)
 /* the stalls (or a trap the save at the door got the player out of)
  * after which the objective is given up: no more tries, the waits
  * outside until the quest's clock ends the run */
@@ -76,6 +85,10 @@ G_BEGIN_DECLS
 #define LF_BRAIN_FAIL_STREAK_RELOAD (4 * LF_BRAIN_FAIL_STREAK_WAIT)
 /* "no path" inside this many times in a row: the save at the door is loaded */
 #define LF_BRAIN_TRAPPED (10)
+
+/* walks in a town's streets that failed stuck in a row before a trip to
+ * the town itself sets the player down at its gate */
+#define LF_BRAIN_STREET_STUCK (4)
 /* the waits (four to six hours each, about six weeks) with nothing to do before the goal fails */
 #define LF_BRAIN_MAX_IDLE_WAITS (400)
 /* walks to a tavern's door that failed in a row before a wait goes on
@@ -96,8 +109,18 @@ G_BEGIN_DECLS
 /* the loan taken when the purse cannot pay a lesson or a passage and no
  * loot is left to sell (a level 1 character may borrow 50 000) */
 #define LF_BRAIN_LOAN (3000)
-/* the game seconds without the goal moving on before it fails (45 days) */
-#define LF_BRAIN_MAX_IDLE_SECONDS (45 * 86400)
+/* a purse below this after a court's fine takes the region's loan by
+ * day, before a trip it cannot pay sends the brain on foot past a clock */
+#define LF_BRAIN_GOLD_RESERVE (200)
+/* the temples' price of a disease's cure (guilds.yaml cure/per-disease) */
+#define LF_BRAIN_CURE_PRICE (250)
+/* the days the brain sets out for a cure before it pauses two days */
+#define LF_BRAIN_CURE_TRIES (3)
+/* the purse a weapon of a better material is shopped for with (and kept after) */
+#define LF_BRAIN_WEAPON_GOLD (400)
+/* the game seconds without the goal moving on before it fails (90 days: a
+ * guild run given up waits for its clock, a round trip times 2.5) */
+#define LF_BRAIN_MAX_IDLE_SECONDS (90 * 86400)
 
 /*
  * LfBrainGoalKind:
@@ -138,6 +161,7 @@ typedef struct {
 	gchar                target[64];
 	gboolean             sited;      /* the log knows where */
 	gint                 total;      /* what its progress counts to (a level to reach), -1 */
+	gboolean             undone;     /* a delivery whose item is not carried: nothing to do for it yet */
 } LfBrainObjective;
 
 /*
@@ -162,6 +186,8 @@ typedef struct {
 	gint                  map_x;
 	gint                  map_y;
 	gboolean              carried;     /* a delivery's item is carried */
+	gboolean              holds_item;  /* the item of any of its deliveries is carried */
+	gboolean              site_locked; /* a person's building in this town is locked at this hour (a hall by night) */
 	guint                 n_objs;      /* every objective, the waypoint's chosen among them */
 	LfBrainObjective      objs[LF_BRAIN_MAX_OBJECTIVES];
 } LfBrainQuest;
@@ -260,8 +286,13 @@ typedef struct {
 	gint     rank;
 	gint     reputation;
 	gboolean can_join;
+	gboolean beast_form;      /* a lycanthrope in beast form (nobody answers it) */
+	gboolean full_moon;       /* a moon is full: a lycanthrope's beast takes over every round */
+	gdouble  encumbrance;     /* the weight carried over the most the player carries (1: full) */
 	gboolean in_hall;         /* inside the goal's guild hall */
+	gboolean has_hall;        /* the town the player is in has the guild's hall */
 	gboolean hall_open;       /* the hall is open at this hour */
+	gboolean has_tavern;      /* the town the player is in has a tavern */
 	gint     crime_tally;     /* toward the guild's letter (initiation) */
 	gint64   pack_weapon;     /* the best melee weapon carried while both hands are empty, 0 none */
 	gboolean temple;          /* the goal's guild is a temple (it takes donations) */
@@ -269,6 +300,17 @@ typedef struct {
 	gint     loot_value;      /* the worth of the unworn weapons and armour carried (sellable) */
 	gboolean in_store;        /* inside a general store or a pawn shop */
 	gboolean in_bank;         /* inside a bank */
+	gboolean in_mages_hall;   /* inside a hall of the Mages Guild (it sells spells to anyone) */
+	gboolean in_temple;       /* inside a temple (it cures diseases) */
+	gboolean in_shop;         /* inside a shop (it sells weapons: a smith, a store, a pawn shop) */
+	gboolean has_weapon_shop; /* the town the player is in has a weapon smith or a store */
+	gint     weapon_material; /* the material of the weapon the swings use, -1 none */
+	gint     need_metal;      /* the material a hostile foe near needs that the weapon is not, 0 none */
+	gboolean has_temple;      /* the town the player is in has one */
+	gint     diseases;        /* the diseases the player carries (a lycanthrope's infection is one) */
+	gboolean has_mages_hall;  /* the town the player is in has one */
+	gboolean has_levitate;    /* the spellbook holds a spell that levitates */
+	gint     levitate_price;  /* the Mages Guild's price of the standard Levitate, 0 unknown */
 	gint     loan;            /* the gold owed to the region's bank, 0 none; -1 no loan to be had (a default) */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
@@ -310,6 +352,7 @@ typedef struct {
 	GHashTable *picks;        /* quest uid (string) -> the objective's text the model put first */
 	gchar  *answer_for;       /* the question the answer is about */
 	gchar  *answer;           /* the typed answer the model picked */
+	GPtrArray *wrong;         /* answers to answer_for the game refused: not offered again */
 	gchar  *spell_foe;        /* the foe the spell answer is about */
 	gchar  *spell;            /* the spell that harms it, "" none */
 } LfBrainJudgments;
@@ -356,6 +399,10 @@ typedef enum {
 	LF_BRAIN_ACTION_DONATE,    /* a gift to the temple (number the gold): its standing may rise */
 	LF_BRAIN_ACTION_SELL,      /* the unworn weapons and armour carried, sold in the store the player is in */
 	LF_BRAIN_ACTION_BORROW,    /* a loan of the region's bank the player is in (number the gold) */
+	LF_BRAIN_ACTION_BUY_SPELL, /* a standard spell (target its name) bought in the Mages Guild hall the player is in */
+	LF_BRAIN_ACTION_CURE,     /* the temple the player is in cures every disease (its price) */
+	LF_BRAIN_ACTION_BUY_WEAPON, /* the best weapon (the kind in hand, the hardest blow) of material number or better in the shop the player is in, bought and held */
+	LF_BRAIN_ACTION_HUMAN_FORM, /* a lycanthrope in beast form changes back (nobody talks to the beast) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -398,7 +445,16 @@ typedef struct {
 	gint64      idle_since;   /* the game second the goal last moved on, -1 not yet */
 	guint       crimes;       /* crimes committed for the goal */
 	guint       loots;        /* loots since the last fight */
+	guint       sentenced;    /* court sentences served (their fines empty the purse) */
+	gint        work_failed_day; /* the day nobody of the guild had work for the player */
+	gint        cure_day;     /* the day the brain last set out for a temple's cure, -1 */
+	gint        cure_refused_day; /* the day a temple refused the cure (its price), -1 */
+	guint       cure_tries;   /* the days set out for a cure since the last one (0 when well) */
+	gint        need_metal;   /* the best material a foe met needed (a wraith's silver), 0 none */
+	gint        weapon_day;   /* the day a shop was tried for such a weapon, -1 */
 	guint       reloads;
+	guint64     last_door;    /* the door of the building last entered (lf_brain_act_get_door()) */
+	guint       street_stuck; /* walks in a town's streets that ended stuck or with no path since one arrived (LF_BRAIN_STREET_STUCK) */
 	gboolean    fought;       /* the last action was a fight */
 	gboolean    hall_tried;   /* entering the hall failed once at this hour */
 	gboolean    rest_refused; /* a rest or a trip was refused for foes about: wait indoors first */
@@ -434,6 +490,12 @@ lf_brain_memory_tries(
 	const gchar         *task,
 	LfQuestObjectiveKind kind
 );
+
+/* the story's chapters whose site is reached only by levitating (the
+ * Mantellan Crux, S0000016; Shedungent's door high on Nulfaga's tower,
+ * S0000005): TRUE for one running in @facts */
+gboolean
+lf_brain_needs_levitate(const LfBrainFacts *facts);
 
 /* --- goals (lf-brain-decide.c) --- */
 
@@ -655,6 +717,33 @@ lf_brain_get_surrender(LfBrain *self);
 
 gboolean
 lf_brain_get_court(LfBrain *self);
+
+/*
+ * lf_brain_sellable:
+ * Whether a store buys @item from the player as loot: a weapon or a
+ * piece of armour, not stolen (law.stolen-goods: refused, and the
+ * merchant may call the watch), cursed, locked or a quest's.  Worn
+ * items and the stowed weapon are the caller's to skip.
+ */
+gboolean
+lf_brain_sellable(
+	LfSession *session,
+	LfItem    *item
+);
+
+/*
+ * lf_brain_standard_spell:
+ * The standard spell (SPELLS.STD) whose effects hold @effect_key
+ * ("Levitate"), as the Mages Guild sells it, with its price there in
+ * @price (four times the player's casting cost); NULL when none.
+ * Returns: (transfer full) (nullable): the spell
+ */
+LfEffectBundleSettings *
+lf_brain_standard_spell(
+	LfSession   *session,
+	const gchar *effect_key,
+	gint        *price
+);
 
 void
 lf_brain_forget_crime_asks(LfBrain *self);

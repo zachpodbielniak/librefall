@@ -1575,6 +1575,9 @@ resolve_hit(LfMelee *self)
 	}
 
 	/* thin air or a wall (WeaponEnvDamage: a thud or a clang) */
+	if (target == NULL)
+		g_debug("melee: swing found no target (eye %.1f %.1f %.1f, look %.0f/%.0f)", (gdouble)eye[0],
+		        (gdouble)eye[1], (gdouble)eye[2], (gdouble)yaw, (gdouble)pitch);
 	if (target == NULL) {
 		LfCollisionHit hit;
 
@@ -1609,6 +1612,8 @@ resolve_hit(LfMelee *self)
 		result.damage = MAX(1, (gint)((gfloat)result.damage * scale + 0.5f));
 	}
 
+	g_debug("melee: swing at %s %.1f m away: %s, %d damage", lf_entity_get_name(target) != NULL ?
+	        lf_entity_get_name(target) : "?", (gdouble)distance, result.hit ? "hit" : "miss", result.damage);
 	applied = 0;
 	if (result.hit && result.damage > 0)
 		applied = lf_entity_damage(target, result.damage,

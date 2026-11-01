@@ -111,6 +111,26 @@ weapon_has_no_effect(
 	return (gint)mobile->min_metal_to_hit > MAX(lf_item_get_material(weapon), 0);
 }
 
+/* the material @unit's kind needs to be hurt (MinMetalToHit), 0 any */
+static gint
+foe_min_metal(
+	LfSession          *session,
+	const LfTargetUnit *unit
+){
+	LfEntityManager *entities;
+	LfEntity *foe;
+	const LfMobileEnemy *mobile;
+
+	if (unit->kind != LF_TARGET_KIND_ENTITY)
+		return 0;
+	entities = lf_session_get_entities(session);
+	foe = entities != NULL ? lf_entity_manager_find(entities, unit->id) : NULL;
+	if (foe == NULL || !LF_IS_ENEMY(foe))
+		return 0;
+	mobile = lf_enemy_get_definition(LF_ENEMY(foe));
+	return mobile != NULL ? (gint)mobile->min_metal_to_hit : 0;
+}
+
 /* the living hostile units within the fight radius, nearest first */
 static void
 sense_foes(
@@ -170,6 +190,9 @@ sense_foes(
 					continue;
 			}
 			immune = (until != NULL && *until > facts->game_seconds) || weapon_has_no_effect(session, unit);
+			/* the material its kind needs, when the weapon is not it */
+			if (weapon_has_no_effect(session, unit))
+				facts->need_metal = MAX(facts->need_metal, foe_min_metal(session, unit));
 		}
 		d = distance_to(unit->position, feet);
 		if ((gdouble)d > (memory->trips_blocked >= LF_BRAIN_TRIP_BLOCKED ? LF_TRAVEL_ENEMY_RANGE : LF_BRAIN_FIGHT_RADIUS))
@@ -318,6 +341,13 @@ sense_quests(
 			g_strlcpy(mine->target, objective->target_name != NULL ? objective->target_name : "", sizeof mine->target);
 			mine->sited = objective->site.site_kind != LF_QUEST_SITE_NONE;
 			mine->total = objective->total;
+			mine->undone = objective->kind == LF_QUEST_OBJECTIVE_DELIVER && !objective->carried;
+		}
+		for (j = 0; row->objectives != NULL && j < row->objectives->len; j++) {
+			LfQuestObjective *objective = g_ptr_array_index(row->objectives, j);
+
+			if (objective->kind == LF_QUEST_OBJECTIVE_DELIVER && objective->carried)
+				quest->holds_item = TRUE;
 		}
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
@@ -344,6 +374,30 @@ sense_quests(
 				quest->target = g_strdup(objective->target_name != NULL ? objective->target_name : "");
 				quest->task = g_strdup(objective->task != NULL ? objective->task : "");
 				quest->carried = objective->carried;
+				break;
+			}
+		}
+		/* a person in a building of this town whose doors are locked
+		 * now (a guild hall by night to a low rank): its lock is never
+		 * picked for a talk, time passes until it opens */
+		if (waypoint != NULL && row->objectives != NULL &&
+		    (quest->kind == LF_QUEST_OBJECTIVE_TALK_TO || quest->kind == LF_QUEST_OBJECTIVE_DELIVER)) {
+			LfBuildingDirectory *buildings = lf_session_get_buildings(session);
+			LfWorldTime *clock = lf_session_get_world_time(session);
+			LfWorld *world = lf_session_get_world(session);
+			gint map_x;
+			gint map_y;
+
+			for (j = 0; buildings != NULL && clock != NULL && world != NULL && j < row->objectives->len; j++) {
+				LfQuestObjective *objective = g_ptr_array_index(row->objectives, j);
+
+				if (g_strcmp0(objective->text, quest->objective) != 0)
+					continue;
+				if (objective->site.site_kind == LF_QUEST_SITE_BUILDING && objective->site.building >= 0 &&
+				    lf_world_get_map_pixel(world, &map_x, &map_y) &&
+				    map_x == objective->site.map_x && map_y == objective->site.map_y)
+					quest->site_locked = lf_building_directory_is_door_locked(buildings,
+						lf_session_get_hooks(session), objective->site.building, clock);
 				break;
 			}
 		}
@@ -381,6 +435,11 @@ sense_unread(
 		g_autofree gchar *key = NULL;
 
 		if (item == NULL || !lf_quest_session_world_is_quest_item(quest_world, item))
+			continue;
+		/* an item to be carried to someone is not opened: Helseth's
+		 * courier watches the sealed parchment being used, and its
+		 * delivery then turns Lord Castellian and his men on the player */
+		if (lf_quest_session_world_is_delivery_item(quest_world, item))
 			continue;
 		key = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)lf_item_get_uid(item));
 		if (g_hash_table_contains(memory->read, key))
@@ -452,17 +511,26 @@ sense_pack_weapon(
 
 	facts->pack_weapon = 0;
 	facts->loot_value = 0;
+	facts->beast_form = FALSE;
 	player = lf_session_get_player(session);
 	if (player == NULL)
 		return;
+	facts->encumbrance = lf_session_get_progression(session) != NULL ?
+	                     lf_progression_get_encumbrance_ratio(lf_session_get_progression(session)) : 0.0;
+	facts->full_moon = lf_session_get_world_time(session) != NULL &&
+	                   (lf_world_time_get_lunar_phase(lf_session_get_world_time(session), TRUE) == LF_LUNAR_PHASE_FULL ||
+	                    lf_world_time_get_lunar_phase(lf_session_get_world_time(session), FALSE) == LF_LUNAR_PHASE_FULL);
+	facts->beast_form = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                    lf_curses_is_transformed(lf_entity_get_effects(LF_ENTITY(player)));
 	table = lf_entity_get_equipment(LF_ENTITY(player));
 	/* the loot a store buys: weapons and armour carried and not worn
-	 * (the weapon put away for a fist fight is kept) */
+	 * (the weapon put away for a fist fight is kept), none stolen
+	 * (lf_brain_sellable()) */
 	items = lf_entity_get_items(LF_ENTITY(player));
 	for (i = 0; table != NULL && items != NULL && i < lf_item_collection_get_count(items); i++) {
 		LfItem *item = lf_item_collection_get_item(items, i);
 
-		if (item == NULL || (!lf_item_is_weapon(item) && lf_item_get_armor_value(item) <= 0))
+		if (!lf_brain_sellable(session, item))
 			continue;
 		if (lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE ||
 		    (guint64)lf_item_get_uid(item) == memory->stowed)
@@ -471,6 +539,38 @@ sense_pack_weapon(
 	}
 	if (memory->stowed != 0)
 		return;
+	/* a weapon in hand that a foe met does not feel (a wraith wants
+	 * silver) while one that it does is carried: that one in hand (a run
+	 * carried a silver battle axe, an elven mace and a mithril broadsword
+	 * past a wraith that blocked every trip for days, trying to buy one) */
+	if (table != NULL && memory->need_metal > 0 &&
+	    (lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) != NULL ||
+	     lf_equip_table_get_item(table, LF_EQUIP_SLOT_LEFT_HAND) != NULL)) {
+		LfItem *held = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
+		gint held_material = held != NULL && lf_item_is_weapon(held) ? lf_item_get_material(held) : -1;
+
+		if (held_material >= memory->need_metal)
+			return;
+		for (i = 0; items != NULL && i < lf_item_collection_get_count(items); i++) {
+			LfItem *item = lf_item_collection_get_item(items, i);
+			g_autofree gchar *key = NULL;
+			gint damage;
+
+			if (item == NULL || !lf_item_is_weapon(item) || lf_item_get_weapon_type(item) == LF_WEAPON_TYPE_BOW ||
+			    lf_item_get_material(item) < memory->need_metal ||
+			    lf_equip_table_get_slot(table, item) != LF_EQUIP_SLOT_NONE)
+				continue;
+			key = g_strdup_printf("equip:%" G_GINT64_FORMAT, (gint64)lf_item_get_uid(item));
+			if (g_hash_table_contains(memory->asked, key))
+				continue;
+			damage = lf_formulas_weapon_template_max_damage(lf_item_get_template_index(item));
+			if (damage > best_damage) {
+				best_damage = damage;
+				facts->pack_weapon = (gint64)lf_item_get_uid(item);
+			}
+		}
+		return;
+	}
 	if (table == NULL || lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND) != NULL ||
 	    lf_equip_table_get_item(table, LF_EQUIP_SLOT_LEFT_HAND) != NULL)
 		return;
@@ -615,6 +715,9 @@ sense_guild(
 		facts->in_hall = here == key || (info != NULL && info->faction_id == facts->faction) ||
 		                 (display != NULL && g_strrstr(display, name) != NULL);
 	}
+	/* the town the player is in (its streets or a building) has the hall: a
+	 * dungeon's location has none */
+	facts->has_hall = key != LF_BUILDING_KEY_NONE && facts->space != LF_SPACE_DUNGEON;
 	if (key != LF_BUILDING_KEY_NONE && buildings != NULL)
 		facts->hall_open = lf_building_directory_is_open(buildings, key, lf_session_get_world_time(session));
 	else
@@ -954,14 +1057,104 @@ lf_brain_sense(
 				lf_building_directory_make_key(inside.block_x, inside.block_y, inside.record));
 
 			facts->in_tavern = info != NULL && info->building_type == LF_BUILDING_TYPE_TAVERN;
-			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
-			                                   info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
+			/* a shop that buys weapons and armour both (shops.yaml's
+			 * "buys": a general store takes no armour) */
+			facts->in_store = info != NULL && (info->building_type == LF_BUILDING_TYPE_PAWN_SHOP ||
+			                                   info->building_type == LF_BUILDING_TYPE_ARMORER ||
+			                                   info->building_type == LF_BUILDING_TYPE_WEAPON_SMITH);
 			facts->in_bank = info != NULL && info->building_type == LF_BUILDING_TYPE_BANK;
+			facts->in_temple = info != NULL && info->building_type == LF_BUILDING_TYPE_TEMPLE;
+			facts->in_shop = info != NULL && (info->building_type == LF_BUILDING_TYPE_WEAPON_SMITH ||
+			                                  info->building_type == LF_BUILDING_TYPE_GENERAL_STORE ||
+			                                  info->building_type == LF_BUILDING_TYPE_PAWN_SHOP);
+			facts->in_mages_hall = info != NULL && info->building_type == LF_BUILDING_TYPE_GUILD_HALL &&
+			                       info->faction_id == lf_faction_table_find(lf_session_get_factions(session),
+			                                                                 "The Mages Guild");
 		}
 	}
 	facts->in_town = facts->space == LF_SPACE_EXTERIOR && location != NULL &&
 	                 lf_session_get_buildings(session) != NULL &&
 	                 lf_building_directory_get_count(lf_session_get_buildings(session)) > 0;
+	/* a town with a tavern to spend the night in (a dungeon's few
+	 * houses have none: the waits there go on where the player stands) */
+	facts->has_tavern = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) taverns = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                  LF_BUILDING_TYPE_TAVERN);
+
+		facts->has_tavern = taverns->len > 0;
+	}
+	/* a weapon smith or a store in this town */
+	facts->has_weapon_shop = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) smiths = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                 LF_BUILDING_TYPE_WEAPON_SMITH);
+		g_autoptr(GPtrArray) stores = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                 LF_BUILDING_TYPE_GENERAL_STORE);
+
+		facts->has_weapon_shop = smiths->len > 0 || stores->len > 0;
+	}
+	/* the material of the weapon the swings use */
+	{
+		LfMelee *melee = lf_session_get_melee(session);
+		LfItem *weapon = melee != NULL ? lf_melee_get_weapon(melee) : NULL;
+		LfEquipTable *table = lf_entity_get_equipment(LF_ENTITY(player));
+
+		if (weapon == NULL && table != NULL)
+			weapon = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
+		facts->weapon_material = weapon != NULL ? MAX(lf_item_get_material(weapon), 0) : -1;
+	}
+	/* a temple in this town (it cures diseases) */
+	facts->has_temple = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) temples = lf_building_directory_find_by_type(lf_session_get_buildings(session),
+		                                                                  LF_BUILDING_TYPE_TEMPLE);
+
+		facts->has_temple = temples->len > 0;
+	}
+	/* the diseases carried (a lycanthrope's infection is one) */
+	facts->diseases = lf_entity_get_effects(LF_ENTITY(player)) != NULL ?
+	                  (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                        LF_BUNDLE_TYPE_DISEASE) : 0;
+	/* a Mages Guild in this town (it sells spells to anyone) */
+	facts->has_mages_hall = FALSE;
+	if (facts->in_town) {
+		g_autoptr(GPtrArray) halls = lf_building_directory_find_by_faction(lf_session_get_buildings(session),
+			lf_faction_table_find(lf_session_get_factions(session), "The Mages Guild"));
+
+		facts->has_mages_hall = halls != NULL && halls->len > 0;
+	}
+	/* the spell that crosses the Mantellan Crux: in the book, else its price */
+	facts->has_levitate = FALSE;
+	facts->levitate_price = 0;
+	{
+		LfSpellbook *book = lf_entity_get_spellbook(LF_ENTITY(player));
+		guint s;
+
+		for (s = 0; book != NULL && s < lf_spellbook_get_count(book) && !facts->has_levitate; s++) {
+			LfEffectBundleSettings *spell = lf_spellbook_get_spell(book, s);
+			guint e;
+
+			for (e = 0; spell != NULL && spell->effects != NULL && e < spell->effects->len; e++) {
+				const LfEffectEntry *entry = g_ptr_array_index(spell->effects, e);
+
+				if (entry != NULL && g_strcmp0(entry->key, "Levitate") == 0) {
+					facts->has_levitate = TRUE;
+					/* the agent may fly where no walk, fall or mechanism
+					 * reaches (the Crux): it casts this spell itself */
+					if (lf_agent_get_for_session(session) != NULL)
+						lf_agent_set_flight(lf_agent_get_for_session(session), TRUE, spell->name);
+				}
+			}
+		}
+		/* the price looked up only while a chapter that needs it runs
+		 * (lf_brain_needs_levitate()) */
+		if (!facts->has_levitate && lf_brain_needs_levitate(facts)) {
+			g_autoptr(LfEffectBundleSettings) spell = NULL;
+
+			spell = lf_brain_standard_spell(session, "Levitate", &facts->levitate_price);
+		}
+	}
 
 	/* --- the region's bank: the loan owed (-1: none to be had) --- */
 	facts->loan = -1;
