@@ -784,6 +784,14 @@ test_beast_and_walled_in(
 	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
 	f->facts.night = TRUE;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+	/* a vampire's trip refused by day: the dusk waited for */
+	f->facts.night = FALSE;
+	f->memory.street_stuck = 0;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("travel: You would be burned by the sun if you travelled by day.");
+	f->memory.same_failures = 1;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "night-trip");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_WAIT);
 }
 
 /* the story in Privateer's Hold: out of it, unless a quest's work lies

@@ -1304,6 +1304,14 @@ lf_brain_decide(
 		break;
 	}
 
+	/* --- a vampire's trip by day: the sun burns, the night is waited
+	 * for (forty refusals by day failed a run) --- */
+	if (memory->same_failures > 0 && memory->last_failed != NULL &&
+	    strstr(memory->last_failed, "burned by the sun") != NULL && !facts->night) {
+		wait_for(facts, memory, 20, "a vampire travels by night: the dusk", action);
+		return "night-trip";
+	}
+
 	/* --- stuck on one failure --- */
 	if (memory->same_failures >= LF_BRAIN_MAX_SAME_FAILURES) {
 		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "stuck: %s (%u times)", memory->last_failed,
