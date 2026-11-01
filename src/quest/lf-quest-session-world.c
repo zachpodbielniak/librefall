@@ -2861,7 +2861,8 @@ reachable_marker(
  * where_to_put:
  * QuestMarker selection: marker @marker of the site's (or, -1, the
  * resource's own pick, spread over the markers by resource index); next
- * to the player when the site has no markers in the active space.
+ * to the player when the site has no markers in the active space.  @reach
+ * (an item, a person): one the player can walk to (reachable_marker()).
  */
 static void
 where_to_put(
@@ -2870,6 +2871,7 @@ where_to_put(
 	gint                  marker,
 	guint                 spread,
 	gboolean              items,
+	gboolean              reach,
 	gfloat               *feet
 ){
 	g_autoptr(GArray) markers = NULL;
@@ -2881,7 +2883,7 @@ where_to_put(
 		return;
 	}
 	index = marker >= 0 ? (guint)marker % markers->len : spread % markers->len;
-	if (items)
+	if (reach)
 		index = reachable_marker(self, site, markers, index);
 	grounded(self, g_array_index(markers, LfQuestMarker, index).position,
 	         site->site_kind == LF_QUEST_SITE_BUILDING, feet);
@@ -2938,7 +2940,7 @@ spawn_enemies(
 		gfloat feet[3];
 
 		if (site != NULL)
-			where_to_put(self, site, marker, foe + (guint)i, FALSE, feet);
+			where_to_put(self, site, marker, foe + (guint)i, FALSE, FALSE, feet);
 		else
 			spawn_point(self, (guint)i, feet);
 		enemy = lf_entity_manager_spawn_enemy(entities, foe_type, feet, NULL);
@@ -3901,7 +3903,9 @@ update_person(
 	if (wanted && !present) {
 		gfloat feet[3];
 
-		where_to_put(self, &person->site, person->marker, person->resource, FALSE, feet);
+		/* (a person the player must reach too: the King of Worms stood
+		 * where no walk led, and a run met him "no path" for days) */
+		where_to_put(self, &person->site, person->marker, person->resource, FALSE, TRUE, feet);
 		lf_npc_set_position(person->npc, feet);
 		lf_npc_set_building_key(person->npc, here->key);
 		lf_npc_manager_add(npcs, person->npc);
@@ -3950,7 +3954,7 @@ spawn_item(
 	} else {
 		remember_item(self, placement->uid, placement->resource, item);
 	}
-	where_to_put(self, &placement->site, placement->marker, placement->resource, TRUE, feet);
+	where_to_put(self, &placement->site, placement->marker, placement->resource, TRUE, TRUE, feet);
 	container = lf_container_new(LF_CONTAINER_KIND_DROPPED_LOOT, load_id, feet);
 	lf_item_collection_add(lf_container_get_items(container), item);
 	lf_loot_system_add(loot, container);
