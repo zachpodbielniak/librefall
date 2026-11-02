@@ -1330,6 +1330,16 @@ lf_brain_decide(
 		return "night-trip";
 	}
 
+	/* --- a flight refused for want of spell points (Levitate cast with
+	 * 26 of 75: a run in Direnni Tower failed "cannot fly" 42 times):
+	 * time passes, a rest gives the magicka back --- */
+	if (memory->same_failures > 0 && memory->last_failed != NULL &&
+	    strstr(memory->last_failed, "cannot fly") != NULL && facts->magicka < 0.95 &&
+	    memory->same_failures < LF_BRAIN_MAX_SAME_FAILURES) {
+		wait_for(facts, memory, (facts->hour + 4) % 24, "no spell points to fly: a rest for the magicka", action);
+		return "magicka";
+	}
+
 	/* --- stuck on one failure --- */
 	if (memory->same_failures >= LF_BRAIN_MAX_SAME_FAILURES) {
 		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "stuck: %s (%u times)", memory->last_failed,

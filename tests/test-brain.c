@@ -812,6 +812,14 @@ test_beast_and_walled_in(
 	f->memory.same_failures = 1;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "night-trip");
 	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_WAIT);
+	/* a flight without the spell points: a rest for the magicka */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("follow-waypoint: cannot fly");
+	f->facts.magicka = 0.3;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "magicka");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.magicka = 1.0;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "magicka");
 }
 
 /* the story in Privateer's Hold: out of it, unless a quest's work lies
