@@ -1030,6 +1030,13 @@ levitate_stages(
 		       "Levitate for the story's heights (%d gold)", facts->levitate_price);
 		return TRUE;
 	}
+	/* the town's hall shut: its hours waited for where the player is,
+	 * indoors too (out of the tavern for the hall, back into it for the
+	 * night: a run went in and out 651 times) */
+	if (facts->has_mages_hall && shut && facts->space != LF_SPACE_EXTERIOR && facts->space != LF_SPACE_DUNGEON) {
+		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 12, "the Mages Guild is shut: wait for noon, for Levitate");
+		return TRUE;
+	}
 	if (facts->space != LF_SPACE_EXTERIOR) {
 		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to the Mages Guild for Levitate");
 		return TRUE;

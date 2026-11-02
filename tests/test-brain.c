@@ -894,6 +894,11 @@ test_scourg_levitate(
 	f->facts.hour = 5;
 	f->facts.space = LF_SPACE_DUNGEON;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	/* in a tavern by night: the hall's hours waited for there, not out
+	 * and back in (651 times) */
+	f->facts.space = LF_SPACE_INTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.space = LF_SPACE_DUNGEON;
 	/* ... and with no hall in the town by night, the chapter goes on */
 	f->facts.has_mages_hall = FALSE;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
