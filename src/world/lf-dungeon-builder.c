@@ -740,24 +740,6 @@ add_model(
 		          !(model_id >= MIN_TAPESTRY_MODEL && model_id <= MAX_TAPESTRY_MODEL);
 		if (!lf_scene_geometry_add_static_mesh(scene, mesh, model_id, &engine, collide, error))
 			return FALSE;
-		/* M24: a model with no action record that an action points at
-		 * (a teleporter's destination): a model-less object in its place
-		 * too, so the link holds.  DFU keeps only action models and editor
-		 * flats in its link dictionary, and the teleporter in Medora's
-		 * chamber of Direnni Tower ("there is nothing but a teleporter
-		 * here, go through it") led nowhere: its target is such a model */
-		if (g_hash_table_contains(bb->targets, GINT_TO_POINTER(obj->position))) {
-			g_autoptr(LfSceneObject) target = NULL;
-			LfSceneObjectAction none;
-			gfloat min[3] = { -0.25f, -0.25f, -0.25f };
-			gfloat max[3] = { 0.25f, 0.25f, 0.25f };
-
-			target = lf_scene_object_new(LF_SCENE_OBJECT_KIND_ACTION, 0, object_load_id(bb, obj->position), &engine);
-			lf_scene_object_set_local_bounds(target, min, max);
-			fill_action(&none, ref->description, 0, 0, 0.0f, 0, 0, 0, &local);
-			lf_scene_object_set_action(target, &none);
-			register_object(scene, bb, obj->position, target, -1);
-		}
 	}
 
 	lf_scene_geometry_add_static_doors(scene, mesh, &engine, bb->scope, bb->grid,

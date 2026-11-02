@@ -71,7 +71,7 @@ DFU's =Play= calls =ActivateNext()= before the object's own delegate, so every l
 | Kind (nick) | M2 behaviour |
 |-------------+--------------|
 | =translation=, =positive-x= .. =negative-z=, =rotation= | move: start → playing forward, end → playing reverse (DFU =Move=: a second trigger plays the move back) |
-| =teleport= | =teleport-player= to the next object's position, heading from its forward (+Z) axis (M24: a target model with no action record of its own is still an object, model-less, in its place; DFU keeps only action models and editor flats as link targets, and the teleporter of Medora's chamber in Direnni Tower led nowhere; a librefall difference, [[file:../manual/differences.org][differences]]) |
+| =teleport= | =teleport-player= to the next object's position, heading from its forward (+Z) axis |
 | =lock-door= | an unlocked action door gets lock level =LF_ACTION_DOOR_ACTION_LOCK= (16, DFU's guess) |
 | =unlock-door= | lock level 0 |
 | =open-door= | unless open or moving: unlock and open |
