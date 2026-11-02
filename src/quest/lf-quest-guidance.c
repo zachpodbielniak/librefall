@@ -1847,8 +1847,27 @@ lf_quest_guidance_get_objectives(
 		}
 		if (better == NULL)
 			continue;
-		lf_quest_binding_clear(&o->site);
-		binding_copy_into(&o->site, better);
+		{
+			LfQuestBinding names;
+
+			/* M24: a placement restored from a save carries the site's
+			 * numbers only: the names come from the quest's own binding
+			 * of the same pixel (S0000013's "Find Parchment" lost "at The
+			 * Tristyrick Academy" on a load, and the walk to "?" failed
+			 * until the chapter's clock ran out) */
+			lf_quest_binding_init(&names, NULL);
+			binding_copy_into(&names, &o->site);
+			lf_quest_binding_clear(&o->site);
+			binding_copy_into(&o->site, better);
+			if (o->site.name == NULL && o->site.location_name == NULL && names.map_x == o->site.map_x &&
+			    names.map_y == o->site.map_y) {
+				o->site.name = g_strdup(names.name);
+				o->site.location_name = g_strdup(names.location_name);
+				o->site.place_name = g_strdup(names.place_name);
+				o->site.region_name = g_strdup(names.region_name);
+			}
+			lf_quest_binding_clear(&names);
+		}
 		g_clear_pointer(&o->text, g_free);
 		word_objective(o);
 	}
