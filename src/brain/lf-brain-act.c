@@ -1742,6 +1742,27 @@ lf_brain_act_poll(
 		if (hands->call != NULL) {
 			if (!lrg_command_call_is_done(hands->call))
 				return TRUE;
+			/* M24: rest refused to a vampire who has not fed ("you must
+			 * feed before you can rest"), anywhere: the hours asked for
+			 * are stood out instead (simulated seconds at the clock's
+			 * scale), so the dusk a vampire's trip waits for does come
+			 * (a run took turns between the trip and the refused rest,
+			 * thousands of times, the clock standing still) */
+			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "rest") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "must feed") != NULL) {
+				LfWorldTime *clock = lf_session_get_world_time(lf_brain_get_session(self));
+				JsonObject *asked = lrg_command_call_get_params(hands->call);
+				gdouble scale = clock != NULL ? lf_world_time_get_time_scale(clock) : 12.0;
+				gint64 hours = asked != NULL && json_object_has_member(asked, "hours") ?
+				               json_object_get_int_member(asked, "hours") : 1;
+				BrainStep *stand = g_new0(BrainStep, 1);
+
+				stand->name = g_strdup("wait");
+				stand->params = params_number("seconds", (gdouble)MAX(hours, 1) * 3600.0 / MAX(scale, 1.0));
+				g_queue_push_head(&hands->steps, stand);
+				g_clear_object(&hands->call);
+				continue;
+			}
 			/* rest refused (foes near) away from a town: a few game
 			 * minutes pass instead, as standing still would; in a
 			 * town the brain waits indoors next (rest_refused) */
