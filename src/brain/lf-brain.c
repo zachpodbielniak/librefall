@@ -1342,6 +1342,25 @@ think(LfBrain *self)
 	 * the action it is: no outcome comes back for it) */
 	if (self->action.kind == LF_BRAIN_ACTION_RELOAD && g_strcmp0(self->action.target, "brain-entry") == 0)
 		self->memory.entry_traps++;
+	/* a trap's way out loaded: the objective the focus walked into it
+	 * stalls (the court list takes another first, rather than walking
+	 * back into Medora's chamber of Direnni Tower after every load) */
+	if (self->action.kind == LF_BRAIN_ACTION_RELOAD && g_strcmp0(stage, "trapped") == 0) {
+		guint q;
+
+		for (q = 0; q < self->facts.n_quests; q++) {
+			const LfBrainQuest *quest = &self->facts.quests[q];
+			g_autofree gchar *key = NULL;
+			guint stalls;
+
+			if (quest->uid != self->facts.focus || quest->objective == NULL || *quest->objective == '\0')
+				continue;
+			key = g_strdup_printf("stall:%s", quest->objective);
+			stalls = GPOINTER_TO_UINT(g_hash_table_lookup(self->memory.bare_tries, key));
+			g_hash_table_replace(self->memory.bare_tries, g_steal_pointer(&key),
+			                     GUINT_TO_POINTER(MAX(stalls + 1, LF_BRAIN_STALLS_SWITCH)));
+		}
+	}
 	previous = g_strdup(self->stage);
 	set_stage(self, stage);
 	if (g_strcmp0(previous, self->stage) != 0 && g_strcmp0(self->stage, "done") != 0)
