@@ -1020,8 +1020,10 @@ levitate_stages(
 	if (facts->has_levitate || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
 	    (facts->levitate_price > 0 && facts->gold < facts->levitate_price))
 		return FALSE;
-	/* out of a town by night: the chapter goes on until a town's day */
-	if (facts->night && !(facts->in_town && facts->has_mages_hall) && !facts->in_mages_hall)
+	/* out of a town with a Mages Guild by night: the chapter goes on
+	 * until a town's day (in one, its castle included, the hall's hours
+	 * are waited for) */
+	if (facts->night && !facts->has_mages_hall && !facts->in_mages_hall)
 		return FALSE;
 	if (facts->in_mages_hall) {
 		decide(action, LF_BRAIN_ACTION_BUY_SPELL, "Levitate", NULL, facts->levitate_price,
@@ -1366,6 +1368,13 @@ lf_brain_decide(
 		}
 		if (facts->night) {
 			wait_for(facts, memory, 8, "walled in by night: the morning, for a trip to the gate", action);
+			return "walled-in";
+		}
+		/* a vampire by day: the sun refuses the trip, the dusk is waited
+		 * for where the player is (the walled-in and the night-trip took
+		 * turns, a trip and a tavern, until the exits stuck 40 times) */
+		if (facts->sun_burns) {
+			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 20, "walled in by day, a vampire: the dusk, for a trip to the gate");
 			return "walled-in";
 		}
 		/* the trip refused for foes about, out of the fight's reach: time

@@ -512,6 +512,7 @@ sense_pack_weapon(
 	facts->pack_weapon = 0;
 	facts->loot_value = 0;
 	facts->beast_form = FALSE;
+	facts->sun_burns = FALSE;
 	player = lf_session_get_player(session);
 	if (player == NULL)
 		return;
@@ -522,6 +523,10 @@ sense_pack_weapon(
 	                    lf_world_time_get_lunar_phase(lf_session_get_world_time(session), FALSE) == LF_LUNAR_PHASE_FULL);
 	facts->beast_form = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
 	                    lf_curses_is_transformed(lf_entity_get_effects(LF_ENTITY(player)));
+	facts->sun_burns = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                   lf_session_get_world_time(session) != NULL &&
+	                   lf_curses_check_fast_travel(lf_entity_get_effects(LF_ENTITY(player)),
+	                                               lf_session_get_world_time(session)) == LF_CURSE_REFUSAL_SUNLIGHT;
 	table = lf_entity_get_equipment(LF_ENTITY(player));
 	/* the loot a store buys: weapons and armour carried and not worn
 	 * (the weapon put away for a fist fight is kept), none stolen
@@ -1121,8 +1126,12 @@ lf_brain_sense(
 	                 (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
 	                                                       LF_BUNDLE_TYPE_POISON) : 0;
 	/* a Mages Guild in this town (it sells spells to anyone) */
+	/* (inside one of the town's buildings or its castle too: S0000004 is
+	 * given in Castle Wayrest by night, and the run left for Scourg
+	 * Barrow, then Daggerfall's hall, and the chapter's clock ran out) */
 	facts->has_mages_hall = FALSE;
-	if (facts->in_town) {
+	if (location != NULL && lf_session_get_buildings(session) != NULL &&
+	    lf_building_directory_get_count(lf_session_get_buildings(session)) > 0) {
 		g_autoptr(GPtrArray) halls = lf_building_directory_find_by_faction(lf_session_get_buildings(session),
 			lf_faction_table_find(lf_session_get_factions(session), "The Mages Guild"));
 

@@ -793,6 +793,11 @@ test_beast_and_walled_in(
 	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
 	f->facts.night = TRUE;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+	/* walled in by day as a vampire: no trip the sun refuses, the dusk */
+	f->facts.night = FALSE;
+	f->facts.sun_burns = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.sun_burns = FALSE;
 	/* a vampire's trip refused by day: the dusk waited for */
 	f->facts.night = FALSE;
 	f->memory.street_stuck = 0;
@@ -865,6 +870,19 @@ test_scourg_levitate(
 	f->facts.in_mages_hall = TRUE;
 	g_assert_true(lf_brain_needs_levitate(&f->facts));
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+
+	/* given by night in Castle Wayrest, whose town has a Mages Guild: out
+	 * to the streets for its hours, not on to the barrow (a run went on
+	 * to Scourg Barrow, then to Daggerfall's hall, and the clock ran out) */
+	f->facts.in_mages_hall = FALSE;
+	f->facts.has_mages_hall = TRUE;
+	f->facts.night = TRUE;
+	f->facts.hour = 5;
+	f->facts.space = LF_SPACE_DUNGEON;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	/* ... and with no hall in the town by night, the chapter goes on */
+	f->facts.has_mages_hall = FALSE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
 }
 
 /* a werebeast's bite on the story's goal: a temple's cure by day */
