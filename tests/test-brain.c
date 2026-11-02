@@ -909,6 +909,31 @@ test_scourg_levitate(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
 }
 
+/* pursued in the streets: the guards are stood for, then, when they do
+ * not come, the town is walked out of (its way turning each time) */
+static void
+test_pursuit_out_of_town(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Wayrest");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.pursued = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpstr(f->action.target, ==, "stand");
+	f->memory.pursuit_stands = LF_BRAIN_PURSUIT_STANDS;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpstr(f->action.target, ==, "out-of-town");
+	g_assert_cmpint(f->action.number, ==, 0);
+	f->memory.out_of_town = 5;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, 1);
+}
+
 /* a werebeast's bite on the story's goal: a temple's cure by day */
 static void
 test_disease_cure(
@@ -1274,6 +1299,7 @@ main(
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
 	g_test_add("/brain/scourg-levitate", Fx, NULL, fx_setup, test_scourg_levitate, fx_teardown);
+	g_test_add("/brain/pursuit-out-of-town", Fx, NULL, fx_setup, test_pursuit_out_of_town, fx_teardown);
 	g_test_add("/brain/hold-work", Fx, NULL, fx_setup, test_hold_work, fx_teardown);
 	g_test_add("/brain/level-work-here", Fx, NULL, fx_setup, test_level_work_here, fx_teardown);
 	g_test_add("/brain/beast-and-walled-in", Fx, NULL, fx_setup, test_beast_and_walled_in, fx_teardown);

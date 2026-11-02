@@ -1481,6 +1481,15 @@ lf_brain_decide(
 		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
 		return "court";
 	}
+	/* ... the guards never came: out of the town's area on foot, which
+	 * ends the pursuit (DFU OnExitLocationRect; a trip is refused while
+	 * it lasts).  A run stood for guards in Wayrest's streets for days,
+	 * its Prince giving no answer to a wanted man */
+	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town) {
+		decide(action, LF_BRAIN_ACTION_WAIT, "out-of-town", NULL, (gint64)(memory->out_of_town % 4),
+		       "the guards pursue and do not come: out of the town, which ends the pursuit");
+		return "court";
+	}
 	/* a question waiting for a typed answer (a guard's terms, a riddle) */
 	if (facts->question[0] != '\0') {
 		if (judgments->answer == NULL || g_strcmp0(judgments->answer_for, facts->question) != 0) {

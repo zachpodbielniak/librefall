@@ -1107,10 +1107,14 @@ ended(
 	/* a sentence served: its fine (LF_BRAIN_GOLD_RESERVE) */
 	if (action->kind == LF_BRAIN_ACTION_COURT && error == NULL)
 		memory->sentenced++;
+	/* a walk out of the town for a pursuit: the next takes another way */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "out-of-town") == 0)
+		memory->out_of_town++;
 	/* the stands for guards: counted while the pursuit lasts */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "stand") == 0)
 		memory->pursuit_stands++;
-	else if (!self->facts.pursued || action->kind == LF_BRAIN_ACTION_SURRENDER || action->kind == LF_BRAIN_ACTION_COURT)
+	else if (action->kind == LF_BRAIN_ACTION_SURRENDER || action->kind == LF_BRAIN_ACTION_COURT ||
+	         (!self->facts.pursued && self->facts.space == LF_SPACE_EXTERIOR))
 		memory->pursuit_stands = 0;
 	/* the loot sold (or what the store would not take): once a day */
 	if (action->kind == LF_BRAIN_ACTION_SELL)

@@ -1462,6 +1462,22 @@ lf_brain_act(
 		gint now = clock != NULL ? lf_world_time_get_hour(clock) : 0;
 
 		/* "stand": a few game seconds where the player is (the guards come) */
+		/* out of the town: 500 m one way of four (north, east, south,
+		 * west), the walk's own route */
+		if (g_strcmp0(action->target, "out-of-town") == 0) {
+			gfloat feet[3];
+			gdouble a = (gdouble)action->number * G_PI / 2.0;
+			JsonObject *walk;
+
+			lf_session_get_player_position(lf_brain_get_session(self), feet);
+			walk = params_number("x", (gdouble)feet[0] + sin(a) * 500.0);
+			json_object_set_double_member(walk, "y", (gdouble)feet[1]);
+			json_object_set_double_member(walk, "z", (gdouble)feet[2] + cos(a) * 500.0);
+			json_object_set_double_member(walk, "tolerance", 20.0);
+			json_object_set_double_member(walk, "timeout", 300.0);
+			push_command(hands, "walk-to", walk);
+			break;
+		}
 		if (g_strcmp0(action->target, "stand") == 0) {
 			push_command(hands, "wait", params_number("seconds", 20.0));
 			break;
