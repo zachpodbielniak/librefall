@@ -1058,10 +1058,13 @@ ended(
 	/* out of a trap through the save at the door: the goal run's
 	 * objective that led in is given up (the brain would only walk back
 	 * into the trap) */
+	/* out through a leave that went through: the save at the door is no
+	 * trap (not a glimpse of the outside while a save loads) */
+	if (action->kind == LF_BRAIN_ACTION_LEAVE && error == NULL)
+		memory->entry_traps = 0;
 	if (action->kind == LF_BRAIN_ACTION_RELOAD && error == NULL && g_strcmp0(action->target, "brain-entry") == 0) {
 		guint q;
 
-		memory->entry_traps++;
 
 		for (q = 0; q < self->facts.n_quests; q++) {
 			if (self->facts.quests[q].uid != self->facts.goal_uid || self->facts.quests[q].objective == NULL)
@@ -1268,9 +1271,7 @@ think(LfBrain *self)
 	watch_law(self);
 
 	lf_brain_sense(self, &self->facts);
-	/* outside again: the save at the door is no trap */
-	if (self->facts.have_world && self->facts.space == LF_SPACE_EXTERIOR)
-		self->memory.entry_traps = 0;
+
 	/* the best material a foe met needed: remembered for the next shop */
 	if (self->facts.need_metal > self->memory.need_metal)
 		self->memory.need_metal = self->facts.need_metal;
@@ -1279,6 +1280,10 @@ think(LfBrain *self)
 	forget_moved_tries(self);
 	(void)lf_brain_ask(self, self->questions, &self->facts, &self->goal, &self->judgments);
 	stage = lf_brain_decide(&self->facts, &self->judgments, &self->goal, &self->memory, &self->action);
+	/* the loads of the save at the door, counted as decided (a load ends
+	 * the action it is: no outcome comes back for it) */
+	if (self->action.kind == LF_BRAIN_ACTION_RELOAD && g_strcmp0(self->action.target, "brain-entry") == 0)
+		self->memory.entry_traps++;
 	previous = g_strdup(self->stage);
 	set_stage(self, stage);
 	if (g_strcmp0(previous, self->stage) != 0 && g_strcmp0(self->stage, "done") != 0)
