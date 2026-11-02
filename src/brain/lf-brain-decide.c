@@ -1346,7 +1346,10 @@ lf_brain_decide(
 	     (facts->space == LF_SPACE_DUNGEON && strstr(memory->last_failed, "stuck") != NULL) ||
 	     /* (an exit walk that times out again and again, in a dungeon or a
 	      * building: Evelyrrya Cultus held a run 92 tries, a building 36) */
-	     strstr(memory->last_failed, "exit: timed out") != NULL) &&
+	     strstr(memory->last_failed, "exit: timed out") != NULL ||
+	     /* (... or ends stuck: a tavern in Daggerfall held a run whose
+	      * walled-in trips each spent 25 days, until day 167838) */
+	     strstr(memory->last_failed, "exit: stuck") != NULL) &&
 	    memory->reloads < 8) {
 		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u failures): the save at the door",
 		       memory->fail_streak);
