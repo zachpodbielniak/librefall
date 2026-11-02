@@ -107,6 +107,14 @@
  * many seconds: past that it is a wall, not a ledge on the route */
 #define CLIMB_OVERSHOOT (1.0f)
 #define CLIMB_GIVE_UP   (3.0)
+/* M24: a wall climbed toward a corner overhead within CLIMB_NEAR (flat)
+ * is faced straight (climb_yaw()): a wall within CLIMB_WALL of the chest,
+ * whose top CLIMB_OVER past its face is floored within CLIMB_TOP_GIVE of
+ * the corner's height */
+#define CLIMB_NEAR      (1.5f)
+#define CLIMB_WALL      (1.0f)
+#define CLIMB_OVER      (0.6f)
+#define CLIMB_TOP_GIVE  (0.6f)
 
 /* re-plan a path after this many seconds, or when the goal moved this far */
 #define REPLAN_SECONDS (3.0)
@@ -913,14 +921,16 @@ route_both(
 	}
 }
 
-/* M24: whether a drop with no climb back may be on the route: only on
- * the way to a point a script asked for, never toward an exit door, a
- * waypoint's corner or a quest's target (the player would be left in a
- * pit the exit cannot be walked from; the quest's clock ends it instead) */
+/* M24: whether a drop with no climb back may be on the route: on the
+ * way to a point a script asked for and to a quest's waypoint, never
+ * toward an exit door (the player would be left in a pit the exit cannot
+ * be walked from).  Direnni Tower's way to Medora drops a storey and
+ * climbs back further on; a walk left in a pit is the brain's trap (the
+ * save at the door) */
 static gboolean
 one_way_ok(LfAgent *self)
 {
-	return self->goal == LF_AGENT_GOAL_POINT;
+	return self->goal == LF_AGENT_GOAL_POINT || self->goal == LF_AGENT_GOAL_WAYPOINT;
 }
 
 /* asks the grid (inside) or the exterior planner (outside) for a path to
@@ -2651,6 +2661,67 @@ fly_tick(
 }
 
 /*
+ * climb_yaw:
+ * M24: a corner overhead and near (a wall to climb): the heading straight
+ * into the wall whose top is the corner's floor, among the walls within
+ * an arm's reach around @yaw (rays at the chest every 30 degrees).  In
+ * Direnni Tower's corner the diagonal toward the corner climbed the
+ * other wall and mantled onto a stair that ran down and off its side;
+ * straight into the wall below the ledge, the climb ends on it.  @yaw
+ * when no wall serves.
+ */
+static gdouble
+climb_yaw(
+	LfAgent      *self,
+	const gfloat *feet,
+	const gfloat *corner,
+	gdouble       yaw
+){
+	LfWorld *world = agent_world(self);
+	LfCollisionWorld *collision = world != NULL ? lf_world_get_collision(world) : NULL;
+	gdouble best = yaw;
+	gdouble best_turn = G_MAXDOUBLE;
+	gint k;
+
+	if (collision == NULL || corner[1] < feet[1] + STEP_HEIGHT || flat_distance(feet, corner) > CLIMB_NEAR)
+		return yaw;
+	for (k = -3; k <= 3; k++) {
+		static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+		gdouble a = (yaw + (gdouble)k * 30.0) * G_PI / 180.0;
+		LfCollisionHit hit;
+		LfCollisionHit top;
+		gfloat origin[3];
+		gfloat ahead[3];
+		gfloat over[3];
+		gdouble into;
+		gdouble turn;
+
+		origin[0] = feet[0];
+		origin[1] = feet[1] + 1.0f;
+		origin[2] = feet[2];
+		ahead[0] = (gfloat)sin(a);
+		ahead[1] = 0.0f;
+		ahead[2] = (gfloat)cos(a);
+		if (!lf_collision_world_raycast(collision, origin, ahead, CLIMB_WALL, &hit) || fabsf(hit.normal[1]) > 0.5f)
+			continue;
+		/* the floor just over the wall's top, on its far side */
+		over[0] = hit.position[0] - hit.normal[0] * CLIMB_OVER;
+		over[1] = corner[1] + 1.5f;
+		over[2] = hit.position[2] - hit.normal[2] * CLIMB_OVER;
+		if (!lf_collision_world_raycast(collision, over, down, 3.0f, &top) ||
+		    fabsf(top.position[1] - corner[1]) > CLIMB_TOP_GIVE)
+			continue;
+		into = atan2(-(gdouble)hit.normal[0], -(gdouble)hit.normal[2]) * 180.0 / G_PI;
+		turn = fabs(fmod(into - yaw + 540.0, 360.0) - 180.0);
+		if (turn < best_turn) {
+			best_turn = turn;
+			best = into;
+		}
+	}
+	return best;
+}
+
+/*
  * follow:
  * One tick of walking towards @goal.  Returns TRUE once within
  * @tolerance (flat) and the step's height; FALSE while walking (and when
@@ -2908,6 +2979,8 @@ follow(
 	yaw = atan2((gdouble)(corner[0] - feet[0]), (gdouble)(corner[2] - feet[2])) * 180.0 / G_PI;
 	if (self->path_direct && lf_world_get_space(agent_world(self)) == LF_SPACE_EXTERIOR)
 		yaw = avoid_yaw(self, yaw);
+	else if (lf_world_get_space(agent_world(self)) != LF_SPACE_EXTERIOR)
+		yaw = climb_yaw(self, feet, corner, yaw);
 	jump = self->jump_next;
 	self->jump_next = FALSE;
 	if (self->sidestep > 0.0) {

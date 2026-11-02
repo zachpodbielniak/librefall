@@ -70,6 +70,27 @@ typedef struct {
 	gfloat         arrival[3];      /* the teleporter's arrival (its target's place) */
 } Trigger;
 
+/* a use that opens nothing alone is kept (quiet) for one more use of a
+ * trigger within QUIET_NEAR of it: levers that work in pairs (Direnni
+ * Tower's pillar opens the way to Medora with two of its four, either
+ * alone nothing) */
+#define QUIET_NEAR (8.0f)
+
+/* the middle of a trigger's object */
+static void
+trigger_middle(
+	const Trigger *trigger,
+	gfloat        *out
+){
+	gfloat lo[3];
+	gfloat hi[3];
+	guint k;
+
+	lf_scene_object_get_world_bounds(trigger->object, lo, hi);
+	for (k = 0; k < 3; k++)
+		out[k] = (lo[k] + hi[k]) * 0.5f;
+}
+
 /* one state of the search */
 typedef struct {
 	guint8    *rest;                /* per mover: 1 at the end of its move */
@@ -88,6 +109,7 @@ typedef struct {
 	gint      *ride_movers;         /* per trigger: that mover, -1 none */
 	guint8    *reach;               /* per trigger: its floor (1) or its ride (2) walked to from the feet */
 	LfTransform *poses;             /* per mover: its transform in this state */
+	gboolean   quiet;               /* its use opened nothing on its own (a lever of a bank) */
 } Node;
 
 typedef struct {
@@ -667,6 +689,18 @@ lf_agent_plan_mechanisms(
 			node = &g_array_index(plan.nodes, Node, head);
 			if ((node->reach[t] & option) == 0)
 				continue;
+			/* a quiet state: only the triggers near the one that made it */
+			if (node->quiet && node->trigger >= 0) {
+				gfloat a[3];
+				gfloat b[3];
+
+				trigger_middle(&g_array_index(plan.triggers, Trigger, node->trigger), a);
+				trigger_middle(trigger, b);
+				if ((gint)t == node->trigger ||
+				    sqrtf((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) +
+				          (a[2] - b[2]) * (a[2] - b[2])) > QUIET_NEAR)
+					continue;
+			}
 			/* the use that made this state, made again from where it
 			 * was made, only puts it back */
 			if ((gint)t == node->trigger && option == 1 && !node->rode && !trigger->teleports)
@@ -738,6 +772,14 @@ lf_agent_plan_mechanisms(
 				if (reaches(&plan, &child, child.feet, goal)) {
 					g_array_append_val(plan.nodes, child);
 					result = steps_to(&plan, (gint)plan.nodes->len - 1);
+					continue;
+				}
+				/* kept once, quiet, for a second lever near it */
+				if (!parent->quiet && child.depth < LF_AGENT_MECH_PLAN_DEPTH) {
+					child.quiet = TRUE;
+					g_array_append_val(plan.nodes, child);
+					g_debug("agent: mechanism plan: %u deep, %" G_GUINT64_FORMAT ": nothing new alone, kept",
+					        child.depth, lf_scene_object_get_load_id(trigger->object));
 					continue;
 				}
 				g_debug("agent: mechanism plan: %u deep, %" G_GUINT64_FORMAT ": nothing new",
