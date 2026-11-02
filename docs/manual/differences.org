@@ -27,6 +27,8 @@ librefall's rules are ported from Daggerfall Unity, which itself restores and fi
 | After the ending | DFU plays on | =quests.after-ending=: play on (default), the credits, or the title ([[file:main-quest.org][main-quest.org]]) |
 | Third person | classic and DFU are first person only | F5 ([[file:beyond-classic.org][beyond-classic.org]]) |
 
+- *A teleporter whose destination is a plain model works.*  Daggerfall Unity links an action only to models with an action record and to editor markers, so a teleporter aimed at a plain model does nothing there ("Teleport next object null").  librefall keeps such a model as a link target too: the teleporter of Medora's chamber in Direnni Tower moves the player as she says it does.
+
 * Simplifications you may notice
 
 - *Activation mode*: the current mode (steal, grab, info, talk) is not shown on screen.
