@@ -455,6 +455,7 @@ typedef struct {
 	gint        need_metal;   /* the best material a foe met needed (a wraith's silver), 0 none */
 	gint        weapon_day;   /* the day a shop was tried for such a weapon, -1 */
 	guint       reloads;
+	guint       entry_traps;  /* loads of the save at the door since the player was last outside */
 	guint64     last_door;    /* the door of the building last entered (lf_brain_act_get_door()) */
 	guint       street_stuck; /* walks in a town's streets that ended stuck or with no path since one arrived (LF_BRAIN_STREET_STUCK) */
 	gboolean    fought;       /* the last action was a fight */

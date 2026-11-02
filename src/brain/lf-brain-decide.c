@@ -1368,6 +1368,16 @@ lf_brain_decide(
 	      * walled-in trips each spent 25 days, until day 167838) */
 	     strstr(memory->last_failed, "exit: stuck") != NULL) &&
 	    memory->reloads < 8) {
+		/* the save at the door loaded twice and the trap still holds (it
+		 * was made inside the trap: Direnni Tower's entry save lay in
+		 * Medora's chamber, whose way out the walker does not find): the
+		 * stage's save, made before */
+		if (memory->entry_traps >= 2) {
+			decide(action, LF_BRAIN_ACTION_RELOAD, NULL, NULL, 0,
+			       "no way out (%u failures), the save at the door trapped too: the last stage's save",
+			       memory->fail_streak);
+			return "trapped";
+		}
 		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u failures): the save at the door",
 		       memory->fail_streak);
 		return "trapped";

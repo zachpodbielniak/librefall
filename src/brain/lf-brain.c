@@ -1061,6 +1061,8 @@ ended(
 	if (action->kind == LF_BRAIN_ACTION_RELOAD && error == NULL && g_strcmp0(action->target, "brain-entry") == 0) {
 		guint q;
 
+		memory->entry_traps++;
+
 		for (q = 0; q < self->facts.n_quests; q++) {
 			if (self->facts.quests[q].uid != self->facts.goal_uid || self->facts.quests[q].objective == NULL)
 				continue;
@@ -1266,6 +1268,9 @@ think(LfBrain *self)
 	watch_law(self);
 
 	lf_brain_sense(self, &self->facts);
+	/* outside again: the save at the door is no trap */
+	if (self->facts.have_world && self->facts.space == LF_SPACE_EXTERIOR)
+		self->memory.entry_traps = 0;
 	/* the best material a foe met needed: remembered for the next shop */
 	if (self->facts.need_metal > self->memory.need_metal)
 		self->memory.need_metal = self->facts.need_metal;
