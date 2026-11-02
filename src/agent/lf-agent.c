@@ -380,6 +380,7 @@ struct _LfAgent {
 	gfloat         drop_at[3];     /* the gap's middle (phases 4, 5) */
 	gfloat         drop_from;      /* the feet's height when the jump began */
 	gfloat         drop_rim[3];    /* the floor beside the gap the walker went in from */
+	gboolean       mech_open;      /* the gap's object stood moved already: not used, nor thrown back */
 	GArray        *gaps;           /* AgentGap: the gaps fallen through, for a flight back up */
 	gboolean       gap_walk;       /* walking to a gap's landing for the flight up */
 	gfloat         gap_to[3];      /* that landing */
@@ -531,6 +532,7 @@ begin(
 	g_hash_table_remove_all(self->used_mechs);
 	g_hash_table_remove_all(self->tried_walls);
 	self->gap_walk = FALSE;
+	self->mech_open = FALSE;
 	g_clear_pointer(&self->mech_plan, g_array_unref);
 	self->mech_planned = FALSE;
 	self->mech_replans = 0;
@@ -1831,6 +1833,92 @@ find_gap(
 	return TRUE;
 }
 
+/*
+ * find_open_gap:
+ * M24: a goal with no route, before any lever: an action object already
+ * moved off its start (a tomb's lid a past visit swung aside, kept by the
+ * save) may stand clear of a gap under where it started; used, it would
+ * close it (the walk to the King of Worms found "no path" from such a
+ * save).  The first such gap leading to the goal is walked into
+ * (self->mech_open: the object is neither used nor thrown back).
+ */
+static gboolean
+find_open_gap(
+	LfAgent      *self,
+	const gfloat *goal
+){
+	LfWorld *world = agent_world(self);
+	LfScene *scene;
+	guint i;
+
+	if (world == NULL || (scene = lf_world_get_scene(world)) == NULL ||
+	    lf_world_get_space(world) == LF_SPACE_EXTERIOR)
+		return FALSE;
+	for (i = 0; i < lf_scene_get_object_count(scene); i++) {
+		LfSceneObject *object = lf_scene_get_object(scene, i);
+		const LfSceneObjectAction *action;
+		LfTransform start;
+		gfloat min[3];
+		gfloat max[3];
+		gfloat now_lo[3];
+		gfloat now_hi[3];
+		guint64 load_id;
+		guint corner;
+		guint k;
+
+		if (object == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_ACTION ||
+		    (action = lf_scene_object_get_action(object)) == NULL || !moving_action(action->kind))
+			continue;
+		load_id = lf_scene_object_get_load_id(object);
+		if (g_hash_table_contains(self->used_mechs, &load_id))
+			continue;
+		/* the box it filled at its start, against the one it fills now */
+		lf_scene_object_get_start_transform(object, &start);
+		lf_scene_object_get_local_bounds(object, min, max);
+		for (k = 0; k < 3; k++) {
+			self->mech_lo[k] = G_MAXFLOAT;
+			self->mech_hi[k] = -G_MAXFLOAT;
+		}
+		for (corner = 0; corner < 8; corner++) {
+			gfloat p[3];
+			gfloat q[3];
+
+			p[0] = (corner & 1u) ? max[0] : min[0];
+			p[1] = (corner & 2u) ? max[1] : min[1];
+			p[2] = (corner & 4u) ? max[2] : min[2];
+			lf_transform_apply(&start, p, q);
+			for (k = 0; k < 3; k++) {
+				self->mech_lo[k] = MIN(self->mech_lo[k], q[k]);
+				self->mech_hi[k] = MAX(self->mech_hi[k], q[k]);
+			}
+		}
+		lf_scene_object_get_world_bounds(object, now_lo, now_hi);
+		if (fabsf((now_lo[0] + now_hi[0]) - (self->mech_lo[0] + self->mech_hi[0])) < 0.4f &&
+		    fabsf((now_lo[1] + now_hi[1]) - (self->mech_lo[1] + self->mech_hi[1])) < 0.4f &&
+		    fabsf((now_lo[2] + now_hi[2]) - (self->mech_lo[2] + self->mech_hi[2])) < 0.4f)
+			continue;
+		self->mech = load_id;
+		if (!find_gap(self, goal)) {
+			self->mech = 0;
+			continue;
+		}
+		{
+			guint64 *key = g_new(guint64, 1);
+
+			*key = load_id;
+			g_hash_table_add(self->used_mechs, key);
+		}
+		self->mech_open = TRUE;
+		self->mech_phase = 4;
+		self->mech_time = 0.0;
+		self->mech_tries++;
+		memcpy(self->mech_goal, goal, sizeof(self->mech_goal));
+		g_debug("agent: no route; the gap under %" G_GUINT64_FORMAT ", moved already, is walked into", load_id);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /* the name of the dungeon the walker is in, NULL outside one */
 static const gchar *
 dungeon_name(LfAgent *self)
@@ -2051,6 +2139,7 @@ follow_mechanism(
 				return;
 			g_debug("agent: into the gap of %" G_GUINT64_FORMAT ": landed at %.1f", self->mech, (gdouble)feet[1]);
 			remember_gap(self, feet);
+			self->mech_open = FALSE;
 			stand(self);
 			self->mech = 0;
 			self->mech_phase = 0;
@@ -2063,7 +2152,16 @@ follow_mechanism(
 			         180.0 / G_PI, 0.0f, FALSE, FALSE);
 			return;
 		}
-		/* never fell: the lever is thrown back, as below */
+		/* never fell: the lever is thrown back, as below (one found moved
+		 * is left as it stood) */
+		if (self->mech_open) {
+			g_debug("agent: the gap of %" G_GUINT64_FORMAT " was not reached", self->mech);
+			self->mech_open = FALSE;
+			self->mech = 0;
+			self->mech_phase = 0;
+			reset_walker(self);
+			return;
+		}
 		{
 			LfActivationResult result;
 
@@ -2626,7 +2724,8 @@ follow(
 		/* M24: flight on, where nothing else reaches */
 		if (!self->in_mech && !self->fly_tried && (gap_flight(self, goal) || plan_flight(self, goal)))
 			return FALSE;
-		if (!self->in_mech && self->mech_tries < MECH_TRIES && find_mechanism(self, goal))
+		if (!self->in_mech && self->mech_tries < MECH_TRIES &&
+		    (find_open_gap(self, goal) || find_mechanism(self, goal)))
 			return FALSE;
 		/* M24: the walk to a planned use lost its route (in Direnni
 		 * Tower a climb let go and the walker fell to a floor below):
