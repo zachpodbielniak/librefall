@@ -18,7 +18,7 @@ Given an =LfWorld= in =lf_action_system_new()=, the system takes the world's cur
 
 Objects are resolved by load id with =lf_action_system_find_object()=: the system's scene first, then =lf_world_find_object()= (the loaded exterior pixel scenes).
 
-M3 (U3.6): with a world the system also remembers spaces.  Before the reset of a transition it stores the records of the space it leaves under that space's key (=lf_world_get_space_key()=), and after taking the new scene it applies the records remembered for the space it enters, so a dungeon left and re-entered keeps its open doors, changed locks and moved platforms.  See [[*Persistence (M3)][Persistence]].
+M3 (U3.6): with a world the system also remembers spaces.  Before the reset of a transition it stores the records of the space it leaves under that space's key (=lf_world_get_space_key()=), and after taking the new scene it applies the records remembered for the space it enters, so a dungeon left and re-entered keeps its open doors, changed locks and moved platforms.  M24: a space change on another map pixel than the last forgets the dungeons remembered (DFU =PlayerGPS=: a map pixel change runs =SaveLoadManager.ClearSceneCache(false)=, which keeps only permanent scenes), so a dungeon visited again after a trip is built afresh, its levers and moving walls at their start (buildings are still remembered: an owned house, DFU's permanent scenes).  Direnni Tower kept the levers past visits threw, and the brain's walk to Medora had no way for good.  =tests/test-save.c= =/save/actions/forgotten-after-trip=.  See [[*Persistence (M3)][Persistence]].
 
 * Per-object state
 
