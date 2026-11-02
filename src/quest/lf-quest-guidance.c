@@ -1735,10 +1735,14 @@ name_court(
 	guint region;
 	guint index;
 
-	if (o->kind != LF_QUEST_OBJECTIVE_TALK_TO || o->site.faction_id <= 0 || self->session == NULL)
+	/* (a delivery to a story individual at court too: S0000004's reply
+	 * back to Princess Morgiah; its target keeps the person's name) */
+	if ((o->kind != LF_QUEST_OBJECTIVE_TALK_TO && o->kind != LF_QUEST_OBJECTIVE_DELIVER) ||
+	    o->site.faction_id <= 0 || self->session == NULL)
 		return;
 	factions = lf_session_get_factions(self->session);
-	if (factions != NULL && lf_faction_table_get_name(factions, o->site.faction_id) != NULL) {
+	if (o->kind == LF_QUEST_OBJECTIVE_TALK_TO && factions != NULL &&
+	    lf_faction_table_get_name(factions, o->site.faction_id) != NULL) {
 		g_free(o->target_name);
 		o->target_name = g_strdup(lf_faction_table_get_name(factions, o->site.faction_id));
 	}
@@ -1806,6 +1810,12 @@ lf_quest_guidance_get_objectives(
 
 		o = (LfQuestObjective *)g_ptr_array_index(objectives, i);
 		if (o->resource == NULL) {
+			name_court(self, o);
+			continue;
+		}
+		/* a delivery to an individual at court (placed_site()'s court) */
+		if (o->kind == LF_QUEST_OBJECTIVE_DELIVER && o->site.faction_id > 0 &&
+		    o->site.site_kind == LF_QUEST_SITE_DUNGEON && o->site.location_name == NULL) {
 			name_court(self, o);
 			continue;
 		}
@@ -2586,6 +2596,11 @@ target_point(
 	quest = lf_quest_machine_get_quest(self->machine, o->uid);
 	if (o->resource == NULL && o->site.faction_id > 0)
 		return individual_point(self, o->site.faction_id, out);
+	/* M24: a person at court (never placed): the layout's NPC of their
+	 * faction (S0000004's Princess Morgiah, delivered to) */
+	if (o->site.faction_id > 0 && o->site.site_kind == LF_QUEST_SITE_DUNGEON &&
+	    individual_point(self, o->site.faction_id, out))
+		return TRUE;
 	if (world == NULL || quest == NULL || o->resource == NULL)
 		return FALSE;
 	resource = lf_quest_find_resource(quest, o->resource);
