@@ -1193,6 +1193,59 @@ ended(
 	}
 }
 
+/* a link a walk back out may take: doors (open, unlocked or lesser
+ * locks) and the climbs of leaps, never a one-way drop or a long fall */
+static gboolean
+way_back_link(
+	guint64  load_id,
+	gpointer user_data
+){
+	(void)user_data;
+	if (load_id == LF_NAV_MESH_DROP_ID || lf_nav_mesh_decode_fall(load_id, NULL))
+		return FALSE;
+	return TRUE;
+}
+
+/*
+ * exit_reachable:
+ * In a dungeon: whether the exit door is walked to from the feet without
+ * a one-way drop.  A save made where it is not is a trap the loads of it
+ * fall back into (Direnni Tower: the way to Medora drops a storey, and
+ * the saves made in her chamber held every load there).  TRUE outside a
+ * dungeon and when the navigator cannot tell.
+ */
+static gboolean
+exit_reachable(LfBrain *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gfloat *path = NULL;
+	LfWorld *world = lf_session_get_world(self->session);
+	LfScene *scene;
+	LfSceneObject *door;
+	LfNavigator *grid;
+	gfloat feet[3];
+	gfloat at[3];
+	gfloat normal[3];
+	guint n;
+
+	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON || (scene = lf_world_get_scene(world)) == NULL)
+		return TRUE;
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid == NULL)
+		return TRUE;
+	lf_session_get_player_position(self->session, feet);
+	door = lf_scene_find_closest_static_door(scene, feet, (gint)LF_STATIC_DOOR_TYPE_DUNGEON_EXIT);
+	if (door == NULL || !lf_scene_object_get_static_door_world(door, at, normal))
+		return TRUE;
+	/* the floor in front of the door */
+	at[0] += normal[0] * 1.0f;
+	at[2] += normal[2] * 1.0f;
+	if (!lf_navigator_project_near(grid, at, NULL, 2.0f, at))
+		return TRUE;
+	path = lf_navigator_find_path(grid, feet, at, 0, way_back_link, NULL, NULL, &n, NULL);
+	return path != NULL && n >= 3;
+}
+
 /* the game saved to @slot: the brain's at a new stage (a death loads
  * it), the entry's at the door of a dungeon or building.  Never with a
  * foe near, dead, or poisoned: in Direnni Tower a trap's three poisons
@@ -1209,6 +1262,11 @@ save_to(
 
 	if (self->facts.n_foes > 0 || self->facts.dead || self->facts.poisons > 0 || !self->facts.have_world)
 		return;
+	/* never where the way out is lost (a pit, Medora's chamber) */
+	if (!exit_reachable(self)) {
+		g_debug("brain: save to %s skipped: no walk back to the exit from here", slot);
+		return;
+	}
 	params = json_object_new();
 	json_object_set_string_member(params, "slot", slot);
 	json_object_set_string_member(params, "description", self->stage);
