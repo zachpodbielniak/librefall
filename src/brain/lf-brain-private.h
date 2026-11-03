@@ -289,6 +289,7 @@ typedef struct {
 	gboolean can_join;
 	gboolean beast_form;      /* a lycanthrope in beast form (nobody answers it) */
 	gboolean sun_burns;       /* a vampire by day: a trip is refused (lf_curses_check_fast_travel()) */
+	gboolean vampire;         /* the player is a vampire (its trips go by night) */
 	gboolean full_moon;       /* a moon is full: a lycanthrope's beast takes over every round */
 	gdouble  encumbrance;     /* the weight carried over the most the player carries (1: full) */
 	gboolean in_hall;         /* inside the goal's guild hall */

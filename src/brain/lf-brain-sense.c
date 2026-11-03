@@ -540,6 +540,7 @@ sense_pack_weapon(
 	facts->loot_value = 0;
 	facts->beast_form = FALSE;
 	facts->sun_burns = FALSE;
+	facts->vampire = FALSE;
 	player = lf_session_get_player(session);
 	if (player == NULL)
 		return;
@@ -554,6 +555,8 @@ sense_pack_weapon(
 	                   lf_session_get_world_time(session) != NULL &&
 	                   lf_curses_check_fast_travel(lf_entity_get_effects(LF_ENTITY(player)),
 	                                               lf_session_get_world_time(session)) == LF_CURSE_REFUSAL_SUNLIGHT;
+	facts->vampire = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                 lf_curses_get_curse(lf_entity_get_effects(LF_ENTITY(player))) == LF_CURSE_VAMPIRE;
 	table = lf_entity_get_equipment(LF_ENTITY(player));
 	/* the loot a store buys: weapons and armour carried and not worn
 	 * (the weapon put away for a fist fight is kept), none stolen
@@ -1248,7 +1251,8 @@ lf_brain_sense(
 			facts->exit_checked = facts->has_recall && facts->space == LF_SPACE_DUNGEON &&
 			                      (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0 ||
 			                       (memory->last_failed != NULL && memory->same_failures > 0 &&
-			                        strstr(memory->last_failed, "exit: no path") != NULL));
+			                        (strstr(memory->last_failed, "exit: no path") != NULL ||
+			                         strstr(memory->last_failed, "exit: timed out") != NULL)));
 			facts->exit_walkable = facts->exit_checked && lf_brain_exit_reachable(self);
 		}
 	}

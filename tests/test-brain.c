@@ -497,6 +497,12 @@ test_recall_out(
 	f->facts.exit_walkable = FALSE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
 	g_assert_cmpint(f->action.number, ==, 1);
+	/* an exit walk that ran out of time there: the same */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("leave: exit: timed out");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("leave: exit: no path");
 	/* ... but not where the exit is walked to (a door in the way) */
 	f->facts.exit_walkable = TRUE;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
@@ -529,6 +535,31 @@ test_recall_out(
 	/* without Recall: the save at the door */
 	f->facts.has_recall = FALSE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+}
+
+/* walled in, a vampire by night: the trip at once, not the morning (the
+ * morning and the dusk were waited for in turn, nine game days) */
+static void
+test_walled_in_vampire(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Daggerfall");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.night = TRUE;
+	f->memory.street_stuck = LF_BRAIN_STREET_STUCK;
+	/* (the morning waited for, in a tavern: no trip) */
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+	f->facts.vampire = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	/* by day the sun burns: the dusk */
+	f->facts.night = FALSE;
+	f->facts.sun_burns = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
 }
 
 /* no way out of a dungeon again and again: the save at its door */
@@ -1389,6 +1420,7 @@ main(
 	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
 	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
+	g_test_add("/brain/walled-in-vampire", Fx, NULL, fx_setup, test_walled_in_vampire, fx_teardown);
 	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);

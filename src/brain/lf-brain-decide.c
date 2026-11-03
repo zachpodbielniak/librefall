@@ -1371,13 +1371,14 @@ lf_brain_decide(
 		return "magicka";
 	}
 
-	/* --- an exit walk with no path from where the exit cannot be walked
-	 * to (Medora's chamber of Direnni Tower: ten walks of a minute and
-	 * more each before the trap was seen), Recall's anchor set: back to
-	 * it at once --- */
+	/* --- an exit walk with no path (or one that ran out of time) from
+	 * where the exit cannot be walked to (Medora's chamber of Direnni
+	 * Tower: ten walks of a minute and more each before the trap was
+	 * seen), Recall's anchor set: back to it at once --- */
 	if (facts->space == LF_SPACE_DUNGEON && facts->has_recall && facts->anchored && !facts->silenced &&
 	    facts->exit_checked && !facts->exit_walkable && memory->same_failures > 0 && memory->last_failed != NULL &&
-	    strstr(memory->last_failed, "exit: no path") != NULL &&
+	    (strstr(memory->last_failed, "exit: no path") != NULL ||
+	     strstr(memory->last_failed, "exit: timed out") != NULL) &&
 	    (facts->magicka_points >= facts->recall_cost || facts->god_mode)) {
 		decide(action, LF_BRAIN_ACTION_RECALL, facts->recall_spell, NULL, 1,
 		       "no path to the exit from here: Recall to the anchor");
@@ -1466,11 +1467,13 @@ lf_brain_decide(
 	    *facts->location != '\0' && memory->street_stuck >= LF_BRAIN_STREET_STUCK) {
 		/* by night the streets' ghosts refuse the trip: the morning first,
 		 * in the tavern */
-		if (facts->night && facts->in_tavern) {
+		/* (never a vampire's: its trips go by night, and the morning and
+		 * the dusk were waited for in turn, nine game days in a row) */
+		if (facts->night && facts->in_tavern && !facts->vampire) {
 			decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 8, "walled in by night: the morning, for a trip to the gate");
 			return "walled-in";
 		}
-		if (facts->night) {
+		if (facts->night && !facts->vampire) {
 			wait_for(facts, memory, 8, "walled in by night: the morning, for a trip to the gate", action);
 			return "walled-in";
 		}
