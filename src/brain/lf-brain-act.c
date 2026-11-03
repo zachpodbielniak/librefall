@@ -58,6 +58,7 @@ typedef struct {
 	guint           retries;   /* walks retried after "no path" this action */
 	guint64         door;      /* the door the action walks to, 0 none */
 	gboolean        clicked;   /* an activate of the action was consumed (a quest's click) */
+	gdouble         follow_timeout; /* seconds a waypoint walk of this action may take */
 	gboolean        optional;  /* the step running may fail (BrainStep.optional) */
 } BrainHands;
 
@@ -1363,7 +1364,7 @@ push_follow(
 	JsonObject *params = params_int("quest", (gint64)uid);
 
 	/* a dungeon's walk to its target takes longer than two minutes */
-	json_object_set_double_member(params, "timeout", 600.0);
+	json_object_set_double_member(params, "timeout", hands->follow_timeout > 0.0 ? hands->follow_timeout : 600.0);
 	push_command(hands, "follow-waypoint", params);
 }
 
@@ -1428,6 +1429,15 @@ lf_brain_act(
 	hands->retries = 0;
 	hands->door = 0;
 	hands->clicked = FALSE;
+	/* a walk to the waypoint that ran out of its ten minutes: the next
+	 * gets five (a run spent a quarter of its time on walks that timed
+	 * out, three to an objective before time passed for it) */
+	{
+		const LfBrainMemory *memory = lf_brain_get_memory(self);
+
+		hands->follow_timeout = memory->same_failures > 0 && memory->last_failed != NULL &&
+		                        strstr(memory->last_failed, "follow-waypoint: timed out") != NULL ? 300.0 : 600.0;
+	}
 	switch (action->kind) {
 	case LF_BRAIN_ACTION_LEAVE:
 	case LF_BRAIN_ACTION_FLEE:

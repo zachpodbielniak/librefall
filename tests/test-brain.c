@@ -560,6 +560,16 @@ test_walled_in_vampire(
 	f->facts.night = FALSE;
 	f->facts.sun_burns = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* a trip refused at 17, the brain's night begun but not the dusk:
+	 * the dusk waited for, not the trip again */
+	f->memory.street_stuck = 0;
+	f->facts.night = TRUE;
+	f->facts.hour = 17;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("travel: You would be burned by the sun if you travelled by day.");
+	f->memory.same_failures = 1;
+	(void)decide(f);
+	g_assert_true(g_str_has_prefix(f->action.why, "a vampire travels by night: the dusk"));
 }
 
 /* no way out of a dungeon again and again: the save at its door */

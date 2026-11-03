@@ -1354,9 +1354,11 @@ lf_brain_decide(
 	}
 
 	/* --- a vampire's trip by day: the sun burns, the night is waited
-	 * for (forty refusals by day failed a run) --- */
+	 * for (forty refusals by day failed a run; at 17 the brain's night
+	 * has begun, but not the dusk: the trip was refused again and
+	 * again until 18) --- */
 	if (memory->same_failures > 0 && memory->last_failed != NULL &&
-	    strstr(memory->last_failed, "burned by the sun") != NULL && !facts->night) {
+	    strstr(memory->last_failed, "burned by the sun") != NULL && (!facts->night || facts->sun_burns)) {
 		wait_for(facts, memory, 20, "a vampire travels by night: the dusk", action);
 		return "night-trip";
 	}
