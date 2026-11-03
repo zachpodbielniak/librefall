@@ -635,7 +635,10 @@ sense_pack_weapon(
  * sense_training:
  * The lesson a member could take at the guild: the lowest of the
  * class's primary and major skills the guild teaches, below the
- * trainer's cap (50), when the purse holds the price; -1 none.
+ * trainer's cap (50), when the purse holds the price; -1 none.  Never
+ * the one major skill lowest of the three: the level's sum leaves it
+ * out (lf_player_get_level_up_skill_sum()), and a run took eighteen
+ * lessons "toward level 5" without the level coming.
  */
 static void
 sense_training(
@@ -647,6 +650,8 @@ sense_training(
 	LfPlayer *player;
 	LfCareer *career;
 	gint best_value;
+	gint lowest_major;
+	guint at_lowest;
 	guint i;
 	guint j;
 
@@ -660,6 +665,22 @@ sense_training(
 	if (career == NULL || lf_entity_get_gold(LF_ENTITY(player)) < facts->train_price)
 		return;
 	taught = lf_economy_get_training_skills(economy, facts->faction);
+	/* the lowest major skill, and how many share it */
+	lowest_major = G_MAXINT;
+	at_lowest = 0;
+	for (i = 0; i < 3; i++) {
+		gint value;
+
+		if ((gint)career->major_skills[i] < 0 || (gint)career->major_skills[i] >= LF_SKILL_COUNT)
+			continue;
+		value = lf_entity_get_skill(LF_ENTITY(player), career->major_skills[i]);
+		if (value < lowest_major) {
+			lowest_major = value;
+			at_lowest = 1;
+		} else if (value == lowest_major) {
+			at_lowest++;
+		}
+	}
 	best_value = 50;
 	for (i = 0; i < 6; i++) {
 		LfSkill skill = i < 3 ? career->primary_skills[i] : career->major_skills[i - 3];
@@ -672,6 +693,9 @@ sense_training(
 		if (j == taught->len)
 			continue;
 		value = lf_entity_get_skill(LF_ENTITY(player), skill);
+		/* (a major skill alone at the lowest does not count for the level) */
+		if (i >= 3 && value == lowest_major && at_lowest == 1)
+			continue;
 		if (value < best_value) {
 			best_value = value;
 			facts->train_skill = (gint)skill;
