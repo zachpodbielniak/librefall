@@ -1062,6 +1062,18 @@ ended(
 	 * trap (not a glimpse of the outside while a save loads) */
 	if (action->kind == LF_BRAIN_ACTION_LEAVE && error == NULL)
 		memory->entry_traps = 0;
+	/* Recall: the cast's choice remembered; the anchor's place, or out
+	 * of the trap through it (as a leave that went through) */
+	if (action->kind == LF_BRAIN_ACTION_RECALL)
+		memory->recall_intent = (gint)action->number;
+	if (action->kind == LF_BRAIN_ACTION_CHOOSE && error == NULL && action->number == 0) {
+		g_free(memory->anchor_location);
+		memory->anchor_location = g_strdup(self->facts.location);
+	}
+	if (action->kind == LF_BRAIN_ACTION_CHOOSE && error == NULL && action->number == 1) {
+		g_clear_pointer(&memory->anchor_location, g_free);
+		memory->entry_traps = 0;
+	}
 	if (action->kind == LF_BRAIN_ACTION_RELOAD && error == NULL && g_strcmp0(action->target, "brain-entry") == 0) {
 		guint q;
 
@@ -1211,15 +1223,15 @@ way_back_link(
 }
 
 /*
- * exit_reachable:
+ * lf_brain_exit_reachable:
  * In a dungeon: whether the exit door is walked to from the feet without
  * a one-way drop.  A save made where it is not is a trap the loads of it
  * fall back into (Direnni Tower: the way to Medora drops a storey, and
  * the saves made in her chamber held every load there).  TRUE outside a
  * dungeon and when the navigator cannot tell.
  */
-static gboolean
-exit_reachable(LfBrain *self)
+gboolean
+lf_brain_exit_reachable(LfBrain *self)
 {
 	g_autoptr(GError) error = NULL;
 	g_autofree gfloat *path = NULL;
@@ -1267,7 +1279,7 @@ save_to(
 	if (self->facts.n_foes > 0 || self->facts.dead || self->facts.poisons > 0 || !self->facts.have_world)
 		return;
 	/* never where the way out is lost (a pit, Medora's chamber) */
-	if (!exit_reachable(self)) {
+	if (!lf_brain_exit_reachable(self)) {
 		g_debug("brain: save to %s skipped: no walk back to the exit from here", slot);
 		return;
 	}
@@ -1349,7 +1361,8 @@ think(LfBrain *self)
 	/* a trap's way out loaded: the objective the focus walked into it
 	 * stalls (the court list takes another first, rather than walking
 	 * back into Medora's chamber of Direnni Tower after every load) */
-	if (self->action.kind == LF_BRAIN_ACTION_RELOAD && g_strcmp0(stage, "trapped") == 0) {
+	if ((self->action.kind == LF_BRAIN_ACTION_RELOAD || self->action.kind == LF_BRAIN_ACTION_RECALL) &&
+	    g_strcmp0(stage, "trapped") == 0) {
 		guint q;
 
 		for (q = 0; q < self->facts.n_quests; q++) {

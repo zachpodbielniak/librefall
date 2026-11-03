@@ -313,6 +313,14 @@ typedef struct {
 	gboolean has_mages_hall;  /* the town the player is in has one */
 	gboolean has_levitate;    /* the spellbook holds a spell that levitates */
 	gint     levitate_price;  /* the Mages Guild's price of the standard Levitate, 0 unknown */
+	gboolean has_recall;      /* the spellbook holds a spell of Teleport alone (Recall) */
+	gchar    recall_spell[64]; /* its name in the book, "" */
+	gint     recall_price;    /* the Mages Guild's price of the standard Recall, 0 unknown */
+	gint     recall_cost;     /* the spell points the book's Recall costs, else the standard one's */
+	gint     max_magicka_points; /* the most magicka the player holds */
+	gboolean anchored;        /* a Teleport anchor is set */
+	gboolean teleport_choice; /* a Teleport cast waits for its choice: anchor or teleport */
+	gboolean exit_walkable;   /* in a dungeon, the exit door is walked to from here (sensed for Recall's anchor only) */
 	gint     loan;            /* the gold owed to the region's bank, 0 none; -1 no loan to be had (a default) */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
@@ -405,6 +413,8 @@ typedef enum {
 	LF_BRAIN_ACTION_CURE,     /* the temple the player is in cures every disease (its price) */
 	LF_BRAIN_ACTION_BUY_WEAPON, /* the best weapon (the kind in hand, the hardest blow) of material number or better in the shop the player is in, bought and held */
 	LF_BRAIN_ACTION_HUMAN_FORM, /* a lycanthrope in beast form changes back (nobody talks to the beast) */
+	LF_BRAIN_ACTION_RECALL,    /* cast Recall (target the book's spell): number 0 for the anchor, 1 back to it */
+	LF_BRAIN_ACTION_CHOOSE,    /* a Teleport cast's choice: number 0 the anchor here, 1 back to it */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -474,6 +484,8 @@ typedef struct {
 	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */
 	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
+	gint        recall_intent; /* the choice the Recall cast is for: 0 the anchor, 1 back to it */
+	gchar      *anchor_location; /* where the brain set its Recall anchor, NULL none */
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */
 	guint       same_failures; /* that failure, in a row */
@@ -500,6 +512,14 @@ lf_brain_memory_tries(
  * S0000005): TRUE for one running in @facts */
 gboolean
 lf_brain_needs_levitate(const LfBrainFacts *facts);
+
+/* whether a chapter that runs may trap the player in a room with no walk back (Medora's chamber): Recall is bought for it */
+gboolean
+lf_brain_needs_recall(const LfBrainFacts *facts);
+
+/* in a dungeon: whether the exit door is walked to from the feet without a one-way drop (TRUE elsewhere, or when the navigator cannot tell) */
+gboolean
+lf_brain_exit_reachable(LfBrain *self);
 
 /* --- goals (lf-brain-decide.c) --- */
 

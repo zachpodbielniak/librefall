@@ -595,6 +595,31 @@ step_buy_spell(
 	return TRUE;
 }
 
+/* the choice a pending spell waits for (DFU's Teleport window): @number
+ * its index, -1 to close it */
+static gboolean
+step_choose(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfPlayer *player = lf_session_get_player(lf_brain_get_session(self));
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+	LfEffect *effect = effects != NULL ? lf_effects_find_choice(effects) : NULL;
+
+	(void)arg;
+	if (effect == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "choose: no spell waits for a choice");
+		return FALSE;
+	}
+	if (!lf_effects_choose(effect, (gint)number, error))
+		return FALSE;
+	g_message("brain: chose %" G_GINT64_FORMAT " for %s", number, lf_effect_get_display_name(effect) != NULL ?
+	          lf_effect_get_display_name(effect) : "the spell");
+	return TRUE;
+}
+
 /* a lycanthrope's change back to the human form (DFU MorphSelf) */
 static gboolean
 step_human_form(
@@ -1449,6 +1474,14 @@ lf_brain_act(
 		push_command(hands, "cast", params);
 		break;
 	}
+	case LF_BRAIN_ACTION_RECALL:
+		/* the cast, then a moment for it to take (its choice waits) */
+		push_command(hands, "cast", params_string("spell", action->target));
+		push_command(hands, "wait", params_number("seconds", 2.0));
+		break;
+	case LF_BRAIN_ACTION_CHOOSE:
+		push_internal(hands, "choose", step_choose, NULL, action->number);
+		break;
 	case LF_BRAIN_ACTION_REST: {
 		JsonObject *params = params_int("hours", 12);
 

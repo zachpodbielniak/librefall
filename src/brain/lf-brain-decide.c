@@ -98,6 +98,7 @@ lf_brain_memory_clear(LfBrainMemory *memory)
 	g_clear_pointer(&memory->signatures, g_hash_table_unref);
 	g_clear_pointer(&memory->last_failed, g_free);
 	g_clear_pointer(&memory->questor, g_free);
+	g_clear_pointer(&memory->anchor_location, g_free);
 }
 
 guint
@@ -118,7 +119,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "human-form", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "human-form", "recall", "choose", "done", "fail"
 };
 
 const gchar *
@@ -432,6 +433,15 @@ lf_brain_needs_levitate(const LfBrainFacts *facts)
 	 * foot; the agent flies back up it) */
 	return quest_by_name(facts, "S0000016") != NULL || quest_by_name(facts, "S0000005") != NULL ||
 	       quest_by_name(facts, "S0000004") != NULL;
+}
+
+gboolean
+lf_brain_needs_recall(const LfBrainFacts *facts)
+{
+	/* Direnni Tower: the way to Medora drops a storey into her chamber,
+	 * and no walk leads back out of it (DFU's own teleporter there goes
+	 * to a plain model) */
+	return work_in(facts, "Direnni Tower");
 }
 
 /* the player stands in (or outside) the goal's town */
@@ -999,8 +1009,10 @@ weapon_stages(
 }
 
 /*
- * levitate_stages:
- * The spell that crosses the Crux and reaches Shedungent's door, bought where anyone may buy spells
+ * spell_stages:
+ * A standard spell the story needs (Levitate crosses the Crux and
+ * reaches Shedungent's door; Recall leaves Medora's chamber; @key its
+ * one effect, @label its name), bought where anyone may buy spells
  * (the Mages Guild's "buy-spells-mages", any rank): in its hall the
  * purchase; out of the building, into the town's hall; without one in
  * this town, Daggerfall's.  Nothing when the spellbook has it, or the
@@ -1009,16 +1021,20 @@ weapon_stages(
  * 23) are waited for.  TRUE when it decided.
  */
 static gboolean
-levitate_stages(
+spell_stages(
 	const LfBrainFacts  *facts,
 	const LfBrainMemory *memory,
+	const gchar         *key,
+	const gchar         *label,
+	gboolean             has,
+	gint                 price,
 	LfBrainAction       *action
 ){
+	g_autofree gchar *shut_why = g_strdup_printf("the Mages Guild is shut: wait for noon, for %s", label);
 	/* the halls keep 11 .. 23 (BUILDINGS: every guild hall's hours) */
 	gboolean shut = facts->hour < 11 || facts->hour >= 22;
 
-	if (facts->has_levitate || memory->door_fails >= LF_BRAIN_DOOR_FAILS ||
-	    (facts->levitate_price > 0 && facts->gold < facts->levitate_price))
+	if (has || memory->door_fails >= LF_BRAIN_DOOR_FAILS || (price > 0 && facts->gold < price))
 		return FALSE;
 	/* out of a town with a Mages Guild by night: the chapter goes on
 	 * until a town's day (in one, its castle included, the hall's hours
@@ -1026,32 +1042,31 @@ levitate_stages(
 	if (facts->night && !facts->has_mages_hall && !facts->in_mages_hall)
 		return FALSE;
 	if (facts->in_mages_hall) {
-		decide(action, LF_BRAIN_ACTION_BUY_SPELL, "Levitate", NULL, facts->levitate_price,
-		       "Levitate for the story's heights (%d gold)", facts->levitate_price);
+		decide(action, LF_BRAIN_ACTION_BUY_SPELL, key, NULL, price, "%s for the story (%d gold)", label, price);
 		return TRUE;
 	}
 	/* the town's hall shut: its hours waited for where the player is,
 	 * indoors too (out of the tavern for the hall, back into it for the
 	 * night: a run went in and out 651 times) */
 	if (facts->has_mages_hall && shut && facts->space != LF_SPACE_EXTERIOR && facts->space != LF_SPACE_DUNGEON) {
-		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 12, "the Mages Guild is shut: wait for noon, for Levitate");
+		decide(action, LF_BRAIN_ACTION_WAIT, NULL, NULL, 12, "%s", shut_why);
 		return TRUE;
 	}
 	if (facts->space != LF_SPACE_EXTERIOR) {
-		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to the Mages Guild for Levitate");
+		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to the Mages Guild for %s", label);
 		return TRUE;
 	}
 	if (facts->in_town && facts->has_mages_hall) {
 		/* its door shut before 11 (a run tried it at 10, three times,
 		 * and gave the spell up): the hall's hours waited for */
 		if (shut) {
-			wait_for(facts, memory, 12, "the Mages Guild is shut: wait for noon, for Levitate", action);
+			wait_for(facts, memory, 12, shut_why, action);
 			return TRUE;
 		}
-		decide(action, LF_BRAIN_ACTION_ENTER, "The Mages Guild", NULL, 0, "the Mages Guild for Levitate");
+		decide(action, LF_BRAIN_ACTION_ENTER, "The Mages Guild", NULL, 0, "the Mages Guild for %s", label);
 		return TRUE;
 	}
-	decide(action, LF_BRAIN_ACTION_TRAVEL, "Daggerfall", "Daggerfall", 0, "Daggerfall's Mages Guild for Levitate");
+	decide(action, LF_BRAIN_ACTION_TRAVEL, "Daggerfall", "Daggerfall", 0, "Daggerfall's Mages Guild for %s", label);
 	return TRUE;
 }
 
@@ -1294,6 +1309,15 @@ lf_brain_decide(
 		decide(action, LF_BRAIN_ACTION_NONE, NULL, NULL, 0, "no world yet");
 		return "start";
 	}
+	/* a Recall cast waits for its choice (DFU's Teleport window): the
+	 * one it was cast for; back to an anchor that is gone, none */
+	if (facts->teleport_choice) {
+		gint choice = memory->recall_intent == 1 && !facts->anchored ? -1 : memory->recall_intent;
+
+		decide(action, LF_BRAIN_ACTION_CHOOSE, NULL, NULL, choice, "%s", choice == 1 ? "Recall: back to the anchor" :
+		       choice == 0 ? "Recall: the anchor here" : "Recall: no anchor to go back to");
+		return "recall";
+	}
 
 	/* --- the goal reached (checked before anything else is started) --- */
 	switch (goal->kind) {
@@ -1372,6 +1396,18 @@ lf_brain_decide(
 		 * was made inside the trap: Direnni Tower's entry save lay in
 		 * Medora's chamber, whose way out the walker does not find): the
 		 * stage's save, made before */
+		/* Recall's anchor set at the door: back to it, as a player
+		 * would leave Medora's chamber; short of spell points, a rest
+		 * for them first */
+		if (facts->has_recall && facts->anchored) {
+			if (facts->magicka_points >= facts->recall_cost || facts->god_mode) {
+				decide(action, LF_BRAIN_ACTION_RECALL, facts->recall_spell, NULL, 1,
+				       "no way out (%u failures): Recall to the anchor", memory->fail_streak);
+				return "trapped";
+			}
+			wait_for(facts, memory, (facts->hour + 4) % 24, "no way out: a rest for Recall's spell points", action);
+			return "magicka";
+		}
 		if (memory->entry_traps >= 2) {
 			decide(action, LF_BRAIN_ACTION_RELOAD, NULL, NULL, 0,
 			       "no way out (%u failures), the save at the door trapped too: the last stage's save",
@@ -1381,6 +1417,17 @@ lf_brain_decide(
 		decide(action, LF_BRAIN_ACTION_RELOAD, "brain-entry", NULL, 0, "no way out (%u failures): the save at the door",
 		       memory->fail_streak);
 		return "trapped";
+	}
+	/* in a dungeon the story's work lies in, Recall's anchor where the
+	 * exit is still walked to (the door), before the way drops into a
+	 * room with no walk back */
+	if (facts->space == LF_SPACE_DUNGEON && facts->has_recall && facts->n_foes == 0 && facts->exit_walkable &&
+	    facts->location != NULL && work_in(facts, facts->location) &&
+	    (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0) &&
+	    (facts->magicka_points >= facts->recall_cost || facts->god_mode)) {
+		decide(action, LF_BRAIN_ACTION_RECALL, facts->recall_spell, NULL, 0, "Recall's anchor at the door of %s",
+		       facts->location);
+		return "anchor";
 	}
 	/* in a town's streets, the walks ending stuck or with no path (a
 	 * closed yard behind The Feather and Goat in Daggerfall, where its
@@ -1715,8 +1762,15 @@ lf_brain_decide(
 			return level_stages(facts, memory, action);
 		}
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_levitate(facts) &&
-		    levitate_stages(facts, memory, action))
+		    spell_stages(facts, memory, "Levitate", "Levitate", facts->has_levitate, facts->levitate_price, action))
 			return "levitate";
+		/* Recall for a chapter whose room has no walk back (Medora's
+		 * chamber), when the purse pays for it and the magicka holds
+		 * its cost: without it the save at the door is loaded */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_recall(facts) && facts->recall_price > 0 &&
+		    facts->recall_cost <= facts->max_magicka_points &&
+		    spell_stages(facts, memory, "Teleport-Effect", "Recall", facts->has_recall, facts->recall_price, action))
+			return "recall";
 		if (quest != NULL) {
 			/* the guidance's focus is the first tracked run with a sited
 			 * objective: a run with none is never the focus, and is

@@ -433,6 +433,70 @@ test_fail_streak_waits(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
 }
 
+/* Direnni Tower with Recall: its anchor at the door, Recall out of
+ * Medora's chamber, each cast's choice taken */
+static void
+test_recall_out(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	quest = add_quest(f, 7, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(quest->objective);
+	quest->objective = g_strdup("Speak with Medora at Direnni Tower");
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Direnni Tower");
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.has_recall = TRUE;
+	g_strlcpy(f->facts.recall_spell, "Recall", sizeof f->facts.recall_spell);
+	f->facts.recall_cost = 40;
+	f->facts.magicka_points = 75;
+	f->facts.max_magicka_points = 75;
+	g_assert_true(lf_brain_needs_recall(&f->facts));
+	/* at the door: the anchor */
+	f->facts.exit_walkable = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpstr(f->action.target, ==, "Recall");
+	g_assert_cmpint(f->action.number, ==, 0);
+	/* its choice waits: the anchor */
+	f->memory.recall_intent = 0;
+	f->facts.teleport_choice = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CHOOSE);
+	g_assert_cmpint(f->action.number, ==, 0);
+	f->facts.teleport_choice = FALSE;
+	/* anchored here: no second anchor */
+	f->facts.anchored = TRUE;
+	f->memory.anchor_location = g_strdup("Direnni Tower");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	/* no walk back from the chamber: Recall to the anchor, not a load */
+	f->facts.exit_walkable = FALSE;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("exit: no path");
+	f->memory.same_failures = LF_BRAIN_TRAPPED;
+	f->memory.fail_streak = LF_BRAIN_TRAPPED;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 1);
+	f->memory.recall_intent = 1;
+	f->facts.teleport_choice = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CHOOSE);
+	g_assert_cmpint(f->action.number, ==, 1);
+	/* the anchor gone: the choice closed */
+	f->facts.anchored = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CHOOSE);
+	g_assert_cmpint(f->action.number, ==, -1);
+	f->facts.teleport_choice = FALSE;
+	f->facts.anchored = TRUE;
+	/* short of spell points: a rest for them */
+	f->facts.magicka_points = 10;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* without Recall: the save at the door */
+	f->facts.has_recall = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+}
+
 /* no way out of a dungeon again and again: the save at its door */
 static void
 test_trapped_reloads(
@@ -1290,6 +1354,7 @@ main(
 	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
 	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
+	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
 	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);

@@ -1196,6 +1196,53 @@ lf_brain_sense(
 		}
 	}
 
+	/* the way out of a room with no walk back (Medora's chamber of
+	 * Direnni Tower): Recall, its anchor and its pending choice */
+	facts->has_recall = FALSE;
+	facts->recall_price = 0;
+	facts->recall_cost = 0;
+	facts->max_magicka_points = lf_entity_get_max_magicka(LF_ENTITY(player));
+	{
+		LfSpellbook *book = lf_entity_get_spellbook(LF_ENTITY(player));
+		LfEffectManager *effects = lf_entity_get_effects(LF_ENTITY(player));
+		LfMagic *magic = lf_session_get_magic(session);
+		LfEffectRegistry *registry = magic != NULL ? lf_magic_get_registry(magic) : NULL;
+		guint s;
+
+		for (s = 0; book != NULL && s < lf_spellbook_get_count(book) && !facts->has_recall; s++) {
+			LfEffectBundleSettings *spell = lf_spellbook_get_spell(book, s);
+			const LfEffectEntry *entry;
+
+			if (spell == NULL || spell->effects == NULL || spell->effects->len != 1)
+				continue;
+			entry = g_ptr_array_index(spell->effects, 0);
+			if (entry == NULL || g_strcmp0(entry->key, "Teleport-Effect") != 0)
+				continue;
+			facts->has_recall = TRUE;
+			g_strlcpy(facts->recall_spell, spell->name != NULL ? spell->name : "", sizeof facts->recall_spell);
+			if (registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->recall_cost);
+		}
+		if (!facts->has_recall && lf_brain_needs_recall(facts)) {
+			g_autoptr(LfEffectBundleSettings) spell = NULL;
+
+			spell = lf_brain_standard_spell(session, "Teleport-Effect", &facts->recall_price);
+			if (spell != NULL && registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->recall_cost);
+		}
+		facts->anchored = effects != NULL && lf_effects_has_teleport_anchor(effects);
+		if (effects != NULL && lf_effects_find_choice(effects) != NULL) {
+			g_autofree gchar *label = lf_effects_get_choice_label(lf_effects_find_choice(effects), 1);
+
+			facts->teleport_choice = g_strcmp0(label, "Teleport") == 0;
+		}
+		/* the walk back to the exit, for an anchor not yet set here */
+		facts->exit_walkable = facts->has_recall && facts->space == LF_SPACE_DUNGEON &&
+		                       (!facts->anchored ||
+		                        g_strcmp0(lf_brain_get_memory(self)->anchor_location, facts->location) != 0) &&
+		                       lf_brain_exit_reachable(self);
+	}
+
 	/* --- the region's bank: the loan owed (-1: none to be had) --- */
 	facts->loan = -1;
 	if (lf_session_get_economy(session) != NULL && lf_economy_get_bank(lf_session_get_economy(session)) != NULL &&
