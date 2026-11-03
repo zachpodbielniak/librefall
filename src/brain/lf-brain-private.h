@@ -244,6 +244,7 @@ typedef struct {
 	gint     gold;
 	gboolean dead;
 	gboolean paralyzed;       /* a spell holds the player still */
+	gboolean silenced;        /* no spell can be cast (a silence, a beast's form under the full moon) */
 	gdouble  health;          /* 0 .. 1 */
 	gdouble  fatigue;
 	gdouble  magicka;
@@ -320,7 +321,8 @@ typedef struct {
 	gint     max_magicka_points; /* the most magicka the player holds */
 	gboolean anchored;        /* a Teleport anchor is set */
 	gboolean teleport_choice; /* a Teleport cast waits for its choice: anchor or teleport */
-	gboolean exit_walkable;   /* in a dungeon, the exit door is walked to from here (sensed for Recall's anchor only) */
+	gboolean exit_walkable;   /* in a dungeon, the exit door is walked to from here (sensed for Recall only: exit_checked) */
+	gboolean exit_checked;    /* exit_walkable was sensed (an anchor to set, or an exit walk failed with no path) */
 	gint     loan;            /* the gold owed to the region's bank, 0 none; -1 no loan to be had (a default) */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */

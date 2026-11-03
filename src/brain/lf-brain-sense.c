@@ -1021,6 +1021,9 @@ lf_brain_sense(
 	facts->paralyzed = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
 	                   (lf_effect_manager_get_flags(lf_entity_get_effects(LF_ENTITY(player))) &
 	                    LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
+	facts->silenced = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                  (lf_effect_manager_get_flags(lf_entity_get_effects(LF_ENTITY(player))) &
+	                   LF_ENTITY_EFFECT_FLAGS_SILENCED) != 0;
 	facts->health = lf_entity_get_max_health(LF_ENTITY(player)) > 0 ?
 	                (gdouble)lf_entity_get_health(LF_ENTITY(player)) / lf_entity_get_max_health(LF_ENTITY(player)) : 1.0;
 	facts->fatigue = lf_entity_get_max_fatigue(LF_ENTITY(player)) > 0 ?
@@ -1236,11 +1239,18 @@ lf_brain_sense(
 
 			facts->teleport_choice = g_strcmp0(label, "Teleport") == 0;
 		}
-		/* the walk back to the exit, for an anchor not yet set here */
-		facts->exit_walkable = facts->has_recall && facts->space == LF_SPACE_DUNGEON &&
-		                       (!facts->anchored ||
-		                        g_strcmp0(lf_brain_get_memory(self)->anchor_location, facts->location) != 0) &&
-		                       lf_brain_exit_reachable(self);
+		/* the walk back to the exit: for an anchor not yet set here, and
+		 * after an exit walk that found no path (Recall at once, not
+		 * after ten walks of a minute and more each in Medora's chamber) */
+		{
+			LfBrainMemory *memory = lf_brain_get_memory(self);
+
+			facts->exit_checked = facts->has_recall && facts->space == LF_SPACE_DUNGEON &&
+			                      (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0 ||
+			                       (memory->last_failed != NULL && memory->same_failures > 0 &&
+			                        strstr(memory->last_failed, "exit: no path") != NULL));
+			facts->exit_walkable = facts->exit_checked && lf_brain_exit_reachable(self);
+		}
 	}
 
 	/* --- the region's bank: the loan owed (-1: none to be had) --- */

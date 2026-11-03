@@ -456,8 +456,11 @@ test_recall_out(
 	f->facts.magicka_points = 75;
 	f->facts.max_magicka_points = 75;
 	g_assert_true(lf_brain_needs_recall(&f->facts));
-	/* at the door: the anchor */
+	/* at the door: the anchor, unless silenced */
 	f->facts.exit_walkable = TRUE;
+	f->facts.silenced = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.silenced = FALSE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
 	g_assert_cmpstr(f->action.target, ==, "Recall");
 	g_assert_cmpint(f->action.number, ==, 0);
@@ -471,6 +474,19 @@ test_recall_out(
 	f->facts.anchored = TRUE;
 	f->memory.anchor_location = g_strdup("Direnni Tower");
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	/* one exit walk with no path, the exit not walked to from here:
+	 * Recall at once */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("leave: exit: no path");
+	f->memory.same_failures = 1;
+	f->facts.exit_checked = TRUE;
+	f->facts.exit_walkable = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 1);
+	/* ... but not where the exit is walked to (a door in the way) */
+	f->facts.exit_walkable = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.exit_checked = FALSE;
 	/* no walk back from the chamber: Recall to the anchor, not a load */
 	f->facts.exit_walkable = FALSE;
 	g_free(f->memory.last_failed);
@@ -489,6 +505,10 @@ test_recall_out(
 	g_assert_cmpint(f->action.number, ==, -1);
 	f->facts.teleport_choice = FALSE;
 	f->facts.anchored = TRUE;
+	/* silenced: time passes */
+	f->facts.silenced = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.silenced = FALSE;
 	/* short of spell points: a rest for them */
 	f->facts.magicka_points = 10;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);

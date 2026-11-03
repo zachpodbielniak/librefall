@@ -1371,6 +1371,19 @@ lf_brain_decide(
 		return "magicka";
 	}
 
+	/* --- an exit walk with no path from where the exit cannot be walked
+	 * to (Medora's chamber of Direnni Tower: ten walks of a minute and
+	 * more each before the trap was seen), Recall's anchor set: back to
+	 * it at once --- */
+	if (facts->space == LF_SPACE_DUNGEON && facts->has_recall && facts->anchored && !facts->silenced &&
+	    facts->exit_checked && !facts->exit_walkable && memory->same_failures > 0 && memory->last_failed != NULL &&
+	    strstr(memory->last_failed, "exit: no path") != NULL &&
+	    (facts->magicka_points >= facts->recall_cost || facts->god_mode)) {
+		decide(action, LF_BRAIN_ACTION_RECALL, facts->recall_spell, NULL, 1,
+		       "no path to the exit from here: Recall to the anchor");
+		return "trapped";
+	}
+
 	/* --- stuck on one failure --- */
 	if (memory->same_failures >= LF_BRAIN_MAX_SAME_FAILURES) {
 		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "stuck: %s (%u times)", memory->last_failed,
@@ -1400,6 +1413,13 @@ lf_brain_decide(
 		 * would leave Medora's chamber; short of spell points, a rest
 		 * for them first */
 		if (facts->has_recall && facts->anchored) {
+			/* (silenced, a beast under the full moon: the hours pass;
+			 * a run's anchor cast was refused 36 times in a row) */
+			if (facts->silenced) {
+				wait_for(facts, memory, (facts->hour + 2) % 24, "no way out, and silenced: time passes for Recall",
+				         action);
+				return "magicka";
+			}
 			if (facts->magicka_points >= facts->recall_cost || facts->god_mode) {
 				decide(action, LF_BRAIN_ACTION_RECALL, facts->recall_spell, NULL, 1,
 				       "no way out (%u failures): Recall to the anchor", memory->fail_streak);
@@ -1421,7 +1441,8 @@ lf_brain_decide(
 	/* in a dungeon the story's work lies in, Recall's anchor where the
 	 * exit is still walked to (the door), before the way drops into a
 	 * room with no walk back */
-	if (facts->space == LF_SPACE_DUNGEON && facts->has_recall && facts->n_foes == 0 && facts->exit_walkable &&
+	if (facts->space == LF_SPACE_DUNGEON && facts->has_recall && !facts->silenced && facts->n_foes == 0 &&
+	    facts->exit_walkable &&
 	    facts->location != NULL && work_in(facts, facts->location) &&
 	    (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0) &&
 	    (facts->magicka_points >= facts->recall_cost || facts->god_mode)) {
