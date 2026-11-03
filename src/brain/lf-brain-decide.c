@@ -1440,9 +1440,13 @@ lf_brain_decide(
 	}
 	/* in a dungeon the story's work lies in, Recall's anchor where the
 	 * exit is still walked to (the door), before the way drops into a
-	 * room with no walk back */
-	if (facts->space == LF_SPACE_DUNGEON && facts->has_recall && !facts->silenced && facts->n_foes == 0 &&
-	    facts->exit_walkable &&
+	 * room with no walk back; or outside it, before going in (a walk
+	 * to the waypoint goes in and on to Medora in one: the brain never
+	 * stood at the door, and the save at a door in Daggerfall sent the
+	 * run back there after every trap) */
+	if (((facts->space == LF_SPACE_DUNGEON && facts->exit_walkable) ||
+	     (facts->space == LF_SPACE_EXTERIOR && !facts->in_town)) &&
+	    facts->has_recall && !facts->silenced && facts->n_foes == 0 &&
 	    facts->location != NULL && work_in(facts, facts->location) &&
 	    (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0) &&
 	    (facts->magicka_points >= facts->recall_cost || facts->god_mode)) {

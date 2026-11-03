@@ -464,6 +464,18 @@ test_recall_out(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
 	g_assert_cmpstr(f->action.target, ==, "Recall");
 	g_assert_cmpint(f->action.number, ==, 0);
+	/* outside the tower, before going in: the anchor too (not in a
+	 * town's streets) */
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = FALSE;
+	f->facts.exit_walkable = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 0);
+	f->facts.in_town = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.in_town = FALSE;
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.exit_walkable = TRUE;
 	/* its choice waits: the anchor */
 	f->memory.recall_intent = 0;
 	f->facts.teleport_choice = TRUE;
