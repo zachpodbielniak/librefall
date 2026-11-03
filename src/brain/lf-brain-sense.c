@@ -286,6 +286,17 @@ sense_spells(
  * The quest log
  * ========================================================================= */
 
+/* a row of the log the facts always hold: the goal's run, the story's */
+static gboolean
+sense_quest_kept(
+	const LfQuestLogItem *row,
+	guint64               goal_uid
+){
+	if (goal_uid != 0 && row->uid == goal_uid)
+		return TRUE;
+	return row->quest != NULL && (row->quest[0] == 'S' || row->quest[0] == '_');
+}
+
 static void
 sense_quests(
 	LfBrain      *self,
@@ -296,6 +307,7 @@ sense_quests(
 	const LfBrainJudgments *judgments = lf_brain_get_judgments(self);
 	LfBrainMemory *memory = lf_brain_get_memory(self);
 	LfQuestGuidance *guidance;
+	guint kept = 0;
 	guint i;
 
 	guidance = lf_quest_guidance_attach(session);
@@ -303,11 +315,26 @@ sense_quests(
 		return;
 	facts->focus = lf_quest_guidance_get_focus(guidance);
 	rows = lf_quest_guidance_list(guidance, LF_QUEST_LOG_FILTER_ACTIVE, LF_QUEST_LOG_SORT_STARTED, NULL);
+	/* a log longer than the facts hold keeps the goal's run and the
+	 * story's quests (S..., _...); the others fill what is left in the
+	 * log's order (a run with 327 guild runs open lost its newest one
+	 * past the twelfth row and asked the guild for work, again and
+	 * again) */
+	if (rows != NULL)
+		for (i = 0; i < rows->len; i++)
+			if (sense_quest_kept(g_ptr_array_index(rows, i), memory->goal_uid))
+				kept++;
 	for (i = 0; rows != NULL && i < rows->len && facts->n_quests < LF_BRAIN_MAX_QUESTS; i++) {
 		LfQuestLogItem *row = g_ptr_array_index(rows, i);
-		LfBrainQuest *quest = &facts->quests[facts->n_quests++];
+		LfBrainQuest *quest;
 		g_autoptr(LfQuestWaypoint) waypoint = NULL;
 		guint j;
+
+		if (sense_quest_kept(row, memory->goal_uid))
+			kept--;
+		else if (facts->n_quests + MIN(kept, LF_BRAIN_MAX_QUESTS) >= LF_BRAIN_MAX_QUESTS)
+			continue;
+		quest = &facts->quests[facts->n_quests++];
 
 		quest->uid = row->uid;
 		quest->quest = g_strdup(row->quest != NULL ? row->quest : "");
