@@ -1219,6 +1219,23 @@ open_door_in_front(LfAgent *self)
 }
 
 /* tries something when the walker made no progress for a while */
+/* the activation in front would use a static door (a building's, a
+ * dungeon's entrance or exit) */
+static gboolean
+static_door_in_front(LfAgent *self)
+{
+	LfActivation *activation = lf_session_get_activation(self->session);
+	LfSceneObject *object;
+	gfloat eye[3];
+	gfloat direction[3];
+
+	if (activation == NULL)
+		return FALSE;
+	lf_session_get_player_ray(self->session, eye, direction);
+	object = lf_activation_probe(activation, eye, direction, NULL, NULL);
+	return object != NULL && lf_scene_object_get_kind(object) == LF_SCENE_OBJECT_KIND_STATIC_DOOR;
+}
+
 static void
 unstick(LfAgent *self)
 {
@@ -1233,7 +1250,11 @@ unstick(LfAgent *self)
 		/* M24: an open door in front is not used: that would shut it
 		 * (the walker is held by its swung slab: stepping aside is
 		 * what gets round it) */
-		if (!open_door_in_front(self))
+		/* (never a static door: it changes the space, and a walk to a
+		 * building's exit stuck in Daggerfall's streets went in and out
+		 * of the castle every tick, a nav mesh baked and an autosave
+		 * written each time, for a quarter of an hour) */
+		if (!open_door_in_front(self) && !static_door_in_front(self))
 			lf_session_activate(self->session, &result, NULL);
 		(void)open_locked_door(self, NULL);
 		break;
