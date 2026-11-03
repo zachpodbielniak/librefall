@@ -1445,7 +1445,9 @@ lf_brain_decide(
 	 * stood at the door, and the save at a door in Daggerfall sent the
 	 * run back there after every trap) */
 	if (((facts->space == LF_SPACE_DUNGEON && facts->exit_walkable) ||
-	     (facts->space == LF_SPACE_EXTERIOR && !facts->in_town)) &&
+	     /* (no tavern: a town's streets have one, a dungeon's few
+	      * houses none; Direnni Tower's count as a town's buildings) */
+	     (facts->space == LF_SPACE_EXTERIOR && !facts->has_tavern)) &&
 	    facts->has_recall && !facts->silenced && facts->n_foes == 0 &&
 	    facts->location != NULL && work_in(facts, facts->location) &&
 	    (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0) &&
