@@ -88,7 +88,7 @@ In a dungeon, =enhancements.reachable-quest-items= (on by default; a librefall d
 | local            | 0  | a building of the town the player is in (=SetupLocalSite=); houses fall back to any house; none (or the wilderness) fails the quest with =LF_ERROR_NOT_FOUND=, as Daggerfall Unity throws |
 | local            | 1  | a remote dungeon (Daggerfall has no local dungeons)                                    |
 | remote           | 0  | a building of another town of the region (=SelectRemoteTownSite=: random locations, not the current one, not dungeons, the MAPS.BSA quick check, up to 500 draws, houses falling back to any house after 250) |
-| remote           | 1  | a dungeon of the region of dungeon type p2 (-1: any of 0 .. 16) with quest markers, falling back to any type (=SelectRemoteDungeonSite=) |
+| remote           | 1  | a dungeon of the region of dungeon type p2 (-1: any of 0 .. 16) with quest markers, falling back to any type (=SelectRemoteDungeonSite=); the random pick first, then the next candidates in turn until one has quest markers (a pick without markers failed the whole binding: a guild's work in Wayrest's region failed "no remote site" over and over) |
 | remote           | 2  | a location of location type p2 (-1 any): an exterior site                               |
 | fixed (permanent)| id | the location whose exterior has location id p1 (a town: an exterior site; 50000 is Mantellan Crux, a dungeon, and the classic =S0000016='s 0xc352 / 0xfa01 means the Crux, =lf_main_quest_resolve_place()=), else p1 - 1 (a dungeon site, or the building whose MAPS.BSA record carries p1) |
 

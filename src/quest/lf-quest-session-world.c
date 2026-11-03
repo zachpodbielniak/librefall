@@ -1517,17 +1517,32 @@ bind_remote_dungeon(
 	}
 	if (found->len == 0)
 		return FALSE;
-	index = g_array_index(found, gint, (guint)random_index(self, found->len));
-	location = lf_maps_file_get_location(maps(self), (guint)region, (guint)index, NULL);
-	if (location == NULL)
-		return FALSE;
-	spawn = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
-	item = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
-	dungeon_markers(self, location, spawn, item);
-	if (spawn->len == 0 && item->len == 0)
-		return FALSE;
-	bind_location(binding, LF_QUEST_SITE_DUNGEON, location);
-	return TRUE;
+	/* the random pick first, then the next ones in turn: a dungeon with
+	 * no quest markers is passed over, not the whole binding failed (a
+	 * guild's work failed "no remote site" in Wayrest's region over and
+	 * over, and the brain asked again within the same minute) */
+	{
+		guint first = (guint)random_index(self, found->len);
+		guint k;
+
+		for (k = 0; k < found->len; k++) {
+			index = g_array_index(found, gint, (first + k) % found->len);
+			g_clear_pointer(&location, lf_location_unref);
+			location = lf_maps_file_get_location(maps(self), (guint)region, (guint)index, NULL);
+			if (location == NULL)
+				continue;
+			g_clear_pointer(&spawn, g_array_unref);
+			g_clear_pointer(&item, g_array_unref);
+			spawn = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
+			item = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
+			dungeon_markers(self, location, spawn, item);
+			if (spawn->len == 0 && item->len == 0)
+				continue;
+			bind_location(binding, LF_QUEST_SITE_DUNGEON, location);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* SelectRemoteLocationExteriorSite: a location of the type (-1 any) */
