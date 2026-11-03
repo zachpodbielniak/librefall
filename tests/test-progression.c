@@ -616,6 +616,15 @@ test_exhaustion(
 	g_assert_false(lf_session_is_player_dead(t->session));
 	g_assert_cmpuint(messages->len, >=, 1);
 
+	/* --- god mode: fatigue put back, no hour lost --- */
+	lf_player_set_god_mode(t->player, TRUE);
+	before = lf_world_time_to_seconds(clock);
+	lf_entity_set_fatigue(LF_ENTITY(t->player), 0);
+	step_ticks(t, 1);
+	g_assert_cmpint(lf_entity_get_fatigue(LF_ENTITY(t->player)), ==, lf_entity_get_max_fatigue(LF_ENTITY(t->player)));
+	g_assert_cmpfloat(lf_world_time_to_seconds(clock) - before, <, 3600.0);
+	lf_player_set_god_mode(t->player, FALSE);
+
 	/* --- with an enemy near: fatal --- */
 	enemy = add_enemy(t, 2.0f, 0.0f, 0.0f);
 	lf_entity_set_fatigue(LF_ENTITY(t->player), 0);

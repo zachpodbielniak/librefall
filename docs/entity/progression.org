@@ -76,6 +76,7 @@ When fatigue reaches 0 (=PlayerEntity_OnExhausted=):
 
 - no hostile enemy within =LF_REST_ENEMY_RANGE=: the player drops to the ground, the clock moves one hour, the vitals recover as for one hour of rest (=lf_progression_recover(60, TRUE)=, which also tallies Medical); a message goes to the HUD;
 - an enemy near: the collapse is fatal (=lf_entity_die()=), unless god mode.
+- god mode: no collapse at all; the fatigue is put back to full (a drain the per-minute loss does not guard, a disease's, otherwise collapsed a god-mode player every few frames: a brain run lost 289 game days in ten minutes of play).
 
 The hour of the collapse does not count as a fatigue minute of its own.
 
@@ -145,7 +146,7 @@ See [[file:../hooks/reference.org][hooks/reference.org]].
 
 * Tests
 
-- =tests/test-progression.c=: tallies to the threshold rise only at the skill check, to level 2, the reward from the check and from the step, the six-hour gate of the step's check (=/progression/skill-check-gate=), a rest's check raising a tallied skill, several levels at once, a new player; spending (validation leaves everything unchanged, the all-at-maximum drop); the save state (round trip, empty and malformed states); running and standing fatigue per game minute, running and jumping tallies, god mode; exhaustion alone and near an enemy; encumbrance at 1.2 and 2.5 times the capacity (the motor's walk and run speeds); resting until healed (the player does not move, the hours, the clock, Medical), for hours, cancelled, refusals (hours, a vetoing hook, already resting, enemies near and far, a passive enemy, a dead player), the interruption, the loiter limit, the rest skill check; both windows; the =lf.progression= Lua API.
+- =tests/test-progression.c=: tallies to the threshold rise only at the skill check, to level 2, the reward from the check and from the step, the six-hour gate of the step's check (=/progression/skill-check-gate=), a rest's check raising a tallied skill, several levels at once, a new player; spending (validation leaves everything unchanged, the all-at-maximum drop); the save state (round trip, empty and malformed states); running and standing fatigue per game minute, running and jumping tallies, god mode; exhaustion alone, in god mode (no hour lost) and near an enemy; encumbrance at 1.2 and 2.5 times the capacity (the motor's walk and run speeds); resting until healed (the player does not move, the hours, the clock, Medical), for hours, cancelled, refusals (hours, a vetoing hook, already resting, enemies near and far, a passive enemy, a dead player), the interruption, the loiter limit, the rest skill check; both windows; the =lf.progression= Lua API.
 - =tests/arena2/test-arena2-data.c= (=/arena2/m4/progression=): the real quick-start class levels up from tallies, rests until healed in Privateer's Hold, the INFO00I0 and REST00I0 .. REST02I0 art sizes, the windows on the real session.
 
 * M11: past 100 and the remastered leveling

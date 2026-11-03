@@ -549,7 +549,14 @@ lf_progression_step(
 	}
 
 	/* --- exhaustion --- */
-	if (self->player != NULL && lf_entity_get_fatigue(LF_ENTITY(self->player)) <= 0)
+	/* (god mode keeps fatigue full, PlayerEntity.SetFatigue: a drain the
+	 * drain above does not guard, a disease's, is put back, never a
+	 * collapse; a brain run in god mode lost an hour every few frames,
+	 * 289 days in ten minutes of play) */
+	if (self->player != NULL && lf_entity_get_fatigue(LF_ENTITY(self->player)) <= 0 &&
+	    lf_player_get_god_mode(self->player))
+		lf_entity_set_fatigue(LF_ENTITY(self->player), lf_entity_get_max_fatigue(LF_ENTITY(self->player)));
+	else if (self->player != NULL && lf_entity_get_fatigue(LF_ENTITY(self->player)) <= 0)
 		collapse(self, session);
 	if (self->player == NULL || lf_entity_is_dead(LF_ENTITY(self->player)))
 		return;
