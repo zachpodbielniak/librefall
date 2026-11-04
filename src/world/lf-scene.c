@@ -145,6 +145,7 @@ struct _LfScene {
 	guint              anim_step;
 	guint              large_left;   /* bundle frames still uploaded this tick */
 	gboolean           uploaded;     /* lf_scene_upload() succeeded */
+	gboolean           flats_uploading; /* upload_flat_textures() ran once: frames may be ready */
 	LfCollisionGeometry *collision;       /* static collision triangles */
 	GPtrArray         *objects;           /* LfSceneObject, insertion order */
 	GHashTable        *objects_by_id;     /* guint64 load id -> LfSceneObject (borrowed) */
@@ -1276,6 +1277,7 @@ upload_flat_textures(LfScene *self)
 	guint m;
 	guint i;
 
+	self->flats_uploading = TRUE;
 	for (m = 0; m < self->materials->len; m++) {
 		FlatMaterial *fm;
 
@@ -1340,6 +1342,11 @@ shown_flat_frame(
 ){
 	guint back;
 
+	/* a scene that never uploads (headless) has no frame ready: the
+	 * logical frame, without looking through every frame of every flat
+	 * each tick (seven of ten samples of a brain run's exterior ticks) */
+	if (!self->flats_uploading)
+		return flat->frame;
 	for (back = 0; back < flat->frames; back++) {
 		guint cand;
 		FlatMaterial *fm;
