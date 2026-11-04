@@ -1054,6 +1054,11 @@ ended(
 		guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
 
 		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
+		/* ... and at this level (lf-brain-decide.c objective_stalled():
+		 * a court that turned the player away is tried again a level on) */
+		key = g_strdup_printf("stall@%d:%s", self->facts.level, objective);
+		stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
+		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
 	}
 	/* out of a trap through the save at the door: the goal run's
 	 * objective that led in is given up (the brain would only walk back

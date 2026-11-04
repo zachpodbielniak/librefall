@@ -1191,12 +1191,14 @@ is_chapter(const LfBrainQuest *quest)
 /* a chapter with an objective, not waiting for a level ("Queen Akorithi
  * awaits": its deliveries listed ahead of "Reach level 7" are not played
  * before it, its people turn the player away until then) */
-/* the objective of @quest stalled on (time let pass for it twice): a
- * wait clears its tries, its stalls stay (S0000999's court of Prince
- * Lhotun, the only one left, met and waited for 600 times at level 8,
- * the level work never taken) */
+/* the objective of @quest stalled on at this level (time let pass for
+ * it twice): a wait clears its tries, its stalls stay (S0000999's court
+ * of Prince Lhotun, the only one left, met and waited for 600 times at
+ * level 8, the level work never taken); a level on, it is tried again
+ * (a court's chapter opens by level: Nulfaga's waited for level 9) */
 static gboolean
 objective_stalled(
+	const LfBrainFacts  *facts,
 	const LfBrainQuest  *quest,
 	const LfBrainMemory *memory
 ){
@@ -1204,7 +1206,7 @@ objective_stalled(
 
 	if (quest == NULL || memory == NULL || quest->objective == NULL)
 		return FALSE;
-	key = g_strdup_printf("stall:%s", quest->objective);
+	key = g_strdup_printf("stall@%d:%s", facts->level, quest->objective);
 	return GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_SWITCH;
 }
 
@@ -1807,7 +1809,7 @@ lf_brain_decide(
 		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1 && !work_given_up(facts, memory)) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      (lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES ||
-		       foe_out_of_level(facts, quest, memory) || objective_stalled(quest, memory))))) {
+		       foe_out_of_level(facts, quest, memory) || objective_stalled(facts, quest, memory))))) {
 			const gchar *stage = level_stages(facts, memory, action);
 
 			/* why a chapter waits (the journal's line for the tuning) */
