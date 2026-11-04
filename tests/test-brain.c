@@ -1184,6 +1184,32 @@ test_story_chapter_first(
 
 /* a chapter with a fresh objective before the level work's running run
  * (S0000002, Helseth's courier, while a Fighters Guild run went on) */
+/* a chapter's foe the fights could not beat (stalled on twice) below
+ * level 9: the level work first, then the chapter again at level 9 (a
+ * run fought the Lich of the King of Worms' chapter at level 7, 545 times) */
+static void
+test_chapter_foe_out_of_level(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *chapter;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 7;
+	chapter = add_quest(f, 25, "S0000007", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(chapter->objective);
+	chapter->objective = g_strdup("Defeat Lich at Sentinel");
+	f->facts.focus = 25;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Defeat Lich at Sentinel"),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	/* at level 9: the chapter again */
+	f->facts.level = 9;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+}
+
 static void
 test_chapter_before_level_work(
 	Fx            *f,
@@ -1448,6 +1474,7 @@ main(
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
 	g_test_add("/brain/chapter-before-level-work", Fx, NULL, fx_setup, test_chapter_before_level_work, fx_teardown);
+	g_test_add("/brain/chapter-foe-out-of-level", Fx, NULL, fx_setup, test_chapter_foe_out_of_level, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();

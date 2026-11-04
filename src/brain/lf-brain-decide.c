@@ -1191,14 +1191,35 @@ is_chapter(const LfBrainQuest *quest)
 /* a chapter with an objective, not waiting for a level ("Queen Akorithi
  * awaits": its deliveries listed ahead of "Reach level 7" are not played
  * before it, its people turn the player away until then) */
+/* a chapter's foe it stalled on (the fights ran out, time passed for
+ * it twice) below level 9: the levels first (a run fought the Lich of
+ * the King of Worms' chapter at level 7, 545 times) */
+static gboolean
+foe_out_of_level(
+	const LfBrainFacts  *facts,
+	const LfBrainQuest  *quest,
+	const LfBrainMemory *memory
+){
+	g_autofree gchar *key = NULL;
+
+	if (quest == NULL || memory == NULL || quest->kind != LF_QUEST_OBJECTIVE_DEFEAT || quest->objective == NULL ||
+	    facts->level >= 9)
+		return FALSE;
+	key = g_strdup_printf("stall:%s", quest->objective);
+	return GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_SWITCH;
+}
+
 static gboolean
 open_chapter(
-	const LfBrainFacts *facts,
-	const LfBrainQuest *quest
+	const LfBrainFacts  *facts,
+	const LfBrainQuest  *quest,
+	const LfBrainMemory *memory
 ){
 	guint j;
 
 	if (!is_chapter(quest) || !quest->has_objective)
+		return FALSE;
+	if (foe_out_of_level(facts, quest, memory))
 		return FALSE;
 	/* an item of its deliveries in the pack: the delivery is played now,
 	 * whatever level a later step waits for (Helseth's courier lists a
@@ -1220,7 +1241,7 @@ fresh_chapter(
 	/* its delivery's item in the pack counts as fresh too (Helseth's
 	 * parchment waited in the pack while a guild run went on, the tries
 	 * spent on meeting him "tomorrow" still counted) */
-	return open_chapter(facts, quest) &&
+	return open_chapter(facts, quest, memory) &&
 	       (quest->carried || quest->holds_item ||
 	        lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) < LF_BRAIN_OBJECTIVE_TRIES);
 }
@@ -1743,10 +1764,11 @@ lf_brain_decide(
 		 * stalls let time pass where the player is: Helseth's "meet me
 		 * tomorrow" sent a run 60 days on foot to Daggerfall's guild and
 		 * back, and the courier's clock ran out) */
-		if (goal->kind != LF_BRAIN_GOAL_PLAY && !open_chapter(facts, quest) &&
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && !open_chapter(facts, quest, memory) &&
 		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1 && !work_given_up(facts, memory)) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
-		      lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES))) {
+		      (lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES ||
+		       foe_out_of_level(facts, quest, memory))))) {
 			const gchar *stage = level_stages(facts, memory, action);
 
 			/* why a chapter waits (the journal's line for the tuning) */
@@ -1760,7 +1782,7 @@ lf_brain_decide(
 				guint c;
 
 				for (c = 0; c < facts->n_quests; c++)
-					if (open_chapter(facts, &facts->quests[c]))
+					if (open_chapter(facts, &facts->quests[c], memory))
 						g_message("brain: the level work before the open %s ('%s', item held %d, tried %u): "
 						          "playing %s", facts->quests[c].quest, facts->quests[c].objective != NULL ?
 						          facts->quests[c].objective : "", facts->quests[c].holds_item,
