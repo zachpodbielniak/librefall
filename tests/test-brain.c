@@ -1208,6 +1208,19 @@ test_chapter_foe_out_of_level(
 	/* at level 9: the chapter again */
 	f->facts.level = 9;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* ... but its foe wants a better metal than the weapon in hand and
+	 * the purse is short: the gold first, a loan in town by day */
+	f->memory.need_metal = 5;
+	f->facts.weapon_material = 3;
+	f->facts.gold = 100;
+	f->facts.loan = 0;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.night = FALSE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "borrow");
+	/* with the gold: the chapter (weapon_stages() shops on its own rules) */
+	f->facts.gold = LF_BRAIN_STORY_WEAPON_GOLD;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "borrow");
 }
 
 static void

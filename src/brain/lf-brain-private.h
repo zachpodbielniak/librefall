@@ -118,6 +118,11 @@ G_BEGIN_DECLS
 #define LF_BRAIN_CURE_TRIES (3)
 /* the purse a weapon of a better material is shopped for with (and kept after) */
 #define LF_BRAIN_WEAPON_GOLD (400)
+
+/* the purse a stalled chapter's foe sends the brain to fill (loot sold,
+ * a loan) before the shop for a weapon of its metal: an elven blade
+ * costs more than the half of 400 a purchase may spend */
+#define LF_BRAIN_STORY_WEAPON_GOLD (2500)
 /* the game seconds without the goal moving on before it fails (90 days: a
  * guild run given up waits for its clock, a round trip times 2.5) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (90 * 86400)

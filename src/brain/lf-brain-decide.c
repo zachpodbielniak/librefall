@@ -1209,6 +1209,28 @@ foe_out_of_level(
 	return GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_SWITCH;
 }
 
+/* a chapter of the story whose foe was stalled on (its DEFEAT
+ * objective, time let pass for it twice), at any level */
+static gboolean
+chapter_foe_stalled(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory
+){
+	guint i;
+
+	for (i = 0; i < facts->n_quests; i++) {
+		const LfBrainQuest *quest = &facts->quests[i];
+		g_autofree gchar *key = NULL;
+
+		if (!is_chapter(quest) || quest->kind != LF_QUEST_OBJECTIVE_DEFEAT || quest->objective == NULL)
+			continue;
+		key = g_strdup_printf("stall:%s", quest->objective);
+		if (GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_SWITCH)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static gboolean
 open_chapter(
 	const LfBrainFacts  *facts,
@@ -1799,6 +1821,18 @@ lf_brain_decide(
 		    facts->space != LF_SPACE_EXTERIOR && !work_in(facts, "Privateer's Hold")) {
 			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out of Privateer's Hold");
 			return "leave-the-hold";
+		}
+		/* a chapter's foe stalled on that the weapon in hand cannot hurt
+		 * (the Lich of the King of Worms' chapter wants elven or better:
+		 * a run with a silver claymore fought it 60 times at level 9,
+		 * its purse short of the better weapon's shop): the gold first,
+		 * the loot sold and a loan, then weapon_stages() buys it */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && memory->need_metal > facts->weapon_material &&
+		    chapter_foe_stalled(facts, memory) && facts->gold < LF_BRAIN_STORY_WEAPON_GOLD) {
+			if (sell_loot(facts, memory, TRUE, "a weapon its foe feels", action))
+				return "sell";
+			if (borrow_gold(facts, memory, TRUE, action))
+				return "borrow";
 		}
 		/* the Mantellan Crux (S0000016) is crossed with Levitate, and
 		 * Shedungent's door (S0000005) lies high on Nulfaga's tower: the
