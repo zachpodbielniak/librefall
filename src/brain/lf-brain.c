@@ -1381,6 +1381,13 @@ think(LfBrain *self)
 			stalls = GPOINTER_TO_UINT(g_hash_table_lookup(self->memory.bare_tries, key));
 			g_hash_table_replace(self->memory.bare_tries, g_steal_pointer(&key),
 			                     GUINT_TO_POINTER(MAX(stalls + 1, LF_BRAIN_STALLS_SWITCH)));
+			/* ... at this level too (objective_stalled(): a run met
+			 * Medora 32 times at level 3, each visit ended by a Recall
+			 * out of her chamber, none by a wait) */
+			key = g_strdup_printf("stall@%d:%s", self->facts.level, quest->objective);
+			stalls = GPOINTER_TO_UINT(g_hash_table_lookup(self->memory.bare_tries, key));
+			g_hash_table_replace(self->memory.bare_tries, g_steal_pointer(&key),
+			                     GUINT_TO_POINTER(MAX(stalls + 1, LF_BRAIN_STALLS_SWITCH)));
 		}
 	}
 	previous = g_strdup(self->stage);
