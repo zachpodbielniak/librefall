@@ -1205,6 +1205,24 @@ test_chapter_foe_out_of_level(
 	g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Defeat Lich at Sentinel"),
 	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	/* the list of the courts, its last court met and waited for (its
+	 * stalls stay, its tries are cleared by the waits): the level work */
+	{
+		LfBrainQuest *courts = add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+		const gchar *stage;
+
+		g_free(courts->objective);
+		courts->objective = g_strdup("Speak with Prince Lhotun at Sentinel");
+		chapter->has_objective = FALSE;
+		f->facts.focus = 4;
+		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+		g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Speak with Prince Lhotun at Sentinel"),
+		                     GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		stage = lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action);
+		g_assert_cmpstr(stage, !=, "quest");
+		chapter->has_objective = TRUE;
+		f->facts.focus = 25;
+	}
 	/* at level 9: the chapter again */
 	f->facts.level = 9;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
