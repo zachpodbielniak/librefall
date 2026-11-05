@@ -1512,6 +1512,14 @@ test_machine_save_restore(void)
 	g_assert_no_error(error);
 	restored = lf_quest_machine_save_state(b);
 	g_assert_true(g_variant_equal(saved, restored));
+	/* M24: the restored run is bound: its site is a house the player
+	 * may enter (a quest's house stayed locked after every load) */
+	{
+		gint inn = (gint)resource(lf_quest_machine_get_quest(b, uid), "inn");
+
+		g_assert_true(lf_quest_machine_is_building_site(a, 100 + inn, 200, -1));
+		g_assert_true(lf_quest_machine_is_building_site(b, 100 + inn, 200, -1));
+	}
 	prompts = lf_quest_machine_get_pending_prompts(b, &n_prompts);
 	g_assert_cmpuint(n_prompts, ==, 1);
 	g_assert_cmpuint(prompts[0], ==, 1);

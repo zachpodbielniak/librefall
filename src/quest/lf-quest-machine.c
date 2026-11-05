@@ -2226,6 +2226,12 @@ run_from_variant(
 		g_set_error(error, LF_ERROR, LF_ERROR_INVALID_DATA, "saved quest %s lacks its flags", name);
 		return NULL;
 	}
+	/* a started run was bound before it started (run_start()), and its
+	 * bindings are restored below: bound again, or every check of a
+	 * bound run (lf_quest_machine_is_building_site(): a quest's house
+	 * stayed locked after a load, and Helseth's courier ran out of time
+	 * at Lord Castellian's door) skips it */
+	run->bound = run->started;
 
 	g_variant_iter_init(&iter, tasks);
 	for (i = 0; i < n_tasks; i++)
