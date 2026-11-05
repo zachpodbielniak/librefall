@@ -1048,6 +1048,15 @@ test_scourg_levitate(
 	f->facts.in_mages_hall = TRUE;
 	g_assert_true(lf_brain_needs_levitate(&f->facts));
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	/* the unicorn horn hunted in Shedungent (S0000003) needs it too */
+	{
+		LfBrainFacts horn;
+
+		memset(&horn, 0, sizeof(horn));
+		horn.n_quests = 1;
+		horn.quests[0].quest = (gchar *)"S0000003";
+		g_assert_true(lf_brain_needs_levitate(&horn));
+	}
 
 	/* given by night in Castle Wayrest, whose town has a Mages Guild: out
 	 * to the streets for its hours, not on to the barrow (a run went on

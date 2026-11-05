@@ -431,8 +431,10 @@ lf_brain_needs_levitate(const LfBrainFacts *facts)
 	/* the Crux, Shedungent's door, and Scourg Barrow (S0000004: the way
 	 * to the King of Worms is a shaft under a tomb, no way back up on
 	 * foot; the agent flies back up it) */
+	/* (and S0000003, the unicorn horn hunted in Shedungent: two runs
+	 * without the spell walked into its wall 150 times) */
 	return quest_by_name(facts, "S0000016") != NULL || quest_by_name(facts, "S0000005") != NULL ||
-	       quest_by_name(facts, "S0000004") != NULL;
+	       quest_by_name(facts, "S0000004") != NULL || quest_by_name(facts, "S0000003") != NULL;
 }
 
 gboolean
