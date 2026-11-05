@@ -1223,6 +1223,12 @@ test_chapter_foe_out_of_level(
 		/* a level on: the court again */
 		f->facts.level = 8;
 		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+		/* stalled at level 9 too: the level work (any level) */
+		f->facts.level = 9;
+		g_hash_table_replace(f->memory.bare_tries, g_strdup("stall@9:Speak with Prince Lhotun at Sentinel"),
+		                     GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+		g_hash_table_remove(f->memory.bare_tries, "stall@9:Speak with Prince Lhotun at Sentinel");
 		f->facts.level = 7;
 		chapter->has_objective = TRUE;
 		f->facts.focus = 25;

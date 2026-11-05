@@ -1809,7 +1809,10 @@ lf_brain_decide(
 		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1 && !work_given_up(facts, memory)) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      (lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES ||
-		       foe_out_of_level(facts, quest, memory) || objective_stalled(facts, quest, memory))))) {
+		       foe_out_of_level(facts, quest, memory))) ||
+		     /* (at any level: a court met and waited for at level 9,
+		      * 150 times Queen Aubk-i, the next level never sought) */
+		     (quest != NULL && quest->has_objective && objective_stalled(facts, quest, memory)))) {
 			const gchar *stage = level_stages(facts, memory, action);
 
 			/* why a chapter waits (the journal's line for the tuning) */
