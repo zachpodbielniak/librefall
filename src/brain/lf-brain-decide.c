@@ -639,6 +639,13 @@ static const LfBrainGoal level_guild = {
  * Joining the goal's guild through its service, then its work: the hall
  * by day, the service, a member's offer.  Returns the stage.
  */
+/* defined below (the goal's run stalled on until given up) */
+static gboolean
+work_given_up(
+	const LfBrainFacts  *facts,
+	const LfBrainMemory *memory
+);
+
 static const gchar *
 guild_stages(
 	const LfBrainFacts  *facts,
@@ -706,7 +713,7 @@ guild_stages(
 	/* the level stage with its work still running (a lesson was due but
 	 * none could be had): back to the work, no second one */
 	if (goal == &level_guild && facts->goal_uid != 0 && facts->goal_status == 1 &&
-	    quest_by_uid(facts, facts->goal_uid) != NULL) {
+	    quest_by_uid(facts, facts->goal_uid) != NULL && !work_given_up(facts, memory)) {
 		play_quest(facts, quest_by_uid(facts, facts->goal_uid), memory, action);
 		return "level-quest";
 	}
@@ -1121,7 +1128,11 @@ level_stages(
 
 	/* the work runs, but a lesson is due (the level follows the skills
 	 * far faster than the work's fights): the lesson first, then the work */
-	if (work != NULL && facts->goal_status == 1 && !lesson_due) {
+	/* (a run given up is not waited out: new work, its pay sooner; a
+	 * run stalled on a Harpy no swing hurt 23 times while the gold for
+	 * Levitate waited on it, and Princess Morgiah's chapter ran out of
+	 * its days) */
+	if (work != NULL && facts->goal_status == 1 && !lesson_due && !work_given_up(facts, memory)) {
 		play_quest(facts, work, memory, action);
 		return "level-quest";
 	}

@@ -905,6 +905,23 @@ test_level_work_here(
 	f->facts.has_hall = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
 	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+	/* in the hall with the guild's run under way: that run; given up
+	 * (stalled on six times): new work, not its clock waited out */
+	{
+		LfBrainQuest *work = add_quest(f, 30, "M0B00Y00", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+
+		g_free(work->objective);
+		work->objective = g_strdup("Defeat Harpy at The Tomb of Darkulyth");
+		f->facts.in_hall = TRUE;
+		f->facts.space = LF_SPACE_INTERIOR;
+		f->facts.goal_uid = 30;
+		f->facts.goal_status = 1;
+		(void)decide(f);
+		g_assert_cmpint(f->action.kind, !=, LF_BRAIN_ACTION_ASK_WORK);
+		g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Defeat Harpy at The Tomb of Darkulyth"),
+		                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
+		g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+	}
 }
 
 /* a lycanthrope in beast form changes back first; walled in a town's
