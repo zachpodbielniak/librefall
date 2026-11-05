@@ -1892,8 +1892,18 @@ lf_brain_decide(
 		    spell_stages(facts, memory, "Levitate", "Levitate", facts->has_levitate, facts->levitate_price, action))
 			return "levitate";
 		/* Recall for a chapter whose room has no walk back (Medora's
-		 * chamber), when the purse pays for it and the magicka holds
-		 * its cost: without it the save at the door is loaded */
+		 * chamber), when the magicka holds its cost; short of its price
+		 * the gold first, as for Levitate (a run without it was trapped
+		 * in her chamber 1080 failures long, its reloads spent) */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_recall(facts) && !facts->has_recall &&
+		    facts->recall_price > 0 && facts->recall_cost <= facts->max_magicka_points &&
+		    facts->gold < facts->recall_price && facts->space != LF_SPACE_DUNGEON) {
+			if (sell_loot(facts, memory, TRUE, "Recall", action))
+				return "sell";
+			if (borrow_gold(facts, memory, TRUE, action))
+				return "borrow";
+			return level_stages(facts, memory, action);
+		}
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_recall(facts) && facts->recall_price > 0 &&
 		    facts->recall_cost <= facts->max_magicka_points &&
 		    spell_stages(facts, memory, "Teleport-Effect", "Recall", facts->has_recall, facts->recall_price, action))

@@ -456,6 +456,16 @@ test_recall_out(
 	f->facts.magicka_points = 75;
 	f->facts.max_magicka_points = 75;
 	g_assert_true(lf_brain_needs_recall(&f->facts));
+	/* without it and short of its price, outside: the gold first, not
+	 * the tower (a run trapped in Medora's chamber 1080 failures long) */
+	f->facts.has_recall = FALSE;
+	f->facts.recall_price = 300;
+	f->facts.gold = 100;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	f->facts.has_recall = TRUE;
+	f->facts.gold = 0;
+	f->facts.space = LF_SPACE_DUNGEON;
 	/* at the door: the anchor, unless silenced */
 	f->facts.exit_walkable = TRUE;
 	f->facts.silenced = TRUE;
