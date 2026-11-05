@@ -713,7 +713,8 @@ guild_stages(
 	/* the level stage with its work still running (a lesson was due but
 	 * none could be had): back to the work, no second one */
 	if (goal == &level_guild && facts->goal_uid != 0 && facts->goal_status == 1 &&
-	    quest_by_uid(facts, facts->goal_uid) != NULL && !work_given_up(facts, memory)) {
+	    quest_by_uid(facts, facts->goal_uid) != NULL &&
+	    (!work_given_up(facts, memory) || memory->work_failed_day == facts->day)) {
 		play_quest(facts, quest_by_uid(facts, facts->goal_uid), memory, action);
 		return "level-quest";
 	}
@@ -1132,7 +1133,10 @@ level_stages(
 	 * run stalled on a Harpy no swing hurt 23 times while the gold for
 	 * Levitate waited on it, and Princess Morgiah's chapter ran out of
 	 * its days) */
-	if (work != NULL && facts->goal_status == 1 && !lesson_due && !work_given_up(facts, memory)) {
+	/* (... unless nobody had work today: the run's waits again, not the
+	 * asking: a run asked 190 times in a row and stalled 35 days) */
+	if (work != NULL && facts->goal_status == 1 && !lesson_due &&
+	    (!work_given_up(facts, memory) || memory->work_failed_day == facts->day)) {
 		play_quest(facts, work, memory, action);
 		return "level-quest";
 	}

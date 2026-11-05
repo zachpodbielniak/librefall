@@ -921,6 +921,9 @@ test_level_work_here(
 		g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Defeat Harpy at The Tomb of Darkulyth"),
 		                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
 		g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+		/* nobody had work today: the run's waits, not the asking again */
+		f->memory.work_failed_day = f->facts.day;
+		g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_ASK_WORK);
 	}
 }
 
