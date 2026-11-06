@@ -73,6 +73,11 @@ G_BEGIN_DECLS
  * after which the objective is given up: no more tries, the waits
  * outside until the quest's clock ends the run */
 #define LF_BRAIN_STALLS_ABANDON (6)
+/* ... for the level work of the story's goals: any guild run levels the
+ * player, and a run's dungeon walks that cannot reach its foe cost
+ * half an hour each (a Wereboar in Evelyrrya Cultus held a run three
+ * hours on one game day) */
+#define LF_BRAIN_STALLS_ABANDON_WORK (3)
 /* the fist fights tried on one foe before it is left alone */
 #define LF_BRAIN_BARE_TRIES (4)
 /* the same failure in a row before the goal fails on it */

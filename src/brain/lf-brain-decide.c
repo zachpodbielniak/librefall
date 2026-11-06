@@ -523,6 +523,7 @@ play_quest(
 	const LfBrainFacts  *facts,
 	const LfBrainQuest  *quest,
 	const LfBrainMemory *memory,
+	guint                abandon,
 	LfBrainAction       *action
 ){
 	guint tries;
@@ -544,7 +545,7 @@ play_quest(
 		/* only the goal's own run (guild or level work: its clock ends
 		 * it); the story's steps have no clock and are never given up */
 		if (quest->uid == facts->goal_uid &&
-		    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON)
+		    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= abandon)
 			tries = MAX(tries, LF_BRAIN_OBJECTIVE_TRIES);
 	}
 	if (tries >= LF_BRAIN_OBJECTIVE_TRIES) {
@@ -645,7 +646,8 @@ static const LfBrainGoal level_guild = {
 static gboolean
 work_given_up(
 	const LfBrainFacts  *facts,
-	const LfBrainMemory *memory
+	const LfBrainMemory *memory,
+	guint                abandon
 );
 
 static const gchar *
@@ -716,8 +718,8 @@ guild_stages(
 	 * none could be had): back to the work, no second one */
 	if (goal == &level_guild && facts->goal_uid != 0 && facts->goal_status == 1 &&
 	    quest_by_uid(facts, facts->goal_uid) != NULL &&
-	    (!work_given_up(facts, memory) || memory->work_failed_day == facts->day)) {
-		play_quest(facts, quest_by_uid(facts, facts->goal_uid), memory, action);
+	    (!work_given_up(facts, memory, LF_BRAIN_STALLS_ABANDON_WORK) || memory->work_failed_day == facts->day)) {
+		play_quest(facts, quest_by_uid(facts, facts->goal_uid), memory, LF_BRAIN_STALLS_ABANDON_WORK, action);
 		return "level-quest";
 	}
 	decide(action, LF_BRAIN_ACTION_ASK_WORK, goal->name, NULL, facts->faction, "work from %s", goal->name);
@@ -796,7 +798,7 @@ daedra_stages(
 	LfBrainAction       *action
 ){
 	if (quest != NULL && facts->goal_uid != 0 && facts->goal_status == 1) {
-		play_quest(facts, quest, memory, action);
+		play_quest(facts, quest, memory, LF_BRAIN_STALLS_ABANDON, action);
 		return "quest";
 	}
 	/* the Prince answered once and his quest was lost: he does not answer
@@ -855,7 +857,7 @@ opening_stages(
 	}
 	/* Brisienna's quest points somewhere once her letter came */
 	if (quest != NULL && quest->has_objective && quest->step != LF_QUEST_WAYPOINT_STEP_NONE) {
-		play_quest(facts, quest, memory, action);
+		play_quest(facts, quest, memory, LF_BRAIN_STALLS_ABANDON, action);
 		return "quest";
 	}
 	if (get_to_town(facts, goal, action))
@@ -1138,8 +1140,8 @@ level_stages(
 	/* (... unless nobody had work today: the run's waits again, not the
 	 * asking: a run asked 190 times in a row and stalled 35 days) */
 	if (work != NULL && facts->goal_status == 1 && !lesson_due &&
-	    (!work_given_up(facts, memory) || memory->work_failed_day == facts->day)) {
-		play_quest(facts, work, memory, action);
+	    (!work_given_up(facts, memory, LF_BRAIN_STALLS_ABANDON_WORK) || memory->work_failed_day == facts->day)) {
+		play_quest(facts, work, memory, LF_BRAIN_STALLS_ABANDON_WORK, action);
 		return "level-quest";
 	}
 	if (sell_loot(facts, memory, facts->member && facts->train_price > 0 && facts->gold < facts->train_price,
@@ -1167,13 +1169,15 @@ waits_for_level(const LfBrainFacts *facts)
 	return FALSE;
 }
 
-/* the level work's run given up (its objective stalled on
- * LF_BRAIN_STALLS_ABANDON times: a wereboar no walk reaches); it no
- * longer holds the story back while its clock runs out */
+/* the goal's run given up (its objective stalled on @abandon times:
+ * LF_BRAIN_STALLS_ABANDON for a guild's goal, LF_BRAIN_STALLS_ABANDON_WORK
+ * for the level work of the story's goals; a wereboar no walk reaches); it
+ * no longer holds the story back while its clock runs out */
 static gboolean
 work_given_up(
 	const LfBrainFacts  *facts,
-	const LfBrainMemory *memory
+	const LfBrainMemory *memory,
+	guint                abandon
 ){
 	const LfBrainQuest *work = facts->goal_uid != 0 ? quest_by_uid(facts, facts->goal_uid) : NULL;
 	g_autofree gchar *key = NULL;
@@ -1181,7 +1185,7 @@ work_given_up(
 	if (work == NULL || work->objective == NULL)
 		return FALSE;
 	key = g_strdup_printf("stall:%s", work->objective);
-	return GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_ABANDON;
+	return GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= abandon;
 }
 
 /* whether the log knows where any of @quest's objectives is */
@@ -1326,7 +1330,7 @@ goal_quest(
 	 * chapter goes on while its clock runs out) */
 	if (facts->goal_uid != 0 &&
 	    !((goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING) &&
-	      work_given_up(facts, memory))) {
+	      work_given_up(facts, memory, LF_BRAIN_STALLS_ABANDON_WORK))) {
 		quest = quest_by_uid(facts, facts->goal_uid);
 		if (quest != NULL)
 			return quest;
@@ -1809,7 +1813,7 @@ lf_brain_decide(
 
 	case LF_BRAIN_GOAL_GUILD:
 		if (quest != NULL && facts->goal_status == 1) {
-			play_quest(facts, quest, memory, action);
+			play_quest(facts, quest, memory, LF_BRAIN_STALLS_ABANDON, action);
 			return "quest";
 		}
 		if (lf_brain_goal_by_initiation(goal)) {
@@ -1849,7 +1853,7 @@ lf_brain_decide(
 		 * tomorrow" sent a run 60 days on foot to Daggerfall's guild and
 		 * back, and the courier's clock ran out) */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && !open_chapter(facts, quest, memory) &&
-		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1 && !work_given_up(facts, memory)) ||
+		    (waits_for_level(facts) || (facts->goal_uid != 0 && facts->goal_status == 1 && !work_given_up(facts, memory, LF_BRAIN_STALLS_ABANDON_WORK)) ||
 		     (quest != NULL && quest->has_objective && facts->level < 9 &&
 		      (lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind) >= LF_BRAIN_OBJECTIVE_TRIES ||
 		       foe_out_of_level(facts, quest, memory))) ||
@@ -1948,7 +1952,7 @@ lf_brain_decide(
 				       "follow %s", quest->title);
 				return "quest";
 			}
-			play_quest(facts, quest, memory, action);
+			play_quest(facts, quest, memory, LF_BRAIN_STALLS_ABANDON_WORK, action);
 			return "quest";
 		}
 		if (get_to_town(facts, goal, action))
