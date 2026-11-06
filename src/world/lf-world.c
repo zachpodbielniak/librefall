@@ -2058,6 +2058,34 @@ lf_world_enter_building(
 	}
 	eye.yaw = YAW_NORTH;
 	n_doors = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_ENTER);
+	/* several enter flats (a tavern's rooms upstairs): the one nearest a
+	 * door, as DFU's FindClosestEnterMarker measures from the door used,
+	 * not the central one (The Rat and Mug of Burgmarket Minster put the
+	 * player across the house from its only door, which the walk out
+	 * never reached) */
+	if (n_doors > 0 && lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START) > 1) {
+		gfloat best_start = G_MAXFLOAT;
+		guint s;
+
+		for (s = 0; s < lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START); s++) {
+			gfloat start[3];
+
+			lf_scene_get_marker(scene, LF_SCENE_MARKER_START, s, start);
+			for (i = 0; i < n_doors; i++) {
+				gfloat marker[3];
+				gfloat d;
+
+				lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, i, marker);
+				d = (marker[0] - start[0]) * (marker[0] - start[0]) +
+				    (marker[1] - start[1]) * (marker[1] - start[1]) +
+				    (marker[2] - start[2]) * (marker[2] - start[2]);
+				if (d < best_start) {
+					best_start = d;
+					copy3(eye.position, start);
+				}
+			}
+		}
+	}
 	if (n_doors > 0) {
 		gfloat best;
 

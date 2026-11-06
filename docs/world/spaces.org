@@ -52,7 +52,7 @@ The world does not move the player.  =space-changed= handlers (the session) put 
 ** lf_world_enter_building(location, block_x, block_y, record, door_index)
 
 - Loads RMB block =(block_x, block_y)= of the location (=LF_ERROR_NOT_FOUND= outside the grid or when BLOCKS.BSA lacks it) and builds building =record= (summer climate swaps, as DFU never passes the season to interiors).
-- Landing: the central =LF_SCENE_MARKER_START= (the interior builder's 199.8 enter flats), else the first door face (=LF_SCENE_MARKER_ENTER=); neither fails the transition (DFU's "this house has nothing of value" case).  Heading: away from the nearest door face.
+- Landing: the =LF_SCENE_MARKER_START= (the interior builder's 199.8 enter flats) nearest a door face when there are several (M24: the central one of The Rat and Mug in Burgmarket Minster stood across the house from its only door, and the walk out stuck on its counter; =tests/play/m24-tavern-arrival.lua=), the central one otherwise, else the first door face (=LF_SCENE_MARKER_ENTER=); neither fails the transition (DFU's "this house has nothing of value" case).  Heading: away from the nearest door face.
 - The return point is captured while the street is still the current space:
   - from the exterior: the location's pixel scene is searched for the static door with that building key and =door_index= (the nearest door of the building when =door_index= is -1).  Found: the point is =BUILDING_EXIT_DISTANCE= (DFU: =controller.radius * 3=) outside the door, facing away from it.  "Outside" is the side the player stood on when they were within 8 units of the door, else the side away from the door model's origin.  Not found: where the player stood (the last =lf_world_update()= feet) with the last arrival's heading;
   - from another interior: the first interior's return point is kept;
@@ -145,5 +145,5 @@ U3.6 (save).  =lf_world_save_state()= and =lf_world_restore_state()= carry the a
 
 * Limits
 
-- Interior arrivals use the central enter flat, not DFU's "enter marker closest to the exterior door, then the closest interior door + normal": the interior has its own space here, and mapping the exterior door into it needs the building's placement in the block.
+- Interior arrivals use the enter flat nearest a door face (the central one with a single door face unknown), not DFU's "enter marker closest to the exterior door, then the closest interior door + normal": the interior has its own space here, and mapping the exterior door into it needs the building's placement in the block.
 - Exterior dungeon doors are recognised as static doors without a building key (DFU: =DoorTypes.DungeonEntrance=); scene objects carry no door type.
