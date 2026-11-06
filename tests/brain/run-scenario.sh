@@ -120,6 +120,12 @@ run_scenario () {
 	then
 		printf '%s\n' "${status}" > "${BRAIN_OUT}/${name}.exit"
 	fi
+	# a failed run's saves stay beside its log (the brain's door and stage
+	# saves load where it was trapped; the saves directory is scratch)
+	if [[ "${mode}" == "live" && "${status}" != "0" && -d "${saves}" ]]
+	then
+		cp -r -- "${saves}" "${BRAIN_OUT}/${name}-saves"
+	fi
 	return "${status}"
 }
 

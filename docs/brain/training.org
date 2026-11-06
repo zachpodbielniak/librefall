@@ -32,6 +32,7 @@ Each round runs every scenario ([[file:scenarios.org][scenarios.org]]) for every
 | =NAME-SEED.jsonl= | the decision journal: one line per question (time, topic, provider, model, elapsed ms, cached, request, response or error) |
 | =NAME-SEED.log= | the run's output: every decision with its reason ("travel Daggerfall: the goal is in Daggerfall"), the stage changes, the scenario's checks |
 | =NAME-SEED.exit= | the run's status (0 passed, 1 failed) |
+| =NAME-SEED-saves/= | a failed run's saves directory (the brain's door and stage saves, =brain-entry= and =brain=): load one to see where it was trapped |
 | =scoreboard.yaml= | =tools/lf-brain-score.sh=: per run passed, ticks, decisions, questions, last stage, message, the model's answers, errors and mean answer time; the totals |
 
 Reading a failure: the log's last decisions say where the brain stood and what it kept doing (=grep 'brain: ' NAME-SEED.log=); the journal says what the model was asked and what it said (=yq -p json -o y '{"topic": .topic, "a": .response.answers}' NAME-SEED.jsonl=).  The fix goes into the brain (a question's words, a row, a hand), =make tests= keeps the table's tests green, and the next round tells.
