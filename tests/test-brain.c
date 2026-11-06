@@ -606,6 +606,16 @@ test_recall_bought(
 	/* short of its price: no detour for it */
 	f->facts.gold = 100;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+	/* the guild's work under way: still bought in a Mages Guild hall */
+	{
+		LfBrainQuest *work = add_quest(f, 30, "M0B00Y00", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+
+		(void)work;
+		f->facts.goal_uid = 30;
+		f->facts.goal_status = 1;
+		f->facts.gold = 1000;
+		g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	}
 }
 
 /* no way out of a dungeon again and again: the save at its door */

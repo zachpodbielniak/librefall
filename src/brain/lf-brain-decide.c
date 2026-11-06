@@ -1815,6 +1815,16 @@ lf_brain_decide(
 		/* the story begins with Brisienna */
 		if (goal->kind != LF_BRAIN_GOAL_PLAY && quest_by_name(facts, "_BRISIEN") != NULL)
 			return opening_stages(facts, goal, memory, quest_by_name(facts, "_BRISIEN"), action);
+		/* Recall where a Mages Guild is at hand, before the level work
+		 * takes the day (the runs that went to the guild's work first
+		 * never came back to buy it below, and one died in a crypt's
+		 * trap with 30 209 gold in the purse); a purse that keeps
+		 * gold for the trips */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && !facts->has_recall && facts->recall_price > 0 &&
+		    facts->recall_cost <= facts->max_magicka_points && facts->gold >= facts->recall_price + LF_BRAIN_GOLD_RESERVE &&
+		    (facts->in_mages_hall || (facts->has_mages_hall && facts->space != LF_SPACE_DUNGEON)) &&
+		    spell_stages(facts, memory, "Teleport-Effect", "Recall", facts->has_recall, facts->recall_price, action))
+			return "recall";
 		/* a level the story waits for, or the level work running; and the
 		 * story's people tried out below level 9 (its chapters open by
 		 * level, S0000999, without saying so): work that levels first */
