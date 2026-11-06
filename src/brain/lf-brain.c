@@ -299,6 +299,12 @@ on_quest_ended(
 
 	g_hash_table_replace(self->ended, g_strdup_printf("%" G_GUINT64_FORMAT, uid),
 	                     GINT_TO_POINTER(success ? 2 : 1));
+	/* a quest that went through: the eight reloads a goal gets are its
+	 * own again (a run of a day and more spent them on traps a guild's
+	 * dungeons laid, then idled in the next one until it failed; a death
+	 * loop never ends a quest between its reloads) */
+	if (success && self->state == LF_BRAIN_STATE_PLAYING)
+		self->memory.reloads = 0;
 	if (self->state == LF_BRAIN_STATE_PLAYING)
 		g_message("brain: %s ended (%s)", lf_hook_event_get_string(event, "quest"),
 		          success ? "success" : "failure");
