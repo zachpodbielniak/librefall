@@ -1253,7 +1253,9 @@ lf_brain_sense(
 			if (registry != NULL)
 				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->recall_cost);
 		}
-		if (!facts->has_recall && lf_brain_needs_recall(facts)) {
+		/* (its price always: bought whenever the purse pays, as the
+		 * way out of any dungeon's trap, lf-brain-decide.c) */
+		if (!facts->has_recall) {
 			g_autoptr(LfEffectBundleSettings) spell = NULL;
 
 			spell = lf_brain_standard_spell(session, "Teleport-Effect", &facts->recall_price);

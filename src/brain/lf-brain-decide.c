@@ -1904,7 +1904,10 @@ lf_brain_decide(
 				return "borrow";
 			return level_stages(facts, memory, action);
 		}
-		if (goal->kind != LF_BRAIN_GOAL_PLAY && lf_brain_needs_recall(facts) && facts->recall_price > 0 &&
+		/* ... and wherever the story goes, once the purse pays: the way
+		 * out of any dungeon's trap (a run trapped in a guild's dungeon,
+		 * its reloads spent, 336 failures long) */
+		if (goal->kind != LF_BRAIN_GOAL_PLAY && facts->recall_price > 0 &&
 		    facts->recall_cost <= facts->max_magicka_points &&
 		    spell_stages(facts, memory, "Teleport-Effect", "Recall", facts->has_recall, facts->recall_price, action))
 			return "recall";

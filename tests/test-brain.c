@@ -582,6 +582,32 @@ test_walled_in_vampire(
 	g_assert_true(g_str_has_prefix(f->action.why, "a vampire travels by night: the dusk"));
 }
 
+/* Recall bought wherever the story goes once the purse pays (the way out
+ * of any dungeon's trap), not only for Direnni Tower */
+static void
+test_recall_bought(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 6;
+	f->facts.gold = 1000;
+	f->facts.recall_price = 300;
+	f->facts.recall_cost = 40;
+	f->facts.max_magicka_points = 75;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 4;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_false(lf_brain_needs_recall(&f->facts));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Teleport-Effect");
+	/* short of its price: no detour for it */
+	f->facts.gold = 100;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+}
+
 /* no way out of a dungeon again and again: the save at its door */
 static void
 test_trapped_reloads(
@@ -1536,6 +1562,7 @@ main(
 	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
 	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
+	g_test_add("/brain/recall-bought", Fx, NULL, fx_setup, test_recall_bought, fx_teardown);
 	g_test_add("/brain/walled-in-vampire", Fx, NULL, fx_setup, test_walled_in_vampire, fx_teardown);
 	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
