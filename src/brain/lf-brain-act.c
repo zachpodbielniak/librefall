@@ -2066,6 +2066,24 @@ lf_brain_act_poll(
 			}
 			if (g_strcmp0(hands->running, "follow-waypoint") == 0)
 				after_follow(hands, lrg_command_call_get_result(hands->call));
+			/* a trip's end in the log: where it was for, where it ended,
+			 * and whether an encounter stopped it on the way */
+			if (g_strcmp0(hands->running, "travel") == 0) {
+				JsonNode *result = lrg_command_call_get_result(hands->call);
+				JsonObject *params = lrg_command_call_get_params(hands->call);
+				JsonObject *object;
+
+				object = result != NULL && JSON_NODE_HOLDS_OBJECT(result) ? json_node_get_object(result) : NULL;
+				g_message("brain: trip to %s (%s) ended at %s%s",
+				          params != NULL && json_object_has_member(params, "place") ?
+				          json_object_get_string_member(params, "place") : "?",
+				          params != NULL && json_object_has_member(params, "options") ?
+				          json_object_get_string_member(params, "options") : "default",
+				          object != NULL && json_object_has_member(object, "location") ?
+				          json_object_get_string_member(object, "location") : "the wilderness",
+				          object != NULL && json_object_get_boolean_member_with_default(object, "interrupted", FALSE) ?
+				          ", stopped by an encounter" : "");
+			}
 			if (g_strcmp0(hands->running, "activate") == 0) {
 				JsonNode *result = lrg_command_call_get_result(hands->call);
 
