@@ -435,6 +435,48 @@ test_fail_streak_waits(
 
 /* Direnni Tower with Recall: its anchor at the door, Recall out of
  * Medora's chamber, each cast's choice taken */
+/* trips refused for foes the fights do not beat, Recall's anchor
+ * elsewhere: back to it; never an anchor in the wilderness */
+static void
+test_recall_shadowed(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	add_quest(f, 7, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.has_recall = TRUE;
+	g_strlcpy(f->facts.recall_spell, "Recall", sizeof f->facts.recall_spell);
+	f->facts.recall_cost = 40;
+	f->facts.magicka_points = 75;
+	f->facts.max_magicka_points = 75;
+	f->facts.has_tavern = FALSE;
+	/* the wilderness has no name: no anchor there */
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	/* anchored at a dungeon's door, the trips refused: back to it */
+	f->facts.anchored = TRUE;
+	f->memory.anchor_location = g_strdup("Privateer's Hold");
+	f->memory.trips_blocked = LF_BRAIN_TRIPS_BLOCKED_RECALL - 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->memory.trips_blocked = LF_BRAIN_TRIPS_BLOCKED_RECALL;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 1);
+	/* short of its spell points, or silenced: not cast */
+	f->facts.magicka_points = 10;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.magicka_points = 75;
+	f->facts.silenced = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.silenced = FALSE;
+	/* already at the anchor: nothing to go back to */
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Privateer's Hold");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+}
+
 static void
 test_recall_out(
 	Fx            *f,
@@ -1572,6 +1614,7 @@ main(
 	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
 	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
+	g_test_add("/brain/recall-shadowed", Fx, NULL, fx_setup, test_recall_shadowed, fx_teardown);
 	g_test_add("/brain/recall-bought", Fx, NULL, fx_setup, test_recall_bought, fx_teardown);
 	g_test_add("/brain/walled-in-vampire", Fx, NULL, fx_setup, test_walled_in_vampire, fx_teardown);
 	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);

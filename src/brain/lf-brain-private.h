@@ -48,6 +48,9 @@ G_BEGIN_DECLS
 /* trips refused for foes about in a row before every hostile within the
  * trip's range is fought, those left alone included */
 #define LF_BRAIN_TRIP_BLOCKED (2)
+/* trips refused for foes about in a row, the fights past, before Recall
+ * takes the player back to its anchor elsewhere */
+#define LF_BRAIN_TRIPS_BLOCKED_RECALL (6)
 /* the metres within which bodies and treasure are looted */
 #define LF_BRAIN_LOOT_RADIUS (10.0)
 /* a "yes" of the model (lrg-decision.h LRG_JUDGMENT_YES) */

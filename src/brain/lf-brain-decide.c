@@ -1466,6 +1466,20 @@ lf_brain_decide(
 		return "trapped";
 	}
 
+	/* --- trips refused for foes the fights do not beat (a wraith and a
+	 * ghost that shadowed a level 2 run through the wilderness: 50
+	 * refusals, every walk to the waypoint timed out), Recall's anchor
+	 * set elsewhere: back to it, out of their reach --- */
+	if (facts->space == LF_SPACE_EXTERIOR && facts->has_recall && facts->anchored && !facts->silenced &&
+	    memory->trips_blocked >= LF_BRAIN_TRIPS_BLOCKED_RECALL && memory->anchor_location != NULL &&
+	    g_strcmp0(memory->anchor_location, facts->location != NULL ? facts->location : "") != 0 &&
+	    (facts->magicka_points >= facts->recall_cost || facts->god_mode)) {
+		decide(action, LF_BRAIN_ACTION_RECALL, facts->recall_spell, NULL, 1,
+		       "%u trips refused for foes about: Recall to the anchor at %s", memory->trips_blocked,
+		       memory->anchor_location);
+		return "trapped";
+	}
+
 	/* --- stuck on one failure --- */
 	if (memory->same_failures >= LF_BRAIN_MAX_SAME_FAILURES) {
 		decide(action, LF_BRAIN_ACTION_FAIL, NULL, NULL, 0, "stuck: %s (%u times)", memory->last_failed,
@@ -1531,7 +1545,9 @@ lf_brain_decide(
 	      * houses none; Direnni Tower's count as a town's buildings) */
 	     (facts->space == LF_SPACE_EXTERIOR && !facts->has_tavern)) &&
 	    facts->has_recall && !facts->silenced && facts->n_foes == 0 &&
-	    facts->location != NULL && work_in(facts, facts->location) &&
+	    /* (a named place: the wilderness has no name, and an anchor
+	     * there held a run among the foes it should leave) */
+	    facts->location != NULL && *facts->location != '\0' && work_in(facts, facts->location) &&
 	    (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0) &&
 	    (facts->magicka_points >= facts->recall_cost || facts->god_mode)) {
 		decide(action, LF_BRAIN_ACTION_RECALL, facts->recall_spell, NULL, 0, "Recall's anchor at the door of %s",
