@@ -467,6 +467,31 @@ placed_site(
 	return TRUE;
 }
 
+/* the foe a completed "give item ITEM to FOE" handed @item to, or -1
+ * (S0000018: Gortwog gives the Lich dust to a mummy placed in a crypt) */
+static gint
+item_holder_foe(
+	LfQuestRun *run,
+	gint        item
+){
+	gint foe = -1;
+	guint i;
+
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *action = lf_quest_get_action(run->quest, i);
+		gint holder;
+
+		if (action->op != LF_QUEST_OP_GIVE_ITEM || !run->actions[action->index].complete ||
+		    arg_resource(action, 0) != item)
+			continue;
+		holder = arg_resource(action, 1);
+		if (holder >= 0 && (guint)holder < lf_quest_get_resource_count(run->quest) &&
+		    lf_quest_get_resource(run->quest, (guint)holder)->kind == LF_QUEST_RESOURCE_FOE)
+			foe = holder;
+	}
+	return foe;
+}
+
 /* an item's site: the place of its last completed "place item" (not a
  * person's home: only an item the quest put somewhere) */
 static gboolean
@@ -721,6 +746,25 @@ objective_for(
 				break;
 			}
 			lf_quest_binding_clear(&where);
+			/* ... or given to a foe the quest placed: that foe first (the
+			 * item is its loot; S0000018's Lich dust on a mummy in a crypt,
+			 * where nothing else pointed and the chapter never moved) */
+			{
+				gint foe = item_holder_foe(run, a);
+
+				if (foe >= 0 && resource_usable(run, foe, LF_QUEST_RESOURCE_FOE)) {
+					o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DEFEAT);
+					o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)foe)->name);
+					o->target_name = g_strdup(resource_name(run, foe));
+					o->total = 1;
+					o->count = MIN(run->resources[foe].kills, 1);
+					placed_site(run, foe, &o->site);
+					if (o->site.site_kind != LF_QUEST_SITE_NONE)
+						break;
+					lf_quest_objective_free(o);
+					o = NULL;
+				}
+			}
 		}
 		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DELIVER);
 		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)b)->name);
