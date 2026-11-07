@@ -528,6 +528,11 @@ test_stall_wait_by_day(
 	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
 	g_assert_cmpint(f->action.number, ==, 12);
+	/* on the days' waits, one try a day: a single try waits already */
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("8:%s:%d", quest->task != NULL ? quest->task : "",
+	                                                      (gint)LF_QUEST_OBJECTIVE_TALK_TO),
+	                     GUINT_TO_POINTER(1));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
 }
 
 static void
