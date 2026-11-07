@@ -553,6 +553,11 @@ test_recall_out(
 	g_free(f->memory.last_failed);
 	f->memory.last_failed = g_strdup("leave: exit: timed out");
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	/* a quest's walk to the exit with no path (lf-brain.c records it
+	 * as an exit's): the same */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("follow-waypoint: no path (exit: no path)");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
 	g_free(f->memory.last_failed);
 	f->memory.last_failed = g_strdup("leave: exit: no path");
 	/* ... but not where the exit is walked to (a door in the way) */

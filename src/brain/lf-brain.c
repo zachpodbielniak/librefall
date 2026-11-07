@@ -893,12 +893,24 @@ ended(
 		 * next undead is another one) */
 		if (!((action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_BARE) &&
 		      strstr(error->message, "timed out") != NULL)) {
-			if (g_strcmp0(memory->last_failed, error->message) == 0)
+			g_autofree gchar *failed = NULL;
+
+			/* a quest's walk to the exit with no path, or out of time,
+			 * is an exit that failed (Recall's way out reads it: a run
+			 * in Direnni Tower walked to its exit for the unicorn horn
+			 * with no path, four minutes a walk, and never cast it) */
+			if (action->kind == LF_BRAIN_ACTION_FOLLOW && g_strcmp0(action->target, "Exit") == 0 &&
+			    (strstr(error->message, "no path") != NULL || strstr(error->message, "timed out") != NULL))
+				failed = g_strdup_printf("%s (exit: %s)", error->message,
+				                         strstr(error->message, "no path") != NULL ? "no path" : "timed out");
+			else
+				failed = g_strdup(error->message);
+			if (g_strcmp0(memory->last_failed, failed) == 0)
 				memory->same_failures++;
 			else
 				memory->same_failures = 1;
 			g_free(memory->last_failed);
-			memory->last_failed = g_strdup(error->message);
+			memory->last_failed = g_steal_pointer(&failed);
 		}
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
