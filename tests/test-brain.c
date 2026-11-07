@@ -1283,6 +1283,20 @@ test_better_weapon(
 	f->facts.gold = 2000;
 	f->facts.weapon_material = 2;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+	/* Sentinel's shops had none of the metal: Daggerfall's next, then
+	 * Wayrest's */
+	f->facts.weapon_material = 0;
+	f->facts.in_shop = FALSE;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Sentinel");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Sentinel"), GUINT_TO_POINTER(1));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Daggerfall"), GUINT_TO_POINTER(1));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Wayrest");
 }
 
 /* a story chapter running (S0000001) is played before S0000999's courts */

@@ -1132,6 +1132,13 @@ ended(
 	/* a shop tried for a better weapon: once a day */
 	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON)
 		memory->weapon_day = self->facts.day;
+	/* ... and a town whose shops had none of the metal: another town's
+	 * next (weapon_stages(): Sentinel sold no mithril, and a run at level
+	 * 11 punched the Lich of the court for days) */
+	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON && error != NULL && strstr(error->message, "no weapon") != NULL &&
+	    self->facts.location != NULL && *self->facts.location != '\0')
+		g_hash_table_replace(memory->bare_tries, g_strdup_printf("weaponless:%s", self->facts.location),
+		                     GUINT_TO_POINTER(1));
 	if (((action->why != NULL && strstr(action->why, "for a cure") != NULL) ||
 	     (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)) && memory->cure_day != self->facts.day) {
 		memory->cure_day = self->facts.day;

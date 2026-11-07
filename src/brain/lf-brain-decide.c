@@ -985,6 +985,20 @@ cure_stages(
 	return TRUE;
 }
 
+/* the town's shops had no weapon of the metal needed (lf-brain.c) */
+static gboolean
+weaponless(
+	const LfBrainMemory *memory,
+	const gchar         *town
+){
+	g_autofree gchar *key = NULL;
+
+	if (town == NULL || *town == '\0')
+		return FALSE;
+	key = g_strdup_printf("weaponless:%s", town);
+	return g_hash_table_contains(memory->bare_tries, key);
+}
+
 /*
  * weapon_stages:
  * A foe met that the weapon cannot hurt (a wraith, a werebeast: silver
@@ -1010,12 +1024,33 @@ weapon_stages(
 	}
 	if (facts->space == LF_SPACE_DUNGEON || !(facts->in_town || facts->space == LF_SPACE_INTERIOR))
 		return FALSE;
+	/* this town's shops had none of the metal: the next of the great
+	 * cities whose shops were not tried yet (their stores stock the
+	 * better metals) */
+	if (weaponless(memory, facts->location) || !facts->has_weapon_shop) {
+		static const gchar *const cities[][2] = {
+			{ "Daggerfall", "Daggerfall" }, { "Wayrest", "Wayrest" }, { "Sentinel", "Sentinel" }
+		};
+		guint c;
+
+		for (c = 0; c < G_N_ELEMENTS(cities); c++) {
+			if (g_strcmp0(cities[c][0], facts->location) == 0 || weaponless(memory, cities[c][0]))
+				continue;
+			if (facts->space != LF_SPACE_EXTERIOR) {
+				decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to travel to %s for a better weapon",
+				       cities[c][0]);
+				return TRUE;
+			}
+			decide(action, LF_BRAIN_ACTION_TRAVEL, cities[c][0], cities[c][1], 0,
+			       "%s's shops for a weapon of material %d", cities[c][0], memory->need_metal);
+			return TRUE;
+		}
+		return FALSE;
+	}
 	if (facts->space != LF_SPACE_EXTERIOR) {
 		decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a shop for a better weapon");
 		return TRUE;
 	}
-	if (!facts->has_weapon_shop)
-		return FALSE;
 	decide(action, LF_BRAIN_ACTION_ENTER, "@weapons", NULL, 0, "a shop for a better weapon");
 	return TRUE;
 }
