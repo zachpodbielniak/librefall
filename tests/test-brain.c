@@ -503,6 +503,33 @@ test_no_path_inside(
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
 }
 
+/* stalled on for days: the day's wait ends by day, not at the night's hour
+ * it started in (Princess Elysana's audience, 40 nights) */
+static void
+test_stall_wait_by_day(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	quest = add_quest(f, 8, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(quest->objective);
+	quest->objective = g_strdup("Speak with Princess Elysana at Princess Elysana");
+	f->facts.focus = 8;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.hour = 2;
+	f->facts.night = TRUE;
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("8:%s:%d", quest->task != NULL ? quest->task : "",
+	                                                      (gint)LF_QUEST_OBJECTIVE_TALK_TO),
+	                     GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, 12);
+}
+
 static void
 test_recall_shadowed(
 	Fx            *f,
@@ -1771,6 +1798,7 @@ main(
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
 	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
 	g_test_add("/brain/recall-shadowed", Fx, NULL, fx_setup, test_recall_shadowed, fx_teardown);
+	g_test_add("/brain/stall-wait-by-day", Fx, NULL, fx_setup, test_stall_wait_by_day, fx_teardown);
 	g_test_add("/brain/no-path-inside", Fx, NULL, fx_setup, test_no_path_inside, fx_teardown);
 	g_test_add("/brain/cure-poison", Fx, NULL, fx_setup, test_cure_poison, fx_teardown);
 	g_test_add("/brain/recall-bought", Fx, NULL, fx_setup, test_recall_bought, fx_teardown);

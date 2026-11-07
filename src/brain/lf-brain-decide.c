@@ -581,6 +581,11 @@ play_quest(
 		 * guild run waited out hour by hour, 173 times) */
 		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS)
 			wake = (facts->hour + 23) % 24;
+		/* (a day's wait that would end at night ends at noon: started at
+		 * night, the day's waits kept the night, an hour earlier each, and
+		 * Princess Elysana's audience never came: 40 days of it) */
+		if (stalls >= LF_BRAIN_STALLS_FOR_DAYS && (wake < 8 || wake >= 20))
+			wake = 12;
 		why = g_strdup_printf("'%s' tried %u times: time passes for the quest to move (%u)",
 		                      quest->objective, tries, stalls + 1);
 		wait_for(facts, memory, wake, why, action);
