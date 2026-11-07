@@ -462,6 +462,7 @@ step_buy_weapon(
 	gint best_price = G_MAXINT;
 	gint best_score = -1;
 	gint held_type = -1;
+	gdouble heavy_weight = 0.0;
 	gint key;
 	gint gold;
 	guint i;
@@ -495,6 +496,12 @@ step_buy_weapon(
 		                           lf_shop_get_guild_faction(shop));
 		if (price > gold - LF_BRAIN_WEAPON_GOLD / 2)
 			continue;
+		/* one the load takes (the shop refuses the rest: "You cannot
+		 * carry that much"); the heaviest refused is told */
+		if (!lf_economy_can_carry(session, lf_item_get_weight(item))) {
+			heavy_weight = MAX(heavy_weight, lf_item_get_weight(item));
+			continue;
+		}
 		/* the kind in hand first (its trained skill), then the hardest
 		 * blow, then the lower price: a dagger for 12 gold took the place
 		 * of a longsword before */
@@ -508,6 +515,16 @@ step_buy_weapon(
 				best_score = score;
 			}
 		}
+	}
+	if (best == NULL && heavy_weight > 0.0) {
+		LfPlayer *player = lf_session_get_player(session);
+
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "buy-weapon: You cannot carry that much (%.1f kg on %.1f of %d kg)", heavy_weight,
+		            player != NULL ? lf_player_get_encumbrance(player) : 0.0,
+		            player != NULL ? lf_formulas_max_encumbrance(lf_entity_get_attribute(LF_ENTITY(player),
+		                                                                                  LF_ATTRIBUTE_STRENGTH)) : 0);
+		return FALSE;
 	}
 	if (best == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-weapon: no weapon of material %d the purse pays for",
@@ -1516,6 +1533,11 @@ lf_brain_act(
 		g_autofree gchar *id = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);
 		JsonObject *params = params_string("spell", action->target);
 
+		/* number 0: a spell on the caster (Cure Poison) */
+		if (action->number == 0) {
+			push_command(hands, "cast", params);
+			break;
+		}
 		json_object_set_string_member(params, "target", id);
 		push_command(hands, "face", params_string("what", id));
 		push_command(hands, "cast", params);

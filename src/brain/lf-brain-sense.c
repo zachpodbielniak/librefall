@@ -1262,6 +1262,34 @@ lf_brain_sense(
 			if (spell != NULL && registry != NULL)
 				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->recall_cost);
 		}
+		/* Cure Poison: a poison drains attributes while it works (Drothweed
+		 * and Thyrwort left a level 11 run Strength 0, Personality 0: no
+		 * weapon fitted in a pack its Strength carried nothing of) */
+		facts->has_cure_poison = FALSE;
+		facts->cure_poison_price = 0;
+		facts->cure_poison_cost = 0;
+		facts->cure_poison_spell[0] = '\0';
+		for (s = 0; book != NULL && s < lf_spellbook_get_count(book) && !facts->has_cure_poison; s++) {
+			LfEffectBundleSettings *spell = lf_spellbook_get_spell(book, s);
+			const LfEffectEntry *entry;
+
+			if (spell == NULL || spell->effects == NULL || spell->effects->len != 1)
+				continue;
+			entry = g_ptr_array_index(spell->effects, 0);
+			if (entry == NULL || g_strcmp0(entry->key, "Cure-Poison") != 0)
+				continue;
+			facts->has_cure_poison = TRUE;
+			g_strlcpy(facts->cure_poison_spell, spell->name != NULL ? spell->name : "", sizeof facts->cure_poison_spell);
+			if (registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->cure_poison_cost);
+		}
+		if (!facts->has_cure_poison && facts->poisons > 0) {
+			g_autoptr(LfEffectBundleSettings) spell = NULL;
+
+			spell = lf_brain_standard_spell(session, "Cure-Poison", &facts->cure_poison_price);
+			if (spell != NULL && registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->cure_poison_cost);
+		}
 		facts->anchored = effects != NULL && lf_effects_has_teleport_anchor(effects);
 		if (effects != NULL && lf_effects_find_choice(effects) != NULL) {
 			g_autofree gchar *label = lf_effects_get_choice_label(lf_effects_find_choice(effects), 1);

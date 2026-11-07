@@ -336,6 +336,10 @@ typedef struct {
 	gchar    recall_spell[64]; /* its name in the book, "" */
 	gint     recall_price;    /* the Mages Guild's price of the standard Recall, 0 unknown */
 	gint     recall_cost;     /* the spell points the book's Recall costs, else the standard one's */
+	gboolean has_cure_poison; /* the spellbook holds a spell of Cure-Poison alone */
+	gchar    cure_poison_spell[64]; /* its name in the book, "" */
+	gint     cure_poison_price; /* the Mages Guild's price of the standard one (looked up while poisoned), 0 */
+	gint     cure_poison_cost; /* the spell points the book's costs, else the standard one's */
 	gint     max_magicka_points; /* the most magicka the player holds */
 	gboolean anchored;        /* a Teleport anchor is set */
 	gboolean teleport_choice; /* a Teleport cast waits for its choice: anchor or teleport */

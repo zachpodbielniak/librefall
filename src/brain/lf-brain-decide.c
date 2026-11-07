@@ -1885,6 +1885,22 @@ lf_brain_decide(
 	    cure_stages(facts, memory, action))
 		return "cure";
 
+	/* --- a poison working (it drains attributes: Strength 0 carries
+	 * nothing): Cure Poison cast on the player, bought first; the
+	 * story's goals only (a guild's or a Prince's run keeps its clock) --- */
+	if ((goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING) && facts->poisons > 0 &&
+	    !facts->silenced) {
+		if (facts->has_cure_poison && (facts->magicka_points >= facts->cure_poison_cost || facts->god_mode)) {
+			decide(action, LF_BRAIN_ACTION_CAST, facts->cure_poison_spell, NULL, 0, "%d poisons working: %s",
+			       facts->poisons, facts->cure_poison_spell);
+			return "cure-poison";
+		}
+		if (!facts->has_cure_poison && facts->cure_poison_price > 0 &&
+		    facts->cure_poison_cost <= facts->max_magicka_points &&
+		    spell_stages(facts, memory, "Cure-Poison", "Cure Poison", FALSE, facts->cure_poison_price, action))
+			return "cure-poison";
+	}
+
 	/* --- a foe the weapon cannot hurt: one of a better material --- */
 	if (weapon_stages(facts, memory, action))
 		return "weapon";

@@ -437,6 +437,45 @@ test_fail_streak_waits(
  * Medora's chamber, each cast's choice taken */
 /* trips refused for foes the fights do not beat, Recall's anchor
  * elsewhere: back to it; never an anchor in the wilderness */
+/* a poison working (it drains attributes): Cure Poison cast on the
+ * player, bought first in a Mages Guild */
+static void
+test_cure_poison(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.poisons = 2;
+	f->facts.max_magicka_points = 80;
+	f->facts.magicka_points = 80;
+	/* in the book: cast on the player (number 0) */
+	f->facts.has_cure_poison = TRUE;
+	g_strlcpy(f->facts.cure_poison_spell, "Cure Poison", sizeof f->facts.cure_poison_spell);
+	f->facts.cure_poison_cost = 20;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "cure-poison");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_CAST);
+	g_assert_cmpstr(f->action.target, ==, "Cure Poison");
+	g_assert_cmpint(f->action.number, ==, 0);
+	/* silenced: not */
+	f->facts.silenced = TRUE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "cure-poison");
+	f->facts.silenced = FALSE;
+	/* not in the book: bought in the Mages Guild the player is in */
+	f->facts.has_cure_poison = FALSE;
+	f->facts.cure_poison_price = 80;
+	f->facts.gold = 500;
+	f->facts.in_mages_hall = TRUE;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.hour = 14;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "cure-poison");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Cure-Poison");
+	/* no poison: nothing of it */
+	f->facts.poisons = 0;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "cure-poison");
+}
+
 static void
 test_recall_shadowed(
 	Fx            *f,
@@ -1705,6 +1744,7 @@ main(
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
 	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
 	g_test_add("/brain/recall-shadowed", Fx, NULL, fx_setup, test_recall_shadowed, fx_teardown);
+	g_test_add("/brain/cure-poison", Fx, NULL, fx_setup, test_cure_poison, fx_teardown);
 	g_test_add("/brain/recall-bought", Fx, NULL, fx_setup, test_recall_bought, fx_teardown);
 	g_test_add("/brain/walled-in-vampire", Fx, NULL, fx_setup, test_walled_in_vampire, fx_teardown);
 	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);
