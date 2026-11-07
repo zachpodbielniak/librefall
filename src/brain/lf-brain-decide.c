@@ -1013,10 +1013,22 @@ weapon_stages(
 	const LfBrainMemory *memory,
 	LfBrainAction       *action
 ){
-	if (memory->need_metal <= 0 || facts->weapon_material >= memory->need_metal || facts->night ||
+	if (memory->need_metal <= 0 || facts->weapon_material >= memory->need_metal ||
 	    facts->gold < LF_BRAIN_WEAPON_GOLD || memory->weapon_day == facts->day ||
 	    memory->door_fails >= LF_BRAIN_DOOR_FAILS)
 		return FALSE;
+	/* by night in a town whose shops were not tried yet (a great city the
+	 * trip for the weapon reached at dusk): the morning there, not the
+	 * chapter's trip back (a run went to and fro between Sentinel and
+	 * Daggerfall, eleven days a way, and never saw a shop open) */
+	if (facts->night) {
+		if (facts->in_town && facts->has_weapon_shop && !weaponless(memory, facts->location) &&
+		    facts->space != LF_SPACE_DUNGEON && !facts->vampire) {
+			wait_for(facts, memory, 8, "the shops' morning, for a better weapon", action);
+			return TRUE;
+		}
+		return FALSE;
+	}
 	if (facts->in_shop) {
 		decide(action, LF_BRAIN_ACTION_BUY_WEAPON, NULL, NULL, memory->need_metal,
 		       "a weapon its foes feel (material %d)", memory->need_metal);
@@ -1317,6 +1329,15 @@ open_chapter(
 	if (!is_chapter(quest) || !quest->has_objective)
 		return FALSE;
 	if (foe_out_of_level(facts, quest, memory))
+		return FALSE;
+	/* a delivery whose item is not in the pack, the only step with a site,
+	 * stalled on twice at this level: its person waits for more than the
+	 * walk (Gortwog's chapter: Medora is mute until its 30 days, her
+	 * regard and level 10, and the Lich dust comes from a mummy later;
+	 * a run walked down Direnni Tower to her and Recalled out 13 times):
+	 * the level work, its waits letting the chapter's clocks run */
+	if (quest->kind == LF_QUEST_OBJECTIVE_DELIVER && !quest->carried && !quest->holds_item &&
+	    objective_stalled(facts, quest, memory))
 		return FALSE;
 	/* an item of its deliveries in the pack: the delivery is played now,
 	 * whatever level a later step waits for (Helseth's courier lists a

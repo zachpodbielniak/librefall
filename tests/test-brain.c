@@ -1297,6 +1297,15 @@ test_better_weapon(
 	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Daggerfall"), GUINT_TO_POINTER(1));
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
 	g_assert_cmpstr(f->action.target, ==, "Wayrest");
+	/* in Wayrest at dusk, its shops not tried: the morning there */
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Wayrest");
+	f->facts.night = TRUE;
+	f->facts.hour = 20;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "weapon");
+	/* ... not in a town whose shops were tried */
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Wayrest"), GUINT_TO_POINTER(1));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "weapon");
 }
 
 /* a story chapter running (S0000001) is played before S0000999's courts */
@@ -1405,6 +1414,16 @@ test_chapter_before_level_work(
 	f->facts.focus = 25;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
 	g_assert_cmpint(f->action.number, ==, 25);
+	/* its delivery, the item not in the pack, stalled on twice at this
+	 * level (Medora mute until Gortwog's clocks ran): the run first */
+	{
+		g_autofree gchar *key = g_strdup_printf("stall@%d:%s", f->facts.level, chapter->objective);
+
+		g_hash_table_replace(f->memory.bare_tries, g_strdup(key), GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		(void)decide(f);
+		g_assert_cmpint(f->action.number, !=, 25);
+		g_hash_table_remove(f->memory.bare_tries, key);
+	}
 	/* a chapter that waits for a level ("Queen Akorithi awaits", "Reach
 	 * level 7"): the level work's run first */
 	chapter->objs[chapter->n_objs].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
