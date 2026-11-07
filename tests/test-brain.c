@@ -1423,6 +1423,15 @@ test_chapter_before_level_work(
 	chapter->objs[chapter->n_objs].total = 9;
 	chapter->n_objs++;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* ... but the delivery stalled on twice at this level: its person
+	 * waits for the level too (Medora and the Lich dust), the run first */
+	{
+		g_autofree gchar *key = g_strdup_printf("stall@%d:%s", f->facts.level, chapter->objective);
+
+		g_hash_table_replace(f->memory.bare_tries, g_strdup(key), GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+		g_hash_table_remove(f->memory.bare_tries, key);
+	}
 	/* nothing in hand, tried out, the guild run going: the run first;
 	 * that run given up (the story's level work: stalled three times,
 	 * LF_BRAIN_STALLS_ABANDON_WORK): the chapter again */

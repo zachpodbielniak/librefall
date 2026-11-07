@@ -1286,11 +1286,13 @@ open_chapter(
 	/* an item of its deliveries in the pack: the delivery is played now,
 	 * whatever level a later step waits for (Helseth's courier lists a
 	 * level beyond the parchment, and the run went to the guild with it) */
-	if (quest->holds_item || quest->carried)
-		return TRUE;
+	/* ... unless the delivery itself stalled at this level while a level
+	 * step waits: its person waits for the level too (Gortwog's chapter:
+	 * Medora takes the Lich dust at level 10, and a run at level 9 carried
+	 * it down Direnni Tower and Recalled out again and again) */
 	for (j = 0; j < quest->n_objs; j++)
 		if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_CLEAR_LEVEL && quest->objs[j].total > facts->level)
-			return FALSE;
+			return (quest->holds_item || quest->carried) && !objective_stalled(facts, quest, memory);
 	return TRUE;
 }
 
