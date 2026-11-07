@@ -51,6 +51,10 @@ G_BEGIN_DECLS
 /* trips refused for foes about in a row, the fights past, before Recall
  * takes the player back to its anchor elsewhere */
 #define LF_BRAIN_TRIPS_BLOCKED_RECALL (6)
+/* the purse kept when the rest goes to the bank for a weapon's weight
+ * (400 pieces a kilogram: 13 785 gold weighed 34 kg, and the mithril
+ * weapon a Lich needed did not fit) */
+#define LF_BRAIN_PURSE_KEEP (5000)
 /* the metres within which bodies and treasure are looted */
 #define LF_BRAIN_LOOT_RADIUS (10.0)
 /* a "yes" of the model (lrg-decision.h LRG_JUDGMENT_YES) */
@@ -431,6 +435,7 @@ typedef enum {
 	LF_BRAIN_ACTION_HUMAN_FORM, /* a lycanthrope in beast form changes back (nobody talks to the beast) */
 	LF_BRAIN_ACTION_RECALL,    /* cast Recall (target the book's spell): number 0 for the anchor, 1 back to it */
 	LF_BRAIN_ACTION_CHOOSE,    /* a Teleport cast's choice: number 0 the anchor here, 1 back to it */
+	LF_BRAIN_ACTION_DEPOSIT,   /* gold put into the region's bank the player is in (number the gold) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;

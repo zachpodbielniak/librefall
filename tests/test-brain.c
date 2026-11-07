@@ -1291,6 +1291,20 @@ test_better_weapon(
 	/* ... sold today: the purchase again */
 	f->memory.sold_day = f->facts.day;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
+	/* ... a heavy purse (gold weighs): the gold past the keep into the
+	 * bank first, then the purchase */
+	f->facts.gold = 13785;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	f->facts.in_shop = FALSE;
+	f->facts.in_store = FALSE;
+	f->facts.in_bank = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DEPOSIT);
+	g_assert_cmpint(f->action.number, ==, 13785 - LF_BRAIN_PURSE_KEEP);
+	f->facts.in_bank = FALSE;
+	f->facts.in_shop = TRUE;
+	f->facts.in_store = TRUE;
+	f->facts.gold = 2000;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
 	g_hash_table_remove(f->memory.bare_tries, "weapon-heavy");
 	f->memory.sold_day = -1;
 	f->facts.in_store = FALSE;

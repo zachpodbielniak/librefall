@@ -119,7 +119,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "human-form", "recall", "choose", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "human-form", "recall", "choose", "deposit", "done", "fail"
 };
 
 const gchar *
@@ -1057,6 +1057,20 @@ weapon_stages(
 	if (g_hash_table_contains(memory->bare_tries, "weapon-heavy") && memory->sold_day != facts->day &&
 	    sell_loot(facts, memory, TRUE, "room for a better weapon", action))
 		return TRUE;
+	/* ... then the gold past LF_BRAIN_PURSE_KEEP into the bank (gold
+	 * weighs: 400 pieces a kilogram), by day */
+	if (g_hash_table_contains(memory->bare_tries, "weapon-heavy") && facts->gold > LF_BRAIN_PURSE_KEEP &&
+	    !facts->night && (facts->in_bank || facts->in_town || facts->space == LF_SPACE_INTERIOR) &&
+	    (facts->in_bank || memory->door_fails < LF_BRAIN_DOOR_FAILS)) {
+		if (facts->in_bank)
+			decide(action, LF_BRAIN_ACTION_DEPOSIT, NULL, NULL, facts->gold - LF_BRAIN_PURSE_KEEP,
+			       "%d gold into the bank: room for a better weapon", facts->gold - LF_BRAIN_PURSE_KEEP);
+		else if (facts->space != LF_SPACE_EXTERIOR)
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to a bank");
+		else
+			decide(action, LF_BRAIN_ACTION_ENTER, "@bank", NULL, 0, "a bank for the purse's weight");
+		return TRUE;
+	}
 	if (facts->in_shop) {
 		decide(action, LF_BRAIN_ACTION_BUY_WEAPON, NULL, NULL, memory->need_metal,
 		       "a weapon its foes feel (material %d)", memory->need_metal);

@@ -332,6 +332,34 @@ step_sell(
 
 /* a loan of @number gold from the bank of the region the brain stands in
  * (the banking window's loan, lf_bank_transact()) */
+/* puts @number gold of the purse into the region's bank the player is in
+ * (the purse's weight: 400 pieces a kilogram) */
+static gboolean
+step_deposit(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	LfWorld *world = lf_session_get_world(session);
+	gint region;
+
+	(void)arg;
+	if (economy == NULL || lf_economy_get_bank(economy) == NULL || world == NULL ||
+	    lf_world_get_location(world) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "deposit: no bank here");
+		return FALSE;
+	}
+	region = (gint)lf_location_get_region_index(lf_world_get_location(world));
+	if (!lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_DEPOSIT_GOLD, region, (gint)number,
+	                      error))
+		return FALSE;
+	g_message("brain: deposited %" G_GINT64_FORMAT " gold", number);
+	return TRUE;
+}
+
 static gboolean
 step_borrow(
 	LfBrain      *self,
@@ -1586,6 +1614,9 @@ lf_brain_act(
 		break;
 	case LF_BRAIN_ACTION_BORROW:
 		push_internal(hands, "borrow", step_borrow, NULL, action->number);
+		break;
+	case LF_BRAIN_ACTION_DEPOSIT:
+		push_internal(hands, "deposit", step_deposit, NULL, action->number);
 		break;
 	case LF_BRAIN_ACTION_ASK_WORK:
 		push_internal(hands, "find-work", step_find_work, action->target, action->number);
