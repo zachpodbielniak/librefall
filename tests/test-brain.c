@@ -476,6 +476,33 @@ test_cure_poison(
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "cure-poison");
 }
 
+/* in a building the walk to its person found no path twice: out, and in
+ * again at the door; not past a few stalls */
+static void
+test_no_path_inside(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	quest = add_quest(f, 10, "S0000010", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TARGET);
+	quest->carried = TRUE;
+	quest->holds_item = TRUE;
+	g_free(quest->objective);
+	quest->objective = g_strdup("Bring Buckler to Soger at The Nhej Residence in Mesehret");
+	f->facts.focus = 10;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->memory.last_failed = g_strdup("follow-waypoint: no path");
+	f->memory.same_failures = 2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	/* stalled on three times: the waits instead */
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
+}
+
 static void
 test_recall_shadowed(
 	Fx            *f,
@@ -1744,6 +1771,7 @@ main(
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
 	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
 	g_test_add("/brain/recall-shadowed", Fx, NULL, fx_setup, test_recall_shadowed, fx_teardown);
+	g_test_add("/brain/no-path-inside", Fx, NULL, fx_setup, test_no_path_inside, fx_teardown);
 	g_test_add("/brain/cure-poison", Fx, NULL, fx_setup, test_cure_poison, fx_teardown);
 	g_test_add("/brain/recall-bought", Fx, NULL, fx_setup, test_recall_bought, fx_teardown);
 	g_test_add("/brain/walled-in-vampire", Fx, NULL, fx_setup, test_walled_in_vampire, fx_teardown);

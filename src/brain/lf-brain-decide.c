@@ -537,6 +537,21 @@ play_quest(
 		return;
 	}
 	tries = lf_brain_memory_tries(memory, quest->uid, quest->task, quest->kind);
+	/* in a building, the walk to its person finds no path twice: out and
+	 * in again, the arrival at its door (a run in The Nhej Residence of
+	 * Mesehret met no path to Soger 60 times, waited and loaded, and
+	 * S0000010's clock ran out); a few stalls' worth only */
+	if (facts->space == LF_SPACE_INTERIOR && memory->last_failed != NULL && memory->same_failures >= 2 &&
+	    strstr(memory->last_failed, "follow-waypoint: no path") != NULL && memory->left_in_vain < 2 &&
+	    quest->objective != NULL) {
+		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
+
+		if (GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) < LF_BRAIN_STALLS_FOR_DAYS) {
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "'%s': no path in here: out, and in again at the door",
+			       quest->objective);
+			return;
+		}
+	}
 	/* given up (stalled too often, or a trap): no more tries, the day's
 	 * waits outside until the run ends */
 	{
