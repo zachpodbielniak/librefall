@@ -294,6 +294,18 @@ lf_brain_pick_objective(
 	gint best_rank = G_MAXINT;
 	guint i;
 
+	/* no questor known (a story chapter): the person the title starts
+	 * with gave it ("Princess Elysana has asked me to bring..."), and
+	 * the talk to them is the return, after the work (a run talked to
+	 * Elysana 70 times with her robe for Lord Castellian in the pack) */
+	if (questor == NULL || *questor == '\0') {
+		for (i = 0; i < quest->n_objs && quest->title != NULL; i++)
+			if (quest->objs[i].kind == LF_QUEST_OBJECTIVE_TALK_TO && quest->objs[i].target[0] != '\0' &&
+			    g_str_has_prefix(quest->title, quest->objs[i].target)) {
+				questor = quest->objs[i].target;
+				break;
+			}
+	}
 	for (i = 0; i < quest->n_objs; i++) {
 		gint rank;
 

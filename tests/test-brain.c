@@ -1668,6 +1668,14 @@ test_pick_objective(void)
 	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Queen Akorithi", "Queen Akorithi", TRUE);
 	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Prince Lhotun", "Prince Lhotun", TRUE);
 	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Akorithi", NULL), ==, 1);
+	/* no questor known (a chapter): the person the title starts with gave
+	 * it, the delivery before the return to them (Elysana's robe for
+	 * Lord Castellian) */
+	memset(&quest, 0, sizeof quest);
+	quest.title = (gchar *)"Princess Elysana has asked me to bring...";
+	add_objective(&quest, LF_QUEST_OBJECTIVE_TALK_TO, "Speak with Princess Elysana", "Princess Elysana", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Formal cloak to Lord Castellian", "Lord Castellian", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, 1);
 	/* deliveries whose item is not carried yet, a talk open: the talk,
 	 * whatever the pick (Helseth's "meet me tomorrow" before the parchment
 	 * he had not given) */
