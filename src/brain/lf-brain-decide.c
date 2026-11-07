@@ -1051,7 +1051,10 @@ weapon_stages(
 	}
 	/* refused for its weight: the loot sold here first (a run carried so
 	 * much that the weapon it went to buy did not fit) */
-	if (facts->in_shop && g_hash_table_contains(memory->bare_tries, "weapon-heavy") && memory->sold_day != facts->day &&
+	/* (wherever the player stands: the store's errand first, or the
+	 * weapon shop's door and the way out to the store took turns, 146
+	 * times) */
+	if (g_hash_table_contains(memory->bare_tries, "weapon-heavy") && memory->sold_day != facts->day &&
 	    sell_loot(facts, memory, TRUE, "room for a better weapon", action))
 		return TRUE;
 	if (facts->in_shop) {

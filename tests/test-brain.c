@@ -1278,6 +1278,16 @@ test_better_weapon(
 	f->facts.loot_value = 500;
 	g_hash_table_replace(f->memory.bare_tries, g_strdup("weapon-heavy"), GUINT_TO_POINTER(1));
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_SELL);
+	/* ... out in the streets: the store, not the weapon shop's door */
+	f->facts.in_store = FALSE;
+	f->facts.in_shop = FALSE;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@store");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_shop = TRUE;
+	f->facts.in_store = TRUE;
 	/* ... sold today: the purchase again */
 	f->memory.sold_day = f->facts.day;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
