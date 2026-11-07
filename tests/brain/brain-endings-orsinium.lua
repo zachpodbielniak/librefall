@@ -13,6 +13,7 @@ local brain = require("lib.brain")
 
 brain.run("ending:orsinium", {
 	limit = 80000000,
+	start = "story-start",
 	check = function()
 		lf.test.assert(lf.mainquest.completed(), "the game is completed")
 		lf.test.assert_eq(lf.mainquest.ending(), "orsinium", "the ending is orsinium")

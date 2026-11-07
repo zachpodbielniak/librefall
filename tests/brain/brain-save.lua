@@ -13,6 +13,7 @@ local brain = require("lib.brain")
 
 brain.run("mainquest", {
 	limit = 20000000,
+	start = "story-start",
 	check = function()
 		lf.test.assert(lf.mainquest.completed(), "the game is completed")
 		lf.test.assert(lf.save.exists("brain"), "the brain's save slot exists")

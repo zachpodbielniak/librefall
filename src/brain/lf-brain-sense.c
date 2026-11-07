@@ -1300,6 +1300,21 @@ lf_brain_sense(
 			if (g_strcmp0(facts->quests[i].quest, "_BRISIEN") == 0)
 				uid = facts->quests[i].uid;
 	}
+	/* the story's goals started over a save (the story scenarios start
+	 * from the middle of the main quest): the Fighters Guild's run going
+	 * (its quests are M...; the level work's guild, lf-brain-decide.c
+	 * level_guild) is the level work's, as if the brain had taken it
+	 * (without it the brain walked from the run to the hall and back for
+	 * its work, every few seconds) */
+	if (uid == 0 && (goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING)) {
+		for (i = 0; i < facts->n_quests && uid == 0; i++)
+			if (facts->quests[i].quest != NULL && facts->quests[i].quest[0] == 'M')
+				uid = facts->quests[i].uid;
+		if (uid != 0) {
+			memory->goal_uid = uid;
+			g_message("brain: the run going is the level work's (%" G_GUINT64_FORMAT ")", uid);
+		}
+	}
 	facts->goal_uid = uid;
 	machine = lf_session_get_quest_machine(session);
 	if (uid != 0) {

@@ -308,8 +308,13 @@ BRAIN_JOBS ?= $(TEST_JOBS)
 BRAIN_TRAIN_DIR ?= build/brain-train
 BRAIN_OUT ?= $(BRAIN_TRAIN_DIR)/latest
 BRAIN_JOURNALS ?= $(HOME)/.local/state/librefall/brain
+# the story scenarios' start saves, story-SEED.yaml: games the brain itself
+# played to the middle of the main quest (docs/brain/scenarios.org); real
+# data like the journals, never in the repository
+BRAIN_STORY ?= $(HOME)/.local/state/librefall/brain/story
 BRAIN_ITEMS = $(foreach s,$(BRAIN_SCENARIOS),$(foreach n,$(BRAIN_SEEDS),$(s):$(n)))
-BRAIN_ENV = LIBREFALL=$(abspath $(BIN)) BRAIN_FRAMES=$(BRAIN_FRAMES) BRAIN_OPTIONS="$(BRAIN_OPTIONS)"
+BRAIN_ENV = LIBREFALL=$(abspath $(BIN)) BRAIN_FRAMES=$(BRAIN_FRAMES) BRAIN_OPTIONS="$(BRAIN_OPTIONS)" \
+	BRAIN_STORY=$(BRAIN_STORY)
 
 test-brain-certify: bin
 	@if [ -z "$$TYPESAFE_API_KEY" ] && [ -z "$$OLLAMA_HOST" ]; then \

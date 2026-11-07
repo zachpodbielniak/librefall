@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall brain ai m24 testing
 #+created: 2026-10-27T22:00:00-04:00
-#+updated: 2026-10-28T08:00:00-04:00
+#+updated: 2026-11-07T00:10:00-05:00
 #+version: 0.2.0
 
 * What they are
@@ -17,6 +17,16 @@ make test-brain-replay                                             # the kept jo
 #+end_src
 
 Without a model (no =TYPESAFE_API_KEY=, no =OLLAMA_HOST=) =test-brain-certify= is skipped; a scenario without a kept journal is skipped by =test-brain-replay=.
+
+** The story's start saves
+
+The story's scenarios (=brain-mainquest.lua=, =brain-save.lua=, the seven =brain-endings-*.lua=) start from the middle of the main quest, not from a new game: a round from level 1 spent ten hours and more on the levels before the later chapters, and every trap found there cost a round.  =BRAIN_STORY= (default =~/.local/state/librefall/brain/story=) holds =story-SEED.yaml=, one save a seed; =run-scenario.sh= copies the seed's into the run's saves as the slot =story-start=, and =brain.run()='s =start= option loads it a tick after the new game, then the brain plays on from there.  The saves are games the brain itself played that far (its stage saves, =brain.yaml=, of earlier rounds: seed 1 at level 9 in Daggerfall with Gortwog's chapter going, seed 2 at level 8 in Daggerfall with Helseth's courier going, seed 3 another seed 1 game at level 8 in Daggerfall); they hold the user's game data, like the journals, and are never in the repository.  The brain's memory is not in a save: started over one, the Fighters Guild's run going is taken as the level work's (=lf_brain_sense()=), and the letters in the pack are read again once.  Without a start save the scenario starts from a new game as before.
+
+#+begin_src sh
+mkdir -p ~/.local/state/librefall/brain/story
+cp /tmp/tmp.XXXX/saves/brain.yaml ~/.local/state/librefall/brain/story/story-1.yaml   # a round's stage save
+make test-brain-certify BRAIN_SCENARIOS=tests/brain/brain-mainquest.lua BRAIN_SEEDS="1 2 3"
+#+end_src
 
 * The scenarios
 
