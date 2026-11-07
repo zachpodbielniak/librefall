@@ -1273,6 +1273,17 @@ test_better_weapon(
 	f->facts.in_shop = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
 	g_assert_cmpint(f->action.number, ==, 2);
+	/* refused for its weight: the loot sold here first */
+	f->facts.in_store = TRUE;
+	f->facts.loot_value = 500;
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weapon-heavy"), GUINT_TO_POINTER(1));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_SELL);
+	/* ... sold today: the purchase again */
+	f->memory.sold_day = f->facts.day;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
+	g_hash_table_remove(f->memory.bare_tries, "weapon-heavy");
+	f->memory.sold_day = -1;
+	f->facts.in_store = FALSE;
 	/* tried today: not again */
 	f->memory.weapon_day = f->facts.day;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);

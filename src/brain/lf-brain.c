@@ -862,7 +862,8 @@ player_paralyzed(LfBrain *self)
 	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
 }
 
-/* the memory's asked keys but the walled-in buildings' ("trap:") */
+/* the memory's asked keys but the walled-in buildings' ("trap:") and the
+ * shops without the weapon's metal ("noweapon:") */
 static gboolean
 not_a_trap(
 	gpointer key,
@@ -871,7 +872,7 @@ not_a_trap(
 ){
 	(void)value;
 	(void)user_data;
-	return !g_str_has_prefix((const gchar *)key, "trap:");
+	return !g_str_has_prefix((const gchar *)key, "trap:") && !g_str_has_prefix((const gchar *)key, "noweapon:");
 }
 
 /* the outcome of the action that ended into the memory */
@@ -1130,13 +1131,31 @@ ended(
 	if (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)
 		memory->cure_refused_day = self->facts.day;
 	/* a shop tried for a better weapon: once a day */
-	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON)
-		memory->weapon_day = self->facts.day;
-	/* ... and a town whose shops had none of the metal: another town's
-	 * next (weapon_stages(): Sentinel sold no mithril, and a run at level
-	 * 11 punched the Lich of the court for days) */
-	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON && error != NULL && strstr(error->message, "no weapon") != NULL &&
-	    self->facts.location != NULL && *self->facts.location != '\0')
+	/* (refused for its weight, the first time: the loot sold there first,
+	 * then the purchase again the same day; weapon_stages()) */
+	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON) {
+		guint heavy = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, "weapon-heavy"));
+
+		if (error != NULL && strstr(error->message, "carry") != NULL && heavy == 0) {
+			g_hash_table_replace(memory->bare_tries, g_strdup("weapon-heavy"), GUINT_TO_POINTER(1));
+		} else {
+			memory->weapon_day = self->facts.day;
+			g_hash_table_remove(memory->bare_tries, "weapon-heavy");
+		}
+	}
+	/* ... and a shop that had none of the metal: the town's next shop
+	 * ("noweapon:" doors, never again for "@weapons"), and with none left
+	 * another town's (weapon_stages(): Sentinel sold no mithril, and a run
+	 * at level 11 punched the Lich of the court for days) */
+	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON && error != NULL && strstr(error->message, "no weapon") != NULL) {
+		if (memory->last_door != 0)
+			g_hash_table_add(memory->asked, g_strdup_printf("noweapon:%" G_GUINT64_FORMAT, memory->last_door));
+		else if (self->facts.location != NULL && *self->facts.location != '\0')
+			g_hash_table_replace(memory->bare_tries, g_strdup_printf("weaponless:%s", self->facts.location),
+			                     GUINT_TO_POINTER(1));
+	}
+	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && g_strcmp0(action->target, "@weapons") == 0 &&
+	    strstr(error->message, "no door") != NULL && self->facts.location != NULL && *self->facts.location != '\0')
 		g_hash_table_replace(memory->bare_tries, g_strdup_printf("weaponless:%s", self->facts.location),
 		                     GUINT_TO_POINTER(1));
 	if (((action->why != NULL && strstr(action->why, "for a cure") != NULL) ||

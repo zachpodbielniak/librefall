@@ -831,7 +831,8 @@ step_find_door(
 				continue;
 		} else if (g_strcmp0(arg, "@weapons") == 0) {
 			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_WEAPON_SMITH &&
-			                     info->building_type != LF_BUILDING_TYPE_GENERAL_STORE))
+			                     info->building_type != LF_BUILDING_TYPE_GENERAL_STORE &&
+			                     info->building_type != LF_BUILDING_TYPE_PAWN_SHOP))
 				continue;
 		} else if (g_strcmp0(arg, "@temple") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TEMPLE)
@@ -865,6 +866,14 @@ candidate:
 			 * named (the goal guild's hall) is the only one */
 			if (arg != NULL && arg[0] == '@' && g_hash_table_contains(lf_brain_get_memory(self)->asked, trap))
 				continue;
+			/* a shop that had no weapon of the metal: the town's others */
+			if (g_strcmp0(arg, "@weapons") == 0) {
+				g_autofree gchar *noweapon = g_strdup_printf("noweapon:%" G_GUINT64_FORMAT,
+				                                             (guint64)lf_scene_object_get_load_id(ref->object));
+
+				if (g_hash_table_contains(lf_brain_get_memory(self)->asked, noweapon))
+					continue;
+			}
 
 			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key)) {
 				if (tried_d < 0.0f || dx * dx + dz * dz < tried_d) {

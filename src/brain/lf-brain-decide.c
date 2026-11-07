@@ -1029,6 +1029,11 @@ weapon_stages(
 		}
 		return FALSE;
 	}
+	/* refused for its weight: the loot sold here first (a run carried so
+	 * much that the weapon it went to buy did not fit) */
+	if (facts->in_shop && g_hash_table_contains(memory->bare_tries, "weapon-heavy") && memory->sold_day != facts->day &&
+	    sell_loot(facts, memory, TRUE, "room for a better weapon", action))
+		return TRUE;
 	if (facts->in_shop) {
 		decide(action, LF_BRAIN_ACTION_BUY_WEAPON, NULL, NULL, memory->need_metal,
 		       "a weapon its foes feel (material %d)", memory->need_metal);
