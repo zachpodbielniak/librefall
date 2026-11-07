@@ -752,7 +752,19 @@ objective_for(
 			{
 				gint foe = item_holder_foe(run, a);
 
-				if (foe >= 0 && resource_usable(run, foe, LF_QUEST_RESOURCE_FOE)) {
+				/* (killed, the item lies in its body: found there, a body
+				 * is looted as any pile; a run's "defeat" of a dead mummy
+				 * ended at once, 23 times) */
+				if (foe >= 0 && run->resources[foe].kills > 0) {
+					o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_FIND_ITEM);
+					o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+					o->target_name = g_strdup(resource_name(run, a));
+					placed_site(run, foe, &o->site);
+					if (o->site.site_kind != LF_QUEST_SITE_NONE)
+						break;
+					lf_quest_objective_free(o);
+					o = NULL;
+				} else if (foe >= 0 && resource_usable(run, foe, LF_QUEST_RESOURCE_FOE)) {
 					o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DEFEAT);
 					o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)foe)->name);
 					o->target_name = g_strdup(resource_name(run, foe));
