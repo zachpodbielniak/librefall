@@ -1303,10 +1303,14 @@ test_better_weapon(
 	g_free(f->facts.location);
 	f->facts.location = g_strdup("Sentinel");
 	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Sentinel"), GUINT_TO_POINTER(1));
-	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	/* (only while a chapter's foe waits: none, no errand far off) */
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "weapon");
+	(void)add_quest(f, 21, "S0000021", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "weapon");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_TRAVEL);
 	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
 	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Daggerfall"), GUINT_TO_POINTER(1));
-	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "weapon");
 	g_assert_cmpstr(f->action.target, ==, "Wayrest");
 	/* in Wayrest at dusk, its shops not tried: the morning there */
 	g_free(f->facts.location);

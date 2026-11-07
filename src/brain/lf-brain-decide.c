@@ -999,6 +999,26 @@ weaponless(
 	return g_hash_table_contains(memory->bare_tries, key);
 }
 
+/* a story chapter's objective is a foe to defeat: the errands far off
+ * for a weapon that hurts it are the chapter's (a Lich long dead sent a
+ * run to Daggerfall's shops and back while S0000010's long shirt waited
+ * in Castle Llugwych, eight days a way, until its clock ran out) */
+/* defined below (a run of the main quest's chapters) */
+static gboolean
+is_chapter(const LfBrainQuest *quest);
+
+static gboolean
+chapter_foe_running(const LfBrainFacts *facts)
+{
+	guint i;
+
+	for (i = 0; i < facts->n_quests; i++)
+		if (is_chapter(&facts->quests[i]) && facts->quests[i].has_objective &&
+		    facts->quests[i].kind == LF_QUEST_OBJECTIVE_DEFEAT)
+			return TRUE;
+	return FALSE;
+}
+
 /*
  * weapon_stages:
  * A foe met that the weapon cannot hurt (a wraith, a werebeast: silver
@@ -1022,7 +1042,7 @@ weapon_stages(
 	 * chapter's trip back (a run went to and fro between Sentinel and
 	 * Daggerfall, eleven days a way, and never saw a shop open) */
 	if (facts->night) {
-		if (facts->in_town && facts->has_weapon_shop && !weaponless(memory, facts->location) &&
+		if (chapter_foe_running(facts) && facts->in_town && facts->has_weapon_shop && !weaponless(memory, facts->location) &&
 		    facts->space != LF_SPACE_DUNGEON && !facts->vampire) {
 			wait_for(facts, memory, 8, "the shops' morning, for a better weapon", action);
 			return TRUE;
@@ -1049,6 +1069,9 @@ weapon_stages(
 			{ "Daggerfall", "Daggerfall" }, { "Wayrest", "Wayrest" }, { "Sentinel", "Sentinel" }
 		};
 		guint c;
+
+		if (!chapter_foe_running(facts))
+			return FALSE;
 
 		for (c = 0; c < G_N_ELEMENTS(cities); c++) {
 			if (g_strcmp0(cities[c][0], facts->location) == 0 || weaponless(memory, cities[c][0]))
