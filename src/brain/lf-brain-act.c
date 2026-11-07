@@ -569,12 +569,16 @@ lf_brain_standard_spell(
 	LfEffectRegistry *registry = magic != NULL ? lf_magic_get_registry(magic) : NULL;
 	LfSpellsStd *spells = magic != NULL ? lf_magic_get_spells(magic) : NULL;
 	LfPlayer *player = lf_session_get_player(session);
+	g_autoptr(LfEffectBundleSettings) best = NULL;
+	gint best_points = G_MAXINT;
 	guint i;
 
 	if (price != NULL)
 		*price = 0;
 	if (registry == NULL || spells == NULL || player == NULL)
 		return NULL;
+	/* the cheapest of the standard spells of the one effect (Balyna's
+	 * Antidote and Cure Poison both cure poison) */
 	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
 		const LfSpellRecord *record = lf_spells_std_get_record(spells, i);
 		g_autoptr(LfEffectBundleSettings) spell = NULL;
@@ -596,11 +600,15 @@ lf_brain_standard_spell(
 		if (j == spell->effects->len || spell->effects->len != 1)
 			continue;
 		lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &points);
-		if (price != NULL)
-			*price = points * BRAIN_SPELL_PRICE_FACTOR;
-		return (LfEffectBundleSettings *)g_steal_pointer(&spell);
+		if (points < best_points) {
+			best_points = points;
+			g_clear_pointer(&best, lf_effect_bundle_settings_unref);
+			best = g_steal_pointer(&spell);
+		}
 	}
-	return NULL;
+	if (best != NULL && price != NULL)
+		*price = best_points * BRAIN_SPELL_PRICE_FACTOR;
+	return (LfEffectBundleSettings *)g_steal_pointer(&best);
 }
 
 /* the standard spell @arg names an effect of (Levitate) bought in the

@@ -1896,7 +1896,7 @@ lf_brain_decide(
 			return "cure-poison";
 		}
 		if (!facts->has_cure_poison && facts->cure_poison_price > 0 &&
-		    facts->cure_poison_cost <= facts->max_magicka_points &&
+		    (facts->cure_poison_cost <= facts->max_magicka_points || facts->god_mode) &&
 		    spell_stages(facts, memory, "Cure-Poison", "Cure Poison", FALSE, facts->cure_poison_price, action))
 			return "cure-poison";
 	}

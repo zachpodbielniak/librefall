@@ -1182,6 +1182,24 @@ lf_brain_sense(
 	facts->poisons = lf_entity_get_effects(LF_ENTITY(player)) != NULL ?
 	                 (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
 	                                                       LF_BUNDLE_TYPE_POISON) : 0;
+	/* (and every live "Poison-" effect, whatever bundle brought it: a
+	 * save of a level 11 run held Drothweed and Thyrwort that no poison
+	 * bundle counted) */
+	{
+		LfEffectManager *manager = lf_entity_get_effects(LF_ENTITY(player));
+		gint keyed = 0;
+		guint b;
+		guint e;
+
+		for (b = 0; manager != NULL && b < lf_effect_manager_get_bundle_count(manager); b++) {
+			LfLiveBundle *bundle = lf_effect_manager_get_bundle(manager, b);
+
+			for (e = 0; e < lf_live_bundle_get_effect_count(bundle); e++)
+				if (g_str_has_prefix(lf_effect_get_key(lf_live_bundle_get_effect(bundle, e)), "Poison-"))
+					keyed++;
+		}
+		facts->poisons = MAX(facts->poisons, keyed);
+	}
 	/* a Mages Guild in this town (it sells spells to anyone) */
 	/* (inside one of the town's buildings or its castle too: S0000004 is
 	 * given in Castle Wayrest by night, and the run left for Scourg
