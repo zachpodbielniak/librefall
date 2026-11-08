@@ -579,10 +579,14 @@ play_quest(
 	 * one try a day is enough (a mute Medora was walked to three times a
 	 * day, each down into her chamber and Recalled out of it, for her
 	 * chapter's 30 days) */
-	if (tries >= 1 && tries < LF_BRAIN_OBJECTIVE_TRIES && quest->objective != NULL) {
+	/* ... and past twice that, a try every third day (the walk down
+	 * Direnni Tower to Medora took the most of each day's turn) */
+	if (tries < LF_BRAIN_OBJECTIVE_TRIES && quest->objective != NULL) {
 		g_autofree gchar *key = g_strdup_printf("stall:%s", quest->objective);
+		guint stalled = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
 
-		if (GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key)) >= LF_BRAIN_STALLS_FOR_DAYS)
+		if ((tries >= 1 && stalled >= LF_BRAIN_STALLS_FOR_DAYS) ||
+		    (stalled >= 2 * LF_BRAIN_STALLS_FOR_DAYS && stalled % LF_BRAIN_STALLS_FOR_DAYS != 0))
 			tries = LF_BRAIN_OBJECTIVE_TRIES;
 	}
 	if (tries >= LF_BRAIN_OBJECTIVE_TRIES) {
