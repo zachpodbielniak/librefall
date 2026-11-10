@@ -186,6 +186,25 @@ is_action_door(const LfRdbModelReference *ref)
 	       g_strcmp0(ref->description, "CAV") == 0;
 }
 
+/*
+ * has_door_action:
+ * M24: a model whose own action is a door's (lock, unlock, open, close:
+ * 16, 17, 18, 20) that is no DOR/DDR model: Lysandus' Tomb's secret wall in
+ * the burial chamber (LYS 55017, opened by the lever below the lift) and
+ * its trapdoors (TRP 54001).  Door kinds act on the object itself, so
+ * without a door record the lever's open-door did nothing and the way to
+ * the lever that lowers the floor to Lysandus' coffin stayed shut.  Such
+ * a model is built as an action door (a librefall deviation).
+ */
+static gboolean
+has_door_action(const LfRdbObject *obj)
+{
+	guint flags = obj->resources.model_resource.action_resource.flags;
+
+	return flags == (guint)LF_ACTION_KIND_LOCK_DOOR || flags == (guint)LF_ACTION_KIND_UNLOCK_DOOR ||
+	       flags == (guint)LF_ACTION_KIND_OPEN_DOOR || flags == (guint)LF_ACTION_KIND_CLOSE_DOOR;
+}
+
 /* whether a classic action byte is an LfActionKind member (DFU Enum.IsDefined) */
 static gboolean
 is_action_kind(gint value)
@@ -708,7 +727,7 @@ add_model(
 	model_matrix(obj, &local);
 	lf_transform_multiply(origin, &local, &local);
 
-	if (is_action_door(ref))
+	if (is_action_door(ref) || has_door_action(obj))
 		return add_action_door(scene, bb, obj, ref, &local, error);
 
 	lf_transform_from_unity(&local, &engine);
