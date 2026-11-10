@@ -56,7 +56,7 @@ lf_agent_edge_lean(
  * LF_AGENT_MECH_PLAN_DEPTH:
  * How many uses deep the mechanism planner searches.
  */
-#define LF_AGENT_MECH_PLAN_DEPTH (4u)
+#define LF_AGENT_MECH_PLAN_DEPTH (7u)
 
 /*
  * LfAgentMechStep:

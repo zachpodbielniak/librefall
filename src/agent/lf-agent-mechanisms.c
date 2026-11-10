@@ -57,6 +57,8 @@
 #define RIDE_INSET   (1.0f)
 /* ... and the hand's reach from there (the activation reaches 3.2 m) */
 #define RIDE_REACH   (3.0f)
+/* the floor beside a goal off the mesh (the agent's GOAL_NEAR_RADIUS) */
+#define GOAL_NEAR    (2.5f)
 /* a use's floor counts as reached within this of the feet (flat) */
 #define AT_HAND      (0.6f)
 
@@ -73,7 +75,8 @@ typedef struct {
 /* a use that opens nothing alone is kept (quiet) for one more use of a
  * trigger within QUIET_NEAR of it: levers that work in pairs (Direnni
  * Tower's pillar opens the way to Medora with two of its four, either
- * alone nothing) */
+ * alone nothing); or of one that carries the player (a ride, a
+ * teleporter) */
 #define QUIET_NEAR (8.0f)
 
 /* the middle of a trigger's object */
@@ -179,6 +182,28 @@ reaches(
 	filter.node = node;
 	path = lf_navigator_find_path(LF_NAVIGATOR(node->mesh), from, to, 0, filter_links, &filter, NULL, &n, NULL);
 	return path != NULL && n >= 3;
+}
+
+/*
+ * reaches_goal:
+ * M24: the goal reached from @from in @node: itself, or the floor beside
+ * it within GOAL_NEAR on @from's side, as the walker's route takes it
+ * (Lysandus' coffin: its point is on the sarcophagus's lid, a polygon
+ * of its own no walk reaches; the floor round it is the burial level's)
+ */
+static gboolean
+reaches_goal(
+	Plan         *plan,
+	Node         *node,
+	const gfloat *from,
+	const gfloat *goal
+){
+	gfloat near[3];
+
+	if (reaches(plan, node, from, goal))
+		return TRUE;
+	return lf_navigator_project_near(LF_NAVIGATOR(node->mesh), goal, from, GOAL_NEAR, near) &&
+	       reaches(plan, node, from, near);
 }
 
 /* whether @kind moves its object */
@@ -689,8 +714,12 @@ lf_agent_plan_mechanisms(
 			node = &g_array_index(plan.nodes, Node, head);
 			if ((node->reach[t] & option) == 0)
 				continue;
-			/* a quiet state: only the triggers near the one that made it */
-			if (node->quiet && node->trigger >= 0) {
+			/* a quiet state: only the triggers near the one that made it,
+			 * or a use that carries the player elsewhere (a ride, a
+			 * teleporter: Lysandus' Tomb's lever lowers the burial
+			 * chamber's floor, which only the lift down to the burial
+			 * level then reaches) */
+			if (node->quiet && node->trigger >= 0 && option == 1 && node->rides[t] < 0 && !trigger->teleports) {
 				gfloat a[3];
 				gfloat b[3];
 
@@ -769,7 +798,7 @@ lf_agent_plan_mechanisms(
 			 * checked first) */
 			if (!trigger->teleports && ride < 0 && trigger->unlocks->len == 0 &&
 			    memcmp(child.reach, parent->reach, plan.triggers->len) == 0) {
-				if (reaches(&plan, &child, child.feet, goal)) {
+				if (reaches_goal(&plan, &child, child.feet, goal)) {
 					g_array_append_val(plan.nodes, child);
 					result = steps_to(&plan, (gint)plan.nodes->len - 1);
 					continue;
@@ -800,7 +829,7 @@ lf_agent_plan_mechanisms(
 			        made->depth, lf_scene_object_get_load_id(trigger->object),
 			        trigger->teleports ? " teleports" : "", ride >= 0 ? " rides" : "",
 			        (gdouble)made->feet[0], (gdouble)made->feet[1], (gdouble)made->feet[2]);
-			if (reaches(&plan, made, made->feet, goal))
+			if (reaches_goal(&plan, made, made->feet, goal))
 				result = steps_to(&plan, (gint)plan.nodes->len - 1);
 		}
 		/* expanded: its mesh is no longer needed */

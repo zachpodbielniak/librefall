@@ -48,12 +48,15 @@
  * the same low bits.  A gap JUMP_MIN_GAP .. JUMP_MAX_GAP out (sampled
  * every JUMP_GAP_STEP), a landing JUMP_MAX_DROP below to JUMP_MAX_RISE
  * above the take-off; the caller's own jump decides which it takes. */
-/* pass 2 (the jumps) is off: the links join the mesh's regions, and the
- * agent's floor projections (lf_navigator_project_near() in the feet's
- * region) then pick floors only a jump reaches, so routes the agent
- * walked before fail (The Azargoth Web, Dunore Laboratory); see
- * docs/entity/navigation.org, "Jump links".  3 turns them on. */
-#define JUMP_PASSES     (2u)
+/* pass 2 (the jumps) is on (v0.25.3): Lysandus' Tomb's pit is crossed
+ * on one.  Only the agent with flight on takes them (it flies each,
+ * hop_ahead() in lf-agent.c); a landing below needs room for the capsule
+ * up to the take-off (jump_open()).  The links join the mesh's regions,
+ * so a floor projection in the feet's region may pick a floor only a
+ * jump reaches (The Azargoth Web, Dunore Laboratory turned them off
+ * before); see docs/entity/navigation.org, "Jump links".  2 turns them
+ * off. */
+#define JUMP_PASSES     (3u)
 
 /* M24: long falls (pass 3): a floor LEAP_MAX .. FALL_MAX below a flat
  * polygon's ledge, open air down to it: a one-way link tagged
@@ -129,6 +132,8 @@ struct _LfNavMesh {
 	GArray         *ladder_ends;    /* gfloat foot[3] top[3] per ladder link */
 	guint           n_leaps;
 	guint           n_blocks;       /* portals the walkers' path repair removed */
+	guint          *walk_regions;   /* M24: each polygon's region before the jump links */
+	guint           n_walk_regions; /* polygons in walk_regions */
 };
 
 static void lf_nav_mesh_navigator_init(LfNavigatorInterface *iface);
@@ -163,6 +168,7 @@ lf_nav_mesh_finalize(GObject *object)
 	g_clear_object(&self->mesh);
 	g_clear_pointer(&self->doors, g_array_unref);
 	g_clear_pointer(&self->ladder_ends, g_array_unref);
+	g_clear_pointer(&self->walk_regions, g_free);
 	G_OBJECT_CLASS(lf_nav_mesh_parent_class)->finalize(object);
 }
 
@@ -407,7 +413,8 @@ lf_nav_mesh_ladder_ends(
  * past LEAP_OUT at LEAP_HEIGHTS above it meet nothing, and rays down
  * from the head's height at the middle and the four sides of the spot
  * LEAP_OUT out first meet the landing; both ends are static floor (no
- * lift, platform or pillar, which move away) unless @movers (a step).
+ * lift, platform or pillar, which move away) unless @movers (a step, or
+ * a long fall: the mesh is baked again whenever the agent moves one).
  */
 static gboolean
 leap_open(
@@ -418,7 +425,10 @@ leap_open(
 	gboolean          movers,
 	gfloat            deepest
 ){
-	static const gfloat heights[3] = { 0.5f, 1.2f, 1.7f };
+	/* M24: 0.45 m too, just over the motor's step: a lip at the ledge
+	 * the walker cannot step over (Lysandus' Tomb's notch over the corridor
+	 * below held it for hours) is no leap */
+	static const gfloat heights[4] = { 0.45f, 0.5f, 1.2f, 1.7f };
 	static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
 	static const gfloat spots[5][2] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f } };
 	gfloat along[2];
@@ -547,7 +557,8 @@ lf_nav_mesh_decode_jump(
  * Whether the capsule flies from @edge along @normal to @landing (flat
  * @gap away): rays across from just inside the ledge at the knee, the
  * chest and the head over the higher of both ends, across the
- * capsule's width, meet nothing on the way.
+ * capsule's width, meet nothing on the way; a landing below has room
+ * for the capsule straight up to the take-off's height.
  */
 static gboolean
 jump_open(
@@ -581,6 +592,26 @@ jump_open(
 			if (lf_collision_world_raycast(collision, origin, direction, gap + 0.1f, NULL))
 				return FALSE;
 		}
+	}
+	/* M24: a landing below: the capsule stands there and rises to the
+	 * take-off's height without a ceiling (in Lysandus' Tomb a corridor
+	 * ran on under a slab beside the ledge, and the jump "down" to it
+	 * went through the slab) */
+	if (landing[1] < edge[1] - LF_NAV_MESH_MAX_CLIMB) {
+		LfCollisionMove move;
+		gfloat feet[3];
+		gfloat motion[3];
+
+		feet[0] = landing[0];
+		feet[1] = landing[1] + 0.05f;
+		feet[2] = landing[2];
+		motion[0] = 0.0f;
+		motion[1] = edge[1] - landing[1] + 0.3f;
+		motion[2] = 0.0f;
+		if (lf_collision_world_move_capsule(collision, feet, LF_PLAYER_MOTOR_RADIUS, LF_PLAYER_MOTOR_STANDING_HEIGHT,
+		                                    motion, 0.0f, 45.0f, &move) &&
+		    (move.hit_ceiling || move.position[1] - feet[1] < motion[1] * 0.9f))
+			return FALSE;
 	}
 	return TRUE;
 }
@@ -696,191 +727,214 @@ fall_clear(
 static guint
 add_leaps(
 	LrgNavPolyMesh   *mesh,
-	LfCollisionWorld *collision
+	LfCollisionWorld *collision,
+	guint           **out_walk_regions
 ){
 	g_autoptr(GHashTable) pairs = NULL;
 	guint n_polys;
 	guint added;
+	guint sweep;
 	guint p;
 
+	*out_walk_regions = NULL;
 	if (collision == NULL)
 		return 0;
 	pairs = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
 	n_polys = lrg_nav_poly_mesh_get_polygon_count(mesh);
 	added = 0;
-	for (p = 0; p < n_polys; p++) {
-		gfloat lo[3];
-		gfloat hi[3];
-		gboolean flat;
-		guint pass;
-		guint side;
+	/* M24: sweep 0 the steps, leaps and falls; then each polygon's region
+	 * is kept (the walking regions: a jump link joins two of them one
+	 * way, flown by the agent alone, and a projection "in the feet's
+	 * region" must not pick a floor only a jump reaches); sweep 1 the
+	 * jumps */
+	for (sweep = 0; sweep < 2; sweep++) {
+		if (sweep == 1) {
+			*out_walk_regions = g_new0(guint, MAX(n_polys, 1u));
+			for (p = 0; p < n_polys; p++)
+				(*out_walk_regions)[p] = lrg_nav_poly_mesh_get_polygon_region(mesh, p);
+			if (JUMP_PASSES <= 2u)
+				break;
+		}
+		for (p = 0; p < n_polys; p++) {
+			gfloat lo[3];
+			gfloat hi[3];
+			gboolean flat;
+			guint pass;
+			guint side;
 
-		if (!lrg_nav_poly_mesh_get_polygon(mesh, p, lo, hi, NULL, NULL))
-			continue;
-		flat = hi[1] - lo[1] <= 0.05f;
-		/* pass 0: steps, from every polygon, looked for from the middle
-		 * of each side outward (a stair's link in the middle of the
-		 * flight, clear of the walls); pass 1: leaps, from the flat
-		 * polygons, from each side's start; pass 2: jumps (off,
-		 * JUMP_PASSES); pass 3: long falls, as the leaps */
-		for (pass = 0; pass < 4; pass++)
-		for (side = 0; side < 4 && (pass == 0 || pass == 2 || flat) && (pass != 2 || JUMP_PASSES > 2u); side++) {
-			gfloat length;
-			guint n_samples;
-			guint i;
+			if (!lrg_nav_poly_mesh_get_polygon(mesh, p, lo, hi, NULL, NULL))
+				continue;
+			flat = hi[1] - lo[1] <= 0.05f;
+			/* pass 0: steps, from every polygon, looked for from the middle
+			 * of each side outward (a stair's link in the middle of the
+			 * flight, clear of the walls); pass 1: leaps, from the flat
+			 * polygons, from each side's start; pass 2: jumps (on,
+			 * JUMP_PASSES); pass 3: long falls, as the leaps */
+			for (pass = 0; pass < 4; pass++)
+			for (side = 0; side < 4 && (pass == 0 || pass == 2 || flat) && (pass != 2 || JUMP_PASSES > 2u) &&
+			               (pass == 2) == (sweep == 1); side++) {
+				gfloat length;
+				guint n_samples;
+				guint i;
 
-			/* sides: -X, +X (along Z), -Z, +Z (along X) */
-			length = side < 2 ? hi[2] - lo[2] : hi[0] - lo[0];
-			n_samples = (guint)ceilf(length / LEAP_STEP) * 2u + 1u;
-			for (i = 0; i < n_samples; i++) {
-				static const gfloat same[3] = { 0.1f, LF_NAV_MESH_MAX_CLIMB, 0.1f };
-				gfloat band[3];
-				gfloat edge[3];
-				gfloat out[3];
-				gfloat centre[3];
-				gfloat landing[3];
-				gfloat normal[2];
-				gboolean climb;
-				guint landing_poly;
-				gint64 key;
-				gint64 *stored;
-				gfloat t;
+				/* sides: -X, +X (along Z), -Z, +Z (along X) */
+				length = side < 2 ? hi[2] - lo[2] : hi[0] - lo[0];
+				n_samples = (guint)ceilf(length / LEAP_STEP) * 2u + 1u;
+				for (i = 0; i < n_samples; i++) {
+					static const gfloat same[3] = { 0.1f, LF_NAV_MESH_MAX_CLIMB, 0.1f };
+					gfloat band[3];
+					gfloat edge[3];
+					gfloat out[3];
+					gfloat centre[3];
+					gfloat landing[3];
+					gfloat normal[2];
+					gboolean climb;
+					guint landing_poly;
+					gint64 key;
+					gint64 *stored;
+					gfloat t;
 
-				if (pass == 0 || pass == 2)
-					t = length * 0.5f + (gfloat)((i + 1u) / 2u) * LEAP_STEP * ((i & 1u) ? 1.0f : -1.0f);
-				else
-					t = MIN(0.5f * LEAP_STEP, length * 0.5f) + (gfloat)i * LEAP_STEP;
-				if (t <= 0.0f || t >= length)
-					continue;
-
-				normal[0] = side == 0 ? -1.0f : side == 1 ? 1.0f : 0.0f;
-				normal[1] = side == 2 ? -1.0f : side == 3 ? 1.0f : 0.0f;
-				edge[0] = side == 0 ? lo[0] : side == 1 ? hi[0] : lo[0] + t;
-				edge[1] = hi[1];
-				edge[2] = side == 2 ? lo[2] : side == 3 ? hi[2] : lo[2] + t;
-				/* a sloped polygon's side: its height there, from the
-				 * surface a little inside */
-				if (!flat) {
-					gfloat inside[3];
-					gfloat span[3];
-					gfloat surface[3];
-					guint at;
-
-					inside[0] = edge[0] - normal[0] * 0.1f;
-					inside[1] = (lo[1] + hi[1]) * 0.5f;
-					inside[2] = edge[2] - normal[1] * 0.1f;
-					span[0] = span[2] = 0.05f;
-					span[1] = (hi[1] - lo[1]) * 0.5f + 0.1f;
-					if (!lrg_nav_poly_mesh_find_nearest(mesh, inside, span, surface, &at) || at != p)
-						continue;
-					edge[1] = surface[1];
-				}
-				out[0] = edge[0] + normal[0] * LEAP_OUT;
-				out[1] = edge[1];
-				out[2] = edge[2] + normal[1] * LEAP_OUT;
-
-				/* floor out there at this height: not a ledge */
-				if (lrg_nav_poly_mesh_find_nearest(mesh, out, same, NULL, NULL))
-					continue;
-				/* M24: pass 2, a running jump over the gap */
-				if (pass == 2) {
-					if (add_jump(mesh, collision, pairs, p, edge, normal))
-						added++;
-					continue;
-				}
-				/* the landing: a step's floor STEP_MIN .. STEP_MAX below,
-				 * or a leap's LEAP_MIN .. LEAP_MAX below */
-				centre[0] = out[0];
-				centre[1] = pass == 0 ? edge[1] - (STEP_MIN + STEP_MAX) * 0.5f :
-				            pass == 3 ? edge[1] - (LEAP_MAX + FALL_MAX) * 0.5f :
-				                        edge[1] - (LEAP_MIN + LEAP_MAX) * 0.5f;
-				centre[2] = out[2];
-				band[0] = band[2] = 0.3f;
-				band[1] = pass == 0 ? (STEP_MAX - STEP_MIN) * 0.5f :
-				          pass == 3 ? (FALL_MAX - LEAP_MAX) * 0.5f : (LEAP_MAX - LEAP_MIN) * 0.5f;
-				/* a long fall lands on the first thing under the ledge's
-				 * edge out there, when that is the mesh's floor */
-				if (pass == 3) {
-					static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
-					static const gfloat snap[3] = { 0.3f, 0.5f, 0.3f };
-					LfCollisionHit hit;
-					gfloat origin[3];
-
-					origin[0] = out[0];
-					origin[1] = edge[1] + 0.5f;
-					origin[2] = out[2];
-					if (!lf_collision_world_raycast(collision, origin, down, FALL_MAX + 0.5f, &hit) ||
-					    edge[1] - hit.position[1] <= LEAP_MAX ||
-					    !lrg_nav_poly_mesh_find_nearest(mesh, hit.position, snap, landing, &landing_poly) ||
-					    landing_poly == p)
-						continue;
-				} else if (!lrg_nav_poly_mesh_find_nearest(mesh, centre, band, landing, &landing_poly) ||
-				           landing_poly == p || (pass == 0 && edge[1] - landing[1] <= STEP_MIN)) {
-					continue;
-				}
-				/* open air for the capsule: no wall from the side out at
-				 * the knee, the chest and the head, across its width, and
-				 * from head height above the ledge the first thing under
-				 * every corner of its footprint out there is the landing */
-				/* M24: a step onto or off a mover at rest (a lift's
-				 * platform waiting at its landing) is a step: the
-				 * mesh is baked again whenever the agent moves one */
-				if (!leap_open(collision, edge, normal, landing[1], pass == 0, pass == 3 ? FALL_MAX : LEAP_MAX))
-					continue;
-				key = ((gint64)p << 32) | (gint64)landing_poly;
-				if (g_hash_table_contains(pairs, &key))
-					continue;
-				stored = g_new(gint64, 1);
-				*stored = key;
-				g_hash_table_add(pairs, stored);
-				/* the start a little inside the ledge's polygon */
-				edge[0] -= normal[0] * 0.1f;
-				edge[2] -= normal[1] * 0.1f;
-				/* M24: pass 3, a long fall: one way, its height in its tag
-				 * (the caller judges the landing), dear */
-				if (pass == 3) {
-					gfloat height = edge[1] - landing[1];
-
-					if (!fall_clear(collision, edge, normal, landing[1]))
+					if (pass == 0 || pass == 2)
+						t = length * 0.5f + (gfloat)((i + 1u) / 2u) * LEAP_STEP * ((i & 1u) ? 1.0f : -1.0f);
+					else
+						t = MIN(0.5f * LEAP_STEP, length * 0.5f) + (gfloat)i * LEAP_STEP;
+					if (t <= 0.0f || t >= length)
 						continue;
 
-					if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
-					                               FALL_COST + FALL_COST_PER_METRE * height,
-					                               FALL_TAG_BASE | (guint32)MIN(ceilf(height * 10.0f), 65535.0f)) !=
-					    LRG_NAV_POLY_MESH_INVALID)
-						added++;
-					continue;
-				}
-				/* down: walked off; up: the wall climbed (dearer: a climb
-				 * slips and is tried again), where there is a wall.  A drop
-				 * with no climb back is a one-way leap of its own tag */
-				/* M24: a climb taller than LEAP_SURE_CLIMB is no sure way
-				 * back (a player of little Climbing falls from it again and
-				 * again: a pit of Ruins of Copperhart Orchard held two brain
-				 * runs for days): its drop is one way, which walks to an
-				 * exit, a waypoint or a quest's target never take; the climb
-				 * itself stays, for a player already down there */
-				climb = leap_wall(collision, landing, normal, edge[1] - landing[1]);
-				if (climb && edge[1] - landing[1] > LEAP_SURE_CLIMB) {
+					normal[0] = side == 0 ? -1.0f : side == 1 ? 1.0f : 0.0f;
+					normal[1] = side == 2 ? -1.0f : side == 3 ? 1.0f : 0.0f;
+					edge[0] = side == 0 ? lo[0] : side == 1 ? hi[0] : lo[0] + t;
+					edge[1] = hi[1];
+					edge[2] = side == 2 ? lo[2] : side == 3 ? hi[2] : lo[2] + t;
+					/* a sloped polygon's side: its height there, from the
+					 * surface a little inside */
+					if (!flat) {
+						gfloat inside[3];
+						gfloat span[3];
+						gfloat surface[3];
+						guint at;
+
+						inside[0] = edge[0] - normal[0] * 0.1f;
+						inside[1] = (lo[1] + hi[1]) * 0.5f;
+						inside[2] = edge[2] - normal[1] * 0.1f;
+						span[0] = span[2] = 0.05f;
+						span[1] = (hi[1] - lo[1]) * 0.5f + 0.1f;
+						if (!lrg_nav_poly_mesh_find_nearest(mesh, inside, span, surface, &at) || at != p)
+							continue;
+						edge[1] = surface[1];
+					}
+					out[0] = edge[0] + normal[0] * LEAP_OUT;
+					out[1] = edge[1];
+					out[2] = edge[2] + normal[1] * LEAP_OUT;
+
+					/* floor out there at this height: not a ledge */
+					if (lrg_nav_poly_mesh_find_nearest(mesh, out, same, NULL, NULL))
+						continue;
+					/* M24: pass 2, a running jump over the gap */
+					if (pass == 2) {
+						if (add_jump(mesh, collision, pairs, p, edge, normal))
+							added++;
+						continue;
+					}
+					/* the landing: a step's floor STEP_MIN .. STEP_MAX below,
+					 * or a leap's LEAP_MIN .. LEAP_MAX below */
+					centre[0] = out[0];
+					centre[1] = pass == 0 ? edge[1] - (STEP_MIN + STEP_MAX) * 0.5f :
+					            pass == 3 ? edge[1] - (LEAP_MAX + FALL_MAX) * 0.5f :
+					                        edge[1] - (LEAP_MIN + LEAP_MAX) * 0.5f;
+					centre[2] = out[2];
+					band[0] = band[2] = 0.3f;
+					band[1] = pass == 0 ? (STEP_MAX - STEP_MIN) * 0.5f :
+					          pass == 3 ? (FALL_MAX - LEAP_MAX) * 0.5f : (LEAP_MAX - LEAP_MIN) * 0.5f;
+					/* a long fall lands on the first thing under the ledge's
+					 * edge out there, when that is the mesh's floor */
+					if (pass == 3) {
+						static const gfloat down[3] = { 0.0f, -1.0f, 0.0f };
+						static const gfloat snap[3] = { 0.3f, 0.5f, 0.3f };
+						LfCollisionHit hit;
+						gfloat origin[3];
+
+						origin[0] = out[0];
+						origin[1] = edge[1] + 0.5f;
+						origin[2] = out[2];
+						if (!lf_collision_world_raycast(collision, origin, down, FALL_MAX + 0.5f, &hit) ||
+						    edge[1] - hit.position[1] <= LEAP_MAX ||
+						    !lrg_nav_poly_mesh_find_nearest(mesh, hit.position, snap, landing, &landing_poly) ||
+						    landing_poly == p)
+							continue;
+					} else if (!lrg_nav_poly_mesh_find_nearest(mesh, centre, band, landing, &landing_poly) ||
+					           landing_poly == p || (pass == 0 && edge[1] - landing[1] <= STEP_MIN)) {
+						continue;
+					}
+					/* open air for the capsule: no wall from the side out at
+					 * the knee, the chest and the head, across its width, and
+					 * from head height above the ledge the first thing under
+					 * every corner of its footprint out there is the landing */
+					/* M24: a step onto or off a mover at rest (a lift's
+					 * platform waiting at its landing) is a step: the
+					 * mesh is baked again whenever the agent moves one.
+					 * So is a long fall onto one (Lysandus' Tomb: the
+					 * burial level is reached only by the fall from the
+					 * chamber onto its floor, lowered by its lever); a
+					 * leap's ends stay static (leaps onto movers joined
+					 * one-way floors into The Jubanxia Cavern's walks) */
+					if (!leap_open(collision, edge, normal, landing[1], pass != 1, pass == 3 ? FALL_MAX : LEAP_MAX))
+						continue;
+					key = ((gint64)p << 32) | (gint64)landing_poly;
+					if (g_hash_table_contains(pairs, &key))
+						continue;
+					stored = g_new(gint64, 1);
+					*stored = key;
+					g_hash_table_add(pairs, stored);
+					/* the start a little inside the ledge's polygon */
+					edge[0] -= normal[0] * 0.1f;
+					edge[2] -= normal[1] * 0.1f;
+					/* M24: pass 3, a long fall: one way, its height in its tag
+					 * (the caller judges the landing), dear */
+					if (pass == 3) {
+						gfloat height = edge[1] - landing[1];
+
+						if (!fall_clear(collision, edge, normal, landing[1]))
+							continue;
+
+						if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
+						                               FALL_COST + FALL_COST_PER_METRE * height,
+						                               FALL_TAG_BASE | (guint32)MIN(ceilf(height * 10.0f), 65535.0f)) !=
+						    LRG_NAV_POLY_MESH_INVALID)
+							added++;
+						continue;
+					}
+					/* down: walked off; up: the wall climbed (dearer: a climb
+					 * slips and is tried again), where there is a wall.  A drop
+					 * with no climb back is a one-way leap of its own tag */
+					/* M24: a climb taller than LEAP_SURE_CLIMB is no sure way
+					 * back (a player of little Climbing falls from it again and
+					 * again: a pit of Ruins of Copperhart Orchard held two brain
+					 * runs for days): its drop is one way, which walks to an
+					 * exit, a waypoint or a quest's target never take; the climb
+					 * itself stays, for a player already down there */
+					climb = leap_wall(collision, landing, normal, edge[1] - landing[1]);
+					if (climb && edge[1] - landing[1] > LEAP_SURE_CLIMB) {
+						if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
+						                               LEAP_COST + LEAP_COST_PER_METRE * (edge[1] - landing[1]),
+						                               DROP_TAG) != LRG_NAV_POLY_MESH_INVALID)
+							added++;
+						if (lrg_nav_poly_mesh_add_link(mesh, landing, edge, FALSE,
+						                               LEAP_COST * 2.0f + LEAP_CLIMB_PER_METRE * (edge[1] - landing[1]),
+						                               LEAP_TAG) != LRG_NAV_POLY_MESH_INVALID)
+							added++;
+						continue;
+					}
 					if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
 					                               LEAP_COST + LEAP_COST_PER_METRE * (edge[1] - landing[1]),
-					                               DROP_TAG) != LRG_NAV_POLY_MESH_INVALID)
+					                               climb ? LEAP_TAG : DROP_TAG) != LRG_NAV_POLY_MESH_INVALID)
 						added++;
-					if (lrg_nav_poly_mesh_add_link(mesh, landing, edge, FALSE,
+					if (climb &&
+					    lrg_nav_poly_mesh_add_link(mesh, landing, edge, FALSE,
 					                               LEAP_COST * 2.0f + LEAP_CLIMB_PER_METRE * (edge[1] - landing[1]),
 					                               LEAP_TAG) != LRG_NAV_POLY_MESH_INVALID)
 						added++;
-					continue;
 				}
-				if (lrg_nav_poly_mesh_add_link(mesh, edge, landing, FALSE,
-				                               LEAP_COST + LEAP_COST_PER_METRE * (edge[1] - landing[1]),
-				                               climb ? LEAP_TAG : DROP_TAG) != LRG_NAV_POLY_MESH_INVALID)
-					added++;
-				if (climb &&
-				    lrg_nav_poly_mesh_add_link(mesh, landing, edge, FALSE,
-				                               LEAP_COST * 2.0f + LEAP_CLIMB_PER_METRE * (edge[1] - landing[1]),
-				                               LEAP_TAG) != LRG_NAV_POLY_MESH_INVALID)
-					added++;
 			}
 		}
 	}
@@ -1048,7 +1102,9 @@ lf_nav_mesh_bake_with_cache(
 	for (i = 0; i < ladders->len / 6; i++)
 		if (lrg_nav_poly_mesh_get_link_connected(mesh, i))
 			n_ladders++;
-	self->n_leaps = add_leaps(mesh, collision);
+	g_clear_pointer(&self->walk_regions, g_free);
+	self->n_leaps = add_leaps(mesh, collision, &self->walk_regions);
+	self->n_walk_regions = self->walk_regions != NULL ? lrg_nav_poly_mesh_get_polygon_count(mesh) : 0;
 	self->n_blocks = 0;
 
 	/* --- commit; the ladder switch carries over --- */
@@ -1295,6 +1351,86 @@ mesh_project(
 	return TRUE;
 }
 
+/* M24: @poly's walking region (before the jump links joined any) */
+static guint
+walk_region(
+	LfNavMesh *self,
+	guint      poly
+){
+	if (self->walk_regions != NULL && poly < self->n_walk_regions)
+		return self->walk_regions[poly];
+	return lrg_nav_poly_mesh_get_polygon_region(self->mesh, poly);
+}
+
+/*
+ * nearest_in_walk_region:
+ * M24: the floor point nearest @centre within @extents of a polygon in
+ * @from's walking region (any polygon when @from is G_MAXUINT): the
+ * mesh's own search in @from's joined region first, kept when its
+ * polygon walks to @from; else every polygon of that walking region
+ * whose box meets the search box, its floor where the box comes nearest
+ * @centre.
+ */
+static gboolean
+nearest_in_walk_region(
+	LfNavMesh    *self,
+	const gfloat *centre,
+	const gfloat *extents,
+	guint         from,
+	gfloat       *out
+){
+	gfloat p[3];
+	gfloat best_d;
+	guint region;
+	guint poly;
+	guint n;
+	guint i;
+
+	if (from == G_MAXUINT)
+		return lrg_nav_poly_mesh_find_nearest_in_region(self->mesh, centre, extents, 0, out, NULL);
+	region = walk_region(self, from);
+	if (!lrg_nav_poly_mesh_find_nearest_in_region(self->mesh, centre, extents,
+	                                              lrg_nav_poly_mesh_get_polygon_region(self->mesh, from), p, &poly))
+		return FALSE;
+	if (walk_region(self, poly) == region) {
+		memcpy(out, p, sizeof(p));
+		return TRUE;
+	}
+	best_d = G_MAXFLOAT;
+	n = lrg_nav_poly_mesh_get_polygon_count(self->mesh);
+	for (i = 0; i < n; i++) {
+		gfloat lo[3];
+		gfloat hi[3];
+		gfloat at[3];
+		gfloat span[3];
+		guint k;
+		guint hit;
+		gfloat d;
+
+		if (walk_region(self, i) != region || !lrg_nav_poly_mesh_get_polygon(self->mesh, i, lo, hi, NULL, NULL))
+			continue;
+		for (k = 0; k < 3; k++)
+			if (hi[k] < centre[k] - extents[k] || lo[k] > centre[k] + extents[k])
+				break;
+		if (k < 3)
+			continue;
+		/* the polygon's floor under the box's point nearest the centre */
+		at[0] = CLAMP(centre[0], lo[0], hi[0]);
+		at[1] = (lo[1] + hi[1]) * 0.5f;
+		at[2] = CLAMP(centre[2], lo[2], hi[2]);
+		span[0] = span[2] = 0.05f;
+		span[1] = (hi[1] - lo[1]) * 0.5f + 0.1f;
+		if (!lrg_nav_poly_mesh_find_nearest(self->mesh, at, span, p, &hit) || hit != i)
+			continue;
+		d = (p[0] - centre[0]) * (p[0] - centre[0]) + (p[2] - centre[2]) * (p[2] - centre[2]);
+		if (d < best_d) {
+			best_d = d;
+			memcpy(out, p, sizeof(p));
+		}
+	}
+	return best_d < G_MAXFLOAT;
+}
+
 static gboolean
 mesh_project_near(
 	LfNavigator  *navigator,
@@ -1307,22 +1443,18 @@ mesh_project_near(
 	gfloat centre[3];
 	gfloat extents[3];
 	gfloat p[3];
-	guint region;
 	guint poly;
 
 	self = LF_NAV_MESH(navigator);
-	region = 0;
-	if (from != NULL) {
-		if (!project_poly(self, from, NULL, &poly))
-			return FALSE;
-		region = lrg_nav_poly_mesh_get_polygon_region(self->mesh, poly);
-	}
+	poly = G_MAXUINT;
+	if (from != NULL && !project_poly(self, from, NULL, &poly))
+		return FALSE;
 	/* floors a step above the point down to PROJECT_DROP below it */
 	memcpy(centre, position, sizeof(centre));
 	centre[1] = position[1] - (PROJECT_DROP - LF_NAV_MESH_MAX_CLIMB) * 0.5f;
 	extents[0] = extents[2] = MAX(radius, 0.0f);
 	extents[1] = (PROJECT_DROP + LF_NAV_MESH_MAX_CLIMB) * 0.5f;
-	if (!lrg_nav_poly_mesh_find_nearest_in_region(self->mesh, centre, extents, region, p, NULL))
+	if (!nearest_in_walk_region(self, centre, extents, poly, p))
 		return FALSE;
 	if (out != NULL)
 		memcpy(out, p, sizeof(p));
@@ -1340,7 +1472,7 @@ mesh_get_region(
 	self = LF_NAV_MESH(navigator);
 	if (!project_poly(self, position, NULL, &poly))
 		return 0;
-	return lrg_nav_poly_mesh_get_polygon_region(self->mesh, poly);
+	return walk_region(self, poly);
 }
 
 /* the door filter: a door tag asks the caller about its load id */
