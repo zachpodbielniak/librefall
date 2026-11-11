@@ -215,6 +215,11 @@
  * middle within HOP_FLOOR of its lower end), flight on, is flown from
  * within HOP_TAKE_OFF (flat) of its take-off: a hop (hop_ahead()) */
 #define HOP_LEAST       (0.8f)
+/* ... and at most this long (a jump link spans 5 m at most; a hall's
+ * leg whose middle projected on no floor was flown 32 m in Woodborne) */
+#define HOP_MOST        (6.0f)
+/* M24: no route while the dungeon moves: stood at most this long (seconds) */
+#define MOVE_WAIT       (20.0)
 #define HOP_FLOOR       (1.0f)
 #define HOP_TAKE_OFF    (1.2f)
 /* ... landed within HOP_LAND (flat) of the landing, at its height; at
@@ -433,6 +438,7 @@ struct _LfAgent {
 	gdouble        fly_still;      /* seconds the flight came no nearer */
 	guint          fly_replans;    /* flights planned again for a stall, this goal */
 	gboolean       fly_hop;        /* M24: the flight is a jump link's hop (hop_ahead()) */
+	gdouble        move_wait;      /* M24: seconds stood with no route while the dungeon moves */
 	gfloat         hop_from[3];    /* where the last hop started */
 	guint          hop_tries;      /* hops from there */
 	gfloat         swim_to;
@@ -575,6 +581,7 @@ begin(
 	self->fly_cast = 0.0;
 	self->fly_replans = 0;
 	self->fly_hop = FALSE;
+	self->move_wait = 0.0;
 	self->hop_tries = 0;
 	self->goal_overhead = FALSE;
 	self->retarget = 0.0;
@@ -2153,7 +2160,8 @@ hop_ahead(
 		g_debug("agent: stuck on a leap's leg at %.1f %.1f %.1f: flown", (gdouble)feet[0], (gdouble)feet[1],
 		        (gdouble)feet[2]);
 	} else {
-		if (flat_distance(from, to) < HOP_LEAST || flat_distance(feet, from) > HOP_TAKE_OFF ||
+		if (flat_distance(from, to) < HOP_LEAST || flat_distance(from, to) > HOP_MOST ||
+		    flat_distance(feet, from) > HOP_TAKE_OFF ||
 		    fabsf(feet[1] - from[1]) > STEP_HEIGHT)
 			return FALSE;
 		/* the floor under the leg's middle: none, or under the lower end */
@@ -3021,12 +3029,18 @@ follow(
 	if (!self->path_direct && self->path == NULL) {
 		/* M24: a mechanism may open the way: a lever is walked to and
 		 * used, then the goal planned again (MECH_TRIES a goal) */
-		/* the planner waits while the dungeon moves (a lift settling) */
-		if (!self->in_mech && !self->mech_planned && lf_session_get_action_system(self->session) != NULL &&
-		    lf_action_system_get_moving_count(lf_session_get_action_system(self->session)) > 0) {
+		/* the planner waits while the dungeon moves (a lift settling);
+		 * M24: so does the rest, MOVE_WAIT at most at a time (Woodborne
+		 * Hall: on a lift still rising the old lever search sent the
+		 * walker to a lever far off, and the goal failed "no path") */
+		if (!self->in_mech && lf_session_get_action_system(self->session) != NULL &&
+		    lf_action_system_get_moving_count(lf_session_get_action_system(self->session)) > 0 &&
+		    (!self->mech_planned || self->move_wait < MOVE_WAIT)) {
+			self->move_wait += delta;
 			stand(self);
 			return FALSE;
 		}
+		self->move_wait = 0.0;
 		/* M24: flight on, where nothing else reaches; never while the
 		 * dungeon moves (Woodborne Hall: a flight planned from a lift
 		 * still rising landed on a dead end, and the walk failed "no
