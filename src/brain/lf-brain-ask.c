@@ -399,9 +399,13 @@ ask_objective(
 	}
 	answer = lf_brain_ask_sync(self, "objective", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "next") : NULL;
+	/* no answer (the provider refused: out of credits, r187): the first
+	 * open objective of the list, which leaves out S0000999's courts
+	 * stalled on, so the courts are still tried in turn (the ranking
+	 * alone took Lhotun every time, and the story waited on Medora) */
 	if (pick == NULL) {
-		g_message("brain: objective: %s; the work first then", error != NULL ? error->message : "no answer");
-		return;
+		g_message("brain: objective: %s; the first open one then", error != NULL ? error->message : "no answer");
+		pick = g_ptr_array_index(options, 0);
 	}
 	g_hash_table_replace(judgments->picks, g_strdup(key), g_strdup(pick));
 	g_message("brain: %s: next '%s'", quest->title, pick);

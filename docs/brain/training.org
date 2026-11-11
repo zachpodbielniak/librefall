@@ -66,7 +66,7 @@ What the first rounds taught the brain (each a change in the code, kept by =test
 - a fight that times out marks its kind as immune to blades (spells next, the model naming the spell), one that finds nothing marks its foe as out of reach;
 - only waits that ran count toward a stall, and the goal moving on starts the count over;
 - the certifications play the guilds with the new game's own character: re-creating it with first biography answers cost the Fighters Guild's reputation.
-- the quest log's waypoint leads to the nearest objective with a site, the questor in town: the brain chooses the objective (the model, else the work first) and tells the log;
+- the quest log's waypoint leads to the nearest objective with a site, the questor in town: the brain chooses the objective (the model; with no answer, the first open one of the list, which leaves out S0000999's courts stalled on, so the courts are still tried in turn: r187 ran with the provider out of credits, and the ranking alone sent every seed to Lhotun while the story waited on Medora) and tells the log;
 - the control layer's =activate= on a person opened the talk without the NPC manager's click a quest waits for (fixed in the control layer);
 - quest items lie in their own containers at item markers: taken by the container's id at the waypoint's target;
 - a weapon that cannot hurt a kind (=MinMetalToHit=) is the game's rule, read from the foe, not guessed from a fight that ran out; fists need no metal;
