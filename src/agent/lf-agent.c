@@ -186,7 +186,7 @@
 /* M24: the mechanism planner (lf-agent-mechanisms.c): the meshes one
  * search may bake; seconds the walker keeps walking onto a trigger the
  * feet set off before it gives up on it */
-#define MECH_PLAN_BAKES (160u)
+#define MECH_PLAN_BAKES (64u)
 /* ... and the plans a goal may drop when the walk to a use lost its
  * route (a climb let go, a trap's fall): the planner runs again from
  * where the walker landed */
