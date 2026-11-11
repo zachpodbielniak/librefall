@@ -2807,15 +2807,12 @@ reachable_way(
 	LfSceneObject *object;
 
 	/* the mesh's own links: the strict pass walks only; the lax one
-	 * also leaps; never a one-way drop or a long fall, which an approach
-	 * to a person does not take and which may leave the player no way
-	 * back, nor a jump link (M24, v0.25.3: baked since, they are a
-	 * flying player's alone; Woodborne Hall's parchment was put in a
-	 * pocket 12.8 m up that no walk reaches) */
-	if (load_id == LF_NAV_MESH_DROP_ID || lf_nav_mesh_decode_fall(load_id, NULL) ||
-	    lf_nav_mesh_decode_jump(load_id, NULL, NULL))
+	 * also leaps and jumps; never a one-way drop or a long fall, which
+	 * an approach to a person does not take and which may leave the
+	 * player no way back */
+	if (load_id == LF_NAV_MESH_DROP_ID || lf_nav_mesh_decode_fall(load_id, NULL))
 		return FALSE;
-	if (load_id == LF_NAV_MESH_LEAP_ID)
+	if (load_id == LF_NAV_MESH_LEAP_ID || lf_nav_mesh_decode_jump(load_id, NULL, NULL))
 		return query->locks;
 	object = scene != NULL ? lf_scene_find_object(scene, load_id) : NULL;
 
