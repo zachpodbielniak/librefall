@@ -168,11 +168,13 @@
  * (find_mechanism()): at most MECH_TRIES levers or buttons a goal,
  * each used within MECH_REACH (its middle, flat; the activation reaches
  * 3.2 m) and waited for while
- * the dungeon moves, at most MECH_WAIT seconds; a lever's chain is
- * followed MECH_HOPS objects deep */
+ * the dungeon moves, at most MECH_WAIT seconds (60 since v0.25.3: a
+ * lift called down 32 m in Woodborne Hall still moved after 15, and the
+ * ride's use on it did nothing); a lever's chain is followed MECH_HOPS
+ * objects deep */
 #define MECH_TRIES (4)
 #define MECH_REACH (2.6f)
-#define MECH_WAIT  (15.0)
+#define MECH_WAIT  (60.0)
 #define MECH_HOPS  (16)
 #define MECH_DEPTH (7.0f)
 
@@ -272,6 +274,9 @@ near_in_sight(
 #define FLY_HOP_TRIES      (4u)
 #define FLY_HOP_GAIN       (5.0f)
 #define FLY_HOPS           (12u)
+/* ... a landing with no route on to the goal is passed over, at most
+ * this many of them a flight */
+#define FLY_HOP_DEAD_ENDS  (32u)
 /* ... and the flight's spell takes hold within this (seconds) */
 #define FLY_CAST_WAIT      (3.0)
 #define FLY_REACH       (0.8f)
@@ -2619,9 +2624,12 @@ plan_flight(
 	LfWorld *world = agent_world(self);
 	LfCollisionWorld *collision;
 	LfNavigator *grid;
+	DoorQuery doors;
 	gfloat feet[3];
 	gfloat target[3];
 	gfloat *points;
+	guint dead_ends = 0;
+	guint first_dead = G_MAXUINT;
 	guint n;
 
 	self->fly_tried = TRUE;
@@ -2630,6 +2638,13 @@ plan_flight(
 	lf_session_get_player_position(self->session, feet);
 	memcpy(target, goal, sizeof(target));
 	grid = lf_navigator_ensure_for_world(world, &error);
+	memset(&doors, 0, sizeof(doors));
+	doors.scene = lf_world_get_scene(world);
+	doors.session = self->session;
+	doors.actions = lf_session_get_action_system(self->session);
+	doors.leaps = TRUE;
+	doors.drops = one_way_ok(self);
+	doors.jumps = TRUE;
 	if (grid != NULL && !lf_navigator_project_near(grid, goal, NULL, GOAL_NEAR_RADIUS, target))
 		memcpy(target, goal, sizeof(target));
 	target[1] += 0.1f;
@@ -2694,7 +2709,35 @@ plan_flight(
 					if (best == G_MAXUINT)
 						break;
 					reached[best] = FALSE;
+					/* M24: a landing the walk goes on from to the goal (in
+					 * Woodborne Hall the floor nearest the knight lay 6 m
+					 * under his room with no way up, and the walk stuck
+					 * there): no route from it, the next one */
+					{
+						g_autofree gfloat *onward = NULL;
+						guint n_onward;
+						gfloat at[3];
+
+						memcpy(at, &g_array_index(floors, gfloat, best * 3), sizeof(at));
+						at[1] -= 0.1f;
+						onward = lf_navigator_find_path(grid, at, goal, 0, door_links, &doors, NULL, &n_onward, NULL);
+						if (onward == NULL && flat_distance(at, goal) > GOAL_NEAR_RADIUS &&
+						    ++dead_ends <= FLY_HOP_DEAD_ENDS) {
+							if (first_dead == G_MAXUINT)
+								first_dead = best;
+							k--;
+							continue;
+						}
+					}
 					memcpy(target, &g_array_index(floors, gfloat, best * 3), sizeof(target));
+					points = lf_flight_path_find(collision, feet, target, LF_PLAYER_MOTOR_RADIUS,
+					                             LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, FLY_SEARCH, &n, NULL);
+				}
+				/* every landing a dead end: the nearest the goal still
+				 * (the Mantellan Crux: no floor a flight reaches has a
+				 * route on, and a hop is how its search goes on) */
+				if (points == NULL && first_dead != G_MAXUINT) {
+					memcpy(target, &g_array_index(floors, gfloat, first_dead * 3), sizeof(target));
 					points = lf_flight_path_find(collision, feet, target, LF_PLAYER_MOTOR_RADIUS,
 					                             LF_PLAYER_MOTOR_STANDING_HEIGHT, 0.0f, FLY_SEARCH, &n, NULL);
 				}
