@@ -3027,8 +3027,14 @@ follow(
 			stand(self);
 			return FALSE;
 		}
-		/* M24: flight on, where nothing else reaches */
-		if (!self->in_mech && !self->fly_tried && (gap_flight(self, goal) || plan_flight(self, goal)))
+		/* M24: flight on, where nothing else reaches; never while the
+		 * dungeon moves (Woodborne Hall: a flight planned from a lift
+		 * still rising landed on a dead end, and the walk failed "no
+		 * path" where the ride's top had a route) */
+		if (!self->in_mech && !self->fly_tried &&
+		    (lf_session_get_action_system(self->session) == NULL ||
+		     lf_action_system_get_moving_count(lf_session_get_action_system(self->session)) == 0) &&
+		    (gap_flight(self, goal) || plan_flight(self, goal)))
 			return FALSE;
 		if (!self->in_mech && self->mech_tries < MECH_TRIES &&
 		    (find_open_gap(self, goal) || find_mechanism(self, goal)))
