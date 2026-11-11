@@ -14,7 +14,7 @@ The model is asked only what reading the game's text decides (=lf-brain-ask.c=).
 | =prompt= | Noul "should the player answer yes?" over the prompt's own words and the goal | a quest's yes/no question is on the screen | yes from 0.5 | yes |
 | =crime= | Choice: pickpocketing, murder, none | a guild that finds the player is the goal, before its letter | the crime committed; none fails the goal | asked again |
 | =flee= | Noul "too strong to fight on?" | foes near, health under 50 %, inside, out of god mode | flight from 0.7 | fight |
-| =objective= | Choice of the run's open objectives with a site, with its title and journal | a run has two or more | the objective played next (=lf_quest_guidance_set_objective()=) | the first open one of the list (S0000999's courts stalled on left out) |
+| =objective= | Choice of the run's open objectives with a site, with its title and journal | a run has two or more | the objective played next (=lf_quest_guidance_set_objective()=) | the open one stalled on least (S0000999's courts: asked again at each new stall) |
 | =spell= | Choice of the spellbook's spells and none | the nearest foe's kind needs a metal the weapon is not | the spell cast at it | none: fists |
 | =offer= | Noul "does this work serve the goal?" | (=lf_brain_ask_offer()=, for offers with text) | taken from 0.5 | taken |
 | =reply= | Choice of the answers the game takes, else yes and no, less those it refused for this question | a typed answer is asked for (a riddle at a door, a guard's terms) | the answer typed; refused, it is struck off and the question asked again when it comes back (Shedungent's "Command me and entry shall be yours": "shut up") | the first left |

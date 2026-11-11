@@ -371,7 +371,11 @@ ask_objective(
 			    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) >= LF_BRAIN_STALLS_SWITCH)
 				continue;
 			g_ptr_array_add(options, (gpointer)quest->objs[i].text);
-			g_string_append_printf(signature, "%s\n", quest->objs[i].text);
+			/* the stalls too: a court stalled on again asks again (the
+			 * list alone stays the same once every court has stalled) */
+			g_string_append_printf(signature, "%s %u\n", quest->objs[i].text,
+			                       memory != NULL ?
+			                       GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) : 0);
 		}
 		/* one left: it is the pick, no question */
 		if (pass == 0 && options->len == 1 && quest->n_objs > 1) {
@@ -399,13 +403,27 @@ ask_objective(
 	}
 	answer = lf_brain_ask_sync(self, "objective", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "next") : NULL;
-	/* no answer (the provider refused: out of credits, r187): the first
-	 * open objective of the list, which leaves out S0000999's courts
-	 * stalled on, so the courts are still tried in turn (the ranking
-	 * alone took Lhotun every time, and the story waited on Medora) */
+	/* no answer (the provider refused: out of credits, r187): the open
+	 * objective stalled on least, the list's first of those, so S0000999's
+	 * courts are tried in turn and come round again (the ranking alone
+	 * took Lhotun every time and the story waited on Medora; the list's
+	 * first alone, once every court had stalled, never went back to
+	 * Medora when her powder was ready, r188) */
 	if (pick == NULL) {
-		g_message("brain: objective: %s; the first open one then", error != NULL ? error->message : "no answer");
-		pick = g_ptr_array_index(options, 0);
+		guint least = G_MAXUINT;
+
+		for (i = 0; options->pdata[i] != NULL; i++) {
+			g_autofree gchar *stall_key = g_strdup_printf("stall:%s", (const gchar *)options->pdata[i]);
+			guint stalls = memory != NULL ?
+			               GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) : 0;
+
+			if (stalls < least) {
+				least = stalls;
+				pick = options->pdata[i];
+			}
+		}
+		g_message("brain: objective: %s; the open one stalled on least then ('%s')",
+		          error != NULL ? error->message : "no answer", pick);
 	}
 	g_hash_table_replace(judgments->picks, g_strdup(key), g_strdup(pick));
 	g_message("brain: %s: next '%s'", quest->title, pick);
