@@ -54,6 +54,7 @@ In a windowed game a question holds the frame for its round trip (about 230 ms o
 | loot | after a fight, bodies or piles within 10 m (twice at most) | =LOOT= |
 | rest | health under 40 %, out of god mode | =REST= until healed |
 | letters | a quest item carried and not read | =READ= (the inventory's use) |
+| a global's setter | in a dungeon, an action object setting a global variable that is not set and that a running quest's =global-var= task mirrors (=sense_global_setter()=; one that failed is not tried again) | =USE= it: =approach= (1500 s: Lysandus' Tomb's way is a teleporter, two lifts, two levers and a fall) and =activate= (M24, v0.25.3: S0000022's coffin, global 43; the guidance's =go-to= the tomb brought the brain there, [[file:../quests/guidance.org][quests/guidance.org]]) |
 | stuck | the same failure 40 times in a row | =FAIL= |
 | stalled | 90 game days (a guild run given up waits out its clock, often longer than 45 days; or 400 waits; a wait while the goal's run is under way waits for its clock and does not count) without the goal moving on | =FAIL= |
 | foes about | a rest or a trip was refused for foes about, in a town | =ENTER= a tavern, =WAIT= there (three hours, or to 7:00 by night) |

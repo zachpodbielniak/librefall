@@ -941,6 +941,10 @@ ended(
 		memory->seek_unlock = FALSE;
 	if (action->kind == LF_BRAIN_ACTION_UNLOCK)
 		g_hash_table_add(memory->asked, g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)action->number));
+	/* M24: a global's setter that failed (no way there, nothing set) is
+	 * tried once; the quest's clock or a later visit decides */
+	if (action->kind == LF_BRAIN_ACTION_USE && error != NULL)
+		g_hash_table_add(memory->asked, g_strdup_printf("use:%" G_GUINT64_FORMAT, (guint64)action->number));
 	/* the building last entered; walled in since (its exit let the
 	 * player out into a closed yard: The Feather and Goat in Daggerfall,
 	 * the nearest tavern to the castle, every night), never again */

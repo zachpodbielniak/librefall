@@ -1692,6 +1692,17 @@ lf_brain_act(
 		push_command(hands, "activate", params_string("id", id));
 		break;
 	}
+	case LF_BRAIN_ACTION_USE: {
+		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
+		JsonObject *params = params_string("what", id);
+
+		/* the way may be long (Lysandus' Tomb: a teleporter, two lifts,
+		 * two levers and a fall, about five minutes of play) */
+		json_object_set_double_member(params, "timeout", LF_BRAIN_USE_TIMEOUT);
+		push_command(hands, "approach", params);
+		push_command(hands, "activate", params_string("id", id));
+		break;
+	}
 	case LF_BRAIN_ACTION_SURRENDER:
 		push_internal(hands, "surrender", step_surrender, NULL, action->number);
 		break;

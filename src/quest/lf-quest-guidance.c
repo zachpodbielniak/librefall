@@ -879,6 +879,51 @@ objective_for(
 }
 
 /*
+ * global_place_objective:
+ * M24: a run waiting on a global variable (a GLOBAL_VAR task not set)
+ * with a dungeon or a location's exterior among its usable places: a
+ * GO_TO the first such place's dungeon (the global's setter is an RDB
+ * action object), the task the global's.  NULL otherwise.
+ */
+static LfQuestObjective *
+global_place_objective(
+	LfQuestMachine *machine,
+	LfQuestRun     *run
+){
+	LfQuestObjective *o;
+	const LfQuestTask *waits = NULL;
+	guint task;
+	guint r;
+
+	for (task = 0; task < lf_quest_get_task_count(run->quest) && waits == NULL; task++) {
+		const LfQuestTask *record = lf_quest_get_task(run->quest, task);
+
+		if (record != NULL && record->kind == LF_QUEST_TASK_GLOBAL_VAR && record->global_var >= 0 &&
+		    !run->tasks[task].dropped && !lf_quest_machine_task_get(machine, run, task))
+			waits = record;
+	}
+	if (waits == NULL)
+		return NULL;
+	for (r = 0; r < lf_quest_get_resource_count(run->quest); r++) {
+		if (!resource_usable(run, (gint)r, LF_QUEST_RESOURCE_PLACE) || !run->resources[r].bound ||
+		    (run->resources[r].binding.site_kind != LF_QUEST_SITE_DUNGEON &&
+		     run->resources[r].binding.site_kind != LF_QUEST_SITE_EXTERIOR))
+			continue;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_GO_TO);
+		o->task = g_strdup(waits->name);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, r)->name);
+		o->target_name = g_strdup(resource_name(run, (gint)r));
+		place_site(run, (gint)r, &o->site);
+		/* a location's exterior (L.00 of S0000022 binds the tomb's): its
+		 * dungeon, where every RDB action object, the global's setter
+		 * among them, stands */
+		o->site.site_kind = LF_QUEST_SITE_DUNGEON;
+		return o;
+	}
+	return NULL;
+}
+
+/*
  * collect:
  * lf_quest_objectives_collect() with the tasks the guidance saw set
  * ("uid:task index" keys, nullable): a "pc at" whose task was ever set
@@ -914,6 +959,19 @@ collect(
 				lf_quest_objective_free(o);
 				continue;
 			}
+			word_objective(o);
+			g_ptr_array_add(out, o);
+		}
+	}
+	/* M24: nothing else asked, and the quest waits on a global variable
+	 * a dungeon of its own sets (S0000022 after Medora's powder: "find
+	 * his tomb and use it"; global 43, set by the coffin's action in
+	 * Lysandus' Tomb, place L.00): a GO_TO there, where the player finds
+	 * what sets it */
+	if (out->len == 0) {
+		LfQuestObjective *o = global_place_objective(machine, run);
+
+		if (o != NULL) {
 			word_objective(o);
 			g_ptr_array_add(out, o);
 		}

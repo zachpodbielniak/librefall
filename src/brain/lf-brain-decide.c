@@ -119,7 +119,7 @@ lf_brain_memory_tries(
 static const gchar *const action_nicks[] = {
 	"none", "chargen", "reload", "answer", "fight", "cast", "bare", "equip", "flee", "rest", "loot", "read", "leave",
 	"travel", "wait", "enter", "join", "ask-work", "follow", "meet", "take", "defeat", "drop",
-	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "human-form", "recall", "choose", "deposit", "done", "fail"
+	"crime", "focus", "summon", "unlock", "reply", "surrender", "court", "train", "donate", "sell", "borrow", "buy-spell", "cure", "buy-weapon", "human-form", "recall", "choose", "deposit", "use", "done", "fail"
 };
 
 const gchar *
@@ -1904,6 +1904,14 @@ lf_brain_decide(
 	if (memory->seek_unlock && facts->unlocker != 0) {
 		decide(action, LF_BRAIN_ACTION_UNLOCK, NULL, NULL, facts->unlocker, "what opens the locked door near");
 		return "unlock";
+	}
+
+	/* --- M24: in a dungeon of a quest waiting on a global variable, the
+	 * object that sets it (Lysandus' coffin, global 43, the powder used
+	 * on it: S0000022's "find his tomb and use it") --- */
+	if (facts->global_setter != 0) {
+		decide(action, LF_BRAIN_ACTION_USE, NULL, NULL, facts->global_setter, "what the quest waits on here");
+		return "use";
 	}
 
 	/* --- waits that never end (foes about for good, news that never

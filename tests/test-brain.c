@@ -1374,6 +1374,28 @@ test_disease_cure(
 }
 
 /* a foe the weapon cannot hurt (a wraith: silver): a better weapon by day */
+/* M24: in a dungeon whose object sets a global a running quest waits on
+ * (Lysandus' coffin, global 43), the brain goes and uses it, ahead of
+ * the quest's own step; a dying player rests first */
+static void
+test_global_setter(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.global_setter = 933058239687499934;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_USE);
+	g_assert_cmpint(f->action.number, ==, 933058239687499934);
+	g_assert_cmpstr(lf_brain_action_kind_nick(LF_BRAIN_ACTION_USE), ==, "use");
+	f->facts.health = 0.2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_REST);
+	f->facts.health = 1.0;
+	f->facts.global_setter = 0;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_USE);
+}
+
 static void
 test_better_weapon(
 	Fx            *f,
@@ -1853,6 +1875,7 @@ main(
 	g_test_add("/brain/beast-and-walled-in", Fx, NULL, fx_setup, test_beast_and_walled_in, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
+	g_test_add("/brain/global-setter", Fx, NULL, fx_setup, test_global_setter, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
 	g_test_add("/brain/chapter-before-level-work", Fx, NULL, fx_setup, test_chapter_before_level_work, fx_teardown);
 	g_test_add("/brain/chapter-foe-out-of-level", Fx, NULL, fx_setup, test_chapter_foe_out_of_level, fx_teardown);

@@ -968,6 +968,61 @@ sense_unlocker(
 	}
 }
 
+/*
+ * sense_global_setter:
+ * M24: in a dungeon, an action object whose action sets a global
+ * variable that is not set and that a running quest's GLOBAL_VAR task
+ * mirrors (Lysandus' coffin, global 43, which S0000022 waits on after
+ * Medora's powder), not tried in vain before.  Into facts->global_setter.
+ */
+static void
+sense_global_setter(
+	LfBrain      *self,
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfWorld *world = lf_session_get_world(session);
+	LfQuestMachine *machine = lf_session_get_quest_machine(session);
+	LfBrainMemory *memory = lf_brain_get_memory(self);
+	g_autoptr(GArray) refs = NULL;
+	guint i;
+
+	if (world == NULL || machine == NULL || facts->space != LF_SPACE_DUNGEON)
+		return;
+	refs = lf_script_world_collect_objects(world, -1);
+	for (i = 0; i < refs->len && facts->global_setter == 0; i++) {
+		LfScriptObjectRef *ref = &g_array_index(refs, LfScriptObjectRef, i);
+		const LfSceneObjectAction *act = lf_scene_object_get_action(ref->object);
+		g_autofree gchar *key = NULL;
+		guint q;
+
+		if (act == NULL || act->kind != LF_ACTION_KIND_SET_GLOBAL_VAR || act->magnitude < 0 ||
+		    act->magnitude >= LF_QUEST_GLOBAL_VAR_COUNT || lf_quest_machine_get_global(machine, act->magnitude))
+			continue;
+		key = g_strdup_printf("use:%" G_GUINT64_FORMAT, (guint64)lf_scene_object_get_load_id(ref->object));
+		if (g_hash_table_contains(memory->asked, key))
+			continue;
+		/* a running quest waits on it */
+		for (q = 0; q < facts->n_quests; q++) {
+			LfQuest *quest = lf_quest_machine_get_quest(machine, facts->quests[q].uid);
+			guint t;
+
+			if (quest == NULL)
+				continue;
+			for (t = 0; t < lf_quest_get_task_count(quest); t++) {
+				const LfQuestTask *task = lf_quest_get_task(quest, t);
+
+				if (task != NULL && task->kind == LF_QUEST_TASK_GLOBAL_VAR && task->global_var == act->magnitude) {
+					facts->global_setter = (gint64)lf_scene_object_get_load_id(ref->object);
+					break;
+				}
+			}
+			if (facts->global_setter != 0)
+				break;
+		}
+	}
+}
+
 /* =========================================================================
  * The facts
  * ========================================================================= */
@@ -1110,6 +1165,7 @@ lf_brain_sense(
 		}
 	}
 	sense_unlocker(self, session, facts);
+	sense_global_setter(self, session, facts);
 	{
 		LfBuildingKey inside;
 		LfBuildingDirectory *buildings = lf_session_get_buildings(session);

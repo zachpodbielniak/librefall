@@ -51,6 +51,10 @@ G_BEGIN_DECLS
 /* trips refused for foes about in a row, the fights past, before Recall
  * takes the player back to its anchor elsewhere */
 #define LF_BRAIN_TRIPS_BLOCKED_RECALL (6)
+
+/* M24: the walk to a quest's global setter (LF_BRAIN_ACTION_USE), seconds:
+ * Lysandus' Tomb's way is about five minutes of play */
+#define LF_BRAIN_USE_TIMEOUT (1500.0)
 /* the purse kept when the rest goes to the bank for a weapon's weight
  * (400 pieces a kilogram: 13 785 gold weighed 34 kg, and the mithril
  * weapon a Lich needed did not fit) */
@@ -287,6 +291,7 @@ typedef struct {
 	gchar   *message;         /* the newest quest message shown, "" */
 	gchar    question[640];   /* a question waiting for a typed answer (a guard's terms, a riddle), "" */
 	gint64   unlocker;        /* an action object near whose chain opens a locked door, 0 none */
+	gint64   global_setter;   /* M24: in a dungeon, the action object setting a global a running quest waits on, 0 none */
 	gboolean surrender;       /* a guard asks "do you surrender?" */
 	gboolean court;           /* the player stands in court */
 	gboolean pursued;         /* the town's guards pursue the player for a crime */
@@ -440,6 +445,7 @@ typedef enum {
 	LF_BRAIN_ACTION_RECALL,    /* cast Recall (target the book's spell): number 0 for the anchor, 1 back to it */
 	LF_BRAIN_ACTION_CHOOSE,    /* a Teleport cast's choice: number 0 the anchor here, 1 back to it */
 	LF_BRAIN_ACTION_DEPOSIT,   /* gold put into the region's bank the player is in (number the gold) */
+	LF_BRAIN_ACTION_USE,       /* walk to an action object (number its id) and use it (Lysandus' coffin) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
