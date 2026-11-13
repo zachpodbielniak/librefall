@@ -1580,8 +1580,12 @@ goal_quest(
 		/* fall through */
 	case LF_BRAIN_GOAL_DAEDRA:
 	case LF_BRAIN_GOAL_PLAY:
-		/* the focus, else the first run of the log with an objective */
-		if (facts->focus != 0 && (quest = quest_by_uid(facts, facts->focus)) != NULL)
+		/* the focus, else the first run of the log with an objective
+		 * (a focus with nothing to do is passed over: S0000015, its diary
+		 * given, waits on two other chapters' globals, and the story
+		 * waited on it while S0000999's courts gave none) */
+		if (facts->focus != 0 && (quest = quest_by_uid(facts, facts->focus)) != NULL &&
+		    (quest->has_objective || goal->kind == LF_BRAIN_GOAL_DAEDRA || goal->kind == LF_BRAIN_GOAL_PLAY))
 			return quest;
 		for (i = 0; i < facts->n_quests; i++)
 			if (facts->quests[i].has_objective)
