@@ -136,6 +136,9 @@
 
 /* the agent opens a door or the exit within this distance of it */
 #define DOOR_REACH (2.0f)
+/* M24: the spot in front of a door the walk came over the top of
+ * (door_front(), DOOR_FRONT out along its normal) is reached within this */
+#define DOOR_FRONT_REACH (0.3f)
 
 /* M24: a flight to a door high on its wall ends this far out from it */
 #define DOOR_FRONT (1.0f)
@@ -3344,6 +3347,58 @@ exit_door(
 }
 
 /*
+ * door_front:
+ * The spot DOOR_FRONT in front of the static door whose centre is
+ * nearest @door (centre + normal * DOOR_FRONT, the door's arrival rule),
+ * at the centre's height.  Outside the door is in the scene of the
+ * waypoint's map pixel (@map_x, @map_y; a pixel's scene is local to its
+ * origin), elsewhere in the space's own scene.  FALSE without a static
+ * door there.
+ */
+static gboolean
+door_front(
+	LfAgent      *self,
+	gint          map_x,
+	gint          map_y,
+	const gfloat *door,
+	gfloat       *out
+){
+	LfWorld *world;
+	LfOverworld *overworld;
+	LfScene *scene;
+	LfSceneObject *object;
+	gfloat origin[3] = { 0.0f, 0.0f, 0.0f };
+	gfloat local[3];
+	gfloat centre[3];
+	gfloat normal[3];
+
+	world = agent_world(self);
+	if (world == NULL)
+		return FALSE;
+	scene = NULL;
+	overworld = lf_world_get_overworld(world);
+	if (lf_world_get_space(world) == LF_SPACE_EXTERIOR && overworld != NULL && map_x >= 0 && map_y >= 0) {
+		scene = lf_overworld_get_pixel_scene(overworld, map_x, map_y);
+		if (scene != NULL && !lf_overworld_get_pixel_scene_origin(overworld, map_x, map_y, origin))
+			scene = NULL;
+	} else {
+		scene = lf_world_get_scene(world);
+	}
+	if (scene == NULL)
+		return FALSE;
+	local[0] = door[0] - origin[0];
+	local[1] = door[1] - origin[1];
+	local[2] = door[2] - origin[2];
+	object = lf_scene_find_closest_static_door(scene, local, -1);
+	if (object == NULL || !lf_scene_object_get_static_door_world(object, centre, normal))
+		return FALSE;
+	out[0] = origin[0] + centre[0] + normal[0] * DOOR_FRONT;
+	out[1] = origin[1] + centre[1];
+	out[2] = origin[2] + centre[2] + normal[2] * DOOR_FRONT;
+	return TRUE;
+}
+
+/*
  * go_through:
  * Within DOOR_REACH of @door: face its middle and activate.  TRUE when
  * the activation changed the space (the caller then continues there),
@@ -3539,6 +3594,7 @@ tick_waypoint(
 	LfSpace space;
 	gfloat feet[3];
 	gfloat door[3];
+	gfloat front[3];
 
 	guidance = lf_quest_guidance_get_for_session(self->session);
 	if (guidance == NULL) {
@@ -3596,6 +3652,17 @@ tick_waypoint(
 			if (self->fly_points == NULL && !self->fly_tried && door[1] > feet[1] + STEP_HEIGHT &&
 			    fly_to_door(self, feet, door))
 				return;
+			/* M24: the feet over the door's middle: the walk came over
+			 * the entrance's own model (The Masoleum of Inverivaran's
+			 * mound, Hircine's wereboar, r195) and the look down at the
+			 * door hits the ground the player stands on.  The spot in
+			 * front of the door, out along its normal, is walked to,
+			 * and the door is opened from there */
+			if (feet[1] > door[1] && door_front(self, waypoint->map_x, waypoint->map_y, door, front) &&
+			    flat_distance(feet, front) > DOOR_FRONT_REACH) {
+				follow(self, front, DOOR_FRONT_REACH, FALSE, delta);
+				return;
+			}
 			follow(self, door, 0.6f, FALSE, delta);
 			return;
 		}
