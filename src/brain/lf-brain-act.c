@@ -1946,6 +1946,28 @@ lf_brain_act_poll(
 					hands->call = NULL;
 					g_object_unref(failed);
 					continue;
+				} else if (hands->retries < 3 &&
+				           lf_world_get_space(lf_session_get_world(lf_brain_get_session(self))) !=
+				           LF_SPACE_EXTERIOR) {
+					/* still refused in a dungeon or a building: its
+					 * hostiles count through the walls (a werewolf's full
+					 * moon in Castle Wayrest, its guards about, stood the
+					 * hours out in real time, two game hours in ten
+					 * minutes); out on foot, then the rest again, once */
+					LrgCommandCall *failed = hands->call;
+					BrainStep *out = g_new0(BrainStep, 1);
+					BrainStep *again = g_new0(BrainStep, 1);
+
+					hands->retries = 3;
+					out->name = g_strdup("exit");
+					out->optional = TRUE;
+					again->name = g_strdup("rest");
+					again->params = json_object_ref(lrg_command_call_get_params(failed));
+					g_queue_push_head(&hands->steps, again);
+					g_queue_push_head(&hands->steps, out);
+					hands->call = NULL;
+					g_object_unref(failed);
+					continue;
 				} else {
 					BrainStep *stand = g_new0(BrainStep, 1);
 
