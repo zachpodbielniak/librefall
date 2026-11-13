@@ -193,6 +193,7 @@ typedef struct {
 	gboolean             sited;      /* the log knows where */
 	gint                 total;      /* what its progress counts to (a level to reach), -1 */
 	gboolean             undone;     /* a delivery whose item is not carried: nothing to do for it yet */
+	gboolean             taken;      /* a delivery whose run gave its item to another already: never made */
 } LfBrainObjective;
 
 /*

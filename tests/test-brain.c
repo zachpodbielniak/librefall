@@ -1736,6 +1736,17 @@ test_pick_objective(void)
 	/* only such a delivery: it all the same */
 	quest.objs[0].sited = FALSE;
 	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, 1);
+	/* one delivery of the item made, the others are choices not taken:
+	 * never picked, the pick nothing at all (S0000015's diary went on
+	 * from Barenziah to Aubk-i, and the chapter ended without the curse
+	 * lifted) */
+	memset(&quest, 0, sizeof quest);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Medora", "Medora", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Queen Aubk-i", "Queen Aubk-i", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Aubk-i", NULL), ==, 1);
+	quest.objs[0].taken = TRUE;
+	quest.objs[1].taken = TRUE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Aubk-i", NULL), ==, -1);
 }
 
 /* =========================================================================

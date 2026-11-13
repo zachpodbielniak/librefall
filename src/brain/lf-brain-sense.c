@@ -542,6 +542,33 @@ sense_quests(
 				quest->holds_item = TRUE;
 			facts->quest_foe_metal = MAX(facts->quest_foe_metal, quest_foe_metal(session, row->uid, objective));
 		}
+		/* deliveries of one item to several people are choices, not a
+		 * list: one of them gone from the log while the item is still
+		 * carried was made, and the others are never made (S0000015's
+		 * diary went to Queen Barenziah, which lifts the curse, then on
+		 * to Medora, Akorithi and Aubk-i, whose turn ends the chapter
+		 * without the curse lifted, and the story stopped) */
+		{
+			g_autofree gchar *count_key = g_strdup_printf("deliveries:%" G_GUINT64_FORMAT, row->uid);
+			g_autofree gchar *made_key = g_strdup_printf("delivered:%" G_GUINT64_FORMAT, row->uid);
+			guint deliveries = 0;
+			guint before;
+
+			for (j = 0; j < quest->n_objs; j++)
+				if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_DELIVER)
+					deliveries++;
+			before = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key));
+			if (quest->holds_item && before > deliveries && deliveries > 0 &&
+			    !g_hash_table_contains(memory->asked, made_key)) {
+				g_message("brain: %s: a delivery was made, the others (%u) are not", quest->title, deliveries);
+				g_hash_table_add(memory->asked, g_strdup(made_key));
+			}
+			g_hash_table_replace(memory->bare_tries, g_steal_pointer(&count_key), GUINT_TO_POINTER(deliveries));
+			if (g_hash_table_contains(memory->asked, made_key))
+				for (j = 0; j < quest->n_objs; j++)
+					if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_DELIVER)
+						quest->objs[j].taken = TRUE;
+		}
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
 			const gchar *pick = judgments != NULL && judgments->picks != NULL ?
@@ -549,6 +576,16 @@ sense_quests(
 			gint chosen = lf_brain_pick_objective(quest, pick, memory->goal_uid == row->uid ? memory->questor : NULL);
 
 			lf_quest_guidance_set_objective(guidance, row->uid, chosen >= 0 ? quest->objs[chosen].text : NULL);
+			/* nothing left but deliveries already decided: nothing to do */
+			if (chosen < 0 && quest->n_objs > 0) {
+				gboolean all_taken = TRUE;
+
+				for (j = 0; j < quest->n_objs; j++)
+					if (!quest->objs[j].taken && quest->objs[j].sited)
+						all_taken = FALSE;
+				if (all_taken)
+					quest->has_objective = FALSE;
+			}
 		}
 		waypoint = lf_quest_guidance_get_waypoint(guidance, row->uid);
 		/* the waypoint leads to the first objective with a site: that

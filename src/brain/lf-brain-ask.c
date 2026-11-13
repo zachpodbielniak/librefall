@@ -404,7 +404,7 @@ ask_objective(
 			/* a delivery without its item is no step to take yet (it
 			 * left Helseth's "meet me tomorrow" for a parchment he had
 			 * not given) */
-			if (!quest->objs[i].sited || quest->objs[i].undone ||
+			if (!quest->objs[i].sited || quest->objs[i].undone || quest->objs[i].taken ||
 			    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
 				continue;
 			/* (only S0000999's list of the courts, whose objectives stand
