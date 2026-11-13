@@ -66,7 +66,10 @@ lf_agent_edge_lean(
  * than the hand, whether it teleports the player or carries them on a
  * mover they stand on (rides: its floor is walked to exactly), and where the player
  * stands once it ran (the arrival, the top of the lift ridden, else the
- * floor it was used from).
+ * floor it was used from).  A ride stepped off on the way (step_off):
+ * the floor @off beside the shaft, walked onto as the mover passes its
+ * height (Woodborne Hall's long lift passes the corridor at 38.4 that
+ * leads to the Parchment's lift; it rests only below and above it).
  */
 typedef struct {
 	guint64  trigger;
@@ -75,6 +78,8 @@ typedef struct {
 	gboolean walk_on;
 	gboolean teleports;
 	gboolean rides;
+	gboolean step_off;
+	gfloat   off[3];
 } LfAgentMechStep;
 
 /*

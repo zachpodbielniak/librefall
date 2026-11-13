@@ -178,6 +178,11 @@
 #define MECH_TRIES (4)
 #define MECH_REACH (2.6f)
 #define MECH_WAIT  (60.0)
+/* M24: a ride left on the way (a mechanism plan's step_off): its floor
+ * is walked onto from within OFF_HEIGHT of its height, and is reached
+ * within OFF_REACH (flat) */
+#define OFF_HEIGHT (0.6f)
+#define OFF_REACH  (0.6f)
 #define MECH_HOPS  (16)
 #define MECH_DEPTH (7.0f)
 
@@ -452,6 +457,7 @@ struct _LfAgent {
 	gfloat         swim_to;
 	guint          mech_count;     /* the walk-on trigger's activations before it was walked onto */
 	gdouble        mech_onto;      /* seconds spent on a walk-on trigger */
+	gboolean       mech_off;       /* the ride under way is being stepped off (its floor beside) */
 
 	/* --- fights and loot --- */
 	LfEntity      *foe;            /* owned, nullable */
@@ -1754,6 +1760,7 @@ load_step(LfAgent *self)
 	self->mech_phase = 1;
 	self->mech_time = 0.0;
 	self->mech_onto = 0.0;
+	self->mech_off = FALSE;
 	g_debug("agent: mechanism plan: use %u of %u, %" G_GUINT64_FORMAT " from (%.1f %.1f %.1f)%s%s%s",
 	        self->mech_step + 1, self->mech_plan->len, step->trigger, (gdouble)step->stand[0],
 	        (gdouble)step->stand[1], (gdouble)step->stand[2], step->walk_on ? ", walked onto" : "",
@@ -2361,6 +2368,46 @@ follow_mechanism(
 		g_debug("agent: the gap of %" G_GUINT64_FORMAT " was not reached: used again", self->mech);
 		self->mech_phase = 3;
 		self->mech_time = 0.0;
+		return;
+	}
+	/* --- M24: a ride left on the way: as the platform passes the floor
+	 * beside the shaft (within OFF_HEIGHT of it), the feet walk onto it;
+	 * there, the next use without waiting for the mover's rest --- */
+	if (self->mech_plan != NULL &&
+	    g_array_index(self->mech_plan, LfAgentMechStep, self->mech_step).step_off) {
+		const LfAgentMechStep *step = &g_array_index(self->mech_plan, LfAgentMechStep, self->mech_step);
+
+		self->mech_time += delta;
+		if (!self->mech_off && fabsf(feet[1] - step->off[1]) < OFF_HEIGHT)
+			self->mech_off = TRUE;
+		if (self->mech_off && !(flat_distance(feet, step->off) <= OFF_REACH &&
+		                        fabsf(feet[1] - step->off[1]) < OFF_HEIGHT)) {
+			if (self->mech_time < MECH_WAIT) {
+				face(self, step->off);
+				walk_yaw(self, atan2((gdouble)(step->off[0] - feet[0]), (gdouble)(step->off[2] - feet[2])) *
+				         180.0 / G_PI, 0.0f, FALSE, FALSE);
+				return;
+			}
+		} else if (!self->mech_off && self->mech_time < MECH_WAIT) {
+			stand(self);
+			return;
+		}
+		stand(self);
+		g_debug("agent: the ride of %" G_GUINT64_FORMAT " left at (%.1f %.1f %.1f)%s", self->mech,
+		        (gdouble)feet[0], (gdouble)feet[1], (gdouble)feet[2],
+		        self->mech_time >= MECH_WAIT ? ": the floor was not reached in time" : "");
+		self->mech_off = FALSE;
+		lf_navigator_forget_for_world(world);
+		self->mech_step++;
+		if (self->mech_step < self->mech_plan->len) {
+			load_step(self);
+			reset_walker(self);
+			return;
+		}
+		g_clear_pointer(&self->mech_plan, g_array_unref);
+		self->mech = 0;
+		self->mech_phase = 0;
+		reset_walker(self);
 		return;
 	}
 	/* --- the dungeon moving --- */

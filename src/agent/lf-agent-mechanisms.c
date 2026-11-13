@@ -57,6 +57,13 @@
 #define RIDE_INSET   (1.0f)
 /* ... and the hand's reach from there (the activation reaches 3.2 m) */
 #define RIDE_REACH   (3.0f)
+/* a ride left on the way: floors beside the shaft sought every
+ * EXIT_STEP of its rise or fall, out to EXIT_OUT from the platform's
+ * middle, and none within EXIT_END of either rest (those are the rests'
+ * own floors) */
+#define EXIT_STEP    (0.8f)
+#define EXIT_END     (1.5f)
+#define EXIT_OUT     (2.4f)
 /* the floor beside a goal off the mesh (the agent's GOAL_NEAR_RADIUS) */
 #define GOAL_NEAR    (2.5f)
 /* a use's floor counts as reached within this of the feet (flat) */
@@ -113,6 +120,7 @@ typedef struct {
 	guint8    *reach;               /* per trigger: its floor (1) or its ride (2) walked to from the feet */
 	LfTransform *poses;             /* per mover: its transform in this state */
 	gboolean   quiet;               /* its use opened nothing on its own (a lever of a bank) */
+	gboolean   step_off;            /* its ride is left on the way, onto @feet */
 } Node;
 
 typedef struct {
@@ -607,12 +615,112 @@ steps_to(
 		step.walk_on = t->walk_on;
 		step.teleports = t->teleports;
 		step.rides = node->rode;
+		step.step_off = node->step_off;
+		if (node->step_off)
+			memcpy(step.off, node->feet, sizeof(step.off));
 		memcpy(step.stand, node->stand, sizeof(step.stand));
 		memcpy(step.arrive, node->feet, sizeof(step.arrive));
 		g_array_prepend_val(steps, step);
 		index = node->parent;
 	}
 	return steps;
+}
+
+/*
+ * exit_copy:
+ * A copy of the ride's state @src with the feet on @floor, a floor
+ * beside the shaft the ride passes: the same rests, doors, poses and
+ * mesh (referenced), its reach computed again from there.
+ */
+static void
+exit_copy(
+	Plan         *plan,
+	const Node   *src,
+	const gfloat *floor,
+	Node         *out
+){
+	guint n_t = MAX(plan->triggers->len, 1);
+	GHashTableIter iter;
+	gpointer id;
+
+	memset(out, 0, sizeof(*out));
+	out->rest = g_memdup2(src->rest, plan->movers->len + 1);
+	out->unlocked = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
+	g_hash_table_iter_init(&iter, src->unlocked);
+	while (g_hash_table_iter_next(&iter, &id, NULL))
+		g_hash_table_add(out->unlocked, g_memdup2(id, sizeof(guint64)));
+	memcpy(out->feet, floor, sizeof(out->feet));
+	out->parent = src->parent;
+	out->trigger = src->trigger;
+	memcpy(out->stand, src->stand, sizeof(out->stand));
+	out->depth = src->depth;
+	out->rode = TRUE;
+	out->step_off = TRUE;
+	out->mesh = src->mesh != NULL ? g_object_ref(src->mesh) : NULL;
+	out->stands = g_memdup2(src->stands, n_t * 3 * sizeof(gfloat));
+	out->has_stand = g_memdup2(src->has_stand, n_t * sizeof(gboolean));
+	out->rides = g_memdup2(src->rides, n_t * sizeof(gint));
+	out->ride_stands = g_memdup2(src->ride_stands, n_t * 3 * sizeof(gfloat));
+	out->ride_movers = g_memdup2(src->ride_movers, n_t * sizeof(gint));
+	out->reach = g_new0(guint8, n_t);
+	out->poses = g_memdup2(src->poses, MAX(plan->movers->len, 1) * sizeof(LfTransform));
+	compute_reach(plan, out);
+}
+
+/*
+ * ride_exits:
+ * The floors a straight up or down ride passes (from @from, the floor
+ * it was boarded at, to the ride's end at @ridden's feet) that lie beside
+ * the shaft: at every EXIT_STEP of the way, the mesh's floor EXIT_OUT
+ * from the platform's middle at that height, eight ways round.  Each
+ * floor 1.5 m from the others is written to @exits (3 floats each, at
+ * most @max).  Returns how many.
+ */
+static guint
+ride_exits(
+	const Node   *ridden,
+	const gfloat *from,
+	gfloat       *exits,
+	guint         max
+){
+	static const gfloat dirs[8][2] = {
+		{ 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
+		{ 0.7071f, 0.7071f }, { -0.7071f, 0.7071f }, { 0.7071f, -0.7071f }, { -0.7071f, -0.7071f }
+	};
+	gfloat lo;
+	gfloat hi;
+	gfloat h;
+	guint n = 0;
+
+	if (ridden->mesh == NULL || flat_distance(from, ridden->feet) > 0.6f)
+		return 0;
+	lo = MIN(from[1], ridden->feet[1]) + EXIT_END;
+	hi = MAX(from[1], ridden->feet[1]) - EXIT_END;
+	for (h = lo; h <= hi && n < max; h += EXIT_STEP) {
+		guint d;
+
+		for (d = 0; d < G_N_ELEMENTS(dirs) && n < max; d++) {
+			gfloat query[3];
+			gfloat floor[3];
+			gboolean known = FALSE;
+			guint k;
+
+			query[0] = ridden->feet[0] + dirs[d][0] * EXIT_OUT;
+			query[1] = h + 0.3f;
+			query[2] = ridden->feet[2] + dirs[d][1] * EXIT_OUT;
+			if (!lf_navigator_project(LF_NAVIGATOR(ridden->mesh), query, floor) ||
+			    fabsf(floor[1] - h) > EXIT_STEP * 0.75f || flat_distance(floor, query) > 0.6f)
+				continue;
+			for (k = 0; k < n; k++)
+				if (fabsf(exits[k * 3 + 1] - floor[1]) < 1.0f && flat_distance(&exits[k * 3], floor) < 1.5f)
+					known = TRUE;
+			if (known)
+				continue;
+			memcpy(&exits[n * 3], floor, 3 * sizeof(gfloat));
+			n++;
+		}
+	}
+	return n;
 }
 
 GArray *
@@ -829,8 +937,60 @@ lf_agent_plan_mechanisms(
 			        made->depth, lf_scene_object_get_load_id(trigger->object),
 			        trigger->teleports ? " teleports" : "", ride >= 0 ? " rides" : "",
 			        (gdouble)made->feet[0], (gdouble)made->feet[1], (gdouble)made->feet[2]);
-			if (reaches_goal(&plan, made, made->feet, goal))
+			if (reaches_goal(&plan, made, made->feet, goal)) {
 				result = steps_to(&plan, (gint)plan.nodes->len - 1);
+				continue;
+			}
+			/* a ride straight up or down: each floor beside the shaft
+			 * it passes is a state too, the ride left on the way */
+			if (ride >= 0) {
+				gfloat exits[16 * 3];
+				gfloat from[3];
+				guint ridden = plan.nodes->len - 1;
+				guint n_exits;
+				guint e;
+
+				memcpy(from, made->stand, sizeof(from));
+				{
+					LfTransform inverse;
+					gfloat local[3];
+
+					/* the boarding floor where the platform started */
+					parent = &g_array_index(plan.nodes, Node, head);
+					if (invert(&made->poses[ride], &inverse)) {
+						lf_transform_apply(&inverse, made->feet, local);
+						lf_transform_apply(&parent->poses[ride], local, from);
+					}
+				}
+				n_exits = ride_exits(made, from, exits, 16);
+				for (e = 0; e < n_exits && result == NULL; e++) {
+					Node off;
+					gchar *off_key;
+
+					exit_copy(&plan, &g_array_index(plan.nodes, Node, ridden), &exits[e * 3], &off);
+					/* a floor that offers no use the ride's end lacks, and
+					 * is not the goal, is no way on (the stairs beside a
+					 * lift's shaft) */
+					if (memcmp(off.reach, g_array_index(plan.nodes, Node, ridden).reach, plan.triggers->len) == 0 &&
+					    !reaches_goal(&plan, &off, off.feet, goal)) {
+						node_clear(&off);
+						continue;
+					}
+					off_key = node_key(&plan, &off);
+					if (g_hash_table_contains(plan.seen, off_key)) {
+						g_free(off_key);
+						node_clear(&off);
+						continue;
+					}
+					g_hash_table_add(plan.seen, off_key);
+					g_array_append_val(plan.nodes, off);
+					g_debug("agent: mechanism plan: %u deep, %" G_GUINT64_FORMAT " rides, off at (%.1f %.1f %.1f)",
+					        off.depth, lf_scene_object_get_load_id(trigger->object), (gdouble)exits[e * 3],
+					        (gdouble)exits[e * 3 + 1], (gdouble)exits[e * 3 + 2]);
+					if (reaches_goal(&plan, &g_array_index(plan.nodes, Node, plan.nodes->len - 1), exits + e * 3, goal))
+						result = steps_to(&plan, (gint)plan.nodes->len - 1);
+				}
+			}
 		}
 		/* expanded: its mesh is no longer needed */
 		node = &g_array_index(plan.nodes, Node, head);
