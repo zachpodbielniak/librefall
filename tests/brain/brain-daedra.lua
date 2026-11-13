@@ -18,9 +18,13 @@ local ARTIFACT = "Hircine's Ring"
 -- foes: the purse is kept at the price, as cert-daedra.lua keeps it.
 -- The price is 200000 less 1000 per point of the coven's standing
 -- (lf_daedra_summoning_cost()): a coven fought (its witches turned on
--- the player) asks up to 300000
+-- the player) asks up to 300000.  Once Hircine's quest has come the
+-- purse is left alone: gold weighs (400 pieces a kilogram), and a purse
+-- kept at 300000 (750 kg) left no room for the silver weapon a wereboar
+-- needs (r195: 1520 swings of an iron blade, the quest's clock ran out);
+-- the change of the summoning is the brain's to bank.
 function brain_daedra_purse()
-	if lf.items.gold() < 300000 then
+	if lf.brain.quest() == nil and lf.items.gold() < 300000 then
 		lf.test.give_gold(300000)
 	end
 end

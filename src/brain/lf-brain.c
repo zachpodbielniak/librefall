@@ -1004,8 +1004,16 @@ ended(
 		 * within its radius, so none of them was beaten */
 		for (i = 0; i < self->facts.n_foes; i++) {
 			const gchar *name = self->facts.foes[i].name;
-			g_autofree gchar *count_key = g_strdup_printf("timeouts:%s", name);
-			guint timeouts = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key)) + 1;
+			g_autofree gchar *count_key = NULL;
+			guint timeouts;
+
+			/* one the weapon does not hurt was in reach: the swings
+			 * missed for its metal (Hircine's wereboar, r195); the
+			 * immune foe's rows (a spell, fists) take it next */
+			if (self->facts.foes[i].immune)
+				continue;
+			count_key = g_strdup_printf("timeouts:%s", name);
+			timeouts = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key)) + 1;
 
 			g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[i].id));
 			/* two of a kind that ran out (a wraith the town sends every

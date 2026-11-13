@@ -1081,6 +1081,8 @@ weapon_stages(
 	const LfBrainMemory *memory,
 	LfBrainAction       *action
 ){
+	gboolean quest_foe;
+
 	if (memory->need_metal <= 0 || facts->weapon_material >= memory->need_metal ||
 	    facts->gold < LF_BRAIN_WEAPON_GOLD || memory->weapon_day == facts->day ||
 	    memory->door_fails >= LF_BRAIN_DOOR_FAILS)
@@ -1124,18 +1126,33 @@ weapon_stages(
 		       "a weapon its foes feel (material %d)", memory->need_metal);
 		return TRUE;
 	}
-	if (facts->space == LF_SPACE_DUNGEON || !(facts->in_town || facts->space == LF_SPACE_INTERIOR))
+	/* a quest's own foe wants the metal (Hircine's wereboar: silver):
+	 * known from the log, so the weapon is bought before the trip, from
+	 * wherever the quest was given (a coven is no town: r195's runs went
+	 * to the wereboar with iron, 1520 swings missed and the clock ran
+	 * out) */
+	quest_foe = facts->quest_foe_metal > MAX(facts->weapon_material, 0) && facts->space != LF_SPACE_DUNGEON;
+	if (!quest_foe && (facts->space == LF_SPACE_DUNGEON || !(facts->in_town || facts->space == LF_SPACE_INTERIOR)))
 		return FALSE;
 	/* this town's shops had none of the metal: the next of the great
 	 * cities whose shops were not tried yet (their stores stock the
 	 * better metals) */
-	if (weaponless(memory, facts->location) || !facts->has_weapon_shop) {
+	/* ... the nearest town not found weaponless (a great city may lie
+	 * days away: r195's run to Daggerfall for silver took five, and
+	 * Hircine's clock ran out on the way) */
+	if (quest_foe && !facts->in_town && facts->space != LF_SPACE_INTERIOR && facts->shop_town[0] != '\0') {
+		decide(action, LF_BRAIN_ACTION_TRAVEL, facts->shop_town, facts->shop_town_region, 0,
+		       "%s's shops for a weapon of material %d", facts->shop_town, memory->need_metal);
+		return TRUE;
+	}
+	if (weaponless(memory, facts->location) || !facts->has_weapon_shop ||
+	    (quest_foe && !facts->in_town && facts->space != LF_SPACE_INTERIOR)) {
 		static const gchar *const cities[][2] = {
 			{ "Daggerfall", "Daggerfall" }, { "Wayrest", "Wayrest" }, { "Sentinel", "Sentinel" }
 		};
 		guint c;
 
-		if (!chapter_foe_running(facts))
+		if (!chapter_foe_running(facts) && !quest_foe)
 			return FALSE;
 
 		for (c = 0; c < G_N_ELEMENTS(cities); c++) {

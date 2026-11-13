@@ -134,6 +134,10 @@ G_BEGIN_DECLS
 #define LF_BRAIN_CURE_TRIES (3)
 /* the purse a weapon of a better material is shopped for with (and kept after) */
 #define LF_BRAIN_WEAPON_GOLD (400)
+/* a spell cast at a foe is cast from this near (a touch spell's reach),
+ * walked to within LF_BRAIN_CAST_APPROACH seconds */
+#define LF_BRAIN_CAST_REACH (1.5)
+#define LF_BRAIN_CAST_APPROACH (30.0)
 
 /* the purse a stalled chapter's foe sends the brain to fill (loot sold,
  * a loan) before the shop for a weapon of its metal: an elven blade
@@ -233,8 +237,9 @@ typedef struct {
  * One spell of the spellbook.
  */
 typedef struct {
-	gchar name[48];
-	gint  cost;               /* magicka */
+	gchar    name[48];
+	gint     cost;            /* magicka */
+	gboolean harms;           /* it damages the health of a target not the caster (Damage-Health) */
 } LfBrainSpell;
 
 /*
@@ -330,7 +335,10 @@ typedef struct {
 	gboolean in_shop;         /* inside a shop (it sells weapons: a smith, a store, a pawn shop) */
 	gboolean has_weapon_shop; /* the town the player is in has a weapon smith or a store */
 	gint     weapon_material; /* the material of the weapon the swings use, -1 none */
-	gint     need_metal;      /* the material a hostile foe near needs that the weapon is not, 0 none */
+	gint     need_metal;      /* the material a hostile foe near, or a quest's foe, needs that the weapon is not, 0 none */
+	gint     quest_foe_metal; /* the best material a foe an open quest asks for needs (Hircine's wereboar: silver), 0 none */
+	gchar    shop_town[64];   /* with quest_foe_metal over the weapon's: the nearest town not yet found weaponless, "" none */
+	gchar    shop_town_region[48];
 	gboolean has_temple;      /* the town the player is in has one */
 	gint     diseases;        /* the diseases the player carries (a lycanthrope's infection is one) */
 	gint     poisons;         /* the poisons working on the player (a trap's, a foe's blade) */

@@ -1547,6 +1547,15 @@ lf_brain_act(
 			break;
 		}
 		json_object_set_string_member(params, "target", id);
+		/* within a touch spell's reach first (Shock is cast by touch:
+		 * from 5 m the cast found "no target in reach") */
+		{
+			JsonObject *near = params_string("what", id);
+
+			json_object_set_double_member(near, "tolerance", LF_BRAIN_CAST_REACH);
+			json_object_set_double_member(near, "timeout", LF_BRAIN_CAST_APPROACH);
+			push_command(hands, "approach", near);
+		}
 		push_command(hands, "face", params_string("what", id));
 		push_command(hands, "cast", params);
 		break;

@@ -278,6 +278,17 @@ sense_spells(
 			continue;
 		g_strlcpy(facts->spells[facts->n_spells].name, spell->name, sizeof facts->spells[0].name);
 		facts->spells[facts->n_spells].cost = lf_player_actions_get_spell_cost(session, spell);
+		/* a spell that hurts a foe: Damage-Health on anyone but the caster */
+		if (spell->target != LF_EFFECT_TARGET_CASTER && spell->effects != NULL) {
+			guint e;
+
+			for (e = 0; e < spell->effects->len; e++) {
+				LfEffectEntry *entry = g_ptr_array_index(spell->effects, e);
+
+				if (entry != NULL && g_strcmp0(entry->key, "Damage-Health") == 0)
+					facts->spells[facts->n_spells].harms = TRUE;
+			}
+		}
 		facts->n_spells++;
 	}
 }
@@ -295,6 +306,98 @@ sense_quest_kept(
 	if (goal_uid != 0 && row->uid == goal_uid)
 		return TRUE;
 	return row->quest != NULL && (row->quest[0] == 'S' || row->quest[0] == '_');
+}
+
+/*
+ * quest_foe_metal:
+ * The material the foe of @objective needs to be hurt (its kind's
+ * MinMetalToHit), 0 for any other objective or a kind any blade hurts.
+ * Known from the log before the foe is met: Hircine's wereboar wants
+ * silver, and a run that met it with iron swung 1520 times and missed
+ * (r195) while the quest's clock ran out.
+ */
+static gint
+quest_foe_metal(
+	LfSession              *session,
+	guint64                 uid,
+	const LfQuestObjective *objective
+){
+	const LfQuestResource *resource;
+	const LfMobileEnemy *mobile;
+	LfQuestMachine *machine;
+	LfEnemyCatalog *catalog;
+	LfQuest *quest;
+	gint index;
+
+	if (objective->resource == NULL ||
+	    (objective->kind != LF_QUEST_OBJECTIVE_DEFEAT && objective->kind != LF_QUEST_OBJECTIVE_WOUND &&
+	     objective->kind != LF_QUEST_OBJECTIVE_FIND_FOE))
+		return 0;
+	machine = lf_session_get_quest_machine(session);
+	catalog = lf_session_get_enemies(session);
+	quest = machine != NULL ? lf_quest_machine_get_quest(machine, uid) : NULL;
+	if (quest == NULL || catalog == NULL)
+		return 0;
+	index = lf_quest_find_resource(quest, objective->resource);
+	if (index < 0)
+		return 0;
+	resource = lf_quest_get_resource(quest, (guint)index);
+	if (resource == NULL || resource->kind != LF_QUEST_RESOURCE_FOE)
+		return 0;
+	mobile = lf_enemy_catalog_lookup(catalog, resource->foe_type);
+	return mobile != NULL ? MAX(mobile->min_metal_to_hit, 0) : 0;
+}
+
+/*
+ * sense_shop_town:
+ * The nearest city, town or village to the player's map pixel whose
+ * shops were not found without the metal yet ("weaponless:" in the
+ * memory): where a weapon for a quest's foe is bought on the way (a
+ * coven is no town; the great cities lie days away and the quest's
+ * clock runs).
+ */
+static void
+sense_shop_town(
+	LfSession           *session,
+	const LfBrainMemory *memory,
+	LfBrainFacts        *facts
+){
+	LfWorld *world = lf_session_get_world(session);
+	LfMapsFile *maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	gint64 best_d = G_MAXINT64;
+	guint r;
+	guint i;
+
+	if (maps == NULL || facts->map_x < 0 || facts->map_y < 0)
+		return;
+	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+		g_autoptr(LfRegion) one = lf_maps_file_get_region(maps, r, NULL);
+
+		for (i = 0; one != NULL && i < lf_region_get_location_count(one); i++) {
+			const LfLocationSummary *summary = lf_region_get_location(one, i);
+			g_autofree gchar *key = NULL;
+			gint64 dx;
+			gint64 dy;
+			gint64 d;
+
+			if (summary == NULL || summary->name == NULL ||
+			    (summary->location_type != LF_LOCATION_TYPE_TOWN_CITY &&
+			     summary->location_type != LF_LOCATION_TYPE_TOWN_HAMLET &&
+			     summary->location_type != LF_LOCATION_TYPE_TOWN_VILLAGE))
+				continue;
+			key = g_strdup_printf("weaponless:%s", summary->name);
+			if (g_hash_table_contains(memory->bare_tries, key))
+				continue;
+			dx = summary->map_pixel_x - facts->map_x;
+			dy = summary->map_pixel_y - facts->map_y;
+			d = dx * dx + dy * dy;
+			if (d < best_d) {
+				best_d = d;
+				g_strlcpy(facts->shop_town, summary->name, sizeof facts->shop_town);
+				g_strlcpy(facts->shop_town_region, lf_region_get_name(one), sizeof facts->shop_town_region);
+			}
+		}
+	}
 }
 
 static void
@@ -375,6 +478,7 @@ sense_quests(
 
 			if (objective->kind == LF_QUEST_OBJECTIVE_DELIVER && objective->carried)
 				quest->holds_item = TRUE;
+			facts->quest_foe_metal = MAX(facts->quest_foe_metal, quest_foe_metal(session, row->uid, objective));
 		}
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
@@ -1221,6 +1325,12 @@ lf_brain_sense(
 		if (weapon == NULL && table != NULL)
 			weapon = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
 		facts->weapon_material = weapon != NULL ? MAX(lf_item_get_material(weapon), 0) : -1;
+		/* a quest's foe the weapon will not hurt: its material is
+		 * needed before the trip (weapon_stages() buys it) */
+		if (facts->weapon_material >= 0 && facts->quest_foe_metal > facts->weapon_material) {
+			facts->need_metal = MAX(facts->need_metal, facts->quest_foe_metal);
+			sense_shop_town(session, lf_brain_get_memory(self), facts);
+		}
 	}
 	/* a temple in this town (it cures diseases) */
 	facts->has_temple = FALSE;

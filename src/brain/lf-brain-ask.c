@@ -231,8 +231,12 @@ ask_crime(
 	answer = lf_brain_ask_sync(self, "crime", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "crime") : NULL;
 	if (pick == NULL) {
-		g_message("brain: crime: %s", error != NULL ? error->message : "no answer");
-		return;
+		/* no answer (the provider refused: out of credits, r195 asked
+		 * on every tick until the run's end): Jev's own answers of
+		 * earlier rounds, murder for the Dark Brotherhood and the
+		 * pockets of passers-by for any other guild */
+		pick = goal->name != NULL && strstr(goal->name, "Brotherhood") != NULL ? "murder" : "pickpocketing";
+		g_message("brain: crime: %s; %s then", error != NULL ? error->message : "no answer", pick);
 	}
 	judgments->crime = g_strdup(g_strcmp0(pick, "none") == 0 ? "" : pick);
 }
@@ -310,6 +314,21 @@ ask_spell(
 	}
 	answer = lf_brain_ask_sync(self, "spell", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "spell") : NULL;
+	/* no answer (the provider refused: out of credits): the cheapest
+	 * spell that hurts a foe (Jev's own answers named Shock for an Imp,
+	 * a Werewolf and a Mage; without one, r195's fists never beat
+	 * Hircine's wereboar) */
+	if (pick == NULL) {
+		gint cheapest = G_MAXINT;
+
+		for (i = 0; i < facts->n_spells; i++)
+			if (facts->spells[i].harms && facts->spells[i].cost < cheapest) {
+				cheapest = facts->spells[i].cost;
+				pick = facts->spells[i].name;
+			}
+		g_message("brain: spell: %s; %s then", error != NULL ? error->message : "no answer",
+		          pick != NULL ? pick : "none");
+	}
 	if (pick != NULL && g_strcmp0(pick, "none") != 0) {
 		g_free(judgments->spell);
 		judgments->spell = g_strdup(pick);
