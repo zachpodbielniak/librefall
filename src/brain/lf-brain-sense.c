@@ -349,6 +349,72 @@ quest_foe_metal(
 }
 
 /*
+ * nearest_town:
+ * The city (when @cities), town or village nearest the player's map
+ * pixel, of a region whose legal reputation is at least @min_legal
+ * (G_MININT: any), not found weaponless when @memory is given; written
+ * to @name and @region.  FALSE when none.
+ */
+static gboolean
+nearest_town(
+	LfSession           *session,
+	const LfBrainFacts  *facts,
+	gboolean             cities,
+	gint                 min_legal,
+	const LfBrainMemory *memory,
+	gchar               *name,
+	gsize                name_size,
+	gchar               *region,
+	gsize                region_size
+){
+	LfCrimeSystem *crime = lf_session_get_crime(session);
+	LfWorld *world = lf_session_get_world(session);
+	LfMapsFile *maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	gint64 best_d = G_MAXINT64;
+	guint r;
+	guint i;
+
+	if (maps == NULL || facts->map_x < 0 || facts->map_y < 0)
+		return FALSE;
+	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+		g_autoptr(LfRegion) one = NULL;
+
+		if (min_legal != G_MININT &&
+		    (crime == NULL || r >= LF_REGION_COUNT ||
+		     lf_crime_system_get_legal_reputation(crime, (gint)r) < min_legal))
+			continue;
+		one = lf_maps_file_get_region(maps, r, NULL);
+		for (i = 0; one != NULL && i < lf_region_get_location_count(one); i++) {
+			const LfLocationSummary *summary = lf_region_get_location(one, i);
+			gint64 dx;
+			gint64 dy;
+			gint64 d;
+
+			if (summary == NULL || summary->name == NULL ||
+			    !((cities && summary->location_type == LF_LOCATION_TYPE_TOWN_CITY) ||
+			      summary->location_type == LF_LOCATION_TYPE_TOWN_HAMLET ||
+			      summary->location_type == LF_LOCATION_TYPE_TOWN_VILLAGE))
+				continue;
+			if (memory != NULL) {
+				g_autofree gchar *key = g_strdup_printf("weaponless:%s", summary->name);
+
+				if (g_hash_table_contains(memory->bare_tries, key))
+					continue;
+			}
+			dx = summary->map_pixel_x - facts->map_x;
+			dy = summary->map_pixel_y - facts->map_y;
+			d = dx * dx + dy * dy;
+			if (d < best_d) {
+				best_d = d;
+				g_strlcpy(name, summary->name, name_size);
+				g_strlcpy(region, lf_region_get_name(one), region_size);
+			}
+		}
+	}
+	return best_d != G_MAXINT64;
+}
+
+/*
  * sense_shop_town:
  * The nearest city, town or village to the player's map pixel whose
  * shops were not found without the metal yet ("weaponless:" in the
@@ -362,42 +428,38 @@ sense_shop_town(
 	const LfBrainMemory *memory,
 	LfBrainFacts        *facts
 ){
-	LfWorld *world = lf_session_get_world(session);
-	LfMapsFile *maps = world != NULL ? lf_world_get_maps(world) : NULL;
-	gint64 best_d = G_MAXINT64;
-	guint r;
-	guint i;
+	(void)nearest_town(session, facts, TRUE, G_MININT, memory, facts->shop_town, sizeof facts->shop_town,
+	                   facts->shop_town_region, sizeof facts->shop_town_region);
+}
 
-	if (maps == NULL || facts->map_x < 0 || facts->map_y < 0)
+/*
+ * sense_clean_town:
+ * The legal reputation of the player's region, and, while a guild's
+ * letter is waited for and the region's standing sends the watch (below
+ * LF_BRAIN_LEGAL_WATCHED), the nearest city, town or village of a region
+ * whose standing does not: the Dark Brotherhood's murders sank
+ * Daggerfall's standing, its watch arrested the player for a criminal
+ * conspiracy in every town of the region, and each court took days of
+ * the initiation's clock (r196).  The letter waited for there sites the
+ * initiation in that region too.
+ */
+static void
+sense_clean_town(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfCrimeSystem *crime = lf_session_get_crime(session);
+	gint region;
+
+	region = lf_crime_get_player_region(session);
+	if (crime == NULL || region < 0)
 		return;
-	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
-		g_autoptr(LfRegion) one = lf_maps_file_get_region(maps, r, NULL);
-
-		for (i = 0; one != NULL && i < lf_region_get_location_count(one); i++) {
-			const LfLocationSummary *summary = lf_region_get_location(one, i);
-			g_autofree gchar *key = NULL;
-			gint64 dx;
-			gint64 dy;
-			gint64 d;
-
-			if (summary == NULL || summary->name == NULL ||
-			    (summary->location_type != LF_LOCATION_TYPE_TOWN_CITY &&
-			     summary->location_type != LF_LOCATION_TYPE_TOWN_HAMLET &&
-			     summary->location_type != LF_LOCATION_TYPE_TOWN_VILLAGE))
-				continue;
-			key = g_strdup_printf("weaponless:%s", summary->name);
-			if (g_hash_table_contains(memory->bare_tries, key))
-				continue;
-			dx = summary->map_pixel_x - facts->map_x;
-			dy = summary->map_pixel_y - facts->map_y;
-			d = dx * dx + dy * dy;
-			if (d < best_d) {
-				best_d = d;
-				g_strlcpy(facts->shop_town, summary->name, sizeof facts->shop_town);
-				g_strlcpy(facts->shop_town_region, lf_region_get_name(one), sizeof facts->shop_town_region);
-			}
-		}
-	}
+	facts->legal_rep = lf_crime_system_get_legal_reputation(crime, region);
+	/* the town is looked for only while a guild's letter is waited for */
+	if (!facts->crime_letter || facts->legal_rep >= LF_BRAIN_LEGAL_WATCHED)
+		return;
+	(void)nearest_town(session, facts, TRUE, LF_BRAIN_LEGAL_WATCHED, NULL, facts->clean_town,
+	                   sizeof facts->clean_town, facts->clean_town_region, sizeof facts->clean_town_region);
 }
 
 static void
@@ -856,6 +918,15 @@ sense_guild(
 			 * other comes */
 			facts->invite_sent = facts->crime_tally == LF_GUILD_MANAGER_INVITE_SENT && letter == 0;
 			facts->crime_letter = !facts->invite_sent && (letter > 0 || facts->crime_tally >= 100);
+			/* the crimes are done in a town or village with no walls,
+			 * whose edge a pursuit is walked out of (Daggerfall's walls
+			 * held a run in until the guards came, and a court's
+			 * sentence for murder was 226 days: the initiation's 30
+			 * days ran out) */
+			if (!facts->invite_sent && !facts->crime_letter)
+				(void)nearest_town(session, facts, FALSE, G_MININT, NULL, facts->crime_town,
+				                   sizeof facts->crime_town, facts->crime_town_region,
+				                   sizeof facts->crime_town_region);
 		}
 	}
 
@@ -1244,6 +1315,7 @@ lf_brain_sense(
 	sense_unread(self, session, facts);
 	sense_pack_weapon(session, lf_brain_get_memory(self), facts);
 	sense_guild(self, session, goal, facts);
+	sense_clean_town(session, facts);
 	sense_coven(self, session, goal, facts);
 	sense_question(session, facts);
 	facts->surrender = lf_brain_get_surrender(self);

@@ -134,6 +134,10 @@ G_BEGIN_DECLS
 #define LF_BRAIN_CURE_TRIES (3)
 /* the purse a weapon of a better material is shopped for with (and kept after) */
 #define LF_BRAIN_WEAPON_GOLD (400)
+/* a region's legal reputation below this sends the watch after the
+ * player in its towns as a criminal conspiracy (DFU PlayerEntity:
+ * below -10, 5% a minute where a person sees the player) */
+#define LF_BRAIN_LEGAL_WATCHED (-10)
 /* a spell cast at a foe is cast from this near (a touch spell's reach),
  * walked to within LF_BRAIN_CAST_APPROACH seconds */
 #define LF_BRAIN_CAST_REACH (1.5)
@@ -362,6 +366,11 @@ typedef struct {
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
 	gboolean invite_sent;     /* the guild's letter came already (its initiation started once) */
+	gint     legal_rep;       /* the legal reputation of the player's region (below LF_BRAIN_LEGAL_WATCHED the watch arrests) */
+	gchar    clean_town[64];  /* with crime_letter and legal_rep below -10: the nearest town of a region whose standing is not, "" */
+	gchar    clean_town_region[48];
+	gchar    crime_town[64];  /* an initiation's crimes not done yet: the nearest town or village (no city, no walls), "" */
+	gchar    crime_town_region[48];
 
 	/* a Daedra goal: the summoner's coven and a witch of it near */
 	gint     summoner;        /* the summoner's faction (the Glenmoril Witches for Hircine), 0 */

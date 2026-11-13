@@ -343,6 +343,31 @@ ask_spell(
 	"are listed. Which one should the player do next? A quest's work (a foe to kill, an item to find, " \
 	"a person to see) usually comes before returning to the one who gave the work."
 
+/* the target of @quest's objective whose text is @text, "" without */
+static const gchar *
+objective_target(
+	const LfBrainQuest *quest,
+	const gchar        *text
+){
+	guint i;
+
+	for (i = 0; i < quest->n_objs; i++)
+		if (g_strcmp0(quest->objs[i].text, text) == 0)
+			return quest->objs[i].target;
+	return "";
+}
+
+/* the last quest message the player read names @target (a person, a place) */
+static gboolean
+named_in_message(
+	LfBrain     *self,
+	const gchar *target
+){
+	const gchar *message = lf_brain_get_last_message(self);
+
+	return target != NULL && strlen(target) >= 3 && message != NULL && strstr(message, target) != NULL;
+}
+
 static void
 ask_objective(
 	LfBrain            *self,
@@ -405,6 +430,14 @@ ask_objective(
 	}
 	if (options->len < 2)
 		return;
+	/* the targets the last message read names (a letter's "see the
+	 * apothecary"): they join the set, so a letter read picks again */
+	for (i = 0; i < options->len; i++) {
+		const gchar *target = objective_target(quest, g_ptr_array_index(options, i));
+
+		if (named_in_message(self, target))
+			g_string_append_printf(signature, "named %s\n", target);
+	}
 	/* asked once per set of open objectives */
 	key = g_strdup_printf("%" G_GUINT64_FORMAT, quest->uid);
 	sig_key = g_strdup_printf("sig:%" G_GUINT64_FORMAT, quest->uid);
@@ -430,15 +463,22 @@ ask_objective(
 	 * Medora when her powder was ready, r188) */
 	if (pick == NULL) {
 		guint least = G_MAXUINT;
+		gboolean named = FALSE;
 
+		/* ... and among those, one whose person or place the last
+		 * message read names (the Dark Brotherhood's letter sends the
+		 * player to its apothecary first: r196's run spoke with
+		 * Andyrick, listed first, and its assassins came) */
 		for (i = 0; options->pdata[i] != NULL; i++) {
 			g_autofree gchar *stall_key = g_strdup_printf("stall:%s", (const gchar *)options->pdata[i]);
 			guint stalls = memory != NULL ?
 			               GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) : 0;
+			gboolean in_message = named_in_message(self, objective_target(quest, options->pdata[i]));
 
-			if (stalls < least) {
+			if (stalls < least || (stalls == least && in_message && !named)) {
 				least = stalls;
 				pick = options->pdata[i];
+				named = in_message;
 			}
 		}
 		g_message("brain: objective: %s; the open one stalled on least then ('%s')",

@@ -511,6 +511,15 @@ wait_for(
 	 * stood out, by the hands) */
 	gboolean streets = facts->in_town && facts->has_tavern && facts->space == LF_SPACE_EXTERIOR;
 
+	/* a region whose standing sends the watch: the hours pass out of
+	 * the town, where no person sees the player (a criminal conspiracy
+	 * is called only in a town: a run waiting in Ripmarket's streets for
+	 * a door's noon was taken to court for 12 days) */
+	if (facts->legal_rep < LF_BRAIN_LEGAL_WATCHED && facts->in_town && facts->space == LF_SPACE_EXTERIOR) {
+		decide(action, LF_BRAIN_ACTION_WAIT, "out-of-town", NULL, (gint64)(memory->out_of_town % 4),
+		       "%s: out of the town first, the watch here arrests (standing %d)", why, facts->legal_rep);
+		return;
+	}
 	if ((facts->night || memory->rest_refused) && streets &&
 	    memory->door_fails < LF_BRAIN_DOOR_FAILS) {
 		decide(action, LF_BRAIN_ACTION_ENTER, "@tavern", NULL, 0, "%s: the night in a tavern", why);
@@ -789,8 +798,39 @@ initiation_stages(
 	const LfBrainMemory    *memory,
 	LfBrainAction          *action
 ){
-	if (get_to_town(facts, goal, action))
+	/* the guild means to write, and the crimes sank this region's
+	 * standing until its watch arrests the player in any of its towns
+	 * (a criminal conspiracy: r196's courts took the initiation's
+	 * clock): the letter is waited for in the nearest town of a region
+	 * whose standing does not, where the initiation is then sited */
+	if (facts->crime_letter && facts->legal_rep < LF_BRAIN_LEGAL_WATCHED && facts->clean_town[0] != '\0') {
+		if (facts->space != LF_SPACE_EXTERIOR) {
+			decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to wait for the letter in %s",
+			       facts->clean_town);
+			return "streets";
+		}
+		decide(action, LF_BRAIN_ACTION_TRAVEL, facts->clean_town, facts->clean_town_region, 0,
+		       "the watch here arrests (standing %d): the letter is waited for in %s", facts->legal_rep,
+		       facts->clean_town);
 		return "travel";
+	}
+	/* the crimes in the nearest town or village, whose edge a pursuit
+	 * is walked out of (the goal's city has walls); waiting for the
+	 * letter elsewhere, the goal's town is not gone back to */
+	if (!facts->crime_letter && facts->crime_town[0] != '\0') {
+		if (g_strcmp0(facts->location, facts->crime_town) != 0) {
+			if (facts->space != LF_SPACE_EXTERIOR) {
+				decide(action, LF_BRAIN_ACTION_LEAVE, NULL, NULL, 0, "out, to travel to %s for the crimes",
+				       facts->crime_town);
+				return "streets";
+			}
+			decide(action, LF_BRAIN_ACTION_TRAVEL, facts->crime_town, facts->crime_town_region, 0,
+			       "%s, a town without walls, for the crimes %s counts", facts->crime_town, goal->name);
+			return "travel";
+		}
+	} else if (!facts->crime_letter && get_to_town(facts, goal, action)) {
+		return "travel";
+	}
 	/* the streets are empty by night: the night in a tavern first */
 	if (facts->hour < 8 || facts->hour >= 17) {
 		if (facts->in_tavern) {
@@ -1826,7 +1866,15 @@ lf_brain_decide(
 	}
 	/* pursued in the streets: the guards come; standing lets them ask
 	 * (running only makes them refuse every trip) */
+	/* (in a region whose standing sends the watch, the pursuit is a
+	 * criminal conspiracy and a court is days of a quest's clock: r196's
+	 * Dark Brotherhood initiations were lost to sentences of 12 and 16
+	 * days; out of the town at once, which ends it) */
+	/* (nor for a guild that finds criminals: its crimes are the goal,
+	 * and a court's sentence for murder was 226 days, past the
+	 * initiation's 30) */
 	if (facts->pursued && facts->space == LF_SPACE_EXTERIOR && facts->in_town &&
+	    facts->legal_rep >= LF_BRAIN_LEGAL_WATCHED && !lf_brain_goal_by_initiation(goal) &&
 	    memory->pursuit_stands < LF_BRAIN_PURSUIT_STANDS) {
 		decide(action, LF_BRAIN_ACTION_WAIT, "stand", NULL, 0, "the guards pursue: they are let come");
 		return "court";
