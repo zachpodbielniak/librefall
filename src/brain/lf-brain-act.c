@@ -1558,6 +1558,9 @@ lf_brain_act(
 		}
 		push_command(hands, "face", params_string("what", id));
 		push_command(hands, "cast", params);
+		/* the cast's animation out before the next think (a second cast
+		 * at once was refused "You are still casting") */
+		push_command(hands, "wait", params_number("seconds", LF_BRAIN_CAST_SETTLE));
 		break;
 	}
 	case LF_BRAIN_ACTION_RECALL:

@@ -142,6 +142,8 @@ G_BEGIN_DECLS
  * walked to within LF_BRAIN_CAST_APPROACH seconds */
 #define LF_BRAIN_CAST_REACH (1.5)
 #define LF_BRAIN_CAST_APPROACH (30.0)
+/* game seconds waited after a cast at a foe for its animation to end */
+#define LF_BRAIN_CAST_SETTLE (1.5)
 
 /* the purse a stalled chapter's foe sends the brain to fill (loot sold,
  * a loan) before the shop for a weapon of its metal: an elven blade

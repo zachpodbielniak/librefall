@@ -1028,7 +1028,10 @@ ended(
 		}
 	}
 	/* a cast that found no target in reach: the foe is out of reach */
-	if (action->kind == LF_BRAIN_ACTION_CAST && error != NULL)
+	/* (not a cast refused while the last one plays: "You are still
+	 * casting" left Hircine's wereboar to the quest's iron blade) */
+	if (action->kind == LF_BRAIN_ACTION_CAST && error != NULL && action->number != 0 &&
+	    strstr(error->message, "still casting") == NULL)
 		g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number));
 	/* a fist fight: counted per foe; the weapon back in hand clears the stow */
 	if (action->kind == LF_BRAIN_ACTION_BARE) {

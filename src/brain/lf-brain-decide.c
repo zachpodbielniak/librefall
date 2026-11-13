@@ -1107,6 +1107,21 @@ chapter_foe_running(const LfBrainFacts *facts)
 	return FALSE;
 }
 
+/* a spell of the book that harms a foe can be cast at full magicka (or
+ * under god mode, which casts whatever the cost): the foe a weapon does
+ * not hurt is fought with it, no errand for a weapon (two trips to small
+ * towns without silver cost Hircine's quest its clock, r196) */
+static gboolean
+harm_castable(const LfBrainFacts *facts)
+{
+	guint i;
+
+	for (i = 0; i < facts->n_spells; i++)
+		if (facts->spells[i].harms && (facts->god_mode || facts->spells[i].cost <= facts->max_magicka_points))
+			return TRUE;
+	return FALSE;
+}
+
 /*
  * weapon_stages:
  * A foe met that the weapon cannot hurt (a wraith, a werebeast: silver
@@ -1175,7 +1190,7 @@ weapon_stages(
 	 * Daedra Lord the summoning called stood by, and r196 asked the
 	 * refused trip 400 times) */
 	quest_foe = facts->quest_foe_metal > MAX(facts->weapon_material, 0) && facts->space != LF_SPACE_DUNGEON &&
-	            facts->n_foes == 0 && memory->trips_blocked == 0;
+	            facts->n_foes == 0 && memory->trips_blocked == 0 && !harm_castable(facts);
 	if (!quest_foe && (facts->space == LF_SPACE_DUNGEON || !(facts->in_town || facts->space == LF_SPACE_INTERIOR)))
 		return FALSE;
 	/* this town's shops had none of the metal: the next of the great
@@ -1921,7 +1936,9 @@ lf_brain_decide(
 		for (i = 0; judgments->spell != NULL && *judgments->spell != '\0' && i < facts->n_spells; i++) {
 			if (g_strcmp0(facts->spells[i].name, judgments->spell) != 0)
 				continue;
-			if (facts->spells[i].cost <= facts->magicka_points) {
+			/* (god mode casts whatever the magicka: lf-effect-manager.c;
+			 * a run's one Shock at Hircine's wereboar left it to fists) */
+			if (facts->spells[i].cost <= facts->magicka_points || facts->god_mode) {
 				decide(action, LF_BRAIN_ACTION_CAST, judgments->spell, NULL, foe->id, "%s at %s (%.0f m)",
 				       judgments->spell, foe->name, (gdouble)foe->distance);
 				return "fight";
