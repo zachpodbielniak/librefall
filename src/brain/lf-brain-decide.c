@@ -1131,7 +1131,11 @@ weapon_stages(
 	 * wherever the quest was given (a coven is no town: r195's runs went
 	 * to the wereboar with iron, 1520 swings missed and the clock ran
 	 * out) */
-	quest_foe = facts->quest_foe_metal > MAX(facts->weapon_material, 0) && facts->space != LF_SPACE_DUNGEON;
+	/* ... never while foes are near or a trip was refused for them (a
+	 * Daedra Lord the summoning called stood by, and r196 asked the
+	 * refused trip 400 times) */
+	quest_foe = facts->quest_foe_metal > MAX(facts->weapon_material, 0) && facts->space != LF_SPACE_DUNGEON &&
+	            facts->n_foes == 0 && memory->trips_blocked == 0;
 	if (!quest_foe && (facts->space == LF_SPACE_DUNGEON || !(facts->in_town || facts->space == LF_SPACE_INTERIOR)))
 		return FALSE;
 	/* this town's shops had none of the metal: the next of the great
