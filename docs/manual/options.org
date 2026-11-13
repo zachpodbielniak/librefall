@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T12:00:00-04:00
-#+updated: 2026-10-21T23:45:00-04:00
+#+updated: 2026-11-12T12:00:00-05:00
 #+version: 1.1.4
 
 * Where options come from
@@ -354,7 +354,7 @@ Daggerfall Unity's optional gameplay enhancements and librefall's own, each name
 | =enhancements.guild-quest-list-box= | =false= | boolean | Guild quest givers list the quests the player qualifies for instead of offering one at random (Daggerfall Unity GuildQuestListBox) |
 | =enhancements.advanced-climbing= | =false= | boolean | Climb down and sideways, let go with jump or crouch, hang from ceilings and rappel (Daggerfall Unity AdvancedClimbing) |
 | =enhancements.enemy-pathfinding= | =true= | boolean | Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only) |
-| =enhancements.reachable-quest-items= | =true= | boolean | A quest item placed in a dungeon goes to the first of its markers the player can walk to from the entrance; a marker behind a door held by magic is passed over (librefall's; off: the marker Daggerfall picks) |
+| =enhancements.reachable-quest-items= | =true= | boolean | A quest item, person or foe placed in a dungeon goes to the first of its markers the player can walk to from the entrance; a marker behind a door held by magic, or off the walk mesh, is passed over (librefall's; off: the marker Daggerfall picks) |
 | =enhancements.combat-voices= | =true= | boolean | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
 | =enhancements.near-death-warning= | =true= | boolean | Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity) |
 | =enhancements.bow-left-hand-with-switching= | =false= | boolean | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |

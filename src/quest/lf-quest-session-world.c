@@ -2873,7 +2873,7 @@ reachable_marker(
 			                              reachable_way, &query, NULL, &n, &none);
 			if (path != NULL) {
 				if (at != index)
-					g_debug("quest: item marker %u of %u is out of the player's way; marker %u instead%s", index,
+					g_debug("quest: marker %u of %u is out of the player's way; marker %u instead%s", index,
 					        markers->len, at, pass == 1 ? " (behind a lesser lock)" : "");
 				return at;
 			}
@@ -2887,7 +2887,7 @@ reachable_marker(
  * QuestMarker selection: marker @marker of the site's (or, -1, the
  * resource's own pick, spread over the markers by resource index); next
  * to the player when the site has no markers in the active space.  @reach
- * (an item, a person): one the player can walk to (reachable_marker()).
+ * (an item, a person, a foe): one the player can walk to (reachable_marker()).
  */
 static void
 where_to_put(
@@ -2964,8 +2964,12 @@ spawn_enemies(
 		LfEnemy *enemy;
 		gfloat feet[3];
 
+		/* M24: a foe at a dungeon's marker is one the player can walk
+		 * to as well (Hircine's wereboar stood off the walk mesh of The
+		 * Masoleum of Inverivaran and Ruins of Gaercroft's Hold, r195,
+		 * and the quest's clock ran out on the fight's "no path") */
 		if (site != NULL)
-			where_to_put(self, site, marker, foe + (guint)i, FALSE, FALSE, feet);
+			where_to_put(self, site, marker, foe + (guint)i, FALSE, TRUE, feet);
 		else
 			spawn_point(self, (guint)i, feet);
 		enemy = lf_entity_manager_spawn_enemy(entities, foe_type, feet, NULL);

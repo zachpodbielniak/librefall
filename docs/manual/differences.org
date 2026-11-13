@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall manual
 #+created: 2026-10-16T18:00:00-04:00
-#+updated: 2026-10-20T12:30:00-04:00
+#+updated: 2026-11-12T12:00:00-05:00
 #+version: 1.0.0
 
 librefall's rules are ported from Daggerfall Unity, which itself restores and fixes classic Daggerfall.  "Classic" below means the 1996 DOS game, "DFU" Daggerfall Unity.  The window-by-window and feature-by-feature audit with its verdicts is [[file:../design/dfu-parity.org][design/dfu-parity.org]] (the M7 parity deliverable); this page is the player's summary of what you will notice.
@@ -21,7 +21,7 @@ librefall's rules are ported from Daggerfall Unity, which itself restores and fi
 | An attack with the weapon sheathed | DFU needs the ready key | draws the weapon; the next attack swings |
 | Fast travel ambushes | never interrupted | optional: =travel.random-encounters= (off by default) |
 | Enemy paths | DFU steers and searches | enemies also follow the dungeon's walk grid when they lose sight of you (=enhancements.enemy-pathfinding=, on by default; off gives DFU's behaviour) |
-| Quest items in dungeons | the item goes to a random quest marker, which may lie behind a door only a high-level Open spell opens | the first marker you can walk to from the entrance (=enhancements.reachable-quest-items=, on by default; off gives Daggerfall's marker) |
+| Quest items and foes in dungeons | the item or foe goes to a random quest marker, which may lie behind a door only a high-level Open spell opens | the first marker you can walk to from the entrance (=enhancements.reachable-quest-items=, on by default; off gives Daggerfall's marker) |
 | Mods | DFU's mod system (C#, asset bundles) | hooks, Lua, Python, JavaScript, C, data overlays, WoW-style UI addons ([[file:mods.org][mods.org]]); DFU mods do not load |
 | Saves | classic =SAVEn= / DFU's own format | librefall's own YAML slots; classic saves are imported with =--import-classic= ([[file:saves.org][saves.org]]); DFU saves are not read |
 | After the ending | DFU plays on | =quests.after-ending=: play on (default), the credits, or the title ([[file:main-quest.org][main-quest.org]]) |
