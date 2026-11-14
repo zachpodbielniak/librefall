@@ -344,7 +344,11 @@ DEFINE_CFLAGS := -D_GNU_SOURCE \
 
 CFLAGS_INC := -I$(PROJECT_ROOT)/src
 
-BASE_CFLAGS := $(CSTD) $(WARN_CFLAGS) $(OPT_CFLAGS) $(SAN_FLAGS) \
+# -include stdbool.h: libregnum builds with it (see its config.mk). Under
+# gnu89 <raylib.h> then declares bool as a one-byte _Bool, as raylib does.
+# Without it, <raylib.h> and <rlgl.h> both typedef an int-sized enum bool
+# and the build fails.
+BASE_CFLAGS := $(CSTD) -include stdbool.h $(WARN_CFLAGS) $(OPT_CFLAGS) $(SAN_FLAGS) \
 	$(DEFINE_CFLAGS) $(CFLAGS_INC) $(LRG_CFLAGS) $(MCP_CFLAGS) $(LRG_FEATURE_CFLAGS) $(DEP_CFLAGS)
 
 LIB_CFLAGS := $(BASE_CFLAGS) -fPIC -DLIBREFALL_COMPILATION

@@ -15,14 +15,14 @@ It runs on the =linux-amd64= runners in =git.podbielniak.com/zachpodbielniak/bui
 1. checkout, submodules, podman, rsync, jq;
 2. the tag must equal =v= + =config.mk='s version, or the release stops;
 3. =make appimage= (the pinned and checksummed appimagetool and runtime; compiler temps on the source volume and an executable tmpfs on =/tmp=, see [[file:appimage.org][appimage.org]]).  =make test-appimage= runs after =dnf install libglvnd-glx libX11 alsa-lib=: the runner image is not a desktop, and those packages own =libGL.so.1=, =libX11.so.6=, and =libasound.so.2=, which the AppImage leaves to the host;
-4. the Forgejo release of the tag (created when missing, through the API with =FORGEJO_TOKEN=) gets =librefall-VERSION-x86_64.AppImage= and its =.sha256=;
+4. the Forgejo release of the tag (created when missing, through the API with =RELEASE_TOKEN=) gets =librefall-VERSION-x86_64.AppImage= and its =.sha256=;
 5. the quay.io login, =make build-container= and =make push-container= are commented out in the workflow until that registry has its robot account.  The Make targets are unchanged and still build the images locally ([[file:containers.org][containers.org]]).
 
 There is no "latest" or nightly build: every published file and image is a tagged version.  The job checks out that tag, so a packaging fix applies only to tags that contain it.  Job 6171 built the =v0.24.11= AppImage, then the smoke test failed because the runner had no =libGL.so.1=, =libX11.so.6=, or =libasound.so.2=.  Job 6173 (tag =v0.24.12=) failed =make appimage= while writing =Libregnum-1.gir=: =g-ir-scanner= could not move its cache from the bind-mounted =TMPDIR= onto the container root.  The AppImage build exports =GI_SCANNER_DISABLE_CACHE=1= ([[file:appimage.org][appimage.org]]).
 
 | Secret | Used for |
 |--------+----------|
-| =FORGEJO_TOKEN= | creating the release and uploading the assets |
+| =RELEASE_TOKEN= | creating the release and uploading the assets (Forgejo refuses secret names starting with =FORGEJO_=) |
 | =QUAY_USER=, =QUAY_TOKEN= | unused while the image steps stay commented out |
 
 The workflows were written against gst's and immutablue's; they were checked as YAML and their commands run locally (=make appimage=, =make test-appimage=, =make build-container=, =make tests=), but not on a Forgejo runner (none is reachable from the development host).
