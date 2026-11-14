@@ -278,6 +278,17 @@ sense_spells(
 			continue;
 		g_strlcpy(facts->spells[facts->n_spells].name, spell->name, sizeof facts->spells[0].name);
 		facts->spells[facts->n_spells].cost = lf_player_actions_get_spell_cost(session, spell);
+		/* a spell that hurts a foe: Damage-Health on anyone but the caster */
+		if (spell->target != LF_EFFECT_TARGET_CASTER && spell->effects != NULL) {
+			guint e;
+
+			for (e = 0; e < spell->effects->len; e++) {
+				LfEffectEntry *entry = g_ptr_array_index(spell->effects, e);
+
+				if (entry != NULL && g_strcmp0(entry->key, "Damage-Health") == 0)
+					facts->spells[facts->n_spells].harms = TRUE;
+			}
+		}
 		facts->n_spells++;
 	}
 }
@@ -285,6 +296,171 @@ sense_spells(
 /* =========================================================================
  * The quest log
  * ========================================================================= */
+
+/* a row of the log the facts always hold: the goal's run, the story's */
+static gboolean
+sense_quest_kept(
+	const LfQuestLogItem *row,
+	guint64               goal_uid
+){
+	if (goal_uid != 0 && row->uid == goal_uid)
+		return TRUE;
+	return row->quest != NULL && (row->quest[0] == 'S' || row->quest[0] == '_');
+}
+
+/*
+ * quest_foe_metal:
+ * The material the foe of @objective needs to be hurt (its kind's
+ * MinMetalToHit), 0 for any other objective or a kind any blade hurts.
+ * Known from the log before the foe is met: Hircine's wereboar wants
+ * silver, and a run that met it with iron swung 1520 times and missed
+ * (r195) while the quest's clock ran out.
+ */
+static gint
+quest_foe_metal(
+	LfSession              *session,
+	guint64                 uid,
+	const LfQuestObjective *objective
+){
+	const LfQuestResource *resource;
+	const LfMobileEnemy *mobile;
+	LfQuestMachine *machine;
+	LfEnemyCatalog *catalog;
+	LfQuest *quest;
+	gint index;
+
+	if (objective->resource == NULL ||
+	    (objective->kind != LF_QUEST_OBJECTIVE_DEFEAT && objective->kind != LF_QUEST_OBJECTIVE_WOUND &&
+	     objective->kind != LF_QUEST_OBJECTIVE_FIND_FOE))
+		return 0;
+	machine = lf_session_get_quest_machine(session);
+	catalog = lf_session_get_enemies(session);
+	quest = machine != NULL ? lf_quest_machine_get_quest(machine, uid) : NULL;
+	if (quest == NULL || catalog == NULL)
+		return 0;
+	index = lf_quest_find_resource(quest, objective->resource);
+	if (index < 0)
+		return 0;
+	resource = lf_quest_get_resource(quest, (guint)index);
+	if (resource == NULL || resource->kind != LF_QUEST_RESOURCE_FOE)
+		return 0;
+	mobile = lf_enemy_catalog_lookup(catalog, resource->foe_type);
+	return mobile != NULL ? MAX(mobile->min_metal_to_hit, 0) : 0;
+}
+
+/*
+ * nearest_town:
+ * The city (when @cities), town or village nearest the player's map
+ * pixel, of a region whose legal reputation is at least @min_legal
+ * (G_MININT: any), not found weaponless when @memory is given; written
+ * to @name and @region.  FALSE when none.
+ */
+static gboolean
+nearest_town(
+	LfSession           *session,
+	const LfBrainFacts  *facts,
+	gboolean             cities,
+	gint                 min_legal,
+	const LfBrainMemory *memory,
+	gchar               *name,
+	gsize                name_size,
+	gchar               *region,
+	gsize                region_size
+){
+	LfCrimeSystem *crime = lf_session_get_crime(session);
+	LfWorld *world = lf_session_get_world(session);
+	LfMapsFile *maps = world != NULL ? lf_world_get_maps(world) : NULL;
+	gint64 best_d = G_MAXINT64;
+	guint r;
+	guint i;
+
+	if (maps == NULL || facts->map_x < 0 || facts->map_y < 0)
+		return FALSE;
+	for (r = 0; r < lf_maps_file_get_region_count(maps); r++) {
+		g_autoptr(LfRegion) one = NULL;
+
+		if (min_legal != G_MININT &&
+		    (crime == NULL || r >= LF_REGION_COUNT ||
+		     lf_crime_system_get_legal_reputation(crime, (gint)r) < min_legal))
+			continue;
+		one = lf_maps_file_get_region(maps, r, NULL);
+		for (i = 0; one != NULL && i < lf_region_get_location_count(one); i++) {
+			const LfLocationSummary *summary = lf_region_get_location(one, i);
+			gint64 dx;
+			gint64 dy;
+			gint64 d;
+
+			if (summary == NULL || summary->name == NULL ||
+			    !((cities && summary->location_type == LF_LOCATION_TYPE_TOWN_CITY) ||
+			      summary->location_type == LF_LOCATION_TYPE_TOWN_HAMLET ||
+			      summary->location_type == LF_LOCATION_TYPE_TOWN_VILLAGE))
+				continue;
+			if (memory != NULL) {
+				g_autofree gchar *key = g_strdup_printf("weaponless:%s", summary->name);
+
+				if (g_hash_table_contains(memory->bare_tries, key))
+					continue;
+			}
+			dx = summary->map_pixel_x - facts->map_x;
+			dy = summary->map_pixel_y - facts->map_y;
+			d = dx * dx + dy * dy;
+			if (d < best_d) {
+				best_d = d;
+				g_strlcpy(name, summary->name, name_size);
+				g_strlcpy(region, lf_region_get_name(one), region_size);
+			}
+		}
+	}
+	return best_d != G_MAXINT64;
+}
+
+/*
+ * sense_shop_town:
+ * The nearest city, town or village to the player's map pixel whose
+ * shops were not found without the metal yet ("weaponless:" in the
+ * memory): where a weapon for a quest's foe is bought on the way (a
+ * coven is no town; the great cities lie days away and the quest's
+ * clock runs).
+ */
+static void
+sense_shop_town(
+	LfSession           *session,
+	const LfBrainMemory *memory,
+	LfBrainFacts        *facts
+){
+	(void)nearest_town(session, facts, TRUE, G_MININT, memory, facts->shop_town, sizeof facts->shop_town,
+	                   facts->shop_town_region, sizeof facts->shop_town_region);
+}
+
+/*
+ * sense_clean_town:
+ * The legal reputation of the player's region, and, while a guild's
+ * letter is waited for and the region's standing sends the watch (below
+ * LF_BRAIN_LEGAL_WATCHED), the nearest city, town or village of a region
+ * whose standing does not: the Dark Brotherhood's murders sank
+ * Daggerfall's standing, its watch arrested the player for a criminal
+ * conspiracy in every town of the region, and each court took days of
+ * the initiation's clock (r196).  The letter waited for there sites the
+ * initiation in that region too.
+ */
+static void
+sense_clean_town(
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfCrimeSystem *crime = lf_session_get_crime(session);
+	gint region;
+
+	region = lf_crime_get_player_region(session);
+	if (crime == NULL || region < 0)
+		return;
+	facts->legal_rep = lf_crime_system_get_legal_reputation(crime, region);
+	/* the town is looked for only while a guild's letter is waited for */
+	if (!facts->crime_letter || facts->legal_rep >= LF_BRAIN_LEGAL_WATCHED)
+		return;
+	(void)nearest_town(session, facts, TRUE, LF_BRAIN_LEGAL_WATCHED, NULL, facts->clean_town,
+	                   sizeof facts->clean_town, facts->clean_town_region, sizeof facts->clean_town_region);
+}
 
 static void
 sense_quests(
@@ -296,6 +472,7 @@ sense_quests(
 	const LfBrainJudgments *judgments = lf_brain_get_judgments(self);
 	LfBrainMemory *memory = lf_brain_get_memory(self);
 	LfQuestGuidance *guidance;
+	guint kept = 0;
 	guint i;
 
 	guidance = lf_quest_guidance_attach(session);
@@ -303,11 +480,26 @@ sense_quests(
 		return;
 	facts->focus = lf_quest_guidance_get_focus(guidance);
 	rows = lf_quest_guidance_list(guidance, LF_QUEST_LOG_FILTER_ACTIVE, LF_QUEST_LOG_SORT_STARTED, NULL);
+	/* a log longer than the facts hold keeps the goal's run and the
+	 * story's quests (S..., _...); the others fill what is left in the
+	 * log's order (a run with 327 guild runs open lost its newest one
+	 * past the twelfth row and asked the guild for work, again and
+	 * again) */
+	if (rows != NULL)
+		for (i = 0; i < rows->len; i++)
+			if (sense_quest_kept(g_ptr_array_index(rows, i), memory->goal_uid))
+				kept++;
 	for (i = 0; rows != NULL && i < rows->len && facts->n_quests < LF_BRAIN_MAX_QUESTS; i++) {
 		LfQuestLogItem *row = g_ptr_array_index(rows, i);
-		LfBrainQuest *quest = &facts->quests[facts->n_quests++];
+		LfBrainQuest *quest;
 		g_autoptr(LfQuestWaypoint) waypoint = NULL;
 		guint j;
+
+		if (sense_quest_kept(row, memory->goal_uid))
+			kept--;
+		else if (facts->n_quests + MIN(kept, LF_BRAIN_MAX_QUESTS) >= LF_BRAIN_MAX_QUESTS)
+			continue;
+		quest = &facts->quests[facts->n_quests++];
 
 		quest->uid = row->uid;
 		quest->quest = g_strdup(row->quest != NULL ? row->quest : "");
@@ -348,6 +540,34 @@ sense_quests(
 
 			if (objective->kind == LF_QUEST_OBJECTIVE_DELIVER && objective->carried)
 				quest->holds_item = TRUE;
+			facts->quest_foe_metal = MAX(facts->quest_foe_metal, quest_foe_metal(session, row->uid, objective));
+		}
+		/* deliveries of one item to several people are choices, not a
+		 * list: one of them gone from the log while the item is still
+		 * carried was made, and the others are never made (S0000015's
+		 * diary went to Queen Barenziah, which lifts the curse, then on
+		 * to Medora, Akorithi and Aubk-i, whose turn ends the chapter
+		 * without the curse lifted, and the story stopped) */
+		{
+			g_autofree gchar *count_key = g_strdup_printf("deliveries:%" G_GUINT64_FORMAT, row->uid);
+			g_autofree gchar *made_key = g_strdup_printf("delivered:%" G_GUINT64_FORMAT, row->uid);
+			guint deliveries = 0;
+			guint before;
+
+			for (j = 0; j < quest->n_objs; j++)
+				if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_DELIVER)
+					deliveries++;
+			before = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key));
+			if (quest->holds_item && before > deliveries && deliveries > 0 &&
+			    !g_hash_table_contains(memory->asked, made_key)) {
+				g_message("brain: %s: a delivery was made, the others (%u) are not", quest->title, deliveries);
+				g_hash_table_add(memory->asked, g_strdup(made_key));
+			}
+			g_hash_table_replace(memory->bare_tries, g_steal_pointer(&count_key), GUINT_TO_POINTER(deliveries));
+			if (g_hash_table_contains(memory->asked, made_key))
+				for (j = 0; j < quest->n_objs; j++)
+					if (quest->objs[j].kind == LF_QUEST_OBJECTIVE_DELIVER)
+						quest->objs[j].taken = TRUE;
 		}
 		{
 			g_autofree gchar *key = g_strdup_printf("%" G_GUINT64_FORMAT, row->uid);
@@ -356,6 +576,16 @@ sense_quests(
 			gint chosen = lf_brain_pick_objective(quest, pick, memory->goal_uid == row->uid ? memory->questor : NULL);
 
 			lf_quest_guidance_set_objective(guidance, row->uid, chosen >= 0 ? quest->objs[chosen].text : NULL);
+			/* nothing left but deliveries already decided: nothing to do */
+			if (chosen < 0 && quest->n_objs > 0) {
+				gboolean all_taken = TRUE;
+
+				for (j = 0; j < quest->n_objs; j++)
+					if (!quest->objs[j].taken && quest->objs[j].sited)
+						all_taken = FALSE;
+				if (all_taken)
+					quest->has_objective = FALSE;
+			}
 		}
 		waypoint = lf_quest_guidance_get_waypoint(guidance, row->uid);
 		/* the waypoint leads to the first objective with a site: that
@@ -512,6 +742,8 @@ sense_pack_weapon(
 	facts->pack_weapon = 0;
 	facts->loot_value = 0;
 	facts->beast_form = FALSE;
+	facts->sun_burns = FALSE;
+	facts->vampire = FALSE;
 	player = lf_session_get_player(session);
 	if (player == NULL)
 		return;
@@ -522,6 +754,12 @@ sense_pack_weapon(
 	                    lf_world_time_get_lunar_phase(lf_session_get_world_time(session), FALSE) == LF_LUNAR_PHASE_FULL);
 	facts->beast_form = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
 	                    lf_curses_is_transformed(lf_entity_get_effects(LF_ENTITY(player)));
+	facts->sun_burns = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                   lf_session_get_world_time(session) != NULL &&
+	                   lf_curses_check_fast_travel(lf_entity_get_effects(LF_ENTITY(player)),
+	                                               lf_session_get_world_time(session)) == LF_CURSE_REFUSAL_SUNLIGHT;
+	facts->vampire = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                 lf_curses_get_curse(lf_entity_get_effects(LF_ENTITY(player))) == LF_CURSE_VAMPIRE;
 	table = lf_entity_get_equipment(LF_ENTITY(player));
 	/* the loot a store buys: weapons and armour carried and not worn
 	 * (the weapon put away for a fist fight is kept), none stolen
@@ -600,7 +838,10 @@ sense_pack_weapon(
  * sense_training:
  * The lesson a member could take at the guild: the lowest of the
  * class's primary and major skills the guild teaches, below the
- * trainer's cap (50), when the purse holds the price; -1 none.
+ * trainer's cap (50), when the purse holds the price; -1 none.  Never
+ * the one major skill lowest of the three: the level's sum leaves it
+ * out (lf_player_get_level_up_skill_sum()), and a run took eighteen
+ * lessons "toward level 5" without the level coming.
  */
 static void
 sense_training(
@@ -612,6 +853,8 @@ sense_training(
 	LfPlayer *player;
 	LfCareer *career;
 	gint best_value;
+	gint lowest_major;
+	guint at_lowest;
 	guint i;
 	guint j;
 
@@ -625,6 +868,22 @@ sense_training(
 	if (career == NULL || lf_entity_get_gold(LF_ENTITY(player)) < facts->train_price)
 		return;
 	taught = lf_economy_get_training_skills(economy, facts->faction);
+	/* the lowest major skill, and how many share it */
+	lowest_major = G_MAXINT;
+	at_lowest = 0;
+	for (i = 0; i < 3; i++) {
+		gint value;
+
+		if ((gint)career->major_skills[i] < 0 || (gint)career->major_skills[i] >= LF_SKILL_COUNT)
+			continue;
+		value = lf_entity_get_skill(LF_ENTITY(player), career->major_skills[i]);
+		if (value < lowest_major) {
+			lowest_major = value;
+			at_lowest = 1;
+		} else if (value == lowest_major) {
+			at_lowest++;
+		}
+	}
 	best_value = 50;
 	for (i = 0; i < 6; i++) {
 		LfSkill skill = i < 3 ? career->primary_skills[i] : career->major_skills[i - 3];
@@ -637,6 +896,9 @@ sense_training(
 		if (j == taught->len)
 			continue;
 		value = lf_entity_get_skill(LF_ENTITY(player), skill);
+		/* (a major skill alone at the lowest does not count for the level) */
+		if (i >= 3 && value == lowest_major && at_lowest == 1)
+			continue;
 		if (value < best_value) {
 			best_value = value;
 			facts->train_skill = (gint)skill;
@@ -693,6 +955,15 @@ sense_guild(
 			 * other comes */
 			facts->invite_sent = facts->crime_tally == LF_GUILD_MANAGER_INVITE_SENT && letter == 0;
 			facts->crime_letter = !facts->invite_sent && (letter > 0 || facts->crime_tally >= 100);
+			/* the crimes are done in a town or village with no walls,
+			 * whose edge a pursuit is walked out of (Daggerfall's walls
+			 * held a run in until the guards came, and a court's
+			 * sentence for murder was 226 days: the initiation's 30
+			 * days ran out) */
+			if (!facts->invite_sent && !facts->crime_letter)
+				(void)nearest_town(session, facts, FALSE, G_MININT, NULL, facts->crime_town,
+				                   sizeof facts->crime_town, facts->crime_town_region,
+				                   sizeof facts->crime_town_region);
 		}
 	}
 
@@ -909,6 +1180,61 @@ sense_unlocker(
 	}
 }
 
+/*
+ * sense_global_setter:
+ * M24: in a dungeon, an action object whose action sets a global
+ * variable that is not set and that a running quest's GLOBAL_VAR task
+ * mirrors (Lysandus' coffin, global 43, which S0000022 waits on after
+ * Medora's powder), not tried in vain before.  Into facts->global_setter.
+ */
+static void
+sense_global_setter(
+	LfBrain      *self,
+	LfSession    *session,
+	LfBrainFacts *facts
+){
+	LfWorld *world = lf_session_get_world(session);
+	LfQuestMachine *machine = lf_session_get_quest_machine(session);
+	LfBrainMemory *memory = lf_brain_get_memory(self);
+	g_autoptr(GArray) refs = NULL;
+	guint i;
+
+	if (world == NULL || machine == NULL || facts->space != LF_SPACE_DUNGEON)
+		return;
+	refs = lf_script_world_collect_objects(world, -1);
+	for (i = 0; i < refs->len && facts->global_setter == 0; i++) {
+		LfScriptObjectRef *ref = &g_array_index(refs, LfScriptObjectRef, i);
+		const LfSceneObjectAction *act = lf_scene_object_get_action(ref->object);
+		g_autofree gchar *key = NULL;
+		guint q;
+
+		if (act == NULL || act->kind != LF_ACTION_KIND_SET_GLOBAL_VAR || act->magnitude < 0 ||
+		    act->magnitude >= LF_QUEST_GLOBAL_VAR_COUNT || lf_quest_machine_get_global(machine, act->magnitude))
+			continue;
+		key = g_strdup_printf("use:%" G_GUINT64_FORMAT, (guint64)lf_scene_object_get_load_id(ref->object));
+		if (g_hash_table_contains(memory->asked, key))
+			continue;
+		/* a running quest waits on it */
+		for (q = 0; q < facts->n_quests; q++) {
+			LfQuest *quest = lf_quest_machine_get_quest(machine, facts->quests[q].uid);
+			guint t;
+
+			if (quest == NULL)
+				continue;
+			for (t = 0; t < lf_quest_get_task_count(quest); t++) {
+				const LfQuestTask *task = lf_quest_get_task(quest, t);
+
+				if (task != NULL && task->kind == LF_QUEST_TASK_GLOBAL_VAR && task->global_var == act->magnitude) {
+					facts->global_setter = (gint64)lf_scene_object_get_load_id(ref->object);
+					break;
+				}
+			}
+			if (facts->global_setter != 0)
+				break;
+		}
+	}
+}
+
 /* =========================================================================
  * The facts
  * ========================================================================= */
@@ -989,6 +1315,9 @@ lf_brain_sense(
 	facts->paralyzed = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
 	                   (lf_effect_manager_get_flags(lf_entity_get_effects(LF_ENTITY(player))) &
 	                    LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
+	facts->silenced = lf_entity_get_effects(LF_ENTITY(player)) != NULL &&
+	                  (lf_effect_manager_get_flags(lf_entity_get_effects(LF_ENTITY(player))) &
+	                   LF_ENTITY_EFFECT_FLAGS_SILENCED) != 0;
 	facts->health = lf_entity_get_max_health(LF_ENTITY(player)) > 0 ?
 	                (gdouble)lf_entity_get_health(LF_ENTITY(player)) / lf_entity_get_max_health(LF_ENTITY(player)) : 1.0;
 	facts->fatigue = lf_entity_get_max_fatigue(LF_ENTITY(player)) > 0 ?
@@ -1023,6 +1352,7 @@ lf_brain_sense(
 	sense_unread(self, session, facts);
 	sense_pack_weapon(session, lf_brain_get_memory(self), facts);
 	sense_guild(self, session, goal, facts);
+	sense_clean_town(session, facts);
 	sense_coven(self, session, goal, facts);
 	sense_question(session, facts);
 	facts->surrender = lf_brain_get_surrender(self);
@@ -1048,6 +1378,7 @@ lf_brain_sense(
 		}
 	}
 	sense_unlocker(self, session, facts);
+	sense_global_setter(self, session, facts);
 	{
 		LfBuildingKey inside;
 		LfBuildingDirectory *buildings = lf_session_get_buildings(session);
@@ -1103,6 +1434,12 @@ lf_brain_sense(
 		if (weapon == NULL && table != NULL)
 			weapon = lf_equip_table_get_item(table, LF_EQUIP_SLOT_RIGHT_HAND);
 		facts->weapon_material = weapon != NULL ? MAX(lf_item_get_material(weapon), 0) : -1;
+		/* a quest's foe the weapon will not hurt: its material is
+		 * needed before the trip (weapon_stages() buys it) */
+		if (facts->weapon_material >= 0 && facts->quest_foe_metal > facts->weapon_material) {
+			facts->need_metal = MAX(facts->need_metal, facts->quest_foe_metal);
+			sense_shop_town(session, lf_brain_get_memory(self), facts);
+		}
 	}
 	/* a temple in this town (it cures diseases) */
 	facts->has_temple = FALSE;
@@ -1116,9 +1453,35 @@ lf_brain_sense(
 	facts->diseases = lf_entity_get_effects(LF_ENTITY(player)) != NULL ?
 	                  (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
 	                                                        LF_BUNDLE_TYPE_DISEASE) : 0;
+	/* the poisons working (a save taken under them may load a death) */
+	facts->poisons = lf_entity_get_effects(LF_ENTITY(player)) != NULL ?
+	                 (gint)lf_effect_manager_count_bundles(lf_entity_get_effects(LF_ENTITY(player)),
+	                                                       LF_BUNDLE_TYPE_POISON) : 0;
+	/* (and every live "Poison-" effect, whatever bundle brought it: a
+	 * save of a level 11 run held Drothweed and Thyrwort that no poison
+	 * bundle counted) */
+	{
+		LfEffectManager *manager = lf_entity_get_effects(LF_ENTITY(player));
+		gint keyed = 0;
+		guint b;
+		guint e;
+
+		for (b = 0; manager != NULL && b < lf_effect_manager_get_bundle_count(manager); b++) {
+			LfLiveBundle *bundle = lf_effect_manager_get_bundle(manager, b);
+
+			for (e = 0; e < lf_live_bundle_get_effect_count(bundle); e++)
+				if (g_str_has_prefix(lf_effect_get_key(lf_live_bundle_get_effect(bundle, e)), "Poison-"))
+					keyed++;
+		}
+		facts->poisons = MAX(facts->poisons, keyed);
+	}
 	/* a Mages Guild in this town (it sells spells to anyone) */
+	/* (inside one of the town's buildings or its castle too: S0000004 is
+	 * given in Castle Wayrest by night, and the run left for Scourg
+	 * Barrow, then Daggerfall's hall, and the chapter's clock ran out) */
 	facts->has_mages_hall = FALSE;
-	if (facts->in_town) {
+	if (location != NULL && lf_session_get_buildings(session) != NULL &&
+	    lf_building_directory_get_count(lf_session_get_buildings(session)) > 0) {
 		g_autoptr(GPtrArray) halls = lf_building_directory_find_by_faction(lf_session_get_buildings(session),
 			lf_faction_table_find(lf_session_get_factions(session), "The Mages Guild"));
 
@@ -1156,6 +1519,91 @@ lf_brain_sense(
 		}
 	}
 
+	/* the way out of a room with no walk back (Medora's chamber of
+	 * Direnni Tower): Recall, its anchor and its pending choice */
+	facts->has_recall = FALSE;
+	facts->recall_price = 0;
+	facts->recall_cost = 0;
+	facts->max_magicka_points = lf_entity_get_max_magicka(LF_ENTITY(player));
+	{
+		LfSpellbook *book = lf_entity_get_spellbook(LF_ENTITY(player));
+		LfEffectManager *effects = lf_entity_get_effects(LF_ENTITY(player));
+		LfMagic *magic = lf_session_get_magic(session);
+		LfEffectRegistry *registry = magic != NULL ? lf_magic_get_registry(magic) : NULL;
+		guint s;
+
+		for (s = 0; book != NULL && s < lf_spellbook_get_count(book) && !facts->has_recall; s++) {
+			LfEffectBundleSettings *spell = lf_spellbook_get_spell(book, s);
+			const LfEffectEntry *entry;
+
+			if (spell == NULL || spell->effects == NULL || spell->effects->len != 1)
+				continue;
+			entry = g_ptr_array_index(spell->effects, 0);
+			if (entry == NULL || g_strcmp0(entry->key, "Teleport-Effect") != 0)
+				continue;
+			facts->has_recall = TRUE;
+			g_strlcpy(facts->recall_spell, spell->name != NULL ? spell->name : "", sizeof facts->recall_spell);
+			if (registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->recall_cost);
+		}
+		/* (its price always: bought whenever the purse pays, as the
+		 * way out of any dungeon's trap, lf-brain-decide.c) */
+		if (!facts->has_recall) {
+			g_autoptr(LfEffectBundleSettings) spell = NULL;
+
+			spell = lf_brain_standard_spell(session, "Teleport-Effect", &facts->recall_price);
+			if (spell != NULL && registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->recall_cost);
+		}
+		/* Cure Poison: a poison drains attributes while it works (Drothweed
+		 * and Thyrwort left a level 11 run Strength 0, Personality 0: no
+		 * weapon fitted in a pack its Strength carried nothing of) */
+		facts->has_cure_poison = FALSE;
+		facts->cure_poison_price = 0;
+		facts->cure_poison_cost = 0;
+		facts->cure_poison_spell[0] = '\0';
+		for (s = 0; book != NULL && s < lf_spellbook_get_count(book) && !facts->has_cure_poison; s++) {
+			LfEffectBundleSettings *spell = lf_spellbook_get_spell(book, s);
+			const LfEffectEntry *entry;
+
+			if (spell == NULL || spell->effects == NULL || spell->effects->len != 1)
+				continue;
+			entry = g_ptr_array_index(spell->effects, 0);
+			if (entry == NULL || g_strcmp0(entry->key, "Cure-Poison") != 0)
+				continue;
+			facts->has_cure_poison = TRUE;
+			g_strlcpy(facts->cure_poison_spell, spell->name != NULL ? spell->name : "", sizeof facts->cure_poison_spell);
+			if (registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->cure_poison_cost);
+		}
+		if (!facts->has_cure_poison && facts->poisons > 0) {
+			g_autoptr(LfEffectBundleSettings) spell = NULL;
+
+			spell = lf_brain_standard_spell(session, "Cure-Poison", &facts->cure_poison_price);
+			if (spell != NULL && registry != NULL)
+				lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &facts->cure_poison_cost);
+		}
+		facts->anchored = effects != NULL && lf_effects_has_teleport_anchor(effects);
+		if (effects != NULL && lf_effects_find_choice(effects) != NULL) {
+			g_autofree gchar *label = lf_effects_get_choice_label(lf_effects_find_choice(effects), 1);
+
+			facts->teleport_choice = g_strcmp0(label, "Teleport") == 0;
+		}
+		/* the walk back to the exit: for an anchor not yet set here, and
+		 * after an exit walk that found no path (Recall at once, not
+		 * after ten walks of a minute and more each in Medora's chamber) */
+		{
+			LfBrainMemory *memory = lf_brain_get_memory(self);
+
+			facts->exit_checked = facts->has_recall && facts->space == LF_SPACE_DUNGEON &&
+			                      (!facts->anchored || g_strcmp0(memory->anchor_location, facts->location) != 0 ||
+			                       (memory->last_failed != NULL && memory->same_failures > 0 &&
+			                        (strstr(memory->last_failed, "exit: no path") != NULL ||
+			                         strstr(memory->last_failed, "exit: timed out") != NULL)));
+			facts->exit_walkable = facts->exit_checked && lf_brain_exit_reachable(self);
+		}
+	}
+
 	/* --- the region's bank: the loan owed (-1: none to be had) --- */
 	facts->loan = -1;
 	if (lf_session_get_economy(session) != NULL && lf_economy_get_bank(lf_session_get_economy(session)) != NULL &&
@@ -1172,6 +1620,21 @@ lf_brain_sense(
 		for (i = 0; i < facts->n_quests; i++)
 			if (g_strcmp0(facts->quests[i].quest, "_BRISIEN") == 0)
 				uid = facts->quests[i].uid;
+	}
+	/* the story's goals started over a save (the story scenarios start
+	 * from the middle of the main quest): the Fighters Guild's run going
+	 * (its quests are M...; the level work's guild, lf-brain-decide.c
+	 * level_guild) is the level work's, as if the brain had taken it
+	 * (without it the brain walked from the run to the hall and back for
+	 * its work, every few seconds) */
+	if (uid == 0 && (goal->kind == LF_BRAIN_GOAL_MAINQUEST || goal->kind == LF_BRAIN_GOAL_ENDING)) {
+		for (i = 0; i < facts->n_quests && uid == 0; i++)
+			if (facts->quests[i].quest != NULL && facts->quests[i].quest[0] == 'M')
+				uid = facts->quests[i].uid;
+		if (uid != 0) {
+			memory->goal_uid = uid;
+			g_message("brain: the run going is the level work's (%" G_GUINT64_FORMAT ")", uid);
+		}
 	}
 	facts->goal_uid = uid;
 	machine = lf_session_get_quest_machine(session);

@@ -1517,17 +1517,32 @@ bind_remote_dungeon(
 	}
 	if (found->len == 0)
 		return FALSE;
-	index = g_array_index(found, gint, (guint)random_index(self, found->len));
-	location = lf_maps_file_get_location(maps(self), (guint)region, (guint)index, NULL);
-	if (location == NULL)
-		return FALSE;
-	spawn = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
-	item = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
-	dungeon_markers(self, location, spawn, item);
-	if (spawn->len == 0 && item->len == 0)
-		return FALSE;
-	bind_location(binding, LF_QUEST_SITE_DUNGEON, location);
-	return TRUE;
+	/* the random pick first, then the next ones in turn: a dungeon with
+	 * no quest markers is passed over, not the whole binding failed (a
+	 * guild's work failed "no remote site" in Wayrest's region over and
+	 * over, and the brain asked again within the same minute) */
+	{
+		guint first = (guint)random_index(self, found->len);
+		guint k;
+
+		for (k = 0; k < found->len; k++) {
+			index = g_array_index(found, gint, (first + k) % found->len);
+			g_clear_pointer(&location, lf_location_unref);
+			location = lf_maps_file_get_location(maps(self), (guint)region, (guint)index, NULL);
+			if (location == NULL)
+				continue;
+			g_clear_pointer(&spawn, g_array_unref);
+			g_clear_pointer(&item, g_array_unref);
+			spawn = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
+			item = g_array_new(FALSE, FALSE, sizeof(LfQuestMarker));
+			dungeon_markers(self, location, spawn, item);
+			if (spawn->len == 0 && item->len == 0)
+				continue;
+			bind_location(binding, LF_QUEST_SITE_DUNGEON, location);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* SelectRemoteLocationExteriorSite: a location of the type (-1 any) */
@@ -2769,11 +2784,110 @@ site_markers(
 	return out;
 }
 
+/* the reachable_way() test's session and how lax it is */
+typedef struct {
+	LfSession *session;
+	gboolean   locks;     /* a lesser lock may be picked or bashed on the way */
+} ReachQuery;
+
+/* a way the player may walk on the way to an item's marker: no door held
+ * by magic (a lock of LF_ACTION_DOOR_MAGIC_LOCK or more opens only to an
+ * Open spell of that level), and on the strict pass no locked door at
+ * all; a lever, a leap or a drop is the player's */
+static gboolean
+reachable_way(
+	guint64  load_id,
+	gpointer user_data
+){
+	ReachQuery *query = (ReachQuery *)user_data;
+	LfSession *session = query->session;
+	LfActionSystem *actions = lf_session_get_action_system(session);
+	LfWorld *world = lf_session_get_world(session);
+	LfScene *scene = world != NULL ? lf_world_get_scene(world) : NULL;
+	LfSceneObject *object;
+
+	/* the mesh's own links: the strict pass walks only; the lax one
+	 * also leaps and jumps; never a one-way drop or a long fall, which
+	 * an approach to a person does not take and which may leave the
+	 * player no way back */
+	if (load_id == LF_NAV_MESH_DROP_ID || lf_nav_mesh_decode_fall(load_id, NULL))
+		return FALSE;
+	if (load_id == LF_NAV_MESH_LEAP_ID || lf_nav_mesh_decode_jump(load_id, NULL, NULL))
+		return query->locks;
+	object = scene != NULL ? lf_scene_find_object(scene, load_id) : NULL;
+
+	if (object == NULL || actions == NULL || lf_scene_object_get_kind(object) != LF_SCENE_OBJECT_KIND_DOOR)
+		return TRUE;
+	return lf_action_system_is_open(actions, object) ||
+	       lf_action_system_get_door_lock(actions, object) < (query->locks ? LF_ACTION_DOOR_MAGIC_LOCK : 1);
+}
+
+/*
+ * reachable_marker:
+ * enhancements.reachable-quest-items: from @index on, the first of
+ * @markers the player can walk to from where they stand in the dungeon
+ * (a run's cloak lay in Castle Llugwych behind a door held by magic, a
+ * lock 20 that only a level 20 Open spell opens, and the story stopped
+ * there); @index itself when none is, or the walk is not known.
+ */
+static guint
+reachable_marker(
+	LfQuestSessionWorld  *self,
+	const LfQuestBinding *site,
+	GArray               *markers,
+	guint                 index
+){
+	g_autoptr(GError) error = NULL;
+	gboolean enabled = TRUE;
+	LfNavigator *navigator;
+	LfWorld *world;
+	gfloat feet[3];
+	guint pass;
+	guint k;
+
+	if (self->session == NULL || site->site_kind != LF_QUEST_SITE_DUNGEON || markers->len < 2)
+		return index;
+	g_object_get(lf_session_get_config(self->session), "enhancements-reachable-quest-items", &enabled, NULL);
+	world = lf_session_get_world(self->session);
+	if (!enabled || world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON)
+		return index;
+	navigator = lf_navigator_ensure_for_world(world, &error);
+	if (navigator == NULL)
+		return index;
+	lf_session_get_player_position(self->session, feet);
+	/* first a marker behind no locked door at all (a lesser lock is
+	 * picked or bashed by luck: a run's walk to marker 1 of Castle
+	 * Llugwych stood at one for minutes), then one behind lesser locks */
+	for (pass = 0; pass < 2; pass++) {
+		ReachQuery query;
+
+		query.session = self->session;
+		query.locks = pass == 1;
+		for (k = 0; k < markers->len; k++) {
+			guint at = (index + k) % markers->len;
+			g_autoptr(GError) none = NULL;
+			g_autofree gfloat *path = NULL;
+			guint n = 0;
+
+			path = lf_navigator_find_path(navigator, feet, g_array_index(markers, LfQuestMarker, at).position, 0,
+			                              reachable_way, &query, NULL, &n, &none);
+			if (path != NULL) {
+				if (at != index)
+					g_debug("quest: marker %u of %u is out of the player's way; marker %u instead%s", index,
+					        markers->len, at, pass == 1 ? " (behind a lesser lock)" : "");
+				return at;
+			}
+		}
+	}
+	return index;
+}
+
 /*
  * where_to_put:
  * QuestMarker selection: marker @marker of the site's (or, -1, the
  * resource's own pick, spread over the markers by resource index); next
- * to the player when the site has no markers in the active space.
+ * to the player when the site has no markers in the active space.  @reach
+ * (an item, a person, a foe): one the player can walk to (reachable_marker()).
  */
 static void
 where_to_put(
@@ -2782,6 +2896,7 @@ where_to_put(
 	gint                  marker,
 	guint                 spread,
 	gboolean              items,
+	gboolean              reach,
 	gfloat               *feet
 ){
 	g_autoptr(GArray) markers = NULL;
@@ -2793,6 +2908,8 @@ where_to_put(
 		return;
 	}
 	index = marker >= 0 ? (guint)marker % markers->len : spread % markers->len;
+	if (reach)
+		index = reachable_marker(self, site, markers, index);
 	grounded(self, g_array_index(markers, LfQuestMarker, index).position,
 	         site->site_kind == LF_QUEST_SITE_BUILDING, feet);
 }
@@ -2847,8 +2964,12 @@ spawn_enemies(
 		LfEnemy *enemy;
 		gfloat feet[3];
 
+		/* M24: a foe at a dungeon's marker is one the player can walk
+		 * to as well (Hircine's wereboar stood off the walk mesh of The
+		 * Masoleum of Inverivaran and Ruins of Gaercroft's Hold, r195,
+		 * and the quest's clock ran out on the fight's "no path") */
 		if (site != NULL)
-			where_to_put(self, site, marker, foe + (guint)i, FALSE, feet);
+			where_to_put(self, site, marker, foe + (guint)i, FALSE, TRUE, feet);
 		else
 			spawn_point(self, (guint)i, feet);
 		enemy = lf_entity_manager_spawn_enemy(entities, foe_type, feet, NULL);
@@ -3811,7 +3932,9 @@ update_person(
 	if (wanted && !present) {
 		gfloat feet[3];
 
-		where_to_put(self, &person->site, person->marker, person->resource, FALSE, feet);
+		/* (a person the player must reach too: the King of Worms stood
+		 * where no walk led, and a run met him "no path" for days) */
+		where_to_put(self, &person->site, person->marker, person->resource, FALSE, TRUE, feet);
 		lf_npc_set_position(person->npc, feet);
 		lf_npc_set_building_key(person->npc, here->key);
 		lf_npc_manager_add(npcs, person->npc);
@@ -3860,7 +3983,7 @@ spawn_item(
 	} else {
 		remember_item(self, placement->uid, placement->resource, item);
 	}
-	where_to_put(self, &placement->site, placement->marker, placement->resource, TRUE, feet);
+	where_to_put(self, &placement->site, placement->marker, placement->resource, TRUE, TRUE, feet);
 	container = lf_container_new(LF_CONTAINER_KIND_DROPPED_LOOT, load_id, feet);
 	lf_item_collection_add(lf_container_get_items(container), item);
 	lf_loot_system_add(loot, container);

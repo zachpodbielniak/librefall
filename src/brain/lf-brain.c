@@ -299,6 +299,12 @@ on_quest_ended(
 
 	g_hash_table_replace(self->ended, g_strdup_printf("%" G_GUINT64_FORMAT, uid),
 	                     GINT_TO_POINTER(success ? 2 : 1));
+	/* a quest that went through: the eight reloads a goal gets are its
+	 * own again (a run of a day and more spent them on traps a guild's
+	 * dungeons laid, then idled in the next one until it failed; a death
+	 * loop never ends a quest between its reloads) */
+	if (success && self->state == LF_BRAIN_STATE_PLAYING)
+		self->memory.reloads = 0;
 	if (self->state == LF_BRAIN_STATE_PLAYING)
 		g_message("brain: %s ended (%s)", lf_hook_event_get_string(event, "quest"),
 		          success ? "success" : "failure");
@@ -856,7 +862,8 @@ player_paralyzed(LfBrain *self)
 	return effects != NULL && (lf_effect_manager_get_flags(effects) & LF_ENTITY_EFFECT_FLAGS_PARALYZED) != 0;
 }
 
-/* the memory's asked keys but the walled-in buildings' ("trap:") */
+/* the memory's asked keys but the walled-in buildings' ("trap:") and the
+ * shops without the weapon's metal ("noweapon:") */
 static gboolean
 not_a_trap(
 	gpointer key,
@@ -865,7 +872,7 @@ not_a_trap(
 ){
 	(void)value;
 	(void)user_data;
-	return !g_str_has_prefix((const gchar *)key, "trap:");
+	return !g_str_has_prefix((const gchar *)key, "trap:") && !g_str_has_prefix((const gchar *)key, "noweapon:");
 }
 
 /* the outcome of the action that ended into the memory */
@@ -887,12 +894,24 @@ ended(
 		 * next undead is another one) */
 		if (!((action->kind == LF_BRAIN_ACTION_FIGHT || action->kind == LF_BRAIN_ACTION_BARE) &&
 		      strstr(error->message, "timed out") != NULL)) {
-			if (g_strcmp0(memory->last_failed, error->message) == 0)
+			g_autofree gchar *failed = NULL;
+
+			/* a quest's walk to the exit with no path, or out of time,
+			 * is an exit that failed (Recall's way out reads it: a run
+			 * in Direnni Tower walked to its exit for the unicorn horn
+			 * with no path, four minutes a walk, and never cast it) */
+			if (action->kind == LF_BRAIN_ACTION_FOLLOW && g_strcmp0(action->target, "Exit") == 0 &&
+			    (strstr(error->message, "no path") != NULL || strstr(error->message, "timed out") != NULL))
+				failed = g_strdup_printf("%s (exit: %s)", error->message,
+				                         strstr(error->message, "no path") != NULL ? "no path" : "timed out");
+			else
+				failed = g_strdup(error->message);
+			if (g_strcmp0(memory->last_failed, failed) == 0)
 				memory->same_failures++;
 			else
 				memory->same_failures = 1;
 			g_free(memory->last_failed);
-			memory->last_failed = g_strdup(error->message);
+			memory->last_failed = g_steal_pointer(&failed);
 		}
 	} else if (action->kind != LF_BRAIN_ACTION_NONE) {
 		memory->same_failures = 0;
@@ -922,6 +941,10 @@ ended(
 		memory->seek_unlock = FALSE;
 	if (action->kind == LF_BRAIN_ACTION_UNLOCK)
 		g_hash_table_add(memory->asked, g_strdup_printf("unlock:%" G_GUINT64_FORMAT, (guint64)action->number));
+	/* M24: a global's setter that failed (no way there, nothing set) is
+	 * tried once; the quest's clock or a later visit decides */
+	if (action->kind == LF_BRAIN_ACTION_USE && error != NULL)
+		g_hash_table_add(memory->asked, g_strdup_printf("use:%" G_GUINT64_FORMAT, (guint64)action->number));
 	/* the building last entered; walled in since (its exit let the
 	 * player out into a closed yard: The Feather and Goat in Daggerfall,
 	 * the nearest tavern to the castle, every night), never again */
@@ -954,6 +977,16 @@ ended(
 				guint tries = GPOINTER_TO_UINT(g_hash_table_lookup(memory->tries, key));
 
 				g_hash_table_replace(memory->tries, g_steal_pointer(&key), GUINT_TO_POINTER(tries + 1));
+				/* a court of S0000999's list tried out: a stall of its own
+				 * (the level work takes the waits over, so none counted, and
+				 * a run met Prince Lhotun 125 times while Medora waited) */
+				if (tries + 1 == LF_BRAIN_OBJECTIVE_TRIES && g_strcmp0(quest->quest, "S0000999") == 0 &&
+				    quest->objective != NULL) {
+					g_autofree gchar *stall = g_strdup_printf("stall:%s", quest->objective);
+					guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall));
+
+					g_hash_table_replace(memory->bare_tries, g_steal_pointer(&stall), GUINT_TO_POINTER(stalls + 1));
+				}
 			}
 		}
 	}
@@ -971,8 +1004,16 @@ ended(
 		 * within its radius, so none of them was beaten */
 		for (i = 0; i < self->facts.n_foes; i++) {
 			const gchar *name = self->facts.foes[i].name;
-			g_autofree gchar *count_key = g_strdup_printf("timeouts:%s", name);
-			guint timeouts = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key)) + 1;
+			g_autofree gchar *count_key = NULL;
+			guint timeouts;
+
+			/* one the weapon does not hurt was in reach: the swings
+			 * missed for its metal (Hircine's wereboar, r195); the
+			 * immune foe's rows (a spell, fists) take it next */
+			if (self->facts.foes[i].immune)
+				continue;
+			count_key = g_strdup_printf("timeouts:%s", name);
+			timeouts = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, count_key)) + 1;
 
 			g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)self->facts.foes[i].id));
 			/* two of a kind that ran out (a wraith the town sends every
@@ -987,7 +1028,10 @@ ended(
 		}
 	}
 	/* a cast that found no target in reach: the foe is out of reach */
-	if (action->kind == LF_BRAIN_ACTION_CAST && error != NULL)
+	/* (not a cast refused while the last one plays: "You are still
+	 * casting" left Hircine's wereboar to the quest's iron blade) */
+	if (action->kind == LF_BRAIN_ACTION_CAST && error != NULL && action->number != 0 &&
+	    strstr(error->message, "still casting") == NULL)
 		g_hash_table_add(memory->avoid, g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number));
 	/* a fist fight: counted per foe; the weapon back in hand clears the stow */
 	if (action->kind == LF_BRAIN_ACTION_BARE) {
@@ -1044,12 +1088,34 @@ ended(
 		guint stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
 
 		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
+		/* ... and at this level (lf-brain-decide.c objective_stalled():
+		 * a court that turned the player away is tried again a level on) */
+		key = g_strdup_printf("stall@%d:%s", self->facts.level, objective);
+		stalls = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, key));
+		g_hash_table_replace(memory->bare_tries, g_steal_pointer(&key), GUINT_TO_POINTER(stalls + 1));
 	}
 	/* out of a trap through the save at the door: the goal run's
 	 * objective that led in is given up (the brain would only walk back
 	 * into the trap) */
+	/* out through a leave that went through: the save at the door is no
+	 * trap (not a glimpse of the outside while a save loads) */
+	if (action->kind == LF_BRAIN_ACTION_LEAVE && error == NULL)
+		memory->entry_traps = 0;
+	/* Recall: the cast's choice remembered; the anchor's place, or out
+	 * of the trap through it (as a leave that went through) */
+	if (action->kind == LF_BRAIN_ACTION_RECALL)
+		memory->recall_intent = (gint)action->number;
+	if (action->kind == LF_BRAIN_ACTION_CHOOSE && error == NULL && action->number == 0) {
+		g_free(memory->anchor_location);
+		memory->anchor_location = g_strdup(self->facts.location);
+	}
+	if (action->kind == LF_BRAIN_ACTION_CHOOSE && error == NULL && action->number == 1) {
+		g_clear_pointer(&memory->anchor_location, g_free);
+		memory->entry_traps = 0;
+	}
 	if (action->kind == LF_BRAIN_ACTION_RELOAD && error == NULL && g_strcmp0(action->target, "brain-entry") == 0) {
 		guint q;
+
 
 		for (q = 0; q < self->facts.n_quests; q++) {
 			if (self->facts.quests[q].uid != self->facts.goal_uid || self->facts.quests[q].objective == NULL)
@@ -1080,8 +1146,33 @@ ended(
 	if (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)
 		memory->cure_refused_day = self->facts.day;
 	/* a shop tried for a better weapon: once a day */
-	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON)
-		memory->weapon_day = self->facts.day;
+	/* (refused for its weight, the first time: the loot sold there first,
+	 * then the purchase again the same day; weapon_stages()) */
+	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON) {
+		guint heavy = GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, "weapon-heavy"));
+
+		if (error != NULL && strstr(error->message, "carry") != NULL && heavy == 0) {
+			g_hash_table_replace(memory->bare_tries, g_strdup("weapon-heavy"), GUINT_TO_POINTER(1));
+		} else {
+			memory->weapon_day = self->facts.day;
+			g_hash_table_remove(memory->bare_tries, "weapon-heavy");
+		}
+	}
+	/* ... and a shop that had none of the metal: the town's next shop
+	 * ("noweapon:" doors, never again for "@weapons"), and with none left
+	 * another town's (weapon_stages(): Sentinel sold no mithril, and a run
+	 * at level 11 punched the Lich of the court for days) */
+	if (action->kind == LF_BRAIN_ACTION_BUY_WEAPON && error != NULL && strstr(error->message, "no weapon") != NULL) {
+		if (memory->last_door != 0)
+			g_hash_table_add(memory->asked, g_strdup_printf("noweapon:%" G_GUINT64_FORMAT, memory->last_door));
+		else if (self->facts.location != NULL && *self->facts.location != '\0')
+			g_hash_table_replace(memory->bare_tries, g_strdup_printf("weaponless:%s", self->facts.location),
+			                     GUINT_TO_POINTER(1));
+	}
+	if (action->kind == LF_BRAIN_ACTION_ENTER && error != NULL && g_strcmp0(action->target, "@weapons") == 0 &&
+	    strstr(error->message, "no door") != NULL && self->facts.location != NULL && *self->facts.location != '\0')
+		g_hash_table_replace(memory->bare_tries, g_strdup_printf("weaponless:%s", self->facts.location),
+		                     GUINT_TO_POINTER(1));
 	if (((action->why != NULL && strstr(action->why, "for a cure") != NULL) ||
 	     (action->kind == LF_BRAIN_ACTION_CURE && error != NULL)) && memory->cure_day != self->facts.day) {
 		memory->cure_day = self->facts.day;
@@ -1092,10 +1183,14 @@ ended(
 	/* a sentence served: its fine (LF_BRAIN_GOLD_RESERVE) */
 	if (action->kind == LF_BRAIN_ACTION_COURT && error == NULL)
 		memory->sentenced++;
+	/* a walk out of the town for a pursuit: the next takes another way */
+	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "out-of-town") == 0)
+		memory->out_of_town++;
 	/* the stands for guards: counted while the pursuit lasts */
 	if (action->kind == LF_BRAIN_ACTION_WAIT && g_strcmp0(action->target, "stand") == 0)
 		memory->pursuit_stands++;
-	else if (!self->facts.pursued || action->kind == LF_BRAIN_ACTION_SURRENDER || action->kind == LF_BRAIN_ACTION_COURT)
+	else if (action->kind == LF_BRAIN_ACTION_SURRENDER || action->kind == LF_BRAIN_ACTION_COURT ||
+	         (!self->facts.pursued && self->facts.space == LF_SPACE_EXTERIOR))
 		memory->pursuit_stands = 0;
 	/* the loot sold (or what the store would not take): once a day */
 	if (action->kind == LF_BRAIN_ACTION_SELL)
@@ -1159,6 +1254,7 @@ ended(
 	                           action->kind == LF_BRAIN_ACTION_UNLOCK ||
 	                           action->kind == LF_BRAIN_ACTION_TRAIN || action->kind == LF_BRAIN_ACTION_DONATE ||
 	                           action->kind == LF_BRAIN_ACTION_SELL || action->kind == LF_BRAIN_ACTION_BORROW ||
+	                           action->kind == LF_BRAIN_ACTION_DEPOSIT ||
 	                           action->kind == LF_BRAIN_ACTION_BUY_SPELL || action->kind == LF_BRAIN_ACTION_CURE)) {
 		memory->idle_waits = 0;
 		/* the clock now: an action may have passed days (a sentence served) */
@@ -1178,8 +1274,64 @@ ended(
 	}
 }
 
+/* a link a walk back out may take: doors (open, unlocked or lesser
+ * locks) and the climbs of leaps, never a one-way drop or a long fall */
+static gboolean
+way_back_link(
+	guint64  load_id,
+	gpointer user_data
+){
+	(void)user_data;
+	if (load_id == LF_NAV_MESH_DROP_ID || lf_nav_mesh_decode_fall(load_id, NULL))
+		return FALSE;
+	return TRUE;
+}
+
+/*
+ * lf_brain_exit_reachable:
+ * In a dungeon: whether the exit door is walked to from the feet without
+ * a one-way drop.  A save made where it is not is a trap the loads of it
+ * fall back into (Direnni Tower: the way to Medora drops a storey, and
+ * the saves made in her chamber held every load there).  TRUE outside a
+ * dungeon and when the navigator cannot tell.
+ */
+gboolean
+lf_brain_exit_reachable(LfBrain *self)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gfloat *path = NULL;
+	LfWorld *world = lf_session_get_world(self->session);
+	LfScene *scene;
+	LfSceneObject *door;
+	LfNavigator *grid;
+	gfloat feet[3];
+	gfloat at[3];
+	gfloat normal[3];
+	guint n;
+
+	if (world == NULL || lf_world_get_space(world) != LF_SPACE_DUNGEON || (scene = lf_world_get_scene(world)) == NULL)
+		return TRUE;
+	grid = lf_navigator_ensure_for_world(world, &error);
+	if (grid == NULL)
+		return TRUE;
+	lf_session_get_player_position(self->session, feet);
+	door = lf_scene_find_closest_static_door(scene, feet, (gint)LF_STATIC_DOOR_TYPE_DUNGEON_EXIT);
+	if (door == NULL || !lf_scene_object_get_static_door_world(door, at, normal))
+		return TRUE;
+	/* the floor in front of the door */
+	at[0] += normal[0] * 1.0f;
+	at[2] += normal[2] * 1.0f;
+	if (!lf_navigator_project_near(grid, at, NULL, 2.0f, at))
+		return TRUE;
+	path = lf_navigator_find_path(grid, feet, at, 0, way_back_link, NULL, NULL, &n, NULL);
+	return path != NULL && n >= 3;
+}
+
 /* the game saved to @slot: the brain's at a new stage (a death loads
- * it), the entry's at the door of a dungeon or building */
+ * it), the entry's at the door of a dungeon or building.  Never with a
+ * foe near, dead, or poisoned: in Direnni Tower a trap's three poisons
+ * were saved working on a player with 4 of 11 health, and every load
+ * died within seconds and loaded the same save again */
 static void
 save_to(
 	LfBrain     *self,
@@ -1189,8 +1341,13 @@ save_to(
 	g_autoptr(GError) error = NULL;
 	g_autoptr(JsonNode) result = NULL;
 
-	if (self->facts.n_foes > 0 || self->facts.dead || !self->facts.have_world)
+	if (self->facts.n_foes > 0 || self->facts.dead || self->facts.poisons > 0 || !self->facts.have_world)
 		return;
+	/* never where the way out is lost (a pit, Medora's chamber) */
+	if (!lf_brain_exit_reachable(self)) {
+		g_debug("brain: save to %s skipped: no walk back to the exit from here", slot);
+		return;
+	}
 	params = json_object_new();
 	json_object_set_string_member(params, "slot", slot);
 	json_object_set_string_member(params, "description", self->stage);
@@ -1253,6 +1410,7 @@ think(LfBrain *self)
 	watch_law(self);
 
 	lf_brain_sense(self, &self->facts);
+
 	/* the best material a foe met needed: remembered for the next shop */
 	if (self->facts.need_metal > self->memory.need_metal)
 		self->memory.need_metal = self->facts.need_metal;
@@ -1261,6 +1419,37 @@ think(LfBrain *self)
 	forget_moved_tries(self);
 	(void)lf_brain_ask(self, self->questions, &self->facts, &self->goal, &self->judgments);
 	stage = lf_brain_decide(&self->facts, &self->judgments, &self->goal, &self->memory, &self->action);
+	/* the loads of the save at the door, counted as decided (a load ends
+	 * the action it is: no outcome comes back for it) */
+	if (self->action.kind == LF_BRAIN_ACTION_RELOAD && g_strcmp0(self->action.target, "brain-entry") == 0)
+		self->memory.entry_traps++;
+	/* a trap's way out loaded: the objective the focus walked into it
+	 * stalls (the court list takes another first, rather than walking
+	 * back into Medora's chamber of Direnni Tower after every load) */
+	if ((self->action.kind == LF_BRAIN_ACTION_RELOAD || self->action.kind == LF_BRAIN_ACTION_RECALL) &&
+	    g_strcmp0(stage, "trapped") == 0) {
+		guint q;
+
+		for (q = 0; q < self->facts.n_quests; q++) {
+			const LfBrainQuest *quest = &self->facts.quests[q];
+			g_autofree gchar *key = NULL;
+			guint stalls;
+
+			if (quest->uid != self->facts.focus || quest->objective == NULL || *quest->objective == '\0')
+				continue;
+			key = g_strdup_printf("stall:%s", quest->objective);
+			stalls = GPOINTER_TO_UINT(g_hash_table_lookup(self->memory.bare_tries, key));
+			g_hash_table_replace(self->memory.bare_tries, g_steal_pointer(&key),
+			                     GUINT_TO_POINTER(MAX(stalls + 1, LF_BRAIN_STALLS_SWITCH)));
+			/* ... at this level too (objective_stalled(): a run met
+			 * Medora 32 times at level 3, each visit ended by a Recall
+			 * out of her chamber, none by a wait) */
+			key = g_strdup_printf("stall@%d:%s", self->facts.level, quest->objective);
+			stalls = GPOINTER_TO_UINT(g_hash_table_lookup(self->memory.bare_tries, key));
+			g_hash_table_replace(self->memory.bare_tries, g_steal_pointer(&key),
+			                     GUINT_TO_POINTER(MAX(stalls + 1, LF_BRAIN_STALLS_SWITCH)));
+		}
+	}
 	previous = g_strdup(self->stage);
 	set_stage(self, stage);
 	if (g_strcmp0(previous, self->stage) != 0 && g_strcmp0(self->stage, "done") != 0)

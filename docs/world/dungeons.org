@@ -25,6 +25,7 @@ Each dungeon block from =lf_location_get_dungeon_blocks()= sits at Unity =(X, 0,
 Ported from =RDBLayout.AddModels=, =AddActionDoors=, =AddActionDoor=, =AddActionModelHelper=, =AddActionFlatHelper= and =AddAction=; the records and their engine-space conventions are described in [[file:scene.org::*Scene geometry][scene.org, Scene geometry]].
 
 - Action doors (=IsActionDoor=: description DOR, DDR, NEW or CAV, never the red brick door 72100): =door= objects with the model's collision; the lock level is =lock_values[trigger word >> 4]= (0, 2, 4, ... 0x80, 0xFF); an action door with an action record carries the action too.  The hinge is the model origin; the door swings about its own up axis.
+- Models whose own action is a door's (lock, unlock, open, close: 16, 17, 18, 20) are action doors too (M24, v0.25.3, a librefall deviation; =has_door_action()=): door kinds act on the object itself, so on a plain action model a lever's open-door did nothing.  Lysandus' Tomb's secret wall in the burial chamber (LYS 55017, lock 20: only its lever opens it) and the tomb's trapdoors (TRP 54001).
 - Models with an action record: =action= objects (moving walls, platforms, levers).
 - Links are resolved per block after all objects exist, so a link may point forward or into another root.
 - Load ids: block name, the block's grid position, the object's position in the block (see [[file:scene.org::*Load ids][scene.org, Load ids]]); a dungeon that repeats a block gets distinct ids for each copy.

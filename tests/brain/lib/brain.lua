@@ -21,6 +21,9 @@
 --                gold for a priced service, a standing to compare with
 --     check()    called when the brain is done: lf.test assertions
 --     limit      ticks the play may take (default 20000000)
+--     start      a save slot to start from ("story-start": the story
+--                scenarios, from the middle of the main quest, a game
+--                the brain itself played that far); a new game without it
 --     faction    the goal's guild: its standing is noted when the brain
 --                takes the work (brain.work_reputation, guild_check())
 --
@@ -41,6 +44,27 @@ function brain.run(goal, opts)
 	end
 	lf.config_set("debug.god-mode", opts.god_mode ~= false)
 	lf.test.quest_watch()
+	if opts.start ~= nil and lf.save.exists(opts.start) then
+		-- the world first, then the save over it, then the play
+		lf.spawn(function()
+			lf.wait(1)
+			local ok, err = pcall(lf.save.load, opts.start)
+			if not ok then
+				lf.log("brain: the start save " .. opts.start .. " did not load: " .. tostring(err))
+				lf.test.quit(1)
+				return
+			end
+			lf.wait(1)
+			lf.log("brain: started from the save " .. opts.start .. " (level " .. tostring(lf.progression.level()) .. ")")
+			brain.play(goal, opts, limit)
+		end)
+		return
+	end
+	brain.play(goal, opts, limit)
+end
+
+-- the play itself, once the game is there (brain.run)
+function brain.play(goal, opts, limit)
 	local started = lf.test.ticks()
 	lf.log("brain: goal " .. goal)
 	lf.brain.start(goal)

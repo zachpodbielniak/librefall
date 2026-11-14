@@ -136,6 +136,7 @@ struct _LfScene {
 	LfModelBatch      *models;
 	LrgBillboardBatch *billboards;
 	GArray            *flats;       /* Flat */
+	GArray            *animated;    /* guint: the flats with more than one frame (each listed once) */
 	GArray            *markers;     /* Marker */
 	GArray            *spawns;      /* LfSceneSpawn (M3 contract) */
 	GArray            *lights;      /* LfSceneLight (M4 contract) */
@@ -145,6 +146,7 @@ struct _LfScene {
 	guint              anim_step;
 	guint              large_left;   /* bundle frames still uploaded this tick */
 	gboolean           uploaded;     /* lf_scene_upload() succeeded */
+	gboolean           flats_uploading; /* upload_flat_textures() ran once: frames may be ready */
 	LfCollisionGeometry *collision;       /* static collision triangles */
 	GPtrArray         *objects;           /* LfSceneObject, insertion order */
 	GHashTable        *objects_by_id;     /* guint64 load id -> LfSceneObject (borrowed) */
@@ -289,6 +291,7 @@ lf_scene_finalize(GObject *object)
 
 	self = LF_SCENE(object);
 	g_array_unref(self->flats);
+	g_array_unref(self->animated);
 	g_array_unref(self->markers);
 	g_array_unref(self->spawns);
 	g_array_unref(self->lights);
@@ -327,6 +330,7 @@ lf_scene_init(LfScene *self)
 	self->billboards = lrg_billboard_batch_new();
 	self->placements = g_array_new(FALSE, FALSE, sizeof(Placement));
 	self->flats = g_array_new(FALSE, FALSE, sizeof(Flat));
+	self->animated = g_array_new(FALSE, FALSE, sizeof(guint));
 	self->markers = g_array_new(FALSE, FALSE, sizeof(Marker));
 	self->spawns = g_array_new(FALSE, FALSE, sizeof(LfSceneSpawn));
 	self->lights = g_array_new(FALSE, FALSE, sizeof(LfSceneLight));
@@ -431,6 +435,20 @@ materials_for(
 static void upload_flat_textures(LfScene *self);
 static void refresh_model_batches(LfScene *self);
 static void bind_flat_materials(LfScene *self);
+
+/* lists flat @index among the animated ones, once */
+static void
+note_animated(
+	LfScene *self,
+	guint    index
+){
+	guint i;
+
+	for (i = self->animated->len; i > 0; i--)
+		if (g_array_index(self->animated, guint, i - 1) == index)
+			return;
+	g_array_append_val(self->animated, index);
+}
 static LfModelBatch *object_model_batch(LfScene *self, guint32 model_id);
 static void add_seasonal_crop(LfScene *self, guint index, guint record);
 
@@ -534,6 +552,12 @@ add_flat(
 			lrg_billboard_batch_set_visible(self->billboards, flat.billboard, FALSE);
 	}
 	g_array_append_val(self->flats, flat);
+	/* (a new flat's index is past every listed one) */
+	if (flat.frames > 1) {
+		guint index = self->flats->len - 1;
+
+		g_array_append_val(self->animated, index);
+	}
 
 	/* crops-parity: DET's seasonal crops grow through the year */
 	if (archive == SEASONAL_CROP_ARCHIVE)
@@ -1172,10 +1196,10 @@ lf_scene_update(
 	steps = (guint)(self->anim_time * LF_SCENE_FLAT_FPS);
 	if (steps > 0) {
 		self->anim_time -= (gfloat)steps / LF_SCENE_FLAT_FPS;
-		for (i = 0; i < self->flats->len; i++) {
+		for (i = 0; i < self->animated->len; i++) {
 			Flat *flat;
 
-			flat = &g_array_index(self->flats, Flat, i);
+			flat = &g_array_index(self->flats, Flat, g_array_index(self->animated, guint, i));
 			if (flat->frames < 2)
 				continue;
 			flat->frame = (flat->frame + steps) % flat->frames;
@@ -1276,6 +1300,7 @@ upload_flat_textures(LfScene *self)
 	guint m;
 	guint i;
 
+	self->flats_uploading = TRUE;
 	for (m = 0; m < self->materials->len; m++) {
 		FlatMaterial *fm;
 
@@ -1340,6 +1365,11 @@ shown_flat_frame(
 ){
 	guint back;
 
+	/* a scene that never uploads (headless) has no frame ready: the
+	 * logical frame, without looking through every frame of every flat
+	 * each tick (seven of ten samples of a brain run's exterior ticks) */
+	if (!self->flats_uploading)
+		return flat->frame;
 	for (back = 0; back < flat->frames; back++) {
 		guint cand;
 		FlatMaterial *fm;
@@ -1361,11 +1391,14 @@ bind_flat_materials(LfScene *self)
 {
 	guint i;
 
-	for (i = 0; i < self->flats->len; i++) {
+	/* only the animated flats: a flat of one frame shows it from its
+	 * creation on (in a city's exterior the loop over every flat was
+	 * eight of fifteen samples of a headless tick) */
+	for (i = 0; i < self->animated->len; i++) {
 		Flat *flat;
 		guint shown;
 
-		flat = &g_array_index(self->flats, Flat, i);
+		flat = &g_array_index(self->flats, Flat, g_array_index(self->animated, guint, i));
 		if (flat->frames == 0)
 			continue;
 		shown = shown_flat_frame(self, flat);
@@ -2491,6 +2524,8 @@ lf_scene_set_flat_look(
 	flat->frames = frames;
 	flat->frame = 0;
 	flat->drawn_frame = 0;
+	if (frames > 1)
+		note_animated(self, index);
 	flat->width = width;
 	flat->height = height;
 	flat->first_material = materials_for(self, archive, record, frames);

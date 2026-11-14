@@ -48,6 +48,17 @@ G_BEGIN_DECLS
 /* trips refused for foes about in a row before every hostile within the
  * trip's range is fought, those left alone included */
 #define LF_BRAIN_TRIP_BLOCKED (2)
+/* trips refused for foes about in a row, the fights past, before Recall
+ * takes the player back to its anchor elsewhere */
+#define LF_BRAIN_TRIPS_BLOCKED_RECALL (6)
+
+/* M24: the walk to a quest's global setter (LF_BRAIN_ACTION_USE), seconds:
+ * Lysandus' Tomb's way is about five minutes of play */
+#define LF_BRAIN_USE_TIMEOUT (1500.0)
+/* the purse kept when the rest goes to the bank for a weapon's weight
+ * (400 pieces a kilogram: 13 785 gold weighed 34 kg, and the mithril
+ * weapon a Lich needed did not fit) */
+#define LF_BRAIN_PURSE_KEEP (5000)
 /* the metres within which bodies and treasure are looted */
 #define LF_BRAIN_LOOT_RADIUS (10.0)
 /* a "yes" of the model (lrg-decision.h LRG_JUDGMENT_YES) */
@@ -70,6 +81,11 @@ G_BEGIN_DECLS
  * after which the objective is given up: no more tries, the waits
  * outside until the quest's clock ends the run */
 #define LF_BRAIN_STALLS_ABANDON (6)
+/* ... for the level work of the story's goals: any guild run levels the
+ * player, and a run's dungeon walks that cannot reach its foe cost
+ * half an hour each (a Wereboar in Evelyrrya Cultus held a run three
+ * hours on one game day) */
+#define LF_BRAIN_STALLS_ABANDON_WORK (3)
 /* the fist fights tried on one foe before it is left alone */
 #define LF_BRAIN_BARE_TRIES (4)
 /* the same failure in a row before the goal fails on it */
@@ -118,6 +134,21 @@ G_BEGIN_DECLS
 #define LF_BRAIN_CURE_TRIES (3)
 /* the purse a weapon of a better material is shopped for with (and kept after) */
 #define LF_BRAIN_WEAPON_GOLD (400)
+/* a region's legal reputation below this sends the watch after the
+ * player in its towns as a criminal conspiracy (DFU PlayerEntity:
+ * below -10, 5% a minute where a person sees the player) */
+#define LF_BRAIN_LEGAL_WATCHED (-10)
+/* a spell cast at a foe is cast from this near (a touch spell's reach),
+ * walked to within LF_BRAIN_CAST_APPROACH seconds */
+#define LF_BRAIN_CAST_REACH (1.5)
+#define LF_BRAIN_CAST_APPROACH (30.0)
+/* game seconds waited after a cast at a foe for its animation to end */
+#define LF_BRAIN_CAST_SETTLE (1.5)
+
+/* the purse a stalled chapter's foe sends the brain to fill (loot sold,
+ * a loan) before the shop for a weapon of its metal: an elven blade
+ * costs more than the half of 400 a purchase may spend */
+#define LF_BRAIN_STORY_WEAPON_GOLD (2500)
 /* the game seconds without the goal moving on before it fails (90 days: a
  * guild run given up waits for its clock, a round trip times 2.5) */
 #define LF_BRAIN_MAX_IDLE_SECONDS (90 * 86400)
@@ -162,6 +193,7 @@ typedef struct {
 	gboolean             sited;      /* the log knows where */
 	gint                 total;      /* what its progress counts to (a level to reach), -1 */
 	gboolean             undone;     /* a delivery whose item is not carried: nothing to do for it yet */
+	gboolean             taken;      /* a delivery whose run gave its item to another already: never made */
 } LfBrainObjective;
 
 /*
@@ -212,8 +244,9 @@ typedef struct {
  * One spell of the spellbook.
  */
 typedef struct {
-	gchar name[48];
-	gint  cost;               /* magicka */
+	gchar    name[48];
+	gint     cost;            /* magicka */
+	gboolean harms;           /* it damages the health of a target not the caster (Damage-Health) */
 } LfBrainSpell;
 
 /*
@@ -244,6 +277,7 @@ typedef struct {
 	gint     gold;
 	gboolean dead;
 	gboolean paralyzed;       /* a spell holds the player still */
+	gboolean silenced;        /* no spell can be cast (a silence, a beast's form under the full moon) */
 	gdouble  health;          /* 0 .. 1 */
 	gdouble  fatigue;
 	gdouble  magicka;
@@ -269,6 +303,7 @@ typedef struct {
 	gchar   *message;         /* the newest quest message shown, "" */
 	gchar    question[640];   /* a question waiting for a typed answer (a guard's terms, a riddle), "" */
 	gint64   unlocker;        /* an action object near whose chain opens a locked door, 0 none */
+	gint64   global_setter;   /* M24: in a dungeon, the action object setting a global a running quest waits on, 0 none */
 	gboolean surrender;       /* a guard asks "do you surrender?" */
 	gboolean court;           /* the player stands in court */
 	gboolean pursued;         /* the town's guards pursue the player for a crime */
@@ -287,6 +322,8 @@ typedef struct {
 	gint     reputation;
 	gboolean can_join;
 	gboolean beast_form;      /* a lycanthrope in beast form (nobody answers it) */
+	gboolean sun_burns;       /* a vampire by day: a trip is refused (lf_curses_check_fast_travel()) */
+	gboolean vampire;         /* the player is a vampire (its trips go by night) */
 	gboolean full_moon;       /* a moon is full: a lycanthrope's beast takes over every round */
 	gdouble  encumbrance;     /* the weight carried over the most the player carries (1: full) */
 	gboolean in_hall;         /* inside the goal's guild hall */
@@ -305,16 +342,38 @@ typedef struct {
 	gboolean in_shop;         /* inside a shop (it sells weapons: a smith, a store, a pawn shop) */
 	gboolean has_weapon_shop; /* the town the player is in has a weapon smith or a store */
 	gint     weapon_material; /* the material of the weapon the swings use, -1 none */
-	gint     need_metal;      /* the material a hostile foe near needs that the weapon is not, 0 none */
+	gint     need_metal;      /* the material a hostile foe near, or a quest's foe, needs that the weapon is not, 0 none */
+	gint     quest_foe_metal; /* the best material a foe an open quest asks for needs (Hircine's wereboar: silver), 0 none */
+	gchar    shop_town[64];   /* with quest_foe_metal over the weapon's: the nearest town not yet found weaponless, "" none */
+	gchar    shop_town_region[48];
 	gboolean has_temple;      /* the town the player is in has one */
 	gint     diseases;        /* the diseases the player carries (a lycanthrope's infection is one) */
+	gint     poisons;         /* the poisons working on the player (a trap's, a foe's blade) */
 	gboolean has_mages_hall;  /* the town the player is in has one */
 	gboolean has_levitate;    /* the spellbook holds a spell that levitates */
 	gint     levitate_price;  /* the Mages Guild's price of the standard Levitate, 0 unknown */
+	gboolean has_recall;      /* the spellbook holds a spell of Teleport alone (Recall) */
+	gchar    recall_spell[64]; /* its name in the book, "" */
+	gint     recall_price;    /* the Mages Guild's price of the standard Recall, 0 unknown */
+	gint     recall_cost;     /* the spell points the book's Recall costs, else the standard one's */
+	gboolean has_cure_poison; /* the spellbook holds a spell of Cure-Poison alone */
+	gchar    cure_poison_spell[64]; /* its name in the book, "" */
+	gint     cure_poison_price; /* the Mages Guild's price of the standard one (looked up while poisoned), 0 */
+	gint     cure_poison_cost; /* the spell points the book's costs, else the standard one's */
+	gint     max_magicka_points; /* the most magicka the player holds */
+	gboolean anchored;        /* a Teleport anchor is set */
+	gboolean teleport_choice; /* a Teleport cast waits for its choice: anchor or teleport */
+	gboolean exit_walkable;   /* in a dungeon, the exit door is walked to from here (sensed for Recall only: exit_checked) */
+	gboolean exit_checked;    /* exit_walkable was sensed (an anchor to set, or an exit walk failed with no path) */
 	gint     loan;            /* the gold owed to the region's bank, 0 none; -1 no loan to be had (a default) */
 	gint     train_skill;     /* a primary or major skill the guild trains and the purse pays for, -1 none */
 	gboolean crime_letter;    /* the guild means to write */
 	gboolean invite_sent;     /* the guild's letter came already (its initiation started once) */
+	gint     legal_rep;       /* the legal reputation of the player's region (below LF_BRAIN_LEGAL_WATCHED the watch arrests) */
+	gchar    clean_town[64];  /* with crime_letter and legal_rep below -10: the nearest town of a region whose standing is not, "" */
+	gchar    clean_town_region[48];
+	gchar    crime_town[64];  /* an initiation's crimes not done yet: the nearest town or village (no city, no walls), "" */
+	gchar    crime_town_region[48];
 
 	/* a Daedra goal: the summoner's coven and a witch of it near */
 	gint     summoner;        /* the summoner's faction (the Glenmoril Witches for Hircine), 0 */
@@ -403,6 +462,10 @@ typedef enum {
 	LF_BRAIN_ACTION_CURE,     /* the temple the player is in cures every disease (its price) */
 	LF_BRAIN_ACTION_BUY_WEAPON, /* the best weapon (the kind in hand, the hardest blow) of material number or better in the shop the player is in, bought and held */
 	LF_BRAIN_ACTION_HUMAN_FORM, /* a lycanthrope in beast form changes back (nobody talks to the beast) */
+	LF_BRAIN_ACTION_RECALL,    /* cast Recall (target the book's spell): number 0 for the anchor, 1 back to it */
+	LF_BRAIN_ACTION_CHOOSE,    /* a Teleport cast's choice: number 0 the anchor here, 1 back to it */
+	LF_BRAIN_ACTION_DEPOSIT,   /* gold put into the region's bank the player is in (number the gold) */
+	LF_BRAIN_ACTION_USE,       /* walk to an action object (number its id) and use it (Lysandus' coffin) */
 	LF_BRAIN_ACTION_DONE,      /* the goal is reached */
 	LF_BRAIN_ACTION_FAIL       /* the goal cannot be reached */
 } LfBrainActionKind;
@@ -453,6 +516,8 @@ typedef struct {
 	gint        need_metal;   /* the best material a foe met needed (a wraith's silver), 0 none */
 	gint        weapon_day;   /* the day a shop was tried for such a weapon, -1 */
 	guint       reloads;
+	guint       entry_traps;
+	guint       out_of_town;  /* walks out of a town to end a pursuit (their way turns each time) */  /* loads of the save at the door since the player was last outside */
 	guint64     last_door;    /* the door of the building last entered (lf_brain_act_get_door()) */
 	guint       street_stuck; /* walks in a town's streets that ended stuck or with no path since one arrived (LF_BRAIN_STREET_STUCK) */
 	gboolean    fought;       /* the last action was a fight */
@@ -470,6 +535,8 @@ typedef struct {
 	guint       trips_blocked; /* trips refused "with enemies nearby" in a row */
 	guint       door_fails;   /* walks to a door that failed in a row: past LF_BRAIN_DOOR_FAILS, waits where it stands */
 	guint64     goal_uid;     /* the run the goal took (ASK_WORK, the letter) */
+	gint        recall_intent; /* the choice the Recall cast is for: 0 the anchor, 1 back to it */
+	gchar      *anchor_location; /* where the brain set its Recall anchor, NULL none */
 	gchar      *questor;      /* who gave the goal's run its work, NULL */
 	gchar      *last_failed;  /* the last action that failed, "" */
 	guint       same_failures; /* that failure, in a row */
@@ -496,6 +563,14 @@ lf_brain_memory_tries(
  * S0000005): TRUE for one running in @facts */
 gboolean
 lf_brain_needs_levitate(const LfBrainFacts *facts);
+
+/* whether a chapter that runs may trap the player in a room with no walk back (Medora's chamber): Recall is bought for it */
+gboolean
+lf_brain_needs_recall(const LfBrainFacts *facts);
+
+/* in a dungeon: whether the exit door is walked to from the feet without a one-way drop (TRUE elsewhere, or when the navigator cannot tell) */
+gboolean
+lf_brain_exit_reachable(LfBrain *self);
 
 /* --- goals (lf-brain-decide.c) --- */
 

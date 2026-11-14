@@ -74,6 +74,9 @@ struct _LfActionSystem {
 	/* M3 (U3.6): per-space records, see "persistence" below */
 	GHashTable       *spaces;         /* space key -> GVariant a{sv} (load id -> record) */
 	gchar            *space_key;      /* the active space's key, with a world */
+	gboolean          have_pixel;     /* the map pixel of the last space change is known */
+	gint              pixel_x;
+	gint              pixel_y;
 
 	/* M5 (U5.2b): the player's Open and Lock spells */
 	LfEffectManager  *effects;        /* weak, nullable */
@@ -976,6 +979,31 @@ on_space_changed(
 	/* M3: the space left is remembered before its entries go */
 	if (self->space_key != NULL)
 		remember_active(self, self->space_key);
+	/* M24: a new map pixel forgets the dungeons remembered (DFU
+	 * PlayerGPS: a map pixel change clears the non-permanent scene cache,
+	 * SaveLoadManager.ClearSceneCache(false)): a dungeon left and come back
+	 * to after a trip is built afresh, its levers and moving walls back at
+	 * their start (Direnni Tower kept the levers a past visit threw, and the
+	 * walk to Medora had no way for good) */
+	{
+		gint map_x;
+		gint map_y;
+
+		if (lf_world_get_map_pixel(world, &map_x, &map_y)) {
+			if (self->have_pixel && (map_x != self->pixel_x || map_y != self->pixel_y)) {
+				GHashTableIter iter;
+				gpointer key;
+
+				g_hash_table_iter_init(&iter, self->spaces);
+				while (g_hash_table_iter_next(&iter, &key, NULL))
+					if (g_str_has_prefix((const gchar *)key, "dungeon:"))
+						g_hash_table_iter_remove(&iter);
+			}
+			self->have_pixel = TRUE;
+			self->pixel_x = map_x;
+			self->pixel_y = map_y;
+		}
+	}
 	lf_action_system_set_scene(self, lf_world_get_scene(world));
 	lf_action_system_set_collision_world(self, lf_world_get_collision(world));
 

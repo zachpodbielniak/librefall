@@ -269,6 +269,149 @@ test_objectives_item(void)
 	g_assert_cmpuint(objectives->len, ==, 0);
 }
 
+/* an invented courier: two letters of one name, each delivered to the
+ * same person (S0000002's two parchments, Helseth gives one) */
+static const gchar *quest_courier =
+	"Quest: TQCOURIR\n"
+	"QRC:\n"
+	"\n"
+	"QuestLogEntry:  [1010]\n"
+	"%qdt: Carry the letter to the innkeeper.\n"
+	"\n"
+	"QBN:\n"
+	"Item _plain_ letter\n"
+	"Item _sealed_ letter\n"
+	"Person _p_ group Innkeeper\n"
+	"\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\n"
+	"_given_ task:\n"
+	"\ttoting _sealed_ and _p_ clicked\n"
+	"\ttoting _plain_ and _p_ clicked\n"
+	"\tend quest\n";
+
+/* the delivery listed once is carried when the second letter is */
+static void
+test_objectives_two_items(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	const LfQuestObjective *o;
+	guint64 uid;
+	gint plain;
+
+	world = lf_tqm_world_new();
+	lf_tqm_world_name(world, "plain", "Letter");
+	lf_tqm_world_name(world, "sealed", "Letter");
+	machine = new_machine(world);
+	uid = start_text(machine, quest_courier);
+	ticks(machine, 2);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 1);
+	o = (const LfQuestObjective *)g_ptr_array_index(objectives, 0);
+	g_assert_cmpint(o->kind, ==, LF_QUEST_OBJECTIVE_DELIVER);
+	g_assert_false(o->carried);
+	g_clear_pointer(&objectives, g_ptr_array_unref);
+
+	/* the second letter (the one listed last) in the pack */
+	plain = lf_quest_find_resource(lf_quest_machine_get_quest(machine, uid), "plain");
+	lf_tqm_world_set_held(world, uid, (guint)plain, TRUE);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 1);
+	g_assert_true(((const LfQuestObjective *)g_ptr_array_index(objectives, 0))->carried);
+}
+
+/* the courier delivered: the innkeeper muted (a muted person ignores
+ * clicks), and a foe's wound that only speaks (S0000002's battlemage) */
+static const gchar *quest_courier_done =
+	"Quest: TQCOURDN\n"
+	"QRC:\n"
+	"\n"
+	"QuestLogEntry:  [1010]\n"
+	"%qdt: Carry the letter to the innkeeper.\n"
+	"\n"
+	"Message:  1011\n"
+	"Ouch.\n"
+	"\n"
+	"QBN:\n"
+	"Item _plain_ letter\n"
+	"Person _p_ group Innkeeper\n"
+	"Foe _mage_ is 1 Rat\n"
+	"\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\tmute npc _p_\n"
+	"\n"
+	"_given_ task:\n"
+	"\ttoting _plain_ and _p_ clicked\n"
+	"\tend quest\n"
+	"\n"
+	"_hurt_ task:\n"
+	"\tinjured _mage_ saying 1011\n";
+
+/* nothing to do: the muted person's delivery and the speaking wound */
+static void
+test_objectives_muted(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	uid = start_text(machine, quest_courier_done);
+	ticks(machine, 2);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 0);
+}
+
+/* a letter for a story individual never placed: their court */
+static const gchar *quest_court_letter =
+	"Quest: TQCOURLT\n"
+	"QRC:\n"
+	"\n"
+	"QuestLogEntry:  [1010]\n"
+	"%qdt: Take the letter back to the knight.\n"
+	"\n"
+	"QBN:\n"
+	"Item _plain_ letter\n"
+	"Person _knight_ named Sir_Testalot male\n"
+	"\n"
+	"--\tQuest start-up:\n"
+	"\tlog 1010 step 0\n"
+	"\n"
+	"_given_ task:\n"
+	"\ttoting _plain_ and _knight_ clicked\n"
+	"\tend quest\n";
+
+/* the delivery's site is the individual's court (S0000004's parchment
+ * back to Princess Morgiah had none) */
+static void
+test_objectives_court_delivery(void)
+{
+	g_autoptr(LfTqmWorld) world = NULL;
+	g_autoptr(LfQuestMachine) machine = NULL;
+	g_autoptr(GPtrArray) objectives = NULL;
+	const LfQuestObjective *o;
+	guint64 uid;
+
+	world = lf_tqm_world_new();
+	machine = new_machine(world);
+	uid = start_text(machine, quest_court_letter);
+	ticks(machine, 2);
+	objectives = lf_quest_objectives_collect(machine, uid);
+	g_assert_cmpuint(objectives->len, ==, 1);
+	o = (const LfQuestObjective *)g_ptr_array_index(objectives, 0);
+	g_assert_cmpint(o->kind, ==, LF_QUEST_OBJECTIVE_DELIVER);
+	g_assert_cmpint(o->site.site_kind, ==, LF_QUEST_SITE_DUNGEON);
+	g_assert_cmpint(o->site.faction_id, ==, 500);
+	g_assert_cmpint(o->site.map_x, ==, 207);
+	g_assert_cmpint(o->site.map_y, ==, 213);
+}
+
 /* a condition whose task only speaks is no objective */
 static void
 test_objectives_inert(void)
@@ -1541,6 +1684,9 @@ main(
 	g_test_add_func("/quest-guidance/hook-points", test_hook_points);
 	g_test_add_func("/quest-guidance/objectives/collect", test_objectives_collect);
 	g_test_add_func("/quest-guidance/objectives/item", test_objectives_item);
+	g_test_add_func("/quest-guidance/objectives/two-items", test_objectives_two_items);
+	g_test_add_func("/quest-guidance/objectives/muted", test_objectives_muted);
+	g_test_add_func("/quest-guidance/objectives/court-delivery", test_objectives_court_delivery);
 	g_test_add_func("/quest-guidance/objectives/reached", test_objectives_reached);
 	g_test_add_func("/quest-guidance/objectives/inert", test_objectives_inert);
 	g_test_add_func("/quest-guidance/objectives/court", test_objectives_court);

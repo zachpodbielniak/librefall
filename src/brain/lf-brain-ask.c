@@ -231,8 +231,12 @@ ask_crime(
 	answer = lf_brain_ask_sync(self, "crime", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "crime") : NULL;
 	if (pick == NULL) {
-		g_message("brain: crime: %s", error != NULL ? error->message : "no answer");
-		return;
+		/* no answer (the provider refused: out of credits, r195 asked
+		 * on every tick until the run's end): Jev's own answers of
+		 * earlier rounds, murder for the Dark Brotherhood and the
+		 * pockets of passers-by for any other guild */
+		pick = goal->name != NULL && strstr(goal->name, "Brotherhood") != NULL ? "murder" : "pickpocketing";
+		g_message("brain: crime: %s; %s then", error != NULL ? error->message : "no answer", pick);
 	}
 	judgments->crime = g_strdup(g_strcmp0(pick, "none") == 0 ? "" : pick);
 }
@@ -310,6 +314,21 @@ ask_spell(
 	}
 	answer = lf_brain_ask_sync(self, "spell", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "spell") : NULL;
+	/* no answer (the provider refused: out of credits): the cheapest
+	 * spell that hurts a foe (Jev's own answers named Shock for an Imp,
+	 * a Werewolf and a Mage; without one, r195's fists never beat
+	 * Hircine's wereboar) */
+	if (pick == NULL) {
+		gint cheapest = G_MAXINT;
+
+		for (i = 0; i < facts->n_spells; i++)
+			if (facts->spells[i].harms && facts->spells[i].cost < cheapest) {
+				cheapest = facts->spells[i].cost;
+				pick = facts->spells[i].name;
+			}
+		g_message("brain: spell: %s; %s then", error != NULL ? error->message : "no answer",
+		          pick != NULL ? pick : "none");
+	}
 	if (pick != NULL && g_strcmp0(pick, "none") != 0) {
 		g_free(judgments->spell);
 		judgments->spell = g_strdup(pick);
@@ -323,6 +342,31 @@ ask_spell(
 	"In The Elder Scrolls II: Daggerfall the player is on the quest \"%s\".%s%s Its open objectives " \
 	"are listed. Which one should the player do next? A quest's work (a foe to kill, an item to find, " \
 	"a person to see) usually comes before returning to the one who gave the work."
+
+/* the target of @quest's objective whose text is @text, "" without */
+static const gchar *
+objective_target(
+	const LfBrainQuest *quest,
+	const gchar        *text
+){
+	guint i;
+
+	for (i = 0; i < quest->n_objs; i++)
+		if (g_strcmp0(quest->objs[i].text, text) == 0)
+			return quest->objs[i].target;
+	return "";
+}
+
+/* the last quest message the player read names @target (a person, a place) */
+static gboolean
+named_in_message(
+	LfBrain     *self,
+	const gchar *target
+){
+	const gchar *message = lf_brain_get_last_message(self);
+
+	return target != NULL && strlen(target) >= 3 && message != NULL && strstr(message, target) != NULL;
+}
 
 static void
 ask_objective(
@@ -360,14 +404,22 @@ ask_objective(
 			/* a delivery without its item is no step to take yet (it
 			 * left Helseth's "meet me tomorrow" for a parchment he had
 			 * not given) */
-			if (!quest->objs[i].sited || quest->objs[i].undone ||
+			if (!quest->objs[i].sited || quest->objs[i].undone || quest->objs[i].taken ||
 			    g_ptr_array_find_with_equal_func(options, quest->objs[i].text, g_str_equal, NULL))
 				continue;
-			if (pass == 0 && memory != NULL &&
+			/* (only S0000999's list of the courts, whose objectives stand
+			 * alone: a chapter's steps go in their order, and a run left
+			 * Nulfaga for Queen Aubk-i, whose talk before Nulfaga's is
+			 * cleared, 110 times) */
+			if (pass == 0 && memory != NULL && g_strcmp0(quest->quest, "S0000999") == 0 &&
 			    GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) >= LF_BRAIN_STALLS_SWITCH)
 				continue;
 			g_ptr_array_add(options, (gpointer)quest->objs[i].text);
-			g_string_append_printf(signature, "%s\n", quest->objs[i].text);
+			/* the stalls too: a court stalled on again asks again (the
+			 * list alone stays the same once every court has stalled) */
+			g_string_append_printf(signature, "%s %u\n", quest->objs[i].text,
+			                       memory != NULL ?
+			                       GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) : 0);
 		}
 		/* one left: it is the pick, no question */
 		if (pass == 0 && options->len == 1 && quest->n_objs > 1) {
@@ -378,6 +430,14 @@ ask_objective(
 	}
 	if (options->len < 2)
 		return;
+	/* the targets the last message read names (a letter's "see the
+	 * apothecary"): they join the set, so a letter read picks again */
+	for (i = 0; i < options->len; i++) {
+		const gchar *target = objective_target(quest, g_ptr_array_index(options, i));
+
+		if (named_in_message(self, target))
+			g_string_append_printf(signature, "named %s\n", target);
+	}
 	/* asked once per set of open objectives */
 	key = g_strdup_printf("%" G_GUINT64_FORMAT, quest->uid);
 	sig_key = g_strdup_printf("sig:%" G_GUINT64_FORMAT, quest->uid);
@@ -395,9 +455,34 @@ ask_objective(
 	}
 	answer = lf_brain_ask_sync(self, "objective", request, &error);
 	pick = answer != NULL ? lrg_judgments_get_choice(answer, "next") : NULL;
+	/* no answer (the provider refused: out of credits, r187): the open
+	 * objective stalled on least, the list's first of those, so S0000999's
+	 * courts are tried in turn and come round again (the ranking alone
+	 * took Lhotun every time and the story waited on Medora; the list's
+	 * first alone, once every court had stalled, never went back to
+	 * Medora when her powder was ready, r188) */
 	if (pick == NULL) {
-		g_message("brain: objective: %s; the work first then", error != NULL ? error->message : "no answer");
-		return;
+		guint least = G_MAXUINT;
+		gboolean named = FALSE;
+
+		/* ... and among those, one whose person or place the last
+		 * message read names (the Dark Brotherhood's letter sends the
+		 * player to its apothecary first: r196's run spoke with
+		 * Andyrick, listed first, and its assassins came) */
+		for (i = 0; options->pdata[i] != NULL; i++) {
+			g_autofree gchar *stall_key = g_strdup_printf("stall:%s", (const gchar *)options->pdata[i]);
+			guint stalls = memory != NULL ?
+			               GPOINTER_TO_UINT(g_hash_table_lookup(memory->bare_tries, stall_key)) : 0;
+			gboolean in_message = named_in_message(self, objective_target(quest, options->pdata[i]));
+
+			if (stalls < least || (stalls == least && in_message && !named)) {
+				least = stalls;
+				pick = options->pdata[i];
+				named = in_message;
+			}
+		}
+		g_message("brain: objective: %s; the open one stalled on least then ('%s')",
+		          error != NULL ? error->message : "no answer", pick);
 	}
 	g_hash_table_replace(judgments->picks, g_strdup(key), g_strdup(pick));
 	g_message("brain: %s: next '%s'", quest->title, pick);

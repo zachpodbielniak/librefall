@@ -106,6 +106,10 @@ add_quest(
 	quest->step = step;
 	quest->label = g_strdup("the waypoint");
 	quest->distance = 10.0f;
+	/* the log lists the objective, and knows where it is */
+	quest->objs[0].kind = kind;
+	quest->objs[0].sited = TRUE;
+	quest->n_objs = 1;
 	return quest;
 }
 
@@ -429,6 +433,358 @@ test_fail_streak_waits(
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
 }
 
+/* Direnni Tower with Recall: its anchor at the door, Recall out of
+ * Medora's chamber, each cast's choice taken */
+/* trips refused for foes the fights do not beat, Recall's anchor
+ * elsewhere: back to it; never an anchor in the wilderness */
+/* a poison working (it drains attributes): Cure Poison cast on the
+ * player, bought first in a Mages Guild */
+static void
+test_cure_poison(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.poisons = 2;
+	f->facts.max_magicka_points = 80;
+	f->facts.magicka_points = 80;
+	/* in the book: cast on the player (number 0) */
+	f->facts.has_cure_poison = TRUE;
+	g_strlcpy(f->facts.cure_poison_spell, "Cure Poison", sizeof f->facts.cure_poison_spell);
+	f->facts.cure_poison_cost = 20;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "cure-poison");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_CAST);
+	g_assert_cmpstr(f->action.target, ==, "Cure Poison");
+	g_assert_cmpint(f->action.number, ==, 0);
+	/* silenced: not */
+	f->facts.silenced = TRUE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "cure-poison");
+	f->facts.silenced = FALSE;
+	/* not in the book: bought in the Mages Guild the player is in */
+	f->facts.has_cure_poison = FALSE;
+	f->facts.cure_poison_price = 80;
+	f->facts.gold = 500;
+	f->facts.in_mages_hall = TRUE;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.hour = 14;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "cure-poison");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Cure-Poison");
+	/* no poison: nothing of it */
+	f->facts.poisons = 0;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "cure-poison");
+}
+
+/* in a building the walk to its person found no path twice: out, and in
+ * again at the door; not past a few stalls */
+static void
+test_no_path_inside(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	quest = add_quest(f, 10, "S0000010", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TARGET);
+	quest->carried = TRUE;
+	quest->holds_item = TRUE;
+	g_free(quest->objective);
+	quest->objective = g_strdup("Bring Buckler to Soger at The Nhej Residence in Mesehret");
+	f->facts.focus = 10;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->memory.last_failed = g_strdup("follow-waypoint: no path");
+	f->memory.same_failures = 2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	/* stalled on three times: the waits instead */
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
+}
+
+/* stalled on for days: the day's wait ends by day, not at the night's hour
+ * it started in (Princess Elysana's audience, 40 nights) */
+static void
+test_stall_wait_by_day(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	quest = add_quest(f, 8, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(quest->objective);
+	quest->objective = g_strdup("Speak with Princess Elysana at Princess Elysana");
+	f->facts.focus = 8;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.hour = 2;
+	f->facts.night = TRUE;
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("8:%s:%d", quest->task != NULL ? quest->task : "",
+	                                                      (gint)LF_QUEST_OBJECTIVE_TALK_TO),
+	                     GUINT_TO_POINTER(LF_BRAIN_OBJECTIVE_TRIES));
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, 12);
+	/* past twice the days' stalls, a try every third day: none yet today,
+	 * the wait all the same (stall 7) */
+	{
+		g_autofree gchar *tried = g_strdup_printf("8:%s:%d", quest->task != NULL ? quest->task : "",
+		                                          (gint)LF_QUEST_OBJECTIVE_TALK_TO);
+
+		g_hash_table_remove(f->memory.tries, tried);
+	}
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(2 * LF_BRAIN_STALLS_FOR_DAYS + 1));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* ... on the third day, the try */
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(3 * LF_BRAIN_STALLS_FOR_DAYS));
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
+	/* on the days' waits, a try a day: the walk there and the meeting
+	 * (one try, the walk: the meeting still) */
+	g_hash_table_replace(f->memory.bare_tries, g_strdup_printf("stall:%s", quest->objective),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_FOR_DAYS));
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("8:%s:%d", quest->task != NULL ? quest->task : "",
+	                                                      (gint)LF_QUEST_OBJECTIVE_TALK_TO),
+	                     GUINT_TO_POINTER(1));
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_WAIT);
+	g_hash_table_replace(f->memory.tries, g_strdup_printf("8:%s:%d", quest->task != NULL ? quest->task : "",
+	                                                      (gint)LF_QUEST_OBJECTIVE_TALK_TO),
+	                     GUINT_TO_POINTER(2));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+}
+
+static void
+test_recall_shadowed(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	add_quest(f, 7, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.has_recall = TRUE;
+	g_strlcpy(f->facts.recall_spell, "Recall", sizeof f->facts.recall_spell);
+	f->facts.recall_cost = 40;
+	f->facts.magicka_points = 75;
+	f->facts.max_magicka_points = 75;
+	f->facts.has_tavern = FALSE;
+	/* the wilderness has no name: no anchor there */
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	/* anchored at a dungeon's door, the trips refused: back to it */
+	f->facts.anchored = TRUE;
+	f->memory.anchor_location = g_strdup("Privateer's Hold");
+	f->memory.trips_blocked = LF_BRAIN_TRIPS_BLOCKED_RECALL - 1;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->memory.trips_blocked = LF_BRAIN_TRIPS_BLOCKED_RECALL;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 1);
+	/* short of its spell points, or silenced: not cast */
+	f->facts.magicka_points = 10;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.magicka_points = 75;
+	f->facts.silenced = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.silenced = FALSE;
+	/* already at the anchor: nothing to go back to */
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Privateer's Hold");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+}
+
+static void
+test_recall_out(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *quest;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	quest = add_quest(f, 7, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(quest->objective);
+	quest->objective = g_strdup("Speak with Medora at Direnni Tower");
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Direnni Tower");
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.has_recall = TRUE;
+	g_strlcpy(f->facts.recall_spell, "Recall", sizeof f->facts.recall_spell);
+	f->facts.recall_cost = 40;
+	f->facts.magicka_points = 75;
+	f->facts.max_magicka_points = 75;
+	g_assert_true(lf_brain_needs_recall(&f->facts));
+	/* without it and short of its price, outside: the gold first, not
+	 * the tower (a run trapped in Medora's chamber 1080 failures long) */
+	f->facts.has_recall = FALSE;
+	f->facts.recall_price = 300;
+	f->facts.gold = 100;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	f->facts.has_recall = TRUE;
+	f->facts.gold = 0;
+	f->facts.space = LF_SPACE_DUNGEON;
+	/* at the door: the anchor, unless silenced */
+	f->facts.exit_walkable = TRUE;
+	f->facts.silenced = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.silenced = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpstr(f->action.target, ==, "Recall");
+	g_assert_cmpint(f->action.number, ==, 0);
+	/* outside the tower, before going in: the anchor too (not in a
+	 * town's streets) */
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.has_tavern = FALSE;
+	f->facts.exit_walkable = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 0);
+	f->facts.has_tavern = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.has_tavern = FALSE;
+	f->facts.in_town = FALSE;
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.exit_walkable = TRUE;
+	/* its choice waits: the anchor */
+	f->memory.recall_intent = 0;
+	f->facts.teleport_choice = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CHOOSE);
+	g_assert_cmpint(f->action.number, ==, 0);
+	f->facts.teleport_choice = FALSE;
+	/* anchored here: no second anchor */
+	f->facts.anchored = TRUE;
+	f->memory.anchor_location = g_strdup("Direnni Tower");
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	/* one exit walk with no path, the exit not walked to from here:
+	 * Recall at once */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("leave: exit: no path");
+	f->memory.same_failures = 1;
+	f->facts.exit_checked = TRUE;
+	f->facts.exit_walkable = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 1);
+	/* an exit walk that ran out of time there: the same */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("leave: exit: timed out");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	/* a quest's walk to the exit with no path (lf-brain.c records it
+	 * as an exit's): the same */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("follow-waypoint: no path (exit: no path)");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("leave: exit: no path");
+	/* ... but not where the exit is walked to (a door in the way) */
+	f->facts.exit_walkable = TRUE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_RECALL);
+	f->facts.exit_checked = FALSE;
+	/* no walk back from the chamber: Recall to the anchor, not a load */
+	f->facts.exit_walkable = FALSE;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("exit: no path");
+	f->memory.same_failures = LF_BRAIN_TRAPPED;
+	f->memory.fail_streak = LF_BRAIN_TRAPPED;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RECALL);
+	g_assert_cmpint(f->action.number, ==, 1);
+	f->memory.recall_intent = 1;
+	f->facts.teleport_choice = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CHOOSE);
+	g_assert_cmpint(f->action.number, ==, 1);
+	/* the anchor gone: the choice closed */
+	f->facts.anchored = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_CHOOSE);
+	g_assert_cmpint(f->action.number, ==, -1);
+	f->facts.teleport_choice = FALSE;
+	f->facts.anchored = TRUE;
+	/* silenced: time passes */
+	f->facts.silenced = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.silenced = FALSE;
+	/* short of spell points: a rest for them */
+	f->facts.magicka_points = 10;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* without Recall: the save at the door */
+	f->facts.has_recall = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+}
+
+/* walled in, a vampire by night: the trip at once, not the morning (the
+ * morning and the dusk were waited for in turn, nine game days) */
+static void
+test_walled_in_vampire(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Daggerfall");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.night = TRUE;
+	f->memory.street_stuck = LF_BRAIN_STREET_STUCK;
+	/* (the morning waited for, in a tavern: no trip) */
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+	f->facts.vampire = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_TRAVEL);
+	/* by day the sun burns: the dusk */
+	f->facts.night = FALSE;
+	f->facts.sun_burns = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	/* a trip refused at 17, the brain's night begun but not the dusk:
+	 * the dusk waited for, not the trip again */
+	f->memory.street_stuck = 0;
+	f->facts.night = TRUE;
+	f->facts.hour = 17;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("travel: You would be burned by the sun if you travelled by day.");
+	f->memory.same_failures = 1;
+	(void)decide(f);
+	g_assert_true(g_str_has_prefix(f->action.why, "a vampire travels by night: the dusk"));
+}
+
+/* Recall bought wherever the story goes once the purse pays (the way out
+ * of any dungeon's trap), not only for Direnni Tower */
+static void
+test_recall_bought(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 6;
+	f->facts.gold = 1000;
+	f->facts.recall_price = 300;
+	f->facts.recall_cost = 40;
+	f->facts.max_magicka_points = 75;
+	(void)add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 4;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_false(lf_brain_needs_recall(&f->facts));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	g_assert_cmpstr(f->action.target, ==, "Teleport-Effect");
+	/* short of its price: no detour for it */
+	f->facts.gold = 100;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+	/* the guild's work under way: still bought in a Mages Guild hall */
+	{
+		LfBrainQuest *work = add_quest(f, 30, "M0B00Y00", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+
+		(void)work;
+		f->facts.goal_uid = 30;
+		f->facts.goal_status = 1;
+		f->facts.gold = 1000;
+		g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	}
+}
+
 /* no way out of a dungeon again and again: the save at its door */
 static void
 test_trapped_reloads(
@@ -447,6 +803,17 @@ test_trapped_reloads(
 	/* a walk that ends stuck in a dungeon (a pit's climb) is a trap too */
 	g_free(f->memory.last_failed);
 	f->memory.last_failed = g_strdup("exit: stuck");
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+	g_assert_cmpstr(f->action.target, ==, "brain-entry");
+	/* the save at the door loaded twice, still trapped: the stage's save */
+	f->memory.entry_traps = 2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
+	g_assert_null(f->action.target);
+	f->memory.entry_traps = 0;
+	/* an exit that sticks in a building (a tavern a run never left) too */
+	f->facts.space = LF_SPACE_INTERIOR;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("travel: exit: stuck");
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_RELOAD);
 	g_assert_cmpstr(f->action.target, ==, "brain-entry");
 	/* outside it is no trap */
@@ -609,9 +976,14 @@ test_quest_objectives(
 	quest->site_locked = FALSE;
 	quest->kind = LF_QUEST_OBJECTIVE_DEFEAT;
 
-	/* not the focus: made the focus first */
+	/* not the focus: made the focus first, when the log knows where an
+	 * objective is (the guidance's focus is only ever such a run) */
 	f->facts.focus = 0;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOCUS);
+	/* ... else played as it is (the King of Worms, the layout's own) */
+	quest->objs[0].sited = FALSE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DEFEAT);
+	quest->objs[0].sited = TRUE;
 	f->facts.focus = 5;
 
 	/* tried enough while the quest stays as it is: time passes */
@@ -746,6 +1118,26 @@ test_level_work_here(
 	f->facts.has_hall = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
 	g_assert_cmpstr(f->action.target, ==, "The Fighters Guild");
+	/* in the hall with the guild's run under way: that run; given up
+	 * (stalled on six times): new work, not its clock waited out */
+	{
+		LfBrainQuest *work = add_quest(f, 30, "M0B00Y00", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+
+		g_free(work->objective);
+		work->objective = g_strdup("Defeat Harpy at The Tomb of Darkulyth");
+		f->facts.in_hall = TRUE;
+		f->facts.space = LF_SPACE_INTERIOR;
+		f->facts.goal_uid = 30;
+		f->facts.goal_status = 1;
+		(void)decide(f);
+		g_assert_cmpint(f->action.kind, !=, LF_BRAIN_ACTION_ASK_WORK);
+		g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Defeat Harpy at The Tomb of Darkulyth"),
+		                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
+		g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ASK_WORK);
+		/* nobody had work today: the run's waits, not the asking again */
+		f->memory.work_failed_day = f->facts.day;
+		g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_ASK_WORK);
+	}
 }
 
 /* a lycanthrope in beast form changes back first; walled in a town's
@@ -784,6 +1176,27 @@ test_beast_and_walled_in(
 	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
 	f->facts.night = TRUE;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_TRAVEL);
+	/* walled in by day as a vampire: no trip the sun refuses, the dusk */
+	f->facts.night = FALSE;
+	f->facts.sun_burns = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.sun_burns = FALSE;
+	/* a vampire's trip refused by day: the dusk waited for */
+	f->facts.night = FALSE;
+	f->memory.street_stuck = 0;
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("travel: You would be burned by the sun if you travelled by day.");
+	f->memory.same_failures = 1;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "night-trip");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_WAIT);
+	/* a flight without the spell points: a rest for the magicka */
+	g_free(f->memory.last_failed);
+	f->memory.last_failed = g_strdup("follow-waypoint: cannot fly");
+	f->facts.magicka = 0.3;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "magicka");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.magicka = 1.0;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "magicka");
 }
 
 /* the story in Privateer's Hold: out of it, unless a quest's work lies
@@ -829,6 +1242,77 @@ test_shedungent_levitate(
 	g_assert_cmpstr(f->action.target, ==, "Levitate");
 	f->facts.has_levitate = TRUE;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_SPELL);
+}
+
+/* Morgiah's letter (S0000004): Scourg Barrow's shaft is flown back up */
+static void
+test_scourg_levitate(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 12;
+	f->facts.gold = 5000;
+	f->facts.levitate_price = 400;
+	(void)add_quest(f, 4, "S0000004", LF_QUEST_OBJECTIVE_DELIVER, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	f->facts.focus = 4;
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_mages_hall = TRUE;
+	g_assert_true(lf_brain_needs_levitate(&f->facts));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_SPELL);
+	/* the unicorn horn hunted in Shedungent (S0000003) needs it too */
+	{
+		LfBrainFacts horn;
+
+		memset(&horn, 0, sizeof(horn));
+		horn.n_quests = 1;
+		horn.quests[0].quest = (gchar *)"S0000003";
+		g_assert_true(lf_brain_needs_levitate(&horn));
+	}
+
+	/* given by night in Castle Wayrest, whose town has a Mages Guild: out
+	 * to the streets for its hours, not on to the barrow (a run went on
+	 * to Scourg Barrow, then to Daggerfall's hall, and the clock ran out) */
+	f->facts.in_mages_hall = FALSE;
+	f->facts.has_mages_hall = TRUE;
+	f->facts.night = TRUE;
+	f->facts.hour = 5;
+	f->facts.space = LF_SPACE_DUNGEON;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	/* in a tavern by night: the hall's hours waited for there, not out
+	 * and back in (651 times) */
+	f->facts.space = LF_SPACE_INTERIOR;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	f->facts.space = LF_SPACE_DUNGEON;
+	/* ... and with no hall in the town by night, the chapter goes on */
+	f->facts.has_mages_hall = FALSE;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_LEAVE);
+}
+
+/* pursued in the streets: the guards are stood for, then, when they do
+ * not come, the town is walked out of (its way turning each time) */
+static void
+test_pursuit_out_of_town(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Wayrest");
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.pursued = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpstr(f->action.target, ==, "stand");
+	f->memory.pursuit_stands = LF_BRAIN_PURSUIT_STANDS;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpstr(f->action.target, ==, "out-of-town");
+	g_assert_cmpint(f->action.number, ==, 0);
+	f->memory.out_of_town = 5;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_WAIT);
+	g_assert_cmpint(f->action.number, ==, 1);
 }
 
 /* a werebeast's bite on the story's goal: a temple's cure by day */
@@ -890,6 +1374,28 @@ test_disease_cure(
 }
 
 /* a foe the weapon cannot hurt (a wraith: silver): a better weapon by day */
+/* M24: in a dungeon whose object sets a global a running quest waits on
+ * (Lysandus' coffin, global 43), the brain goes and uses it, ahead of
+ * the quest's own step; a dying player rests first */
+static void
+test_global_setter(
+	Fx            *f,
+	gconstpointer  data
+){
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.space = LF_SPACE_DUNGEON;
+	f->facts.global_setter = 933058239687499934;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_USE);
+	g_assert_cmpint(f->action.number, ==, 933058239687499934);
+	g_assert_cmpstr(lf_brain_action_kind_nick(LF_BRAIN_ACTION_USE), ==, "use");
+	f->facts.health = 0.2;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_REST);
+	f->facts.health = 1.0;
+	f->facts.global_setter = 0;
+	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_USE);
+}
+
 static void
 test_better_weapon(
 	Fx            *f,
@@ -909,6 +1415,41 @@ test_better_weapon(
 	f->facts.in_shop = TRUE;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
 	g_assert_cmpint(f->action.number, ==, 2);
+	/* refused for its weight: the loot sold here first */
+	f->facts.in_store = TRUE;
+	f->facts.loot_value = 500;
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weapon-heavy"), GUINT_TO_POINTER(1));
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_SELL);
+	/* ... out in the streets: the store, not the weapon shop's door */
+	f->facts.in_store = FALSE;
+	f->facts.in_shop = FALSE;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_ENTER);
+	g_assert_cmpstr(f->action.target, ==, "@store");
+	f->facts.space = LF_SPACE_INTERIOR;
+	f->facts.in_shop = TRUE;
+	f->facts.in_store = TRUE;
+	/* ... sold today: the purchase again */
+	f->memory.sold_day = f->facts.day;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
+	/* ... a heavy purse (gold weighs): the gold past the keep into the
+	 * bank first, then the purchase */
+	f->facts.gold = 13785;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_LEAVE);
+	f->facts.in_shop = FALSE;
+	f->facts.in_store = FALSE;
+	f->facts.in_bank = TRUE;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_DEPOSIT);
+	g_assert_cmpint(f->action.number, ==, 13785 - LF_BRAIN_PURSE_KEEP);
+	f->facts.in_bank = FALSE;
+	f->facts.in_shop = TRUE;
+	f->facts.in_store = TRUE;
+	f->facts.gold = 2000;
+	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_BUY_WEAPON);
+	g_hash_table_remove(f->memory.bare_tries, "weapon-heavy");
+	f->memory.sold_day = -1;
+	f->facts.in_store = FALSE;
 	/* tried today: not again */
 	f->memory.weapon_day = f->facts.day;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
@@ -919,6 +1460,33 @@ test_better_weapon(
 	f->facts.gold = 2000;
 	f->facts.weapon_material = 2;
 	g_assert_cmpint(decide(f), !=, LF_BRAIN_ACTION_BUY_WEAPON);
+	/* Sentinel's shops had none of the metal: Daggerfall's next, then
+	 * Wayrest's */
+	f->facts.weapon_material = 0;
+	f->facts.in_shop = FALSE;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Sentinel");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Sentinel"), GUINT_TO_POINTER(1));
+	/* (only while a chapter's foe waits: none, no errand far off) */
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "weapon");
+	(void)add_quest(f, 21, "S0000021", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TRAVEL);
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "weapon");
+	g_assert_cmpint(f->action.kind, ==, LF_BRAIN_ACTION_TRAVEL);
+	g_assert_cmpstr(f->action.target, ==, "Daggerfall");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Daggerfall"), GUINT_TO_POINTER(1));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "weapon");
+	g_assert_cmpstr(f->action.target, ==, "Wayrest");
+	/* in Wayrest at dusk, its shops not tried: the morning there */
+	g_free(f->facts.location);
+	f->facts.location = g_strdup("Wayrest");
+	f->facts.night = TRUE;
+	f->facts.hour = 20;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "weapon");
+	/* ... not in a town whose shops were tried */
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("weaponless:Wayrest"), GUINT_TO_POINTER(1));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "weapon");
 }
 
 /* a story chapter running (S0000001) is played before S0000999's courts */
@@ -942,6 +1510,73 @@ test_story_chapter_first(
 
 /* a chapter with a fresh objective before the level work's running run
  * (S0000002, Helseth's courier, while a Fighters Guild run went on) */
+/* a chapter's foe the fights could not beat (stalled on twice) below
+ * level 9: the level work first, then the chapter again at level 9 (a
+ * run fought the Lich of the King of Worms' chapter at level 7, 545 times) */
+static void
+test_chapter_foe_out_of_level(
+	Fx            *f,
+	gconstpointer  data
+){
+	LfBrainQuest *chapter;
+
+	(void)data;
+	set_goal(f, "mainquest");
+	f->facts.level = 7;
+	chapter = add_quest(f, 25, "S0000007", LF_QUEST_OBJECTIVE_DEFEAT, LF_QUEST_WAYPOINT_STEP_TARGET);
+	g_free(chapter->objective);
+	chapter->objective = g_strdup("Defeat Lich at Sentinel");
+	f->facts.focus = 25;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Defeat Lich at Sentinel"),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	/* the list of the courts, its last court met and waited for (its
+	 * stalls stay, its tries are cleared by the waits): the level work */
+	{
+		LfBrainQuest *courts = add_quest(f, 4, "S0000999", LF_QUEST_OBJECTIVE_TALK_TO, LF_QUEST_WAYPOINT_STEP_TARGET);
+		const gchar *stage;
+
+		g_free(courts->objective);
+		courts->objective = g_strdup("Speak with Prince Lhotun at Sentinel");
+		chapter->has_objective = FALSE;
+		f->facts.focus = 4;
+		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+		g_hash_table_replace(f->memory.bare_tries, g_strdup("stall@7:Speak with Prince Lhotun at Sentinel"),
+		                     GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		stage = lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action);
+		g_assert_cmpstr(stage, !=, "quest");
+		/* a level on: the court again */
+		f->facts.level = 8;
+		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+		/* stalled at level 9 too: the level work (any level) */
+		f->facts.level = 9;
+		g_hash_table_replace(f->memory.bare_tries, g_strdup("stall@9:Speak with Prince Lhotun at Sentinel"),
+		                     GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+		g_hash_table_remove(f->memory.bare_tries, "stall@9:Speak with Prince Lhotun at Sentinel");
+		f->facts.level = 7;
+		chapter->has_objective = TRUE;
+		f->facts.focus = 25;
+	}
+	/* at level 9: the chapter again */
+	f->facts.level = 9;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* ... but its foe wants a better metal than the weapon in hand and
+	 * the purse is short: the gold first, a loan in town by day */
+	f->memory.need_metal = 5;
+	f->facts.weapon_material = 3;
+	f->facts.gold = 100;
+	f->facts.loan = 0;
+	f->facts.space = LF_SPACE_EXTERIOR;
+	f->facts.in_town = TRUE;
+	f->facts.night = FALSE;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "borrow");
+	/* with the gold: the chapter (weapon_stages() shops on its own rules) */
+	f->facts.gold = LF_BRAIN_STORY_WEAPON_GOLD;
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "borrow");
+}
+
 static void
 test_chapter_before_level_work(
 	Fx            *f,
@@ -960,6 +1595,16 @@ test_chapter_before_level_work(
 	f->facts.focus = 25;
 	g_assert_cmpint(decide(f), ==, LF_BRAIN_ACTION_FOLLOW);
 	g_assert_cmpint(f->action.number, ==, 25);
+	/* its delivery, the item not in the pack, stalled on twice at this
+	 * level (Medora mute until Gortwog's clocks ran): the run first */
+	{
+		g_autofree gchar *key = g_strdup_printf("stall@%d:%s", f->facts.level, chapter->objective);
+
+		g_hash_table_replace(f->memory.bare_tries, g_strdup(key), GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		(void)decide(f);
+		g_assert_cmpint(f->action.number, !=, 25);
+		g_hash_table_remove(f->memory.bare_tries, key);
+	}
 	/* a chapter that waits for a level ("Queen Akorithi awaits", "Reach
 	 * level 7"): the level work's run first */
 	chapter->objs[chapter->n_objs].kind = LF_QUEST_OBJECTIVE_CLEAR_LEVEL;
@@ -992,15 +1637,28 @@ test_chapter_before_level_work(
 	chapter->objs[chapter->n_objs].total = 9;
 	chapter->n_objs++;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
+	/* ... but the delivery stalled on twice at this level: its person
+	 * waits for the level too (Medora and the Lich dust), the run first */
+	{
+		g_autofree gchar *key = g_strdup_printf("stall@%d:%s", f->facts.level, chapter->objective);
+
+		g_hash_table_replace(f->memory.bare_tries, g_strdup(key), GUINT_TO_POINTER(LF_BRAIN_STALLS_SWITCH));
+		g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+		g_hash_table_remove(f->memory.bare_tries, key);
+	}
 	/* nothing in hand, tried out, the guild run going: the run first;
-	 * that run given up (stalled six times): the chapter again */
+	 * that run given up (the story's level work: stalled three times,
+	 * LF_BRAIN_STALLS_ABANDON_WORK): the chapter again */
 	chapter->holds_item = FALSE;
 	chapter->n_objs--;
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
 	g_free(f->facts.quests[1].objective);
 	f->facts.quests[1].objective = g_strdup("Go to the lair");
 	g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Go to the lair"),
-	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON));
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON_WORK - 1));
+	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), !=, "quest");
+	g_hash_table_replace(f->memory.bare_tries, g_strdup("stall:Go to the lair"),
+	                     GUINT_TO_POINTER(LF_BRAIN_STALLS_ABANDON_WORK));
 	g_assert_cmpstr(lf_brain_decide(&f->facts, &f->judgments, &f->goal, &f->memory, &f->action), ==, "quest");
 }
 
@@ -1059,6 +1717,14 @@ test_pick_objective(void)
 	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Queen Akorithi", "Queen Akorithi", TRUE);
 	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Prince Lhotun", "Prince Lhotun", TRUE);
 	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Akorithi", NULL), ==, 1);
+	/* no questor known (a chapter): the person the title starts with gave
+	 * it, the delivery before the return to them (Elysana's robe for
+	 * Lord Castellian) */
+	memset(&quest, 0, sizeof quest);
+	quest.title = (gchar *)"Princess Elysana has asked me to bring...";
+	add_objective(&quest, LF_QUEST_OBJECTIVE_TALK_TO, "Speak with Princess Elysana", "Princess Elysana", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Formal cloak to Lord Castellian", "Lord Castellian", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, 1);
 	/* deliveries whose item is not carried yet, a talk open: the talk,
 	 * whatever the pick (Helseth's "meet me tomorrow" before the parchment
 	 * he had not given) */
@@ -1070,6 +1736,17 @@ test_pick_objective(void)
 	/* only such a delivery: it all the same */
 	quest.objs[0].sited = FALSE;
 	g_assert_cmpint(lf_brain_pick_objective(&quest, NULL, NULL), ==, 1);
+	/* one delivery of the item made, the others are choices not taken:
+	 * never picked, the pick nothing at all (S0000015's diary went on
+	 * from Barenziah to Aubk-i, and the chapter ended without the curse
+	 * lifted) */
+	memset(&quest, 0, sizeof quest);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Medora", "Medora", TRUE);
+	add_objective(&quest, LF_QUEST_OBJECTIVE_DELIVER, "Bring Parchment to Queen Aubk-i", "Queen Aubk-i", TRUE);
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Aubk-i", NULL), ==, 1);
+	quest.objs[0].taken = TRUE;
+	quest.objs[1].taken = TRUE;
+	g_assert_cmpint(lf_brain_pick_objective(&quest, "Bring Parchment to Queen Aubk-i", NULL), ==, -1);
 }
 
 /* =========================================================================
@@ -1187,6 +1864,13 @@ main(
 	g_test_add("/brain/unstick-by-trip", Fx, NULL, fx_setup, test_unstick_by_trip, fx_teardown);
 	g_test_add("/brain/fail-streak-waits", Fx, NULL, fx_setup, test_fail_streak_waits, fx_teardown);
 	g_test_add("/brain/trapped-reloads", Fx, NULL, fx_setup, test_trapped_reloads, fx_teardown);
+	g_test_add("/brain/recall-out", Fx, NULL, fx_setup, test_recall_out, fx_teardown);
+	g_test_add("/brain/recall-shadowed", Fx, NULL, fx_setup, test_recall_shadowed, fx_teardown);
+	g_test_add("/brain/stall-wait-by-day", Fx, NULL, fx_setup, test_stall_wait_by_day, fx_teardown);
+	g_test_add("/brain/no-path-inside", Fx, NULL, fx_setup, test_no_path_inside, fx_teardown);
+	g_test_add("/brain/cure-poison", Fx, NULL, fx_setup, test_cure_poison, fx_teardown);
+	g_test_add("/brain/recall-bought", Fx, NULL, fx_setup, test_recall_bought, fx_teardown);
+	g_test_add("/brain/walled-in-vampire", Fx, NULL, fx_setup, test_walled_in_vampire, fx_teardown);
 	g_test_add("/brain/stalled-run-leaves", Fx, NULL, fx_setup, test_stalled_run_leaves, fx_teardown);
 	g_test_add("/brain/level-lessons", Fx, NULL, fx_setup, test_level_lessons, fx_teardown);
 	g_test_add("/brain/initiation-crimes", Fx, NULL, fx_setup, test_initiation_crimes, fx_teardown);
@@ -1195,13 +1879,17 @@ main(
 	g_test_add("/brain/endings", Fx, NULL, fx_setup, test_endings, fx_teardown);
 	g_test_add("/brain/crux-levitate", Fx, NULL, fx_setup, test_crux_levitate, fx_teardown);
 	g_test_add("/brain/shedungent-levitate", Fx, NULL, fx_setup, test_shedungent_levitate, fx_teardown);
+	g_test_add("/brain/scourg-levitate", Fx, NULL, fx_setup, test_scourg_levitate, fx_teardown);
+	g_test_add("/brain/pursuit-out-of-town", Fx, NULL, fx_setup, test_pursuit_out_of_town, fx_teardown);
 	g_test_add("/brain/hold-work", Fx, NULL, fx_setup, test_hold_work, fx_teardown);
 	g_test_add("/brain/level-work-here", Fx, NULL, fx_setup, test_level_work_here, fx_teardown);
 	g_test_add("/brain/beast-and-walled-in", Fx, NULL, fx_setup, test_beast_and_walled_in, fx_teardown);
 	g_test_add("/brain/disease-cure", Fx, NULL, fx_setup, test_disease_cure, fx_teardown);
 	g_test_add("/brain/better-weapon", Fx, NULL, fx_setup, test_better_weapon, fx_teardown);
+	g_test_add("/brain/global-setter", Fx, NULL, fx_setup, test_global_setter, fx_teardown);
 	g_test_add("/brain/story-chapter-first", Fx, NULL, fx_setup, test_story_chapter_first, fx_teardown);
 	g_test_add("/brain/chapter-before-level-work", Fx, NULL, fx_setup, test_chapter_before_level_work, fx_teardown);
+	g_test_add("/brain/chapter-foe-out-of-level", Fx, NULL, fx_setup, test_chapter_foe_out_of_level, fx_teardown);
 	g_test_add_func("/brain/pick-objective", test_pick_objective);
 	g_test_add_func("/brain/replay", test_replay);
 	return g_test_run();

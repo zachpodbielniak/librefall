@@ -197,6 +197,7 @@ enum {
 	PROP_ENHANCEMENTS_GUILD_QUEST_LIST_BOX,
 	PROP_ENHANCEMENTS_ADVANCED_CLIMBING,
 	PROP_ENHANCEMENTS_ENEMY_PATHFINDING,
+	PROP_ENHANCEMENTS_REACHABLE_QUEST_ITEMS,
 	PROP_ENHANCEMENTS_COMBAT_VOICES,
 	PROP_ENHANCEMENTS_NEAR_DEATH_WARNING,
 	PROP_ENHANCEMENTS_BOW_LEFT_HAND_WITH_SWITCHING,
@@ -2903,6 +2904,18 @@ lf_config_class_init(LfConfigClass *klass)
 		"enhancements-enemy-pathfinding", NULL,
 		"Enemies that cannot see their target follow paths on the dungeon's walk grid "
 		"(librefall's; off: Daggerfall Unity's steering and search only)",
+		TRUE, RW_FLAGS);
+
+	/**
+	 * LfConfig:enhancements-reachable-quest-items:
+	 *
+	 * Quest items go to a dungeon marker the player can walk to.
+	 */
+	properties[PROP_ENHANCEMENTS_REACHABLE_QUEST_ITEMS] = g_param_spec_boolean(
+		"enhancements-reachable-quest-items", NULL,
+		"A quest item placed in a dungeon goes to the first of its markers the player can walk to "
+		"from the entrance; a marker behind a door held by magic is passed over "
+		"(librefall's; off: the marker Daggerfall picks)",
 		TRUE, RW_FLAGS);
 
 	/**

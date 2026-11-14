@@ -24,6 +24,9 @@
 #   BRAIN_JOURNALS    replay: the tuned journals (required)
 #   BRAIN_FRAMES      the frame budget (default 3000000)
 #   BRAIN_OPTIONS     more librefall options (word split)
+#   BRAIN_STORY       a directory of start saves: story-SEED.yaml is copied
+#                     into the saves as the slot "story-start", which the
+#                     story scenarios load before the brain plays
 #
 # Examples:
 #   LIBREFALL=build/release/librefall BRAIN_OUT=build/brain-train/1 \
@@ -100,6 +103,14 @@ run_scenario () {
 	local status
 	local log="/dev/null"
 
+	# the story scenarios start from the middle of the main quest: the
+	# seed's start save, when there is one, as the slot "story-start"
+	if [[ -n "${BRAIN_STORY:-}" && -f "${BRAIN_STORY}/story-${seed}.yaml" ]]
+	then
+		mkdir -p -- "${saves}" || exit 2
+		cp -- "${BRAIN_STORY}/story-${seed}.yaml" "${saves}/story-start.yaml" || exit 2
+	fi
+
 	if [[ "${mode}" == "live" ]]
 	then
 		log="${BRAIN_OUT}/${name}.log"
@@ -119,6 +130,12 @@ run_scenario () {
 	if [[ "${mode}" == "live" ]]
 	then
 		printf '%s\n' "${status}" > "${BRAIN_OUT}/${name}.exit"
+	fi
+	# a failed run's saves stay beside its log (the brain's door and stage
+	# saves load where it was trapped; the saves directory is scratch)
+	if [[ "${mode}" == "live" && "${status}" != "0" && -d "${saves}" ]]
+	then
+		cp -r -- "${saves}" "${BRAIN_OUT}/${name}-saves"
 	fi
 	return "${status}"
 }

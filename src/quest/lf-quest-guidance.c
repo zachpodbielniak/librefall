@@ -297,9 +297,9 @@ arg_task(
 }
 
 /* a task whose setting changes nothing in the quest: no action names it
- * (a "when", a "clear", a "pc at"'s set) and its own actions only speak
- * or play a sound (O0A0AL00's "injured foe": a line of the guard's, not
- * a step of the initiation) */
+ * (a "when", a "clear", a "pc at"'s set) and its own actions, or its
+ * conditions' messages, only speak or play a sound (O0A0AL00's "injured
+ * foe": a line of the guard's, not a step of the initiation) */
 static gboolean
 task_inert(
 	LfQuestRun *run,
@@ -319,8 +319,15 @@ task_inert(
 		for (j = 0; j < other->n_args; j++)
 			if (other->args[j].kind == LF_QUEST_ARG_TASK && other->args[j].index == (gint)task)
 				return FALSE;
-		if (other->task != task || info->is_condition)
+		if (other->task != task)
 			continue;
+		/* a condition's own message ("injured _foe_ saying 1025", S0000002's
+		 * battlemage and knights, whose task does nothing more) speaks too */
+		if (info->is_condition) {
+			if (other->message != 0)
+				speaks = TRUE;
+			continue;
+		}
 		if (other->op != LF_QUEST_OP_SAY && other->op != LF_QUEST_OP_PLAY_SOUND &&
 		    other->op != LF_QUEST_OP_PLAY_SOUND_ONCE)
 			return FALSE;
@@ -342,6 +349,12 @@ resource_usable(
 		return FALSE;
 	r = lf_quest_get_resource(run->quest, (guint)resource);
 	if (r->kind != kind)
+		return FALSE;
+	/* M24: a muted person ignores clicks (QuestResource.SetPlayerClicked),
+	 * so nothing asked of them can be done: S0000002 mutes Helseth and
+	 * King Eadwyre once the reply is delivered, and the brain went on
+	 * taking the parchment to Eadwyre a hundred times */
+	if (kind == LF_QUEST_RESOURCE_PERSON && (run->resources[resource].flags & LF_QUEST_RESOURCE_FLAG_MUTED) != 0)
 		return FALSE;
 	return (run->resources[resource].flags &
 	        (LF_QUEST_RESOURCE_FLAG_HIDDEN | LF_QUEST_RESOURCE_FLAG_DESTROYED)) == 0;
@@ -429,11 +442,54 @@ placed_site(
 	    run->resources[resource].bound &&
 	    run->resources[resource].binding.site_kind != LF_QUEST_SITE_NONE)
 		found = &run->resources[resource].binding;
+	/* M24: a story individual never placed holds court where the main
+	 * quest's table says (S0000004's parchment back to Princess Morgiah:
+	 * "has no site yet", and the brain waited for days) */
+	if (found == NULL && created && resource >= 0 &&
+	    lf_quest_get_resource(run->quest, (guint)resource)->kind == LF_QUEST_RESOURCE_PERSON) {
+		gint faction = lf_quest_get_resource(run->quest, (guint)resource)->person_faction;
+		gint map_x;
+		gint map_y;
+
+		if (faction > 0 && lf_main_quest_get_court(faction, &map_x, &map_y)) {
+			lf_quest_binding_clear(out);
+			out->site_kind = LF_QUEST_SITE_DUNGEON;
+			out->map_x = map_x;
+			out->map_y = map_y;
+			out->faction_id = faction;
+			return TRUE;
+		}
+	}
 	if (found == NULL)
 		return FALSE;
 	lf_quest_binding_clear(out);
 	binding_copy_into(out, found);
 	return TRUE;
+}
+
+/* the foe a completed "give item ITEM to FOE" handed @item to, or -1
+ * (S0000018: Gortwog gives the Lich dust to a mummy placed in a crypt) */
+static gint
+item_holder_foe(
+	LfQuestRun *run,
+	gint        item
+){
+	gint foe = -1;
+	guint i;
+
+	for (i = 0; i < lf_quest_get_action_count(run->quest); i++) {
+		const LfQuestAction *action = lf_quest_get_action(run->quest, i);
+		gint holder;
+
+		if (action->op != LF_QUEST_OP_GIVE_ITEM || !run->actions[action->index].complete ||
+		    arg_resource(action, 0) != item)
+			continue;
+		holder = arg_resource(action, 1);
+		if (holder >= 0 && (guint)holder < lf_quest_get_resource_count(run->quest) &&
+		    lf_quest_get_resource(run->quest, (guint)holder)->kind == LF_QUEST_RESOURCE_FOE)
+			foe = holder;
+	}
+	return foe;
 }
 
 /* an item's site: the place of its last completed "place item" (not a
@@ -552,7 +608,10 @@ word_objective(LfQuestObjective *o)
 	}
 }
 
-/* the list holds an objective of the kind and resources already */
+/* the list holds an objective of the kind and resources already.  A
+ * delivery of two items of one name (S0000002: Helseth gives one of two
+ * parchments, each with its own "toting ... and clicked") is carried
+ * when either is: the one listed first is marked so */
 static gboolean
 objective_known(
 	GPtrArray              *list,
@@ -561,14 +620,17 @@ objective_known(
 	guint i;
 
 	for (i = 0; i < list->len; i++) {
-		const LfQuestObjective *o;
+		LfQuestObjective *o;
 
-		o = (const LfQuestObjective *)g_ptr_array_index(list, i);
+		o = (LfQuestObjective *)g_ptr_array_index(list, i);
 		/* court objectives (no resource) differ by their individual */
 		if (o->kind == objective->kind && g_strcmp0(o->resource, objective->resource) == 0 &&
 		    g_strcmp0(o->item, objective->item) == 0 &&
-		    (o->resource != NULL || o->site.faction_id == objective->site.faction_id))
+		    (o->resource != NULL || o->site.faction_id == objective->site.faction_id)) {
+			if (objective->carried)
+				o->carried = TRUE;
 			return TRUE;
+		}
 	}
 	return FALSE;
 }
@@ -684,6 +746,37 @@ objective_for(
 				break;
 			}
 			lf_quest_binding_clear(&where);
+			/* ... or given to a foe the quest placed: that foe first (the
+			 * item is its loot; S0000018's Lich dust on a mummy in a crypt,
+			 * where nothing else pointed and the chapter never moved) */
+			{
+				gint foe = item_holder_foe(run, a);
+
+				/* (killed, the item lies in its body: found there, a body
+				 * is looted as any pile; a run's "defeat" of a dead mummy
+				 * ended at once, 23 times) */
+				if (foe >= 0 && run->resources[foe].kills > 0) {
+					o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_FIND_ITEM);
+					o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)a)->name);
+					o->target_name = g_strdup(resource_name(run, a));
+					placed_site(run, foe, &o->site);
+					if (o->site.site_kind != LF_QUEST_SITE_NONE)
+						break;
+					lf_quest_objective_free(o);
+					o = NULL;
+				} else if (foe >= 0 && resource_usable(run, foe, LF_QUEST_RESOURCE_FOE)) {
+					o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DEFEAT);
+					o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)foe)->name);
+					o->target_name = g_strdup(resource_name(run, foe));
+					o->total = 1;
+					o->count = MIN(run->resources[foe].kills, 1);
+					placed_site(run, foe, &o->site);
+					if (o->site.site_kind != LF_QUEST_SITE_NONE)
+						break;
+					lf_quest_objective_free(o);
+					o = NULL;
+				}
+			}
 		}
 		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_DELIVER);
 		o->resource = g_strdup(lf_quest_get_resource(run->quest, (guint)b)->name);
@@ -786,6 +879,51 @@ objective_for(
 }
 
 /*
+ * global_place_objective:
+ * M24: a run waiting on a global variable (a GLOBAL_VAR task not set)
+ * with a dungeon or a location's exterior among its usable places: a
+ * GO_TO the first such place's dungeon (the global's setter is an RDB
+ * action object), the task the global's.  NULL otherwise.
+ */
+static LfQuestObjective *
+global_place_objective(
+	LfQuestMachine *machine,
+	LfQuestRun     *run
+){
+	LfQuestObjective *o;
+	const LfQuestTask *waits = NULL;
+	guint task;
+	guint r;
+
+	for (task = 0; task < lf_quest_get_task_count(run->quest) && waits == NULL; task++) {
+		const LfQuestTask *record = lf_quest_get_task(run->quest, task);
+
+		if (record != NULL && record->kind == LF_QUEST_TASK_GLOBAL_VAR && record->global_var >= 0 &&
+		    !run->tasks[task].dropped && !lf_quest_machine_task_get(machine, run, task))
+			waits = record;
+	}
+	if (waits == NULL)
+		return NULL;
+	for (r = 0; r < lf_quest_get_resource_count(run->quest); r++) {
+		if (!resource_usable(run, (gint)r, LF_QUEST_RESOURCE_PLACE) || !run->resources[r].bound ||
+		    (run->resources[r].binding.site_kind != LF_QUEST_SITE_DUNGEON &&
+		     run->resources[r].binding.site_kind != LF_QUEST_SITE_EXTERIOR))
+			continue;
+		o = objective_new(run->uid, lf_quest_get_name(run->quest), LF_QUEST_OBJECTIVE_GO_TO);
+		o->task = g_strdup(waits->name);
+		o->resource = g_strdup(lf_quest_get_resource(run->quest, r)->name);
+		o->target_name = g_strdup(resource_name(run, (gint)r));
+		place_site(run, (gint)r, &o->site);
+		/* a location's exterior (L.00 of S0000022 binds the tomb's): its
+		 * dungeon, where every RDB action object, the global's setter
+		 * among them, stands */
+		o->site.site_kind = LF_QUEST_SITE_DUNGEON;
+		return o;
+	}
+	return NULL;
+}
+
+/*
  * collect:
  * lf_quest_objectives_collect() with the tasks the guidance saw set
  * ("uid:task index" keys, nullable): a "pc at" whose task was ever set
@@ -821,6 +959,19 @@ collect(
 				lf_quest_objective_free(o);
 				continue;
 			}
+			word_objective(o);
+			g_ptr_array_add(out, o);
+		}
+	}
+	/* M24: nothing else asked, and the quest waits on a global variable
+	 * a dungeon of its own sets (S0000022 after Medora's powder: "find
+	 * his tomb and use it"; global 43, set by the coffin's action in
+	 * Lysandus' Tomb, place L.00): a GO_TO there, where the player finds
+	 * what sets it */
+	if (out->len == 0) {
+		LfQuestObjective *o = global_place_objective(machine, run);
+
+		if (o != NULL) {
 			word_objective(o);
 			g_ptr_array_add(out, o);
 		}
@@ -1698,10 +1849,14 @@ name_court(
 	guint region;
 	guint index;
 
-	if (o->kind != LF_QUEST_OBJECTIVE_TALK_TO || o->site.faction_id <= 0 || self->session == NULL)
+	/* (a delivery to a story individual at court too: S0000004's reply
+	 * back to Princess Morgiah; its target keeps the person's name) */
+	if ((o->kind != LF_QUEST_OBJECTIVE_TALK_TO && o->kind != LF_QUEST_OBJECTIVE_DELIVER) ||
+	    o->site.faction_id <= 0 || self->session == NULL)
 		return;
 	factions = lf_session_get_factions(self->session);
-	if (factions != NULL && lf_faction_table_get_name(factions, o->site.faction_id) != NULL) {
+	if (o->kind == LF_QUEST_OBJECTIVE_TALK_TO && factions != NULL &&
+	    lf_faction_table_get_name(factions, o->site.faction_id) != NULL) {
 		g_free(o->target_name);
 		o->target_name = g_strdup(lf_faction_table_get_name(factions, o->site.faction_id));
 	}
@@ -1772,6 +1927,12 @@ lf_quest_guidance_get_objectives(
 			name_court(self, o);
 			continue;
 		}
+		/* a delivery to an individual at court (placed_site()'s court) */
+		if (o->kind == LF_QUEST_OBJECTIVE_DELIVER && o->site.faction_id > 0 &&
+		    o->site.site_kind == LF_QUEST_SITE_DUNGEON && o->site.location_name == NULL) {
+			name_court(self, o);
+			continue;
+		}
 		resource = lf_quest_find_resource(quest, o->resource);
 		if (resource < 0)
 			continue;
@@ -1800,8 +1961,27 @@ lf_quest_guidance_get_objectives(
 		}
 		if (better == NULL)
 			continue;
-		lf_quest_binding_clear(&o->site);
-		binding_copy_into(&o->site, better);
+		{
+			LfQuestBinding names;
+
+			/* M24: a placement restored from a save carries the site's
+			 * numbers only: the names come from the quest's own binding
+			 * of the same pixel (S0000013's "Find Parchment" lost "at The
+			 * Tristyrick Academy" on a load, and the walk to "?" failed
+			 * until the chapter's clock ran out) */
+			lf_quest_binding_init(&names, NULL);
+			binding_copy_into(&names, &o->site);
+			lf_quest_binding_clear(&o->site);
+			binding_copy_into(&o->site, better);
+			if (o->site.name == NULL && o->site.location_name == NULL && names.map_x == o->site.map_x &&
+			    names.map_y == o->site.map_y) {
+				o->site.name = g_strdup(names.name);
+				o->site.location_name = g_strdup(names.location_name);
+				o->site.place_name = g_strdup(names.place_name);
+				o->site.region_name = g_strdup(names.region_name);
+			}
+			lf_quest_binding_clear(&names);
+		}
 		g_clear_pointer(&o->text, g_free);
 		word_objective(o);
 	}
@@ -2549,6 +2729,11 @@ target_point(
 	quest = lf_quest_machine_get_quest(self->machine, o->uid);
 	if (o->resource == NULL && o->site.faction_id > 0)
 		return individual_point(self, o->site.faction_id, out);
+	/* M24: a person at court (never placed): the layout's NPC of their
+	 * faction (S0000004's Princess Morgiah, delivered to) */
+	if (o->site.faction_id > 0 && o->site.site_kind == LF_QUEST_SITE_DUNGEON &&
+	    individual_point(self, o->site.faction_id, out))
+		return TRUE;
 	if (world == NULL || quest == NULL || o->resource == NULL)
 		return FALSE;
 	resource = lf_quest_find_resource(quest, o->resource);

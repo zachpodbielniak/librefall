@@ -450,6 +450,8 @@ enhancements:
   advanced-climbing: false
   # Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only)
   enemy-pathfinding: true
+  # A quest item placed in a dungeon goes to the first of its markers the player can walk to from the entrance; a marker behind a door held by magic is passed over (librefall's; off: the marker Daggerfall picks)
+  reachable-quest-items: true
   # Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices)
   combat-voices: true
   # Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity)

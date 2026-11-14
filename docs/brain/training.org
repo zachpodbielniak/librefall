@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall brain ai m24 testing
 #+created: 2026-10-27T22:00:00-04:00
-#+updated: 2026-10-27T22:00:00-04:00
+#+updated: 2026-11-13T05:30:00-05:00
 #+version: 0.1.0
 
 * What is trained
@@ -32,6 +32,7 @@ Each round runs every scenario ([[file:scenarios.org][scenarios.org]]) for every
 | =NAME-SEED.jsonl= | the decision journal: one line per question (time, topic, provider, model, elapsed ms, cached, request, response or error) |
 | =NAME-SEED.log= | the run's output: every decision with its reason ("travel Daggerfall: the goal is in Daggerfall"), the stage changes, the scenario's checks |
 | =NAME-SEED.exit= | the run's status (0 passed, 1 failed) |
+| =NAME-SEED-saves/= | a failed run's saves directory (the brain's door and stage saves, =brain-entry= and =brain=): load one to see where it was trapped |
 | =scoreboard.yaml= | =tools/lf-brain-score.sh=: per run passed, ticks, decisions, questions, last stage, message, the model's answers, errors and mean answer time; the totals |
 
 Reading a failure: the log's last decisions say where the brain stood and what it kept doing (=grep 'brain: ' NAME-SEED.log=); the journal says what the model was asked and what it said (=yq -p json -o y '{"topic": .topic, "a": .response.answers}' NAME-SEED.jsonl=).  The fix goes into the brain (a question's words, a row, a hand), =make tests= keeps the table's tests green, and the next round tells.
@@ -54,6 +55,7 @@ The journals hold the game's own text (prompts, journal steps, names), which is 
 | 2026-10-28 | =make test-brain-replay= of the six kept journals, =TYPESAFE_API_KEY= unset | 6 of 6 passed offline |
 | 2026-10-29 | rounds 7 .. 64 (=make test-brain-certify=, the scenarios one family at a time): the opening, six guilds and the Daedra × seeds 1 2 3 | 24 of 24 (=v0.25.1=); the main quest family (9 scenarios, seed 1) reaches level 6 and no ending |
 | 2026-11-01 | rounds 95 .. 105 (=make test-brain-certify=, the main quest family, seed 1; the story's scenarios given 80 million ticks) | the opening, the six guilds and the Daedra unchanged; the main quest family reaches S0000017's end and level 9 (=v0.25.2=), stopped at S0000010 (a magic hold) |
+| 2026-11-13 | rounds 106 .. 200 (=make test-brain-certify=, all 17 scenarios × seeds 1 2 3; Jev out of credits, HTTP 402, so the fallbacks decide) | the opening, the six guilds and the Daedra 24 of 24 (r197); the story family past S0000010 into the Lysandus chapters and the courts' parchments at level 11, no ending (=v0.25.3=) |
 
 The final round's failures: mages seeds 2 and 3 ran out of ticks in a dungeon the agent does not walk; temple seed 2 lost the temple's standing on the failures of C0C00Y10 (the quest whose clock ends it at once) before it could join; temple seed 3 played its work to success but the standing it had lost did not come back above the start; opening seed 2 took a click that went into a talk for meeting Brisienna (fixed since: a person is met only when the click is consumed); opening seed 3 found no tavern door streamed in after running from a wraith.
 
@@ -65,9 +67,39 @@ What the first rounds taught the brain (each a change in the code, kept by =test
 - a fight that times out marks its kind as immune to blades (spells next, the model naming the spell), one that finds nothing marks its foe as out of reach;
 - only waits that ran count toward a stall, and the goal moving on starts the count over;
 - the certifications play the guilds with the new game's own character: re-creating it with first biography answers cost the Fighters Guild's reputation.
-- the quest log's waypoint leads to the nearest objective with a site, the questor in town: the brain chooses the objective (the model, else the work first) and tells the log;
+- the quest log's waypoint leads to the nearest objective with a site, the questor in town: the brain chooses the objective (the model; with no answer, the open one stalled on least, the list's first of those, and a court stalled on again asks again, so S0000999's courts are tried in turn and come round: r187 ran with the provider out of credits and the ranking alone sent every seed to Lhotun while the story waited on Medora; in r188 the list's first alone never went back to Medora once every court had stalled) and tells the log;
 - the control layer's =activate= on a person opened the talk without the NPC manager's click a quest waits for (fixed in the control layer);
 - quest items lie in their own containers at item markers: taken by the container's id at the waypoint's target;
 - a weapon that cannot hurt a kind (=MinMetalToHit=) is the game's rule, read from the foe, not guessed from a fight that ran out; fists need no metal;
 - a full crime tally means the guild will write; the initiation is any quest that starts before the player is a member;
 - runs stopped by a signal quit with 0: a run passes only when its log says the goal was reached.
+
+* Where it was left (2026-11-13, =v0.25.3=)
+
+The work stopped here after about two weeks of rounds; this is the state to pick it up from.
+
+** State
+
+- *Passing on seeds 1, 2, 3*: the opening, the six guilds and the Daedra (8 of 17 scenarios, 24 of 24 runs in r197).
+- *Not passing*: the main quest, its save and the seven endings (9 of 17).  They start from the story saves (=~/.local/state/librefall/brain/story/story-{1,2,3}.yaml=, kept out of the repository) and reach, in r200: seeds 1 and 3 the parchment deliveries of Lysandus' chapter and the courts of =S0000999=, at level 11 with the Fighters Guild's level work running; seed 2 the same, held in Castle Wayrest by a full moon (fixed by =e89adf9c=, which no round has run yet).
+- *Jev*: TypeSafe answers HTTP 402 (no credits) since the late rounds; every question falls back (=lf-brain-ask.c=: the least-stalled objective, the named target, the cheapest harming spell, the guild's crime).  The journals of those rounds are mostly errors and no use to =make test-brain-replay=.
+
+** To resume
+
+1. Build (=make bin=), then run a round of all 17 scenarios:
+   #+begin_src sh
+   S="$(ls tests/brain/brain-*.lua | tr '\n' ' ')"
+   nohup make test-brain-certify BRAIN_OUT=build/brain-train/r201 BRAIN_JOBS=20 \
+       BRAIN_FRAMES=90000000 BRAIN_SCENARIOS="$S" BRAIN_SEEDS="1 2 3" > build/brain-train/r201.out 2>&1 &
+   #+end_src
+2. Never rebuild =build/release= while a round runs: the scenarios still queued pick up the new binary.  Probe builds go elsewhere (=make bin BUILDDIR=...= compiles; the link needs =-L= to that directory by hand, since =EXE_LDFLAGS= prefixes =PROJECT_ROOT=).
+3. A stalled story run's latest stage save is its isolated =saves/brain.yaml= (=/tmp/tmp.*/saves/=, named in the run's command line); copy it as =story-start.yaml= into a scratch saves directory and play it with a short script (=lf.save.load("story-start")=, =lf.brain.start("ending:blades")=) to watch the stall.
+4. Each story log's last decisions show where it stands: =grep -aoE "brain: [0-9.]+ d[0-9]+ [0-9]+h [a-z-]+ [a-z-]+.{0,100}" build/brain-train/rNNN/brain-endings-blades-1.log | tail=.
+
+** Known next blockers
+
+- The courts' parchments (Lysandus' chapter, five recipients): deaths on the way to Queen Akorithi in Sentinel, and "no path" walks to Queen Aubk-i in Castle Daggerfall that stall the deliveries.
+- "cannot fly" with the magicka short: Levitate waits for a rest, and a level 11 Spellsword's magicka gives few flights.
+- Not yet reached by any run: Prince Helseth's and Princess Elysana's later chapters, the Mantellan Crux, the Totem and the final choice of the seven endings.
+- The guild scenarios pass but some seeds take 20 minutes and more under load (thieves seeds 2 and 3 in r197); =test-economy= is flaky under a round's load and passes alone.
+

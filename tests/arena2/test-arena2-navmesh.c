@@ -79,9 +79,9 @@ any_door(
 	guint64  load_id,
 	gpointer user_data
 ){
-	(void)load_id;
 	(void)user_data;
-	return TRUE;
+	/* M24: a jump link is the flying agent's alone; a walk never takes it */
+	return !lf_nav_mesh_decode_jump(load_id, NULL, NULL);
 }
 
 static gboolean

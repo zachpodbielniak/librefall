@@ -58,6 +58,7 @@ typedef struct {
 	guint           retries;   /* walks retried after "no path" this action */
 	guint64         door;      /* the door the action walks to, 0 none */
 	gboolean        clicked;   /* an activate of the action was consumed (a quest's click) */
+	gdouble         follow_timeout; /* seconds a waypoint walk of this action may take */
 	gboolean        optional;  /* the step running may fail (BrainStep.optional) */
 } BrainHands;
 
@@ -331,6 +332,34 @@ step_sell(
 
 /* a loan of @number gold from the bank of the region the brain stands in
  * (the banking window's loan, lf_bank_transact()) */
+/* puts @number gold of the purse into the region's bank the player is in
+ * (the purse's weight: 400 pieces a kilogram) */
+static gboolean
+step_deposit(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfSession *session = lf_brain_get_session(self);
+	LfEconomy *economy = lf_session_get_economy(session);
+	LfWorld *world = lf_session_get_world(session);
+	gint region;
+
+	(void)arg;
+	if (economy == NULL || lf_economy_get_bank(economy) == NULL || world == NULL ||
+	    lf_world_get_location(world) == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_UNSUPPORTED, "deposit: no bank here");
+		return FALSE;
+	}
+	region = (gint)lf_location_get_region_index(lf_world_get_location(world));
+	if (!lf_bank_transact(lf_economy_get_bank(economy), session, LF_BANK_TRANSACTION_DEPOSIT_GOLD, region, (gint)number,
+	                      error))
+		return FALSE;
+	g_message("brain: deposited %" G_GINT64_FORMAT " gold", number);
+	return TRUE;
+}
+
 static gboolean
 step_borrow(
 	LfBrain      *self,
@@ -433,6 +462,7 @@ step_buy_weapon(
 	gint best_price = G_MAXINT;
 	gint best_score = -1;
 	gint held_type = -1;
+	gdouble heavy_weight = 0.0;
 	gint key;
 	gint gold;
 	guint i;
@@ -466,6 +496,12 @@ step_buy_weapon(
 		                           lf_shop_get_guild_faction(shop));
 		if (price > gold - LF_BRAIN_WEAPON_GOLD / 2)
 			continue;
+		/* one the load takes (the shop refuses the rest: "You cannot
+		 * carry that much"); the heaviest refused is told */
+		if (!lf_economy_can_carry(session, lf_item_get_weight(item))) {
+			heavy_weight = MAX(heavy_weight, lf_item_get_weight(item));
+			continue;
+		}
 		/* the kind in hand first (its trained skill), then the hardest
 		 * blow, then the lower price: a dagger for 12 gold took the place
 		 * of a longsword before */
@@ -479,6 +515,16 @@ step_buy_weapon(
 				best_score = score;
 			}
 		}
+	}
+	if (best == NULL && heavy_weight > 0.0) {
+		LfPlayer *player = lf_session_get_player(session);
+
+		g_set_error(error, LF_ERROR, LF_ERROR_FAILED,
+		            "buy-weapon: You cannot carry that much (%.1f kg on %.1f of %d kg)", heavy_weight,
+		            player != NULL ? lf_player_get_encumbrance(player) : 0.0,
+		            player != NULL ? lf_formulas_max_encumbrance(lf_entity_get_attribute(LF_ENTITY(player),
+		                                                                                  LF_ATTRIBUTE_STRENGTH)) : 0);
+		return FALSE;
 	}
 	if (best == NULL) {
 		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "buy-weapon: no weapon of material %d the purse pays for",
@@ -523,12 +569,16 @@ lf_brain_standard_spell(
 	LfEffectRegistry *registry = magic != NULL ? lf_magic_get_registry(magic) : NULL;
 	LfSpellsStd *spells = magic != NULL ? lf_magic_get_spells(magic) : NULL;
 	LfPlayer *player = lf_session_get_player(session);
+	g_autoptr(LfEffectBundleSettings) best = NULL;
+	gint best_points = G_MAXINT;
 	guint i;
 
 	if (price != NULL)
 		*price = 0;
 	if (registry == NULL || spells == NULL || player == NULL)
 		return NULL;
+	/* the cheapest of the standard spells of the one effect (Balyna's
+	 * Antidote and Cure Poison both cure poison) */
 	for (i = 0; i < lf_spells_std_get_count(spells); i++) {
 		const LfSpellRecord *record = lf_spells_std_get_record(spells, i);
 		g_autoptr(LfEffectBundleSettings) spell = NULL;
@@ -550,11 +600,15 @@ lf_brain_standard_spell(
 		if (j == spell->effects->len || spell->effects->len != 1)
 			continue;
 		lf_magic_total_costs(registry, spell, LF_ENTITY(player), NULL, &points);
-		if (price != NULL)
-			*price = points * BRAIN_SPELL_PRICE_FACTOR;
-		return (LfEffectBundleSettings *)g_steal_pointer(&spell);
+		if (points < best_points) {
+			best_points = points;
+			g_clear_pointer(&best, lf_effect_bundle_settings_unref);
+			best = g_steal_pointer(&spell);
+		}
 	}
-	return NULL;
+	if (best != NULL && price != NULL)
+		*price = best_points * BRAIN_SPELL_PRICE_FACTOR;
+	return (LfEffectBundleSettings *)g_steal_pointer(&best);
 }
 
 /* the standard spell @arg names an effect of (Levitate) bought in the
@@ -592,6 +646,31 @@ step_buy_spell(
 	lf_entity_set_gold(LF_ENTITY(player), lf_entity_get_gold(LF_ENTITY(player)) - price);
 	lf_spellbook_add_spell(lf_entity_get_spellbook(LF_ENTITY(player)), spell);
 	g_message("brain: bought %s for %d gold", spell->name, price);
+	return TRUE;
+}
+
+/* the choice a pending spell waits for (DFU's Teleport window): @number
+ * its index, -1 to close it */
+static gboolean
+step_choose(
+	LfBrain      *self,
+	const gchar  *arg,
+	gint64        number,
+	GError      **error
+){
+	LfPlayer *player = lf_session_get_player(lf_brain_get_session(self));
+	LfEffectManager *effects = player != NULL ? lf_entity_get_effects(LF_ENTITY(player)) : NULL;
+	LfEffect *effect = effects != NULL ? lf_effects_find_choice(effects) : NULL;
+
+	(void)arg;
+	if (effect == NULL) {
+		g_set_error(error, LF_ERROR, LF_ERROR_NOT_FOUND, "choose: no spell waits for a choice");
+		return FALSE;
+	}
+	if (!lf_effects_choose(effect, (gint)number, error))
+		return FALSE;
+	g_message("brain: chose %" G_GINT64_FORMAT " for %s", number, lf_effect_get_display_name(effect) != NULL ?
+	          lf_effect_get_display_name(effect) : "the spell");
 	return TRUE;
 }
 
@@ -805,7 +884,8 @@ step_find_door(
 				continue;
 		} else if (g_strcmp0(arg, "@weapons") == 0) {
 			if (info == NULL || (info->building_type != LF_BUILDING_TYPE_WEAPON_SMITH &&
-			                     info->building_type != LF_BUILDING_TYPE_GENERAL_STORE))
+			                     info->building_type != LF_BUILDING_TYPE_GENERAL_STORE &&
+			                     info->building_type != LF_BUILDING_TYPE_PAWN_SHOP))
 				continue;
 		} else if (g_strcmp0(arg, "@temple") == 0) {
 			if (info == NULL || info->building_type != LF_BUILDING_TYPE_TEMPLE)
@@ -839,6 +919,14 @@ candidate:
 			 * named (the goal guild's hall) is the only one */
 			if (arg != NULL && arg[0] == '@' && g_hash_table_contains(lf_brain_get_memory(self)->asked, trap))
 				continue;
+			/* a shop that had no weapon of the metal: the town's others */
+			if (g_strcmp0(arg, "@weapons") == 0) {
+				g_autofree gchar *noweapon = g_strdup_printf("noweapon:%" G_GUINT64_FORMAT,
+				                                             (guint64)lf_scene_object_get_load_id(ref->object));
+
+				if (g_hash_table_contains(lf_brain_get_memory(self)->asked, noweapon))
+					continue;
+			}
 
 			if (g_hash_table_contains(lf_brain_get_memory(self)->asked, key)) {
 				if (tried_d < 0.0f || dx * dx + dz * dz < tried_d) {
@@ -1338,7 +1426,7 @@ push_follow(
 	JsonObject *params = params_int("quest", (gint64)uid);
 
 	/* a dungeon's walk to its target takes longer than two minutes */
-	json_object_set_double_member(params, "timeout", 600.0);
+	json_object_set_double_member(params, "timeout", hands->follow_timeout > 0.0 ? hands->follow_timeout : 600.0);
 	push_command(hands, "follow-waypoint", params);
 }
 
@@ -1403,6 +1491,15 @@ lf_brain_act(
 	hands->retries = 0;
 	hands->door = 0;
 	hands->clicked = FALSE;
+	/* a walk to the waypoint that ran out of its ten minutes: the next
+	 * gets five (a run spent a quarter of its time on walks that timed
+	 * out, three to an objective before time passed for it) */
+	{
+		const LfBrainMemory *memory = lf_brain_get_memory(self);
+
+		hands->follow_timeout = memory->same_failures > 0 && memory->last_failed != NULL &&
+		                        strstr(memory->last_failed, "follow-waypoint: timed out") != NULL ? 300.0 : 600.0;
+	}
 	switch (action->kind) {
 	case LF_BRAIN_ACTION_LEAVE:
 	case LF_BRAIN_ACTION_FLEE:
@@ -1444,11 +1541,36 @@ lf_brain_act(
 		g_autofree gchar *id = g_strdup_printf("%" G_GUINT64_FORMAT, (guint64)action->number);
 		JsonObject *params = params_string("spell", action->target);
 
+		/* number 0: a spell on the caster (Cure Poison) */
+		if (action->number == 0) {
+			push_command(hands, "cast", params);
+			break;
+		}
 		json_object_set_string_member(params, "target", id);
+		/* within a touch spell's reach first (Shock is cast by touch:
+		 * from 5 m the cast found "no target in reach") */
+		{
+			JsonObject *near = params_string("what", id);
+
+			json_object_set_double_member(near, "tolerance", LF_BRAIN_CAST_REACH);
+			json_object_set_double_member(near, "timeout", LF_BRAIN_CAST_APPROACH);
+			push_command(hands, "approach", near);
+		}
 		push_command(hands, "face", params_string("what", id));
 		push_command(hands, "cast", params);
+		/* the cast's animation out before the next think (a second cast
+		 * at once was refused "You are still casting") */
+		push_command(hands, "wait", params_number("seconds", LF_BRAIN_CAST_SETTLE));
 		break;
 	}
+	case LF_BRAIN_ACTION_RECALL:
+		/* the cast, then a moment for it to take (its choice waits) */
+		push_command(hands, "cast", params_string("spell", action->target));
+		push_command(hands, "wait", params_number("seconds", 2.0));
+		break;
+	case LF_BRAIN_ACTION_CHOOSE:
+		push_internal(hands, "choose", step_choose, NULL, action->number);
+		break;
 	case LF_BRAIN_ACTION_REST: {
 		JsonObject *params = params_int("hours", 12);
 
@@ -1462,6 +1584,22 @@ lf_brain_act(
 		gint now = clock != NULL ? lf_world_time_get_hour(clock) : 0;
 
 		/* "stand": a few game seconds where the player is (the guards come) */
+		/* out of the town: 500 m one way of four (north, east, south,
+		 * west), the walk's own route */
+		if (g_strcmp0(action->target, "out-of-town") == 0) {
+			gfloat feet[3];
+			gdouble a = (gdouble)action->number * G_PI / 2.0;
+			JsonObject *walk;
+
+			lf_session_get_player_position(lf_brain_get_session(self), feet);
+			walk = params_number("x", (gdouble)feet[0] + sin(a) * 500.0);
+			json_object_set_double_member(walk, "y", (gdouble)feet[1]);
+			json_object_set_double_member(walk, "z", (gdouble)feet[2] + cos(a) * 500.0);
+			json_object_set_double_member(walk, "tolerance", 20.0);
+			json_object_set_double_member(walk, "timeout", 300.0);
+			push_command(hands, "walk-to", walk);
+			break;
+		}
 		if (g_strcmp0(action->target, "stand") == 0) {
 			push_command(hands, "wait", params_number("seconds", 20.0));
 			break;
@@ -1519,6 +1657,9 @@ lf_brain_act(
 	case LF_BRAIN_ACTION_BORROW:
 		push_internal(hands, "borrow", step_borrow, NULL, action->number);
 		break;
+	case LF_BRAIN_ACTION_DEPOSIT:
+		push_internal(hands, "deposit", step_deposit, NULL, action->number);
+		break;
 	case LF_BRAIN_ACTION_ASK_WORK:
 		push_internal(hands, "find-work", step_find_work, action->target, action->number);
 		break;
@@ -1560,6 +1701,17 @@ lf_brain_act(
 		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
 
 		push_command(hands, "approach", params_string("what", id));
+		push_command(hands, "activate", params_string("id", id));
+		break;
+	}
+	case LF_BRAIN_ACTION_USE: {
+		g_autofree gchar *id = g_strdup_printf("%" G_GINT64_FORMAT, action->number);
+		JsonObject *params = params_string("what", id);
+
+		/* the way may be long (Lysandus' Tomb: a teleporter, two lifts,
+		 * two levers and a fall, about five minutes of play) */
+		json_object_set_double_member(params, "timeout", LF_BRAIN_USE_TIMEOUT);
+		push_command(hands, "approach", params);
 		push_command(hands, "activate", params_string("id", id));
 		break;
 	}
@@ -1742,6 +1894,27 @@ lf_brain_act_poll(
 		if (hands->call != NULL) {
 			if (!lrg_command_call_is_done(hands->call))
 				return TRUE;
+			/* M24: rest refused to a vampire who has not fed ("you must
+			 * feed before you can rest"), anywhere: the hours asked for
+			 * are stood out instead (simulated seconds at the clock's
+			 * scale), so the dusk a vampire's trip waits for does come
+			 * (a run took turns between the trip and the refused rest,
+			 * thousands of times, the clock standing still) */
+			if (lrg_command_call_get_error(hands->call) != NULL && g_strcmp0(hands->running, "rest") == 0 &&
+			    strstr(lrg_command_call_get_error(hands->call)->message, "must feed") != NULL) {
+				LfWorldTime *clock = lf_session_get_world_time(lf_brain_get_session(self));
+				JsonObject *asked = lrg_command_call_get_params(hands->call);
+				gdouble scale = clock != NULL ? lf_world_time_get_time_scale(clock) : 12.0;
+				gint64 hours = asked != NULL && json_object_has_member(asked, "hours") ?
+				               json_object_get_int_member(asked, "hours") : 1;
+				BrainStep *stand = g_new0(BrainStep, 1);
+
+				stand->name = g_strdup("wait");
+				stand->params = params_number("seconds", (gdouble)MAX(hours, 1) * 3600.0 / MAX(scale, 1.0));
+				g_queue_push_head(&hands->steps, stand);
+				g_clear_object(&hands->call);
+				continue;
+			}
 			/* rest refused (foes near) away from a town: a few game
 			 * minutes pass instead, as standing still would; in a
 			 * town the brain waits indoors next (rest_refused) */
@@ -1770,6 +1943,28 @@ lf_brain_act_poll(
 					again->params = json_object_ref(lrg_command_call_get_params(failed));
 					g_queue_push_head(&hands->steps, again);
 					g_queue_push_head(&hands->steps, away);
+					hands->call = NULL;
+					g_object_unref(failed);
+					continue;
+				} else if (hands->retries < 3 &&
+				           lf_world_get_space(lf_session_get_world(lf_brain_get_session(self))) !=
+				           LF_SPACE_EXTERIOR) {
+					/* still refused in a dungeon or a building: its
+					 * hostiles count through the walls (a werewolf's full
+					 * moon in Castle Wayrest, its guards about, stood the
+					 * hours out in real time, two game hours in ten
+					 * minutes); out on foot, then the rest again, once */
+					LrgCommandCall *failed = hands->call;
+					BrainStep *out = g_new0(BrainStep, 1);
+					BrainStep *again = g_new0(BrainStep, 1);
+
+					hands->retries = 3;
+					out->name = g_strdup("exit");
+					out->optional = TRUE;
+					again->name = g_strdup("rest");
+					again->params = json_object_ref(lrg_command_call_get_params(failed));
+					g_queue_push_head(&hands->steps, again);
+					g_queue_push_head(&hands->steps, out);
 					hands->call = NULL;
 					g_object_unref(failed);
 					continue;
@@ -1986,6 +2181,24 @@ lf_brain_act_poll(
 			}
 			if (g_strcmp0(hands->running, "follow-waypoint") == 0)
 				after_follow(hands, lrg_command_call_get_result(hands->call));
+			/* a trip's end in the log: where it was for, where it ended,
+			 * and whether an encounter stopped it on the way */
+			if (g_strcmp0(hands->running, "travel") == 0) {
+				JsonNode *result = lrg_command_call_get_result(hands->call);
+				JsonObject *params = lrg_command_call_get_params(hands->call);
+				JsonObject *object;
+
+				object = result != NULL && JSON_NODE_HOLDS_OBJECT(result) ? json_node_get_object(result) : NULL;
+				g_message("brain: trip to %s (%s) ended at %s%s",
+				          params != NULL && json_object_has_member(params, "place") ?
+				          json_object_get_string_member(params, "place") : "?",
+				          params != NULL && json_object_has_member(params, "options") ?
+				          json_object_get_string_member(params, "options") : "default",
+				          object != NULL && json_object_has_member(object, "location") ?
+				          json_object_get_string_member(object, "location") : "the wilderness",
+				          object != NULL && json_object_get_boolean_member_with_default(object, "interrupted", FALSE) ?
+				          ", stopped by an encounter" : "");
+			}
 			if (g_strcmp0(hands->running, "activate") == 0) {
 				JsonNode *result = lrg_command_call_get_result(hands->call);
 

@@ -62,6 +62,13 @@ run_item () {
 
     iso="$(mktemp -d)"
     mkdir -p "${iso}/saves"
+    # the item's tree goes when the item ends, killed too (rounds stopped
+    # for a restart left hundreds of saves directories, 50 MB each, until
+    # /tmp's quota was used up); its game first, then the tree
+    # shellcheck disable=SC2064
+    trap "lf_isolate_cleanup '${iso}'" EXIT
+    # shellcheck disable=SC2064
+    trap "kill -TERM \$(jobs -p) 2> /dev/null; lf_isolate_cleanup '${iso}'; trap - EXIT; exit 143" TERM INT
 
     for arg in "${COMMAND[@]}"
     do
@@ -75,10 +82,12 @@ run_item () {
     (
         lf_isolate_env "${iso}" || exit 1
         exec "${argv[@]}"
-    )
+    ) &
+    wait "$!"
     rc=$?
 
     lf_isolate_cleanup "${iso}"
+    trap - EXIT TERM INT
     return "${rc}"
 }
 
@@ -146,6 +155,10 @@ main () {
     else
         local logs
         logs="$(mktemp -d)"
+        # stopped: the jobs stopped (each removes its own tree) and the logs
+        # removed
+        # shellcheck disable=SC2064
+        trap "kill -TERM \$(jobs -p) 2> /dev/null; wait; rm -rf '${logs}'; exit 143" TERM INT
 
         # start at most JOBS items at once; each writes its log and status
         for i in "${!items[@]}"

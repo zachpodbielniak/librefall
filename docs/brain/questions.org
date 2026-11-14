@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: librefall brain ai m24
 #+created: 2026-10-27T22:00:00-04:00
-#+updated: 2026-10-27T22:00:00-04:00
+#+updated: 2026-11-12T12:00:00-05:00
 #+version: 0.1.0
 
 The model is asked only what reading the game's text decides (=lf-brain-ask.c=).  Every request carries the facts as its state (=lf_brain_facts_to_json()=): the goal, the character (name, class, level, gold, health), the place (space, location, region, hour), the foes near (name, level, metres), the quest log (title, newest journal step, objective), the goal guild's membership and standing, the last quest message.  A question without an answer (a timeout, an error) falls back as the table says, and the journal keeps the error.
@@ -12,10 +12,10 @@ The model is asked only what reading the game's text decides (=lf-brain-ask.c=).
 |-------+------+------------+-----------------+-------------------|
 | =class= | Choice of the eighteen classic classes, each described | a character is to be created | the class picked from the list | Spellsword |
 | =prompt= | Noul "should the player answer yes?" over the prompt's own words and the goal | a quest's yes/no question is on the screen | yes from 0.5 | yes |
-| =crime= | Choice: pickpocketing, murder, none | a guild that finds the player is the goal, before its letter | the crime committed; none fails the goal | asked again |
+| =crime= | Choice: pickpocketing, murder, none | a guild that finds the player is the goal, before its letter | the crime committed; none fails the goal | murder for the Dark Brotherhood, pickpocketing for any other guild (Jev's own answers; asking again on every tick held r195's Thieves Guild and Brotherhood runs to their end) |
 | =flee= | Noul "too strong to fight on?" | foes near, health under 50 %, inside, out of god mode | flight from 0.7 | fight |
-| =objective= | Choice of the run's open objectives with a site, with its title and journal | a run has two or more | the objective played next (=lf_quest_guidance_set_objective()=) | the work before the questor |
-| =spell= | Choice of the spellbook's spells and none | the nearest foe's kind needs a metal the weapon is not | the spell cast at it | none: fists |
+| =objective= | Choice of the run's open objectives with a site, with its title and journal | a run has two or more | the objective played next (=lf_quest_guidance_set_objective()=) | the open one stalled on least (S0000999's courts: asked again at each new stall) |
+| =spell= | Choice of the spellbook's spells and none | the nearest foe's kind needs a metal the weapon is not | the spell cast at it, from within =LF_BRAIN_CAST_REACH= (1.5 m: Shock is cast by touch, and from 5 m found no target) | the cheapest spell that harms (=harms=: Damage-Health on a target not the caster), else none: fists |
 | =offer= | Noul "does this work serve the goal?" | (=lf_brain_ask_offer()=, for offers with text) | taken from 0.5 | taken |
 | =reply= | Choice of the answers the game takes, else yes and no, less those it refused for this question | a typed answer is asked for (a riddle at a door, a guard's terms) | the answer typed; refused, it is struck off and the question asked again when it comes back (Shedungent's "Command me and entry shall be yours": "shut up") | the first left |
 

@@ -54,6 +54,9 @@
 
 /* north (-Z) in the LfCameraRig yaw convention: DFU's Vector3.forward */
 #define YAW_NORTH (180.0f)
+/* the height above the lowest enter flat within which a flat is on the
+ * ground floor (a storey is about 3.2 m) */
+#define ARRIVAL_FLOOR_SLACK (1.5f)
 
 enum {
 	SIGNAL_SPACE_CHANGED,
@@ -2058,6 +2061,63 @@ lf_world_enter_building(
 	}
 	eye.yaw = YAW_NORTH;
 	n_doors = lf_scene_get_marker_count(scene, LF_SCENE_MARKER_ENTER);
+	/* several enter flats (a tavern's rooms upstairs): the one nearest the
+	 * building's own door out (its static door), as DFU's
+	 * FindClosestEnterMarker measures from the door used, not the central
+	 * one (The Rat and Mug of Burgmarket Minster put the player across the
+	 * house from its only door, which the walk out never reached); without
+	 * a static door, the one nearest an enter flat (that measure alone put
+	 * the player upstairs in The Nhej Residence of Mesehret, its enter
+	 * flats on two floors, and no walk led down to Soger) */
+	/* (the ground floor's: a house with a door upstairs, its outside
+	 * stair the only way to it, kept the player from its people below:
+	 * Soger in The Nhej Residence of Mesehret) */
+	if (n_doors > 0 && lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START) > 1) {
+		gfloat best_start = G_MAXFLOAT;
+		gfloat lowest = G_MAXFLOAT;
+		guint s;
+
+		for (s = 0; s < lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START); s++) {
+			gfloat start[3];
+
+			lf_scene_get_marker(scene, LF_SCENE_MARKER_START, s, start);
+			lowest = MIN(lowest, start[1]);
+		}
+		for (s = 0; s < lf_scene_get_marker_count(scene, LF_SCENE_MARKER_START); s++) {
+			LfSceneObject *out_door;
+			gfloat start[3];
+			gfloat centre[3];
+
+			lf_scene_get_marker(scene, LF_SCENE_MARKER_START, s, start);
+			if (start[1] > lowest + ARRIVAL_FLOOR_SLACK)
+				continue;
+			out_door = lf_scene_find_closest_static_door(scene, start, -1);
+			if (out_door != NULL && lf_scene_object_get_static_door_world(out_door, centre, NULL)) {
+				gfloat d = (centre[0] - start[0]) * (centre[0] - start[0]) +
+				           (centre[1] - start[1]) * (centre[1] - start[1]) +
+				           (centre[2] - start[2]) * (centre[2] - start[2]);
+
+				if (d < best_start) {
+					best_start = d;
+					copy3(eye.position, start);
+				}
+				continue;
+			}
+			for (i = 0; i < n_doors; i++) {
+				gfloat marker[3];
+				gfloat d;
+
+				lf_scene_get_marker(scene, LF_SCENE_MARKER_ENTER, i, marker);
+				d = (marker[0] - start[0]) * (marker[0] - start[0]) +
+				    (marker[1] - start[1]) * (marker[1] - start[1]) +
+				    (marker[2] - start[2]) * (marker[2] - start[2]);
+				if (d < best_start) {
+					best_start = d;
+					copy3(eye.position, start);
+				}
+			}
+		}
+	}
 	if (n_doors > 0) {
 		gfloat best;
 

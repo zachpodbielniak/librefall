@@ -156,6 +156,7 @@ change the property definitions in =src/config/lf-config.c= instead.
 | =enhancements.guild-quest-list-box= | boolean | =false= |  | Guild quest givers list the quests the player qualifies for instead of offering one at random (Daggerfall Unity GuildQuestListBox) |
 | =enhancements.advanced-climbing= | boolean | =false= |  | Climb down and sideways, let go with jump or crouch, hang from ceilings and rappel (Daggerfall Unity AdvancedClimbing) |
 | =enhancements.enemy-pathfinding= | boolean | =true= |  | Enemies that cannot see their target follow paths on the dungeon's walk grid (librefall's; off: Daggerfall Unity's steering and search only) |
+| =enhancements.reachable-quest-items= | boolean | =true= |  | A quest item, person or foe placed in a dungeon goes to the first of its markers the player can walk to from the entrance; a marker behind a door held by magic, or off the walk mesh, is passed over (librefall's; off: the marker Daggerfall picks) |
 | =enhancements.combat-voices= | boolean | =true= |  | Humanoid enemies shout when they attack and when they are hit (Daggerfall Unity CombatVoices) |
 | =enhancements.near-death-warning= | boolean | =true= |  | Flicker the view red after damage below 40 % health and throb below 20 % (Daggerfall Unity NearDeathWarning; M7 parity) |
 | =enhancements.bow-left-hand-with-switching= | boolean | =false= |  | A bow is equipped in the left hand only, leaving the right hand's weapon, and the switch-hand key swaps between them (Daggerfall Unity BowLeftHandWithSwitching; M7) |

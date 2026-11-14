@@ -1001,6 +1001,38 @@ test_actions_remembered_spaces(
 	g_assert_false(lf_action_system_is_open(actions_of(f), ti(f, LF_TI_DOOR)));
 }
 
+/* a trip to another map pixel forgets the dungeon (DFU PlayerGPS's
+ * ClearSceneCache): it is built afresh on the next visit */
+static void
+test_actions_forgotten_after_trip(
+	Fixture       *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	g_autoptr(LfLocation) dungeon = NULL;
+	LfTransform start;
+	LfTransform now;
+
+	(void)data;
+	start_game(f);
+	dungeon = lf_location_ref(lf_world_get_location(world_of(f)));
+	dungeon_actions(f);
+
+	/* out, a trip to another pixel and back: the dungeon as built */
+	g_assert_true(lf_world_exit_interior(world_of(f), &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_teleport_map_pixel(world_of(f), LF_TS_DUNGEON_X, LF_TS_DUNGEON_Y + 2,
+	                                          LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	g_assert_true(lf_world_enter_dungeon(world_of(f), dungeon, TRUE, &error));
+	g_assert_no_error(error);
+	g_assert_false(lf_action_system_is_open(actions_of(f), ti(f, LF_TI_DOOR)));
+	g_assert_cmpint(lf_action_system_get_door_lock(actions_of(f), ti(f, LF_TI_LOCKED_DOOR)), ==, 7);
+	lf_scene_object_get_start_transform(ti(f, LF_TI_PLATFORM), &start);
+	lf_scene_object_get_transform(ti(f, LF_TI_PLATFORM), &now);
+	g_assert_cmpmem(now.m, sizeof(now.m), start.m, sizeof(start.m));
+}
+
 /* --- world state --- */
 
 static void
@@ -1659,6 +1691,7 @@ main(
 	ADD("/save/hooks", test_hooks);
 	ADD("/save/quick-and-auto", test_quick_and_auto);
 	ADD("/save/actions/remembered-spaces", test_actions_remembered_spaces);
+	ADD("/save/actions/forgotten-after-trip", test_actions_forgotten_after_trip);
 	ADD("/save/world-state", test_world_state);
 	ADD("/save/load-errors", test_load_errors);
 	ADD("/save/mod-sections", test_mod_sections);
