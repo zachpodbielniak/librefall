@@ -681,6 +681,48 @@ take_work(LfAutoplay *self)
 	return TRUE;
 }
 
+/*
+ * outlasting_trip:
+ * The focused world quest runs out before a fast trip to its spot ends
+ * (built-in ones last 4 to 12 game hours): the trip would cost days and
+ * gold and lose the quest.  Only world quests: a classic quest's clock
+ * need not end it.  Returns (transfer full) why the trip is not made,
+ * NULL to go; a trip that cannot be planned is left to the travel call,
+ * which says why.
+ */
+static gchar *
+outlasting_trip(
+	LfAutoplay            *self,
+	const LfTravelOptions *options
+){
+	LfQuestGuidance *guidance = lf_quest_guidance_get_for_session(self->session);
+	LfWorldQuests *quests = lf_world_quests_get_for_session(self->session);
+	LfWorldTime *clock = lf_session_get_world_time(self->session);
+	g_autoptr(LfQuestWaypoint) waypoint = NULL;
+	LfWorldQuest *quest;
+	LfTravelPlan plan;
+	guint64 left;
+	guint64 trip;
+
+	if (guidance == NULL || quests == NULL || clock == NULL)
+		return NULL;
+	waypoint = lf_quest_guidance_get_waypoint(guidance, 0);
+	if (waypoint == NULL || waypoint->map_x < 0 || waypoint->map_y < 0)
+		return NULL;
+	quest = lf_world_quests_find(quests, waypoint->uid);
+	if (quest == NULL ||
+	    !lf_travel_plan(lf_travel_get_for_session(self->session), self->session, waypoint->map_x,
+	                    waypoint->map_y, options, &plan, NULL))
+		return NULL;
+	left = lf_world_quest_get_time_left(quest, lf_world_time_to_seconds(clock));
+	trip = lf_travel_get_trip_seconds(self->session, &plan);
+	if (trip < left)
+		return NULL;
+	return g_strdup_printf("failed: travel: %s ends in %.1f hours, the trip takes %.1f",
+	                       waypoint->label != NULL ? waypoint->label : "the quest", (gdouble)left / 3600.0,
+	                       (gdouble)trip / 3600.0);
+}
+
 static void
 think_quest(LfAutoplay *self)
 {
@@ -702,9 +744,15 @@ think_quest(LfAutoplay *self)
 		LfTravelOptions options;
 		LfTravelResult result;
 		g_autoptr(GError) error = NULL;
+		g_autofree gchar *too_long = NULL;
 
 		lf_travel_options_init(&options);
 		lf_travel_fill_player_options(lf_travel_get_for_session(self->session), self->session, &options);
+		too_long = outlasting_trip(self, &options);
+		if (too_long != NULL) {
+			lf_autoplay_stop(self, too_long);
+			return;
+		}
 		memset(&result, 0, sizeof(result));
 		set_activity(self, "travelling");
 		if (!lf_travel_to_place(lf_travel_get_for_session(self->session), self->session, NULL,

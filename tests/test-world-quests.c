@@ -44,6 +44,13 @@
 	"    rewards:\n" \
 	"      - { kind: gold, amount: 75 }\n"
 
+/* the same kill, up for two weeks */
+#define LONG_KILL_YAML \
+	"version: 1\n" \
+	"templates:\n" \
+	"  - { id: long, kind: kill, title: Test long, text: Deal with %s, target: Testy, regions: [0],\n" \
+	"      hours: [336, 336], foes: [0], rewards: [ { kind: gold, amount: 75 } ] }\n"
+
 /* =========================================================================
  * Templates
  * ========================================================================= */
@@ -1805,6 +1812,82 @@ test_script(
 	g_value_unset(&value);
 }
 
+/*
+ * Autoplay fast-travels to a world quest's spot, but not when the trip
+ * outlasts the quest: then it stops where it stands, the gold and the
+ * hours kept (@data non-NULL: the quest that lasts long enough).
+ */
+static void
+test_autoplay_trip(
+	Fx            *f,
+	gconstpointer  data
+){
+	g_autoptr(GError) error = NULL;
+	const LfWorldQuestSpot *spot;
+	LfTravelOptions options;
+	LfTravelPlan plan;
+	LfWorldTime *clock;
+	LfAutoplay *autoplay;
+	LfWorldQuest *quest;
+	LfWorld *world;
+	guint64 before;
+	guint64 trip;
+	gint gold;
+	gint from;
+	gint x;
+	gint y;
+	guint i;
+
+	quest = only(f, data != NULL ? LONG_KILL_YAML : KIND_YAML("kill", "kill", "    foes: [0]\n"), TRUE);
+	spot = lf_world_quest_get_spot(quest);
+	world = lf_session_get_world(f->session);
+	from = spot->map_x >= 60 ? spot->map_x - 40 : spot->map_x + 40;
+	g_assert_true(lf_world_teleport_map_pixel(world, from, spot->map_y, LF_ARRIVAL_ORIGIN, &error));
+	g_assert_no_error(error);
+	run(f, 6);
+	lf_entity_set_gold(player(f), 100000);
+	g_assert_true(lf_quest_guidance_set_focus(lf_quest_guidance_get_for_session(f->session),
+	                                          lf_world_quest_get_uid(quest)));
+
+	/* the measured trip counts the wait for the morning */
+	clock = lf_session_get_world_time(f->session);
+	lf_travel_options_init(&options);
+	g_assert_true(lf_travel_plan(lf_travel_get_for_session(f->session), f->session, spot->map_x, spot->map_y,
+	                             &options, &plan, &error));
+	g_assert_no_error(error);
+	before = lf_world_time_to_seconds(clock);
+	trip = lf_travel_get_trip_seconds(f->session, &plan);
+	g_assert_cmpuint(trip, >=, (guint64)plan.minutes * 60);
+	g_assert_cmpuint(trip, >, 2 * 3600);
+	g_assert_cmpuint(lf_world_time_to_seconds(clock), ==, before);
+
+	gold = lf_entity_get_gold(player(f));
+	autoplay = lf_autoplay_ensure_for_session(f->session);
+	g_assert_true(lf_autoplay_start(autoplay, "quest", NULL, &error));
+	g_assert_no_error(error);
+	for (i = 0; i < 100 && lf_autoplay_is_running(autoplay); i++) {
+		run(f, 1);
+		g_assert_true(lf_world_get_map_pixel(world, &x, &y));
+		if (x == spot->map_x && y == spot->map_y)
+			break;
+	}
+	g_assert_true(lf_world_get_map_pixel(world, &x, &y));
+	g_assert_cmpuint(f->hooks[2], ==, 0);
+	if (data != NULL) {
+		g_assert_cmpint(x, ==, spot->map_x);
+		g_assert_cmpint(y, ==, spot->map_y);
+		g_assert_cmpuint(lf_world_time_to_seconds(clock) - before, >=, trip);
+		lf_autoplay_stop(autoplay, NULL);
+		return;
+	}
+	g_assert_false(lf_autoplay_is_running(autoplay));
+	g_assert_true(g_str_has_prefix(lf_autoplay_get_reason(autoplay), "failed: travel: Test kill ends in "));
+	g_assert_cmpint(x, ==, from);
+	g_assert_cmpint(lf_entity_get_gold(player(f)), ==, gold);
+	g_assert_cmpuint(lf_world_time_to_seconds(clock) - before, <, 3600);
+	g_assert_cmpint(lf_world_quest_get_state(quest), ==, LF_WORLD_QUEST_STATE_ACTIVE);
+}
+
 gint
 main(
 	gint    argc,
@@ -1833,6 +1916,8 @@ main(
 	ADD("/world-quests/session/defend", test_defend);
 	ADD("/world-quests/session/expiry", test_session_expiry);
 	ADD("/world-quests/session/rewards", test_session_rewards);
+	ADD("/world-quests/session/autoplay-outlasted", test_autoplay_trip);
+	g_test_add("/world-quests/session/autoplay-trip", Fx, "long", fx_setup, test_autoplay_trip, fx_teardown);
 	ADD("/world-quests/session/off", test_session_off);
 	ADD("/world-quests/session/auto-start", test_session_auto_start);
 	ADD("/world-quests/session/window", test_window);

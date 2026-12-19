@@ -313,6 +313,23 @@ lf_travel_can_afford(
 );
 
 /**
+ * lf_travel_get_trip_seconds:
+ * @session: the session
+ * @plan: a plan from lf_travel_plan()
+ *
+ * How long an uninterrupted lf_travel_execute() of @plan takes from
+ * now: its minutes and the wait on arrival (a cautious traveller's for
+ * the morning, a sunlight-harmed one's for dusk).  Nothing is changed.
+ *
+ * Returns: game seconds
+ */
+guint64
+lf_travel_get_trip_seconds(
+	LfSession          *session,
+	const LfTravelPlan *plan
+);
+
+/**
  * lf_travel_execute:
  * @self: an #LfTravel
  * @session: the session

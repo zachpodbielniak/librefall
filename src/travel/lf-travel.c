@@ -776,23 +776,21 @@ ask_hook(
  * pass_time:
  * performFastTravel's clock: the trip, then the arrival hour rules
  * (sunlight-harmed characters after dusk, cautious travellers after
- * 07:10 instead of at night).
+ * 07:10 instead of at night).  @clock is the session's own, or a copy
+ * when a trip is only measured.
  */
 static void
 pass_time(
 	LfSession          *session,
+	LfWorldTime        *clock,
 	const LfTravelPlan *plan,
 	gint                minutes
 ){
-	LfWorldTime *clock;
 	LfCareer *career;
 	gint hour;
 	gint minute;
 	gdouble second;
 
-	clock = lf_session_get_world_time(session);
-	if (clock == NULL)
-		return;
 	lf_world_time_raise_time(clock, (gdouble)minutes * 60.0);
 
 	hour = lf_world_time_get_hour(clock);
@@ -810,6 +808,28 @@ pass_time(
 			lf_world_time_raise_time(clock, (gdouble)((31 - hour) * 3600 + (10 - minute) * 60) -
 			                                second);
 	}
+}
+
+guint64
+lf_travel_get_trip_seconds(
+	LfSession          *session,
+	const LfTravelPlan *plan
+){
+	g_autoptr(LfWorldTime) scratch = NULL;
+	LfWorldTime *clock;
+	guint64 now;
+
+	g_return_val_if_fail(LF_IS_SESSION(session), 0);
+	g_return_val_if_fail(plan != NULL, 0);
+
+	clock = lf_session_get_world_time(session);
+	if (clock == NULL)
+		return (guint64)MAX(plan->minutes, 0) * 60;
+	now = lf_world_time_to_seconds(clock);
+	scratch = lf_world_time_new();
+	lf_world_time_from_seconds(scratch, now);
+	pass_time(session, scratch, plan, plan->minutes);
+	return lf_world_time_to_seconds(scratch) - now;
 }
 
 /* a cautious arrival is rested */
@@ -932,7 +952,8 @@ execute(
 	/* --- 6. rest, 7. time --- */
 	if (plan->options.speed_cautious)
 		rest_player(session);
-	pass_time(session, plan, result.minutes);
+	if (lf_session_get_world_time(session) != NULL)
+		pass_time(session, lf_session_get_world_time(session), plan, result.minutes);
 
 	/* --- 8. no crowd on arrival, skills, the ambush --- */
 	encounters = lf_encounters_get_for_session(session);
