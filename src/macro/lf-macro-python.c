@@ -31,9 +31,18 @@
 /* object data on the context once the harness is in */
 #define HARNESS_KEY "lf-macro-harness"
 
-/* the harness: plain Python 3, no dependencies beyond the standard library */
+/*
+ * The harness: plain Python 3, no dependencies beyond the standard
+ * library.  One exception is formatted as it loads: the first formatting
+ * runs far more code on Python 3.15, and under a task's trace that
+ * took a failing macro some fifty frames to end instead of one or two.
+ */
 static const gchar harness_source[] =
 "import sys, threading, time, traceback\n"
+"try:\n"
+"    raise ValueError('warm-up')\n"
+"except ValueError as exc:\n"
+"    traceback.format_exception_only(type(exc), exc)\n"
 "\n"
 "class _LfMacroTask(object):\n"
 "    def __init__(self, source, name):\n"
