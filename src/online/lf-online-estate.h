@@ -41,10 +41,12 @@ G_BEGIN_DECLS
  *   (nick "claim")
  * @LF_ONLINE_ESTATE_ACTION_SELL: offer a deed for sale (nick "sell")
  * @LF_ONLINE_ESTATE_ACTION_CANCEL_SALE: withdraw a sale (nick "cancel-sale")
- * @LF_ONLINE_ESTATE_ACTION_BUY: buy a deed from a player (nick "buy")
+ * @LF_ONLINE_ESTATE_ACTION_BUY: buy a deed from a player, by the
+ *   "terms" its view had (nick "buy")
  * @LF_ONLINE_ESTATE_ACTION_OFFER_LEASE: offer a deed for rent
  *   (nick "offer-lease")
- * @LF_ONLINE_ESTATE_ACTION_TAKE_LEASE: rent a deed (nick "take-lease")
+ * @LF_ONLINE_ESTATE_ACTION_TAKE_LEASE: rent a deed, by the
+ *   "lease-terms" its view had (nick "take-lease")
  * @LF_ONLINE_ESTATE_ACTION_END_LEASE: leave, withdraw or evict
  *   (nick "end-lease")
  * @LF_ONLINE_ESTATE_ACTION_OPEN_BUSINESS: open a business on an owned

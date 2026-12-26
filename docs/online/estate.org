@@ -40,7 +40,13 @@ A building's deed is ="b<X>-<Y>-<KEY>"= (=lf_online_estate_deed_id()=): its town
 
 - *Appraise*: the realm's price is M13's market value (=lf_estate_get_value()= on a detached =LfEstate= seeded by the realm's name: the region's index this month, the town's size, the building's quality) times =estate-price-percent=.  An estate month online is four estate weeks.
 - *Claim*: the client sends the facts and the price it agreed to.  The authority checks the facts; a different price than the realm's now is =refused= (the answer carries the price); a building someone owns is =exists= (a retried claim of the owner's own is =ok=).  The price moves from the purse to the treasury in the same transaction that creates the deed.
-- *Sell*: the owner offers the deed at a price, to anyone or one account, for 1 .. 30 days; while the offer stands the deed is in escrow (no second offer).  *Buy* settles atomically: the buyer pays the asking price (which must equal the price the buyer agreed to), the seller receives it less =estate-sale-cut= per mille, the treasury the cut, and the deed changes owner.  A tenant's lease carries over to the new owner; a tenant buying its own home ends its lease first.  The seller is told, online at once, offline at its next log-in.  *Cancel* withdraws the offer.
+- *Sell*: the owner offers the deed at a price, to anyone or one account, for 1 .. 30 days; while the offer stands the deed is in escrow (no second offer).  *Buy* settles atomically: the buyer pays the asking price (which must equal the price the buyer agreed to) for the deed as it was shown (see [[*As shown][As shown]]), the seller receives it less =estate-sale-cut= per mille, the treasury the cut, and the deed changes owner.  A tenant's lease carries over to the new owner; a tenant buying its own home ends its lease first.  The seller is told, online at once, offline at its next log-in.  *Cancel* withdraws the offer.
+
+* As shown
+
+A price or a rent does not say everything a player agrees to.  A seller could cancel a sale, let the house to a friend for next to nothing and for years, and offer it again at the same price just before the buyer clicks; an owner could offer a lease again at the same rent with a higher deposit or a longer term.  So a deed view carries =terms= (the deed, its owner and the lease that binds it) and =lease-terms= (the deed and the lease on offer, empty without one), opaque texts of libregnum's holdings, and =buy= and =take-lease= must send back the one that came with what the player saw, as =terms=.  When it no longer fits, the answer is =refused= and no coins move; without it, =invalid=.  Rent collected meanwhile changes nothing.  A retry sends the same terms.
+
+The realty window shows a tenant on a house for sale ("let at 20/1wk, 5 more": the rents still to come) and the number of rents of an offer; after a refusal it asks the realm for the market again and says so.  =tests/test-online-estate.c= (=as-seen=) and =tests/test-realty-window.c= play both tricks.
 
 * Leases
 
@@ -99,9 +105,9 @@ Two opcodes ([[file:protocol.org][protocol.org]]): =estate= (27, client, =(tua{s
 | =claim= | the same, =price= (x), =intent= | =deed=, =price= |
 | =sell= | =deed=, =price= (x), =buyer= (s, optional), =days= (u, 1 .. 30, default 7) | |
 | =cancel-sale= | =deed= | |
-| =buy= | =deed=, =price= (x), =intent= | |
+| =buy= | =deed=, =price= (x), =terms= (s, the view's =terms=), =intent= | |
 | =offer-lease= | =deed=, =rent= (x), =weeks= (u, 1 .. 4, default 1), =periods= (u, default 4), =deposit= (x), =tenant= (s, optional) | |
-| =take-lease= | =deed=, =rent= (x), =intent= | |
+| =take-lease= | =deed=, =rent= (x), =terms= (s, the view's =lease-terms=), =intent= | |
 | =end-lease= | =deed= | |
 | =open-business= | =deed=, =kind= (s), =name= (s, optional) | =business= |
 | =hire= | =deed=, =role= (s) | =name=, =skill=, =wage= |
@@ -120,12 +126,12 @@ Two opcodes ([[file:protocol.org][protocol.org]]): =estate= (27, client, =(tua{s
 | =load-wagon= | =wagon= (u), =item= (a{sv}: an item state, the one nested value a request may carry), =name= (s), =slot= (s), =intent= | =cargo= (t, the entry), =wagon= (the view) |
 | =take-cargo= | =owner= (s), =wagon= (u), =cargo= (t), =intent= | =item= (a{sv}, a market item record), =cargo= (t) |
 
-A deed view: =deed=, =name=, =map-x=, =map-y=, =building-key=, =building-type=, =quality=, =region=, =town-type=, =owner=, =sale-price=, =sale-buyer=, =sale-expiry=, =lease= (=none=, =offered=, =active=), =tenant=, =rent=, =weeks=, =periods=, =settled=, =paid-until=, =deposit=, =arrears=, =owed=, =earned=, =business= (b).  Lists hold at most 200 entries.
+A deed view: =deed=, =name=, =map-x=, =map-y=, =building-key=, =building-type=, =quality=, =region=, =town-type=, =owner=, =sale-price=, =sale-buyer=, =sale-expiry=, =lease= (=none=, =offered=, =active=), =tenant=, =rent=, =weeks=, =periods=, =settled=, =paid-until=, =deposit=, =arrears=, =owed=, =earned=, =terms=, =lease-terms=, =business= (b).  Lists hold at most 200 entries.
 
 | Status | When |
 |--------+------|
 | =ok= | done |
-| =refused= | not the owner, not for sale to this player, a changed price, too far from the wagon, a building never for sale |
+| =refused= | not the owner, not for sale to this player, a changed price, a deed or lease that changed since it was shown, too far from the wagon, a building never for sale |
 | =invalid= | missing or malformed arguments |
 | =no-funds= | the purse is short; also a full list (a fourth wagon, 4096 businesses) |
 | =not-found= | no such deed, venture, business or wagon |

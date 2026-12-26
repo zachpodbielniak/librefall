@@ -665,6 +665,11 @@ deed_view(
 		g_variant_dict_insert(&dict, "owed", "x", number);
 	if (g_variant_lookup(deed, "earned", "x", &number))
 		g_variant_dict_insert(&dict, "earned", "x", number);
+	/* what a buyer and a tenant send back: the deed and lease shown here */
+	if (g_variant_lookup(deed, "terms", "&s", &text))
+		g_variant_dict_insert(&dict, "terms", "s", text);
+	if (g_variant_lookup(deed, "lease-terms", "&s", &text))
+		g_variant_dict_insert(&dict, "lease-terms", "s", text);
 	g_variant_dict_insert(&dict, "business", "b", business_of(self, id) != NULL);
 	return g_variant_dict_end(&dict);
 }
@@ -910,11 +915,15 @@ do_buy(
 	const gchar *deed;
 	const gchar *intent;
 	const gchar *owner;
+	const gchar *terms;
 	gint64 price;
 	guint cut;
 
+	/* the terms the player saw: a seller could have let the building to a
+	 * friend for years since, at the same price */
 	deed = arg_deed(args);
 	if (deed == NULL || !g_variant_lookup(args, "price", "x", &price) ||
+	    !g_variant_lookup(args, "terms", "&s", &terms) ||
 	    !g_variant_lookup(args, "intent", "&s", &intent) || !intent_ok(intent))
 		return LF_ONLINE_ESTATE_STATUS_INVALID;
 	view = lrg_mmo_holdings_get_deed(self->holdings, deed, &error);
@@ -924,8 +933,8 @@ do_buy(
 		seller = g_strdup(owner);
 	cut = lf_server_config_get_estate_sale_cut(self->config);
 	operation = operation_id("buy", account, intent);
-	if (!lrg_mmo_holdings_buy(self->holdings, account, deed, price, cut,
-	                          cut > 0 ? LF_SERVER_ESTATE_TREASURY : NULL, operation, &error))
+	if (!lrg_mmo_holdings_buy_seen(self->holdings, account, deed, price, terms, cut,
+	                               cut > 0 ? LF_SERVER_ESTATE_TREASURY : NULL, operation, &error))
 		return status_from_error(error);
 	/* the seller hears of it, online or not (a retry finds itself the owner) */
 	if (seller != NULL && g_strcmp0(seller, account) != 0 && deed_facts(view, &facts)) {
@@ -979,14 +988,18 @@ do_take_lease(
 	g_autofree gchar *operation = NULL;
 	const gchar *deed;
 	const gchar *intent;
+	const gchar *terms;
 	gint64 rent;
 
+	/* the terms the player saw: the rent does not tell the deposit, the
+	 * period or the term */
 	deed = arg_deed(args);
 	if (deed == NULL || !g_variant_lookup(args, "rent", "x", &rent) ||
+	    !g_variant_lookup(args, "terms", "&s", &terms) ||
 	    !g_variant_lookup(args, "intent", "&s", &intent) || !intent_ok(intent))
 		return LF_ONLINE_ESTATE_STATUS_INVALID;
 	operation = operation_id("lease", account, intent);
-	if (!lrg_mmo_holdings_take_lease(self->holdings, account, deed, rent, operation, &error))
+	if (!lrg_mmo_holdings_take_lease_seen(self->holdings, account, deed, rent, terms, operation, &error))
 		return status_from_error(error);
 	return LF_ONLINE_ESTATE_STATUS_OK;
 }

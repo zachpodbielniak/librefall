@@ -96,6 +96,7 @@ typedef struct {
 	gchar  *id;       /* a deed, a venture, a staff name */
 	gchar  *deed;     /* the deed of a staff row */
 	gint64  amount;   /* a price, a rent, a wagon number, a building key */
+	gchar  *terms;    /* what the row shows of a deed on offer, as the realm names it */
 } Row;
 
 typedef struct {
@@ -127,6 +128,7 @@ row_free(gpointer data)
 	g_free(row->b);
 	g_free(row->id);
 	g_free(row->deed);
+	g_free(row->terms);
 	g_free(row);
 }
 
@@ -375,6 +377,18 @@ u_of(
 	return g_variant_lookup(dict, key, "u", &value) ? value : 0;
 }
 
+/* how many rents of a deed's lease are still to come (all of an offer's) */
+static guint32
+rents_left(GVariant *deed)
+{
+	guint32 periods;
+	guint32 settled;
+
+	periods = u_of(deed, "periods");
+	settled = g_strcmp0(str_of(deed, "lease"), "active") == 0 ? u_of(deed, "settled") : 0;
+	return periods > settled ? periods - settled : 0;
+}
+
 static gint32
 i_of(
 	GVariant    *dict,
@@ -490,15 +504,21 @@ market_rows(
 	if (sales != NULL) {
 		g_variant_iter_init(&iter, sales);
 		while ((d = g_variant_iter_next_value(&iter)) != NULL) {
+			g_autofree gchar *lease = NULL;
 			gboolean mine;
 			gboolean for_me;
 
 			mine = g_strcmp0(str_of(d, "owner"), me) == 0;
 			for_me = str_of(d, "sale-buyer")[0] == '\0' || g_strcmp0(str_of(d, "sale-buyer"), me) == 0;
-			add_row(rows, g_strdup_printf("For sale: %s, %" G_GINT64_FORMAT " (%s)", str_of(d, "name"),
-			                              x_of(d, "sale-price"), str_of(d, "owner")),
+			/* a tenant comes with the house */
+			lease = g_strcmp0(str_of(d, "lease"), "active") == 0
+			        ? g_strdup_printf(", let at %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT "wk, %u more",
+			                          x_of(d, "rent"), x_of(d, "weeks"), rents_left(d))
+			        : g_strdup("");
+			add_row(rows, g_strdup_printf("For sale: %s, %" G_GINT64_FORMAT " (%s)%s", str_of(d, "name"),
+			                              x_of(d, "sale-price"), str_of(d, "owner"), lease),
 			        !mine && for_me ? "Buy" : NULL, DO_BUY, NULL, DO_NONE, str_of(d, "deed"),
-			        x_of(d, "sale-price"));
+			        x_of(d, "sale-price"))->terms = g_strdup(str_of(d, "terms"));
 			g_variant_unref(d);
 		}
 	}
@@ -512,9 +532,11 @@ market_rows(
 				takes = g_strcmp0(str_of(d, "owner"), me) != 0 &&
 				        (str_of(d, "tenant")[0] == '\0' || g_strcmp0(str_of(d, "tenant"), me) == 0);
 				add_row(rows, g_strdup_printf("To let: %s, %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT
-				                              "wk, deposit %" G_GINT64_FORMAT, str_of(d, "name"),
-				                              x_of(d, "rent"), x_of(d, "weeks"), x_of(d, "deposit")),
-				        takes ? "Rent" : NULL, DO_RENT, NULL, DO_NONE, str_of(d, "deed"), x_of(d, "rent"));
+				                              "wk, %u times, deposit %" G_GINT64_FORMAT, str_of(d, "name"),
+				                              x_of(d, "rent"), x_of(d, "weeks"), rents_left(d),
+				                              x_of(d, "deposit")),
+				        takes ? "Rent" : NULL, DO_RENT, NULL, DO_NONE, str_of(d, "deed"),
+				        x_of(d, "rent"))->terms = g_strdup(str_of(d, "lease-terms"));
 			}
 			g_variant_unref(d);
 		}
@@ -983,6 +1005,12 @@ on_reply(
 			set_status(r, "Done.");
 			/* a change: what the window shows is old now */
 			ask_contents(r);
+		} else if (status == LF_ONLINE_ESTATE_STATUS_REFUSED &&
+		           (action == LF_ONLINE_ESTATE_ACTION_BUY || action == LF_ONLINE_ESTATE_ACTION_TAKE_LEASE)) {
+			/* most likely not what the window shows any more: show it anew,
+			 * and let the player decide again */
+			ask_contents(r);
+			set_status(r, "The realm refuses: the offer changed. Look at it again.");
 		} else if (g_variant_lookup(result, "message", "&s", &message)) {
 			g_autofree gchar *text = g_strdup_printf("The realm refuses (%s): %s",
 			                                         lf_enum_to_nick(LF_TYPE_ONLINE_ESTATE_STATUS, status),
@@ -1329,11 +1357,13 @@ act(
 	case DO_BUY:
 		g_variant_dict_insert(&dict, "deed", "s", row->id);
 		g_variant_dict_insert(&dict, "price", "x", row->amount);
+		g_variant_dict_insert(&dict, "terms", "s", row->terms != NULL ? row->terms : "");
 		ask(r, LF_ONLINE_ESTATE_ACTION_BUY, g_variant_dict_end(&dict));
 		return;
 	case DO_RENT:
 		g_variant_dict_insert(&dict, "deed", "s", row->id);
 		g_variant_dict_insert(&dict, "rent", "x", row->amount);
+		g_variant_dict_insert(&dict, "terms", "s", row->terms != NULL ? row->terms : "");
 		ask(r, LF_ONLINE_ESTATE_ACTION_TAKE_LEASE, g_variant_dict_end(&dict));
 		return;
 	case DO_APPRAISE:

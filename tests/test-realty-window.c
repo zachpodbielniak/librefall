@@ -328,6 +328,65 @@ purse(
 	return lf_server_estate_get_purse(lf_server_get_estate(t->server), account);
 }
 
+/* one estate request of @account, with a deed and up to a number, that must
+ * succeed */
+static void
+must(
+	LfServerEstate *estate,
+	const gchar    *account,
+	guint           action,
+	GVariantDict   *dict,
+	const gchar    *deed
+){
+	g_variant_dict_insert(dict, "deed", "s", deed);
+	g_assert_cmpint(lf_server_estate_call(estate, account, action, g_variant_dict_end(dict), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+}
+
+/* bob takes @deed off the market, lets it to ann and asks 300 for it again */
+static void
+let_behind_the_window(
+	LfServerEstate *estate,
+	const gchar    *deed
+){
+	g_autoptr(GVariant) market = NULL;
+	g_autoptr(GVariant) leases = NULL;
+	g_autoptr(GVariant) view = NULL;
+	GVariantDict dict;
+	const gchar *terms;
+	gsize i;
+
+	g_assert_true(lf_server_estate_grant(estate, "ann", 100, "test-ann", NULL));
+	g_variant_dict_init(&dict, NULL);
+	must(estate, "bob", LF_ONLINE_ESTATE_ACTION_CANCEL_SALE, &dict, deed);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "rent", "x", (gint64)2);
+	g_variant_dict_insert(&dict, "periods", "u", 8u);
+	must(estate, "bob", LF_ONLINE_ESTATE_ACTION_OFFER_LEASE, &dict, deed);
+	g_assert_cmpint(lf_server_estate_call(estate, "ann", LF_ONLINE_ESTATE_ACTION_MARKET, NULL, &market),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	leases = g_variant_lookup_value(market, "leases", G_VARIANT_TYPE("aa{sv}"));
+	/* wren's own offer is there too */
+	for (i = 0; i < g_variant_n_children(leases); i++) {
+		const gchar *id;
+
+		g_clear_pointer(&view, g_variant_unref);
+		view = g_variant_get_child_value(leases, i);
+		if (g_variant_lookup(view, "deed", "&s", &id) && g_strcmp0(id, deed) == 0)
+			break;
+	}
+	g_assert_cmpuint(i, <, g_variant_n_children(leases));
+	g_assert_true(g_variant_lookup(view, "lease-terms", "&s", &terms));
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "rent", "x", (gint64)2);
+	g_variant_dict_insert(&dict, "terms", "s", terms);
+	g_variant_dict_insert(&dict, "intent", "s", "ann-lease");
+	must(estate, "ann", LF_ONLINE_ESTATE_ACTION_TAKE_LEASE, &dict, deed);
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "price", "x", (gint64)300);
+	must(estate, "bob", LF_ONLINE_ESTATE_ACTION_SELL, &dict, deed);
+}
+
 static void
 test_window(
 	Rw            *t,
@@ -499,6 +558,25 @@ test_window(
 		g_assert_cmpint(lf_server_estate_call(server_estate, "bob", LF_ONLINE_ESTATE_ACTION_SELL,
 		                                      g_variant_dict_end(&dict), NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
 	}
+	/* the window shows it free; bob lets it to ann and asks the same price:
+	 * wren does not get that by the click, and sees the tenant next */
+	g_assert_true(has_row(t, LF_UI_REALTY_TAB_MARKET, "For sale: Riverside House"));
+	wait_answers(t);
+	g_assert_false(has_row(t, LF_UI_REALTY_TAB_MARKET, "let at"));
+	let_behind_the_window(server_estate, other);
+	before = purse(t, "wren");
+	{
+		g_autofree gchar *button = NULL;
+
+		/* what is on the screen, not asked for again as click_row() does */
+		button = g_strdup_printf("Row%dA", lf_ui_realty_window_find_row(t->ui, "For sale: Riverside House"));
+		g_assert_true(lf_ui_realty_window_click(t->ui, button));
+	}
+	wait_answers(t);
+	g_assert_cmpint(purse(t, "wren"), ==, before);
+	g_assert_cmpstr(lf_ui_realty_window_get_status(t->ui), ==,
+	                "The realm refuses: the offer changed. Look at it again.");
+	g_assert_true(has_row(t, LF_UI_REALTY_TAB_MARKET, "let at 2/1wk, 7 more"));
 	before = purse(t, "wren");
 	click_row(t, LF_UI_REALTY_TAB_MARKET, "For sale: Riverside House", "A");
 	wait_answers(t);
