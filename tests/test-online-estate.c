@@ -377,6 +377,50 @@ claim(
 	return deed;
 }
 
+/* what the market shows of @deed: its @key ("terms" or "lease-terms") */
+static gchar *
+seen(
+	Realm       *realm,
+	const gchar *deed,
+	const gchar *list,
+	const gchar *key
+){
+	g_autoptr(GVariant) result = NULL;
+	g_autoptr(GVariant) views = NULL;
+	GVariantIter iter;
+	GVariant *view;
+	gchar *terms = NULL;
+
+	g_assert_cmpint(call(realm, "olga", LF_ONLINE_ESTATE_ACTION_MARKET, NULL, &result),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	views = g_variant_lookup_value(result, list, G_VARIANT_TYPE("aa{sv}"));
+	g_assert_nonnull(views);
+	g_variant_iter_init(&iter, views);
+	while (terms == NULL && (view = g_variant_iter_next_value(&iter)) != NULL) {
+		const gchar *id;
+
+		if (g_variant_lookup(view, "deed", "&s", &id) && g_strcmp0(id, deed) == 0)
+			g_assert_true(g_variant_lookup(view, key, "s", &terms));
+		g_variant_unref(view);
+	}
+	g_assert_nonnull(terms);
+	g_assert_cmpstr(terms, !=, "");
+	return terms;
+}
+
+/* adds what the market shows to the arguments of a purchase or a lease */
+static void
+add_terms(
+	GVariantDict *dict,
+	Realm        *realm,
+	const gchar  *deed,
+	gboolean      lease
+){
+	g_autofree gchar *terms = lease ? seen(realm, deed, "leases", "lease-terms") : seen(realm, deed, "sales", "terms");
+
+	g_variant_dict_insert(dict, "terms", "s", terms);
+}
+
 static gboolean
 has_notice(
 	Realm       *realm,
@@ -471,12 +515,14 @@ test_claim_and_sale(void)
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "deed", "s", deed);
 	g_variant_dict_insert(&dict, "price", "x", (gint64)900);
+	add_terms(&dict, &realm, deed, FALSE);
 	g_assert_cmpint(ask(&realm, bob, lf_online_estate_request(bob, LF_ONLINE_ESTATE_ACTION_BUY,
 	                                                     g_variant_dict_end(&dict)), NULL),
 	                ==, LF_ONLINE_ESTATE_STATUS_REFUSED);
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "deed", "s", deed);
 	g_variant_dict_insert(&dict, "price", "x", (gint64)1000);
+	add_terms(&dict, &realm, deed, FALSE);
 	buy = lf_online_estate_request(bob, LF_ONLINE_ESTATE_ACTION_BUY, g_variant_dict_end(&dict));
 	g_assert_cmpint(ask(&realm, bob, buy, NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
 	/* the answer "was lost": the same intent again pays nothing more */
@@ -534,6 +580,119 @@ out:
 	realm_teardown(&realm);
 }
 
+/* the arguments of a purchase, a sale or a lease of @deed for @coins */
+static GVariant *
+deal(
+	const gchar *deed,
+	const gchar *what,
+	gint64       coins,
+	const gchar *terms,
+	const gchar *intent
+){
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "deed", "s", deed);
+	g_variant_dict_insert(&dict, what, "x", coins);
+	if (terms != NULL)
+		g_variant_dict_insert(&dict, "terms", "s", terms);
+	g_variant_dict_insert(&dict, "intent", "s", intent);
+	return g_variant_dict_end(&dict);
+}
+
+static GVariant *
+lease_offer(
+	const gchar *deed,
+	const gchar *tenant,
+	gint64       rent,
+	gint64       deposit,
+	guint32      periods
+){
+	GVariantDict dict;
+
+	g_variant_dict_init(&dict, NULL);
+	g_variant_dict_insert(&dict, "deed", "s", deed);
+	g_variant_dict_insert(&dict, "rent", "x", rent);
+	g_variant_dict_insert(&dict, "deposit", "x", deposit);
+	g_variant_dict_insert(&dict, "periods", "u", periods);
+	if (tenant != NULL)
+		g_variant_dict_insert(&dict, "tenant", "s", tenant);
+	return g_variant_dict_end(&dict);
+}
+
+/* a player gets the deal its window showed, or none: the seller lets the
+ * house to a friend at the same price, the owner asks a higher deposit at
+ * the same rent */
+static void
+test_as_seen(void)
+{
+	Realm realm;
+	g_autofree gchar *deed = NULL;
+	g_autofree gchar *shown = NULL;
+	g_autofree gchar *leased = NULL;
+	g_autofree gchar *flat = NULL;
+	g_autofree gchar *offer = NULL;
+	g_autofree gchar *dear = NULL;
+	gint64 friend;
+
+	if (!realm_setup(&realm))
+		goto out;
+	grant(&realm, "olga", 50000);
+	grant(&realm, "fred", 100);
+	grant(&realm, "bob", 1000);
+	deed = claim(&realm, "olga", 12);
+	flat = claim(&realm, "olga", 13);
+
+	g_assert_cmpint(call(&realm, "olga", LF_ONLINE_ESTATE_ACTION_SELL, deal(deed, "price", 600, NULL, "s1"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	shown = seen(&realm, deed, "sales", "terms");
+	/* a client that does not say what it saw buys nothing */
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_BUY, deal(deed, "price", 600, NULL, "b0"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_INVALID);
+	g_assert_cmpint(call(&realm, "olga", LF_ONLINE_ESTATE_ACTION_CANCEL_SALE, deal(deed, "price", 0, NULL, "c1"),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(call(&realm, "olga", LF_ONLINE_ESTATE_ACTION_OFFER_LEASE, lease_offer(deed, "fred", 1, 0, 520),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	{
+		g_autofree gchar *terms = seen(&realm, deed, "leases", "lease-terms");
+
+		g_assert_cmpint(call(&realm, "fred", LF_ONLINE_ESTATE_ACTION_TAKE_LEASE,
+		                     deal(deed, "rent", 1, terms, "l1"), NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	}
+	friend = purse(&realm, "fred");
+	g_assert_cmpint(friend, ==, 99);
+	g_assert_cmpint(call(&realm, "olga", LF_ONLINE_ESTATE_ACTION_SELL, deal(deed, "price", 600, NULL, "s2"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_BUY, deal(deed, "price", 600, shown, "b1"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_REFUSED);
+	g_assert_cmpint(purse(&realm, "bob"), ==, 1000);
+	/* shown the tenant, bob may still want it; a retry pays nothing more */
+	leased = seen(&realm, deed, "sales", "terms");
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_BUY, deal(deed, "price", 600, leased, "b2"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_BUY, deal(deed, "price", 600, leased, "b2"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(purse(&realm, "bob"), ==, 400);
+
+	/* the same rent with another deposit */
+	g_assert_cmpint(call(&realm, "olga", LF_ONLINE_ESTATE_ACTION_OFFER_LEASE, lease_offer(flat, NULL, 10, 5, 4),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	offer = seen(&realm, flat, "leases", "lease-terms");
+	g_assert_cmpint(call(&realm, "olga", LF_ONLINE_ESTATE_ACTION_OFFER_LEASE, lease_offer(flat, NULL, 10, 300, 4),
+	                     NULL), ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_LEASE, deal(flat, "rent", 10, NULL, "t0"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_INVALID);
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_LEASE, deal(flat, "rent", 10, offer, "t1"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_REFUSED);
+	g_assert_cmpint(purse(&realm, "bob"), ==, 400);
+	dear = seen(&realm, flat, "leases", "lease-terms");
+	g_assert_cmpint(call(&realm, "bob", LF_ONLINE_ESTATE_ACTION_TAKE_LEASE, deal(flat, "rent", 10, dear, "t2"), NULL),
+	                ==, LF_ONLINE_ESTATE_STATUS_OK);
+	g_assert_cmpint(purse(&realm, "bob"), ==, 90);
+out:
+	realm_teardown(&realm);
+}
+
 /* two buyers at the same moment: one deed, one payment */
 static void
 test_race(void)
@@ -565,10 +724,12 @@ test_race(void)
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "deed", "s", deed);
 	g_variant_dict_insert(&dict, "price", "x", (gint64)600);
+	add_terms(&dict, &realm, deed, FALSE);
 	a = lf_online_estate_request(bob, LF_ONLINE_ESTATE_ACTION_BUY, g_variant_dict_end(&dict));
 	g_variant_dict_init(&dict, NULL);
 	g_variant_dict_insert(&dict, "deed", "s", deed);
 	g_variant_dict_insert(&dict, "price", "x", (gint64)600);
+	add_terms(&dict, &realm, deed, FALSE);
 	b = lf_online_estate_request(carol, LF_ONLINE_ESTATE_ACTION_BUY, g_variant_dict_end(&dict));
 	first = ask(&realm, bob, a, NULL);
 	second = ask(&realm, carol, b, NULL);
@@ -616,6 +777,7 @@ test_lease_offline(void)
 	g_variant_dict_insert(&dict, "deed", "s", deed);
 	g_variant_dict_insert(&dict, "rent", "x", (gint64)20);
 	g_variant_dict_insert(&dict, "intent", "s", "lease-1");
+	add_terms(&dict, &realm, deed, TRUE);
 	g_assert_cmpint(call(&realm, "tom", LF_ONLINE_ESTATE_ACTION_TAKE_LEASE, g_variant_dict_end(&dict), NULL),
 	                ==, LF_ONLINE_ESTATE_STATUS_OK);
 	tom = purse(&realm, "tom");
@@ -835,6 +997,7 @@ test_business(void)
 	g_variant_dict_insert(&dict, "deed", "s", deed);
 	g_variant_dict_insert(&dict, "price", "x", (gint64)100);
 	g_variant_dict_insert(&dict, "intent", "s", "buy-shop");
+	add_terms(&dict, &realm, deed, FALSE);
 	g_assert_cmpint(call(&realm, "ann", LF_ONLINE_ESTATE_ACTION_BUY, g_variant_dict_end(&dict), NULL),
 	                ==, LF_ONLINE_ESTATE_STATUS_OK);
 	lf_server_estate_set_clock(estate_of(&realm), T0 + 6 * WEEK + 3);
@@ -1584,6 +1747,7 @@ main(
 
 	g_test_add_func("/online/estate/claim-and-sale", test_claim_and_sale);
 	g_test_add_func("/online/estate/race", test_race);
+	g_test_add_func("/online/estate/as-seen", test_as_seen);
 	g_test_add_func("/online/estate/lease-offline", test_lease_offline);
 	g_test_add_func("/online/estate/business", test_business);
 	g_test_add_func("/online/estate/warden", test_warden);

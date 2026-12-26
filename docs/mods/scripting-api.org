@@ -1902,8 +1902,8 @@ Online real estate, businesses, investments between players and the wagon warden
 | =purse()= | the realm purse as the last answer said, -1 before any |
 | =summary()=, =market([region])= | a request id |
 | =appraise_here(key)=, =claim_here(key, price)= | a request id for building =key= of the current town (its facts from the session's building directory), 0 outside a town |
-| =sell(deed, price[, buyer[, days]])=, =cancel_sale(deed)=, =buy(deed, price)= | a request id |
-| =offer_lease(deed, rent[, weeks[, periods[, deposit[, tenant]]]])=, =take_lease(deed, rent)=, =end_lease(deed)= | a request id |
+| =sell(deed, price[, buyer[, days]])=, =cancel_sale(deed)=, =buy(deed, price, terms)= | a request id; =terms= is the =terms= of the deed's view in =market()= (0.26) |
+| =offer_lease(deed, rent[, weeks[, periods[, deposit[, tenant]]]])=, =take_lease(deed, rent, terms)=, =end_lease(deed)= | a request id; =terms= is the =lease-terms= of the deed's view in =market()= (0.26: what the player agreed to, see [[file:../online/estate.org][online/estate.org]], "As shown") |
 | =open_business(deed, kind[, name])=, =hire(deed, role)=, =fire(deed, name)=, =set_business(deed[, price_level[, restock_target[, payout]]])=, =close_business(deed)= | a request id |
 | =open_venture(deed, unit_price, units)=, =invest(venture, units)=, =dividend(venture, amount)=, =close_venture(venture[, buyback])= | a request id |
 | =park_wagon(wagon, kind)= | a request id: the wagon where the server knows the player stands |
